@@ -1,8 +1,8 @@
-# Port Meridian v11.1 — Shared City
+# Port Meridian v12.0 — Endless World
 
-A procedurally generated, GTA III–style waterfront city in the browser, playable solo or with friends in the same seed.
+A procedurally generated, GTA III–style world in the browser, playable solo or with friends in the same seed. From v12, a seed is no longer one city: it is an endless land of cities, towns, villages and airfields, joined by highways and country roads through farmland and woods. Everything is built on the fly around each player, and the same seed always builds the same world.
 
-v11.1 is a drop-in replacement for the v8.6 bare-Docker package. It uses the same `.env.docker`-based build/run flow, ports (client `8080`, server `8000`), and `/ws/<room>` and `/health` URLs. The Python server has since been replaced by the shared Node simulation. Protocol version remains `8` in v11.1.
+v9 is a drop-in replacement for the v8.6 bare-Docker package. It uses the same `.env.docker`, the same `scripts/build-docker.sh` → `scripts/run-docker.sh` flow, the same ports (client `8080`, server `8000`), and the same `/ws/<room>` and `/health` URLs.
 
 ```bash
 # in a fresh folder with this package extracted
@@ -12,13 +12,30 @@ cp -r /path/to/old/port-meridian/apps/client/public/music/* apps/client/public/m
 ./scripts/run-docker.sh
 ```
 
-If you're upgrading, read "Upgrading from v8.6" below first; it's short. Coming from v9.x or v10.0, it's just extract, copy `.env.docker`, build and run (see "Upgrading from v9.x / v10.0").
+If you're upgrading, read "Upgrading from v8.6" below first; it's short. Coming from v9.x–v11.x, it's extract, copy `.env.docker`, build and run. To keep v11 running as "classic" beside v12, see "Upgrading from v11 (and keeping classic)".
 
 ---
 
-## What changed since v8.6
+## The endless world (v12)
 
-| Area | v8.6 | v11.1 |
+- **A world, not a map.** There is no edge. Places sit on a seeded lattice about 3 km apart, each shifted a little off the grid:
+  - **Cities** (30%): a 4–6 block downtown grid with avenues, a civic centre, parks, malls, parking decks, two mechanics, races and ramps, and usually an industrial yard for the derby.
+  - **Towns** (32%): two or three blocks of shops and houses with a civic centre and a mechanic, sometimes a yard.
+  - **Airfields** (14%): a small settlement beside two runways, a terminal, control tower, hangar and a plane.
+  - **Villages**: a crossroads with houses, often a village green, sometimes a garage.
+  - You always start in **Port Meridian**; every other place has its own name ("IRONFIELD", "ASHBY GREEN").
+- **Highways and country roads.** Every place connects to its four neighbours. Roads leave by the main streets, then wander through the hills. Roads touching a city are wide highways ("HWY 42"), the rest are country routes ("ROUTE 318"). Out of town they have gravel verges and edge lines instead of pavements, and traffic runs faster on them.
+- **Countryside.** Farm fields (wheat, corn, hay, ploughed), farmsteads with a house, barn, pickup and the odd junk yard, woods and rolling terrain, and now and then a stunt ramp on a verge.
+- **Built around you.** The world is generated in pieces (each place, each highway and 400 m countryside squares) and the pieces are built a few milliseconds per frame as you move, then dropped when nobody is near. Every piece is a pure function of the seed, so it is identical whichever order it's built in, on the server and in every browser.
+- **Living streets that follow you.** Traffic and pedestrians appear out of sight around each player (busier in cities, sparse in the country) and are dropped when far away. Parked cars are part of the generated world; once one is driven off, it never reappears in its spot.
+- **Online.** The server streams the world around every player independently, so friends can be in different towns. Snapshots carry an origin near you, so positions stay at 2.5 cm precision however far you drive.
+- **The HUD** shows the name of the place you're in, or the highway you're on.
+
+---
+
+## What changed, in one screen
+
+| Area | v8.6 | v9.0 |
 |---|---|---|
 | Server | Python/FastAPI, physics written twice | **Node**: same generator, physics and game rules as the browser (`packages/shared`) |
 | World | First client uploaded a 248 KB manifest; the server trusted it | **Server builds the city from the seed** (~100 ms) and sends a fingerprint for the client to check |
@@ -33,15 +50,6 @@ If you're upgrading, read "Upgrading from v8.6" below first; it's short. Coming 
 Measured here: 24 bot players in one city averaged 1,825 bytes per snapshot (219 kbit/s each) at about 2 ms per server tick. Prediction error during online play averaged under 2 world units (about 15 cm).
 
 ---
-
-## v11.1 release notes
-
-47 automated test cases cover the shared simulation, client behavior, server interactions and storage backends.
-
-- v11.0.1 hardening: fixed weather forecast timeline growth; radio playback now starts directly from the Start interaction and exposes `LOADING`, `ON AIR`, `BLOCKED` and `ERROR` states with a retry control; soundtrack builds require all 18 local files by default.
-- v11.1: AI traffic moderates cruise speed in wet conditions and accelerates/brakes more gently, making storms affect the behavior of the city as well as player handling.
-- Host-network deployments now bind the Node server and client Nginx to `127.0.0.1` by default. Your host reverse proxy should continue to use `http://127.0.0.1:8080` for the client and `http://127.0.0.1:8000` for `/ws/` and server endpoints. Bridge mode binds inside containers to `0.0.0.0` by default.
-- Image tags default to `v11.1`. The WebSocket protocol stays at version `8`; no client/server protocol migration is required.
 
 ## Playing
 
@@ -79,10 +87,10 @@ Measured here: 24 bot players in one city averaged 1,825 bytes per snapshot (219
 
 ### Things to do (J)
 
-- **🏁 Races.** Each seed has up to four named routes (1–2.6 km), shown as checkered flags on the radar. Drive to a flag and press J → 1. Others join at the flag during a 15 s lobby, then grid up, count down, and race through the checkpoints. Best times go on the seed's leaderboard.
+- **🏁 Races.** Cities have about two named routes each and some towns one (1–2.6 km), shown as checkered flags on the radar. Drive to a flag and press J → 1. Others join at the flag during a 15 s lobby, then grid up, count down, and race through the checkpoints. Best times go on the seed's leaderboard.
 - **🛹 Stunt jumps.** Every ramp has a name ("MILL LEAP"). Land a jump for cash; the longest distance per ramp is a seed record.
 - **🚨 Getaway.** Three AI interceptors (road-routed pursuit) chase you for 2:30. Heat builds while they're close; lose them or survive. Other players can join as pursuers.
-- **💥 Demolition derby.** In the industrial yard: last car running wins. AI rammers fill empty grid slots.
+- **💥 Demolition derby.** In the nearest industrial yard: last car running wins. AI rammers fill empty grid slots.
 - **🚕 Taxi.** A pedestrian flags you down. Pick them up, beat the meter, and earn tips for speed.
 - **🔧 Garage.** On any mechanic pad: buy the car you're in, respray it (10 colours), or swap wheels (steel, chrome, black, gold). Anywhere: deliver an owned car to the kerb.
 - **Courier jobs, towing and repairs** work as in v8, now online as well.
@@ -101,7 +109,7 @@ Crimes raise **heat**, and heat becomes **wanted stars** (up to five). Crimes on
 
 - **Response.** Police units are dispatched along the road graph, more of them per star (2 at ★ up to 6 at ★★★★★). They chase, try to box you in, and pull up alongside to stop you.
 - **Losing them.** Break line of sight (buildings block it) and stay hidden. The top-left panel and the objective bar count down (`SEARCHING 12s`), and the radar shows the red search area around where you were last seen. The clock runs at half speed until a unit reaches that area. Switching cars where no one can see you drops a star.
-- **Busted.** Stopped with a cop pulled up against you for 2.6 s, or caught on foot. That costs a 10% fine (at least $100), and you're released outside City Hall.
+- **Busted.** Stopped with a cop pulled up against you for 2.6 s, or caught on foot. That costs a 10% fine (at least $100), and you're released outside the nearest City Hall.
 - **Traffic signals.** Every major junction has working lights on a shared clock, so all players see the same phase. Traffic queues at red stop lines and pulls aside for sirens.
 - **Pedestrians.** They get knocked down (and get back up), scatter from crashes and gunned engines, and report carjackings.
 - **Roadblocks (★★★★+).** Police park cars across the road ahead of you, angled and sometimes with a gap you might squeeze through. A siren and **ROADBLOCK AHEAD** warn you, and a red marker shows on the radar. The cars watch for you like any unit. Stop next to them and you're busted. Ram through and they shove aside, though ramming police adds heat. You can steal one. A roadblock is cleared once you drop below three stars or it's been left behind for 90 s.
@@ -207,17 +215,43 @@ Crimes raise **heat**, and heat becomes **wanted stars** (up to five). Crimes on
 ## Upgrading from v8.6
 
 1. **Extract into a fresh folder** rather than over the old one. The Python server (`apps/server/port_meridian_server`, `packages/shared/python`) no longer exists, and stale files would only confuse.
-2. **Copy your `.env.docker`.** Every v8.6 setting keeps its meaning. If your file still says `PM_SERVER_IMAGE=port-meridian-server:v8.6`, the images are simply rebuilt under that tag. Change the tags to `v11.1` if you'd like them to match.
+2. **Copy your `.env.docker`.** Every v8.6 setting keeps its meaning. If your file still says `PM_SERVER_IMAGE=port-meridian-server:v8.6`, the images are simply rebuilt under that tag. Change the tags to `v9.0` if you'd like them to match.
 3. **Optional new settings** (with defaults): `PM_DATA_VOLUME=port-meridian-data`, `PM_MAX_ROOMS=8`, `PM_MAX_PLAYERS=24`, `PM_ROOM_IDLE_SECONDS=90`. See `.env.docker.example`.
-4. **Music.** Copy your already-downloaded tracks into `apps/client/public/music/` to skip re-downloading. By default, the build now fails unless all 18 local tracks are present. Set `PM_REQUIRE_LOCAL_SOUNDTRACK=0` only if you explicitly want remote OpenGameArt fallbacks.
+4. **Music.** Copy your already-downloaded tracks into `apps/client/public/music/` to skip re-downloading. The build now always writes `/music/index.json`, so the radio only requests local files that exist. Missing tracks go straight to the OpenGameArt URL, with no 404 storm.
 5. `./scripts/build-docker.sh && ./scripts/run-docker.sh`.
 
 What else to check:
 
 - **Data volume.** The server now writes to the named Docker volume `port-meridian-data`, mounted at `/data`. `stop-docker.sh` keeps it. To back it up: `docker run --rm -v port-meridian-data:/d -v "$PWD":/b alpine tar czf /b/pm-data.tgz -C /d .`
-- **Protocol.** It is now `8`. Old cached clients get a clear "Protocol mismatch — reload" message.
+- **Protocol.** It is now `4`. Old cached clients get a clear "Protocol mismatch — reload" message.
 - **`ALLOWED_ORIGINS`.** Set it to your real origin, e.g. `https://david.virginia.dev`. The run script warns if it's `*`.
 - **Reverse proxy.** The game needs `/ws/` (WebSocket upgrade) forwarded to `:8000`, exactly as before. Optionally also forward `GET /scores` so online leaderboards show on the pause and start screens. Without it they fall back to the browser's local records.
+
+## Upgrading from v11 (and keeping classic)
+
+**Replacing v11.** Extract into a fresh folder, copy your `.env.docker` and music across, change the image tags to `v12.0` if you like, then `./scripts/build-docker.sh && ./scripts/run-docker.sh`.
+
+- **Protocol** is now `9`. A tab still running v11 gets the "reload" message.
+- **Every seed is a new world.** Seeds now build the endless world, so a v11 city is not inside its v12 seed. Cash, garages and stats carry over. Race and ramp records are keyed differently, so v12 boards start empty while v11 rows stay in the database.
+- `PM_WEATHER` and `PM_FILL_DENSITY` work as before; density applies to every city and town.
+
+**Keeping v11 as "classic" beside v12.** The scripts now take a container-name prefix, and in host mode they take any ports. Give the second copy its own prefix, ports, image tags and data volume, in its own folder's `.env.docker`:
+
+```bash
+# v11 folder (classic): its .env.docker
+PM_SERVER_IMAGE=port-meridian-server:v11.0
+PM_CLIENT_IMAGE=port-meridian-client:v11.0
+# v12 folder: its .env.docker
+PM_CONTAINER_PREFIX=port-meridian-v12
+PM_SERVER_IMAGE=port-meridian-server:v12.0
+PM_CLIENT_IMAGE=port-meridian-client:v12.0
+PM_CLIENT_PORT=8081
+PM_SERVER_PORT=8001
+PM_DATA_VOLUME=port-meridian-v12-data     # or share the old volume if only one copy writes to it at a time
+ALLOWED_ORIGINS=https://your-v12-origin
+```
+
+The v11 scripts always use the container names `port-meridian-server` and `port-meridian-client` and ports 8080/8000 in host mode, so leave v11 on those and move v12. Build each from its own folder: the image tags must differ, or one build replaces the other. The v12 client looks for its server on `PM_SERVER_PORT` (it's baked in at build time) unless `VITE_GAME_SERVER_URL` says otherwise. Behind your reverse proxy, give v12 its own host name (or port) and forward its `/ws/`, `/scores` and `/ghost` to the v12 server port.
 
 ## Upgrading from v9.x / v10.x
 
@@ -241,20 +275,19 @@ The scripts are unchanged in shape: `build-docker.sh`, `run-docker.sh`, `status-
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v11.1` | Local image tags |
+| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v12.0` | Local image tags |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
-| `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Fixed in host mode |
+| `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Client and server ports (host mode listens on them directly from v12) |
 | `ALLOWED_ORIGINS` | `*` (warns) | Comma-separated browser origins allowed to connect |
 | `VITE_GAME_SERVER_URL` | auto | Baked into the client, e.g. `wss://game.example.edu` |
 | `PM_FETCH_SOUNDTRACK` | `1` | Download CC0 tracks before building |
-| `PM_REQUIRE_LOCAL_SOUNDTRACK` | `1` | Require all 18 local tracks (set `0` to allow remote fallbacks) |
-| `PM_SERVER_LISTEN_ADDRESS` / `PM_CLIENT_LISTEN_ADDRESS` | loopback in host mode | Service bind addresses; bridge mode defaults to `0.0.0.0` |
 | `PM_DATA_VOLUME` | `port-meridian-data` | Named volume for SQLite |
 | `PM_MAX_ROOMS` | `8` | Concurrent cities (seeds) per server |
 | `PM_MAX_PLAYERS` | `24` | Players per city |
 | `PM_ROOM_IDLE_SECONDS` | `90` | Empty city lifetime before its worker stops |
 | `PM_WEATHER` | `live` | `live` (seeded cycle) or pinned: `clear`, `cloudy`, `rain`, `fog`, `storm` |
 | `PM_FILL_DENSITY` | `full` | Generated fill layer: `full`, `medium`, `light`, `off` |
+| `PM_CONTAINER_PREFIX` | `port-meridian` | Containers are `<prefix>-server` and `<prefix>-client` (v12) |
 
 Endpoints: `GET /health` (rooms, players, average snapshot size, kbit/s per player, tick ms), `GET /scores?seed=…` (top 5 per board), `GET /ghost?seed=…&race=N` (fastest ghost for a route), `WS /ws/<room>`.
 
@@ -267,7 +300,8 @@ If the Docker host can't reach registries, build elsewhere and `docker save` / `
 ```
 packages/shared/src/
   index.js     constants, seed helpers, protocol version, interest radii
-  world.js     deterministic city generator + world queries (moved verbatim from v8.6)
+  world.js     endless-world generator: seeded skeleton (places, highways, terrain),
+               per-unit generation in small steps, streaming, world queries
   physics.js   vehicle/on-foot physics: one input command = one deterministic step
   sim.js       traffic, peds, tow, mechanics, jobs, races, stunts, getaway, derby, taxi,
                garage, chat/pings, clock vote, traffic replenishment
@@ -303,7 +337,8 @@ npm run check               # shared + client + server test suites
 
 The tests cover:
 
-- Generator determinism, including an exact match to v8.6 output for `harbor-falcon-42`.
+- Generator determinism: the spawn city, and every unit whatever order it's built in.
+- The endless world: places of every kind in every direction, highway routes between towns, clean unloading, finite terrain, countryside farms, and a streaming server sim that follows a far-away player.
 - Exact physics replay.
 - Snapshot round-trips.
 - Races, getaway, derby, taxi, tow, garage and stunt records.
@@ -319,11 +354,6 @@ The tests cover:
   - Poses are deterministic and come to rest, and props respawn.
   - Online, a knock reaches nearby players and late joiners.
 - Pedestrians only start crossing on their road's red.
-- Weather: seeded forecast repeatability, lightning determinism, wet-road grip and bounded forecast-timeline growth.
-- Rain-aware traffic: AI cruise speed, acceleration and braking respond to road wetness.
-- Police helicopter behavior and deterministic city-density variants.
-- Client radio: station queues, crossfades, synchronous play attempts, autoplay retry and remote fallback deck replacement.
-- Profile persistence across close/reopen in both SQLite and forced JSON storage modes.
 - Roadblocks at four stars, a bust at the roadblock, and clean-up.
 - Urban fill:
   - Deterministic, with a separate `fill` hash.
@@ -332,6 +362,14 @@ The tests cover:
 - On-foot speeds and stride length.
 
 ## Known limitations
+
+- **The endless world (v12).**
+  - Places forget: knocked props come back, and traffic and pedestrians are new when you return. Parked cars you drove away never come back to their spot.
+  - There's no water: no harbour, rivers or bridges, and highways meet at level junctions (no interchanges).
+  - Places only connect to their four lattice neighbours, so a route can be longer than the crow flies.
+  - The radar draws what's been built around you; it doesn't show places you haven't been near.
+  - The first frames after a teleport or a fast drive show a place still filling in, beyond about 1 km.
+  - The server keeps about 1.3–1.5 km built around each online player, so players spread far apart cost it more memory and CPU.
 
 - **Urban fill.**
   - Fences, wrecks and ground clutter are cosmetic: cars pass through them.
@@ -346,7 +384,7 @@ The tests cover:
 - **Weather.**
   - Wet-road gloss and puddles are GPU-only; the software renderer gets the darker sky, fog, rain and grip changes.
   - Rain falls through roofs and bridges; you'll see it under a parking deck.
-  - Traffic AI slows and brakes more cautiously on wet roads, but still uses its existing lane-following behavior.
+  - Traffic AI doesn't slow down in the rain.
 - **Helicopter.** It ignores tall towers' exact shape and simply flies high enough to clear the roof below it. Its searchlight isn't blocked by buildings, only by a roof directly over you.
 - **Crossings.** Pedestrians only cross at junction crossings, or now and then mid-block on minor roads. There are no walk/don't-walk lights.
 

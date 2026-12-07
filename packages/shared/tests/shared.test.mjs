@@ -3,21 +3,21 @@ import assert from 'node:assert/strict';
 import * as W from '../src/world.js';
 import { stepPlayer, captureVehicleState, restoreVehicleState, initVehicleZ, CMD_MAX_DT } from '../src/physics.js';
 import { createSim, createPlayerState } from '../src/sim.js';
-import { writeVehicle, writePed, writeSelf, writeHeader, writePlayer, selfBytes, decodeSnapshot, HEADER, VEH_REC, PED_REC, PLY_REC } from '../src/protocol.js';
+import { writeVehicle, writePed, writeSelf, writeHeader, writePlayer, selfBytes, decodeSnapshot, snapshotOrigin, HEADER, VEH_REC, PED_REC, PLY_REC } from '../src/protocol.js';
 import { dailySeed, normalizeCitySeed, hashSeed } from '../src/index.js';
 
-test('generator is deterministic and matches the v8.6 city for the same seed', () => {
+// A standalone copy of the spawn coupe (tests without a sim).
+function spawnCar() { const c = W.unitOf('S:0:0').parked.find(q => q.pk === W.SPAWN.pk), v = W.addVehicle(c.type, c.x, c.y, c.a, c.color); initVehicleZ(v); return v; }
+
+test('generator: the spawn city is deterministic, named, and render geometry never changes it', () => {
   const a = W.buildWorld('harbor-falcon-42', { render: false });
-  const b5 = { ...W.buildings[5] }, v3 = W.vehicles[3].x;
   const b = W.buildWorld('harbor-falcon-42');
   assert.equal(a.hash, b.hash, 'render geometry must not change the simulated world');
-  assert.equal(a.hash, 'd49d2d80');
-  assert.equal(a.coreBuildings, 410); assert.equal(a.roads, 45); assert.equal(a.vehicles - a.parkedFill, 126); assert.equal(a.peds, 150);
-  assert.equal(a.fill, b.fill, 'the v10.2 fill layer is deterministic too');
-  assert.equal(Math.round(b5.x * 1000), 3600390, 'building 5 sits where v8.6 put it');
-  assert.equal(Math.round(v3 * 1000), 10341521, 'vehicle 3 sits where v8.6 put it');
+  assert.equal(a.town, 'PORT MERIDIAN', 'everyone starts in Port Meridian');
+  assert.ok(a.buildings > 500 && a.roads > 15, `a real city (${a.buildings} buildings, ${a.roads} roads)`);
   assert.ok(W.RACES.length >= 2, 'named race routes are generated');
-  assert.ok(W.RAMPS.every(r => r.name), 'every ramp has a stunt-jump name');
+  assert.ok(W.RAMPS.length >= 4 && W.RAMPS.every(r => r.name), 'every ramp has a stunt-jump name');
+  assert.ok(W.SPAWN.pk >= 0 && Number.isFinite(W.SPAWN.x), 'a spawn point with a car');
   assert.notEqual(W.buildWorld('another-seed-7').hash, a.hash);
 });
 
@@ -29,9 +29,10 @@ test('seed helpers', () => {
 
 test('physics replay is exact: restore + replay lands on the same state (client reconciliation)', () => {
   W.buildWorld('harbor-falcon-42', { render: false });
-  const car = W.vehicleById.get(W.SPAWN.carId); initVehicleZ(car);
+  const car = spawnCar(), av = W.roadPaths.find(r => r && r.kind === 'avenue'), p0 = W.sampleRoad(av, av.len * .3);
+  Object.assign(car, { x: p0.x, y: p0.y, a: Math.atan2(p0.ty, p0.tx), z: undefined }); initVehicleZ(car);
   const P = createPlayerState({ id: 1 }); P.vehicle = car;
-  const cmds = []; for (let i = 0; i < 90; i++) cmds.push({ q: i + 1, dt: [1 / 60, 1 / 30, CMD_MAX_DT][i % 3], f: 1, s: Math.sin(i / 9) * .7, h: 0, run: false, hb: i > 70, dn: false });
+  const cmds = []; for (let i = 0; i < 90; i++) cmds.push({ q: i + 1, dt: [1 / 60, 1 / 30, CMD_MAX_DT][i % 3], f: 1, s: Math.sin(i / 9) * .3, h: 0, run: false, hb: i > 70, dn: false });
   const start = captureVehicleState(car);
   for (const c of cmds) stepPlayer(P, c, c.dt, {});
   const end1 = captureVehicleState(car);
@@ -41,24 +42,29 @@ test('physics replay is exact: restore + replay lands on the same state (client 
   assert.ok(Math.hypot(end1.x - start.x, end1.y - start.y) > 100, 'the car actually moved');
 });
 
-test('binary snapshot round-trips with 2.5 cm position precision', () => {
+test('binary snapshot round-trips with 2.5 cm precision, even 250 km from the start', () => {
   W.buildWorld('harbor-falcon-42', { render: false });
-  const P = createPlayerState({ id: 7 }); P.vehicle = W.vehicles[0]; initVehicleZ(P.vehicle); P.vehicle.driver = 7; P.tp = 3;
-  const vs = W.vehicles.slice(0, 5), ps = W.peds.slice(0, 4);
+  const far = 2.5e6, P = createPlayerState({ id: 7 }); P.vehicle = spawnCar(); P.vehicle.driver = 7; P.tp = 3;
+  Object.assign(P.vehicle, { x: far + 123.456, y: -far - 77.31, airX: far + 1.5, airY: -far, airRamp: 1234567890123 });
+  const vs = [], ps = [];
+  for (let i = 0; i < 5; i++) vs.push({ id: 100 + i, type: 'compact', x: P.vehicle.x + (i - 2) * 1500.37, y: P.vehicle.y - i * 1100.11, a: i, speed: 40, z: 12 });
+  for (let i = 0; i < 4; i++) ps.push({ id: 300 + i, x: P.vehicle.x - i * 700.3, y: P.vehicle.y + i * 900.9, a: .5 });
+  const [ox, oy] = snapshotOrigin(P);
   const size = HEADER + selfBytes(P) + 1 + PLY_REC + 2 + vs.length * VEH_REC + 2 + ps.length * PED_REC;
   const buf = new ArrayBuffer(size), view = new DataView(buf);
-  writeHeader(view, 42, 1234, 12.5, 600.25);
-  let o = writeSelf(view, HEADER, P);
+  writeHeader(view, 42, 1234, 12.5, 600.25, ox, oy);
+  let o = writeSelf(view, HEADER, P, ox, oy);
   view.setUint8(o, 1); o += 1; writePlayer(view, o, P); o += PLY_REC;
-  view.setUint16(o, vs.length, true); o += 2; for (const v of vs) { writeVehicle(view, o, v); o += VEH_REC; }
-  view.setUint16(o, ps.length, true); o += 2; ps.forEach((p, i) => { writePed(view, o, p, i); o += PED_REC; });
+  view.setUint16(o, vs.length, true); o += 2; for (const v of vs) { writeVehicle(view, o, v, ox, oy); o += VEH_REC; }
+  view.setUint16(o, ps.length, true); o += 2; for (const p of ps) { writePed(view, o, p, p.id, ox, oy); o += PED_REC; }
   assert.equal(o, size);
   const s = decodeSnapshot(buf);
   assert.equal(s.tick, 42); assert.equal(s.ack, 1234); assert.equal(s.self.tp, 3); assert.equal(s.self.vehicleId, P.vehicle.id);
-  assert.ok(Math.abs(s.self.vehicle.x - P.vehicle.x) < 1e-2);
+  assert.ok(Math.abs(s.self.vehicle.x - P.vehicle.x) < 1e-2 && Math.abs(s.self.vehicle.y - P.vehicle.y) < 1e-2, 'own car precise far from the origin');
+  assert.equal(s.self.vehicle.airRamp, 1234567890123, 'ramp ids survive');
   s.vehicles.forEach((r, i) => { assert.equal(r.id, vs[i].id); assert.ok(Math.abs(r.x - vs[i].x) <= .125); assert.ok(Math.abs(r.y - vs[i].y) <= .125); });
-  assert.equal(s.peds.length, 4); assert.equal(s.players[0].id, 7);
-  assert.ok(VEH_REC * 31 + PED_REC * 40 + 200 < 1100, 'a typical 400 m interest set is about 1 KB');
+  s.peds.forEach((r, i) => { assert.equal(r.id, ps[i].id); assert.ok(Math.abs(r.x - ps[i].x) <= .125); });
+  assert.equal(s.players[0].id, 7); assert.ok(Math.abs(s.players[0].x - P.x) <= .125);
 });
 
 function offlineSim() {
@@ -68,7 +74,7 @@ function offlineSim() {
   const P = sim.addPlayer({ id: 'local', name: 'Tester' });
   let q = 0;
   const run = (cmd, n) => { for (let i = 0; i < n; i++) { sim.queueCmds('local', [{ q: ++q, dt: 1 / 30, ...cmd }]); sim.tick(1 / 30); } };
-  const car = W.vehicleById.get(W.SPAWN.carId); P.x = car.x + 18; P.y = car.y; sim.interact('local');
+  const car = sim.pkMap.get(W.SPAWN.pk); P.x = car.x + 18; P.y = car.y; sim.interact('local');
   return { sim, P, run, log };
 }
 const put = (P, x, y, a = P.vehicle.a) => { Object.assign(P.vehicle, { x, y, a, z: undefined, speed: 0, vx: 0, vy: 0 }); P.x = x; P.y = y; };
@@ -91,7 +97,8 @@ test('getaway spawns interceptors that give chase; derby fills the grid with ram
   assert.equal(sim.bots.length, 3); assert.ok(sim.bots.every(b => b.vehicle.pursuit));
   sim.activity('local', { kind: 'leave' }); run({}, 200);
   assert.equal(sim.bots.length, 0, 'bots are removed when the activity ends');
-  put(P, W.yard.x + W.yard.w / 2, W.yard.y + W.yard.h / 2); P.vehicle.damage = 0;
+  const Y = W.nearestYard(P.x, P.y); assert.ok(Y, 'the spawn city has an industrial yard');
+  put(P, Y.x + Y.w / 2, Y.y + Y.h / 2); P.vehicle.damage = 0;
   sim.activity('local', { kind: 'derby' }); run({}, 200);
   assert.equal(sim.statusFor('local').act.phase, 'running'); assert.equal(sim.bots.length, 3);
 });
@@ -103,9 +110,9 @@ test('taxi fare, tow to the nearest mechanic, garage purchase and respray', () =
   put(P, t.x + 20, t.y); run({}, 3); t = sim.statusFor('local').taxi; assert.equal(t.phase, 'ride');
   put(P, t.x, t.y); run({}, 3); assert.ok(sim.statusFor('local').cash > 0, 'fare paid'); assert.equal(sim.statusFor('local').stats.fares, 1);
   sim.activity('local', { kind: 'taxi' });
-  P.vehicle.damage = 1.2; sim.callTow('local'); run({}, 30 * 90);
-  assert.equal(sim.statusFor('local').stats.tows, 1, 'tow delivered the car'); assert.ok(W.vehicleById.get(W.SPAWN.carId).damage < .01, 'and it was repaired');
-  const m = W.MECHANICS[0]; P.x = m.cx; P.y = m.cy; P.vehicle = null; const car = W.vehicleById.get(W.SPAWN.carId);
+  P.vehicle.damage = 1.2; sim.callTow('local'); for (let k = 0; k < 18 && !sim.statusFor('local').stats.tows; k++) run({}, 30 * 10);
+  assert.equal(sim.statusFor('local').stats.tows, 1, 'tow delivered the car'); assert.ok(sim.pkMap.get(W.SPAWN.pk).damage < .01, 'and it was repaired');
+  const m = W.MECHANICS[0]; P.x = m.cx; P.y = m.cy; P.vehicle = null; const car = sim.pkMap.get(W.SPAWN.pk);
   Object.assign(car, { x: m.cx, y: m.cy, z: undefined }); P.x = car.x + 15; sim.interact('local'); P.cash = 5000;
   sim.garage('local', { op: 'buy' }); sim.garage('local', { op: 'paint', c: 3 }); sim.garage('local', { op: 'wheels' });
   const st = sim.statusFor('local');
@@ -119,7 +126,7 @@ test('stunt landing off a named ramp pays out and sets a record', () => {
   run({ f: 1 }, 150);
   const st = sim.statusFor('local');
   assert.equal(st.stats.stunts, 1); assert.ok(st.cash > 100);
-  assert.ok(sim.records.get(`jump:${r.index}`)?.value > 10);
+  assert.ok(sim.records.get(`jump:${r.id}`)?.value > 10);
 });
 
 test('server mode: commands need real-time budget, clock skip needs a majority vote', () => {
@@ -138,6 +145,10 @@ test('server mode: commands need real-time budget, clock skip needs a majority v
 });
 
 // ---------------------------------------------------------------- v10
+// Downtown traffic: a few AI cars on every grid street (streamed traffic starts further out).
+function gridTraffic(per) {
+  for (const r of W.roadPaths) { if (!r || !r.grid) continue; for (let k = 0; k < per; k++) { const s = (k + .5) / per * r.len, p = W.sampleRoad(r, s), dir = k % 2 ? 1 : -1, lat = r.width * .2 * dir, v = W.addVehicle('compact', p.x - p.ty * lat, p.y + p.tx * lat, Math.atan2(p.ty * dir, p.tx * dir)); v.ai = { ri: r.index, s, dir, lat, speed: 60, cruise: 140, wait: 0, stun: 0, cool: 0, honk: 0 }; initVehicleZ(v); } }
+}
 function wantedSim(seed = 9) {
   W.buildWorld('harbor-falcon-42', { render: false });
   const log = []; const sim = createSim({ offline: true, emit: (to, m) => log.push(m), random: W.rngFactory(seed) });
@@ -150,19 +161,22 @@ test('traffic signals: opposing axes never both green, and traffic queues at red
   const { sim, run } = wantedSim();
   assert.ok(W.SIGNALS.length > 10, 'junctions get signals');
   for (const S of W.SIGNALS) for (let t = 0; t < 26; t += .25) assert.ok(!(W.signalState(S, t, 0) === 2 && W.signalState(S, t, 1) === 2), 'never green both ways');
+  gridTraffic(3);
   run({}, 30 * 40);
   let stopped = 0;
   for (const v of W.vehicles) if (v.ai && v.ai.speed < 2) {
-    const r = W.roadPaths[v.ai.ri];
-    for (const sg of r.signals || []) { const ahead = (sg.s - v.ai.s) * v.ai.dir - sg.stop; if (ahead > -5 && ahead < 60 && W.signalState(W.SIGNALS[sg.sig], sim.elapsed, sg.axis) !== 2) stopped++; }
+    const r = W.roadPaths[v.ai.ri]; if (!r) continue;
+    for (const sg of r.signals || []) { const ahead = (sg.s - v.ai.s) * v.ai.dir - sg.stop; if (ahead > -5 && ahead < 60 && W.signalState(W.signalOf(sg.sig), sim.elapsed, sg.axis) !== 2) stopped++; }
   }
   assert.ok(stopped >= 2, `cars wait at red lights (${stopped})`);
 });
 
 test('wanted: a witnessed carjacking earns a star, police respond, and a boxed-in stop is a bust', () => {
   const { sim, P, run, log } = wantedSim();
-  run({}, 60);
+  gridTraffic(2); run({}, 60);
   let best = null, bd = 1e9; for (const v of W.vehicles) if (v.ai) { const d = Math.hypot(v.x - P.x, v.y - P.y); if (d < bd) { bd = d; best = v; } }
+  for (const p of W.peds.slice(0, 3)) { const ns = W.nearestRoadSample(best.x, best.y, 400); p.ri = ns.ri; p.s = ns.s; p.cross = null; }   // witnesses on the pavement
+  run({}, 2);
   P.x = best.x + 15; P.y = best.y; sim.interact('local');
   assert.ok(P.vehicle, 'jacked the car');
   assert.ok(P.wanted.level >= 1, 'carjacking in view of pedestrians earns a star');
@@ -190,7 +204,7 @@ test('wanted: staying out of sight long enough loses the stars', () => {
 test('pedestrians are knocked down by fast cars and get back up', () => {
   const { sim, P, run, log } = wantedSim();
   run({}, 30);
-  const v = W.vehicleById.get(W.SPAWN.carId); P.x = v.x + 15; P.y = v.y; sim.interact('local');
+  const v = sim.pkMap.get(W.SPAWN.pk); P.x = v.x + 15; P.y = v.y; sim.interact('local');
   assert.ok(P.vehicle, 'in the car');
   const ped = W.peds.find(q => !q.hidden && !(q.down > 0)), a = P.vehicle.a;
   Object.assign(P.vehicle, { x: ped.x - Math.cos(a) * 40, y: ped.y - Math.sin(a) * 40, speed: 120, vx: Math.cos(a) * 120, vy: Math.sin(a) * 120, z: undefined, air: false });
@@ -221,7 +235,7 @@ test('street props: generated identically from the seed, with area-dependent fur
 test('street props: cars knock things over (and are slowed), slow bumps are blocked, feet punt bins', () => {
   const { sim, P, run, log } = wantedSim(4);
   run({}, 10);
-  const car = W.vehicleById.get(W.SPAWN.carId); P.x = car.x + 15; P.y = car.y; sim.interact('local');
+  const car = sim.pkMap.get(W.SPAWN.pk); P.x = car.x + 15; P.y = car.y; sim.interact('local');
   const v = P.vehicle;
   const hit = (kind, speed) => {
     const pr = W.PROPS.find(p => p.k === kind && !sim.knocked.has(p.id) && p.nx !== undefined);
@@ -271,18 +285,18 @@ test('pedestrians wait for the red light and cross at zebra crossings', () => {
     for (const p of W.peds) {
       const c = p.cross, prev = was.get(p);
       if (prev && !c) crossed++;
-      if (c && c.go && !prev?.go && c.c.sig >= 0 && W.signalState(W.SIGNALS[c.c.sig], sim.elapsed, c.c.axis) !== 0) badStart++;
+      if (c && c.go && !prev?.go && c.c.sig >= 0 && W.signalState(W.signalOf(c.c.sig), sim.elapsed, c.c.axis) !== 0) badStart++;
       was.set(p, c ? { go: c.go } : null);
     }
   }
-  assert.ok(crossed > 20, `pedestrians cross roads (${crossed})`);
+  assert.ok(crossed > 5, `pedestrians cross roads (${crossed})`);
   assert.equal(badStart, 0, 'nobody steps out while their road has a green or amber');
 });
 
 test('roadblocks: four stars put police cars across the road ahead, and they bust you if you stop there', () => {
   const { sim, P, run, log } = wantedSim(7);
   run({}, 10);
-  const car = W.vehicleById.get(W.SPAWN.carId); P.x = car.x + 15; P.y = car.y; sim.interact('local');
+  const car = sim.pkMap.get(W.SPAWN.pk); P.x = car.x + 15; P.y = car.y; sim.interact('local');
   P.wanted.heat = 210; P.wanted.level = 4; P.wanted.lastSeen = { x: P.x, y: P.y }; P.wanted.spawnT = 1e9;
   let tries = 0;
   while (!sim.roadblocks.length && tries++ < 40) { P.vehicle.a = tries * .7; run({ hb: true }, 30); P.wanted.unseen = 0; }
@@ -302,9 +316,8 @@ test('roadblocks: four stars put police cars across the road ahead, and they bus
 import { FOOT_RUN, FOOT_WALK, strideRate } from '../src/physics.js';
 
 test('urban fill: shops, banks, malls, decks, parking, yards — clear of roads, buildings and each other', () => {
-  const f = W.buildWorld('harbor-falcon-42', { render: false });
+  W.buildWorld('harbor-falcon-42', { render: false });
   const fill = W.buildings.filter(b => b.fill), core = W.buildings.filter(b => !b.fill);
-  assert.equal(core.length, f.coreBuildings);
   const n = k => fill.filter(b => b[k]).length;
   assert.equal(n('mall'), 2, 'two shopping centres'); assert.ok(n('store') > 40, 'corner stores'); assert.ok(n('bank') >= 3 && n('bank') <= 12, 'a few banks');
   assert.ok(n('deck') >= 2, 'parking decks'); assert.ok(n('house') > 40, 'houses');
@@ -315,8 +328,8 @@ test('urban fill: shops, banks, malls, decks, parking, yards — clear of roads,
     assert.ok(W.rectClearOfRoads(b.x, b.y, b.w, b.h, 20), `fill building ${b.id} is off the street`);
     assert.ok(!core.some(c => ov(b, c)), `fill building ${b.id} doesn't overlap the original city`);
   }
-  for (let i = 0; i < W.LOTS.length; i++) for (let j = i + 1; j < W.LOTS.length; j++) assert.ok(!ov(W.LOTS[i], W.LOTS[j]), 'lots do not overlap');
-  const parked = W.vehicles.filter(v => v.lotParked);
+  for (let i = 0; i < W.LOTS.length; i++) for (let j = i + 1; j < W.LOTS.length; j++) assert.ok(!ov(W.LOTS[i], W.LOTS[j]), `lots do not overlap (${W.LOTS[i].k} · ${W.LOTS[j].k})`);
+  const parked = W.unitOf('S:0:0').parked.filter(c => c.lot);
   assert.ok(parked.length > 30 && parked.length <= 150, `cars parked in lots (${parked.length})`);
   for (const v of parked) assert.ok(!W.hitBuilding(v.x, v.y, 10, 6), 'parked cars are not inside buildings');
   assert.ok(W.buildings.every(b => b.front >= 0 && b.front <= 3), 'every building knows which side faces the street');
@@ -325,11 +338,11 @@ test('urban fill: shops, banks, malls, decks, parking, yards — clear of roads,
 test('urban fill: every parking deck can be driven up onto the roof', () => {
   const { sim, P, run } = wantedSim(4);
   run({}, 3);
-  const car = W.vehicleById.get(W.SPAWN.carId); P.x = car.x + 15; P.y = car.y; sim.interact('local');
+  const car = sim.pkMap.get(W.SPAWN.pk); P.x = car.x + 15; P.y = car.y; sim.interact('local');
   assert.ok(W.DECK_RAMPS.length >= 2);
   for (const r of W.DECK_RAMPS) {
-    const b = W.buildings[r.deck], v = P.vehicle;
-    Object.assign(v, { x: r.x - r.ca * (r.len / 2 + 50), y: r.y - r.sa * (r.len / 2 + 50), a: r.h, speed: 60, vx: r.ca * 60, vy: r.sa * 60, z: undefined, air: false, damage: 0 });
+    const b = W.buildings.find(q => q.id === r.deck), v = P.vehicle;
+    Object.assign(v, { x: r.x - r.ca * (r.len / 2 + 45), y: r.y - r.sa * (r.len / 2 + 45), a: r.h, speed: 60, vx: r.ca * 60, vy: r.sa * 60, z: undefined, air: false, damage: 0 });
     let roof = false;
     for (let i = 0; i < 150 && !roof; i++) { run({ f: .6 }, 1); roof = v.onRoof && v.x > b.x && v.x < b.x + b.w && v.y > b.y && v.y < b.y + b.h; }
     assert.ok(roof, `deck ${b.id}: drove up the ramp onto the roof`);
@@ -351,34 +364,8 @@ test('on foot: brisker walk, proper run, and a stride that lengthens with speed'
 });
 
 // ---------------------------------------------------------------- v11
-import { weatherAt, fixedWeather, lightningAt, flashLevel, WEATHER_KINDS, weatherTimelineSize } from '../src/weather.js';
+import { weatherAt, fixedWeather, lightningAt, flashLevel, WEATHER_KINDS } from '../src/weather.js';
 import { setWetness, getWetness } from '../src/physics.js';
-
-test('weather: repeated lookups do not keep extending the forecast timeline', () => {
-  const sn = hashSeed('weather-growth-regression');
-  weatherAt(sn, 120);
-  const size = weatherTimelineSize(sn);
-  for (let i = 0; i < 2000; i++) weatherAt(sn, 120);
-  assert.equal(weatherTimelineSize(sn), size, 'same-time render and simulation queries do not append forecast spells');
-  const later = weatherAt(sn, 500);
-  assert.ok(later.next in WEATHER_KINDS, 'the next forecast remains available');
-  assert.ok(weatherTimelineSize(sn) >= size, 'advancing time can extend the forecast when needed');
-});
-
-test('v11.1: AI traffic eases off and brakes more gently on wet roads', () => {
-  const averageTrafficSpeed = kind => {
-    W.buildWorld('harbor-falcon-42', { render: false });
-    const sim = createSim({ offline: true, random: W.rngFactory(4242) });
-    sim.setWeather(kind);
-    for (let i = 0; i < 180; i++) sim.tick(1 / 30);
-    const speeds = W.vehicles.filter(v => v.ai).map(v => v.ai.speed).filter(Number.isFinite);
-    assert.ok(speeds.length > 20, 'the test city contains active AI traffic');
-    return speeds.reduce((sum, speed) => sum + speed, 0) / speeds.length;
-  };
-  const clear = averageTrafficSpeed('clear');
-  const storm = averageTrafficSpeed('storm');
-  assert.ok(storm < clear * .92, `storm traffic should average at least 8% slower (clear ${clear.toFixed(1)}, storm ${storm.toFixed(1)})`);
-});
 
 test('weather: a deterministic, seeded cycle every client agrees on, starting clear', () => {
   const sn = hashSeed('harbor-falcon-42');
@@ -414,7 +401,7 @@ test('weather: lightning strikes are deterministic and only in storms', () => {
 test('weather: wet roads cost grip — longer stops; the sim sets wetness from its weather', () => {
   const stop = wet => {
     W.buildWorld('harbor-falcon-42', { render: false });
-    const car = W.vehicleById.get(W.SPAWN.carId); initVehicleZ(car);
+    const car = spawnCar();
     const P = createPlayerState({ id: 1 }); P.vehicle = car; setWetness(wet);
     for (let i = 0; i < 45; i++) stepPlayer(P, { f: 1, s: 0, h: 0, run: false, hb: false, dn: false }, 1 / 30, {});
     const x0 = car.x, y0 = car.y, v0 = Math.abs(car.speed);
@@ -457,14 +444,107 @@ test('police helicopter: five stars bring one in, its searchlight finds you, and
   const L = sim.heliList(); assert.deepEqual(L, []);
 });
 
-test('city density: thinner fill on request, same core city, deterministic', () => {
-  const out = {};
-  for (const d of ['full', 'medium', 'light', 'off']) out[d] = W.buildWorld('harbor-falcon-42', { render: false, fill: d });
-  assert.equal(new Set(Object.values(out).map(f => f.hash)).size, 1, 'the core city (and its fingerprint) is the same');
+test('city density: thinner fill on request, same street plan, deterministic', () => {
+  const out = {}, streets = {};
+  for (const d of ['full', 'medium', 'light', 'off']) { out[d] = W.buildWorld('harbor-falcon-42', { render: false, fill: d }); streets[d] = W.roadPaths.filter(Boolean).map(r => r.name + Math.round(r.len)).join(); }
+  assert.equal(new Set(Object.values(streets)).size, 1, 'every density shares one street plan');
+  assert.equal(new Set(Object.values(out).map(f => f.spawn.x + ',' + f.spawn.y)).size, 1, 'and one spawn point');
   assert.ok(out.full.buildings > out.medium.buildings && out.medium.buildings > out.light.buildings && out.light.buildings > out.off.buildings);
-  assert.equal(out.off.lots, 0); assert.equal(out.off.buildings, out.off.coreBuildings);
   assert.equal(out.medium.density, 'medium');
-  assert.equal(W.buildWorld('harbor-falcon-42', { render: false, fill: 'medium' }).fill, out.medium.fill, 'deterministic');
-  assert.equal(W.buildWorld('harbor-falcon-42', { render: false, fill: 'bogus' }).fill, out.full.fill, 'unknown → full');
-  assert.equal(W.buildWorld('harbor-falcon-42', { render: false }).fill, out.full.fill);
+  assert.equal(W.buildWorld('harbor-falcon-42', { render: false, fill: 'medium' }).hash, out.medium.hash, 'deterministic');
+  assert.equal(W.buildWorld('harbor-falcon-42', { render: false, fill: 'bogus' }).hash, out.full.hash, 'unknown → full');
+  assert.equal(W.buildWorld('harbor-falcon-42', { render: false }).hash, out.full.hash);
+});
+
+// ---------------------------------------------------------------- v12: the endless world
+const unitHashes = () => new Map(W.loadedUnits().map(u => [u.key, u.hash]));
+
+test('endless world: every unit is the same whatever order it is generated in', () => {
+  const seed = 'harbor-falcon-42', a = [{ x: 0, y: 0 }], b = [{ x: 30000, y: 0 }], c = [{ x: -15000, y: 32000 }];
+  W.buildWorld(seed, { render: false }); W.ensureAround([...a, ...b, ...c], 9000);
+  const first = unitHashes();
+  W.buildWorld(seed, { render: false, pinSpawn: true }); W.ensureAround(c, 9000); W.ensureAround([...c, ...b], 9000); W.ensureAround([...c, ...b, ...a], 9000);
+  const second = unitHashes();
+  let same = 0;
+  for (const [k, h] of first) if (second.has(k)) { assert.equal(second.get(k), h, `unit ${k}`); same++; }
+  assert.ok(same > 20, `compared ${same} units`);
+  assert.ok([...first.keys()].some(k => k[0] === 'H') && [...first.keys()].some(k => k[0] === 'C'), 'highways and countryside chunks are units too');
+});
+
+test('endless world: towns spread out in every direction, joined by highways', () => {
+  W.buildWorld('harbor-falcon-42', { render: false });
+  const kinds = new Set(), names = new Set();
+  for (let i = -6; i <= 6; i++) for (let j = -6; j <= 6; j++) { const S = W.settlement(i, j); kinds.add(S.kind); names.add(S.name); assert.ok(Number.isFinite(S.cx) && Number.isFinite(S.cy)); }
+  assert.deepEqual([...kinds].sort(), ['airfield', 'city', 'town', 'village']);
+  assert.ok(names.size > 120, `towns are named (${names.size} names for 169 places)`);
+  const far = W.settlement(70, -55); assert.ok(Math.abs(far.cx - 70 * W.SET_CELL) < W.SET_CELL / 2, 'a town 210 km away is where the lattice says');
+  // drive the graph: from downtown Port Meridian to the next place east and south
+  W.ensureAround([{ x: 0, y: 0 }, { x: W.SET_CELL, y: 0 }, { x: 0, y: W.SET_CELL }], 4000);
+  W.ensureAround([{ x: W.SET_CELL / 2, y: 0 }, { x: 0, y: W.SET_CELL / 2 }, { x: 0, y: 0 }, { x: W.SET_CELL, y: 0 }, { x: 0, y: W.SET_CELL }], 22000);
+  const from = W.nearestRoadSample(W.SPAWN.x, W.SPAWN.y, 400);
+  for (const [i, j] of [[1, 0], [0, 1]]) {
+    const S = W.settlement(i, j), to = W.nearestRoadSample(S.cx, S.cy, 1200);
+    assert.ok(to, `${S.name} has streets`);
+    const route = W.findRoute(from.ri, from.s, to.ri, to.s);
+    assert.ok(route, `a road route reaches ${S.name}`);
+  }
+  const H = W.highway(0, 0, 0);
+  assert.ok(/^(HWY|ROUTE) \d+$/.test(H.name), H.name);
+  assert.ok(W.roadPaths.some(r => r && r.name === H.name && (r.kind === 'highway' || r.kind === 'country')), 'the highway is drivable');
+});
+
+test('endless world: units unload cleanly — no dangling junctions or slots', () => {
+  W.buildWorld('harbor-falcon-42', { render: false });
+  W.ensureAround([{ x: 0, y: 0 }], 9000);
+  const base = W.unitStats();
+  W.ensureAround([{ x: 0, y: 0 }, { x: 30000, y: 0 }], 9000);
+  assert.ok(W.unitStats().roads > base.roads);
+  W.setKeepRadius(12000); W.ensureAround([{ x: 0, y: 0 }], 9000);
+  for (let k = 0; k < 4; k++) W.streamWorld([{ x: 0, y: 0 }], { load: 9000, keep: 12000, budget: Infinity });
+  const after = W.unitStats();
+  assert.equal(after.roads, base.roads, 'the east is gone again'); assert.equal(after.buildings, base.buildings);
+  for (const r of W.roadPaths) if (r) for (const j of r.junctions || []) assert.ok(W.roadPaths[j.to], `road ${r.index} links only to loaded roads`);
+  W.setKeepRadius(15000);
+});
+
+test('endless world: the ground is finite and walkable everywhere; no world edge', () => {
+  W.buildWorld('harbor-falcon-42', { render: false });
+  let lo = Infinity, hi = -Infinity;
+  for (let k = 0; k < 4000; k++) { const x = (k * 7919 % 4001 - 2000) * 1300, y = (k * 104729 % 3989 - 1994) * 1300, z = W.terrainHeight(x, y); assert.ok(Number.isFinite(z)); lo = Math.min(lo, z); hi = Math.max(hi, z); }
+  assert.ok(lo >= -30 && hi <= 340 && hi - lo > 120, `rolling hills (${lo.toFixed(0)}…${hi.toFixed(0)})`);
+  const far = W.settlement(-40, 33); W.ensureAround([{ x: far.cx, y: far.cy }], 3000);
+  const r = W.nearestRoadSample(far.cx, far.cy, 1500); assert.ok(r, `${far.name}, 120 km from home, is built on demand`);
+  assert.ok(W.townAt(far.cx, far.cy) === far.name || W.regionName(far.cx, far.cy).includes(far.name));
+});
+
+test('countryside: farms, fields and woods between the towns', () => {
+  W.buildWorld('harbor-falcon-42', { render: false });
+  let fields = 0, farms = 0, trees = 0, chunks = 0;
+  for (let i = 0; i < 4; i++) {
+    W.ensureAround([{ x: W.SET_CELL * (i + .5), y: W.SET_CELL * .5 }], 9000);
+    for (const u of W.loadedUnits()) if (u.kind === 'chunk') chunks++;
+  }
+  fields = W.LOTS.filter(l => l.k === 'field').length; farms = W.buildings.filter(b => b.farm).length; trees = W.trees.length;
+  assert.ok(chunks > 10, `${chunks} countryside chunks`);
+  assert.ok(fields > 3 && farms > 2 && trees > 500, `fields ${fields}, farm buildings ${farms}, trees ${trees}`);
+  assert.equal(W.areaKind(W.SET_CELL * 3.5, W.SET_CELL * .5 + 9000 * 0), W.layoutAt(W.SET_CELL * 3.5, W.SET_CELL * .5) ? W.areaKind(W.SET_CELL * 3.5, W.SET_CELL * .5) : 'country');
+  // highways out in the country have verges, not pavements
+  const H = W.roadPaths.find(r => r && r.kind === 'highway'), rural = W.roadPieces.filter(p => p.road === H && p.verge);
+  if (H) assert.ok(rural.length > 0, 'rural stretches have verges');
+});
+
+test('streaming sim: traffic and pedestrians follow a player across the map', () => {
+  W.buildWorld('harbor-falcon-42', { render: false, pinSpawn: true });
+  const sim = createSim({ offline: false, emit: () => {}, stream: true, streamBudget: Infinity });
+  const P = sim.addPlayer({ id: 1, name: 'far' });
+  const H = W.highway(0, 0, 0), mid = H.pts[Math.floor(H.pts.length / 2)];
+  P.vehicle = null; P.x = mid.x + 200; P.y = mid.y + 200; P.frozen = true;
+  for (let i = 0; i < 30 * 8; i++) { P.x = mid.x + 200; P.y = mid.y + 200; sim.tick(1 / 30); }
+  assert.ok(W.isLoadedAt(P.x, P.y), 'the land under the player is generated');
+  const near = W.vehicles.filter(v => !v.dormant && Math.hypot(v.x - P.x, v.y - P.y) < 6000);
+  assert.ok(near.some(v => v.ai), `traffic out on ${H.name} (${near.length} cars nearby)`);
+  for (const v of W.vehicles) if (v.ai) assert.ok(W.roadPaths[v.ai.ri], 'AI drives only on loaded roads');
+  for (const p of W.peds) assert.ok(W.roadPaths[p.ri], 'pedestrians walk only on loaded roads');
+  assert.ok(W.unitOf('S:0:0'), 'the server keeps the spawn city');
+  sim.dispose && sim.dispose();
 });

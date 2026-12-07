@@ -12,7 +12,8 @@ if [[ -f "$CONFIG_FILE" ]]; then
 fi
 
 echo "=== Port Meridian containers ==="
-docker ps --all --filter 'name=^/port-meridian-' --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
+PREFIX="${PM_CONTAINER_PREFIX:-port-meridian}"
+docker ps --all --filter "name=^/${PREFIX}-" --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
 
 echo
 echo "=== Game server health ==="

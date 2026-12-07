@@ -3,7 +3,7 @@
 // {id, t0, …impulse}; the pose at any later time is a pure function of that
 // record and the clock, so the server sends each knock once and every client
 // animates the same tumble without per-tick traffic.
-import { PROPS, propsNear, TYPES, hitBuilding, riverShoreX, clamp } from './world.js';
+import { propsNear, TYPES, hitBuilding, clamp } from './world.js';
 
 const G = 185;
 // r: radius · hl: half-length for long props (along p.a) · knock: impact speed that topples it
@@ -96,7 +96,7 @@ export function makeKnock(p, ivx, ivy, sp, t, r1 = .5, kicked = false) {
   let f = 1;
   for (let i = 1; i <= 10; i++) {
     const q = i / 10, x = p.x + vx * S.tau * q, y = p.y + vy * S.tau * q;
-    if (hitBuilding(x, y, 3, 3) || x > riverShoreX(y) - 12) { f = (i - 1) / 10; break; }
+    if (hitBuilding(x, y, 3, 3)) { f = (i - 1) / 10; break; }
   }
   k.vx = +(vx * f).toFixed(1); k.vy = +(vy * f).toFixed(1);
   k.vz = +clamp(sp * S.lift + (kicked ? 30 : 0), 12, 170).toFixed(1);
@@ -124,4 +124,4 @@ export function propPose(p, k, t) {
   const settle = Math.min(1, dt / .45), roll = S.lie ? S.lie * (settle * settle * (3 - 2 * settle)) : 0;
   return { x, y, z, yaw, tilt: roll, tdir: k.dir + (k.spin > 0 ? .5 : -.5), age: dt, airborne: z > .5 };
 }
-export const propById = id => PROPS[id];
+export { propOf as propById } from './world.js';

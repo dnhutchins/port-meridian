@@ -6,7 +6,11 @@ import os from 'node:os';
 import path from 'node:path';
 import WebSocket from 'ws';
 import { decodeSnapshot } from '../../../packages/shared/src/protocol.js';
-import { PROTOCOL_VERSION } from '../../../packages/shared/src/index.js';
+import { PROTOCOL_VERSION, GAME_VERSION } from '../../../packages/shared/src/index.js';
+import * as W from '../../../packages/shared/src/world.js';
+
+// What the server should build for this seed: the same pure function of the seed, run here.
+const expected = density => W.buildWorld('harbor-falcon-42', { render: false, fill: density, pinSpawn: true });
 
 const ORIGIN = 'http://game.test';
 async function startServer(env = {}) {
@@ -17,34 +21,8 @@ async function startServer(env = {}) {
     env: { ...process.env, PORT: String(port), PM_DATA_DIR: dir, ALLOWED_ORIGINS: ORIGIN, PM_ROOM_IDLE_SECONDS: '5', ...env },
     stdio: ['ignore', 'pipe', 'pipe']
   });
-  let stderr = '';
-  proc.stderr.setEncoding('utf8');
-  proc.stderr.on('data', chunk => { stderr += chunk; });
-  let healthy = false;
-  for (let i = 0; i < 100; i++) {
-    try {
-      const r = await fetch(`http://127.0.0.1:${port}/health`);
-      if (r.ok) { healthy = true; break; }
-    } catch { /* server is still starting */ }
-    if (proc.exitCode !== null || proc.signalCode !== null) break;
-    await new Promise(r => setTimeout(r, 100));
-  }
-  if (!healthy) {
-    if (proc.exitCode === null && proc.signalCode === null) {
-      await new Promise(resolve => { proc.once('exit', resolve); proc.kill('SIGTERM'); });
-    }
-    fs.rmSync(dir, { recursive: true, force: true });
-    throw new Error(`test server failed to become healthy on port ${port}${stderr ? `: ${stderr.trim()}` : ''}`);
-  }
-  return {
-    port, dir,
-    stop: async () => {
-      if (proc.exitCode === null && proc.signalCode === null) {
-        await new Promise(resolve => { proc.once('exit', resolve); proc.kill('SIGTERM'); });
-      }
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  };
+  for (let i = 0; i < 100; i++) { try { const r = await fetch(`http://127.0.0.1:${port}/health`); if (r.ok) break; } catch { /* starting */ } await new Promise(r => setTimeout(r, 100)); }
+  return { port, dir, stop: () => new Promise(r => { proc.once('exit', r); proc.kill('SIGTERM'); }) };
 }
 function client(port, join, origin = ORIGIN) {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/port_meridian`, { origin });
@@ -70,8 +48,10 @@ test('join → welcome with world fingerprint, binary snapshots, input acks and 
   const s = await startServer();
   try {
     const a = await client(s.port, { token: 'a'.repeat(32) }).ready;
-    assert.equal(a.welcome.fingerprint.hash, 'd49d2d80', 'server generated the city itself from the seed');
-    assert.equal(a.welcome.catalog.length, a.welcome.fingerprint.vehicles, "every vehicle (traffic, parked and lot cars) is in the catalog");
+    const fp = expected('full');
+    assert.equal(a.welcome.fingerprint.hash, fp.hash, 'server generated the city itself from the seed');
+    assert.equal(a.welcome.fingerprint.town, 'PORT MERIDIAN'); assert.equal(a.welcome.fingerprint.generator, 12);
+    assert.ok(a.welcome.catalog.every(v => !v.dormant), 'dormant parked cars stay out of the catalog (the client builds them from the seed)');
     let q = 0; const timer = setInterval(() => a.send({ t: 'cmd', c: [{ q: ++q, dt: 1 / 30, f: 1, s: 0, h: 0 }] }), 33);
     a.send({ t: 'e' });
     await wait(1500); clearInterval(timer);
@@ -80,10 +60,12 @@ test('join → welcome with world fingerprint, binary snapshots, input acks and 
     assert.ok(snap.ack > 20, 'server acknowledges processed input sequence numbers');
     assert.ok(snap.self.inVehicle && snap.self.vehicle, 'driver receives full vehicle state for reconciliation');
     assert.ok(Math.min(...a.snaps.map(x => x.vehicles.length)) < 100, 'interest management trims far-away vehicles');
+    assert.ok(snap.vehicles.length > 3, `traffic streams in around the player (${snap.vehicles.length} cars in view)`);
+    assert.ok(a.msgs.some(m => m.t === 'spawn'), 'new cars are announced as they appear');
     const avg = a.snaps.reduce((n, x) => n + x.bytes, 0) / a.snaps.length;
     assert.ok(avg < 4000, `snapshots stay small (avg ${Math.round(avg)} bytes)`);
     const health = await (await fetch(`http://127.0.0.1:${s.port}/health`)).json();
-    assert.equal(health.activeRooms, 1); assert.equal(health.activePlayers, 1); assert.equal(health.version, '11.1');
+    assert.equal(health.activeRooms, 1); assert.equal(health.activePlayers, 1); assert.equal(health.version, GAME_VERSION);
     await a.close();
   } finally { await s.stop(); }
 });
@@ -101,7 +83,7 @@ test('rejects foreign origins, wrong protocol, and caps concurrent cities', asyn
   } finally { await s.stop(); }
 });
 
-test('chat and pings are broadcast between players', async () => {
+test('chat and pings are broadcast; cash and garage persist across sessions by token', async () => {
   const s = await startServer();
   try {
     const token = 'b'.repeat(32);
@@ -112,6 +94,8 @@ test('chat and pings are broadcast between players', async () => {
     assert.equal(chat.text, 'bhi/b there', 'markup characters are stripped');
     assert.equal(ping.name, 'Persist');
     await b.close(); await a.close(); await wait(300);
+    const db = path.join(s.dir, 'port-meridian.sqlite');
+    assert.ok(fs.existsSync(db) || fs.existsSync(path.join(s.dir, 'port-meridian.json')), 'profile store written');
     const scores = await (await fetch(`http://127.0.0.1:${s.port}/scores?seed=harbor-falcon-42`)).json();
     assert.equal(scores.seed, 'harbor-falcon-42');
   } finally { await s.stop(); }
@@ -181,8 +165,9 @@ test('v11: server weather + city density reach the client in the welcome', async
     assert.equal(a.welcome.weather, 'rain', 'pinned weather is announced');
     assert.equal(a.welcome.density, 'light');
     assert.equal(a.welcome.fingerprint.density, 'light', 'the server built the light city');
-    assert.equal(a.welcome.fingerprint.hash, 'd49d2d80', 'same core city');
-    assert.equal(a.welcome.catalog.length, a.welcome.fingerprint.vehicles);
+    const fp = expected('light'), full = expected('full');
+    assert.equal(a.welcome.fingerprint.hash, fp.hash, 'the light version of the same city');
+    assert.deepEqual(fp.spawn, full.spawn, 'same street plan and spawn');
     await a.close();
   } finally { await s.stop(); }
   const t = await startServer({ PM_WEATHER: 'nonsense' });

@@ -17,10 +17,9 @@ function rankRows(rows, limit) {
   return out;
 }
 
-export async function openStore(dir, { forceJson = false } = {}) {
+export async function openStore(dir) {
   try { fs.mkdirSync(dir, { recursive: true }); } catch { /* reported below */ }
   try {
-    if (forceJson) throw new Error('JSON storage explicitly requested');
     const { DatabaseSync } = await import('node:sqlite');
     const db = new DatabaseSync(path.join(dir, 'port-meridian.sqlite'));
     db.exec(`PRAGMA journal_mode=WAL;
@@ -51,8 +50,7 @@ export async function openStore(dir, { forceJson = false } = {}) {
       close() { try { db.close(); } catch { /* ignore */ } }
     };
   } catch (error) {
-    if (forceJson) console.info('[store] JSON file storage explicitly requested.');
-    else console.warn(`[store] SQLite unavailable (${error.message}); using JSON file storage.`);
+    console.warn(`[store] SQLite unavailable (${error.message}); using JSON file storage.`);
   }
   const file = path.join(dir, 'port-meridian.json');
   let data = { profiles: {}, scores: [], ghosts: {} };

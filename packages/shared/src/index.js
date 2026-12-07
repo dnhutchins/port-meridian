@@ -1,14 +1,13 @@
-export const GAME_VERSION = '11.1';
-export const PROTOCOL_VERSION = 8;
-export const GENERATOR_VERSION = 10;
-export const WORLD_BOUNDS = Object.freeze({ width: 14080, height: 11440 });
+export const GAME_VERSION = '12.0';
+export const PROTOCOL_VERSION = 9;
+export const GENERATOR_VERSION = 12;
 export const CITY_LAYOUT_SCALE = 2.2; // 2.2× each dimension = 4.84× world area.
 export const WORLD_TO_METERS = 0.1;
 export const VEHICLE_SPEED_LIMITS = Object.freeze({
   compact: 290, sport: 410, pickup: 270, van: 255,
   truck: 205, bus: 190, tow: 240, plane: 520
 });
-export const DEFAULT_CITY_SEED = 'port-meridian-8';
+export const DEFAULT_CITY_SEED = 'port-meridian-12';
 export const SIMULATION_HZ = 30;
 export const SNAPSHOT_HZ = 15;
 export const MAX_PLAYERS_PER_ROOM = 24;

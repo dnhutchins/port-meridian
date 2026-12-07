@@ -1,17 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CITY_LAYOUT_SCALE, GENERATOR_VERSION, WORLD_BOUNDS, WORLD_TO_METERS } from '../../../packages/shared/src/index.js';
+import { CITY_LAYOUT_SCALE, GENERATOR_VERSION, WORLD_TO_METERS, GAME_VERSION, PROTOCOL_VERSION } from '../../../packages/shared/src/index.js';
+import * as W from '../../../packages/shared/src/world.js';
 
-test('v8 city expands both horizontal dimensions by 2.2x (4.84x area)', () => {
-  assert.equal(GENERATOR_VERSION, 10);
-  assert.equal(WORLD_BOUNDS.width, 14080);
-  assert.equal(WORLD_BOUNDS.height, 11440);
-  assert.equal(CITY_LAYOUT_SCALE, 2.2);
-  assert.equal(WORLD_BOUNDS.width / 6400, CITY_LAYOUT_SCALE);
-  assert.equal(WORLD_BOUNDS.height / 5200, CITY_LAYOUT_SCALE);
-  assert.equal((WORLD_BOUNDS.width * WORLD_BOUNDS.height) / (6400 * 5200), 4.84);
+test('v12: the endless-world generator, with towns on a 3 km lattice', () => {
+  assert.equal(GENERATOR_VERSION, 12); assert.equal(GAME_VERSION, '12.0'); assert.equal(PROTOCOL_VERSION, 9);
+  assert.equal(CITY_LAYOUT_SCALE, 2.2, 'city blocks keep the v8 scale');
+  assert.equal(W.SET_CELL * WORLD_TO_METERS, 3000, 'a settlement every ~3 km');
+  assert.ok(W.WORLD_LIMIT * WORLD_TO_METERS >= 300000, 'the world runs for hundreds of kilometres each way');
 });
 
-test('expanding the map does not change the physical unit scale', () => {
+test('the physical unit scale is unchanged', () => {
   assert.equal(WORLD_TO_METERS, 0.1);
 });

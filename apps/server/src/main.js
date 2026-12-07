@@ -11,7 +11,6 @@ import {
 } from '../../../packages/shared/src/index.js';
 
 const PORT = Number(process.env.PORT) || 8000;
-const LISTEN_ADDRESS = process.env.PM_LISTEN_ADDRESS || '0.0.0.0';
 const MAX_ROOMS = Math.max(1, Number(process.env.PM_MAX_ROOMS) || 8);
 const MAX_PLAYERS = Math.min(MAX_PLAYERS_PER_ROOM, Math.max(1, Number(process.env.PM_MAX_PLAYERS) || MAX_PLAYERS_PER_ROOM));
 const ROOM_IDLE_MS = Math.max(5, Number(process.env.PM_ROOM_IDLE_SECONDS) || 90) * 1000;
@@ -118,7 +117,8 @@ const server = http.createServer(async (req, res) => {
     try { return json(res, 200, { seed, boards: store.topScores(seed, 5) }); } catch (e) { return json(res, 500, { error: e.message }); }
   }
   if (url.pathname === '/ghost') {
-    const seed = normalizeCitySeed(url.searchParams.get('seed')), race = Number(url.searchParams.get('race')) | 0;
+    const seed = normalizeCitySeed(url.searchParams.get('seed')), race = Number(url.searchParams.get('race'));
+    if (!Number.isSafeInteger(race)) return json(res, 400, { error: 'Bad race' });
     const g = store.getGhost(seed, race);
     return g ? json(res, 200, { seed, race, ...g }) : json(res, 404, { error: 'No ghost yet' });
   }
@@ -184,6 +184,6 @@ function onSocket(ws, roomId) {
   ws.on('error', () => {});
 }
 
-server.listen(PORT, LISTEN_ADDRESS, () => console.log(`[port-meridian] v${GAME_VERSION} listening on ${LISTEN_ADDRESS}:${PORT} · protocol ${PROTOCOL_VERSION} · rooms ≤ ${MAX_ROOMS} · store ${store.kind} (${DATA_DIR})`));
+server.listen(PORT, '0.0.0.0', () => console.log(`[port-meridian] v${GAME_VERSION} listening on :${PORT} · protocol ${PROTOCOL_VERSION} · rooms ≤ ${MAX_ROOMS} · store ${store.kind} (${DATA_DIR})`));
 const shutdown = () => { console.log('[port-meridian] shutting down'); for (const r of rooms.values()) closeRoom(r, 'Server restarting'); setTimeout(() => { store.close(); process.exit(0); }, 400); };
 process.on('SIGTERM', shutdown); process.on('SIGINT', shutdown);

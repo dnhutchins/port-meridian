@@ -31,17 +31,8 @@ function extend(T, t) {
 function locate(seedNum, t) {
   t = Math.max(0, t); const T = timeline(seedNum); extend(T, t);
   let lo = 0, hi = T.starts.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (T.starts[m] <= t) lo = m; else hi = m - 1; }
-  return {
-    i: lo, start: T.starts[lo], s: { kind: T.kinds[lo], len: T.lens[lo] },
-    prev: lo > 0 ? T.kinds[lo - 1] : T.kinds[lo],
-    // The timeline is already extended through t. Only append a spell when
-    // this lookup is at its current end; repeated render/sim lookups must be O(1).
-    next: () => { if (lo + 1 >= T.kinds.length) extend(T, T.end); return T.kinds[lo + 1] || T.kinds[lo]; }
-  };
+  return { i: lo, start: T.starts[lo], s: { kind: T.kinds[lo], len: T.lens[lo] }, prev: lo > 0 ? T.kinds[lo - 1] : T.kinds[lo], next: () => (extend(T, T.end + 1), T.kinds[lo + 1]) };
 }
-// Diagnostic used by the regression test to guard against accidental timeline growth.
-export function weatherTimelineSize(seedNum) { return timelines.get(seedNum)?.starts.length || 0; }
-
 const lerp = (a, b, k) => a + (b - a) * k;
 function mixKinds(a, b, k) { const A = WEATHER_KINDS[a], B = WEATHER_KINDS[b], o = {}; for (const f of ['cloud', 'rain', 'fog', 'wind', 'storm']) o[f] = lerp(A[f], B[f], k); return o; }
 

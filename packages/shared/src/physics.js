@@ -3,8 +3,8 @@
 // same code authoritatively. Input commands carry their own dt so a client can
 // replay unacknowledged commands after a correction and land in the same place.
 import {
-  TYPES, WORLD, RAMPS, clamp, angleWrap, hitBuilding, playerGround, groundZ, physGround,
-  surfaceOffset, riverShoreX, vehCircles, inRampRect
+  TYPES, WORLD_LIMIT, clamp, angleWrap, hitBuilding, playerGround, groundZ, physGround,
+  surfaceOffset, vehCircles, rampAt
 } from './world.js';
 
 export const STUNT_G = 185;          // gravity in world units/s² (arcade-floaty, ~1.9 g)
@@ -28,14 +28,9 @@ export function initVehicleZ(v) {
   v.z = physGround(v.x, v.y); v.vz = 0; v.surf = surfaceOffset(v.x, v.y);
   v.pitch = v.pitch || 0; v.roll = v.roll || 0; v.air = false; v.airT = 0;
 }
-function rampIndexAt(x, y) {
-  for (let i = 0; i < RAMPS.length; i++) {
-    const r = RAMPS[i], dx = x - r.x, dy = y - r.y;
-    if (dx * dx + dy * dy > (r.rad + 30) ** 2) continue;
-    if (inRampRect(r, x, y, 24) !== null) return i;
-  }
-  return -1;
-}
+const LIM = WORLD_LIMIT - 1000;
+// The stunt ramp a car just left (its id; -1 for none), for jump records.
+function rampIndexAt(x, y) { const r = rampAt(x, y, 24); return r ? r.id : -1; }
 
 // Pitch/roll from four ground samples under the wheels (springy suspension feel).
 export function updateAttitude(v, dt, driven) {
@@ -143,7 +138,7 @@ export function stepVehicle(v, cmd, dt, hooks) {
     if (impact > 90) applyCrash(v, impact * .75, hooks);
     else if (v.bumpCooldown <= 0) { hooks?.blocked?.(v); v.bumpCooldown = .8; }
   } else {
-    v.y = clamp(ny, 20, WORLD.h - 20); v.x = clamp(nx, 20, v.alt > 35 ? WORLD.w - 20 : riverShoreX(v.y) - 42);
+    v.y = clamp(ny, -LIM, LIM); v.x = clamp(nx, -LIM, LIM);
   }
   if (!v.air && hooks?.props) hooks.props(v);                      // street furniture (v10.1)
   if (v.type !== 'plane') { verticalPhysics(v, cmd, dt, hooks); updateAttitude(v, dt, true); }
@@ -164,8 +159,8 @@ export function stepFoot(P, cmd, dt, hooks) {
   const maxSpeed = cmd.run ? FOOT_RUN : FOOT_WALK, moving = mag > 0, blend = 1 - Math.exp(-dt * (moving ? 9.5 : 12.5));
   P.vx += (mx * maxSpeed - P.vx) * blend; P.vy += (my * maxSpeed - P.vy) * blend;
   const nx = P.x + P.vx * dt, ny = P.y + P.vy * dt, g0 = groundZ(P.x, P.y);
-  if (!hitBuilding(nx, P.y, 10, 9) && groundZ(nx, P.y) - g0 < 7) P.x = clamp(nx, 18, riverShoreX(P.y) - 34); else P.vx = 0;
-  if (!hitBuilding(P.x, ny, 10, 9) && groundZ(P.x, ny) - groundZ(P.x, P.y) < 7) P.y = clamp(ny, 18, WORLD.h - 18); else P.vy = 0;
+  if (!hitBuilding(nx, P.y, 10, 9) && groundZ(nx, P.y) - g0 < 7) P.x = clamp(nx, -LIM, LIM); else P.vx = 0;
+  if (!hitBuilding(P.x, ny, 10, 9) && groundZ(P.x, ny) - groundZ(P.x, P.y) < 7) P.y = clamp(ny, -LIM, LIM); else P.vy = 0;
   if (hooks?.footProps) hooks.footProps(P);
 }
 
