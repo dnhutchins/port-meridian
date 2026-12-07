@@ -29,11 +29,15 @@
   .speed small{font-size:9px;color:#94a6b8;letter-spacing:.1em;margin-left:3px}
   .meter{height:4px;background:rgba(255,255,255,.1);border-radius:4px;margin-top:11px;overflow:hidden}
   .meterfill{height:100%;width:0;background:linear-gradient(90deg,#42c8c9,#f4c66b);border-radius:4px;transition:width .12s}
-  .radio{display:flex;align-items:center;gap:9px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
-  .radioicon{width:28px;height:28px;border-radius:8px;background:rgba(100,228,232,.12);color:var(--cyan);display:grid;place-items:center;font-size:14px}
-  .radiotext{min-width:0;flex:1}.station{font-size:11px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.track{font-size:9px;color:#92a4b8;margin-top:2px}
-  .radiobutton{pointer-events:auto;border:1px solid var(--line);background:rgba(255,255,255,.07);color:#dce8f1;border-radius:7px;width:26px;height:25px;cursor:pointer;font-size:12px}
+  .radio{display:flex;align-items:center;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+  .radioicon{width:28px;height:28px;flex:0 0 28px;border-radius:8px;background:rgba(100,228,232,.12);color:var(--cyan);display:grid;place-items:center;font-size:14px}
+  .radiotext{min-width:0;flex:1}.station{font-size:11px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.track{font-size:9px;color:#c1cfdb;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.track.genre{font-size:8px;color:#8196aa}
+  .radio-buttons{display:flex;gap:3px;flex:0 0 auto}
+  .radiobutton{pointer-events:auto;border:1px solid var(--line);background:rgba(255,255,255,.07);color:#dce8f1;border-radius:7px;width:24px;height:25px;cursor:pointer;font-size:12px;padding:0}
   .radiobutton:hover{background:rgba(255,255,255,.15)}
+  .radio-volume{display:flex;align-items:center;gap:7px;margin-top:7px;color:#8296aa;font-size:8px;letter-spacing:.12em}
+  .radio-volume input{pointer-events:auto;flex:1;min-width:0;height:14px;accent-color:#64d9dc;cursor:pointer}
+  .radio-volume output{min-width:28px;text-align:right;color:#aab9c8;font-size:8px;font-variant-numeric:tabular-nums}
   .toast{position:absolute;left:50%;bottom:28px;transform:translate(-50%,14px);opacity:0;padding:9px 14px;border-radius:9px;background:rgba(8,14,22,.9);border:1px solid rgba(255,255,255,.16);font-size:11px;color:#e7eff7;letter-spacing:.02em;transition:opacity .2s,transform .2s;white-space:nowrap}
   .toast.show{opacity:1;transform:translate(-50%,0)}
   .objective{position:absolute;left:50%;top:18px;transform:translateX(-50%);padding:8px 13px;font-size:10px;color:#ced9e5;letter-spacing:.08em;white-space:nowrap}

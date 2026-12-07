@@ -13,11 +13,18 @@ set -a
 source "$CONFIG_FILE"
 set +a
 
-PM_SERVER_IMAGE="${PM_SERVER_IMAGE:-port-meridian-server:v8.5}"
-PM_CLIENT_IMAGE="${PM_CLIENT_IMAGE:-port-meridian-client:v8.5}"
+PM_SERVER_IMAGE="${PM_SERVER_IMAGE:-port-meridian-server:v8.6}"
+PM_CLIENT_IMAGE="${PM_CLIENT_IMAGE:-port-meridian-client:v8.6}"
 PM_BUILD_NETWORK="${PM_BUILD_NETWORK-}"
+PM_FETCH_SOUNDTRACK="${PM_FETCH_SOUNDTRACK:-1}"
 
 cd "$ROOT_DIR"
+if [[ "$PM_FETCH_SOUNDTRACK" != "0" ]]; then
+  echo "Fetching locally hosted CC0 radio tracks..."
+  "$ROOT_DIR/scripts/fetch-soundtrack.sh"
+else
+  echo "Skipping soundtrack download (PM_FETCH_SOUNDTRACK=0)."
+fi
 BUILD_NETWORK_ARGS=()
 if [[ -n "$PM_BUILD_NETWORK" ]]; then
   BUILD_NETWORK_ARGS=(--network "$PM_BUILD_NETWORK")

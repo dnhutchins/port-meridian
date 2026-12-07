@@ -1,4 +1,5 @@
 import { createMultiplayerClient } from './network.js';
+import { createRadioController, RADIO_STATIONS } from './audio/radio.js';
 import { CITY_LAYOUT_SCALE, hashSeed as sharedHashSeed, normalizeCitySeed, WORLD_BOUNDS } from '@port-meridian/shared';
 
 
@@ -2534,20 +2535,30 @@ function updateHUD(dt){
 }
 
 // ===========================================================================
-// AUDIO: procedural radio, engine, horn, crash
+// AUDIO: locally hosted CC0 radio playlists plus procedural vehicle/SFX audio
 // ===========================================================================
-const stations=[
-  {name:'MERIDIAN FM',genre:'Low-key beats · 88.4',bpm:82,wave:'sine',scale:[0,3,5,7,10,12],root:110,volume:.13},
-  {name:'COASTLINE RADIO',genre:'After-dark synth · 101.2',bpm:112,wave:'triangle',scale:[0,2,4,7,9,12],root:82.41,volume:.11},
-  {name:'WXRK CITY BEAT',genre:'Uptown funk · 104.7',bpm:102,wave:'square',scale:[0,2,5,7,9,12],root:98,volume:.075}
-];
-let stationIndex=0,audioCtx=null,master=null,radioBus=null,sfxBus=null,engineGain=null,engineOsc=null,engineOsc2=null,radioTimer=null,radioStep=0,muted=false;
+const stations=RADIO_STATIONS;
+let stationIndex=0,audioCtx=null,master=null,sfxBus=null,engineGain=null,engineOsc=null,engineOsc2=null,muted=false;
+const radioPlayer=createRadioController({
+  onTrackChange:({station,stationIndex:index,track})=>{
+    stationIndex=index;
+    $('stationName').textContent=station.name;
+    $('stationTrack').textContent=track?`${track.title} — ${track.artist}`:'Selecting track…';
+    $('stationGenre').textContent=muted?`RADIO MUTED · ${station.frequency}`:`${station.genre} · ${station.frequency}`;
+    $('radioMute').textContent=muted?'♪':'M';
+    $('radioMute').setAttribute('aria-label',muted?'Unmute radio':'Mute radio');
+  },
+  onStatus:message=>{
+    if(message&&message!=='ON AIR')$('stationTrack').title=message;
+  },
+  fadeSeconds:3.2,
+  initialVolume:.58
+});
 function initAudio(){
   if(audioCtx)return true;
   const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return false;
   try{audioCtx=new AC();}catch(e){return false;}
   master=audioCtx.createGain();master.gain.value=.9;master.connect(audioCtx.destination);
-  radioBus=audioCtx.createGain();radioBus.gain.value=0;radioBus.connect(master);
   sfxBus=audioCtx.createGain();sfxBus.connect(master);
   const filter=audioCtx.createBiquadFilter();filter.type='lowpass';filter.frequency.value=520;
   engineGain=audioCtx.createGain();engineGain.gain.value=0;
@@ -2558,8 +2569,8 @@ function initAudio(){
   engineOsc.start();engineOsc2.start();
   return true;
 }
-function tone(freq,duration,wave,gain,when=0,bus=radioBus){
-  if(!audioCtx||(bus===radioBus&&muted))return;
+function tone(freq,duration,wave,gain,when=0,bus=sfxBus){
+  if(!audioCtx)return;
   const t=audioCtx.currentTime+when,osc=audioCtx.createOscillator(),amp=audioCtx.createGain();
   osc.type=wave;osc.frequency.setValueAtTime(freq,t);amp.gain.setValueAtTime(.0001,t);amp.gain.exponentialRampToValueAtTime(Math.max(.0002,gain),t+.018);amp.gain.exponentialRampToValueAtTime(.0001,t+duration);
   osc.connect(amp);amp.connect(bus);osc.start(t);osc.stop(t+duration+.03);
@@ -2571,19 +2582,13 @@ function noise(duration,gain,cutoff,bus){
   const s=audioCtx.createBufferSource(),f=audioCtx.createBiquadFilter(),g=audioCtx.createGain();
   f.type='lowpass';f.frequency.value=cutoff;g.gain.value=gain;s.buffer=n;s.connect(f);f.connect(g);g.connect(bus);s.start();
 }
-function kick(){
-  if(!audioCtx||muted)return;
-  const t=audioCtx.currentTime,o=audioCtx.createOscillator(),g=audioCtx.createGain();
-  o.type='sine';o.frequency.setValueAtTime(110,t);o.frequency.exponentialRampToValueAtTime(42,t+.12);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.3,t+.008);g.gain.exponentialRampToValueAtTime(.0001,t+.16);
-  o.connect(g);g.connect(radioBus);o.start(t);o.stop(t+.18);
-}
-function hat(){if(!muted)noise(.05,.045,9000,radioBus);}
 function honk(vol=1){if(!audioCtx)return;tone(392,.32,'square',.05*vol,0,sfxBus);tone(466,.32,'square',.045*vol,0,sfxBus);}
 function honkFrom(v){const d=Math.hypot(v.x-player.x,v.y-player.y);if(d<700)honk(clamp(1-d/700,.15,1)*.8);}
 function crashSound(p){if(!audioCtx)return;noise(.4,clamp(p/320,.08,.4),900,sfxBus);tone(70,.25,'sine',clamp(p/600,.05,.25),0,sfxBus);}
 function thud(p){if(!audioCtx)return;noise(.22,clamp(p/500,.06,.22),400,sfxBus);tone(52,.22,'sine',clamp(p/700,.06,.2),0,sfxBus);}
 function chime(good){if(!audioCtx)return;const b=good?660:330;tone(b,.14,'triangle',.07,0,sfxBus);tone(b*1.25,.14,'triangle',.07,.12,sfxBus);if(good)tone(b*1.5,.22,'triangle',.07,.24,sfxBus);}
 function updateAudio(){
+  radioPlayer.update();
   if(!audioCtx)return;
   const now=audioCtx.currentTime,v=viewVeh();let g=0,f=40;
   if(v&&!paused&&gameStarted){
@@ -2592,29 +2597,29 @@ function updateAudio(){
     else{const r=sp/s.max,gear=Math.min(4,Math.floor(r*5)),fr=r*5-gear;f=(42+fr*62+gear*7+Math.max(0,v.throttle)*8)*(s.mass>2?.72:1);g=.028+Math.abs(v.throttle)*.022;}
   }
   engineGain.gain.setTargetAtTime(g,now,.08);engineOsc.frequency.setTargetAtTime(f,now,.05);engineOsc2.frequency.setTargetAtTime(f*.5,now,.05);
-  radioBus.gain.setTargetAtTime(muted||!gameStarted?0:(viewVeh()?1:.3),now,.2);
-}
-function radioTick(){
-  if(!audioCtx)return;
-  const st=stations[stationIndex],step=radioStep%16,beat=60/st.bpm/2,scale=st.scale,note=scale[(step*3+Math.floor(step/4))%scale.length];
-  if(step%4===0)tone(st.root/2,beat*1.7,'sine',st.volume*.9);
-  if(step%2===0)tone(st.root*Math.pow(2,scale[(step+2)%scale.length]/12),beat*.72,st.wave,st.volume*(stationIndex===2?.65:.42));
-  if(step%4===0)kick();else if(step%4===2&&stationIndex!==0)hat();
-  if(step===4||step===12){tone(st.root*1.5,.08,'triangle',st.volume*.28);if(stationIndex===2)hat();}
-  if(step===7||step===15)tone(st.root*Math.pow(2,(note+12)/12),beat*.9,'sine',st.volume*.22);
-  radioStep++;
 }
 function startRadio(){
-  if(!initAudio())return;
-  try{audioCtx.resume?.();}catch(e){}
-  if(radioTimer)clearInterval(radioTimer);radioStep=0;radioTick();radioTimer=setInterval(radioTick,60/stations[stationIndex].bpm*500);
+  if(initAudio()){try{audioCtx.resume?.();}catch(e){}}
+  radioPlayer.start();
 }
 function setStation(index){
-  stationIndex=(index+stations.length)%stations.length;const st=stations[stationIndex];
-  $('stationName').textContent=st.name;$('stationGenre').textContent=muted?'Radio muted':st.genre;
-  if(gameStarted)startRadio();
+  const wasPlaying=radioPlayer.getState().playing;
+  radioPlayer.setStation(index);
+  stationIndex=radioPlayer.getState().stationIndex;
+  if(gameStarted&&!wasPlaying)startRadio();
 }
-function toggleMute(){muted=!muted;$('stationGenre').textContent=muted?'Radio muted':stations[stationIndex].genre;}
+function toggleMute(){
+  muted=radioPlayer.toggleMute();
+  const st=stations[stationIndex];
+  $('stationGenre').textContent=muted?'RADIO MUTED':`${st.genre} · ${st.frequency}`;
+  $('radioMute').textContent=muted?'♪':'M';
+  $('radioMute').setAttribute('aria-label',muted?'Unmute radio':'Mute radio');
+}
+$('radioMute').addEventListener('click',toggleMute);
+$('radioVolume').addEventListener('input',e=>{
+  const value=radioPlayer.setVolume(Number(e.target.value));
+  $('radioVolumeValue').textContent=`${Math.round(value*100)}%`;
+});
 $('nextStation').addEventListener('click',()=>setStation(stationIndex+1));
 $('prevStation').addEventListener('click',()=>setStation(stationIndex-1));
 

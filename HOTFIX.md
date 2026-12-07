@@ -1,6 +1,6 @@
 # Port Meridian v8.4 — Third-person camera and look update
 
-> This hotfix is included in the v8.5 release.
+> This hotfix was introduced during v8.5 and is retained in the v8.6 release.
 
 ## What's new
 

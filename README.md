@@ -1,11 +1,43 @@
-# Port Meridian v8.5 — Bare Docker deployment
+# Port Meridian v8.6 — Bare Docker deployment
 
-This package is the Docker deployment edition of Port Meridian v8.5. It deliberately does **not** require Docker Swarm or Docker Compose. It builds two ordinary Docker images and starts them with `docker run`:
+This package is the Docker deployment edition of Port Meridian v8.6. It deliberately does **not** require Docker Swarm or Docker Compose. It builds two ordinary Docker images and starts them with `docker run`:
 
 - `port-meridian-server`: Python 3.12, FastAPI, WebSockets, and the authoritative simulation.
 - `port-meridian-client`: Nginx serving the built browser client.
 
 The browser client is served on TCP `8080`; the Python server listens on TCP `8000`.
+
+
+## v8.6 — CC0 radio soundtrack
+
+The procedural note generator has been replaced with three curated music stations. Each station has six CC0 tracks sourced from OpenGameArt; the full artist/source/license ledger is in `SOUNDTRACK_LICENSES.md`.
+
+- **Meridian FM:** lo-fi, chillhop, and easy listening.
+- **Coastline Radio:** synthwave, retrowave, and electronic.
+- **WXRK City Beat:** funk, jazz fusion, and bossa nova.
+- Tracks play in shuffled order, with a roughly 3.2-second crossfade between songs.
+- The HUD shows the current track and artist, has previous/next station controls, a mute button, and a radio-only volume slider. `R` cycles stations and `M` mutes the radio.
+- Radio playback uses two HTML audio decks and is independent of engine, horn, crash, and job sound effects. Each multiplayer player can choose their own station and volume.
+- The client prefers locally hosted `/music/` assets. If a local track is absent, it tries the original OpenGameArt file URL.
+- `scripts/fetch-soundtrack.sh` downloads the 18 selected tracks into `apps/client/public/music/`; `scripts/build-docker.sh` runs it before building by default. The source ZIP contains the downloader and license ledger, not the audio binaries. Set `PM_FETCH_SOUNDTRACK=0` to skip downloading.
+- `PM_FETCH_SOUNDTRACK` is independent of runtime networking. The fetched assets are copied into the client image and served by Nginx with a static cache policy.
+
+### Updating an existing bare-Docker deployment
+
+Keep the existing `.env.docker` values for `ALLOWED_ORIGINS`, `VITE_GAME_SERVER_URL`, and networking. Update the two image tags to v8.6, then rebuild and replace the containers:
+
+```dotenv
+PM_SERVER_IMAGE=port-meridian-server:v8.6
+PM_CLIENT_IMAGE=port-meridian-client:v8.6
+PM_FETCH_SOUNDTRACK=1
+```
+
+```bash
+./scripts/build-docker.sh
+./scripts/run-docker.sh
+```
+
+The Nginx reverse-proxy configuration and Python server configuration do not need to change for this radio update.
 
 ## v8.5 — Expanded city and model detail
 
@@ -42,8 +74,8 @@ The v8.3 multiplayer look fix is preserved: local view yaw remains separate from
 To update an existing bare-Docker deployment, preserve your current `.env.docker` settings, but update the image tags if they are explicitly set:
 
 ```dotenv
-PM_SERVER_IMAGE=port-meridian-server:v8.5
-PM_CLIENT_IMAGE=port-meridian-client:v8.5
+PM_SERVER_IMAGE=port-meridian-server:v8.6
+PM_CLIENT_IMAGE=port-meridian-client:v8.6
 ```
 
 Replace the project files with this package, then run:
@@ -59,26 +91,26 @@ The build script reuses the image names from `.env.docker`; the run script repla
 
 - Linux host with a working Docker Engine/daemon.
 - Permission to run `docker` commands (root or membership in the Docker group).
-- Outbound network access during image builds to pull base images and install npm/Python dependencies, unless the images are built elsewhere and transferred to this host.
+- Outbound network access during image builds to pull base images and install npm/Python dependencies, unless the images are built elsewhere and transferred to this host. `curl` is recommended on the build host to fetch the CC0 music files; if unavailable, the build skips local downloads and the browser can use the source URLs as a fallback.
 - TCP ports 8080 and 8000 available, unless using different published ports in optional bridge mode.
 
 Neither Python, Node.js, npm, Docker Compose, nor Docker Swarm needs to be installed on the host. Node.js and Python are used inside the image builds/runtime containers. Node.js is only a frontend build tool; the deployed simulation server is Python.
 
 ## 1. Extract and configure
 
-Copy `port-meridian-v8.5-bare-docker.zip` to the host, then:
+Copy `port-meridian-v8.6-bare-docker.zip` to the host, then:
 
 ```bash
-unzip port-meridian-v8.5-bare-docker.zip
-cd port-meridian-v8.5-bare-docker
+unzip port-meridian-v8.6-bare-docker.zip
+cd port-meridian-v8.6-bare-docker
 cp .env.docker.example .env.docker
 ```
 
 Edit `.env.docker`. For a basic direct-HTTP test:
 
 ```dotenv
-PM_SERVER_IMAGE=port-meridian-server:v8.5
-PM_CLIENT_IMAGE=port-meridian-client:v8.5
+PM_SERVER_IMAGE=port-meridian-server:v8.6
+PM_CLIENT_IMAGE=port-meridian-client:v8.6
 PM_DOCKER_NETWORK_MODE=host
 PM_DOCKER_NETWORK=port-meridian-net
 PM_BUILD_NETWORK=
@@ -119,8 +151,8 @@ From the project root:
 This runs ordinary `docker build` commands. It creates two local images and does not require a registry:
 
 ```text
-port-meridian-server:v8.5
-port-meridian-client:v8.5
+port-meridian-server:v8.6
+port-meridian-client:v8.6
 ```
 
 The default `PM_BUILD_NETWORK=` leaves build networking at Docker's default. This is independent of runtime networking: the containers still use host mode by default. If image-build dependency downloads fail because the host's Docker bridge is also unavailable, build the images on another machine and transfer them with `docker save` / `docker load` as described below. You may also try `PM_BUILD_NETWORK=host`, but some BuildKit configurations require the `network.host` entitlement for host-network builds.
@@ -128,11 +160,11 @@ The default `PM_BUILD_NETWORK=` leaves build networking at Docker's default. Thi
 You can also build manually:
 
 ```bash
-docker build -f Dockerfile.server -t port-meridian-server:v8.5 .
+docker build -f Dockerfile.server -t port-meridian-server:v8.6 .
 docker build \
   -f Dockerfile.client \
   --build-arg VITE_GAME_SERVER_URL= \
-  -t port-meridian-client:v8.5 \
+  -t port-meridian-client:v8.6 \
   .
 ```
 
@@ -143,13 +175,13 @@ The `--network` build option only affects network access during image build step
 If the test host cannot reach image registries/package registries, build the images on another Linux machine of the same CPU architecture, then transfer them:
 
 ```bash
-docker save port-meridian-server:v8.5 port-meridian-client:v8.5 -o port-meridian-v8.5-images.tar
+docker save port-meridian-server:v8.6 port-meridian-client:v8.6 -o port-meridian-v8.6-images.tar
 ```
 
 Copy the tar file to the test host and load it:
 
 ```bash
-docker load -i port-meridian-v8.5-images.tar
+docker load -i port-meridian-v8.6-images.tar
 ```
 
 Ensure the client image was built with the correct `VITE_GAME_SERVER_URL` for the test environment.
@@ -298,4 +330,4 @@ docker logs port-meridian-client
 
 The Python process owns dynamic player, vehicle, traffic, pedestrian, collision, and shared clock state. Room state is held in memory, so run one server container only. Do not start multiple server replicas: they would create independent, unsynchronized rooms.
 
-The browser still generates the deterministic static city and submits its manifest when a room is first created. The v8.5 generator expands the world bounds to 14,080 × 11,440 world units (2.2× each dimension, about 4.84× the previous map area) while keeping the real-world scale of roads, buildings, vehicles, people, movement speeds, and building heights consistent. Courier jobs/economy, towing, garage repairs, stunt scoring, persistence, authentication, reconnect/resume, and full vertical flight/terrain physics are not yet authoritative multiplayer systems. See `CHANGELOG.md` for the v8.3–v8.5 scope.
+The browser still generates the deterministic static city and submits its manifest when a room is first created. The v8.5 generator expands the world bounds to 14,080 × 11,440 world units (2.2× each dimension, about 4.84× the previous map area) while keeping the real-world scale of roads, buildings, vehicles, people, movement speeds, and building heights consistent. Courier jobs/economy, towing, garage repairs, stunt scoring, persistence, authentication, reconnect/resume, and full vertical flight/terrain physics are not yet authoritative multiplayer systems. See `CHANGELOG.md` for the v8.3–v8.6 scope.

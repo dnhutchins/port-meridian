@@ -1,5 +1,16 @@
 # Changelog
 
+## v8.6 — CC0 radio soundtrack
+
+- Replaced procedurally generated radio notes with three curated music stations containing six tracks each.
+- Meridian FM now plays lo-fi/chillhop; Coastline Radio plays synthwave/retrowave; WXRK City Beat plays funk/jazz fusion/bossa nova.
+- Added shuffled playlists, two-deck 3.2-second crossfades, current track/artist metadata, independent radio volume, and a radio mute control.
+- Kept engine, horn, collision, and other game sounds on the Web Audio effects path; radio is independently mixed using HTML audio elements.
+- Added local-first `/music/` playback with original OpenGameArt URL fallbacks.
+- Added `scripts/fetch-soundtrack.sh`; the bare-Docker build fetches the 18 selected CC0 assets into the client image by default. `PM_FETCH_SOUNDTRACK=0` disables fetching.
+- Added a soundtrack provenance/license ledger and Nginx static caching for local music assets.
+- Left multiplayer radio selection client-local; one player's station/volume does not change another player's audio.
+
 ## v8.5 — Expanded city and model detail
 
 - Expanded the generated world bounds to 14,080 × 11,440 world units: 2.2× each dimension and approximately 4.84× the previous map area.

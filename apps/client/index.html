@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>PORT MERIDIAN — v8.5 Expanded City · Python-Authoritative Simulation</title>
+<title>PORT MERIDIAN — v8.6 Radio Edition · Python-Authoritative Simulation</title>
 <link rel="stylesheet" href="/src/style.css">
 </head>
 <body>
@@ -51,9 +51,21 @@
     <div class="meter"><div class="meterfill" id="speedMeter"></div></div>
     <div class="radio">
       <div class="radioicon">♫</div>
-      <div class="radiotext"><div class="station" id="stationName">MERIDIAN FM</div><div class="track" id="stationGenre">Low-key beats · ON AIR</div></div>
-      <button class="radiobutton" id="prevStation" title="Previous station">‹</button>
-      <button class="radiobutton" id="nextStation" title="Next station">›</button>
+      <div class="radiotext">
+        <div class="station" id="stationName">MERIDIAN FM</div>
+        <div class="track" id="stationTrack">A Cup of Tea — TAD</div>
+        <div class="track genre" id="stationGenre">Lo-fi · Chillhop · 88.4</div>
+      </div>
+      <div class="radio-buttons">
+        <button class="radiobutton" id="prevStation" title="Previous station" aria-label="Previous station">‹</button>
+        <button class="radiobutton" id="nextStation" title="Next station" aria-label="Next station">›</button>
+        <button class="radiobutton" id="radioMute" title="Mute radio" aria-label="Mute radio">M</button>
+      </div>
+    </div>
+    <div class="radio-volume">
+      <span>RADIO VOL</span>
+      <input id="radioVolume" type="range" min="0" max="1" step="0.01" value="0.58" aria-label="Radio volume">
+      <output id="radioVolumeValue">58%</output>
     </div>
   </div>
   <div class="touch" id="touch">
@@ -71,7 +83,7 @@
         <div class="feature"><b>01 / OPEN CITY</b>Hills, a river bluff, a downtown grid and winding districts.</div>
         <div class="feature"><b>02 / GET AROUND</b>Jack any car, truck or bus — or take the plane up.</div>
         <div class="feature"><b>03 / LIVING STREETS</b>Traffic, pedestrians, day and night, courier jobs.</div>
-        <div class="feature"><b>04 / THE AIRWAVES</b>Three original procedural radio stations.</div>
+        <div class="feature"><b>04 / THE AIRWAVES</b>Three CC0 music stations with real tracks and local playback.</div>
       </div>
       <div class="seedrow"><label for="seedInput">CITY SEED</label><input id="seedInput" spellcheck="false" autocomplete="off" maxlength="40" aria-label="City seed"><button class="smallbtn" id="seedRandom" title="Roll a new city">🎲 NEW</button></div>
       <div class="seedhint">Every seed builds a different city — same seed, same streets. Share yours from the pause menu.</div>
