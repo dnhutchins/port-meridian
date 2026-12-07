@@ -1,5 +1,18 @@
 # Changelog
 
+## v10.2.1 — Renderer hardening
+
+Fixes the one-frame "spikes": a thin line shooting up into the sky, or a hairline across the whole screen at horizon height, while driving or running.
+
+- **Guard-band clipping.**
+  - **Cause.** A polygon clipped at the near plane can have corners that project 10⁵ px or more off-screen. That's mathematically correct, but many GPUs (integrated and Mesa drivers especially) only clip reliably within a few thousand pixels of the screen. Beyond that they can fire a one-frame sliver off the polygon's far corner. v10.2 added many more large ground polygons near the camera (car parks, driveways, dirt patches, kerb grime), so it happened far more often.
+  - **Fix.** Every projected polygon is now clipped on the CPU to a margin one screen wide around the view, before it reaches the GPU. Depth (1/d) and texture coordinates (u/d, v/d) are interpolated perspective-correctly, so nothing visible changes. Reference renders match to within a few pixels at kerb corners.
+- **Persistent GPU vertex buffers.**
+  - **Before.** Each vertex list was uploaded with `bufferData` on every draw, which re-created GPU storage each time. The opaque list was uploaded twice per frame.
+  - **Now.** Each list owns a grow-only buffer and VAO, is written in place with `bufferSubData`, and is uploaded once per frame. That's less driver memory churn and a third less upload bandwidth, and it removes another possible source of the same glitch.
+- **Debug tooling.** `__pm.step(dt)` renders exactly one frame of a fixed timestep (and `__pm.resume()` returns to normal). Automated visual tests use it.
+- A new test pins both fixes. 37 tests in all.
+
 ## v10.2 — A fuller city
 
 ### Urban fill (shared, deterministic)

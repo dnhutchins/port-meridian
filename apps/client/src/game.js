@@ -634,7 +634,31 @@ function projectPoly(points){
     q[i]={x,y,d:p.d,tu:p.tu,tv:p.tv};if(x<minx)minx=x;if(x>maxx)maxx=x;if(y<miny)miny=y;if(y>maxy)maxy=y;
   }
   if(maxx<0||minx>cw||maxy<0||miny>ch)return null;
+  // v10.2.1 guard band: a polygon clipped at the near plane can have corners projected
+  // 10⁵+ px off-screen. That is correct maths, but GPUs only clip robustly inside a few
+  // thousand px; beyond it some drivers fire one-frame slivers off the polygon. Clip to a
+  // one-screen margin here (1/d, u/d, v/d interpolate linearly in screen space).
+  const gx=cw,gy=ch;
+  if(minx<-gx||maxx>cw+gx||miny<-gy||maxy>ch+gy)return clipGuard(q,-gx,cw+gx,-gy,ch+gy);
   return q;
+}
+function clipGuard(poly,x0,x1,y0,y1){
+  const tex=poly[0].tu!==undefined;
+  for(const[axis,lim,keepLess]of[['x',x0,false],['x',x1,true],['y',y0,false],['y',y1,true]]){
+    const out=[],n=poly.length;if(!n)return null;
+    for(let i=0;i<n;i++){
+      const a=poly[i],b=poly[(i+1)%n],av=a[axis],bv=b[axis],ain=keepLess?av<=lim:av>=lim,bin=keepLess?bv<=lim:bv>=lim;
+      if(ain)out.push(a);
+      if(ain!==bin){
+        const t=(lim-av)/(bv-av),ia=1/a.d,ib=1/b.d,id=ia+(ib-ia)*t,d=1/id;
+        const p={x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,d};p[axis]=lim;
+        if(tex){p.tu=d*(a.tu*ia+(b.tu*ib-a.tu*ia)*t);p.tv=d*(a.tv*ia+(b.tv*ib-a.tv*ia)*t);}
+        out.push(p);
+      }
+    }
+    poly=out;
+  }
+  return poly.length>=3?poly:null;
 }
 function toCamera(points,tex,su,sv,ou,ov){
   const c=activeCamera,n=points.length,cp=new Array(n);let anyFront=false;
@@ -2943,7 +2967,8 @@ let perfEMA = 16, perfTimer = 0, treeLod = 1;
 function adaptQuality(ms, dt) {
   perfEMA = perfEMA * .92 + ms * .08; perfTimer += dt; if (perfTimer < 1.2) return; perfTimer = 0;
   // Tree detail is the first thing to give back on slow machines.
-  if (perfEMA > 24) treeLod = Math.max(.45, treeLod - .1); else if (perfEMA < 14) treeLod = Math.min(1, treeLod + .05);
+  if (stepMode) treeLod = 1;
+  else if (perfEMA > 24) treeLod = Math.max(.45, treeLod - .1); else if (perfEMA < 14) treeLod = Math.min(1, treeLod + .05);
   if (GLR) { if (perfEMA > 22 && glScale > .55) glScale = Math.max(.55, glScale - .1); else if (perfEMA < 11 && glScale < dpr) glScale = Math.min(dpr, glScale + .1); return; }
   if (perfEMA > 24 && depthScale > .5) depthScale = Math.max(.5, depthScale - .06);
   else if (perfEMA < 12 && depthScale < .9) depthScale = Math.min(.9, depthScale + .04);
@@ -2963,8 +2988,11 @@ function applyPredOffset(sign) {
   if (!ox && !oy) return;
   if (v) { v.x += ox; v.y += oy; } else { me.x += ox; me.y += oy; }
 }
+let stepMode = false;   // debug: __pm.step(dt) renders exactly one frame
 function frame(ts) {
-  requestAnimationFrame(frame);
+  if (stepMode && ts !== 'step') return;
+  if (ts !== 'step') requestAnimationFrame(frame);
+  if (ts === 'step') { ts = (last || 0) + stepDt * 1000; }
   if (!last) last = ts;
   const raw = Math.max(0, (ts - last) / 1000); last = ts;
   const dt = Math.min(mode === 'online' ? .25 : .1, raw);
@@ -3042,5 +3070,6 @@ newOfflineSession(seedFromURL() || randomSeedName());
 setStation(0);
 requestAnimationFrame(frame);
 // Exposed for automated play-tests and debugging in the console.
-window.__pm = { setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR ? GLR.triangles : 0; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, ghost };
+let stepDt = 1 / 30;
+window.__pm = { get camera() { return activeCamera; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR ? GLR.triangles : 0; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, ghost };
 })();

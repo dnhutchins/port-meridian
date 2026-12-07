@@ -159,17 +159,27 @@ export function createGLBackend(textureList) {
   const colorTex = makeArray(0, colorData), matTex = makeArray(1, matData);
 
   // ---- geometry
-  const vbo = gl.createBuffer(), vao = gl.createVertexArray();
-  gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, STRIDE, 0);
-  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 1, gl.FLOAT, false, STRIDE, 8);
-  gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, STRIDE, 12);
-  gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.UNSIGNED_BYTE, true, STRIDE, 20);
-  gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 4, gl.UNSIGNED_BYTE, true, STRIDE, 24);
-  gl.enableVertexAttribArray(5); gl.vertexAttribPointer(5, 1, gl.FLOAT, false, STRIDE, 28);
-  gl.enableVertexAttribArray(6); gl.vertexAttribPointer(6, 4, gl.UNSIGNED_BYTE, true, STRIDE, 32);
+  // v10.2.1: every list owns a persistent, grow-only GPU buffer + VAO. Each frame the
+  // vertices are written in place (bufferSubData) and uploaded once, even when the list
+  // is drawn twice. Re-creating buffer storage on every draw (bufferData per call) churns
+  // driver memory and, on some drivers, let a draw read a buffer mid-reallocation, which
+  // showed up as one-frame spikes shooting off real geometry.
+  function attachGPU(L) {
+    L.vbo = gl.createBuffer(); L.vao = gl.createVertexArray(); L.gpuBytes = 0; L.upFrame = -1;
+    gl.bindVertexArray(L.vao); gl.bindBuffer(gl.ARRAY_BUFFER, L.vbo);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, STRIDE, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 1, gl.FLOAT, false, STRIDE, 8);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, STRIDE, 12);
+    gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.UNSIGNED_BYTE, true, STRIDE, 20);
+    gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 4, gl.UNSIGNED_BYTE, true, STRIDE, 24);
+    gl.enableVertexAttribArray(5); gl.vertexAttribPointer(5, 1, gl.FLOAT, false, STRIDE, 28);
+    gl.enableVertexAttribArray(6); gl.vertexAttribPointer(6, 4, gl.UNSIGNED_BYTE, true, STRIDE, 32);
+    return L;
+  }
   // lists[layer][0=opaque,1=translucent,2=glow,3=shadow]
-  const lists = [0, 1].map(() => [new VList(), new VList(), new VList(), new VList()]);
+  const lists = [0, 1].map(() => [new VList(), new VList(), new VList(), new VList()].map(attachGPU));
+  gl.bindVertexArray(null);
+  let frameId = 0;
   let layer = 0, W = 1, H = 1, tris = 0, detail = 1;
 
   function put(L, p, r, g, b, a, li, mode, emit, nightE, bias, mat) {
@@ -202,14 +212,24 @@ export function createGLBackend(textureList) {
     const pw = Math.max(1, Math.round(cssW * pixelScale)), ph = Math.max(1, Math.round(cssH * pixelScale));
     if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
     for (const l of lists) for (const L of l) L.n = 0;
-    layer = 0; tris = 0;
+    layer = 0; tris = 0; frameId++;
   }
-  function draw(L) { if (!L.n) return; gl.bufferData(gl.ARRAY_BUFFER, L.u8.subarray(0, L.n * STRIDE), gl.STREAM_DRAW); gl.drawArrays(gl.TRIANGLES, 0, L.n); }
+  function draw(L) {
+    if (!L.n) return;
+    gl.bindVertexArray(L.vao); gl.bindBuffer(gl.ARRAY_BUFFER, L.vbo);
+    if (L.upFrame !== frameId) {
+      const bytes = L.n * STRIDE;
+      if (bytes > L.gpuBytes) { L.gpuBytes = Math.max(bytes, Math.ceil(L.gpuBytes * 1.5), 256 * STRIDE * 3); gl.bufferData(gl.ARRAY_BUFFER, L.gpuBytes, gl.DYNAMIC_DRAW); }
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, L.u8, 0, bytes);
+      L.upFrame = frameId;
+    }
+    gl.drawArrays(gl.TRIANGLES, 0, L.n - L.n % 3);
+  }
   // env: day/night colours from the game; f: camera + lighting for this frame
   function end(env, f) {
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clearColor(0, 0, 0, 0); gl.clearDepth(1); gl.clearStencil(0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
-    gl.useProgram(prog); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.useProgram(prog);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, colorTex);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D_ARRAY, matTex);
     gl.uniform2f(U.uScreen, W, H);
