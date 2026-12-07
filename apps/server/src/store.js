@@ -24,7 +24,8 @@ export async function openStore(dir) {
     const db = new DatabaseSync(path.join(dir, 'port-meridian.sqlite'));
     db.exec(`PRAGMA journal_mode=WAL;
       CREATE TABLE IF NOT EXISTS profiles(token TEXT PRIMARY KEY, name TEXT, cash INTEGER, garage TEXT, stats TEXT, updated INTEGER);
-      CREATE TABLE IF NOT EXISTS scores(seed TEXT, board TEXT, token TEXT, name TEXT, value REAL, better TEXT, ts INTEGER, PRIMARY KEY(seed, board, token));`);
+      CREATE TABLE IF NOT EXISTS scores(seed TEXT, board TEXT, token TEXT, name TEXT, value REAL, better TEXT, ts INTEGER, PRIMARY KEY(seed, board, token));
+      CREATE TABLE IF NOT EXISTS ghosts(seed TEXT, race INTEGER, name TEXT, time REAL, data TEXT, ts INTEGER, PRIMARY KEY(seed, race));`);
     const getP = db.prepare('SELECT name, cash, garage, stats FROM profiles WHERE token = ?');
     const putP = db.prepare(`INSERT INTO profiles(token, name, cash, garage, stats, updated) VALUES(?,?,?,?,?,?)
       ON CONFLICT(token) DO UPDATE SET name=excluded.name, cash=excluded.cash, garage=excluded.garage, stats=excluded.stats, updated=excluded.updated`);
@@ -32,6 +33,9 @@ export async function openStore(dir) {
       ON CONFLICT(seed, board, token) DO UPDATE SET name=excluded.name, ts=excluded.ts,
       value=CASE WHEN (excluded.better='max' AND excluded.value>scores.value) OR (excluded.better='min' AND excluded.value<scores.value) THEN excluded.value ELSE scores.value END`);
     const allS = db.prepare('SELECT board, name, value, better FROM scores WHERE seed = ?');
+    const getG = db.prepare('SELECT name, time, data FROM ghosts WHERE seed = ? AND race = ?');
+    const putG = db.prepare(`INSERT INTO ghosts(seed, race, name, time, data, ts) VALUES(?,?,?,?,?,?)
+      ON CONFLICT(seed, race) DO UPDATE SET name=excluded.name, time=excluded.time, data=excluded.data, ts=excluded.ts WHERE excluded.time < ghosts.time`);
     return {
       kind: 'sqlite',
       getProfile(token) {
@@ -41,13 +45,15 @@ export async function openStore(dir) {
       saveProfile(token, p) { putP.run(token, p.name, Math.max(0, p.cash | 0), JSON.stringify(p.garage || []), JSON.stringify(p.stats || {}), Date.now()); },
       submitScore(seed, board, token, name, value, better) { putS.run(seed, board, token, name, value, better, Date.now()); },
       topScores(seed, limit = 5) { return rankRows(allS.all(seed), limit); },
+      saveGhost(seed, race, name, time, data) { putG.run(seed, race, name, time, JSON.stringify(data), Date.now()); },
+      getGhost(seed, race) { const r = getG.get(seed, race); return r ? { name: r.name, time: r.time, data: JSON.parse(r.data) } : null; },
       close() { try { db.close(); } catch { /* ignore */ } }
     };
   } catch (error) {
     console.warn(`[store] SQLite unavailable (${error.message}); using JSON file storage.`);
   }
   const file = path.join(dir, 'port-meridian.json');
-  let data = { profiles: {}, scores: [] };
+  let data = { profiles: {}, scores: [], ghosts: {} };
   try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* new file */ }
   let timer = null;
   const flush = () => { timer = null; try { fs.writeFileSync(file + '.tmp', JSON.stringify(data)); fs.renameSync(file + '.tmp', file); } catch (e) { console.warn('[store] write failed', e.message); } };
@@ -63,6 +69,8 @@ export async function openStore(dir) {
       later();
     },
     topScores(seed, limit = 5) { return rankRows(data.scores.filter(s => s.seed === seed), limit); },
+    saveGhost(seed, race, name, time, d) { data.ghosts ||= {}; const k = `${seed}|${race}`, old = data.ghosts[k]; if (!old || time < old.time) { data.ghosts[k] = { name, time, data: d }; later(); } },
+    getGhost(seed, race) { return data.ghosts?.[`${seed}|${race}`] || null; },
     close() { if (timer) { clearTimeout(timer); flush(); } }
   };
 }

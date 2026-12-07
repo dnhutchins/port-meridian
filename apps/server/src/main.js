@@ -81,6 +81,10 @@ function onWorkerMessage(room, msg) {
       try { store.submitScore(room.seed, msg.board, token.token, msg.name, msg.value, msg.better); } catch (e) { console.warn('[store] score failed', e.message); }
       break;
     }
+    case 'ghost': {
+      try { store.saveGhost(msg.seed, msg.race, msg.name, msg.time, msg.data); } catch (e) { console.warn('[store] ghost failed', e.message); }
+      break;
+    }
     case 'stats': room.stats = msg; break;
   }
 }
@@ -109,6 +113,11 @@ const server = http.createServer(async (req, res) => {
     const seed = normalizeCitySeed(url.searchParams.get('seed'));
     try { return json(res, 200, { seed, boards: store.topScores(seed, 5) }); } catch (e) { return json(res, 500, { error: e.message }); }
   }
+  if (url.pathname === '/ghost') {
+    const seed = normalizeCitySeed(url.searchParams.get('seed')), race = Number(url.searchParams.get('race')) | 0;
+    const g = store.getGhost(seed, race);
+    return g ? json(res, 200, { seed, race, ...g }) : json(res, 404, { error: 'No ghost yet' });
+  }
   if (url.pathname === '/') return json(res, 200, { service: 'Port Meridian game server', version: GAME_VERSION, health: '/health', scores: '/scores?seed=…', websocket: '/ws/port_meridian' });
   json(res, 404, { error: 'Not found' });
 });
@@ -132,7 +141,7 @@ function onSocket(ws, roomId) {
     const now = Date.now();
     if (now - windowStart > 1000) { windowStart = now; msgCount = 0; }
     if (++msgCount > 120) return;                        // flood guard
-    if (isBinary || raw.length > 16384) return;
+    if (isBinary || raw.length > 65000) return;
     let data; try { data = JSON.parse(raw.toString()); } catch { return; }
     if (!data || typeof data !== 'object') return;
     if (!joined) {

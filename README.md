@@ -1,4 +1,4 @@
-# Port Meridian v9.0 — Shared City
+# Port Meridian v10.0 — Shared City
 
 A procedurally generated, GTA III–style waterfront city in the browser, playable solo or with friends in the same seed.
 
@@ -12,7 +12,7 @@ cp -r /path/to/old/port-meridian/apps/client/public/music/* apps/client/public/m
 ./scripts/run-docker.sh
 ```
 
-If you're upgrading, read "Upgrading from v8.6" below first; it's short.
+If you're upgrading, read "Upgrading from v8.6" below first; it's short. Coming from v9.x, it's just extract, copy `.env.docker`, build and run (see "Upgrading from v9.x").
 
 ---
 
@@ -56,6 +56,18 @@ Measured here: 24 bot players in one city averaged 1,825 bytes per snapshot (219
 | G | ground textures | F | fullscreen |
 | Esc | pause / menu (records, stats, renderer) | | |
 
+**Gamepad** (any controller in the browser's standard mapping; plug in and press a button):
+
+| Button | Action | Button | Action |
+|---|---|---|---|
+| RT / LT | throttle / brake & reverse | Left stick | steer / walk |
+| Right stick | look | A | enter / jack / exit |
+| B | handbrake (driving) · run (on foot) | X | horn |
+| Y | camera | LB | radio station (plane: descend) |
+| RB | ping | Back / View | activities menu |
+| Start / Menu | pause | D-pad ↑ / ↓ | tow · skip hour (in menus: move, A select, B back) |
+| D-pad ← / → | mute · next station | | |
+
 ### Things to do (J)
 
 - **🏁 Races.** Each seed has up to four named routes (1–2.6 km), shown as checkered flags on the radar. Drive to a flag and press J → 1. Others join at the flag during a 15 s lobby, then grid up, count down, and race through the checkpoints. Best times go on the seed's leaderboard.
@@ -65,6 +77,25 @@ Measured here: 24 bot players in one city averaged 1,825 bytes per snapshot (219
 - **🚕 Taxi.** A pedestrian flags you down. Pick them up, beat the meter, and earn tips for speed.
 - **🔧 Garage.** On any mechanic pad: buy the car you're in, respray it (10 colours), or swap wheels (steel, chrome, black, gold). Anywhere: deliver an owned car to the kerb.
 - **Courier jobs, towing and repairs** work as in v8, now online as well.
+- **👻 Ghosts.** Every race records your line. Your personal best is kept in the browser. Online, the server keeps the fastest ghost per route and seed, but only for a finish it timed itself. The next time you line up, you race against a translucent ghost car.
+
+### The law (v10)
+
+Crimes raise **heat**, and heat becomes **wanted stars** (up to five). Crimes only count when someone sees them.
+
+| Crime | Who has to see it |
+|---|---|
+| Carjacking | a pedestrian or a cop nearby |
+| Hitting a pedestrian | always counts |
+| Stealing or ramming a police car | always counts |
+| Reckless driving and running a red light | a cop |
+
+- **Response.** Police units are dispatched along the road graph, more of them per star (2 at ★ up to 6 at ★★★★★). They chase, try to box you in, and pull up alongside to stop you.
+- **Losing them.** Break line of sight (buildings block it) and stay hidden. The top-left panel and the objective bar count down (`SEARCHING 12s`), and the radar shows the red search area around where you were last seen. The clock runs at half speed until a unit reaches that area. Switching cars where no one can see you drops a star.
+- **Busted.** Stopped with a cop pulled up against you for 2.6 s, or caught on foot. That costs a 10% fine (at least $100), and you're released outside City Hall.
+- **Traffic signals.** Every major junction has working lights on a shared clock, so all players see the same phase. Traffic queues at red stop lines and pulls aside for sirens.
+- **Pedestrians.** They get knocked down (and get back up), scatter from crashes and gunned engines, and report carjackings.
+
 
 ### Feel
 
@@ -72,7 +103,7 @@ Measured here: 24 bot players in one city averaged 1,825 bytes per snapshot (219
 - Tyre squeal, skid marks and tyre smoke when you slide.
 - Speed lines and a camera kick at speed.
 - Slow motion at the top of big jumps (solo; online you get the camera kick instead).
-- Interceptor sirens and light bars.
+- Interceptor and police sirens and light bars.
 - The radio is muffled when you're outside a car.
 
 ---
@@ -92,6 +123,15 @@ What else to check:
 - **`ALLOWED_ORIGINS`.** Set it to your real origin, e.g. `https://david.virginia.dev`. The run script warns if it's `*`.
 - **Reverse proxy.** The game needs `/ws/` (WebSocket upgrade) forwarded to `:8000`, exactly as before. Optionally also forward `GET /scores` so online leaderboards show on the pause and start screens. Without it they fall back to the browser's local records.
 
+## Upgrading from v9.x
+
+Extract into a fresh folder, copy your `.env.docker` (and music) across, then run `./scripts/build-docker.sh && ./scripts/run-docker.sh`. There are no new settings.
+
+- **Protocol** is now `5`. Players with a cached v9 tab get the "reload" message.
+- **Database.** The `ghosts` table is created automatically in the existing `port-meridian-data` volume. Profiles and leaderboards carry over.
+- **Same cities.** The city for a seed is unchanged; traffic signals are added on top.
+- **Reverse proxy (optional).** To share online ghosts, also forward `GET /ghost` to `:8000`, the same way as `/scores`. Without it, players race their own local best instead.
+
 ## Deployment reference
 
 The scripts are unchanged in shape: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docker.sh [server|client]`, `stop-docker.sh`. Host networking is the default; `PM_DOCKER_NETWORK_MODE=bridge` still works.
@@ -109,7 +149,7 @@ The scripts are unchanged in shape: `build-docker.sh`, `run-docker.sh`, `status-
 | `PM_MAX_PLAYERS` | `24` | Players per city |
 | `PM_ROOM_IDLE_SECONDS` | `90` | Empty city lifetime before its worker stops |
 
-Endpoints: `GET /health` (rooms, players, average snapshot size, kbit/s per player, tick ms), `GET /scores?seed=…` (top 5 per board), `WS /ws/<room>`.
+Endpoints: `GET /health` (rooms, players, average snapshot size, kbit/s per player, tick ms), `GET /scores?seed=…` (top 5 per board), `GET /ghost?seed=…&race=N` (fastest ghost for a route), `WS /ws/<room>`.
 
 If the Docker host can't reach registries, build elsewhere and `docker save` / `docker load` the two images, as in v8.6.
 
@@ -162,8 +202,22 @@ The tests cover:
 - Races, getaway, derby, taxi, tow, garage and stunt records.
 - The server time budget and the clock vote.
 - Server handshake, origin rejection, protocol mismatch, room cap, chat sanitising, persistence and `/scores`.
+- Traffic signals: never green both ways, and traffic queues at red lights.
+- Wanted levels: a witnessed carjacking, police dispatch, a bust and fine, escaping out of sight.
+- Pedestrian knockdown and recovery.
+- Ghosts: uploads without a server-timed finish are rejected, and the store keeps only the fastest.
 
 ## Known limitations
+
+- **v10 law, first pass.**
+  - Pedestrians walk the pavements but don't use the zebra crossings or wait for signals.
+  - There are no helicopters, spike strips or roadblocks yet.
+  - Police don't shoot; busts are physical.
+  - A wanted level doesn't persist across sessions.
+- **Ghosts.**
+  - One ghost per route: your local best, or the server's best online, whichever is faster.
+  - A ghost is a translucent coupe whatever car was used.
+- **Gamepad mapping.** Tested against the browser's "standard" layout (Xbox and PlayStation pads in Chrome, Edge and Firefox). Other pads may map buttons differently.
 
 - **One server process.** Rooms live in memory in one process. Don't run several replicas behind a load balancer without sticky routing by seed.
 - **Mixed browsers.** The city is regenerated on each side from the seed. If a browser's `Math.sin` differs from V8 in the last bit (possible in Safari), the fingerprint check warns and the server's corrections cover the difference.

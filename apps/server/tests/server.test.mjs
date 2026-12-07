@@ -57,7 +57,7 @@ test('join → welcome with world fingerprint, binary snapshots, input acks and 
     const avg = a.snaps.reduce((n, x) => n + x.bytes, 0) / a.snaps.length;
     assert.ok(avg < 4000, `snapshots stay small (avg ${Math.round(avg)} bytes)`);
     const health = await (await fetch(`http://127.0.0.1:${s.port}/health`)).json();
-    assert.equal(health.activeRooms, 1); assert.equal(health.activePlayers, 1); assert.equal(health.version, '9.2.0');
+    assert.equal(health.activeRooms, 1); assert.equal(health.activePlayers, 1); assert.equal(health.version, '10.0.0');
     await a.close();
   } finally { await s.stop(); }
 });
@@ -91,4 +91,29 @@ test('chat and pings are broadcast; cash and garage persist across sessions by t
     const scores = await (await fetch(`http://127.0.0.1:${s.port}/scores?seed=harbor-falcon-42`)).json();
     assert.equal(scores.seed, 'harbor-falcon-42');
   } finally { await s.stop(); }
+});
+
+test('ghosts: uploads without a server-measured finish are ignored; the store keeps only the fastest', async () => {
+  const s = await startServer();
+  try {
+    const a = await client(s.port, { token: 'c'.repeat(32) }).ready;
+    a.send({ t: 'ghost', race: 0, data: Array.from({ length: 300 }, (_, i) => i) });
+    await wait(400);
+    const r = await fetch(`http://127.0.0.1:${s.port}/ghost?seed=harbor-falcon-42&race=0`);
+    assert.equal(r.status, 404, 'a ghost for a race the player never finished is rejected');
+    await a.close();
+  } finally { await s.stop(); }
+  const { openStore } = await import('../src/store.js');
+  for (const forceJson of [false, true]) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pm-ghost-'));
+    let st = await openStore(dir);
+    if (forceJson && st.kind === 'sqlite') { st.close(); fs.rmSync(dir, { recursive: true }); continue; }
+    st.saveGhost('seed-a', 1, 'Slow', 80, [1, 2, 3]);
+    st.saveGhost('seed-a', 1, 'Fast', 61.5, [4, 5, 6]);
+    st.saveGhost('seed-a', 1, 'Slower', 90, [7, 8, 9]);
+    const g = st.getGhost('seed-a', 1);
+    assert.equal(g.name, 'Fast'); assert.equal(g.time, 61.5); assert.deepEqual(g.data, [4, 5, 6]);
+    assert.equal(st.getGhost('seed-a', 2), null);
+    st.close();
+  }
 });

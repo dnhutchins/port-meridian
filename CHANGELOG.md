@@ -1,5 +1,61 @@
 # Changelog
 
+## v10.0 — Law and order
+
+### Wanted level and police
+- Heat and stars, 1–5. Crimes only count when someone sees them:
+  - Carjacking, if a pedestrian or cop is nearby.
+  - Hitting a pedestrian, and stealing or ramming a police car: always.
+  - Reckless driving and running a red light: only in view of a cop.
+- **Dispatch.** Police are sent along the road graph, scaling from 2 to 6 units, 12 at most citywide.
+  - They chase, pull up alongside and box you in.
+  - Line-of-sight checks against buildings decide whether they can see you.
+- **Escape.** Stay out of sight for 8 s + 3.5 s per star.
+  - The clock runs at half speed until a unit reaches the last-seen area.
+  - Switching cars unseen drops a star.
+- **Bust.** Boxed in at low speed for 2.6 s, or caught on foot.
+  - Fine of 10% (at least $100); release at City Hall.
+  - Units stand down afterwards.
+- **HUD.**
+  - Star row with SPOTTED or SEARCHING plus a countdown.
+  - A wanted line in the objective bar.
+  - The red search area on the radar.
+  - Star and bust banners with a siren chirp.
+
+### Traffic signals
+- Lights at every major junction, computed purely from the shared sim clock (a 26 s cycle with amber). Server, client prediction and every player agree without any extra network traffic.
+- Signal poles with lit heads and stop lines, in both renderers.
+- AI traffic stops at red and amber lines and queues behind them. It doesn't count waiting at a light as being stuck, and it moves aside for sirens.
+- Route finding now uses a heap (faster on big seeds).
+
+### Pedestrians
+- Knocked down by cars over walking pace. They tumble, lie down for 4–6 s, then get up.
+- Downed state is sent in the snapshot (`PF.DOWN`). Nearby pedestrians scatter.
+
+### Gamepad
+- Standard-mapping controllers:
+  - RT/LT to drive, sticks to steer and look.
+  - A/B/X/Y for enter, handbrake/run, horn and camera.
+  - Shoulder buttons for radio and ping; Back opens activities, Start pauses.
+  - The D-pad does tow, clock, mute and station, and moves through menus.
+- The activities menu highlights the selected item. A connection toast names the pad.
+
+### Race ghosts
+- Your line is recorded at 5 Hz on the sim/server clock, so slow-mo and dropped frames don't skew it.
+- The personal best is saved per seed and route.
+- Online, the ghost is uploaded and the server only accepts it if that player just finished that race. It stores the time the server measured, never a time sent by the client. The server keeps the fastest ghost (SQLite `ghosts` table, or the JSON fallback).
+- `GET /ghost?seed=…&race=N`. On the start line you race a translucent ghost car with a name tag.
+
+### Protocol and tests
+- Protocol 5 (pedestrian DOWN flag, `ghost` message). The generator's city layout is unchanged (fingerprint `d49d2d80`).
+- New tests:
+  - Signal exclusivity and queuing.
+  - Witnessed carjack, then dispatch, then bust and fine.
+  - Escaping out of sight.
+  - Pedestrian knockdown and recovery.
+  - Ghost rejection and keep-fastest storage.
+- 27 tests in all.
+
 ## v9.2 — Materials, light and street detail
 
 ### Materials

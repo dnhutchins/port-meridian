@@ -657,11 +657,15 @@ function findRoute(ri0,s0,ri1,s1){
   const D=new Float64Array(N+2).fill(Infinity),prev=new Int32Array(N+2).fill(-1),done=new Uint8Array(N+2);
   const startAdj=byRoad[ri0].map(id=>[id,Math.abs(nodes[id].s-s0)]),goalOf=new Map(byRoad[ri1].map(id=>[id,Math.abs(nodes[id].s-s1)]));
   D[START]=0;if(ri0===ri1){D[GOAL]=Math.abs(s1-s0);prev[GOAL]=START;}
-  for(;;){
-    let u=-1,bd=Infinity;for(let i=0;i<N+2;i++)if(!done[i]&&D[i]<bd){bd=D[i];u=i;}
-    if(u<0||u===GOAL)break;done[u]=1;
-    for(const[w,c]of u===START?startAdj:nodes[u].adj)if(D[u]+c<D[w]){D[w]=D[u]+c;prev[w]=u;}
-    if(u<N&&goalOf.has(u)&&D[u]+goalOf.get(u)<D[GOAL]){D[GOAL]=D[u]+goalOf.get(u);prev[GOAL]=u;}
+  // binary-heap Dijkstra (lazy deletion); ties resolve by node index like the old linear scan
+  const hk=[],hv=[];
+  const push=(k,v)=>{let i=hk.length;hk.push(k);hv.push(v);while(i>0){const p=(i-1)>>1;if(hk[p]<k||(hk[p]===k&&hv[p]<v))break;hk[i]=hk[p];hv[i]=hv[p];i=p;}hk[i]=k;hv[i]=v;};
+  const pop=()=>{const v=hv[0],lk=hk.pop(),lv=hv.pop();if(hk.length){let i=0;const n=hk.length;for(;;){let l=2*i+1,r=l+1,m=i,mk=lk,mv=lv;if(l<n&&(hk[l]<mk||(hk[l]===mk&&hv[l]<mv))){m=l;mk=hk[l];mv=hv[l];}if(r<n&&(hk[r]<mk||(hk[r]===mk&&hv[r]<mv))){m=r;}if(m===i)break;hk[i]=hk[m];hv[i]=hv[m];i=m;}hk[i]=lk;hv[i]=lv;}return v;};
+  push(0,START);if(ri0===ri1)push(D[GOAL],GOAL);
+  while(hk.length){
+    const u=pop();if(done[u])continue;done[u]=1;if(u===GOAL)break;
+    for(const[w,c]of u===START?startAdj:nodes[u].adj)if(D[u]+c<D[w]){D[w]=D[u]+c;prev[w]=u;push(D[w],w);}
+    if(u<N&&goalOf.has(u)&&D[u]+goalOf.get(u)<D[GOAL]){D[GOAL]=D[u]+goalOf.get(u);prev[GOAL]=u;push(D[GOAL],GOAL);}
   }
   if(!Number.isFinite(D[GOAL]))return null;
   const ids=[];for(let u=prev[GOAL];u!==START&&u>=0;u=prev[u])ids.unshift(u);
@@ -675,6 +679,32 @@ function findRoute(ri0,s0,ri1,s1){
   if(!segs.length)segs.push({ri:ri1,s0:s1,s1:s1});
   return{cost:D[GOAL],segs};
 }
+// ===========================================================================
+// TRAFFIC SIGNALS (v10): one per downtown grid crossing. Axis 0 = the first road,
+// axis 1 = the crossing road. Phases are a pure function of shared sim time, so the
+// browser can draw exactly what the server's traffic is obeying.
+// ===========================================================================
+const SIGNALS=[];
+const SIGNAL_CYCLE=26;
+function buildSignals(){
+  SIGNALS.length=0;for(const r of roadPaths)r.signals=[];
+  for(const r of roadPaths){
+    if(!r.grid)continue;
+    for(const j of r.junctions){
+      const o=roadPaths[j.to];if(!o||!o.grid||j.end)continue;
+      const P=sampleRoad(r,j.s);
+      let S=SIGNALS.find(q=>Math.hypot(q.x-P.x,q.y-P.y)<80);
+      if(!S){S={id:SIGNALS.length,x:P.x,y:P.y,ph:hash3(P.x|0,P.y|0,SEED_NUM%977)*SIGNAL_CYCLE,roads:[r.index,o.index],s:[j.s,j.ts],halves:[r.half,o.half]};SIGNALS.push(S);}
+      const axis=S.roads[0]===r.index?0:1;
+      r.signals.push({s:j.s,sig:S.id,axis,stop:o.half+26});
+    }
+  }
+  for(const r of roadPaths)r.signals.sort((a,b)=>a.s-b.s);
+}
+// 2 = green, 1 = amber, 0 = red
+function signalState(S,t,axis){const p=(((t+S.ph)%SIGNAL_CYCLE)+SIGNAL_CYCLE)%SIGNAL_CYCLE;return axis===0?(p<10?2:p<13?1:0):(p<13?0:p<23?2:1);}
+export{SIGNALS,signalState};
+
 // ===========================================================================
 // NAMED FEATURES (v9): stunt-jump names and fixed race routes per seed.
 // Uses its own random stream so the v8 layout above is unchanged.
@@ -726,7 +756,7 @@ export function buildWorld(seed,options={}){
   buildCity();addOrganicDistricts();placeLamps();if(render)buildRoadPieces();
   placeMechanics(rngFactory(SEED_NUM^0x9090));placeRamps(rngFactory(SEED_NUM^0x4242));buildBuildingGrid();
   seedVehicles();seedPeds();
-  buildRoadGraph();nameFeatures();
+  buildRoadGraph();nameFeatures();buildSignals();
   for(const v of vehicles)v.home=true;
   SEEDED_VEHICLES=vehicles.length;nextVehicleId=Math.max(nextVehicleId,1000);
   return worldFingerprint();

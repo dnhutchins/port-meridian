@@ -166,6 +166,15 @@ parentPort.on('message', msg => {
       case 'ping': sim.ping(pid, d.x, d.y); break;
       case 'vote': sim.voteHour(pid); break;
       case 'rtt': sendTo([pid], { t: 'rtt', time: d.time }); break;
+      case 'ghost': {
+        // Only accept a ghost for a race this player just finished, at the time the server measured.
+        const P = sim.players.get(pid), f = P && P.lastFinish, data = d.data;
+        if (!f || f.race !== (d.race | 0) || !Array.isArray(data) || data.length < 30 || data.length > 9000 || data.length % 3) break;
+        if (!data.every(n => Number.isInteger(n) && n >= -40000 && n <= 70000)) break;
+        P.lastFinish = null;
+        post({ t: 'ghost', seed: fingerprint.seed, race: f.race, time: +f.time.toFixed(2), name: P.name, data });
+        break;
+      }
     }
     return;
   }

@@ -135,3 +135,68 @@ test('server mode: commands need real-time budget, clock skip needs a majority v
   const c0 = sim.clock; sim.voteHour(1); assert.equal(sim.clock, c0, 'one vote of three is not enough');
   sim.voteHour(2); assert.ok(Math.abs(sim.clock - c0 - 60) < 1, 'a majority skips the hour');
 });
+
+// ---------------------------------------------------------------- v10
+function wantedSim(seed = 9) {
+  W.buildWorld('harbor-falcon-42', { render: false });
+  const log = []; const sim = createSim({ offline: true, emit: (to, m) => log.push(m), random: W.rngFactory(seed) });
+  const P = sim.addPlayer({ id: 'local', name: 'T' }); let q = 0;
+  const run = (c, n) => { for (let i = 0; i < n; i++) { sim.queueCmds('local', [{ q: ++q, dt: 1 / 30, ...c }]); sim.tick(1 / 30); } };
+  return { sim, P, run, log };
+}
+
+test('traffic signals: opposing axes never both green, and traffic queues at red stop lines', () => {
+  const { sim, run } = wantedSim();
+  assert.ok(W.SIGNALS.length > 10, 'junctions get signals');
+  for (const S of W.SIGNALS) for (let t = 0; t < 26; t += .25) assert.ok(!(W.signalState(S, t, 0) === 2 && W.signalState(S, t, 1) === 2), 'never green both ways');
+  run({}, 30 * 40);
+  let stopped = 0;
+  for (const v of W.vehicles) if (v.ai && v.ai.speed < 2) {
+    const r = W.roadPaths[v.ai.ri];
+    for (const sg of r.signals || []) { const ahead = (sg.s - v.ai.s) * v.ai.dir - sg.stop; if (ahead > -5 && ahead < 60 && W.signalState(W.SIGNALS[sg.sig], sim.elapsed, sg.axis) !== 2) stopped++; }
+  }
+  assert.ok(stopped >= 2, `cars wait at red lights (${stopped})`);
+});
+
+test('wanted: a witnessed carjacking earns a star, police respond, and a boxed-in stop is a bust', () => {
+  const { sim, P, run, log } = wantedSim();
+  run({}, 60);
+  let best = null, bd = 1e9; for (const v of W.vehicles) if (v.ai) { const d = Math.hypot(v.x - P.x, v.y - P.y); if (d < bd) { bd = d; best = v; } }
+  P.x = best.x + 15; P.y = best.y; sim.interact('local');
+  assert.ok(P.vehicle, 'jacked the car');
+  assert.ok(P.wanted.level >= 1, 'carjacking in view of pedestrians earns a star');
+  P.wanted.heat = 70; P.wanted.level = 2; P.wanted.lastSeen = { x: P.x, y: P.y };
+  run({ hb: true }, 30 * 8);
+  assert.ok(sim.bots.some(b => b.mode === 'police'), 'police units are dispatched');
+  const cash0 = (P.cash = 5000);
+  run({ hb: true }, 30 * 40);
+  assert.ok(log.some(m => m.k === 'busted'), 'sitting still with cops around gets you busted');
+  assert.equal(P.wanted.level, 0);
+  assert.ok(P.cash < cash0, 'a bust costs a fine');
+  assert.ok(!sim.bots.some(b => b.mode === 'police'), 'units stand down after the bust');
+});
+
+test('wanted: staying out of sight long enough loses the stars', () => {
+  const { sim, P, run, log } = wantedSim(3);
+  run({}, 30);
+  P.wanted.heat = 25; P.wanted.level = 1; P.wanted.lastSeen = { x: P.x + 4000, y: P.y };   // search area far away, nobody near
+  for (const b of sim.bots.slice()) b.mode === 'police' && (b.vehicle.x += 0);
+  run({}, 30 * 40);
+  assert.equal(P.wanted.level, 0, 'escaped');
+  assert.ok(log.some(m => m.k === 'wanted' && m.level === 0));
+});
+
+test('pedestrians are knocked down by fast cars and get back up', () => {
+  const { sim, P, run, log } = wantedSim();
+  run({}, 30);
+  const v = W.vehicleById.get(W.SPAWN.carId); P.x = v.x + 15; P.y = v.y; sim.interact('local');
+  assert.ok(P.vehicle, 'in the car');
+  const ped = W.peds.find(q => !q.hidden && !(q.down > 0)), a = P.vehicle.a;
+  Object.assign(P.vehicle, { x: ped.x - Math.cos(a) * 40, y: ped.y - Math.sin(a) * 40, speed: 120, vx: Math.cos(a) * 120, vy: Math.sin(a) * 120, z: undefined, air: false });
+  ped.vx = ped.vy = 0;
+  run({ f: 1 }, 15);
+  assert.ok(log.some(m => m.k === 'pedhit'), 'impact reported');
+  assert.ok(ped.down > 0, `the pedestrian is knocked over (${ped.down})`);
+  run({}, 30 * 12);
+  assert.ok(!(ped.down > 0), 'and gets back up');
+});

@@ -159,3 +159,15 @@
 
 .mapfoot{gap:6px}.mapfoot span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.mapfoot span:first-child{flex:1}
 .vehname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px}
+
+/* v10: wanted level, gamepad menu focus */
+.wanted{display:none;margin-top:7px;padding-top:7px;border-top:1px solid var(--line);align-items:center;justify-content:space-between;gap:10px}
+.wanted.show{display:flex}
+.wanted .stars i{font-style:normal;font-size:15px;color:rgba(255,255,255,.18);margin-right:1px}
+.wanted .stars i.on{color:#ffcf4a;text-shadow:0 0 8px rgba(255,190,60,.6)}
+.wanted.seen .stars i.on{animation:starflash .5s steps(2) infinite}
+@keyframes starflash{50%{color:#ff4a3a;text-shadow:0 0 10px rgba(255,70,50,.8)}}
+.wantedsub{font-size:8.5px;letter-spacing:.14em;color:#ffb3a8;font-weight:800}
+.wanted:not(.seen) .wantedsub{color:#9fb2c4}
+.bigtext.red{color:#ff5a50}
+.menuitem.sel{background:rgba(100,228,232,.14);border-color:rgba(100,228,232,.55)}

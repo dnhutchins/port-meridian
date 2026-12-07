@@ -11,7 +11,7 @@ export const PLY_REC = 12;   // bytes per player record
 export const NO_ID = 0xffff;
 
 export const VF = { OCCUPIED: 1, AIR: 2, SERVICE: 4, TOWED: 8, PURSUIT: 16, DERBY: 32, HANDBRAKE: 64, OWNED: 128 };
-export const PF = { PANIC: 1, HIDDEN: 2, FARE: 4 };
+export const PF = { PANIC: 1, HIDDEN: 2, FARE: 4, DOWN: 8 };
 
 const qpos = v => Math.max(0, Math.min(65535, Math.round(v * 4)));
 const qang = a => Math.max(-32767, Math.min(32767, Math.round(Math.atan2(Math.sin(a), Math.cos(a)) / Math.PI * 32767)));
@@ -38,7 +38,7 @@ export function writePed(view, o, p, id) {
   view.setUint16(o + 2, qpos(p.x), true);
   view.setUint16(o + 4, qpos(p.y), true);
   view.setInt8(o + 6, i8(Math.atan2(Math.sin(p.a), Math.cos(p.a)) * 40));
-  view.setUint8(o + 7, (p.panic > 0 ? PF.PANIC : 0) | (p.hidden ? PF.HIDDEN : 0) | (p.fare ? PF.FARE : 0));
+  view.setUint8(o + 7, (p.panic > 0 ? PF.PANIC : 0) | (p.hidden ? PF.HIDDEN : 0) | (p.fare ? PF.FARE : 0) | (p.down > 0 ? PF.DOWN : 0));
 }
 export function writePlayer(view, o, P) {
   const v = P.vehicle;
