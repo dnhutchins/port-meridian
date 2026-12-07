@@ -1,5 +1,15 @@
 # Changelog
 
+## v10.2.2 — Spikes, second pass
+
+The one-frame spikes kept appearing in v10.2.1, but only during the first few minutes of a session. That timing points at the GPU vertex buffers. They grow early on while new, busier views raise their peak size, and then never again. On some drivers (seen on Linux/Mesa), a draw right after a buffer is resized in place can read stale storage, which shows up as a sliver shooting off real geometry.
+
+- **Allocated up front.** Vertex buffers are sized for the busiest views at startup:
+  - About 34 MB on each of CPU and GPU.
+  - Covers 160k ground and 240k object triangles, against a measured peak of about 55k.
+- **Never resized in place.** If a list ever outgrows its buffer, the renderer switches to a brand-new buffer and VAO and deletes the old pair five frames later. It logs `[gl] vertex buffer replaced …` to the browser console when that happens.
+- The renderer test now checks that `draw()` never reallocates a buffer.
+
 ## v10.2.1 — Renderer hardening
 
 Fixes the one-frame "spikes": a thin line shooting up into the sky, or a hairline across the whole screen at horizon height, while driving or running.

@@ -115,7 +115,7 @@ void main(){
 
 const STRIDE = 36, FLOATS = 9, TEX_BIAS = 1048576;
 class VList {
-  constructor() { this.n = 0; this.alloc(4096); }
+  constructor(cap = 4096) { this.n = 0; this.alloc(cap); }
   alloc(verts) {
     const buf = new ArrayBuffer(verts * STRIDE), old = this.u8;
     this.buf = buf; this.f32 = new Float32Array(buf); this.u8 = new Uint8Array(buf); this.cap = verts;
@@ -164,9 +164,17 @@ export function createGLBackend(textureList) {
   // is drawn twice. Re-creating buffer storage on every draw (bufferData per call) churns
   // driver memory and, on some drivers, let a draw read a buffer mid-reallocation, which
   // showed up as one-frame spikes shooting off real geometry.
-  function attachGPU(L) {
-    L.vbo = gl.createBuffer(); L.vao = gl.createVertexArray(); L.gpuBytes = 0; L.upFrame = -1;
+  // v10.2.2: buffers are sized for the busiest views up front and are NEVER reallocated
+  // in place. Some drivers (seen on Linux/Mesa) briefly read stale storage after a buffer
+  // is resized, which drew one-frame slivers early in a session while buffers were still
+  // growing. If a list ever outgrows its buffer we switch to a brand-new buffer + VAO and
+  // delete the old pair a few frames later, once the GPU is surely done with it.
+  const retired = [];
+  function attachGPU(L, verts = L.cap) {
+    L.vbo = gl.createBuffer(); L.vao = gl.createVertexArray(); L.upFrame = -1;
+    L.gpuBytes = verts * STRIDE;
     gl.bindVertexArray(L.vao); gl.bindBuffer(gl.ARRAY_BUFFER, L.vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, L.gpuBytes, gl.DYNAMIC_DRAW);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, STRIDE, 0);
     gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 1, gl.FLOAT, false, STRIDE, 8);
     gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, STRIDE, 12);
@@ -177,7 +185,9 @@ export function createGLBackend(textureList) {
     return L;
   }
   // lists[layer][0=opaque,1=translucent,2=glow,3=shadow]
-  const lists = [0, 1].map(() => [new VList(), new VList(), new VList(), new VList()].map(attachGPU));
+  // vertex capacities [opaque, translucent, glow, shadow] for layer 0 (ground) and layer 1 (objects)
+  const CAPS = [[300000, 60000, 30000, 150000], [480000, 150000, 60000, 30000]];
+  const lists = CAPS.map(cs => cs.map(c => attachGPU(new VList(c))));
   gl.bindVertexArray(null);
   let frameId = 0;
   let layer = 0, W = 1, H = 1, tris = 0, detail = 1;
@@ -213,13 +223,18 @@ export function createGLBackend(textureList) {
     if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
     for (const l of lists) for (const L of l) L.n = 0;
     layer = 0; tris = 0; frameId++;
+    for (let i = retired.length - 1; i >= 0; i--) if (frameId - retired[i].frame > 4) { gl.deleteBuffer(retired[i].vbo); gl.deleteVertexArray(retired[i].vao); retired.splice(i, 1); }
   }
   function draw(L) {
     if (!L.n) return;
     gl.bindVertexArray(L.vao); gl.bindBuffer(gl.ARRAY_BUFFER, L.vbo);
     if (L.upFrame !== frameId) {
       const bytes = L.n * STRIDE;
-      if (bytes > L.gpuBytes) { L.gpuBytes = Math.max(bytes, Math.ceil(L.gpuBytes * 1.5), 256 * STRIDE * 3); gl.bufferData(gl.ARRAY_BUFFER, L.gpuBytes, gl.DYNAMIC_DRAW); }
+      if (bytes > L.gpuBytes) {
+        retired.push({ vbo: L.vbo, vao: L.vao, frame: frameId });
+        attachGPU(L, Math.max(L.cap, Math.ceil(L.n * 1.5)));
+        console.info(`[gl] vertex buffer replaced: ${Math.round(L.gpuBytes / 1048576)} MB (${L.n} vertices)`);
+      }
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, L.u8, 0, bytes);
       L.upFrame = frameId;
     }
