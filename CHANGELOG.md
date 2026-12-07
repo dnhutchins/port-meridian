@@ -1,5 +1,11 @@
 # Changelog
 
+## v15.5 — Back in town
+
+- **You start at the airport.** The story is that you've just got back: you're standing by your red sports coupe in the Port Meridian airport car park, facing it, with nothing else parked within reach, so E gets you straight into your own car. The welcome message says so. (A seed whose airport has no car park still starts you downtown as before.)
+- **Airport car parks and drives.** A downtown street that runs out toward a city's airport now carries on as the airport drive (PORT MERIDIAN AIRPORT DRIVE) into a car park on the airport grounds, between the terminal side and town, about half full. Airports used to have no road in at all.
+- Protocol 21, generator 19 (the starting city gained the car park and drive). Records and ghosts carry over.
+
 ## v15.4 — Aviation
 
 - **A mix of aircraft at every airport.** The Skyhopper still waits on the runway; one or two more light aircraft sit on the apron with their noses to the taxiway, a city's airport has one or two **Meridian Swift** business jets (a field now and then has one), and two **helipads** past the hangars usually have a **Meridian Kestrel** helicopter each, in civilian colours.

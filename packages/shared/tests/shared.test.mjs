@@ -137,7 +137,7 @@ test('taxi fare, tow to the nearest mechanic, garage purchase and respray', () =
 
 test('stunt landing off a named ramp pays out and sets a record', () => {
   const { sim, P, run } = offlineSim();
-  const r = W.RAMPS[3], back = r.len / 2 + 160;
+  const A = W.layoutAt(0, 0).airport, r = W.RAMPS.filter(q => !q.style && !(q.x > A.x && q.x < A.x + A.w && q.y > A.y && q.y < A.y + A.h))[1], back = r.len / 2 + 160;   // a roadside ramp
   Object.assign(P.vehicle, { x: r.x - r.ca * back, y: r.y - r.sa * back, a: r.h, z: undefined, speed: 380, vx: r.ca * 380, vy: r.sa * 380, damage: 0 });
   run({ f: 1 }, 150);
   const st = sim.statusFor('local');
@@ -165,10 +165,19 @@ test('server mode: commands need real-time budget, clock skip needs a majority v
 function gridTraffic(per) {
   for (const r of W.roadPaths) { if (!r || !r.grid) continue; for (let k = 0; k < per; k++) { const s = (k + .5) / per * r.len, p = W.sampleRoad(r, s), dir = k % 2 ? 1 : -1, lat = r.width * .2 * dir, v = W.addVehicle('compact', p.x - p.ty * lat, p.y + p.tx * lat, Math.atan2(p.ty * dir, p.tx * dir)); v.ai = { ri: r.index, s, dir, lat, speed: 60, cruise: 140, wait: 0, stun: 0, cool: 0, honk: 0 }; initVehicleZ(v); } }
 }
+// You start at the airport car park now; the street-crime tests want you (and your coupe) on a
+// downtown pavement as before.
+function toDowntown(sim, P) {
+  const d = W.layoutAt(0, 0).dtBox, ns = W.nearestRoadSample(d.x + d.w / 2, d.y + d.h / 2, 900), r = W.roadPaths[ns.ri], p = W.sampleRoad(r, ns.s), h = W.halfAt(r, ns.s);
+  P.x = p.x - p.ty * (h + 14); P.y = p.y + p.tx * (h + 14); P.a = Math.atan2(p.ty, p.tx); P.z = undefined;
+  const car = sim.pkMap.get(W.SPAWN.pk), s2 = Math.min(r.len, ns.s + 60), q = W.sampleRoad(r, s2), k = W.halfAt(r, s2) - 12.5;
+  for (const v of W.vehicles) if (v !== car && Math.hypot(v.x - (q.x - q.ty * k), v.y - (q.y + q.tx * k)) < 60) { v.x += 2000; v.y += 2000; }
+  if (car) Object.assign(car, { x: q.x - q.ty * k, y: q.y + q.tx * k, a: Math.atan2(q.ty, q.tx), z: undefined });
+}
 function wantedSim(seed = 9) {
   W.buildWorld('harbor-falcon-42', { render: false });
   const log = []; const sim = createSim({ offline: true, emit: (to, m) => log.push(m), random: W.rngFactory(seed) });
-  const P = sim.addPlayer({ id: 'local', name: 'T' }); let q = 0;
+  const P = sim.addPlayer({ id: 'local', name: 'T' }); let q = 0; toDowntown(sim, P);
   const run = (c, n) => { for (let i = 0; i < n; i++) { sim.queueCmds('local', [{ q: ++q, dt: 1 / 30, ...c }]); sim.tick(1 / 30); } };
   return { sim, P, run, log };
 }
@@ -467,7 +476,7 @@ test('fences: cars go through wood, picket and hedges, brick walls stop slow car
   // a fence side with open ground outside and inside, for a clean run at it
   // (and no other fence across the run-up or just inside)
   const segs = W.LOTS.filter(l => l.fence).flatMap(l => W.fenceSegs(l));
-  const lotOf = k => k.slice(0, k.indexOf(':')), otherFence = (g, x, y) => segs.some(q => lotOf(q.key) !== lotOf(g.key) && (() => { const ux = q.x1 - q.x0, uy = q.y1 - q.y0, l2 = ux * ux + uy * uy || 1, t = Math.max(0, Math.min(1, ((x - q.x0) * ux + (y - q.y0) * uy) / l2)); return Math.hypot(q.x0 + ux * t - x, q.y0 + uy * t - y) < 16; })());
+  const lotOf = k => k.slice(0, k.lastIndexOf(':')), otherFence = (g, x, y) => segs.some(q => lotOf(q.key) !== lotOf(g.key) && (() => { const ux = q.x1 - q.x0, uy = q.y1 - q.y0, l2 = ux * ux + uy * uy || 1, t = Math.max(0, Math.min(1, ((x - q.x0) * ux + (y - q.y0) * uy) / l2)); return Math.hypot(q.x0 + ux * t - x, q.y0 + uy * t - y) < 16; })());
   const clear = (g, L) => { const mx = (g.x0 + g.x1) / 2, my = (g.y0 + g.y1) / 2; for (let d = 8; d <= 120; d += 8) if (W.solidAt(mx + g.nx * d, my + g.ny * d, 24, 12, 0, 2) || otherFence(g, mx + g.nx * d, my + g.ny * d)) return false; for (let d = 6; d <= 40; d += 6) if (W.solidAt(mx - g.nx * d, my - g.ny * d, 24, 12, 0, 2) || otherFence(g, mx - g.nx * d, my - g.ny * d)) return false; return true; };
   const drive = (g, sp, f) => { const mx = (g.x0 + g.x1) / 2, my = (g.y0 + g.y1) / 2, a = Math.atan2(-g.ny, -g.nx); sim.broken.clear(); Object.assign(v, { x: mx + g.nx * 70, y: my + g.ny * 70, a, z: undefined, speed: sp, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, damage: 0, air: false }); run({ f }, f ? 30 : 150); return (v.x - mx) * g.nx + (v.y - my) * g.ny < 0; };
   for (const kind of ['wood', 'picket', 'hedge', 'wall']) {
@@ -703,6 +712,17 @@ test('endless world: the ground is finite and walkable everywhere; no world edge
   const far = W.settlement(-40, 33); W.ensureAround([{ x: far.cx, y: far.cy }], 3000);
   const r = W.nearestRoadSample(far.cx, far.cy, 1500); assert.ok(r, `${far.name}, 120 km from home, is built on demand`);
   assert.ok(W.townAt(far.cx, far.cy) === far.name || W.regionName(far.cx, far.cy).includes(far.name));
+});
+
+test('you start back in town: by your coupe in the airport car park, with a drive into town', () => {
+  const { sim, P } = (() => { W.buildWorld('harbor-falcon-42', { render: false }); const sim = createSim({ offline: true, emit: () => {}, random: W.rngFactory(2) }); return { sim, P: sim.addPlayer({ id: 'local', name: 'T' }) }; })();
+  const A = W.layoutAt(0, 0).airport, car = sim.pkMap.get(W.SPAWN.pk);
+  assert.ok(A.lot && W.areaKind(P.x, P.y) === 'airport' && P.x > A.lot.x && P.x < A.lot.x + A.lot.w, 'standing in the airport car park');
+  assert.ok(car && car.type === 'sport' && Math.hypot(car.x - P.x, car.y - P.y) < 30, 'by the red coupe');
+  for (const v of W.vehicles) if (v !== car) assert.ok(Math.hypot(v.x - P.x, v.y - P.y) > 50, 'nothing else parked within reach');
+  sim.interact('local'); assert.equal(P.vehicle, car, 'E gets you into your own car');
+  const drive = W.roadPaths.find(r => r && r.name === 'PORT MERIDIAN AIRPORT DRIVE');
+  assert.ok(drive && W.findRoute(drive.index, drive.len, W.nearestRoadSample(0, 0, 900).ri, 0), 'the airport drive joins the streets');
 });
 
 test('aviation: planes, jets and helicopters at the airport; throttle lever, hover, bail out under a parachute', () => {

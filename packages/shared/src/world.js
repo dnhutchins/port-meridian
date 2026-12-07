@@ -68,7 +68,7 @@ let airport,civic,yard,dtBox,roadXs,roadYs,DISTRICTS,totalRoadLen,roadGraph,PARK
 function newCtx(u){
   return {buildings:[],trees:[],lamps:[],roadPaths:[],roadPieces:[],MECHANICS:[],RAMPS:[],RACES:[],LOTS:[],PROPS:[],SIGNALS:[],parks:[],RUNWAYS:[],LANES:[],
     roadHash:new Map(),bgrid:new Map(),PGRID:new Map(),AGRID:new Map(),RGRID:new Map(),LGRID:new Map(),surfCache:new Map(),
-    airport:{...FAR_RECT(),name:'',pads:[]},civic:FAR_RECT(),yard:FAR_RECT(),dtBox:FAR_RECT(),roadXs:[],roadYs:[],DISTRICTS:[],
+    airport:{...FAR_RECT(),name:'',pads:[],lot:null,lotEnd:null,lotGate:null},civic:FAR_RECT(),yard:FAR_RECT(),dtBox:FAR_RECT(),roadXs:[],roadYs:[],DISTRICTS:[],
     totalRoadLen:0,roadGraph:null,PARKED_FILL:0,FILL_N:{},rand:rngFactory(20261130),UNIT:u,PARKED:[]};
 }
 function getCtx(){return{buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,PROPS,SIGNALS,parks,RUNWAYS,LANES,roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,surfCache,airport,civic,yard,dtBox,roadXs,roadYs,DISTRICTS,totalRoadLen,roadGraph,PARKED_FILL,FILL_N,rand,UNIT,PARKED};}
@@ -371,6 +371,12 @@ function* buildRoadNetwork(S,rng){
       roadPaths.length=n0;
     }
     if(!ok){const pts=roadPaths.filter(r=>!r.grid&&!r.foreign).flatMap(r=>r.pts).sort((p,q)=>Math.hypot(p.x-b.x,p.y-b.y)-Math.hypot(q.x-b.x,q.y-b.y));for(const p of pts.slice(0,12))if(tryRoad(b,p,rng,width,kind))break;}
+  }
+  // The airport drive: from the end of a downtown street straight into the airport car park.
+  if(airport.lotGate){
+    const a=airport.lotEnd,g=airport.lotGate,dir=airport.flip?1:-1,b={x:g.x,y:g.y+dir*40},n=Math.max(3,Math.ceil(Math.hypot(b.x-a.x,b.y-a.y)/40)),pts=[];
+    for(let i=0;i<=n;i++){const t=i/n;pts.push({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t});}
+    roadPaths.push({pts,width:84,kind:'local',name:airport.name.replace(/ AIRPORT$/,'')+' AIRPORT DRIVE'});
   }
   // Side streets branch off the arterials into each district.
   const arterials=roadPaths.filter(r=>!r.grid&&!r.foreign);
@@ -707,6 +713,7 @@ function buildCity(S){
     addBuilding({...apR(1520,1560,100,100),color:'#c0c7bd',levels:6,roof:.5,kind:'tower'});
     addBuilding({...apR(1760,1480,640,460),color:'#8f9a99',levels:1,roof:.5,kind:'warehouse',H:120});
     addBuilding({...apR(2520,1480,560,420),color:'#9a948a',levels:1,roof:.5,kind:'warehouse',H:110});
+    if(airport.lot)addParking(airport.lot,rand,{occ:.5,airport:true});
   }
   // Downtown blocks: buildings line all four sides of each block,
   // shoulder to shoulder at the back of the pavement, leaving a courtyard behind them
@@ -1130,8 +1137,20 @@ function seedParked(S){
     for(let k=0;k<jets;k++){x+=100;const p=at(x,1280);parkCar('jet',p.x,p.y,out,pick(['#eef0f0','#e8e4da','#dfe6ea','#2b343b'],rand));x+=100;}
     for(const P of airport.pads){if(rand()<.85)parkCar('heli',P.x+P.w/2,P.y+P.h/2,Math.PI/2,pick(['#c23b32','#2f5d8a','#e8c547','#eef0f0','#2f3a40','#3f7a52'],rand));}
   }
-  if(S.spawn){
-    // the player starts on a downtown sidewalk with a sports coupe at the kerb
+  const lot=S.spawn&&airport.lot&&LOTS.find(l=>l.airport);
+  if(lot&&lot.stalls.length>2){
+    // you've just got back to town: standing by your car in the airport car park. Your coupe takes
+    // the stall nearest the drive; the stall beside it is left clear for you to stand in.
+    const g=airport.lotGate,sorted=lot.stalls.slice().sort((p,q)=>Math.hypot(p.x-g.x,p.y-g.y)-Math.hypot(q.x-g.x,q.y-g.y));
+    const st=sorted[0],nb=sorted.find(q=>q!==st&&Math.abs(Math.hypot(q.x-st.x,q.y-st.y)-27)<3)||sorted[1];
+    // you stand at the driver's door; nothing else parked within reach, so E gets you your own car
+    const sx=st.x+(nb.x-st.x)*.8,sy=st.y+(nb.y-st.y)*.8;
+    for(let i=PARKED.length-1;i>=0;i--)if(Math.hypot(PARKED[i].x-st.x,PARKED[i].y-st.y)<20||Math.hypot(PARKED[i].x-sx,PARKED[i].y-sy)<75)PARKED.splice(i,1);
+    PARKED.forEach((c,k)=>c.pk=UNIT.num*ID_SPAN+k);
+    const car=parkCar('sport',st.x,st.y,st.a,'#e36a50',{spawn:true});SPAWN.pk=car.pk;
+    SPAWN.x=sx;SPAWN.y=sy;SPAWN.a=Math.atan2(st.y-sy,st.x-sx);   // facing your car
+  }else if(S.spawn){
+    // (no airport car park) the player starts on a downtown sidewalk with a sports coupe at the kerb
     const sp=nearestRoadSample(dtBox.x+dtBox.w/2,dtBox.y+dtBox.h/2,900),r=roadPaths[sp.ri],p=sampleRoad(r,sp.s);
     const sh=halfAt(r,sp.s);SPAWN.x=p.x-p.ty*(sh+14);SPAWN.y=p.y+p.tx*(sh+14);SPAWN.a=Math.atan2(p.ty,p.tx);
     const s2=clamp(sp.s+60,0,r.len),q=sampleRoad(r,s2),ko=halfAt(r,s2)-TYPES.sport.width/2-3,cx=q.x-q.ty*ko,cy=q.y+q.tx*ko;
@@ -1726,7 +1745,13 @@ function settlementLayout(S,rng){
     const cands=[{x:ccx+1200,y:gy0-400-ah,flip:false},{x:ccx-1200-aw,y:gy0-400-ah,flip:false},{x:ccx+1200,y:gy1+400,flip:true},{x:ccx-1200-aw,y:gy1+400,flip:true}],start=Math.floor(rng()*4);
     for(let k=0;k<4;k++){const c=cands[(start+k)%4],r={x:c.x,y:c.y,w:aw,h:ah};if(free(r,60)){Object.assign(airport,r,{flip:c.flip});break;}}
     if(airport.w>0){airport.name=S.kind==='city'?S.name+' AIRPORT':S.name;RUNWAYS.push(apR(300,350,6800,300),apR(700,900,6000,150));forbidden.push(airport);
-      airport.pads=[apR(3310,1180,180,180),apR(3610,1180,180,180)];}   // helipads past the hangars
+      airport.pads=[apR(3310,1180,180,180),apR(3610,1180,180,180)];   // helipads past the hangars
+      // the car park: on the town-side strip of the airport, where one of the downtown streets
+      // runs out toward it, so a short drive joins the two (airfields too far from the grid have none)
+      const edgeY=airport.flip?airport.y:airport.y+airport.h,ends=S.streets.filter(g=>g.col!==undefined&&g.col!==S.gates.col).map(g=>airport.flip?g.pts[g.pts.length-1]:g.pts[0]);
+      let best=null;for(const e of ends){const cx=clamp(e.x,airport.x+500,airport.x+airport.w-500),d=Math.hypot(cx-e.x,edgeY-e.y);if(d<900&&(!best||d<best.d))best={d,e,cx};}
+      if(best){const lot=apR(0,1990,800,290);lot.x=best.cx-400;airport.lot=lot;airport.lotEnd=best.e;airport.lotGate={x:best.cx,y:edgeY};}
+    }
   }
   if((S.kind==='city'&&rng()<.75)||(S.kind==='town'&&rng()<.3)){
     const big=S.kind==='city',r=placeRect((big?1000:560)*Sc,(big?760:440)*Sc,250*Sc);

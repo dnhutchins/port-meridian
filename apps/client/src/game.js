@@ -3767,7 +3767,10 @@ function startGame() {
   if (sim) sim.players.get('local') && (sim.players.get('local').name = $('playerName').value.trim() || 'Driver');
   gameStarted = true; paused = false; $('startOverlay').classList.add('hidden');
   store.set('pm.name.v9', $('playerName').value.trim() || 'Driver');
-  startRadio(); toast('Welcome to Port Meridian. Click or drag to look · J for activities.'); requestLock();
+  // the title screen slowly turns you round; start facing your car, which is where the story starts
+  const home = !me.vehicle && Math.hypot(me.x - W.SPAWN.x, me.y - W.SPAWN.y) < 40;
+  if (home) { me.a = W.SPAWN.a; footLookYaw = me.a; footLookTouched = false; }
+  startRadio(); toast(home ? 'Back in Port Meridian. Your car is right here: E to get in · drag to look · J for activities.' : 'Welcome to Port Meridian. Click or drag to look · J for activities.'); requestLock();
 }
 function toggleFullscreen() { if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {}); else document.exitFullscreen?.(); }
 function defaultGameServerUrl() {

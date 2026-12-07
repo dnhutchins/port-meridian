@@ -1,4 +1,4 @@
-# Port Meridian v15.4
+# Port Meridian v15.5
 
 A procedurally generated, GTA III–style world in the browser, playable solo or with friends. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world, on the server and in every browser.
 
@@ -16,7 +16,7 @@ Coming from 12.x, that's all. From an older version, see [Upgrading](#upgrading)
 
 ## The world
 
-- **No edges.** Places sit on a seeded lattice about 3 km apart, each shifted a little off the grid. You always start in **Port Meridian**.
+- **No edges.** Places sit on a seeded lattice about 3 km apart, each shifted a little off the grid. You always start in **Port Meridian**, just back in town: standing by your red coupe in the airport car park.
   - **Cities** (30%): a 4–6 block downtown of mid-rises and towers (up to about 170 m), City Hall on its plaza, parks, malls, multi-storey car parks, two mechanics, races and ramps, usually an industrial yard, and an airport on the edge of town with a 680 m runway and a plane.
   - **Towns** (32%): two or three blocks of shops and houses, a town hall and a mechanic.
   - **Airfields** (14%): a small settlement beside its own airport.
@@ -36,6 +36,7 @@ Coming from 12.x, that's all. From an older version, see [Upgrading](#upgrading)
 - **City fill.** In the gaps: corner stores, banks, shopping centres, car parks with real (jackable) parked cars, scrap yards, vacant lots and small plazas. The pause menu's **CITY DENSITY** (or `PM_FILL_DENSITY` online) thins out the fill and the parcels for slower devices (streets keep plain buildings).
 - **Multi-storey car parks.** Most downtowns have one to three: a gate off the street, then one long lap per floor (a flat lane past the parked cars, a hairpin, a ramp up along the back, another hairpin) up to an open roof deck, three or four floors in all. The parked cars are real and the walls and core are solid, so it's a good place to practise drifting the hairpins. You can walk up too.
 - **Street life.** Traffic and pedestrians appear out of sight around each player and are dropped far away. Pedestrians use the zebra crossings and wait for their red. Lamp posts, signals, meters, hydrants, bins, benches, shelters and crates can all be knocked over (hydrants burst, shelters shatter, bins spill), and every player sees the same knocks. Litter blows along the gutters in the wind.
+- **Airport car parks.** Where a downtown street runs out toward a city's airport, it carries on as the airport drive into a car park on the airport grounds, half full.
 - **Aviation.** Airports keep a mix: a light aircraft lined up on the runway and more on the apron, business jets at a city's airport (now and then at a field), and helicopters on two helipads past the hangars.
   - **Planes and jets** have a throttle lever: W pushes it up, S pulls it back, and it stays where you leave it, so you can throttle up and cruise. Hold Space to climb once you're fast enough (about 40 km/h for the Skyhopper, 90 km/h for the Swift jet), X to descend; level flight holds its height, and below stall speed you sink. On the ground with the lever closed, S brakes and then taxis backwards. The jet is fast (about 410 km/h) and climbs to 380 m, but needs room to turn.
   - **Helicopters** lift off with Space, fly forward and back on W/S, turn on the spot with A/D, come down with X, and hover wherever you leave them. They can land anywhere.
@@ -123,7 +124,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v15.4` | Local image tags |
+| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v15.5` | Local image tags |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | Containers are `<prefix>-server` and `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Client and server ports (host mode listens on them directly) |
@@ -157,7 +158,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 ## Upgrading
 
-- **From 15.x:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `20` and generator `18`: client and server must both be 15.4 (older tabs are asked to reload). From 15.2 or older, the land was reshaped in 15.3. Profiles, garages, cash, stats, race records and ghosts carry over (race routes are the same). Some stunt ramps moved, because hillier downtowns fit fewer multi-storey car parks, so an old jump record can show up under a different ramp. To clear just the jump records (use your container name if you changed `PM_CONTAINER_PREFIX`):
+- **From 15.x:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `21` and generator `19`: client and server must both be 15.5 (older tabs are asked to reload). From 15.2 or older, the land was reshaped in 15.3. Profiles, garages, cash, stats, race records and ghosts carry over (race routes are the same). Some stunt ramps moved, because hillier downtowns fit fewer multi-storey car parks, so an old jump record can show up under a different ramp. To clear just the jump records (use your container name if you changed `PM_CONTAINER_PREFIX`):
   ```sh
   docker exec port-meridian-server node --no-warnings -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('/data/port-meridian.sqlite');console.log(db.prepare(\"DELETE FROM scores WHERE board LIKE 'jump:%'\").run().changes,'jump records cleared')"
   ```
