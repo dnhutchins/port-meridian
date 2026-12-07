@@ -46,7 +46,7 @@ test('detail cross-fades through a screen door instead of switching', () => {
   // the shader discards outside [z,w) of the Bayer threshold, and both ends travel per vertex
   assert.match(gl, /float th=bayer8\(gl_FragCoord\.xy\); if\(th<vMat\.z\*\(1\.0\/255\.0\) \|\| th>=vMat\.w\*\(1\.0\/255\.0\)\) discard;/);
   assert.match(gl, /u\[ob \+ 34\] = d0; u\[ob \+ 35\] = d1;/);
-  assert.match(game, /matLevel,dith0,dith1\);return;\}/);
+  assert.match(game, /matLevel,dith0,dith1,toneLevel\);return;\}/);
 });
 
 test('the screen door splits the screen without gaps or overlap', () => {
@@ -76,7 +76,7 @@ test('the far facade matches the facade textures window for window', () => {
   assert.match(gl, /precision highp float; precision highp int;/);
   assert.match(gl, /float winOn\(ivec2 ci\)\{return step\(hi3\(ci\.x,ci\.y,191\),0\.7\);\}/, 'a degenerate hash fails lit, not dark');
   // near and far switch off the same windows to break up the 4x4 repeat
-  assert.match(gl, /ev\*=winOn\(ivec2\(floor\(vUV\*vec2\(li==uFacL\.y\?8\.0:4\.0,4\.0\)\)\)\)/);
+  assert.match(gl, /ivec2 wi=ivec2\(floor\(vUV\*vec2\(li==uFacL\.y\?8\.0:4\.0,4\.0\)\)\);\s*ev\*=winOn\(wi\)/);
   assert.match(game, /GLR\.setFacadeLayers\(T\.facadeBrick\.glIndex, T\.facadeTower\.glIndex, T\.facadeIndustrial\.glIndex\)/);
 });
 
@@ -85,4 +85,30 @@ test('the far worker builds one town at a time with the shared generator and let
   assert.match(worker, /W\.streamWorld\(\[\{ x: S\.cx, y: S\.cy \}\], \{ load: 10, keep: 20, budget: Infinity \}\)/);
   assert.match(worker, /W\.buildWorld\(m\.seed, \{ render: false, fill: m\.density \}\)/);
   assert.match(game, /new Worker\(new URL\('\.\/far-worker\.js',import\.meta\.url\),\{type:'module'\}\)/, 'the form Vite bundles');
+});
+
+test('city lights: each building its own tone, areas lean warm or cool, lamps by area, flashing beacons', () => {
+  const { hash3, clamp } = W;
+  const src = ['TONE_WARM', 'LAMP_TYPES'].map(n => game.slice(game.indexOf('const ' + n + '='), game.indexOf('\n', game.indexOf('const ' + n + '=')))).join('\n');
+  const mk = new Function('hash3', 'clamp', 'rgbaColor', `${src}\n${fn('lightToneOf')}\n${fn('lampType')}\n${fn('beaconOn')}\nreturn { lightToneOf, lampType, beaconOn };`);
+  const { lightToneOf, lampType, beaconOn } = mk(hash3, clamp, () => [0, 0, 0, 1]);
+  W.buildWorld('harbor-falcon-42', { render: false });
+  const bs = W.unitOf('S:0:0').buildings, tones = bs.map(b => lightToneOf(b));
+  assert.deepEqual(bs.map(b => { delete b._tone; return lightToneOf(b); }), tones, 'deterministic');
+  const idx = t => (t >> 3) & 15, towers = bs.filter(b => b.kind === 'tower').map(lightToneOf);
+  assert.ok(new Set(towers.map(idx)).size >= 3, 'downtown towers in several tones');
+  assert.ok(tones.some(t => idx(t) <= 3) && tones.some(t => idx(t) >= 5), 'warm and cool both present');
+  assert.ok(bs.filter(b => b.house).every(b => lightToneOf(b) & 128), 'houses: every window its own');
+  assert.ok(bs.filter(b => b.kind === 'tower').every(b => !(lightToneOf(b) & 128)), 'offices: one tone throughout');
+  // street lamps: mostly one type per 2.4 km area, several types across a town
+  const cells = new Map(); let types = new Set();
+  for (const l of W.unitOf('S:0:0').lamps) { if (l.lot) continue; const hx = l.x + l.dx * 12.5, hy = l.y + l.dy * 12.5, k = Math.floor(hx / 2400) + ':' + Math.floor(hy / 2400), t = lampType(hx, hy, false);
+    types.add(t); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(t); }
+  assert.ok(types.size >= 2, 'more than one kind of street light');
+  for (const l of cells.values()) if (l.length > 20) { const top = Math.max(...[0, 1, 2].map(t => l.filter(q => q === t).length)); assert.ok(top / l.length > .8, 'an area is mostly one kind'); }
+  // beacons: some steady, most flash with their own rhythm
+  const ids = bs.filter(b => b.kind === 'tower').map(b => b.id), seen = ids.map(id => new Set(Array.from({ length: 60 }, (_, i) => beaconOn(id, i * 97))));
+  assert.ok(seen.some(s => s.size === 2) && seen.some(s => s.size === 1 && s.has(true)), 'flashing and steady');
+  assert.match(gl, /const vec3 TONES\[12\]/); assert.match(gl, /wc=winCol\(\(tb>>3\)&15,\(tb&128\)!=0,wi\)/, 'near windows coloured per tone');
+  assert.match(gl, /vec3 wc=winCol\(tone,mixed,gq\)/, 'far windows the same');
 });

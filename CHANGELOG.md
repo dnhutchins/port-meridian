@@ -1,5 +1,16 @@
 # Changelog
 
+## v15.8 — Every light its own
+
+Flying over a real city, the lights aren't one colour: buildings differ, neighbourhoods differ, and the street lighting changes from area to area. Now Port Meridian's do too.
+
+- **Each building its own tone** of light, from a palette of incandescent, warm white, soft white, neutral, cool white, daylight LED, office fluorescent and bluish. An office tower is one tone throughout; flats and houses are mixed, about 40% of windows picking their own. Each area of a town (about 1.6 km across) leans warm or cool; offices and sheds lean cool, homes warm. Lit windows vary a little in brightness too.
+- **Street lights by area** (about 2.4 km across): orange sodium, white LED or warm LED, with the odd replacement that doesn't match its neighbours. Car-park lamps are white. The pool of light on the ground takes the lamp's colour, and from the air you see the patches.
+- **Aircraft warning lights flash.** Most towers' red lights flash, each in its own rhythm (some are steady), and the tallest (over 90 m) also mark the four corners of their roof. Lit crowns on setback towers come in a few colours (cool white, blue, teal, amber, violet, white, salmon).
+- Near and far agree: the far layer draws the same tone per building, the same lamp colours and the same flashing as up close, so nothing changes colour as you come in.
+- Cost: no measurable change (a few extra lights per tower).
+- Client only: works with a 15.5 to 15.7 server. Protocol 21, generator 19 as before.
+
 ## v15.7 — City lights
 
 Flying, distant towns looked like cardboard: plain boxes, a dull amber at night. Coming in, the stand-in vanished seconds before the real town turned up, and buildings snapped from blank blocks to windows. Now a far town looks like itself, lit at night, and detail fades on.

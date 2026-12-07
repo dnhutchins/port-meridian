@@ -764,7 +764,7 @@ let activeCamera=null,frameFocal=1,frameHorizon=0,frustumK=1,emitLevel=0,matLeve
 // Two levels of detail given complementary ranges cross-fade pixel by pixel, with no sorting and
 // no seams, so detail fades on instead of snapping. doorOpen returns false when nothing would
 // show (skip drawing). The software renderer has no screen door: it draws the half that owns .5.
-let dith0=0,dith1=0;
+let dith0=0,dith1=0,toneLevel=0;   // toneLevel: light tone byte for the next triangles (see lightToneOf)
 function doorOpen(a,b){
   const A=Math.round(clamp(a,0,1)*255),B=Math.round(clamp(b,0,1)*255);
   if(B<=A)return false;
@@ -792,6 +792,31 @@ const T=buildMaterials();
 const FACADE={block:T.facadeBrick,tower:T.facadeTower,warehouse:T.facadeIndustrial,garage:T.facadeIndustrial};
 // far facade "textures": drawn procedurally on the GPU (mode 4) in the style of 1 brick, 2 tower, 3 shed, 4 car park
 const FAR_TEX=[0,1,2,3,4].map(sty=>({proc:true,glIndex:0,sty}));
+// ---- city lights --------------------------------------------------------------------------
+// Every building has its own tone of light (the shader's TONES palette): incandescent, warm or
+// soft white, neutral, cool white, daylight LED, office fluorescent, bluish. Each area of a town
+// (1.6 km squares) leans warm or cool, offices and sheds lean cool, homes warm; flats and houses
+// are "mixed" (each window its own), offices one tone throughout. Near and far use the same byte.
+const TONE_WARM=[1,2,2,3,3,4],TONE_COOL=[4,5,5,6,7,8];
+function lightToneOf(b){
+  if(b._tone!==undefined)return b._tone;
+  const cx=b.x+b.w/2,cy=b.y+b.h/2,area=hash3(Math.floor(cx/1600),Math.floor(cy/1600),613);
+  const lean=b.kind==='tower'?.15:b.kind==='warehouse'||b.kind==='garage'?.35:b.house?-.35:0;
+  const set=hash3(b.id,10,71)<clamp(area*.9-.1+lean,.06,.94)?TONE_COOL:TONE_WARM,t=set[Math.floor(hash3(b.id,11,71)*set.length)];
+  return b._tone=(t<<3)|(b.house||(b.kind==='block'&&hash3(b.id,12,71)<.55)?128:0);
+}
+// Street lights by area (2.4 km squares): orange sodium, white LED or warm LED, with the odd
+// replacement that doesn't match its neighbours. Lot lamps are white. [tone, head colour]
+const LAMP_TYPES=[[9,'#ffa64e'],[10,'#e6efff'],[11,'#ffe3a6']],LAMP_RGB=LAMP_TYPES.map(t=>rgbaColor(t[1]));
+function lampType(hx,hy,lot){
+  if(lot)return 1;
+  const a=hash3(Math.floor(hx/2400),Math.floor(hy/2400),717),k=hash3(Math.round(hx),Math.round(hy),719);
+  const t=a<.45?0:a<.8?1:2;return k<.08?(t+1+(k<.04?1:0))%3:t;
+}
+// Red aircraft warning lights: some steady, most flashing, each tower in its own rhythm.
+function beaconOn(id,t){const h=hash3(id,14,71);if(h<.3)return true;const per=1.1+h*1.5;return((t*.001+hash3(id,15,71)*per)%per)<per*.42;}
+const CROWN_COLS=['#cfe6ff','#cfe6ff','#9cc8ff','#7fe3d2','#ffcf7a','#e2a6ff','#ffffff','#ff9a8a'];
+const crownCol=id=>CROWN_COLS[Math.floor(hash3(id,13,71)*CROWN_COLS.length)];
 // ---- frame buffers ------------------------------------------------------------
 function ensureDepthFrame(){
   if(GLR){GLR.begin(cw,ch,glScale);return;}
@@ -836,7 +861,7 @@ function blendDepthPixel(x,y,z,rgba,tol){
 // Triangle rasterizer. Flat path is unchanged; the textured path interpolates
 // u/d, v/d and 1/d (perspective-correct) and picks a mip level per pixel from depth.
 function rasterTriangle(a,b,c,rgba,mul,tex,depthBias,emitMul){
-  if(GLR){GLR.tri(a,b,c,rgba[0]*mul,rgba[1]*mul,rgba[2]*mul,tex?1:rgba[3],tex,depthBias,emitLevel,tex?texNightEmit*emitMul:0,matLevel,dith0,dith1);return;}
+  if(GLR){GLR.tri(a,b,c,rgba[0]*mul,rgba[1]*mul,rgba[2]*mul,tex?1:rgba[3],tex,depthBias,emitLevel,tex?texNightEmit*emitMul:0,matLevel,dith0,dith1,toneLevel);return;}
   const sx=depthW/cw,sy=depthH/ch,ax=a.x*sx,ay=a.y*sy,bx=b.x*sx,by=b.y*sy,cx=c.x*sx,cy=c.y*sy;
   const area=(bx-ax)*(cy-ay)-(by-ay)*(cx-ax);if(Math.abs(area)<.0001)return;
   const minX=Math.max(0,Math.floor(Math.min(ax,bx,cx))),maxX=Math.min(depthW-1,Math.ceil(Math.max(ax,bx,cx)));
@@ -1134,7 +1159,7 @@ function farItemOf(b){
     fsv:64/(4*fh),em:quiet?.12:clamp((b.litRatio??.3)*2,0,1),fou:b.fou||0,fov:b.fov||0,pitch,ridgeX:b.ridgeX??(b.w>=b.h),
     m:Math.max(b.top-b.base+pitch*.5,Math.sqrt(b.w*b.h)*.5),prism:b.model==='tank'||b.model==='silo',tower:b.kind==='tower',part:!!b.part,house:!!b.house,
     // tall towers step in at about two thirds of their height, as buildingStyle's setback does
-    sb:b.kind==='tower'&&b.levels>=9&&b.H?{zs:b.base+Math.round(b.H*.68/38)*38,ins:Math.min(b.w,b.h)*.13}:null};
+    sb:b.kind==='tower'&&b.levels>=9&&b.H?{zs:b.base+Math.round(b.H*.68/38)*38,ins:Math.min(b.w,b.h)*.13}:null,id:b.id,tone:lightToneOf(b)};
 }
 function farWalls(f,c,x,y,w,h,z0,z1){
   const tex=FAR_TEX[f.sty],su=64/BAY,base=f.base;
@@ -1142,7 +1167,7 @@ function farWalls(f,c,x,y,w,h,z0,z1){
     const nx=i<2?0:i===2?-1:1,ny=i===0?-1:i===1?1:0,x0=i===1||i===3?x+w:x,y0=i===1||i===2?y+h:y,x1=i===0||i===3?x+w:x,y1=i===0?y:i===2?y:y+h;
     if((c.x-x0)*nx+(c.y-y0)*ny<=0)continue;
     const u0=nx===0?x0:y0,u1=nx===0?x1:y1;
-    worldPolyT([{x:x0,y:y0,z:z0,u:u0,v:z0-base},{x:x1,y:y1,z:z0,u:u1,v:z0-base},{x:x1,y:y1,z:z1,u:u1,v:z1-base},{x:x0,y:y0,z:z1,u:u0,v:z1-base}],f.col,shadeN(nx,ny,0),tex,0,su,f.fsv,f.fou,f.fov,f.em);
+    toneLevel=f.tone;worldPolyT([{x:x0,y:y0,z:z0,u:u0,v:z0-base},{x:x1,y:y1,z:z0,u:u1,v:z0-base},{x:x1,y:y1,z:z1,u:u1,v:z1-base},{x:x0,y:y0,z:z1,u:u0,v:z1-base}],f.col,shadeN(nx,ny,0),tex,0,su,f.fsv,f.fou,f.fov,f.em);toneLevel=0;
   }
 }
 // One far block: four walls in the far facade, a flat roof or, for a house, a gable. `tiny`
@@ -1179,8 +1204,18 @@ function farRecord(data,at){
   for(const f of items){x0=Math.min(x0,f.x);y0=Math.min(y0,f.y);x1=Math.max(x1,f.x+f.w);y1=Math.max(y1,f.y+f.h);}
   for(let i=0;i<data.lamps.length;i+=4){x0=Math.min(x0,data.lamps[i]);y0=Math.min(y0,data.lamps[i+1]);x1=Math.max(x1,data.lamps[i]);y1=Math.max(y1,data.lamps[i+1]);}
   if(!(x1>x0)){x0=y0=-1;x1=y1=1;}
-  const beacons=items.filter(f=>f.tower).map(f=>({x:f.cx,y:f.cy,z:f.top+28,f}));
-  return{key:data.key,items,lamps:data.lamps,roads:data.roads,beacons,cx:(x0+x1)/2,cy:(y0+y1)/2,rad:Math.hypot(x1-x0,y1-y0)/2+60,at,used:at};
+  // the beacon on each tower's mast (as drawBuilding puts it), lights on the roof corners of the
+  // tallest, and the lit crown band of a setback tower with a penthouse
+  const beacons=[],crowns=[];
+  for(const f of items){
+    if(!f.tower)continue;
+    const spire=f.sb&&hash3(f.id,4,71)>=.5;
+    beacons.push({x:f.cx,y:f.cy,z:f.top+(spire?61.5:27.5),id:f.id,s:3.4});
+    if(f.top-f.base>900){const i=(f.sb?f.sb.ins:0)+3;for(const[ax,ay]of[[f.x+i,f.y+i],[f.x+f.w-i,f.y+i],[f.x+i,f.y+f.h-i],[f.x+f.w-i,f.y+f.h-i]])beacons.push({x:ax,y:ay,z:f.top+3,id:f.id,s:2.4});}
+    if(f.sb&&!spire)crowns.push({x:f.cx,y:f.cy,z:f.top+13,w:(f.w-2*f.sb.ins)*.45+.6,h:(f.h-2*f.sb.ins)*.45+.6,col:rgbaColor(crownCol(f.id))});
+  }
+  const lampT=new Uint8Array(data.lamps.length/4);for(let i=0;i<lampT.length;i++)lampT[i]=lampType(data.lamps[i*4],data.lamps[i*4+1],data.lamps[i*4+3]);
+  return{key:data.key,items,lamps:data.lamps,lampT,roads:data.roads,beacons,crowns,cx:(x0+x1)/2,cy:(y0+y1)/2,rad:Math.hypot(x1-x0,y1-y0)/2+60,at,used:at};
 }
 function keepFarRecord(rec){
   FAR_REC.set(rec.key,rec);
@@ -1248,7 +1283,7 @@ function farLight(x,y,z,size,col,c,minPx=1.7){
   const s=Math.max(size,minPx*Math.hypot(x-c.x,y-c.y)/frameFocal)*.5,rx=-c.sin*s,ry=c.cos*s;
   worldPolyT([{x:x-rx,y:y-ry,z:z-s},{x:x+rx,y:y+ry,z:z-s},{x:x+rx,y:y+ry,z:z+s},{x:x-rx,y:y-ry,z:z+s}],col,1,null,2);
 }
-const FAR_LAMP=rgbaColor('#ffe3a6'),FAR_LOT=rgbaColor('#f3f0e2'),FAR_BEACON=rgbaColor('#e0402f'),FAR_STREET=rgbaColor('#4f5356');
+const FAR_BEACON=rgbaColor('#e0402f'),FAR_STREET=rgbaColor('#4f5356');
 // Draw one record. Its share of the screen door is [lo,hi) (a stand-in fading out has the top
 // part); when the town is loaded, the detailed world owns [0,near) of each block and each lamp
 // (near grows as you close in and as freshly loaded detail fades on), so nothing doubles up.
@@ -1284,13 +1319,22 @@ function drawFarRecord(L,c,R,lo,hi,ready,uf,lights){
     let k=share;if(ready)k*=uf*smooth01((d-3600)/600)+(1-uf);
     if(k<.05||!inFrustumFar(x,y,20,R))continue;
     const thin=d>10000?10000/d:1;if(thin<1&&hash3(i,L.items.length,5)>thin)continue;   // far out, fewer but bigger
-    farLight(x,y,Lp[i+2],8*Math.sqrt(k/thin),Lp[i+3]?FAR_LOT:FAR_LAMP,c,1.7/Math.sqrt(thin));
+    farLight(x,y,Lp[i+2],8*Math.sqrt(k/thin),LAMP_RGB[L.lampT[i>>2]],c,1.7/Math.sqrt(thin));
   }
-  // aircraft warning lights on the towers
+  // aircraft warning lights on the towers, flashing as up close
+  const tb=performance.now();
   for(const B of L.beacons){
-    const d=Math.hypot(B.x-c.x,B.y-c.y);if(d>R||!inFrustumFar(B.x,B.y,10,R))continue;
+    const d=Math.hypot(B.x-c.x,B.y-c.y);if(d>R||!inFrustumFar(B.x,B.y,10,R)||!beaconOn(B.id,tb))continue;
     let k=share;if(ready)k*=1-uf*farBand(d);
-    if(k>.05)farLight(B.x,B.y,B.z,3.4*Math.sqrt(k),FAR_BEACON,c,1.15);
+    if(k>.05)farLight(B.x,B.y,B.z,B.s*Math.sqrt(k),FAR_BEACON,c,1.15);
+  }
+  // lit crowns
+  emitLevel=200;
+  for(const C of L.crowns){
+    const d=Math.hypot(C.x-c.x,C.y-c.y);if(d>R||!inFrustumFar(C.x,C.y,C.w,R))continue;
+    let k=share;if(ready)k*=1-uf*farBand(d);if(k<.05)continue;
+    if(C.w*frameFocal>3*d){if(doorOpen(1-k,1)){worldBox(C,0,C.w,C.h,C.z-1,C.z+1,C.col);doorClose();}}
+    else farLight(C.x,C.y,C.z,C.w*Math.sqrt(k),C.col,c,1.4);
   }
   emitLevel=0;
 }
@@ -1533,7 +1577,7 @@ function facadeSection(b,c,night,near,sec,lowest){
     if((c.x-x0)*nx+(c.y-y0)*ny<=0)continue;
     const mul=shadeN(nx,ny,0),u0=nx===0?x0:y0,u1=nx===0?x1:y1;
     if(lowest&&base-Math.min(ga,gb)>.4)worldPolyT([{x:x0,y:y0,z:ga,u:u0,v:ga},{x:x1,y:y1,z:gb,u:u1,v:gb},{x:x1,y:y1,z:base,u:u1,v:base},{x:x0,y:y0,z:base,u:u0,v:base}],col,mul*.72,T.concrete,0,64/60,64/60);
-    worldPolyT([{x:x0,y:y0,z:z0,u:u0,v:z0-base},{x:x1,y:y1,z:z0,u:u1,v:z0-base},{x:x1,y:y1,z:z1,u:u1,v:z1-base},{x:x0,y:y0,z:z1,u:u0,v:z1-base}],col,mul,ftex,0,fsu,fsv,b.fou,b.fov,emitMul);
+    toneLevel=lightToneOf(b);worldPolyT([{x:x0,y:y0,z:z0,u:u0,v:z0-base},{x:x1,y:y1,z:z0,u:u1,v:z0-base},{x:x1,y:y1,z:z1,u:u1,v:z1-base},{x:x0,y:y0,z:z1,u:u0,v:z1-base}],col,mul,ftex,0,fsu,fsv,b.fou,b.fov,emitMul);toneLevel=0;
     if(!lowest)continue;
     if(near&&b.kind==='block'){
       // projecting string courses between floors break up the flat box silhouette
@@ -1611,7 +1655,7 @@ function drawBuilding(b,c,night,near){
     worldPolyT([{x:ux+2,y:uy+2,z:top+1.3},{x:ux+uw-2,y:uy+2,z:top+1.3},{x:ux+uw-2,y:uy+uh-2,z:top+1.3},{x:ux+2,y:uy+uh-2,z:top+1.3}],b.roofCol,shadeN(0,0,1),T.roof,1,64/60,64/60);
     if(near)for(const p of b.props)drawRoofProp(p,inRect(p.x,p.y,{x:ux,y:uy,w:uw,h:uh})?top+1.3:zs+1.1,c);
     // crown: a mechanical penthouse with a lit band, or a slim spire
-    if(st.crown<.5){worldBox({x:x+w/2,y:y+h/2},0,uw*.45,uh*.45,top+1,top+16,shade(b.color,.75),null,T.metal,64/30);emitLevel=night?200:0;worldBox({x:x+w/2,y:y+h/2},0,uw*.45+.6,uh*.45+.6,top+12,top+14,night?'#cfe6ff':'#8fa2ad');emitLevel=0;}
+    if(st.crown<.5){worldBox({x:x+w/2,y:y+h/2},0,uw*.45,uh*.45,top+1,top+16,shade(b.color,.75),null,T.metal,64/30);emitLevel=night?200:0;worldBox({x:x+w/2,y:y+h/2},0,uw*.45+.6,uh*.45+.6,top+12,top+14,night?crownCol(b.id):'#8fa2ad');emitLevel=0;}
   }else{
     facadeSection(b,c,night,near,{x,y,w,h,z0:base,z1:top},true);
     if(st.pitched){pitchedRoof(b,st,c);return;}
@@ -1621,8 +1665,11 @@ function drawBuilding(b,c,night,near){
   }
   if(b.kind==='tower'){
     worldBox({x:x+w/2,y:y+h/2},0,2,2,top+(st.setback&&st.crown<.5?16:1),top+(st.setback&&st.crown>=.5?60:26),'#596266');
-    const tz=top+(st.setback&&st.crown>=.5?60:26);
-    emitLevel=night?255:0;worldBox({x:x+w/2,y:y+h/2},0,3.4,3.4,tz,tz+3,night?'#ff5a48':'#a2453a');emitLevel=0;
+    const tz=top+(st.setback&&st.crown>=.5?60:26),on=night&&beaconOn(b.id,performance.now());
+    emitLevel=on?255:0;worldBox({x:x+w/2,y:y+h/2},0,3.4,3.4,tz,tz+3,on?'#ff5a48':'#7a2c24');
+    if(top-base>900){const i=(st.setback?Math.min(w,h)*.13:0)+3;   // the tallest also mark their roof corners
+      for(const[ax,ay]of[[x+i,y+i],[x+w-i,y+i],[x+i,y+h-i],[x+w-i,y+h-i]])worldBox({x:ax,y:ay},0,2.4,2.4,top+1.5,top+4,on?'#ff5a48':'#7a2c24');}
+    emitLevel=0;
   }
 }
 
@@ -1742,19 +1789,21 @@ function drawTree(t,c,d2){
   }
   for(const l of M.leaves)drawLeafClump(l,c,cx,cy,b.z,M.top,true);
 }
+const lampTypeOf=l=>l._lt??(l._lt=lampType(l.x+l.dx*12.5,l.y+l.dy*12.5,l.lot));
+const lampHead=l=>LAMP_RGB[lampTypeOf(l)];
 function drawLamp(l,c,night){
   const base=terrainHeight(l.x,l.y)+4,side=[-l.dy,l.dx,0],P=(d,z)=>({x:l.x+l.dx*d,y:l.y+l.dy*d,z:base+z}),d=Math.hypot(l.x-c.x,l.y-c.y);
   if(d>900){
     if(d<2400)prismW(P(0,0),P(0,58),1.1,.75,4,side,'#3b4448');
     else if(!night)return;
-    emitLevel=night?255:0;worldBox(P(12.5,0),Math.atan2(l.dy,l.dx),7,4,base+58.6,base+60.6,night?'#ffe3a6':'#c9cfc9');emitLevel=0;return;
+    emitLevel=night?255:0;worldBox(P(12.5,0),Math.atan2(l.dy,l.dx),7,4,base+58.6,base+60.6,night?lampHead(l):'#c9cfc9');emitLevel=0;return;
   }
   prismW(P(0,0),P(0,3),2.1,1.8,10,side,'#4a5357',null,0,true);
   prismW(P(0,3),P(0,57),1.05,.72,8,side,'#3b4448');
   prismW(P(0,56.5),P(4.5,60.2),.62,.55,7,side,'#3b4448');
   prismW(P(4.5,60.2),P(11,60.6),.55,.5,7,side,'#3b4448');
   emitLevel=night?255:0;
-  prismW(P(9.5,59.6),P(16,59.6),2.4,2,10,side,night?'#ffe3a6':'#c9cfc9',null,0,true,.45);
+  prismW(P(9.5,59.6),P(16,59.6),2.4,2,10,side,night?lampHead(l):'#c9cfc9',null,0,true,.45);
   emitLevel=0;
 }
 // ---- vehicles -----------------------------------------------------------------
@@ -3011,7 +3060,7 @@ function drawTranslucent(c) {
     for (let i = 0; i < lamps.length; i++) {
       const l = lamps[i];
       if (!inFrustum(l.x, l.y, 60) || dist2(l.x, l.y) > 1100 * 1100 || (l.pid !== undefined && knockOf(l.pid))) continue;
-      const hx = l.x + l.dx * 12, hy = l.y + l.dy * 12; lightPool(hx, hy, 48, Math.round(55 * n)); lightPool(hx, hy, 26, Math.round(70 * n));
+      const hx = l.x + l.dx * 12, hy = l.y + l.dy * 12; toneLevel = LAMP_TYPES[lampTypeOf(l)][0] << 3; lightPool(hx, hy, 48, Math.round(55 * n)); lightPool(hx, hy, 26, Math.round(70 * n)); toneLevel = 0;
     }
     for (const v of vehicles) {
       if (v.hidden || isAir(v.type) || !(v.ai || v.occupied || v.predicted || Math.abs(v.speed) > 3)) continue;

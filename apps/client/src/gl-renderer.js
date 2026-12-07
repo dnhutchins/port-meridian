@@ -47,6 +47,14 @@ float litG(ivec2 ci,int L,int sty,float pm){ivec2 g=ivec2(ci.x>>L,ci.y>>max(L-1,
   float p=clamp(pm*(0.15+1.25*hi3(g.x>>2,g.y>>1,97+sty)),0.0,1.0);return step(hi3(g.x,g.y,53+L*7+sty),p);}
 // The facade textures repeat their lit windows every 4×4; a few lit windows are switched off
 // per window across the whole wall (near texture and far facade alike) so the pattern doesn't show.
+// Light tones (aMat.y bits 3-6; bit 7: "mixed", each window its own): 0 the classic warm, then
+// incandescent, warm white, soft white, neutral, cool white, daylight LED, office fluorescent,
+// bluish; and for street lights sodium, white LED, warm LED.
+const vec3 TONES[12]=vec3[12](vec3(1.0,0.84,0.59),vec3(1.0,0.72,0.42),vec3(1.0,0.81,0.56),vec3(1.0,0.89,0.70),vec3(1.0,0.95,0.84),
+  vec3(0.89,0.95,1.0),vec3(0.78,0.88,1.0),vec3(0.86,1.0,0.86),vec3(0.72,0.83,1.0),vec3(1.0,0.6,0.24),vec3(0.86,0.92,1.0),vec3(1.0,0.87,0.66));
+// a window's (or a group of windows') light: the building's tone, or in a "mixed" building
+// (flats, houses) about 40% of windows pick their own
+vec3 winCol(int tone,bool mixed,ivec2 g){int t=min(tone,11);if(mixed&&hi3(g.x,g.y,131)<0.4)t=1+int(hi3(g.x,g.y,137)*7.99);return TONES[t];}
 float winOn(ivec2 ci){return step(hi3(ci.x,ci.y,191),0.7);}   // off for the top 30%: a broken hash (≈0) leaves windows lit, not dark
 float bayer2(vec2 a){a=floor(a);return fract(dot(a,vec2(0.5,a.y*0.75)));}
 float bayer8(vec2 a){return (bayer2(0.25*a)*0.25+bayer2(0.5*a))*0.25+bayer2(a);}
@@ -57,7 +65,8 @@ void main(){
   float fog=clamp((vD-uFogRange.x)/(uFogRange.y-uFogRange.x),0.0,1.0); fog=mix(fog*(2.0-fog),fog,uFogLin);   // high up: an even haze, so the far horizon reads
   if(uGlow==1){
     vec3 L=max(uLight,vec3(0.08));
-    vec3 k=(vec3(1.0)-L)*emit/L*vec3(1.0,0.9,0.72);
+    int tg=(int(vMat.y+0.5)>>3)&15;
+    vec3 k=(vec3(1.0)-L)*emit/L*(tg>0?TONES[min(tg,11)]:vec3(1.0,0.9,0.72));
     outColor=vec4(min(k*(1.0-fog),vec3(1.0)),1.0); return;
   }
   if(mat==255){ float sa=a*(1.0-fog); outColor=vec4(c*sa,sa); return; }
@@ -67,7 +76,7 @@ void main(){
   vec3 N=Nf; float gloss=0.04, cav=1.0, wetK=1.0;
   if(mode==4){
     // uv are the facade textures' own coordinates (tiles of 4 floors; 4 bays, a tower 8 columns)
-    int sty=int(vMat.y+0.5);
+    int tb=int(vMat.y+0.5), sty=tb&7, tone=(tb>>3)&15; bool mixed=(tb&128)!=0;
     vec2 g=vUV*vec2(sty==2?8.0:4.0,4.0), w=min(fwidth(g),vec2(64.0));
     ivec2 ci=ivec2(floor(g));
     float px=max(w.x,w.y);   // cells per pixel: past ~1 the windows are a texture of light, not windows
@@ -92,10 +101,9 @@ void main(){
     // of windows light up or stay dark together, so a far tower is grains of light, not a glow.
     float lv=clamp(log2(max(w.x*1.6,1e-3)),0.0,4.0); int L=int(lv); float lf=smoothstep(0.55,1.0,fract(lv));
     if(sty!=4) lit=mix(L==0?lit:litG(ci,L,sty,pm),litG(ci,L+1,sty,pm),lf);
-    float tint=hi3(ci.x>>L,ci.y>>max(L-1,0),77);
-    vec3 wc=sty==2?mix(vec3(1.0,0.84,0.6),vec3(0.86,0.93,1.0),step(0.6,tint)):mix(uWarm,vec3(0.92,0.95,1.0),step(0.82,tint));
-    wc=mix(uWarm,wc,smoothstep(1.0,2.0,lv));   // the near facade's warm light until the windows are well under a pixel
-    float ev=min(0.92,glass*lit*(1.0+1.1*smoothstep(0.5,3.0,px)))*vEx.w;   // a lit group fills its pixel
+    ivec2 gq=L==0?ci:ivec2(ci.x>>L,ci.y>>max(L-1,0));
+    vec3 wc=winCol(tone,mixed,gq);   // as the near facade colours each window
+    float ev=min(0.92,glass*lit*(1.0+1.1*smoothstep(0.5,3.0,px)))*vEx.w*(0.8+0.2*hi3(gq.x,gq.y,139));   // a lit group fills its pixel
     if(ev>0.003){ c=mix(c,wc,ev); emit=max(emit,ev); }
   }else if(mode>0){
     float lay=floor(vEx.x*255.0+0.5); int li=int(lay);
@@ -127,9 +135,10 @@ void main(){
     float mx=max(dot(Tg,Tg),dot(Bg,Bg));
     if(mx>1e-24){ float im=inversesqrt(mx); N=normalize(Tg*im*nm.x+Bg*im*nm.y+Nf*nm.z); if(dot(N,Nf)<0.2) N=Nf; }
     gloss=m.b; cav=mix(1.0,m.a,uDetail);
-    if(mode==3){ float ev=t.a*vEx.w;
-      if(li==uFacL.x||li==uFacL.y||li==uFacL.z) ev*=winOn(ivec2(floor(vUV*vec2(li==uFacL.y?8.0:4.0,4.0))));
-      if(ev>0.003){ c=mix(c,uWarm,ev); emit=max(emit,ev); } }
+    if(mode==3){ float ev=t.a*vEx.w; int tb=int(vMat.y+0.5); vec3 wc=TONES[min((tb>>3)&15,11)];
+      if(li==uFacL.x||li==uFacL.y||li==uFacL.z){ ivec2 wi=ivec2(floor(vUV*vec2(li==uFacL.y?8.0:4.0,4.0)));
+        ev*=winOn(wi)*(0.8+0.2*hi3(wi.x,wi.y,139)); wc=winCol((tb>>3)&15,(tb&128)!=0,wi); }
+      if(ev>0.003){ c=mix(c,wc,ev); emit=max(emit,ev); } }
   }
   vec2 wp=vP.xy+uCamXY;
   float refl=gloss*gloss*0.5;
@@ -272,12 +281,13 @@ export function createGLBackend(textureList) {
   }
   const c8 = v => v <= 0 ? 0 : v >= 510 ? 255 : (v * .5) | 0;
   // d0/d1: screen-door range in 0..255 (d1 = 0: no screen door)
-  function tri(A, B, C, R, G, Bc, alpha, t, bias, emit, nightE, mat = 0, d0 = 0, d1 = 0) {
+  // tone: light tone byte (bits 3-6 palette index, bit 7 mixed), shares aMat.y with the far facade style
+  function tri(A, B, C, R, G, Bc, alpha, t, bias, emit, nightE, mat = 0, d0 = 0, d1 = 0, tone = 0) {
     const shadow = mat === 255, glow = !shadow && alpha < .985 && !t && emit > 0, opaque = !shadow && (alpha >= .985 || !!t);
     const L = lists[layer][shadow ? 3 : glow ? 2 : opaque ? 0 : 1];
     L.ensure(3);
     const r = c8(R), g = c8(G), b = c8(Bc), a = opaque ? 255 : Math.max(0, Math.min(255, Math.round(alpha * 255)));
-    const li = t ? t.glIndex : 0, mode = t ? (t.proc ? 4 : t.cutout ? 2 : t.mips[0].e ? 3 : 1) : 0, sty = t && t.proc ? t.sty : 0, ne = Math.max(0, Math.min(255, Math.round(nightE * 255))), em = Math.max(0, Math.min(255, emit | 0));
+    const li = t ? t.glIndex : 0, mode = t ? (t.proc ? 4 : t.cutout ? 2 : t.mips[0].e ? 3 : 1) : 0, sty = (t && t.proc ? t.sty : 0) | tone, ne = Math.max(0, Math.min(255, Math.round(nightE * 255))), em = Math.max(0, Math.min(255, emit | 0));
     put(L, A, r, g, b, a, li, mode, em, ne, bias, mat, sty, d0, d1); put(L, B, r, g, b, a, li, mode, em, ne, bias, mat, sty, d0, d1); put(L, C, r, g, b, a, li, mode, em, ne, bias, mat, sty, d0, d1);
     tris++;
   }

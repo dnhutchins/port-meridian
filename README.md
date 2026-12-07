@@ -1,4 +1,4 @@
-# Port Meridian v15.7
+# Port Meridian v15.8
 
 A procedurally generated, GTA III–style world in the browser, playable solo or with friends. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world, on the server and in every browser.
 
@@ -37,6 +37,7 @@ Coming from 12.x, that's all. From an older version, see [Upgrading](#upgrading)
 - **Multi-storey car parks.** Most downtowns have one to three: a gate off the street, then one long lap per floor (a flat lane past the parked cars, a hairpin, a ramp up along the back, another hairpin) up to an open roof deck, three or four floors in all. The parked cars are real and the walls and core are solid, so it's a good place to practise drifting the hairpins. You can walk up too.
 - **Street life.** Traffic and pedestrians appear out of sight around each player and are dropped far away. Pedestrians use the zebra crossings and wait for their red. Lamp posts, signals, meters, hydrants, bins, benches, shelters and crates can all be knocked over (hydrants burst, shelters shatter, bins spill), and every player sees the same knocks. Litter blows along the gutters in the wind.
 - **Far horizon.** Past about 900 m the detailed world gives way to a cheap far layer: coarse terrain out to about 6 km, the highways and country roads as strips, and every town and city in view drawn from its real layout: its buildings as blocks with the same windows as up close (a gable for a house, a setback for a tall tower), its streets, and after dark its lit windows, its street lamps as points of light and red lights on the towers. Towns you haven't been near are built in the background (a worker thread) a second or so each; until then a stand-in from the street grid fills in. On the ground the haze still closes in at about 1 km; climb and it lifts, and from about 150 m up you can see the next towns on the horizon.
+- **City lights.** Every building has its own tone of light (incandescent, warm or soft white, neutral, cool white, daylight LED, office fluorescent), one tone through an office tower, window by window in flats and houses; each part of town leans warm or cool. Street lights change by area between orange sodium, white LED and warm LED (with the odd mismatched replacement), car-park lamps are white, and the pools they throw take their colour. Towers carry red aircraft lights, most flashing in their own rhythm, the tallest on their roof corners too, and some crowns are lit in a colour. Near and far look the same.
 - **No popping.** Going from far to near, detail fades on rather than switching: the far blocks hand over to the detailed buildings around 800–880 m, houses and roadside buildings to their blocks further in, and trees, lamps, ramps and cars fade out at the end of their range. A town that has just finished loading fades its detail on over about a second and a half. (The software renderer switches instead.)
 - **Airport car parks.** Where a downtown street runs out toward a city's airport, it carries on as the airport drive into a car park on the airport grounds, half full.
 - **Aviation.** Airports keep a mix: a light aircraft lined up on the runway and more on the apron, business jets at a city's airport (now and then at a field), and helicopters on two helipads past the hangars.
@@ -126,7 +127,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v15.7` | Local image tags |
+| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v15.8` | Local image tags |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | Containers are `<prefix>-server` and `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Client and server ports (host mode listens on them directly) |
@@ -160,7 +161,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 ## Upgrading
 
-- **From 15.x:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `21` and generator `19`: client and server must both be 15.5 or later (older tabs are asked to reload; 15.5, 15.6 and 15.7 work together, 15.6 and 15.7 only change drawing). From 15.2 or older, the land was reshaped in 15.3. Profiles, garages, cash, stats, race records and ghosts carry over (race routes are the same). Some stunt ramps moved, because hillier downtowns fit fewer multi-storey car parks, so an old jump record can show up under a different ramp. To clear just the jump records (use your container name if you changed `PM_CONTAINER_PREFIX`):
+- **From 15.x:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `21` and generator `19`: client and server must both be 15.5 or later (older tabs are asked to reload; 15.5 to 15.8 work together, 15.6 onward only change drawing). From 15.2 or older, the land was reshaped in 15.3. Profiles, garages, cash, stats, race records and ghosts carry over (race routes are the same). Some stunt ramps moved, because hillier downtowns fit fewer multi-storey car parks, so an old jump record can show up under a different ramp. To clear just the jump records (use your container name if you changed `PM_CONTAINER_PREFIX`):
   ```sh
   docker exec port-meridian-server node --no-warnings -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('/data/port-meridian.sqlite');console.log(db.prepare(\"DELETE FROM scores WHERE board LIKE 'jump:%'\").run().changes,'jump records cleared')"
   ```
