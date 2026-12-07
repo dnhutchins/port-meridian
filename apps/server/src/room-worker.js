@@ -9,9 +9,9 @@ import {
 } from '../../../packages/shared/src/protocol.js';
 import { SIMULATION_HZ, SNAPSHOT_HZ, INTEREST_NEAR, INTEREST_FAR, INTEREST_PEDS } from '../../../packages/shared/src/index.js';
 
-const { seed, records: recordList = [] } = workerData;
+const { seed, records: recordList = [], weather = 'live', density = 'full' } = workerData;
 const t0 = performance.now();
-const fingerprint = W.buildWorld(seed, { render: false });
+const fingerprint = W.buildWorld(seed, { render: false, fill: density });
 const buildMs = Math.round(performance.now() - t0);
 
 const meta = new Map();     // pid → {name, color, status, far}
@@ -34,6 +34,7 @@ const sim = createSim({
   emit, offline: false, records: new Map(recordList),
   onScore: s => post({ t: 'score', ...s })
 });
+if (weather !== 'live') sim.setWeather(weather);
 
 // ---------------------------------------------------------------- snapshots
 let tick = 0, snapCount = 0;
@@ -100,6 +101,12 @@ function sendStatus() {
     if (json !== m.status) { m.status = json; post({ t: 'send', to: [P.id], data: json }); }
   }
 }
+// v11 police helicopters: tiny, so everyone gets all of them at 10 Hz while any are up
+let heliWasUp = false;
+function sendHelis() {
+  const up = sim.helis.length > 0; if (!up && !heliWasUp) return; heliWasUp = up;
+  post({ t: 'send', to: '*', data: JSON.stringify({ t: 'heli', h: sim.heliList(), now: +sim.elapsed.toFixed(2) }) });
+}
 let lastActs = '';
 function sendActs() {
   const json = JSON.stringify({ t: 'acts', a: sim.publicActs() });
@@ -124,6 +131,7 @@ function loop() {
     sim.tick(DT); tick++;
     if (tick % SNAP_EVERY === 0) sendSnapshots();
     if (tick % 8 === 0) sendStatus();
+    if (tick % 3 === 0) sendHelis();
     if (tick % 30 === 0) sendActs();
     if (tick % 300 === 0) saveProfiles(false);
     stats.tickMs = stats.tickMs * .95 + (performance.now() - a) * .05;
@@ -140,7 +148,7 @@ parentPort.on('message', msg => {
     const roster = [...sim.players.values()].map(Q => ({ id: Q.id, name: Q.name, color: Q.color }));
     sendTo([P.id], {
       t: 'welcome', pid: P.id, seed: fingerprint.seed, fingerprint, x: P.x, y: P.y, a: P.a, clock: sim.clock,
-      simulationHz: SIMULATION_HZ, snapshotHz: SNAPSHOT_HZ, roster, catalog: sim.catalog(), acts: sim.publicActs(), tick, props: sim.knockedList(), now: sim.elapsed
+      simulationHz: SIMULATION_HZ, snapshotHz: SNAPSHOT_HZ, roster, catalog: sim.catalog(), acts: sim.publicActs(), tick, props: sim.knockedList(), now: sim.elapsed, weather: sim.weatherFix, density
     });
     for (const Q of sim.players.values()) if (Q.id !== P.id) sendTo([Q.id], { t: 'roster', add: [{ id: P.id, name: P.name, color: P.color }] });
     sendTo('*', { t: 'toast', text: `${P.name} arrived in the city.`, quiet: true });

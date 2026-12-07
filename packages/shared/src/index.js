@@ -1,5 +1,5 @@
-export const GAME_VERSION = '10.2.2';
-export const PROTOCOL_VERSION = 7;
+export const GAME_VERSION = '11.0';
+export const PROTOCOL_VERSION = 8;
 export const GENERATOR_VERSION = 10;
 export const WORLD_BOUNDS = Object.freeze({ width: 14080, height: 11440 });
 export const CITY_LAYOUT_SCALE = 2.2; // 2.2× each dimension = 4.84× world area.

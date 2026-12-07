@@ -57,7 +57,7 @@ test('join → welcome with world fingerprint, binary snapshots, input acks and 
     const avg = a.snaps.reduce((n, x) => n + x.bytes, 0) / a.snaps.length;
     assert.ok(avg < 4000, `snapshots stay small (avg ${Math.round(avg)} bytes)`);
     const health = await (await fetch(`http://127.0.0.1:${s.port}/health`)).json();
-    assert.equal(health.activeRooms, 1); assert.equal(health.activePlayers, 1); assert.equal(health.version, '10.2.2');
+    assert.equal(health.activeRooms, 1); assert.equal(health.activePlayers, 1); assert.equal(health.version, '11.0');
     await a.close();
   } finally { await s.stop(); }
 });
@@ -148,4 +148,24 @@ test('street props: a knock is authoritative, reaches nearby players and is in t
     assert.ok(c.welcome.props.some(k => k.id === fx.id && k.t0 === fx.t0), 'a late joiner gets the knocked props in the welcome');
     await Promise.all([a.close(), b.close(), c.close()]);
   } finally { await s.stop(); }
+});
+
+test('v11: server weather + city density reach the client in the welcome', async () => {
+  const s = await startServer({ PM_WEATHER: 'Rain', PM_FILL_DENSITY: 'light' });
+  try {
+    const a = await client(s.port, { token: 'w'.repeat(32) }).ready;
+    assert.equal(a.welcome.weather, 'rain', 'pinned weather is announced');
+    assert.equal(a.welcome.density, 'light');
+    assert.equal(a.welcome.fingerprint.density, 'light', 'the server built the light city');
+    assert.equal(a.welcome.fingerprint.hash, 'd49d2d80', 'same core city');
+    assert.equal(a.welcome.catalog.length, a.welcome.fingerprint.vehicles);
+    await a.close();
+  } finally { await s.stop(); }
+  const t = await startServer({ PM_WEATHER: 'nonsense' });
+  try {
+    const b = await client(t.port, { token: 'x'.repeat(32) }).ready;
+    assert.equal(b.welcome.weather, null, 'anything else means the live cycle');
+    assert.equal(b.welcome.density, 'full');
+    await b.close();
+  } finally { await t.stop(); }
 });

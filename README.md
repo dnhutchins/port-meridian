@@ -1,4 +1,4 @@
-# Port Meridian v10.2 — Shared City
+# Port Meridian v11.0 — Shared City
 
 A procedurally generated, GTA III–style waterfront city in the browser, playable solo or with friends in the same seed.
 
@@ -97,6 +97,35 @@ Crimes raise **heat**, and heat becomes **wanted stars** (up to five). Crimes on
 - **Pedestrians.** They get knocked down (and get back up), scatter from crashes and gunned engines, and report carjackings.
 - **Roadblocks (★★★★+).** Police park cars across the road ahead of you, angled and sometimes with a gap you might squeeze through. A siren and **ROADBLOCK AHEAD** warn you, and a red marker shows on the radar. The cars watch for you like any unit. Stop next to them and you're busted. Ram through and they shove aside, though ramming police adds heat. You can steal one. A roadblock is cleared once you drop below three stars or it's been left behind for 90 s.
 
+### Weather, the helicopter and city density (v11)
+
+- **Weather.**
+  - Every city has its own weather cycle: clear, overcast, rain, fog and storms.
+  - Spells last 3 to 6 minutes and blend into each other over about 40 seconds.
+  - Weather is worked out from the seed and the shared clock, so everyone in a city sees the same sky with no extra network traffic. A city always opens on a clear spell.
+  - The current weather shows next to the clock.
+- **What it does.**
+  - Clouds grey the sky, hide the sun and soften shadows.
+  - Fog closes in to about 150 m.
+  - Overcast and storms are darker, so street lights, headlights and windows come on early.
+  - Rain falls with real parallax, splashes on the ground and spits off tyres. Some pedestrians put up umbrellas.
+  - Storms bring lightning: bolts, sky flashes and thunder that arrives later the further away the strike is. Strikes are seeded too, so friends see and hear the same ones.
+  - Wind picks up, and the litter with it. Rain and wind have their own sounds, muffled when you're in a car.
+- **Wet roads.**
+  - On the GPU renderer, rain darkens surfaces and makes them glossy. Puddles collect on flat hard ground and ripple while it rains.
+  - Roads stay wet for a couple of minutes after the rain stops.
+  - **Wet roads cost grip:** up to 32% less cornering grip, and longer braking distances. Online prediction uses the same grip as the server, so there's no rubber-banding when it starts to rain.
+- **Police helicopter (★★★★★).**
+  - At five stars, a police helicopter flies in. It holds station above the rooftops and keeps its searchlight on you, or sweeps it around where you were last seen.
+  - While the beam is on you, the escape clock doesn't run, and the objective bar says so.
+  - To lose it: outrun the beam (a fast car can), get far enough from the helicopter that the beam can't reach, or hide under a roof, such as a parking deck's lower levels.
+  - It can't bust you. It peels off once you're below five stars.
+  - It has a rotor you can hear (panned), blinking navigation lights, a radar marker and a beam that lights the street at night. Its downwash scatters litter when it's low.
+- **Shadows.** Cars, people, street lamps and the helicopter now cast sun shadows on the ground, angled with the sun. Clouds fade them, as they do building shadows.
+- **Pause menu.**
+  - **WEATHER:** live, or pin clear, overcast, rain, fog or storm. This is an offline setting; online, the server decides (`PM_WEATHER`).
+  - **CITY DENSITY:** full, medium, light or off thins the v10.2 fill layer, for slower devices or an emptier city. Changing it rebuilds the city. Offline it's your choice; online it's `PM_FILL_DENSITY`, and the server tells each client so they build the same city.
+
 ### A fuller city (v10.2)
 
 - **The empty ground is built on.**
@@ -183,9 +212,12 @@ What else to check:
 
 ## Upgrading from v9.x / v10.x
 
-Extract into a fresh folder, copy your `.env.docker` (and music) across, then run `./scripts/build-docker.sh && ./scripts/run-docker.sh`. There are no new settings.
+Extract into a fresh folder, copy your `.env.docker` (and music) across, then run `./scripts/build-docker.sh && ./scripts/run-docker.sh`.
 
-- **Protocol** is now `7` (v10.1 was `6`). Players with a cached older tab get the "reload" message.
+- **New optional settings (v11).** Add them to `.env.docker` only if you want something other than the defaults:
+  - `PM_WEATHER=live`: the seeded weather cycle. Set `clear`, `cloudy`, `rain`, `fog` or `storm` to pin it.
+  - `PM_FILL_DENSITY=full`: or `medium`, `light`, `off`.
+- **Protocol** is now `8` (v10.1–v10.2.2 were `7`). Players with a cached older tab get the "reload" message.
 - **Database.** The `ghosts` table is created automatically in the existing `port-meridian-data` volume. Profiles and leaderboards carry over.
 - **Same cities, more of them.**
   - The original layout for a seed is unchanged; the core fingerprint `hash` is the same.
@@ -210,6 +242,8 @@ The scripts are unchanged in shape: `build-docker.sh`, `run-docker.sh`, `status-
 | `PM_MAX_ROOMS` | `8` | Concurrent cities (seeds) per server |
 | `PM_MAX_PLAYERS` | `24` | Players per city |
 | `PM_ROOM_IDLE_SECONDS` | `90` | Empty city lifetime before its worker stops |
+| `PM_WEATHER` | `live` | `live` (seeded cycle) or pinned: `clear`, `cloudy`, `rain`, `fog`, `storm` |
+| `PM_FILL_DENSITY` | `full` | Generated fill layer: `full`, `medium`, `light`, `off` |
 
 Endpoints: `GET /health` (rooms, players, average snapshot size, kbit/s per player, tick ms), `GET /scores?seed=…` (top 5 per board), `GET /ghost?seed=…&race=N` (fastest ghost for a route), `WS /ws/<room>`.
 
@@ -293,10 +327,15 @@ The tests cover:
   - Traffic AI never hits props, because it stays in its lane.
   - Flung props stop short of walls rather than bouncing off them.
 - **Litter.** It isn't shared, so two players see different loose pieces in the same street. It's drawn within about 44 m (about 26 m on the software renderer).
+- **Weather.**
+  - Wet-road gloss and puddles are GPU-only; the software renderer gets the darker sky, fog, rain and grip changes.
+  - Rain falls through roofs and bridges; you'll see it under a parking deck.
+  - Traffic AI doesn't slow down in the rain.
+- **Helicopter.** It ignores tall towers' exact shape and simply flies high enough to clear the roof below it. Its searchlight isn't blocked by buildings, only by a roof directly over you.
 - **Crossings.** Pedestrians only cross at junction crossings, or now and then mid-block on minor roads. There are no walk/don't-walk lights.
 
 - **The law.**
-  - There are no helicopters or spike strips yet.
+  - There are no spike strips yet, and the helicopter never lands or fires.
   - Police don't shoot; busts are physical.
   - A wanted level doesn't persist across sessions.
 - **Ghosts.**

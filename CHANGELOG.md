@@ -1,5 +1,70 @@
 # Changelog
 
+## v11.0 — Weather, the helicopter and city density
+
+### Weather (shared, deterministic)
+- **New `packages/shared/src/weather.js`.** `weatherAt(seed, t)` is a pure function of the city seed and the shared sim clock. The server, every browser and client-side prediction agree on the weather without sending any of it over the network.
+- **The cycle.**
+  - Spells are clear 36%, overcast 24%, rain 20%, fog 10% and storm 10%.
+  - Each spell lasts 3 to 6 minutes and blends over 40 seconds. A city always opens clear.
+  - Each spell sets cloud, rain, fog, wind and storm levels.
+  - Wetness lags behind the rain and dries over about three minutes.
+- **Grip.** `setWetness()` in `physics.js` scales cornering grip (up to −32%), braking (−20%), engine braking (−20%) and handbrake grip (−25%). The sim sets it every tick, and online clients set the same value before predicting.
+- **Lightning.** `lightningAt()` gives seeded strikes in 6-second slots, so every player sees and hears the same strike.
+- **Client.**
+  - Sky, light, fog and shadow strength follow the weather, and lights come on in gloom.
+  - The sky gets an overcast cloud deck, plus bolts and flashes in storms.
+  - Rain is world-space streaks around the camera, with ground splashes and tyre spray.
+  - Pedestrians put up umbrellas.
+  - Sounds: rain hiss (muffled in cars), wind and distance-delayed thunder.
+  - The HUD shows a weather tag.
+- **GPU shader.** A new `uWet` uniform darkens wet surfaces and makes them glossy (grass less so) and flattens fine normal detail under the water film. Noise-placed puddles on flat hard ground reflect the sky and ripple in the rain. Ripples fade with distance to avoid shimmer.
+- **Settings.**
+  - Offline, the pause menu sets **WEATHER**: live, or one of the five kinds pinned.
+  - Server: `PM_WEATHER` (default `live`). Pinned weather is sent in `welcome.weather`.
+
+### Police helicopter (★★★★★)
+- **One per five-star suspect.** It is simulated by the sim, not by physics, and isn't a vehicle, so it never collides.
+- **How it flies.**
+  - It cruises at 230 above the ground (or 120 above the roof below it) at up to 300 units/s.
+  - It orbits the suspect and leads them by their velocity.
+- **The searchlight.**
+  - The beam slews at 360 units/s and reaches at most 520 from the aircraft.
+  - When the beam isn't on you, it sweeps around your last sighting.
+  - "Seen" means within 105 of the beam's centre and not under a roof. It counts in `copSees`, so it resets the escape clock and makes crimes witnessed.
+- **Leaving.** It leaves 8 s after you drop below five stars, and despawns 3,400 units from every player.
+- **Network.** The server broadcasts a small `heli` message to everyone at 10 Hz while any helicopter is up. The client extrapolates and smooths it. `statusFor().wanted.heli` is 1 when one is hunting you and 2 when its beam is on you.
+- **Client.**
+  - Model: two-tone body, canopy, tail boom and fin, skids, blurred main and tail rotors, nav lights and strobe.
+  - Light: a translucent searchlight cone and lit ground pool (emissive at night).
+  - Also: a sun shadow, a radar marker, panned rotor audio, debris downwash and a **POLICE HELICOPTER** warning.
+
+### Sun shadows for moving things
+- Vehicles (airborne ones included), pedestrians, players, street lamps and the helicopter cast shadows angled with the sun.
+- Each is the convex hull of its footprint swept along the sun direction, laid on the terrain as a stencilled decal, so it never darkens twice over a building's shadow.
+- Strength follows sun height and cloud cover.
+
+### City density
+- `buildWorld(seed, { fill })` accepts `full` (the default, identical to v10.2), `medium`, `light` or `off`:
+  - **Medium:** about 60% of the fill, and one shopping centre.
+  - **Light:** about 30%, and no shopping centres.
+  - **Off:** the v10.0 city.
+- The core city and its fingerprint `hash` never change. The fingerprint now includes `density`.
+- Server: `PM_FILL_DENSITY` (default `full`), sent in `welcome.density`; the client builds with it. Offline, it's a pause-menu setting that rebuilds the city.
+
+### Other
+- Protocol `8`. The welcome gains `weather` and `density`; the `heli` message is new.
+- `run-docker.sh` passes `PM_WEATHER` and `PM_FILL_DENSITY`. `.env.docker.example` documents them.
+- 44 tests (shared 26, client 12, server 6). New ones cover:
+  - the weather cycle's determinism, range, blending and drying lag;
+  - lightning;
+  - wet braking distance;
+  - the sim's weather override;
+  - the helicopter (arrives, finds you, holds the escape clock, leaves);
+  - density;
+  - server weather and density settings in the welcome;
+  - client wiring.
+
 ## v10.2.2 — Spikes, second pass
 
 The one-frame spikes kept appearing in v10.2.1, but only during the first few minutes of a session. That timing points at the GPU vertex buffers. They grow early on while new, busier views raise their peak size, and then never again. On some drivers (seen on Linux/Mesa), a draw right after a buffer is resized in place can read stale storage, which shows up as a sliver shooting off real geometry.

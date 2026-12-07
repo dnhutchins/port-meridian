@@ -85,6 +85,11 @@ export function applyCrash(v, power, hooks) {
 }
 
 // One input command for a player driving a vehicle.
+// v11 weather: wet roads (0..1) cost traction and braking. Set every tick from the shared
+// weather (weatherAt) by the server sim and by client prediction alike.
+let WET = 0;
+export function setWetness(w) { WET = clamp(+w || 0, 0, 1); }
+export function getWetness() { return WET; }
 export function stepVehicle(v, cmd, dt, hooks) {
   const s = TYPES[v.type];
   const ease = (value, target, response) => value + (target - value) * (1 - Math.exp(-dt * response));
@@ -111,17 +116,17 @@ export function stepVehicle(v, cmd, dt, hooks) {
   } else if (!v.air) {
     if (v.damage >= 1) { v.throttle = 0; if (forward !== 0) hooks?.dead?.(v); }
     if (v.throttle > .015) v.speed = clamp(v.speed + s.acc * v.throttle * dt * (.6 + .4 * cond), -70, maxSp);
-    else if (v.throttle < -.015) v.speed = clamp(v.speed + s.acc * 1.22 * v.throttle * dt, -95, maxSp);
+    else if (v.throttle < -.015) v.speed = clamp(v.speed + s.acc * 1.22 * (1 - .2 * WET) * v.throttle * dt, -95, maxSp);
     else v.speed *= Math.exp(-dt * .42);
     if (v.speed > maxSp) v.speed = ease(v.speed, maxSp, 2);
-    if (cmd.run) v.speed *= Math.exp(-dt * 2.8);
-    if (cmd.hb) v.speed *= Math.exp(-dt * 7);
+    if (cmd.run) v.speed *= Math.exp(-dt * 2.8 * (1 - .2 * WET));
+    if (cmd.hb) v.speed *= Math.exp(-dt * 7 * (1 - .25 * WET));
     v.speed -= STUNT_G * Math.sin(v.pitch || 0) * dt * .6;           // hills slow you down / speed you up
     const steerFactor = .16 + Math.min(1, Math.abs(v.speed) / 220) * .78;
     v.a = angleWrap(v.a + v.steer * s.turn * steerFactor * dt * (v.speed < 0 ? -1 : 1));
   } else v.speed *= Math.exp(-dt * .05);                             // airborne: momentum only
   if (!v.air) {
-    const traction = v.type === 'plane' ? 7.5 : (v.type === 'bus' || v.type === 'truck' ? 4.1 : (cmd.hb ? 2.2 : 6.2)), blend = 1 - Math.exp(-dt * traction);
+    const traction = (v.type === 'plane' ? 7.5 : (v.type === 'bus' || v.type === 'truck' ? 4.1 : (cmd.hb ? 2.2 : 6.2))) * (v.type === 'plane' ? 1 : 1 - .32 * WET), blend = 1 - Math.exp(-dt * traction);
     v.vx += (Math.cos(v.a) * v.speed - v.vx) * blend; v.vy += (Math.sin(v.a) * v.speed - v.vy) * blend;
   }
   const nx = v.x + v.vx * dt, ny = v.y + v.vy * dt;

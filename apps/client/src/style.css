@@ -10,6 +10,7 @@
   .subtitle{font-size:9px;color:#8da0b6;letter-spacing:.2em;margin:4px 0 0 34px}
   .district{margin-top:10px;padding-top:9px;border-top:1px solid var(--line);font-size:11px;color:#c7d2df;display:flex;justify-content:space-between;gap:14px}
   .district strong{color:var(--cyan);font-weight:700;font-variant-numeric:tabular-nums}
+  .district .wxtag{color:#9fb3c4;letter-spacing:.08em;white-space:nowrap}
   .cashrow{margin-top:6px;font-size:11px;color:#c7d2df;display:flex;justify-content:space-between;gap:14px}
   .cashrow strong{color:var(--gold);font-weight:800;font-variant-numeric:tabular-nums}
   .mapbox{position:absolute;right:18px;top:18px;width:204px;padding:9px}
@@ -152,6 +153,7 @@
 .pausekeys kbd{margin-right:5px}
 .renderrow{font-size:9px;letter-spacing:.16em;color:#8196a8;display:flex;align-items:center;justify-content:center;gap:9px}
 .renderrow b{color:#eef6fb}
+.renderrow+.renderrow{margin-top:6px;flex-wrap:wrap}
 .tbtns{grid-template-columns:repeat(2,58px)}
 @media (max-height:780px){.featuregrid{display:none}.intro p{margin-bottom:10px}.intro{padding:20px 22px 18px}.footnote{display:none}}
 @media (max-height:640px){.cornerhint{display:none}.bottomleft{display:none}}

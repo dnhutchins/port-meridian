@@ -839,8 +839,14 @@ function addDeck(R,fr){
 }
 const STORE_COLS=['#c8b59a','#b7a48d','#9fa8a0','#c4a383','#a9b0b5','#d0c3a8'];
 const FILL_CAP={deck:9,vacant:80,scrap:55,plaza:30,bank:12};let FILL_N={};
+// v11 city density: full / medium / light / off thin out the generated fill (both sides
+// build with the same setting, so the city still matches).
+export const FILL_DENSITIES={full:1,medium:.6,light:.3,off:0};
+let FILL_KEEP=1,FILL_DENSITY='full';
+const keepFill=fr=>FILL_KEEP>=1||fr()<FILL_KEEP;
 function placeFillAt(R,type,fr){
   if(FILL_CAP[type]&&(FILL_N[type]||0)>=FILL_CAP[type])return null;
+  if(!keepFill(fr))return null;
   const made=placeFillRaw(R,type,fr);if(made)FILL_N[type]=(FILL_N[type]||0)+1;return made;
 }
 function placeFillRaw(R,type,fr){
@@ -869,6 +875,7 @@ function sizeFor(type,fr){const S=FILL_SIZE[type];return{w:S[0]+fr()*(S[1]-S[0])
 function buildFill(){
   LOTS.length=0;DECK_RAMPS.length=0;PARKED_FILL=0;FILL_N={};
   for(const b of buildings)if(b.front===undefined)b.front=frontSide(b.x,b.y,b.w,b.h);
+  if(FILL_KEEP<=0)return;
   const fr=rngFactory((SEED_NUM^0x6f11a5)>>>0);
   // 1) shopping centres: the biggest open sites outside downtown get a big box behind a big car park
   let malls=0;const sites=[];
@@ -878,7 +885,7 @@ function buildFill(){
   }
   sites.sort((a,b)=>a.k-b.k);
   for(const S of sites){
-    if(malls>=2)break;
+    if(malls>=(FILL_KEEP>=1?2:FILL_KEEP>=.5?1:0))break;
     const W2=360+fr()*80,D=300+fr()*50,alongX=Math.abs(S.ns.x-S.x)<Math.abs(S.ns.y-S.y);
     const R=alongX?{x:S.x-W2/2,y:S.y-D/2,w:W2,h:D}:{x:S.x-D/2,y:S.y-W2/2,w:D,h:W2};
     if(LOTS.some(l=>l.mall&&Math.hypot(l.x-R.x,l.y-R.y)<1600))continue;
@@ -913,7 +920,7 @@ function buildFill(){
         if(lotFree(R,type==='house'||type==='yard'?10:14,type==='scrap')){
           const made=placeFillAt(R,type,fr);
           // a house often gets a messy yard or a driveway beside it
-          if(made&&type==='house'&&fr()<.5){const yw=50+fr()*40,yh=h*.9,YR=Math.abs(nx)>Math.abs(ny)?{x:R.x,y:fr()<.5?R.y-yh-12:R.y+h+12,w:w,h:yh}:{x:fr()<.5?R.x-yw-12:R.x+w+12,y:R.y,w:yw,h:yh};if(lotFree(YR,6))addJunkLot(YR,'yard',fr);}
+          if(made&&type==='house'&&fr()<.5&&keepFill(fr)){const yw=50+fr()*40,yh=h*.9,YR=Math.abs(nx)>Math.abs(ny)?{x:R.x,y:fr()<.5?R.y-yh-12:R.y+h+12,w:w,h:yh}:{x:fr()<.5?R.x-yw-12:R.x+w+12,y:R.y,w:yw,h:yh};if(lotFree(YR,6))addJunkLot(YR,'yard',fr);}
           break;
         }
       }
@@ -1064,6 +1071,7 @@ function buildProps(){
 // Rebuild everything for a seed. options.render=false skips client-only geometry.
 export function buildWorld(seed,options={}){
   const render=options.render!==false;
+  FILL_DENSITY=FILL_DENSITIES[options.fill]!==undefined?options.fill:'full';FILL_KEEP=FILL_DENSITIES[FILL_DENSITY];
   WORLD_SEED=normalizeCitySeed(seed||randomSeedName());SEED_NUM=hashSeed(WORLD_SEED);
   rand=rngFactory(SEED_NUM);
   for(const a of[buildings,trees,vehicles,peds,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,DECK_RAMPS])a.length=0;
@@ -1094,7 +1102,7 @@ export function worldFingerprint(){
   for(let i=core;i<buildings.length;i++){const b=buildings[i];mix(b.x);mix(b.y);mix(b.w);mix(b.h);mix(b.top);}
   for(const l of LOTS){mix(l.x);mix(l.y);mix(l.w);mix(l.h);}
   mix(vehicles.length);mix(PROPS.length);
-  return {seed:WORLD_SEED,hash:coreHash,fill:(h>>>0).toString(16),lots:LOTS.length,coreBuildings:core,parkedFill:PARKED_FILL,props:PROPS.length,buildings:buildings.length,roads:roadPaths.length,vehicles:vehicles.length,peds:peds.length,ramps:RAMPS.length,mechanics:MECHANICS.length,races:RACES.length};
+  return {seed:WORLD_SEED,density:FILL_DENSITY,hash:coreHash,fill:(h>>>0).toString(16),lots:LOTS.length,coreBuildings:core,parkedFill:PARKED_FILL,props:PROPS.length,buildings:buildings.length,roads:roadPaths.length,vehicles:vehicles.length,peds:peds.length,ramps:RAMPS.length,mechanics:MECHANICS.length,races:RACES.length};
 }
 export function worldSeed(){return WORLD_SEED;}
 export function seedNumber(){return SEED_NUM;}

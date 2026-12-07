@@ -60,3 +60,18 @@ test('v10.2.1 renderer hardening: guard-band clipping and persistent GPU buffers
   assert.doesNotMatch(drawFn, /gl\.bufferData\(/, 'a buffer in use is never resized in place (v10.2.2)');
   assert.match(drawFn, /retired\.push/, 'outgrown buffers are swapped for fresh ones and retired');
 });
+
+test('v11 weather, helicopter, shadows and density are wired into the client', () => {
+  const game = source;
+  const gl = readFileSync(new URL('../src/gl-renderer.js', import.meta.url), 'utf8');
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(game, /from '@port-meridian\/shared\/weather'/, 'weather comes from the shared timeline');
+  assert.match(game, /if \(mode !== 'offline' \|\| wxForce\) setWetness\(wx\.wet\)/, 'online prediction uses the same road grip as the server');
+  assert.match(game, /env = applyWeather\(environment\(\)\)/);
+  assert.match(gl, /uniform vec2 uWet;/); assert.match(gl, /gl\.uniform2f\(U\.uWet, env\.wet \|\| 0, env\.rain \|\| 0\)/, 'wet-road shading');
+  assert.match(game, /case 'heli': onHeliMsg\(m\); break;/, 'helicopter state from the server');
+  assert.match(game, /drawSunShadows\(c\);/, 'sun shadows for moving things');
+  assert.match(game, /W\.buildWorld\(seed \|\| randomSeedName\(\), \{ fill: density \}\)/, 'city density reaches the generator');
+  assert.match(game, /buildClientWorld\(w\.seed, w\.density \|\| 'full'\)/, 'online, the server decides the density');
+  for (const id of ['weatherTag', 'weatherToggle', 'densityToggle']) assert.match(html, new RegExp(`id="${id}"`));
+});

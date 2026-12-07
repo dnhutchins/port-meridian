@@ -24,6 +24,8 @@ PM_DATA_VOLUME="${PM_DATA_VOLUME:-port-meridian-data}"
 PM_MAX_ROOMS="${PM_MAX_ROOMS:-8}"
 PM_MAX_PLAYERS="${PM_MAX_PLAYERS:-24}"
 PM_ROOM_IDLE_SECONDS="${PM_ROOM_IDLE_SECONDS:-90}"
+PM_WEATHER="${PM_WEATHER:-live}"
+PM_FILL_DENSITY="${PM_FILL_DENSITY:-full}"
 if [[ "$ALLOWED_ORIGINS" == "*" ]]; then
   echo "WARNING: ALLOWED_ORIGINS is '*' — any website can open game connections. Set it to your client origin in .env.docker." >&2
 fi
@@ -81,6 +83,8 @@ docker run "${SERVER_ARGS[@]}" \
   --env "PM_MAX_ROOMS=$PM_MAX_ROOMS" \
   --env "PM_MAX_PLAYERS=$PM_MAX_PLAYERS" \
   --env "PM_ROOM_IDLE_SECONDS=$PM_ROOM_IDLE_SECONDS" \
+  --env "PM_WEATHER=$PM_WEATHER" \
+  --env "PM_FILL_DENSITY=$PM_FILL_DENSITY" \
   --env "PM_DATA_DIR=/data" \
   --volume "$PM_DATA_VOLUME:/data" \
   --health-cmd "wget -q -O - http://127.0.0.1:8000/health >/dev/null 2>&1 || exit 1" \

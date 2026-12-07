@@ -6,7 +6,8 @@ import * as W from './world.js';
 import {
   stepPlayer, collidePair, pushFootOutOfVehicles, applyCrash, initVehicleZ, updateAttitude,
   WORLD_TO_METERS, CMD_MAX_DT, NEUTRAL_CMD
-, strideRate } from './physics.js';
+, strideRate, setWetness } from './physics.js';
+import { weatherAt, fixedWeather, WEATHER_KINDS } from './weather.js';
 import { sanitizePlayerName } from './index.js';
 import { PROP_SPEC, PROP_RESPAWN, vehiclePropContacts, vehicleHitProp, footPropContacts, makeKnock } from './props.js';
 
@@ -782,7 +783,8 @@ export function createSim(opts = {}) {
   function copSees(P) {
     const q = posOf(P), range = 650 + P.wanted.level * 90;
     return bots.some(b => b.mode === 'police' && !b.vehicle.towed && canSee(b.vehicle, q, range)) ||
-      roadblocks.some(B => B.cars.some(v => !v.driver && canSee(v, q, range * .8)));
+      roadblocks.some(B => B.cars.some(v => !v.driver && canSee(v, q, range * .8))) ||
+      helis.some(h => h.owner === P.id && h.seen);
   }
   // ---------------------------------------------------------------- roadblocks (★★★★+)
   const roadblocks = [];
@@ -821,6 +823,59 @@ export function createSim(opts = {}) {
       if ((stale && farFromPlayers(B.x, B.y, 900)) || !B.cars.length) { for (const c of B.cars) despawnVehicle(c); roadblocks.splice(i, 1); }
     }
   }
+  // ---------------------------------------------------------------- police helicopter (★★★★★)
+  // One per five-star suspect. It flies above the rooftops, keeps a searchlight on you
+  // (or sweeps it around your last sighting) and counts as a police unit whenever the
+  // beam is on you. It can't bust you; break the beam, outrun it or hide under a roof.
+  const helis = []; let heliSeq = 1;
+  const HELI_SPEED = 300, SPOT_SPEED = 360, SPOT_SEE = 105, SPOT_REACH = 520;
+  function heliCruise(x, y) { const b = W.roofAt(x, y); return Math.max(W.groundZ(x, y) + 230, b ? b.top + 120 : 0); }
+  function heliSeesPlayer(h, P) {
+    const q = posOf(P); if (Math.hypot(q.x - h.sx, q.y - h.sy) > SPOT_SEE) return false;
+    const b = W.roofAt(q.x, q.y), qz = q.z ?? W.groundZ(q.x, q.y);
+    return !(b && b.top > qz + 14);     // under a roof (a parking deck's lower levels)
+  }
+  function spawnHeli(P) {
+    const q = posOf(P), a = rnd() * Math.PI * 2, x = clamp(q.x + Math.cos(a) * 1900, 100, WORLD.w - 100), y = clamp(q.y + Math.sin(a) * 1900, 100, WORLD.h - 100);
+    const h = { id: heliSeq++, owner: P.id, x, y, z: heliCruise(x, y), a: a + Math.PI, vx: 0, vy: 0, sx: x, sy: y, seen: false, orb: rnd() * 6.28, t: 0, lose: 0, leaving: false, exitA: a };
+    helis.push(h);
+    emit(P.id, { t: 'fx', k: 'heli' });
+    return h;
+  }
+  function updateHelis(dt) {
+    for (const P of players.values()) if (P.wanted.level >= 5 && !helis.some(h => h.owner === P.id && !h.leaving)) spawnHeli(P);
+    for (let i = helis.length - 1; i >= 0; i--) {
+      const h = helis[i], P = players.get(h.owner); h.t += dt;
+      if (!P || P.wanted.level < 5) { h.lose += dt; if (h.lose > 8) h.leaving = true; } else h.lose = 0;
+      let tx, ty, sx = h.sx, sy = h.sy;
+      if (h.leaving || !P) {
+        h.seen = false; tx = h.x + Math.cos(h.exitA) * 3000; ty = h.y + Math.sin(h.exitA) * 3000;
+        if (farFromPlayers(h.x, h.y, 3400) || h.x < -500 || h.y < -500 || h.x > WORLD.w + 500 || h.y > WORLD.h + 500) { helis.splice(i, 1); continue; }
+      } else {
+        const q = posOf(P), w = P.wanted;
+        h.seen = heliSeesPlayer(h, P);
+        const tracking = h.seen || w.seen, focus = tracking ? q : (w.lastSeen || q), lead = tracking ? .8 : 0;
+        h.orb += dt * .22;
+        tx = focus.x + (q.vx || 0) * lead + Math.cos(h.orb) * 170; ty = focus.y + (q.vy || 0) * lead + Math.sin(h.orb) * 170;
+        if (tracking) { sx = q.x; sy = q.y; }
+        else { const sw = h.t * .85, r = 150 + 110 * Math.sin(h.t * .31); sx = focus.x + Math.cos(sw) * r; sy = focus.y + Math.sin(sw) * r; }
+      }
+      // fly: steer toward the station point, easing in on arrival
+      const dx = tx - h.x, dy = ty - h.y, d = Math.hypot(dx, dy) || 1, want = Math.min(HELI_SPEED, d * 1.1);
+      const k = Math.min(1, dt * 1.1); h.vx += (dx / d * want - h.vx) * k; h.vy += (dy / d * want - h.vy) * k;
+      h.x += h.vx * dt; h.y += h.vy * dt;
+      const sp = Math.hypot(h.vx, h.vy), face = sp > 45 ? Math.atan2(h.vy, h.vx) : Math.atan2(h.sy - h.y, h.sx - h.x);
+      h.a += angleWrap(face - h.a) * Math.min(1, dt * 1.6);
+      const cz = heliCruise(h.x + h.vx * 1.5, h.y + h.vy * 1.5); h.z += clamp(cz - h.z, -60 * dt, 90 * dt);
+      // the beam slews toward its aim point and only reaches so far from the aircraft
+      let ex = sx - h.sx, ey = sy - h.sy; const ed = Math.hypot(ex, ey), mv = SPOT_SPEED * dt;
+      if (ed > mv) { ex *= mv / ed; ey *= mv / ed; }
+      h.sx += ex; h.sy += ey;
+      const rx = h.sx - h.x, ry = h.sy - h.y, rd = Math.hypot(rx, ry);
+      if (rd > SPOT_REACH) { h.sx = h.x + rx * SPOT_REACH / rd; h.sy = h.y + ry * SPOT_REACH / rd; }
+    }
+  }
+  const heliList = () => helis.map(h => ({ i: h.id, x: Math.round(h.x), y: Math.round(h.y), z: Math.round(h.z), a: +h.a.toFixed(3), vx: Math.round(h.vx), vy: Math.round(h.vy), sx: Math.round(h.sx), sy: Math.round(h.sy), s: h.seen ? 1 : 0, o: h.owner }));
   function pedWitness(q) { for (const p of peds) if (!p.hidden && !(p.down > 0) && Math.abs(p.x - q.x) < 380 && Math.abs(p.y - q.y) < 380) return true; return false; }
   function crime(P, heat, needCop, what) {
     if (!P || P.isBot || (P.act && P.act.kind === 'derby')) return;
@@ -1142,8 +1197,11 @@ export function createSim(opts = {}) {
   }
 
   // ---------------------------------------------------------------- tick
+  let weather = weatherAt(W.seedNumber(), 0), weatherFix = null;
+  const currentWeather = () => weatherFix ? fixedWeather(weatherFix) : weatherAt(W.seedNumber(), elapsed);
   function tick(dt) {
     elapsed += dt; clock += dt * CLOCK_RATE;
+    weather = currentWeather(); setWetness(weather.wet);
     if (vote) { vote.t -= dt; if (vote.t <= 0) { vote = null; notice('🕐 Not enough votes — the clock stays put.'); } }
     for (const P of players.values()) processPlayer(P, dt);
     updateBots(dt);
@@ -1152,7 +1210,7 @@ export function createSim(opts = {}) {
     for (const v of vehicles) if (!v.driver && !v.towed && v.type !== 'plane') updateAttitude(v, dt, false);
     resolveCollisions();
     hitPeds();
-    updateRoadblocks(dt);
+    updateRoadblocks(dt); updateHelis(dt);
     for (const P of players.values()) { updateTow(P, dt); updateMechanics(P, dt); updateJob(P, dt); updateTaxi(P, dt); checkRedLights(P, dt); updateWanted(P, dt); }
     updateActivities(dt);
     respawnT -= dt; if (respawnT <= 0) { respawnT = 2; replenishTraffic(); respawnProps(); }
@@ -1176,7 +1234,7 @@ export function createSim(opts = {}) {
       else if (act.kind === 'derby') Object.assign(a, { alive: act.alive ?? act.members.size, n: act.members.size });
       st.act = a;
     }
-    { const w = P.wanted; if (w.level || w.heat > 0) st.wanted = { level: w.level, seen: w.seen, unseen: +w.unseen.toFixed(1), need: 8 + w.level * 3.5, bust: +w.bustT.toFixed(1), lx: w.lastSeen?.x, ly: w.lastSeen?.y }; }
+    { const w = P.wanted; if (w.level || w.heat > 0) st.wanted = { level: w.level, seen: w.seen, unseen: +w.unseen.toFixed(1), need: 8 + w.level * 3.5, bust: +w.bustT.toFixed(1), lx: w.lastSeen?.x, ly: w.lastSeen?.y, heli: helis.some(h => h.owner === P.id && !h.leaving) ? (helis.some(h => h.owner === P.id && h.seen) ? 2 : 1) : 0 }; }
     if (vote) st.vote = { yes: vote.yes.size, need: Math.ceil(players.size / 2), t: Math.ceil(vote.t), by: vote.by };
     return st;
   }
@@ -1186,10 +1244,13 @@ export function createSim(opts = {}) {
   function catalog() { return vehicles.map(vehicleInfo); }
 
   return {
-    players, bots, acts, records, knocked, roadblocks,
+    players, bots, acts, records, knocked, roadblocks, helis, heliList,
     knockedList: () => [...knocked.values()],
     get clock() { return ((clock % 1440) + 1440) % 1440; }, set clock(v) { clock = v; },
     get elapsed() { return elapsed; },
+    get weather() { return weather; },
+    get weatherFix() { return weatherFix; },
+    setWeather(kind) { weatherFix = WEATHER_KINDS[kind] ? kind : null; weather = currentWeather(); setWetness(weather.wet); },
     addPlayer, removePlayer, queueCmds, tick, interact, horn, callTow,
     activity: startActivity, garage: (id, a) => { const P = players.get(id); if (P) garageAction(P, a || {}); },
     chat, emote, ping, voteHour, statusFor, publicActs, catalog, vehicleInfo, repairCost, mechanicFor

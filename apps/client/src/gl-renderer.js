@@ -27,7 +27,7 @@ precision highp float; precision mediump sampler2DArray;
 uniform sampler2DArray uTex; uniform sampler2DArray uMatTex;
 uniform vec3 uLight; uniform vec3 uFog; uniform vec2 uFogRange; uniform vec3 uWarm; uniform int uGlow;
 uniform vec3 uSun; uniform vec2 uAmbDif; uniform vec3 uSky; uniform vec3 uHor; uniform vec3 uSunCol; uniform vec2 uCamXY; uniform float uTime; uniform float uDetail;
-uniform int uGrassL; uniform int uDirtL; uniform int uAnti;
+uniform int uGrassL; uniform int uDirtL; uniform int uAnti; uniform vec2 uWet;
 in vec2 vUV; in vec4 vCol; flat in vec4 vEx; flat in float vMat; in float vD; in vec3 vP;
 out vec4 outColor;
 float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
@@ -45,7 +45,7 @@ void main(){
   vec3 dpx=dFdx(vP), dpy=dFdy(vP), cr=cross(dpx,dpy);
   vec3 Nf=dot(cr,cr)>1e-24?normalize(cr):vec3(0.0,0.0,1.0);
   if(dot(Nf,vP)>0.0) Nf=-Nf;
-  vec3 N=Nf; float gloss=0.04, cav=1.0;
+  vec3 N=Nf; float gloss=0.04, cav=1.0, wetK=1.0;
   if(mode>0){
     float lay=floor(vEx.x*255.0+0.5); int li=int(lay);
     vec3 uvl=vec3(vUV, lay);
@@ -58,6 +58,7 @@ void main(){
     }
     c*=t.rgb*2.0;
     if(li==uGrassL){
+      wetK=0.3;
       vec2 wq=vP.xy+uCamXY;
       float n1=vn(wq*0.0022)*0.65+vn(wq*0.009)*0.35, n2=vn(wq*0.031+7.3);
       c*=mix(vec3(1.0),vec3(1.14,1.05,0.74),smoothstep(0.56,0.82,n1)*0.85);   // dry, sun-bleached
@@ -89,6 +90,21 @@ void main(){
     N=normalize(Nf+vec3(g*1.2,0.0));
   }
   else if(mat==4){ gloss=max(gloss,0.6); refl=0.25; }
+  // v11 weather: wet surfaces darken and turn glossy; puddles collect on flat hard ground, rippled by rain
+  if(uWet.x>0.001 && mat!=3 && emit<0.5){
+    float up=smoothstep(0.45,0.9,Nf.z), w=uWet.x*mix(0.25,1.0,up);
+    c*=1.0-0.36*w*(1.0-gloss*0.6);
+    gloss=mix(gloss,max(gloss,0.72*wetK),w); refl=max(refl,0.3*w*wetK);
+    N=normalize(mix(N,Nf,w*wetK*mix(0.55,1.0,smoothstep(150.0,700.0,vD))));   // water films over the fine surface detail
+    if(up>0.5 && wetK>0.9){
+      float pn=vn(wp*0.0032)*0.72+vn(wp*0.011+3.7)*0.28, th=0.74-0.14*uWet.x;
+      float pm=smoothstep(th,th+0.05,pn)*up*smoothstep(0.15,0.5,uWet.x);
+      if(pm>0.0){
+        vec2 rg=vec2(vn(wp*0.16+vec2(uTime*3.0,0.0))-0.5, vn(wp*0.16+vec2(5.0,-uTime*2.6))-0.5)*uWet.y*0.3*smoothstep(420.0,80.0,vD);
+        N=normalize(mix(N,normalize(Nf+vec3(rg,0.0)),pm)); gloss=mix(gloss,0.95,pm); refl=mix(refl,0.6,pm); c*=1.0-0.3*pm;
+      }
+    }
+  }
   // bump lighting relative to the CPU-baked face shading, cavity darkening, warm key / cool fill
   float amb=uAmbDif.x, dif=uAmbDif.y;
   float lf=max(dot(Nf,uSun),0.0), lp=max(dot(N,uSun),0.0);
@@ -135,7 +151,7 @@ export function createGLBackend(textureList) {
   gl.linkProgram(prog);
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { console.warn('WebGL link error', gl.getProgramInfoLog(prog)); return null; }
   gl.useProgram(prog);
-  const U = {}; for (const n of ['uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uAnti']) U[n] = gl.getUniformLocation(prog, n);
+  const U = {}; for (const n of ['uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uAnti', 'uWet']) U[n] = gl.getUniformLocation(prog, n);
   gl.uniform1i(U.uGrassL, -1); gl.uniform1i(U.uDirtL, 0); gl.uniform1i(U.uAnti, 0);
   gl.uniform1i(gl.getUniformLocation(prog, 'uTex'), 0); gl.uniform1i(gl.getUniformLocation(prog, 'uMatTex'), 1);
 
@@ -256,6 +272,7 @@ export function createGLBackend(textureList) {
     gl.uniform3f(U.uSun, f.sun[0], f.sun[1], f.sun[2]); gl.uniform2f(U.uAmbDif, f.amb, f.dif);
     gl.uniform3f(U.uSky, env.top[0] / 255, env.top[1] / 255, env.top[2] / 255); gl.uniform3f(U.uHor, env.hor[0] / 255, env.hor[1] / 255, env.hor[2] / 255);
     gl.uniform3f(U.uSunCol, f.sunCol[0], f.sunCol[1], f.sunCol[2]); gl.uniform1f(U.uTime, f.time % 1000); gl.uniform1f(U.uDetail, detail);
+    gl.uniform2f(U.uWet, env.wet || 0, env.rain || 0);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE);
     for (let li = 0; li < 2; li++) {
       const [op, tr, gw, sd] = lists[li];

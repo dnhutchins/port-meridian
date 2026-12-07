@@ -6,11 +6,12 @@
 import * as W from '@port-meridian/shared/world';
 import {
   stepPlayer, collidePair, pushFootOutOfVehicles, vehAxes, vehBaseRaw, initVehicleZ, restoreVehicleState, applyCrash,
-  CMD_MAX_DT, WORLD_TO_METERS, KMH_PER_WORLD_SPEED, NEUTRAL_CMD, strideRate
+  CMD_MAX_DT, WORLD_TO_METERS, KMH_PER_WORLD_SPEED, NEUTRAL_CMD, strideRate, setWetness
 } from '@port-meridian/shared/physics';
 import { createSim, createPlayerState, CLOCK_START, CLOCK_RATE, PAINT_SHOP, WHEEL_STYLES, EMOTES, TYPE_PRICE, GARAGE_LIMIT } from '@port-meridian/shared/sim';
 import { VF, PF } from '@port-meridian/shared/protocol';
 import { PROP_SPEC, vehiclePropContacts, vehicleHitProp, footPropContacts, makeKnock, propPose } from '@port-meridian/shared/props';
+import { weatherAt, fixedWeather, lightningAt, flashLevel, WEATHER_KINDS } from '@port-meridian/shared/weather';
 import { GAME_VERSION, dailySeed, normalizeCitySeed, hashSeed as sharedHashSeed } from '@port-meridian/shared';
 import { createNetClient, httpEndpoint } from './net.js';
 import { createRadioController, RADIO_STATIONS } from './audio/radio.js';
@@ -126,6 +127,7 @@ function startOfflineSim() {
     }
   });
   me = sim.addPlayer({ id: 'local', name: $('playerName').value || 'Driver', profile: prof });
+  if (wxPref !== 'live') sim.setWeather(wxPref);
   footLookYaw = me.a; status = sim.statusFor('local');
 }
 function saveOfflineProfile() {
@@ -371,6 +373,7 @@ function onFx(m) {
       break;
     }
     case 'propfix': if (mode === 'online') netKnocks.delete(m.id); break;
+    case 'heli': bigText('POLICE HELICOPTER', 'red', 1.8); break;
     case 'roadblock': pings.push({ x: m.x, y: m.y, color: '#ff4a3a', name: 'POLICE', t: 14, noBeam: true }); bigText('ROADBLOCK AHEAD', 'red', 1.6); sfx.siren(0, .8); break;
     case 'wanted':
       if ((m.level || 0) > lastWanted) { bigText('★'.repeat(m.level), 'gold', 1.1); sfx.siren(0, .7); }
@@ -397,6 +400,7 @@ function onServerMessage(m) {
     case 'ping': pings.push({ x: m.x, y: m.y, color: m.color || '#55d7d6', name: m.name, t: 12 }); sfx.beep(false); addChat('', '', `📍 ${m.name} pinged ${m.label}`, true); break;
     case 'me': status = m.s || status; me.cash = status.cash; break;
     case 'acts': publicActs = m.a || []; break;
+    case 'heli': onHeliMsg(m); break;
     case 'roster':
       for (const p of m.add || []) { roster.set(p.id, { name: p.name, color: p.color }); }
       for (const id of m.remove || []) { roster.delete(id); remotePlayers.delete(id); }
@@ -425,8 +429,233 @@ function environment() {
   const L = .24 + .76 * day, m = clockMinutes(), el = Math.asin(clamp(sun, -1, 1)) * .72, az = (m - 360) / 720 * Math.PI;
   const sunDir = [Math.cos(az) * Math.cos(el), Math.sin(az) * Math.cos(el), Math.sin(el)];
   return { day, night: 1 - day, dusk, top, hor, sunDir, fog: hor, fogStart: 760, fogEnd: 8200 + 2200 * day,
-    light: [clamp(L + dusk * .1, 0, 1), clamp(L + dusk * .02, 0, 1), clamp(L - dusk * .05, 0, 1)], ground: mix3([20, 28, 27], [80, 99, 79], day) };
+    light: [clamp(L + dusk * .1, 0, 1), clamp(L + dusk * .02, 0, 1), clamp(L - dusk * .05, 0, 1)], ground: mix3([20, 28, 27], [80, 99, 79], day), starK: 1 - day };
 }
+// ===========================================================================
+// WEATHER (v11) — the shared weatherAt() timeline, applied to sky, light, fog,
+// wet roads (shader), rain, lightning and sound. Cosmetic except road grip.
+// ===========================================================================
+const WX_ORDER = ['live', 'clear', 'cloudy', 'rain', 'fog', 'storm'];
+let wxPref = store.get('pm.weather.v11', 'live'), densityPref = store.get('pm.density.v11', 'full'), wx = fixedWeather('clear'), netWeatherFix = null, wxForce = null;
+let wxFlash = 0, wxStrike = null, lastStrikeT = -1;
+const thunderQ = [];
+if (!WX_ORDER.includes(wxPref)) wxPref = 'live';
+if (!['full', 'medium', 'light', 'off'].includes(densityPref)) densityPref = 'full';
+function updateWeather(dt) {
+  const t = sigTime(), sn = W.seedNumber();
+  if (wxForce) wx = fixedWeather(wxForce);
+  else if (mode === 'offline' && sim) wx = sim.weather;
+  else wx = netWeatherFix ? fixedWeather(netWeatherFix) : weatherAt(sn, t);
+  if (mode !== 'offline' || wxForce) setWetness(wx.wet);   // offline, the sim tick sets it
+  const L = lightningAt(sn, t, wx.storm);
+  wxStrike = L && L.age < 1.5 ? L : null;
+  wxFlash = wxStrike ? flashLevel(L.age) * (1 - L.dist * .55) * clamp((wx.storm - .3) * 2, 0, 1) : 0;
+  if (L && L.t0 !== lastStrikeT) { lastStrikeT = L.t0; const delay = .25 + L.dist * 4.5 - L.age; if (delay > -.4) thunderQ.push({ t: Math.max(0, delay), d: L.dist }); }
+  for (let i = thunderQ.length - 1; i >= 0; i--) { thunderQ[i].t -= dt; if (thunderQ[i].t <= 0) { if (gameStarted) sfx.thunder(thunderQ[i].d); thunderQ.splice(i, 1); } }
+  updateRain(dt);
+  // tyre spray off wet roads
+  if (wx.wet > .25 && gameStarted) {
+    const c = camera;
+    for (const v of vehicles) {
+      if (v.hidden || v.air || v.type === 'plane') continue;
+      const sp = Math.abs(v.speed || 0); if (sp < 60 || (v.x - c.x) ** 2 + (v.y - c.y) ** 2 > 650 * 650) continue;
+      if (Math.random() > dt * 22 * wx.wet * Math.min(1.6, sp / 220)) continue;
+      const ca = Math.cos(v.a), sa = Math.sin(v.a), L = TYPES[v.type].length, side = Math.random() < .5 ? -1 : 1, Wd = TYPES[v.type].width * .4;
+      const x = v.x - ca * L * .42 - sa * Wd * side, y = v.y - sa * L * .42 + ca * Wd * side, z = groundZ(x, y) + 2;
+      puff(x, y, z, -ca * sp * .25 + (Math.random() - .5) * 20, -sa * sp * .25 + (Math.random() - .5) * 20, 8 + Math.random() * 10, .55 + Math.random() * .3, 3, 9, [196, 202, 208], .26, 3);
+    }
+  }
+}
+function applyWeather(e) {
+  const w = wx, cl = w.cloud, day = e.day;
+  const g = mix3(mix3([15, 18, 25], [146, 152, 158], day), mix3([9, 11, 15], [70, 77, 88], day), clamp(w.storm * .85 + w.rain * .25, 0, 1));
+  e.top = mix3(e.top, g, cl * .9);
+  e.hor = mix3(e.hor, mix3(g, [196, 202, 206], .3 * day), cl * .8);
+  const fogCol = mix3([28, 32, 38], [178, 184, 188], day);
+  e.hor = mix3(e.hor, fogCol, w.fog * .75); e.top = mix3(e.top, fogCol, w.fog * .55);
+  e.fog = e.hor;
+  e.fogStart *= 1 - .88 * w.fog; e.fogEnd *= (1 - .83 * w.fog) * (1 - .22 * w.rain);
+  const gloom = (cl * .24 + w.storm * .14 + w.fog * .06) * day;
+  e.light = e.light.map(v => v * (1 - gloom));
+  e.ground = mix3(e.ground, g, cl * .4);
+  e.night = Math.max(e.night, clamp(cl * .2 + w.storm * .32 + w.fog * .3 + w.rain * .12, 0, .55));  // street lights, headlights, lit windows
+  e.starK *= 1 - cl;
+  e.sunVis = 1 - clamp(cl * 1.05, 0, .97);
+  e.shadowK = 1 - clamp((cl - .1) * 1.15, 0, .9);
+  e.wet = w.wet; e.rain = w.rain;
+  if (wxFlash > 0) {
+    const f = wxFlash;
+    e.light = e.light.map(v => Math.min(1, v + f * .55));
+    e.top = mix3(e.top, [205, 212, 238], f * .65); e.hor = mix3(e.hor, [220, 224, 240], f * .55); e.fog = mix3(e.fog, [190, 196, 214], f * .4);
+  }
+  return e;
+}
+// Rain: world-space drops in a box around the camera (true parallax when driving),
+// splashes where they land.
+const drops = [], splashes = []; let rainR = 1;
+const rr01 = () => (rainR = (Math.imul(rainR, 1664525) + 1013904223) >>> 0) / 4294967296;
+function updateRain(dt) {
+  const c = camera, want = Math.round(wx.rain * (treeLod < .8 ? 450 : 900)), R = 230;
+  while (drops.length > want) drops.pop();
+  while (drops.length < want) drops.push({ x: c.x + (rr01() * 2 - 1) * R, y: c.y + (rr01() * 2 - 1) * R, z: c.z - 60 + rr01() * 260, v: 640 + rr01() * 180 });
+  const wvx = (wind.vx || 0) * (1.2 + wx.wind * 2.5), wvy = (wind.vy || 0) * (1.2 + wx.wind * 2.5);
+  for (const d of drops) {
+    d.x += wvx * dt; d.y += wvy * dt; d.z -= d.v * dt;
+    if (d.x < c.x - R) d.x += 2 * R; else if (d.x > c.x + R) d.x -= 2 * R;
+    if (d.y < c.y - R) d.y += 2 * R; else if (d.y > c.y + R) d.y -= 2 * R;
+    if (d.z < c.z - 90) {
+      const gz = groundZ(d.x, d.y);
+      if (d.z < gz) {
+        if (splashes.length < 140 && (d.x - c.x) ** 2 + (d.y - c.y) ** 2 < 220 * 220) splashes.push({ x: d.x, y: d.y, z: gz + .4, t: 0 });
+        d.x = c.x + (rr01() * 2 - 1) * R; d.y = c.y + (rr01() * 2 - 1) * R; d.z = Math.max(c.z, gz) + 90 + rr01() * 140;
+      }
+    }
+    if (d.z > c.z + 260) d.z -= 330;
+  }
+  for (let i = splashes.length - 1; i >= 0; i--) { splashes[i].t += dt; if (splashes[i].t > .28) splashes.splice(i, 1); }
+}
+function drawRain(c) {
+  if (!drops.length) return;
+  const f = frameFocal, near = [], far = [];
+  for (const d of drops) {
+    const dx = d.x - c.x, dy = d.y - c.y, dep = dx * c.cos + dy * c.sin; if (dep < 18) continue;
+    const r = -dx * c.sin + dy * c.cos, sx = cw / 2 + r * f / dep, sy = frameHorizon - (d.z - c.z) * f / dep;
+    if (sx < -20 || sx > cw + 20 || sy < -40 || sy > ch + 40) continue;
+    const k = .055, ws = 1.2 + wx.wind * 2.5, tx = d.x - (wind.vx || 0) * ws * k, ty = d.y - (wind.vy || 0) * ws * k, tz = d.z + d.v * k;
+    const ex = tx - c.x, ey = ty - c.y, ed = ex * c.cos + ey * c.sin; if (ed < 6) continue;
+    let s2x = cw / 2 + (-ex * c.sin + ey * c.cos) * f / ed, s2y = frameHorizon - (tz - c.z) * f / ed;
+    const ln = Math.hypot(s2x - sx, s2y - sy), mx = 26 + 2400 / dep; if (ln > mx) { s2x = sx + (s2x - sx) * mx / ln; s2y = sy + (s2y - sy) * mx / ln; }
+    (dep < 90 ? near : far).push(sx, sy, s2x, s2y);
+  }
+  ctx.save(); ctx.lineCap = 'round';
+  const lit = clamp(env.light[1] + wxFlash, .25, 1), a = clamp(.22 + wx.rain * .28, 0, .55);
+  const col = `rgba(${(190 * lit + 40) | 0},${(200 * lit + 40) | 0},${(215 * lit + 40) | 0},`;
+  for (const [L, w, m] of [[far, 1, .75], [near, 1.8, 1]]) {
+    if (!L.length) continue;
+    ctx.strokeStyle = col + (a * m).toFixed(3) + ')'; ctx.lineWidth = w; ctx.beginPath();
+    for (let i = 0; i < L.length; i += 4) { ctx.moveTo(L[i], L[i + 1]); ctx.lineTo(L[i + 2], L[i + 3]); }
+    ctx.stroke();
+  }
+  ctx.strokeStyle = col + (a * .9).toFixed(3) + ')'; ctx.lineWidth = 1; ctx.beginPath();
+  for (const s of splashes) {
+    const dx = s.x - c.x, dy = s.y - c.y, dep = dx * c.cos + dy * c.sin; if (dep < 8) continue;
+    const sx = cw / 2 + (-dx * c.sin + dy * c.cos) * f / dep, sy = frameHorizon - (s.z - c.z) * f / dep, rad = (1 + s.t * 9) * f / dep;
+    if (sx < 0 || sx > cw || sy < 0 || sy > ch) continue;
+    ctx.moveTo(sx + rad, sy); ctx.ellipse(sx, sy, rad, rad * Math.max(.18, Math.min(1, (c.z - s.z) / dep)), 0, 0, Math.PI * 2);
+  }
+  ctx.stroke(); ctx.restore();
+}
+// sky: overcast cloud deck (parallax with yaw), lightning bolts
+const skyPuffs = []; { const pr = rngFactory(20261204); for (let i = 0; i < 46; i++) skyPuffs.push({ az: pr() * Math.PI * 2, el: .02 + pr() * pr() * .55, w: .12 + pr() * .32, h: .25 + pr() * .3, s: pr() }); }
+function drawOvercast(c) {
+  const cl = wx.cloud; if (cl < .12) return;
+  const n = Math.round(skyPuffs.length * clamp((cl - .1) * 1.3, 0, 1)), drift = sigTime() * .004 * (.3 + wx.wind);
+  const base = mix3(env.top, env.hor, .5), lit = mix3(base, [235, 238, 242], .18 * env.day), dark = mix3(base, [20, 24, 30], .35);
+  for (let i = 0; i < n; i++) {
+    const p = skyPuffs[i], rel = angleWrap(p.az + drift - c.yaw), cr = Math.cos(rel); if (cr < .15) continue;
+    const x = cw / 2 + Math.tan(rel) * frameFocal, y = frameHorizon - Math.tan(p.el) / cr * frameFocal, rw = p.w * frameFocal / cr, rh = rw * p.h * (.4 + p.el);
+    if (x + rw < 0 || x - rw > cw || y - rh > frameHorizon) continue;
+    const col = mix3(dark, lit, p.s), g = ctx.createRadialGradient(x, y, 0, x, y, rw);
+    const al = (.22 + .35 * cl) * (1 - wx.fog * .6);
+    g.addColorStop(0, `rgba(${col[0] | 0},${col[1] | 0},${col[2] | 0},${al.toFixed(3)})`); g.addColorStop(1, `rgba(${col[0] | 0},${col[1] | 0},${col[2] | 0},0)`);
+    ctx.save(); ctx.translate(x, y); ctx.scale(1, rh / rw); ctx.translate(-x, -y); ctx.fillStyle = g; ctx.fillRect(x - rw, y - rw, rw * 2, rw * 2); ctx.restore();
+  }
+}
+function drawBolt(c) {
+  const L = wxStrike; if (!L || L.age > .3 || L.dist < .08) return;
+  const rel = angleWrap(L.az - c.yaw), cr = Math.cos(rel); if (cr < .2) return;
+  const x0 = cw / 2 + Math.tan(rel) * frameFocal; if (x0 < -100 || x0 > cw + 100) return;
+  const r = rngFactory((L.t0 * 1000) | 0), y1 = frameHorizon - 4, y0 = Math.max(0, frameHorizon - frameFocal * (.55 - L.dist * .3));
+  const pts = [[x0, y0]]; let x = x0; for (let y = y0; y < y1;) { y += 8 + r() * 18; x += (r() - .5) * 26; pts.push([x, Math.min(y, y1)]); }
+  const a = flashLevel(L.age);
+  ctx.save(); ctx.lineJoin = 'round';
+  for (const [w, al] of [[7, .18], [2.2, .95]]) { ctx.strokeStyle = `rgba(235,240,255,${(al * a).toFixed(3)})`; ctx.lineWidth = w * (1.2 - L.dist * .6); ctx.beginPath(); pts.forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)); ctx.stroke(); }
+  ctx.restore();
+}
+// ===========================================================================
+// POLICE HELICOPTER (v11) — sim-controlled; offline read straight from the sim, online
+// from 10 Hz 'heli' messages, extrapolated and smoothed.
+// ===========================================================================
+const heliNet = new Map(), heliViews = new Map();
+function onHeliMsg(m) {
+  const now = performance.now() / 1000, ids = new Set();
+  for (const e of m.h || []) { ids.add(e.i); heliNet.set(e.i, { ...e, recv: now }); }
+  for (const id of heliNet.keys()) if (!ids.has(id)) heliNet.delete(id);
+}
+function updateHeliViews(dt) {
+  const src = [], now = performance.now() / 1000;
+  if (mode === 'offline') { if (sim) for (const h of sim.helis) src.push({ i: h.id, x: h.x, y: h.y, z: h.z, a: h.a, vx: h.vx, vy: h.vy, sx: h.sx, sy: h.sy, s: h.seen, age: 0 }); }
+  else for (const h of heliNet.values()) src.push({ ...h, age: Math.min(.4, now - h.recv) });
+  const ids = new Set();
+  for (const e of src) {
+    ids.add(e.i);
+    const tx = e.x + e.vx * e.age, ty = e.y + e.vy * e.age;
+    let h = heliViews.get(e.i);
+    if (!h) { h = { id: e.i, x: tx, y: ty, z: e.z, a: e.a, sx: e.sx, sy: e.sy, vx: e.vx, vy: e.vy, rot: Math.random() * 6, pitch: 0, roll: 0, seen: 0 }; heliViews.set(e.i, h); }
+    const k = mode === 'offline' ? 1 : Math.min(1, dt * 9), a0 = h.a;
+    h.x += (tx - h.x) * k; h.y += (ty - h.y) * k; h.z += (e.z - h.z) * Math.min(1, dt * 4);
+    h.a += angleWrap(e.a - h.a) * k; h.sx += (e.sx - h.sx) * Math.min(1, dt * 10); h.sy += (e.sy - h.sy) * Math.min(1, dt * 10);
+    h.vx = e.vx; h.vy = e.vy; h.seen = e.s ? 1 : 0; h.rot += dt * 17;
+    const fwd = h.vx * Math.cos(h.a) + h.vy * Math.sin(h.a), turn = dt > 0 ? angleWrap(h.a - a0) / dt : 0;
+    h.pitch += (-clamp(fwd / 300, -.6, 1) * .2 - h.pitch) * Math.min(1, dt * 3); h.roll += (clamp(turn * .5, -.3, .3) - h.roll) * Math.min(1, dt * 3);
+  }
+  for (const id of heliViews.keys()) if (!ids.has(id)) heliViews.delete(id);
+  // rotor noise from the nearest, and downwash on loose litter
+  let best = null, bd = Infinity; const q = camera;
+  for (const h of heliViews.values()) { const d = Math.hypot(h.x - q.x, h.y - q.y, (h.z - q.z) * .7); if (d < bd) { bd = d; best = h; } }
+  sfx.rotor(best && gameStarted ? clamp(1 - bd / 2600, 0, 1) ** 1.6 : 0, best ? panFor(best.x, best.y) : 0);
+  for (const h of heliViews.values()) {
+    const alt = h.z - groundZ(h.x, h.y), wash = clamp(1 - alt / 420, 0, 1); if (wash < .05) continue;
+    for (const d of debris) { const dx = d.x - h.x, dy = d.y - h.y, r = Math.hypot(dx, dy); if (r > 190 || r < 1) continue; const f = wash * (1 - r / 190) * 260 * dt; d.vx += dx / r * f; d.vy += dy / r * f; if (Math.random() < dt * wash * 2) d.vz = (d.vz || 0) + 20 * wash; }
+  }
+}
+const HELI_NAVY = '#1b2b4a', HELI_WHITE = '#e8ecef';
+function drawHeli(h, night) {
+  const v = { x: h.x, y: h.y, a: h.a, pitch: h.pitch, roll: h.roll }, F = vehicleFrame(v, h.z), at = F.at, f = F.f, r = F.r;
+  for (const s of [-1, 1]) {   // skids and struts
+    localBox(F, 4, s * 11, 50, 1.6, 0, 1.6, '#2a2e33');
+    for (const lx of [-6, 16]) localBox(F, lx, s * 9.5, 1.6, 4, 1.2, 8.5, '#33373c');
+  }
+  const C = at(6, 0, 15);
+  ellipsoidW(C, f, r, 23, 11, 10.5, 12, 3, HELI_WHITE, -Math.PI / 2, 0);
+  ellipsoidW(C, f, r, 23, 11, 10.5, 12, 3, HELI_NAVY, 0, Math.PI / 2);
+  ellipsoidW(at(7.5, 0, 15.5), f, r, 22.6, 11.1, 10.2, 7, 3, '#16222c', -.15, 1.05, -.75, .75);    // canopy glass
+  prismW(at(-13, 0, 17.5), at(-55, 0, 21), 4.2, 1.6, 6, F.u, HELI_NAVY);
+  fp([at(-50, 0, 19), at(-57, 0, 20.5), at(-60, 0, 34), at(-55, 0, 34)], HELI_NAVY, F.cly > 0 ? 1 : .8);
+  fp([at(-48, -7, 21), at(-55, -7, 21.5), at(-55, 7, 21.5), at(-48, 7, 21)], HELI_WHITE, .9);
+  localBox(F, 5, 0, 8, 6, 25, 29, '#2a2e33');
+  localBox(F, 5, 0, 2.4, 2.4, 29, 31.5, '#1d2023');
+  // lights: nav (red port, green starboard), white tail strobe, searchlight lamp under the nose
+  const blink = (sigTime() * 1.25) % 1 < .12;
+  emitLevel = 255;
+  localBox(F, 2, -11.4, 2, 1.2, 9, 11, night ? '#ff4a3a' : '#c0473b'); localBox(F, 2, 11.4, 2, 1.2, 9, 11, night ? '#4aff7a' : '#4a9a5a');
+  if (blink) localBox(F, -59, 0, 2, 2, 34, 36, '#ffffff');
+  localBox(F, 24, 0, 4, 4, 3, 6, h.seen ? '#fffbe8' : '#f6efd2');
+  emitLevel = 0;
+  deferredTrans.push(() => {
+    // rotor discs + two blades (blurred), tail rotor
+    const disc = []; for (let k = 0; k < 24; k++) { const a = k / 24 * Math.PI * 2; disc.push(at(5 + Math.cos(a) * 47, Math.sin(a) * 47, 31)); }
+    fp(disc, 'rgba(30,34,38,.18)');
+    for (let b = 0; b < 2; b++) { const a = h.rot + b * Math.PI, ca = Math.cos(a), sa = Math.sin(a), wx2 = -sa * 1.4, wy2 = ca * 1.4; fp([at(5 - wx2, -wy2, 31.2), at(5 + ca * 47 - wx2, sa * 47 - wy2, 31.2), at(5 + ca * 47 + wx2, sa * 47 + wy2, 31.2), at(5 + wx2, wy2, 31.2)], 'rgba(24,26,28,.55)'); }
+    const td = []; for (let k = 0; k < 14; k++) { const a = k / 14 * Math.PI * 2; td.push(at(-56 + Math.cos(a) * 8, 4.5, 26 + Math.sin(a) * 8)); }
+    fp(td, 'rgba(30,34,38,.22)');
+  });
+}
+// The searchlight: a translucent cone from the nose down to the ground spot, and the pool it lights.
+function drawSearchlight(h) {
+  const gz = groundZ(h.sx, h.sy), ca = Math.cos(h.a), sa = Math.sin(h.a), A = { x: h.x + ca * 24, y: h.y + sa * 24, z: h.z + 4 };
+  const d3 = Math.hypot(h.sx - A.x, h.sy - A.y, gz - A.z), R = 46 + d3 * .04, night = env.night, lit = clamp(.35 + night, .35, 1.2);
+  const ring = []; for (let k = 0; k < 14; k++) { const a = k / 14 * Math.PI * 2; ring.push({ x: h.sx + Math.cos(a) * R, y: h.sy + Math.sin(a) * R }); }
+  emitLevel = Math.round(255 * clamp(night * 1.2, 0, 1));
+  groundPoly(ring, .7, `rgba(255,250,228,${(.10 + .16 * lit).toFixed(3)})`, 1.8);
+  const inner = ring.map(p => ({ x: h.sx + (p.x - h.sx) * .55, y: h.sy + (p.y - h.sy) * .55 }));
+  groundPoly(inner, .8, `rgba(255,252,236,${(.08 + .14 * lit).toFixed(3)})`, 2);
+  emitLevel = Math.round(150 * clamp(night * 1.2, 0, 1));
+  const col = `rgba(255,248,222,${(.025 + .06 * lit * (1 + wx.fog + wx.rain * .5)).toFixed(3)})`;
+  for (let k = 0; k < 14; k++) { const p = ring[k], q = ring[(k + 1) % 14]; fp([A, { x: p.x, y: p.y, z: gz + 1 }, { x: q.x, y: q.y, z: gz + 1 }], col); }
+  emitLevel = 0;
+}
+function weatherTag() { const K = WEATHER_KINDS[wx.kind] || WEATHER_KINDS.clear; return `${K.icon} ${K.label}`; }
 const starRng = rngFactory(20261130);
 const stars = []; for (let i = 0; i < 160; i++) stars.push({ az: starRng() * Math.PI * 2, el: .04 + starRng() * 1.1, s: starRng() < .15 ? 2 : 1, tw: starRng() * 6 });
 
@@ -1523,6 +1752,7 @@ function drawEntrance(b,c,night){
 // prisms driven by the walk cycle (knees and elbows bend), with an ellipsoid head,
 // hair, eyes, hands and shoes. Three levels of detail by distance.
 const SHOES=['#1f2326','#e8e4da','#5a3b28','#2c3e57'];
+const UMBRELLAS=['#1d2a3a','#2b2b2e','#8a1f2a','#1f5a8a','#c9a227','#2f6b3f','#6a3d8a','#d8d4cc'];
 function drawPed(p,lod){
   if(p.scale===undefined){
     const h=k=>hash3(p.ri*131+k,Math.round(p.phase*1000),Math.round(p.speed*100));
@@ -1552,6 +1782,12 @@ function drawPed(p,lod){
     prismW(L(...sh),L(...el),.95,.78,n,rt,p.shirt);
     prismW(L(...el),L(...ha),.72,.58,n,rt,p.sleeve?p.shirt:p.skin);
     if(hi)ellipsoidW(L(ha[0]+Math.sin(a+e)*.5,ha[1],ha[2]-Math.cos(a+e)*.5),fw,rt,.62*sc,.48*sc,.78*sc,7,3,p.skin);
+  }
+  if(wx.rain>.2&&typeof p.ri==='number'&&!down&&!(p.panic>0)&&hash3(p.ri,7,3)<.42){   // v11: umbrellas up in the rain
+    const uc=UMBRELLAS[Math.floor(hash3(p.ri,8,3)*UMBRELLAS.length)],ax=.7,ay=1.1,rz=23.6+bob,R=7.2;
+    prismW(L(1.6,2.6,12.6+bob),L(ax,ay,27+bob),.22,.22,4,rt,'#26282b');
+    const ap=L(ax,ay,27.4+bob),rim=[];for(let i=0;i<8;i++){const a=i/8*Math.PI*2;rim.push(L(ax+Math.cos(a)*R,ay+Math.sin(a)*R,rz));}
+    for(let i=0;i<8;i++)fp([ap,rim[i],rim[(i+1)%8]],i%2?uc:shade(uc,.82),1,.4);
   }
   const H=L(.2,0,18.15+bob),hu=hi?14:9,hv=hi?9:4;
   ellipsoidW(H,fw,rt,1.7*sc,1.55*sc,2*sc,hu,hv,p.skin);
@@ -1611,7 +1847,7 @@ function groundFill(poly,off,color,bias,step=110){
 }
 function drawBuildingShadows(c){
   const s=env.sunDir;if(s[2]<.05)return;
-  const strength=smooth01((s[2]-.05)/.14)*.36;if(strength<.02)return;
+  const strength=smooth01((s[2]-.05)/.14)*.36*(env.shadowK??1);if(strength<.02)return;
   const color=`rgba(14,22,34,${strength.toFixed(3)})`;
   matLevel=255;
   for(const b of buildings){
@@ -1623,6 +1859,44 @@ function drawBuildingShadows(c){
     groundFill(hull2(q.concat(q.map(p=>({x:p.x+ox,y:p.y+oy})))),.35,color,9.6);
   }
   matLevel=0;
+}
+
+// ---- v11: sun shadows for moving things (vehicles, people, poles, the helicopter) ----
+// The footprint is swept along the sun direction from z0 to z1 above the ground and the
+// convex hull is laid on the terrain as a stencilled shadow decal (so it never darkens
+// twice where it overlaps a building's shadow). Clouds fade them out with the sun.
+const VEH_H={compact:15,sport:13,pickup:18,van:24,truck:34,bus:32,tow:24,plane:14};
+let sunShadowCol=null;
+function prepSunShadows(){
+  const s=env.sunDir,k=s[2]<.05?0:smooth01((s[2]-.05)/.14)*.36*(env.shadowK??1);
+  sunShadowCol=k>.03?`rgba(14,22,34,${k.toFixed(3)})`:null;
+}
+function sunShadow(foot,z0,z1){
+  if(!sunShadowCol)return;
+  const ax=shadowDir.x,ay=shadowDir.y,pts=[];
+  for(const p of foot){pts.push({x:p.x+ax*z0,y:p.y+ay*z0},{x:p.x+ax*z1,y:p.y+ay*z1});}
+  matLevel=255;groundPoly(hull2(pts),.4,sunShadowCol,1.4);matLevel=0;
+}
+const rectFoot=(x,y,a,L,W)=>{const ca=Math.cos(a),sa=Math.sin(a),l=L/2,w=W/2;return[{x:x+ca*l-sa*w,y:y+sa*l+ca*w},{x:x-ca*l-sa*w,y:y-sa*l+ca*w},{x:x-ca*l+sa*w,y:y-sa*l-ca*w},{x:x+ca*l+sa*w,y:y+sa*l-ca*w}];};
+const discFoot=(x,y,r,n=6)=>{const o=[];for(let i=0;i<n;i++){const a=i/n*Math.PI*2;o.push({x:x+Math.cos(a)*r,y:y+Math.sin(a)*r});}return o;};
+function drawSunShadows(c){
+  prepSunShadows(); if(!sunShadowCol)return;
+  const d2=(x,y)=>(x-c.x)**2+(y-c.y)**2,reach=Math.hypot(shadowDir.x,shadowDir.y)*40+40;
+  for(const v of vehicles){
+    if(v.hidden||d2(v.x,v.y)>1300*1300||!inFrustum(v.x,v.y,120+reach))continue;
+    const sp=TYPES[v.type],lift=v.type==='plane'?(v.alt||0):(v.air?Math.max(0,(v.z??0)-groundZ(v.x,v.y)):0);
+    if(lift>400)continue;
+    if(v.type==='plane')sunShadow(rectFoot(v.x,v.y,v.a,sp.length*.9,sp.width*.85),lift+6,lift+12);
+    else sunShadow(rectFoot(v.x,v.y,v.a,sp.length*.94,sp.width*.9),lift+2,lift+VEH_H[v.type]);
+  }
+  const ped=(p,h)=>{if(d2(p.x,p.y)<700*700&&inFrustum(p.x,p.y,20+reach))sunShadow(discFoot(p.x,p.y,2.6),0,h);};
+  for(const p of peds)if(!p.hidden&&!(p.down>0))ped(p,18.5);
+  if(cameraMode==='third'&&!currentVehicle&&!riding)ped(localAvatar,18.5);
+  for(const p of remotePlayers.values())if((p.vehicleId===null||p.vehicleId===undefined)&&!p.riding)ped(p,18.5);
+  for(let i=0;i<lamps.length;i++){
+    const l=lamps[i];if(d2(l.x,l.y)>900*900||!inFrustum(l.x,l.y,60+reach)||(lampProps[i]&&knockOf(lampProps[i].id)))continue;
+    sunShadow(discFoot(l.x,l.y,.9,4),0,58);
+  }
 }
 
 // ---- v9.2: street detail — zebra crossings, traffic signals, kerbside furniture --
@@ -1846,6 +2120,7 @@ function drawObjects(c) {
     if ((cameraMode === 'first' && v === currentVehicle) || (cameraMode === 'first' && v === tt)) continue;
     const d2 = dist2(v.x, v.y); if (inFrustum(v.x, v.y, 150) && d2 < 7000 * 7000) drawVehicle(v, night, c, d2 < 1050 * 1050);
   }
+  for (const h of heliViews.values()) if (inFrustum(h.x, h.y, 80) && dist2(h.x, h.y) < 9000 * 9000) drawHeli(h, night);
   for (const p of peds) { if (p.hidden) continue; const d2 = dist2(p.x, p.y); if (inFrustum(p.x, p.y, 20) && d2 < 3000 * 3000) drawPed(p, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
   if (cameraMode === 'third' && !currentVehicle && !riding && inFrustum(localAvatar.x, localAvatar.y, 28)) drawPed(localAvatar, 2);
   for (const p of remotePlayers.values()) {
@@ -1856,6 +2131,7 @@ function drawObjects(c) {
 }
 function drawTranslucent(c) {
   drawFenceMesh(c);
+  drawSunShadows(c);
   const n = env.night, dist2 = (x, y) => (x - c.x) ** 2 + (y - c.y) ** 2;
   for (const v of vehicles) {
     if (v.hidden || dist2(v.x, v.y) > 1500 * 1500 || !inFrustum(v.x, v.y, 120)) continue;
@@ -1878,6 +2154,11 @@ function drawTranslucent(c) {
       headlightPool(v, n);
     }
   }
+  for (const h of heliViews.values()) {
+    if (dist2(h.sx, h.sy) < 4000 * 4000 && (inFrustum(h.sx, h.sy, 80) || inFrustum(h.x, h.y, 80))) drawSearchlight(h);
+    const alt = h.z - groundZ(h.x, h.y), sk = env.shadowK ?? 1;
+    if (alt < 600 && shadowDir.k > .05 && dist2(h.x, h.y) < 2500 * 2500) { const ox = shadowDir.x * alt, oy = shadowDir.y * alt; if (inFrustum(h.x + ox, h.y + oy, 80)) blobShadow(h.x + ox, h.y + oy, h.a, 60, 22, `rgba(8,12,14,${(.22 * shadowDir.k * sk).toFixed(3)})`); }
+  }
   drawPropEffects();
   drawParticles(c);
   drawGhost(c);
@@ -1894,13 +2175,14 @@ function setupFrameLighting(){
   const s=env.sunDir;
   if(s[2]>-.02){SL=s;AMB=.6;DIF=.5*smooth01(s[2]/.18);}
   else{SL=[-s[0],-s[1],-s[2]];AMB=.72;DIF=.2;}
+  const shK=env.shadowK??1;DIF*=.3+.7*shK;AMB+=(1-shK)*.14;
   pixWorld=cw/(frameFocal*depthW);
   texNightEmit=smooth01((env.night-.3)/.4);
   deferredTrans=[];
-  {const sd=env.sunDir,k=1/Math.max(sd[2],.2);shadowDir={x:-sd[0]*k,y:-sd[1]*k,k:smooth01((sd[2]-.05)/.14)};}
+  {const sd=env.sunDir,k=1/Math.max(sd[2],.2);shadowDir={x:-sd[0]*k,y:-sd[1]*k,k:smooth01((sd[2]-.05)/.14)*shK};}
   const c=activeCamera,up=env.sunDir[2]>-.02,du=env.dusk;
   glFrame={cos:c.cos,sin:c.sin,focal:frameFocal,horizon:frameHorizon,x:c.x,y:c.y,sun:SL,amb:AMB,dif:DIF,time:elapsed,
-    sunCol:up?[1.06+.1*du,1.0-.05*du,.9-.14*du]:[.86,.93,1.1]};
+    sunCol:mix3(up?[1.06+.1*du,1.0-.05*du,.9-.14*du]:[.86,.93,1.1],[.92,.96,1.02],1-shK)};
 }
 function skyPoint(dir,c){
   const r=-dir[0]*c.sin+dir[1]*c.cos,d=dir[0]*c.cos+dir[1]*c.sin;if(d<=.05)return null;
@@ -1940,8 +2222,8 @@ function drawSky(c){
   const sky=ctx.createLinearGradient(0,frameHorizon-ch*.75,0,frameHorizon);
   sky.addColorStop(0,rgbStr(env.top));sky.addColorStop(1,rgbStr(env.hor));
   ctx.fillStyle=sky;ctx.fillRect(0,0,cw,Math.max(0,frameHorizon+2));
-  if(env.night>.35){
-    const a=(env.night-.35)/.65;
+  if(env.starK>.35){
+    const a=(env.starK-.35)/.65;
     for(const s of stars){
       const rel=angleWrap(s.az-c.yaw),cr=Math.cos(rel);if(cr<.2)continue;
       const x=cw/2+Math.tan(rel)*frameFocal,y=frameHorizon-Math.tan(s.el)/cr*frameFocal;
@@ -1949,7 +2231,8 @@ function drawSky(c){
       ctx.fillStyle=`rgba(235,240,255,${(a*(.55+.45*Math.sin(elapsed*2+s.tw))).toFixed(3)})`;ctx.fillRect(x,y,s.s,s.s);
     }
   }
-  drawSunMoon(c);
+  if(env.sunVis>.03){ctx.save();ctx.globalAlpha=env.sunVis;drawSunMoon(c);ctx.restore();}
+  drawOvercast(c); drawBolt(c);
   drawMountains(c);
   const ground=ctx.createLinearGradient(0,frameHorizon,0,ch);
   ground.addColorStop(0,rgbStr(env.fog));ground.addColorStop(1,rgbStr(env.ground));
@@ -2237,6 +2520,10 @@ function drawMinimap() {
     mctx.beginPath(); mctx.arc(x, y, 34, 0, Math.PI * 2); mctx.fill(); mctx.stroke();
   }
   if (status.wanted && status.wanted.level && !status.wanted.seen && status.wanted.lx !== undefined) { mctx.strokeStyle = 'rgba(255,80,70,.75)'; mctx.fillStyle = 'rgba(255,80,70,.12)'; mctx.lineWidth = 16; mctx.setLineDash([70, 50]); mctx.beginPath(); mctx.arc(status.wanted.lx, status.wanted.ly, 900, 0, Math.PI * 2); mctx.fill(); mctx.stroke(); mctx.setLineDash([]); }
+  for (const h of heliViews.values()) {
+    mctx.fillStyle = h.seen ? 'rgba(255,245,200,.35)' : 'rgba(255,245,200,.18)'; mctx.beginPath(); mctx.arc(h.sx, h.sy, 110, 0, Math.PI * 2); mctx.fill();
+    mctx.save(); mctx.translate(h.x, h.y); mctx.rotate(h.a); mctx.fillStyle = flash ? '#ff3b3b' : '#3b6bff'; mctx.fillRect(-40, -14, 80, 28); mctx.strokeStyle = '#e8ecef'; mctx.lineWidth = 8; mctx.beginPath(); mctx.moveTo(-70, 0); mctx.lineTo(-40, 0); mctx.stroke(); mctx.rotate(elapsed * 9); mctx.beginPath(); mctx.moveTo(-60, 0); mctx.lineTo(60, 0); mctx.moveTo(0, -60); mctx.lineTo(0, 60); mctx.stroke(); mctx.restore();
+  }
   for (const p of pings) { mctx.strokeStyle = p.color; mctx.lineWidth = 14; mctx.beginPath(); mctx.arc(p.x, p.y, 60 + (elapsed * 120 % 160), 0, Math.PI * 2); mctx.stroke(); mctx.fillStyle = p.color; mctx.beginPath(); mctx.arc(p.x, p.y, 30, 0, Math.PI * 2); mctx.fill(); }
   mctx.restore();
   const ct = Math.cos(th), st = Math.sin(th);
@@ -2272,7 +2559,7 @@ function setupRenderer() {
   if (GLR) console.info('Port Meridian renderer:', GLR.renderer);
 }
 function render(dt) {
-  env = environment();
+  env = applyWeather(environment());
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const c = cameraState(); activeCamera = c;
   frameFocal = Math.min(cw, ch) * 1.08 * fovScale; frameHorizon = ch * .405 + c.pitch * frameFocal; frustumK = (cw * .5 / frameFocal) * 1.12 + .08;
@@ -2287,6 +2574,7 @@ function render(dt) {
   drawTranslucent(c);
   finishDepthFrame(env);
   drawClouds();
+  drawRain(c);
   if (rolled) ctx.restore();
   drawMechanicLabels(c); drawTargetMarker(c); drawFirstPersonOverlay(c); drawNameTags(c); drawSpeedFx(); drawCountdown(dt); drawMinimap();
 }
@@ -2307,6 +2595,7 @@ function objectiveHTML() {
   if (s.wanted && s.wanted.level && !(s.act && s.act.kind !== 'getaway')) {
     const w = s.wanted, st = '★'.repeat(w.level);
     if (w.bust > .3) return `<b class="warn">${st} BUSTED IN ${Math.max(0, 2.6 - w.bust).toFixed(1)}s</b>&nbsp;&nbsp; Move!`;
+    if (w.heli === 2) return `<b>WANTED ${st}</b>&nbsp;&nbsp; <span class="warn">Helicopter searchlight on you</span> · outrun the beam or get under a roof`;
     return w.seen ? `<b>WANTED ${st}</b>&nbsp;&nbsp; Police have eyes on you · break line of sight` : `<b>WANTED ${st}</b>&nbsp;&nbsp; Searching · stay hidden ${Math.max(0, Math.ceil(w.need - w.unseen))}s · or switch cars unseen`;
   }
   if (s.act) {
@@ -2349,7 +2638,7 @@ function objectiveHTML() {
 }
 function updateHUD(dt) {
   const t = viewVeh() || me, district = districtAt(t.x, t.y);
-  setText('districtName', district); setText('mapDistrict', district); setText('clock', clockString()); setText('cash', `$${(status.cash || 0).toLocaleString()}`);
+  setText('districtName', district); setText('mapDistrict', district); setText('clock', clockString()); setText('weatherTag', weatherTag()); setText('cash', `$${(status.cash || 0).toLocaleString()}`);
   const v = viewVeh(), speed = v ? Math.round(Math.abs(v.speed) * KMH_PER_WORLD_SPEED) : Math.round(Math.hypot(me.vx, me.vy) * KMH_PER_WORLD_SPEED);
   setHTML('speedReadout', `${speed}<small>KM/H</small>`);
   const max = v ? TYPES[v.type].max * KMH_PER_WORLD_SPEED : 20;
@@ -2542,7 +2831,7 @@ function updateDebris(dt){
   const t=elapsed;
   wind.a+=dt*.025*Math.sin(t*.07);
   wind.gust=clamp(.25+.75*Math.max(0,(Math.sin(t*.31)+Math.sin(t*.73+1)*.6+Math.sin(t*1.9+2)*.3)/1.9),0,1);
-  const ws=8+26*wind.gust;wind.vx=Math.cos(wind.a)*ws;wind.vy=Math.sin(wind.a)*ws;
+  const ws=(8+26*wind.gust)*(.55+wx.wind*1.3);wind.vx=Math.cos(wind.a)*ws;wind.vy=Math.sin(wind.a)*ws;
   const cx=camera.x,cy=camera.y;
   // keep a local population that matches how dirty this part of town is
   debrisClock-=dt;
@@ -2793,6 +3082,7 @@ function updateAudio(dt) {
     sirenT -= dt; if (sirenT <= 0) { sirenT = .44; const cop = list.find(e => e.o.pursuit && e.dist < 800); if (cop) sfx.siren(cop.pan, clamp(1 - cop.dist / 800, .2, 1)); }
   }
   sfx.traffic(list.slice(0, 4));
+  sfx.weather(live ? wx.rain : 0, live ? wx.wind * (1 - wx.fog * .5) : 0, !!(v && !riding));
   radioPlayer.setMuffle(v && !riding ? 0 : 1);
 }
 function startRadio() {
@@ -2839,6 +3129,7 @@ function setPaused(p) {
   paused = p; $('pauseOverlay').classList.toggle('hidden', !p); keys = Object.create(null); dragging = false;
   $('pauseNote').textContent = mode === 'online' ? 'The shared city keeps moving — your car brakes while you’re here.' : 'The city can wait. Your radio can’t.';
   if (p) {
+    refreshSettingsUI();
     const st = status.stats || {};
     $('statCash').textContent = `$${(status.cash || 0).toLocaleString()}`;
     $('pauseStats').innerHTML = [['JOBS', st.jobs], ['STUNTS', st.stunts], ['RACES', st.races], ['FARES', st.fares], ['ESCAPES', st.escapes], ['DERBIES', st.derbies], ['TOWS', st.tows], ['CRASHES', st.crashes]].map(([k, v]) => `<div>${k}<b>${v || 0}</b></div>`).join('');
@@ -2876,10 +3167,11 @@ async function goOnline() {
     const seed = normalizeCitySeed($('seedInput').value || W.worldSeed());
     const w = await net.connect({ endpoint, roomId: 'port_meridian', seed, name, token: playerToken });
     saveOfflineProfile();
-    const fp = buildClientWorld(w.seed);
+    const fp = buildClientWorld(w.seed, w.density || 'full');
     if (fp.hash !== w.fingerprint.hash || (w.fingerprint.fill && fp.fill !== w.fingerprint.fill)) { console.warn('World fingerprint mismatch', fp, w.fingerprint); toast(`⚠ This browser built a slightly different city than the server (${fp.hash} vs ${w.fingerprint.hash}) — expect corrections.`); }
     mode = 'online'; sim = null; myPid = w.pid;
     netKnocks.clear(); predKnocks.clear(); for (const k of w.props || []) netKnocks.set(k.id, k);
+    netWeatherFix = w.weather || null;
     roster.clear(); remotePlayers.clear(); for (const p of w.roster) roster.set(p.id, { name: p.name, color: p.color });
     applyCatalog(w.catalog); publicActs = w.acts || [];
     me = createPlayerState({ id: w.pid, name }); me.x = w.x; me.y = w.y; me.a = w.a; footLookYaw = w.a; footLookTouched = false;
@@ -2900,7 +3192,7 @@ async function goOnline() {
 }
 function leaveOnline(msg) {
   if (net.connected) net.disconnect(true);
-  netKnocks.clear(); predKnocks.clear();
+  netKnocks.clear(); predKnocks.clear(); heliNet.clear(); netWeatherFix = null;
   mode = 'offline'; myPid = null; roster.clear(); remotePlayers.clear(); publicActs = []; pendingCmds.length = 0;
   newOfflineSession(W.worldSeed());
   $('connectButton').textContent = 'PLAY ONLINE'; $('networkBadge').textContent = 'OFFLINE'; $('networkBadge').classList.remove('online');
@@ -2911,6 +3203,26 @@ function leaveOnline(msg) {
 $('connectButton').addEventListener('click', goOnline);
 $('startButton').addEventListener('click', startGame);
 $('resumeButton').addEventListener('click', () => { setPaused(false); requestLock(); });
+// v11: weather + city density (offline settings; an online city uses the server's)
+const DENSITY_ORDER = ['full', 'medium', 'light', 'off'];
+function refreshSettingsUI() {
+  $('weatherName').textContent = mode === 'online' ? (netWeatherFix ? netWeatherFix.toUpperCase() + ' · SERVER' : 'LIVE · SERVER') : wxPref.toUpperCase();
+  $('densityName').textContent = (mode === 'online' ? W.worldFingerprint().density : densityPref).toUpperCase() + (mode === 'online' ? ' · SERVER' : '');
+}
+$('weatherToggle').addEventListener('click', () => {
+  if (mode === 'online') return toast('Online, the weather belongs to the server (PM_WEATHER).');
+  wxPref = WX_ORDER[(WX_ORDER.indexOf(wxPref) + 1) % WX_ORDER.length]; store.set('pm.weather.v11', wxPref);
+  if (sim) sim.setWeather(wxPref === 'live' ? null : wxPref);
+  refreshSettingsUI(); toast(wxPref === 'live' ? 'Weather: live — it changes every few minutes.' : `Weather: ${WEATHER_KINDS[wxPref].label}`);
+});
+$('densityToggle').addEventListener('click', () => {
+  if (mode === 'online') return toast('Online, city density belongs to the server (PM_FILL_DENSITY).');
+  densityPref = DENSITY_ORDER[(DENSITY_ORDER.indexOf(densityPref) + 1) % DENSITY_ORDER.length]; store.set('pm.density.v11', densityPref);
+  const keep = { x: me.x, y: me.y, a: me.a };
+  newOfflineSession(W.worldSeed());
+  if (me.vehicle === null && densityPref !== 'full') { me.x = keep.x; me.y = keep.y; me.a = keep.a; snapCamera(); }
+  refreshSettingsUI(); toast(`City density: ${densityPref.toUpperCase()} — rebuilt ${W.worldSeed()}.`);
+});
 $('rendererToggle').addEventListener('click', () => { rendererPref = GLR ? 'software' : 'gpu'; store.set('pm.renderer.v9', rendererPref); setupRenderer(); toast(`Renderer: ${GLR ? 'GPU (WebGL2)' : 'software'}`); });
 const KEYMAP = { ArrowUp: 'KeyW', ArrowDown: 'KeyS', ArrowLeft: 'KeyA', ArrowRight: 'KeyD', ShiftRight: 'ShiftLeft', ControlRight: 'ControlLeft' };
 const PREVENT = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab']);
@@ -3014,6 +3326,7 @@ function frame(ts) {
   if (mode === 'online') updateRemoteVehicles(dt);
   const decay = Math.exp(-dt * 10); predOffset.x *= decay; predOffset.y *= decay;
   if (me.vehicle === null && !riding && Math.hypot(me.vx, me.vy) > 2) footBobTime += dt * strideRate(Math.hypot(me.vx, me.vy)) * 2;
+  updateWeather(dt); updateHeliViews(dt);
   updateLocalAvatar(dt); updateParticles(dt); updatePropEffects(dt); updateDebris(dt);
   if (gameStarted) updateHUD(dt);
   applyPredOffset(1);
@@ -3026,9 +3339,9 @@ function frame(ts) {
 // ===========================================================================
 // SEEDED WORLD (RE)GENERATION
 // ===========================================================================
-function buildClientWorld(seed) {
+function buildClientWorld(seed, density = densityPref) {
   const t0 = performance.now();
-  const fp = W.buildWorld(seed || randomSeedName());
+  const fp = W.buildWorld(seed || randomSeedName(), { fill: density });
   particles.length = 0; skids.length = 0; pings.length = 0; debris.length = 0;
   buildSurfaces(); buildStaticMap(); buildStreetDetail(); textCache.clear();
   const s = W.worldSeed();
@@ -3071,5 +3384,5 @@ setStation(0);
 requestAnimationFrame(frame);
 // Exposed for automated play-tests and debugging in the console.
 let stepDt = 1 / 30;
-window.__pm = { setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR ? GLR.triangles : 0; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, ghost };
+window.__pm = { setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR ? GLR.triangles : 0; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, ghost, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
 })();

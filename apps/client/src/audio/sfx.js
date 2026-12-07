@@ -21,7 +21,7 @@ export function engineFrequency(type, speedRatio, throttle) {
 
 export function createSfx() {
   let ctx = null, master = null, bus = null, noiseBuf = null;
-  let own = null, squeal = null;
+  let own = null, squeal = null, rain = null, wind = null, rotor = null;
   const voices = [];
 
   function voice(dest) {
@@ -54,6 +54,13 @@ export function createSfx() {
     src.buffer = noiseBuf; src.loop = true; bp.type = 'bandpass'; bp.frequency.value = 1900; bp.Q.value = 6; g.gain.value = 0;
     src.connect(bp); bp.connect(g); g.connect(bus); src.start();
     squeal = { g, bp };
+    // v11 ambience loops: rain hiss, wind, helicopter rotor (all silent until driven)
+    const loop = (type, freq, q) => { const s2 = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g2 = ctx.createGain(); s2.buffer = noiseBuf; s2.loop = true; f.type = type; f.frequency.value = freq; f.Q.value = q; g2.gain.value = 0; s2.connect(f); f.connect(g2); s2.start(0, Math.random() * 1.5); return { f, g: g2 }; };
+    rain = loop('highpass', 1600, .5); rain.lp = ctx.createBiquadFilter(); rain.lp.type = 'lowpass'; rain.lp.frequency.value = 7000; rain.g.connect(rain.lp); rain.lp.connect(bus);
+    wind = loop('bandpass', 420, .8); wind.g.connect(bus);
+    rotor = loop('lowpass', 520, .7); rotor.am = ctx.createGain(); rotor.am.gain.value = .55; rotor.g.connect(rotor.am);
+    rotor.pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null; if (rotor.pan) { rotor.am.connect(rotor.pan); rotor.pan.connect(bus); } else rotor.am.connect(bus);
+    rotor.lfo = ctx.createOscillator(); rotor.lfo.type = 'square'; rotor.lfo.frequency.value = 17; rotor.depth = ctx.createGain(); rotor.depth.gain.value = .45; rotor.lfo.connect(rotor.depth); rotor.depth.connect(rotor.am.gain); rotor.lfo.start();
     return true;
   }
   function tone(freq, duration, wave, gain, when = 0, panV = 0) {
@@ -104,6 +111,27 @@ export function createSfx() {
     smash(vol = 1) { if (!ctx) return; noise(.5, .22 * vol, 9000); for (let i = 0; i < 6; i++) tone(2400 + Math.random() * 3600, .08 + Math.random() * .2, 'sine', .025 * vol, i * .035); },
     knock(vol = 1, pitch = 1, panV = 0) { if (!ctx) return; tone(170 * pitch, .12, 'triangle', .08 * vol, 0, panV); noise(.09, .08 * vol, 1400 * pitch); },
     spray(vol = 1) { if (!ctx) return; noise(1.6, .05 * vol, 5200); },
+    // v11 weather: rain hiss (0..1; muffled = inside a vehicle), wind (0..1), thunder (distance 0 near .. 1 far)
+    weather(rainAmt, windAmt, muffled) {
+      if (!ctx) return; const t = ctx.currentTime;
+      rain.g.gain.setTargetAtTime(Math.min(.12, rainAmt * .11), t, .4); rain.lp.frequency.setTargetAtTime(muffled ? 1500 : 7000, t, .2);
+      wind.g.gain.setTargetAtTime(Math.min(.08, Math.max(0, windAmt - .3) * .11), t, .8); wind.f.frequency.setTargetAtTime(300 + windAmt * 260 + Math.sin(t * .7) * 90, t, .5);
+    },
+    thunder(dist = .5) {
+      if (!ctx) return; const d = Math.max(0, Math.min(1, dist));
+      const t = ctx.currentTime, s2 = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g2 = ctx.createGain();
+      f.type = 'lowpass'; f.frequency.setValueAtTime(900 - d * 600, t); f.frequency.exponentialRampToValueAtTime(90, t + 3.5);
+      const pk = .5 - d * .3; g2.gain.setValueAtTime(.0001, t); g2.gain.exponentialRampToValueAtTime(pk, t + .05 + d * .4);
+      g2.gain.setValueAtTime(pk * .6, t + .6 + d * .4); g2.gain.exponentialRampToValueAtTime(pk * .8, t + 1.1 + d * .3); g2.gain.exponentialRampToValueAtTime(.0001, t + 4.5);
+      s2.buffer = noiseBuf; s2.loop = true; s2.connect(f); f.connect(g2); g2.connect(bus); s2.start(t, Math.random()); s2.stop(t + 4.8);
+      tone(38, 2.2, 'sine', .18 * (1 - d * .7), .02);
+    },
+    // police helicopter: level 0..1 by distance, pan -1..1
+    rotor(level, panV = 0) {
+      if (!ctx) return; const t = ctx.currentTime;
+      rotor.g.gain.setTargetAtTime(Math.min(.5, level * .5), t, .25); rotor.lfo.frequency.setTargetAtTime(16 + level * 3, t, .3);
+      if (rotor.pan) rotor.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, panV)), t, .15);
+    },
     siren(panV = 0, vol = 1) { tone(740, .22, 'sawtooth', .02 * vol, 0, panV); tone(988, .22, 'sawtooth', .02 * vol, .22, panV); }
   };
 }
