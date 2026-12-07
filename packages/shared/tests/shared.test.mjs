@@ -975,3 +975,38 @@ test('metros: Port Meridian and a rare few spread over two or three cells, one c
   for (const u of [A, B]) assert.equal(u.buildings.filter(b => b.mall).length, 2, 'two shopping centres in every cell');
   assert.ok(A.buildings.length > 4000 && B.buildings.length > 4000, 'densely built');
 });
+
+test('water: lakes sit in real hollows, rivers run downhill out of towns, chunks stay dry', () => {
+  W.buildWorld('harbor-falcon-42', { render: false });
+  const box = { x: -60000, y: -60000, w: 120000, h: 120000 };
+  const lakes = W.lakesNear(box), rivers = W.riversNear(box);
+  assert.ok(lakes.length > 15 && lakes.some(L => L.dry) && lakes.some(L => !L.dry), `${lakes.length} lakes, some of them playas`);
+  assert.ok(rivers.length >= 3 && rivers.some(R => R.end === 'lake'), 'rivers, some joining two lakes');
+  for (const L of lakes) {
+    const c = W.waterAt(L.x, L.y);
+    assert.ok(c && c.z === L.L && c.kind === (L.dry ? 'playa' : 'lake'), 'the centre is under water');
+    assert.ok(W.terrainHeight(L.x, L.y) < L.L - 2, 'the bed is below the surface');
+    let held = 0; for (let a = 0; a < 48; a++) held += W.terrainHeight(L.x + Math.cos(a / 48 * 6.283) * L.R, L.y + Math.sin(a / 48 * 6.283) * L.R) > L.L ? 1 : 0;
+    assert.ok(held >= 46, `the rim holds the water all round but its outlet (${held}/48)`);
+    for (const O of lakes) if (O !== L) assert.ok(Math.hypot(O.x - L.x, O.y - L.y) > Math.max(O.R, L.R) * .6, 'no lake is found twice');
+  }
+  for (const R of rivers) {
+    for (let i = 1; i < R.wl.length; i++) assert.ok(R.wl[i] <= R.wl[i - 1] + 1e-9, 'water never runs uphill');
+    for (const p of R.pts) {
+      const [i, j] = [Math.round(p.x / W.SET_CELL), Math.round(p.y / W.SET_CELL)], S = W.settlement(i, j);
+      if (S && S.box) assert.ok(!(p.x > S.box.x + 200 && p.x < S.box.x + S.box.w - 200 && p.y > S.box.y + 200 && p.y < S.box.y + S.box.h - 200), 'rivers stay out of towns');
+    }
+  }
+  assert.ok(W.moistureAt(0, 0) > .3 && W.moistureAt(0, 0) < .8, 'Port Meridian is temperate');
+  const names = new Set(); for (let x = -80000; x <= 80000; x += 4000) for (let y = -80000; y <= 80000; y += 4000) names.add(W.moistureName(x, y));
+  assert.ok(names.size >= 3, `several climates: ${[...names]}`);
+  // chunks near water keep their trees, fields and ramps on dry land
+  const wet = lakes.find(L => !L.dry);
+  W.streamWorld([{ x: wet.x, y: wet.y }], { load: 10, keep: 1e9, budget: Infinity });
+  const inWater = o => { const w = W.waterAt(o.x, o.y); return w && w.kind !== 'playa'; };
+  const near = o => Math.hypot(o.x - wet.x, o.y - wet.y) < wet.R + 3000;
+  assert.ok(W.trees.some(near), 'the shore still has trees');
+  assert.equal(W.trees.filter(near).filter(inWater).length, 0, 'no trees standing in water');
+  assert.equal(W.RAMPS.filter(inWater).length, 0, 'no ramps in water');
+  assert.ok(wet.L - W.terrainHeight(wet.x, wet.y) > 4, 'deep enough to wade');
+});

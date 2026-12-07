@@ -1090,8 +1090,20 @@ function urbanK(x,y){
   if(URB_K.size>60000)URB_K.clear();
   URB_K.set(key,k);return k;
 }
+// The country's moisture colours the ground: tan desert, yellowed dry grass, deep wetland green.
+const MOIST_Q=new Map(),MOIST_COL=new Map();
+function moistQ(x,y){
+  const ix=Math.floor(x/1000),iy=Math.floor(y/1000),key=ix*131072+iy;let q=MOIST_Q.get(key);if(q!==undefined)return q;
+  const m=W.moistureAt((ix+.5)*1000,(iy+.5)*1000);q=Math.round(m*20);
+  if(MOIST_Q.size>60000)MOIST_Q.clear();MOIST_Q.set(key,q);return q;
+}
 function terrainColor(h,x,y){
-  const base=terrainColor0(h,x,y),k=urbanK(x,y);if(k<.06)return base;
+  let base=terrainColor0(h,x,y);
+  const mq=moistQ(x,y),mk=base+'|'+mq;let mc=MOIST_COL.get(mk);
+  if(!mc){const m=mq/20,dry=smooth01((.46-m)/.28),wet=smooth01((m-.66)/.26);
+    mc=dry>.02?mixHex(base,m<.22?'#c6ae84':'#b3a56f',.82*dry):wet>.02?mixHex(base,'#4f7c4a',.55*wet):base;MOIST_COL.set(mk,mc);}
+  base=mc;
+  const k=urbanK(x,y);if(k<.06)return base;
   const q=Math.round(k*8),key=base+'|'+q;let col=URB_COL.get(key);
   if(!col){col=mixHex(base,'#aaa595',q/8*.85);URB_COL.set(key,col);}
   return col;
@@ -1274,7 +1286,7 @@ function keepFarRecord(rec){
 // The far worker (far-worker.js). If workers aren't available the far layer still has stand-ins,
 // and every town you have been to keeps its real record.
 let farWorker=null,farGen=0,farSeeded=-1,farDensity='full',farWantKey='',farWantAt=0,farMissing=0,farMs=0;
-function farReset(density){FAR_REC.clear();SKYLINE.clear();URB_K.clear();worldVer++;farGen++;farDensity=density||'full';farWantKey='';}
+function farReset(density){FAR_REC.clear();SKYLINE.clear();URB_K.clear();MOIST_Q.clear();worldVer++;farGen++;farDensity=density||'full';farWantKey='';}
 function farWorkerUp(){
   if(farWorker===null){
     try{
@@ -1536,6 +1548,44 @@ function drawAirportLights(c){
     if(on)for(const M of ap.masts){if(Math.hypot(M.x-c.x,M.y-c.y)>2600||!inFrustum(M.x,M.y,260))continue;
       toneLevel=10<<3;const oy=A.flip?120:-120;lightPool(M.x,M.y+oy,230,60);lightPool(M.x,M.y+oy,130,60);toneLevel=0;}
   }
+}
+// ---- water ---------------------------------------------------------------------------------
+// Lakes are flat disks at their level (the land above it hides the rest, so the shore is the
+// land's own contour); a desert hollow is a pale playa instead. Rivers are strips at their water
+// level, lifted a little in depth like the roads so the coarse far terrain can't swallow them.
+const WATER_COL=rgbaColor('#2c5866'),WATER_WET=rgbaColor('#33604f'),PLAYA_COL=rgbaColor('#d9cdb0');
+function drawWater(c){
+  const R=Math.max(DRAW_FAR+600,farReach),box={x:c.x-R,y:c.y-R,w:2*R,h:2*R},up=shadeN(0,0,1);
+  for(const L of W.lakesNear(box)){
+    const d=Math.hypot(L.x-c.x,L.y-c.y);if(d-L.R>R||!inFrustumFar(L.x,L.y,L.R,R))continue;
+    const n=d<L.R*3?32:d<20000?20:12,rings=d<L.R*1.6?4:1,col=L.dry?PLAYA_COL:L.m>.7?WATER_WET:WATER_COL,z=L.L+(L.dry?.4:0);
+    matLevel=L.dry?0:7;
+    for(let k=0;k<n;k++){
+      const a0=k/n*Math.PI*2,a1=(k+1)/n*Math.PI*2,c0=Math.cos(a0),s0=Math.sin(a0),c1=Math.cos(a1),s1=Math.sin(a1);
+      for(let j=0;j<rings;j++){
+        const r0=L.R*j/rings,r1=L.R*(j+1)/rings,mr=(r0+r1)/2,ma=(a0+a1)/2;
+        if(rings>1&&!inFrustumFar(L.x+Math.cos(ma)*mr,L.y+Math.sin(ma)*mr,(r1-r0)+r1*3.2/n,R))continue;
+        worldPolyT(j===0?[{x:L.x,y:L.y,z},{x:L.x+c0*r1,y:L.y+s0*r1,z},{x:L.x+c1*r1,y:L.y+s1*r1,z}]
+          :[{x:L.x+c0*r0,y:L.y+s0*r0,z},{x:L.x+c0*r1,y:L.y+s0*r1,z},{x:L.x+c1*r1,y:L.y+s1*r1,z},{x:L.x+c1*r0,y:L.y+s1*r0,z}],col,up,null,0);
+      }
+    }
+  }
+  matLevel=7;
+  for(const Rv of W.riversNear(box)){
+    const B=Rv.box;if(!inFrustumFar(B.x+B.w/2,B.y+B.h/2,Math.hypot(B.w,B.h)/2,R))continue;
+    const P=Rv.pts,n=P.length,col=WATER_COL;
+    const nrm=i=>{const a=P[Math.max(0,i-1)],b=P[Math.min(n-1,i+1)],l=Math.hypot(b.x-a.x,b.y-a.y)||1;return{x:-(b.y-a.y)/l,y:(b.x-a.x)/l};};
+    for(let i=0;i<n-1;){
+      const d=Math.hypot(P[i].x-c.x,P[i].y-c.y),step=d>14000?4:d>6000?2:1,j=Math.min(n-1,i+step);
+      const mx=(P[i].x+P[j].x)/2,my=(P[i].y+P[j].y)/2,dm=Math.hypot(mx-c.x,my-c.y);
+      if(dm<=R&&inFrustumFar(mx,my,140*step,R)){
+        const na=nrm(i),nb=nrm(j),ha=Rv.w[i]/2,hb=Rv.w[j]/2,za=Rv.wl[i]+.35,zb=Rv.wl[j]+.35;
+        worldPolyT([{x:P[i].x+na.x*ha,y:P[i].y+na.y*ha,z:za},{x:P[j].x+nb.x*hb,y:P[j].y+nb.y*hb,z:zb},{x:P[j].x-nb.x*hb,y:P[j].y-nb.y*hb,z:zb},{x:P[i].x-na.x*ha,y:P[i].y-na.y*ha,z:za}],col,up,null,3+dm/700);
+      }
+      i=j;
+    }
+  }
+  matLevel=0;
 }
 function drawTerrain(c){
   const FINE=140,COARSE=280;
@@ -3587,7 +3637,9 @@ function renderMapTile(tx, ty) {
   const x0 = tx * MTILE, y0 = ty * MTILE, cv = document.createElement('canvas'); cv.width = cv.height = MTILE * MAP_SCALE;
   const g = cv.getContext('2d'), hit = (x, y, w, h) => x < x0 + MTILE && x + w > x0 && y < y0 + MTILE && y + h > y0;
   g.setTransform(MAP_SCALE, 0, 0, MAP_SCALE, -x0 * MAP_SCALE, -y0 * MAP_SCALE);
-  for (let x = x0; x < x0 + MTILE; x += 64) for (let y = y0; y < y0 + MTILE; y += 64) { const k = clamp(terrainHeight(x + 32, y + 32) / 300, 0, 1); g.fillStyle = `rgb(${100 + k * 55 | 0},${128 + k * 32 | 0},${96 + k * 18 | 0})`; g.fillRect(x, y, 65, 65); }
+  for (let x = x0; x < x0 + MTILE; x += 64) for (let y = y0; y < y0 + MTILE; y += 64) { const k = clamp(terrainHeight(x + 32, y + 32) / 300, 0, 1), wa = W.waterAt(x + 32, y + 32); g.fillStyle = wa ? (wa.kind === 'playa' ? '#d6cbb0' : '#5d8ea3') : `rgb(${100 + k * 55 | 0},${128 + k * 32 | 0},${96 + k * 18 | 0})`; g.fillRect(x, y, 65, 65); }
+  g.strokeStyle = '#5d8ea3'; g.lineJoin = g.lineCap = 'round';
+  for (const Rv of W.riversNear({ x: x0, y: y0, w: MTILE, h: MTILE }, 200)) { for (let i = 0; i < Rv.pts.length - 1; i++) { g.lineWidth = Math.max(40, Rv.w[i]); g.beginPath(); g.moveTo(Rv.pts[i].x, Rv.pts[i].y); g.lineTo(Rv.pts[i + 1].x, Rv.pts[i + 1].y); g.stroke(); } }
   for (const L of W.LOTS) if (L.k === 'field' && hit(L.x, L.y, L.w, L.h)) { g.fillStyle = FIELD_MAP[L.crop] || '#6f9152'; g.fillRect(L.x, L.y, L.w, L.h); }
   for (const L of W.layouts().values()) {
     g.fillStyle = 'rgba(128,175,117,.95)'; for (const p of L.parks) if (hit(p.x, p.y, p.w, p.h)) g.fillRect(p.x, p.y, p.w, p.h);
@@ -3687,7 +3739,7 @@ function render(dt) {
   if (rolled) { ctx.save(); ctx.translate(cw / 2, ch / 2); ctx.rotate(c.roll * .8); const sc = 1 + Math.abs(c.roll) * .9; ctx.scale(sc, sc); ctx.translate(-cw / 2, -ch / 2); }
   drawSky(c);
   if (GLR) GLR.setLayer(0);
-  drawFarTerrain(c); drawTerrain(c); drawFarRoads(c); drawSurfaces(c); drawAirportGround(c); drawRoads(c); drawStreetGround(c); drawSkids(c); drawBuildingShadows(c);
+  drawFarTerrain(c); drawTerrain(c); drawFarRoads(c); drawWater(c); drawSurfaces(c); drawAirportGround(c); drawRoads(c); drawStreetGround(c); drawSkids(c); drawBuildingShadows(c);
   if (GLR) GLR.setLayer(1);
   { const t0 = performance.now(); drawFarTowns(c); farMs += (performance.now() - t0 - farMs) * .1; } drawAirportLights(c); drawObjects(c);
   drawTranslucent(c);

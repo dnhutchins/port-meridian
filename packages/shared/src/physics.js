@@ -4,7 +4,7 @@
 // replay unacknowledged commands after a correction and land in the same place.
 import {
   TYPES, WORLD_LIMIT, clamp, angleWrap, hitBuilding, playerGround, groundZ, physGround,
-  surfaceOffset, vehCircles, rampAt, roofAt, solidAt, AIR, WINGS, AIR_SPEC, ALT_MAX
+  surfaceOffset, vehCircles, rampAt, roofAt, solidAt, AIR, WINGS, AIR_SPEC, ALT_MAX, waterAt
 } from './world.js';
 
 export const STUNT_G = 185;          // gravity in world units/s² (arcade-floaty, ~1.9 g)
@@ -153,6 +153,8 @@ export function stepVehicle(v, cmd, dt, hooks) {
     if (v.speed > maxSp) v.speed = ease(v.speed, maxSp, 2);
     if (cmd.run) v.speed *= Math.exp(-dt * 2.8 * (1 - .2 * WET));
     if (cmd.hb) v.speed *= Math.exp(-dt * 7 * (1 - .25 * WET));
+    // fording: anything deeper than the wheels drags a driven car down to a crawl (no swimming)
+    if (!v.ai) { const w = waterAt(v.x, v.y); if (w && w.kind !== 'playa') { const depth = w.z - (v.z ?? groundZ(v.x, v.y)); if (depth > 4) { v.speed *= Math.exp(-dt * Math.min(2.6, depth * .11)); v.wading = depth; } else v.wading = 0; } else v.wading = 0; }
     v.speed -= STUNT_G * Math.sin(v.pitch || 0) * dt * .6;           // hills slow you down / speed you up
     const steerFactor = .16 + Math.min(1, Math.abs(v.speed) / 220) * .78;
     v.a = angleWrap(v.a + v.steer * s.turn * steerFactor * dt * (v.speed < 0 ? -1 : 1));

@@ -1,5 +1,18 @@
 # Changelog
 
+## v16.1 — Lakes, rivers and climate
+
+The terrain had plenty of hollows that looked like they ought to hold water. Now they do, and the country around them is wetter or drier by region.
+
+- **Climate regions.** A slow moisture field across the world (patches a few kilometres across) gives four climates: desert, dry, temperate and wetland. Port Meridian's surroundings are always temperate. The ground is tinted by climate (sand and ochre in the desert, straw in dry country, deep green in wetlands), woods are denser where it's wet and sparse where it's dry, lone trees likewise, and farmland thins out toward the desert.
+- **Lakes.** Each corner of the town lattice (the open country between four towns) may hold a lake, with four more candidates around it. A candidate searches for the lowest ground nearby, away from towns and highways, grows rings out from it until the water would spill, and fills to just under the spill height, so the shoreline follows the land. Wetlands have many lakes, dry country few; in the desert they're dry salt pans (playas). From 140 m ponds to lakes about 1 km across (half are over 500 m).
+- **Rivers.** Out of a lake's spill point: a river aims for a lower lake within 1.6 km when the land allows (otherwise it just runs downhill) and ends in a lake, a pond, or where it meets a town. Water never runs uphill; the river cuts its own bed where it has to (at most 2.2 m) and widens downstream (from about 2 m to 11 m, wider in wet country). Highways stay graded over them, on embankments.
+- **Drawn near and far** with the far layer, as their own open-water material: a broad slow swell with ripples up close, glossy sky reflection, and dark water at night. Also on the minimap and map.
+- **Wading.** A car driven into water deeper than about 40 cm slows hard (more the deeper it gets). Traffic never goes there; nothing is built in it.
+- Countryside chunks keep trees, farm fields, woods and stunt ramps off water.
+- Towns, their ramps and race routes are unchanged (checked against 16.0); about 1 in 14 countryside ramps moved or were replaced. Terrain lookups cost about 30% more; the server tick is unchanged (2.8 ms).
+- **Protocol 23, generator 21:** client and server must both be 16.1 (README → Upgrading).
+
 ## v16.0 — Metros
 
 Some places should be more than a city: a conurbation where towns have grown into each other and the space between them is all city. Port Meridian is now one, and now and then you'll fly over another.

@@ -5,7 +5,7 @@
 // mapping (cotangent frame from UV derivatives), view vectors for specular and sky
 // reflections, and world-space macro variation that hides texture tiling.
 // Materials: 0 default (gloss from material map) · 1 glass · 2 car paint · 3 water ·
-// 4 metal · 6 airfield light (cuts through fog) · 255 shadow decal (stencilled so overlapping shadows darken only once).
+// 4 metal · 6 airfield light (cuts through fog) · 7 open water · 255 shadow decal (stencilled so overlapping shadows darken only once).
 // Texture mode 4 is the far facade: no texture, the window grid of the facade textures drawn
 // procedurally (same bays, floors and lit windows), filtered for distance. aMat.zw is a
 // screen-door range: the polygon shows only where the 8×8 Bayer threshold falls in [z,w), so two
@@ -152,8 +152,16 @@ void main(){
     N=normalize(Nf+vec3(g*1.2,0.0));
   }
   else if(mat==4){ gloss=max(gloss,0.6); refl=0.25; }
+  else if(mat==7){   // open water (lakes, rivers): broad slow swell, fine ripples only up close
+    float fade=1.0-smoothstep(700.0,4500.0,vD);
+    vec2 g=vec2(vn(wp*0.011+vec2(uTime*0.07,0.0))-vn(wp*0.011+vec2(uTime*0.07+0.37,0.0)),
+                vn(wp*0.016+vec2(0.0,uTime*0.09))-vn(wp*0.016+vec2(0.37,uTime*0.09)));
+    g+=vec2(vn(wp*0.07-uTime*0.35)-0.5, vn(wp*0.07+9.0+uTime*0.3)-0.5)*0.5*fade;
+    N=normalize(Nf+vec3(g*mix(0.12,0.55,fade),0.0));
+    gloss=0.9; refl=0.55;
+  }
   // weather: wet surfaces darken and turn glossy; puddles collect on flat hard ground, rippled by rain
-  if(uWet.x>0.001 && mat!=3 && emit<0.5){
+  if(uWet.x>0.001 && mat!=3 && mat!=7 && emit<0.5){
     float up=smoothstep(0.45,0.9,Nf.z), w=uWet.x*mix(0.25,1.0,up);
     c*=1.0-0.36*w*(1.0-gloss*0.6);
     gloss=mix(gloss,max(gloss,0.72*wetK),w); refl=max(refl,0.3*w*wetK);

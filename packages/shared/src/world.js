@@ -125,6 +125,157 @@ function rawTerrain(x,y){
   if(ridge>0){const r=1-Math.abs(vnz(x/1900,y/1900,s^0x44)*2-1);z+=(r*r-.35)*130*ridge+(vnz(x/700,y/700,s^0x55)-.5)*22*ridge;}   // ridges and knolls
   return z<30?30-(30-z)*.35:z;   // valley floors flatten out softly instead of hitting a floor
 }
+// ===========================================================================
+// WATER: moisture regions from desert to wetland, lakes filling the land's own hollows and rivers
+// running downhill out of them. Pure functions of the seed and cached; towns stay dry (lakes and
+// rivers keep out of their boxes), highways cross rivers on their own grade (an embankment).
+// ===========================================================================
+export const MOISTURE=[{name:'desert',max:.22},{name:'dry',max:.42},{name:'temperate',max:.7},{name:'wetland',max:1}];
+function moistureAt(x,y){
+  const s=SEED_NUM|0,v=vnz(x/41000,y/41000,s^0x71)*.7+vnz(x/13000,y/13000,s^0x72)*.3;
+  let m=clamp((v-.5)*1.9+.5,0,1);
+  const d=Math.hypot(x,y);if(d<30000)m+=(.56-m)*(1-smooth01(d/30000))*.85;   // Port Meridian: temperate country
+  return m;
+}
+export function moistureName(x,y){const m=moistureAt(x,y);return MOISTURE.find(q=>m<=q.max).name;}
+// Lakes: one candidate near each corner of the town lattice (the open country between four
+// towns) and, in wet country, four ponds around it. Each takes the lowest ground in its search
+// area and fills it to the spill height of the widest ring around it that still holds water, so
+// the shore follows the land. In a desert the same hollow is a dry salt flat (a playa).
+const LAKES=new Map(),LAKE_RINGS=[[600,850,1200,1650,2200,2900,3600,4400,5200],[350,500,700,950,1300,1700,2200,2700]];
+function nearRoadLine(hws,x,y,pad){for(const H of hws){if(!inRect(x,y,H.box,pad))continue;const P=H.pts;for(let i=0;i<P.length;i+=3)if(Math.abs(P[i].x-x)<pad+70&&Math.abs(P[i].y-y)<pad+70&&Math.hypot(P[i].x-x,P[i].y-y)<pad+70)return true;}return false;}
+function lakeAt(ci,cj,k){
+  const key=ci+','+cj+','+k;if(LAKES.has(key))return LAKES.get(key);
+  let lake=null;
+  const r=rngFactory(seedOf(unitNum(6,ci,cj),0x1a4e+k));r();r();
+  const cx0=(ci+.5)*SET_CELL,cy0=(cj+.5)*SET_CELL,a=(k-1)*Math.PI/2+.785+(r()-.5)*.8;
+  const C=k===0?{x:cx0+(r()-.5)*4000,y:cy0+(r()-.5)*4000}:{x:cx0+Math.cos(a)*6500,y:cy0+Math.sin(a)*6500};
+  const m=moistureAt(C.x,C.y),odds=k===0?(m<.22?.6:m<.42?.35:m<.7?.62:.92):(m<.22?.3:m<.42?.15:m<.7?.4:.8);
+  if(r()<odds){
+    const Rs=k?2600:5000,step=k?325:400,box={x:C.x-Rs-9000,y:C.y-Rs-9000,w:2*Rs+18000,h:2*Rs+18000};
+    const sets=settlementsNear(box,0),hws=highwaysNear(box,0);
+    const dry=(x,y,pad)=>sets.some(S=>rectDist(S.box,x,y)<pad)||nearRoadLine(hws,x,y,pad);
+    let P=null,zP=Infinity;
+    for(let gx=-Rs;gx<=Rs;gx+=step)for(let gy=-Rs;gy<=Rs;gy+=step){
+      if(gx*gx+gy*gy>Rs*Rs)continue;const x=C.x+gx,y=C.y+gy;
+      if(dry(x,y,1400))continue;const z=landHeight(x,y);if(z<zP){zP=z;P={x,y};}
+    }
+    if(P){
+      let best=null;
+      for(const R of LAKE_RINGS[k?1:0]){
+        let spill=Infinity,out=null,blocked=false;
+        for(let i=0;i<48;i++){const t=i/48*Math.PI*2,x=P.x+Math.cos(t)*R,y=P.y+Math.sin(t)*R;if(dry(x,y,600)){blocked=true;break;}const z=landHeight(x,y);if(z<spill){spill=z;out={x,y};}}
+        if(blocked)break;
+        if(spill-zP>=3.5)best={R,L:spill-1.6,out};
+      }
+      // the same hollow found from another candidate of this corner is that lake already
+      const dup=best&&[...Array(k).keys()].some(j=>{const o=lakeAt(ci,cj,j);return o&&Math.hypot(o.x-P.x,o.y-P.y)<o.R+best.R;});
+      if(best&&!dup)lake={key:'L:'+key,x:P.x,y:P.y,R:best.R,L:best.L,z0:zP,out:best.out,dry:m<.22,m,ci,cj,k};
+    }
+  }
+  if(LAKES.size>20000)LAKES.clear();
+  LAKES.set(key,lake);return lake;
+}
+const lakeCorner=v=>Math.floor(v/SET_CELL-.5);
+export function lakesNear(box,pad=0){
+  const out=[];
+  for(let ci=lakeCorner(box.x)-1;ci<=lakeCorner(box.x+box.w)+1;ci++)for(let cj=lakeCorner(box.y)-1;cj<=lakeCorner(box.y+box.h)+1;cj++)for(let k=0;k<5;k++){
+    const L=lakeAt(ci,cj,k);if(L&&rectsOverlap({x:L.x-L.R,y:L.y-L.R,w:2*L.R,h:2*L.R},box,pad))out.push(L);
+  }
+  return out;
+}
+// Rivers: out of a lake's spill point, downhill by steepest descent (with a little inertia so they
+// meander rather than zigzag) until they reach another lake, a town, flat ground or 14 km. The
+// water level never rises downstream; the width grows with the distance run. Dry country has few.
+const RIVERS=new Map(),RIVER_STEP=140;
+// a path from p heading for target T (or, without one, simply downhill); null if it can't
+function riverPath(L,T,sets){
+  let p={x:L.out.x,y:L.out.y},dx=L.out.x-L.x,dy=L.out.y-L.y;{const l=Math.hypot(dx,dy)||1;dx/=l;dy/=l;}
+  const pts=[{x:p.x,y:p.y}],zs=[landHeight(p.x,p.y)];let z=zs[0];
+  for(let i=0;i<(T?150:100);i++){
+    let best=null;
+    for(let a=-3;a<=3;a++){
+      const t=a*.3,ux=dx*Math.cos(t)-dy*Math.sin(t),uy=dx*Math.sin(t)+dy*Math.cos(t),q={x:p.x+ux*RIVER_STEP,y:p.y+uy*RIVER_STEP},zq=landHeight(q.x,q.y);
+      const sc=zq+Math.abs(a)*.6+(T?Math.hypot(T.x-q.x,T.y-q.y)*.03:0);
+      if(!best||sc<best.sc)best={q,zq,sc,ux,uy};
+    }
+    if(!T&&best.zq>z+1.5)return{pts,zs,end:'pond'};   // a hollow with no way out: it sinks into it
+    if(sets.some(S=>rectDist(S.box,best.q.x,best.q.y)<500))return T?null:{pts,zs,end:'town'};
+    p=best.q;dx=dx*.5+best.ux*.5;dy=dy*.5+best.uy*.5;{const l=Math.hypot(dx,dy)||1;dx/=l;dy/=l;}
+    z=Math.min(z,best.zq);pts.push({x:p.x,y:p.y});zs.push(best.zq);
+    if(T&&Math.hypot(T.x-p.x,T.y-p.y)<T.R*.8)return{pts,zs,end:'lake'};
+  }
+  return T?null:{pts,zs,end:'far'};
+}
+// Rivers: out of a lake's spill point to a lower lake within 16 km (the nearest that can be
+// reached without cutting a gorge), the water falling evenly from one level to the other; failing
+// that, downhill (with a little inertia, so they meander) until a hollow, a town or 14 km. The
+// width grows with the distance run; one that sinks away thins out. Dry country has few rivers.
+function riverOf(L){
+  if(!L||L.dry)return null;if(RIVERS.has(L.key))return RIVERS.get(L.key);
+  let river=null;
+  const r=rngFactory(seedOf(unitNum(7,L.ci,L.cj),0x51e7+L.k));r();
+  if(r()<(L.m<.42?.35:L.m<.7?.75:.92)){
+    const box={x:L.x-18000,y:L.y-18000,w:36000,h:36000},sets=settlementsNear(box,0);
+    const lower=lakesNear(box,0).filter(q=>q!==L&&!q.dry&&q.L<L.L-2&&Math.hypot(q.x-L.x,q.y-L.y)<16000).sort((a,b)=>Math.hypot(a.x-L.x,a.y-L.y)-Math.hypot(b.x-L.x,b.y-L.y));
+    let path=null,wl=null;
+    for(const T of lower.slice(0,3)){
+      const P=riverPath(L,T,sets);if(!P)continue;
+      const n=P.pts.length,lv=P.zs.map((_,i)=>L.L+(T.L-L.L)*i/(n-1));
+      if(P.zs.some((z,i)=>z-lv[i]>22))continue;   // it would need a gorge
+      path=P;wl=lv;break;
+    }
+    if(!path){path=riverPath(L,null,sets);wl=[];for(let i=0;i<path.pts.length;i++)wl.push(Math.min(i?wl[i-1]:L.L,path.zs[i]-1.2));}
+    const pts=path.pts,n=pts.length;
+    if(n>=8){
+      const w=[],fac=.8+.5*L.m;
+      for(let i=0;i<n;i++){let ww=clamp(46+i*RIVER_STEP*.006,46,150)*fac;if(path.end!=='lake')ww*=clamp((n-1-i)/6,.25,1);w.push(ww);}
+      const xs=pts.map(q=>q.x),ys=pts.map(q=>q.y),bx=Math.min(...xs),by=Math.min(...ys);
+      river={key:'R:'+L.key,pts,wl,w,end:path.end,box:{x:bx-200,y:by-200,w:Math.max(...xs)-bx+400,h:Math.max(...ys)-by+400}};
+    }
+  }
+  if(RIVERS.size>20000)RIVERS.clear();
+  RIVERS.set(L.key,river);return river;
+}
+export function riversNear(box,pad=0){
+  const out=[];for(const L of lakesNear({x:box.x-22000,y:box.y-22000,w:box.w+44000,h:box.h+44000})){const R=riverOf(L);if(R&&rectsOverlap(R.box,box,pad))out.push(R);}
+  return out;
+}
+// Rivers by 2 km cell, for the terrain and the water queries.
+const RIVER_CELLS=new Map();
+function riversAt(x,y){
+  const k=hkey(Math.floor(x/2000),Math.floor(y/2000));let l=RIVER_CELLS.get(k);
+  if(!l){const cx=Math.floor(x/2000)*2000,cy=Math.floor(y/2000)*2000;l=riversNear({x:cx,y:cy,w:2000,h:2000},300);if(RIVER_CELLS.size>40000)RIVER_CELLS.clear();RIVER_CELLS.set(k,l);}
+  return l;
+}
+// where on river R the point is closest: {d, wl, w}
+function riverDist(R,x,y){
+  let best=null;const P=R.pts;
+  for(let i=0;i<P.length-1;i++){
+    const a=P[i],b=P[i+1];if(Math.abs(a.x-x)>400||Math.abs(a.y-y)>400)continue;
+    const ux=b.x-a.x,uy=b.y-a.y,L2=ux*ux+uy*uy||1,t=clamp(((x-a.x)*ux+(y-a.y)*uy)/L2,0,1),d=Math.hypot(a.x+ux*t-x,a.y+uy*t-y);
+    if(!best||d<best.d)best={d,wl:R.wl[i]+(R.wl[i+1]-R.wl[i])*t,w:R.w[i]+(R.w[i+1]-R.w[i])*t};
+  }
+  return best;
+}
+// the channel a river has cut: a bed below its water, banks blending out to the land
+function carveWater(x,y,z){
+  for(const R of riversAt(x,y)){
+    if(!inRect(x,y,R.box,0))continue;
+    const q=riverDist(R,x,y);if(!q)continue;
+    const half=q.w/2,bank=q.w*.7+40;if(q.d>=half+bank)continue;
+    const depth=3+q.w*.05,bed=q.d<half?q.wl-depth*(1-(q.d/half)**2)-.6:q.wl-.6;
+    const t=q.d<half?0:smooth01((q.d-half)/bank);
+    z=Math.min(z,bed+(z-bed)*t);
+  }
+  return z;
+}
+// Is there water here (or within pad of here)? → {z, kind:'lake'|'river'|'playa'} or null
+export function waterAt(x,y,pad=0){
+  for(const L of lakesNear({x,y,w:0,h:0},pad))if(Math.hypot(L.x-x,L.y-y)<L.R+pad&&landHeight(x,y)<L.L+(pad?2:0))return{z:L.L,kind:L.dry?'playa':'lake',lake:L};
+  for(const R of riversAt(x,y)){if(!inRect(x,y,R.box,pad))continue;const q=riverDist(R,x,y);if(q&&q.d<q.w/2+pad)return{z:q.wl,kind:'river',river:R};}
+  return null;
+}
 const FLAT_FADE=2600,PAD_FADE=1400;
 // Land before the roads are graded in: raw terrain, eased toward each settlement's own level.
 function landHeight(x,y){
@@ -170,7 +321,7 @@ function gradedNear(x,y){
   return l;
 }
 function baseTerrainHeight(x,y){
-  let z=landHeight(x,y);
+  let z=carveWater(x,y,landHeight(x,y));   // river channels first: a highway grades over them (an embankment)
   for(const H0 of gradedNear(x,y)){
     const H=roadGrade(H0),v=H.grid.get(hkey(Math.floor(x/HW_CELL),Math.floor(y/HW_CELL)));if(v===undefined)continue;
     const pts=H.pts,lo=Math.floor(v/65536),hi=v-lo*65536;let best=Infinity,bk=-1;
@@ -1921,8 +2072,10 @@ function* genChunk(u){
   indexRoads();
   const sets=settlementsNear(B,400),inTown=(x,y,pad)=>sets.some(S=>inRect(x,y,S.box,pad));
   if(sets.some(S=>inRect(B.x,B.y,S.box)&&inRect(B.x+B.w,B.y+B.h,S.box))){finalize(u);return;}   // wholly inside a town: the town owns it
-  const s=SEED_NUM|0,cx=B.x+B.w/2,cy=B.y+B.h/2,farm=vnz(cx/15000,cy/15000,s^0x44);
-  const farmFree=R=>!xOutside(R.x,R.y,R.w,R.h)&&!inTown(R.x+R.w/2,R.y+R.h/2,Math.max(R.w,R.h)/2+40)&&!overlapsBuilding(R.x,R.y,R.w,R.h,16)&&rectClearOfRoads(R.x,R.y,R.w,R.h,22)&&!LOTS.some(l=>rectsOverlap(l,R,14));
+  const s=SEED_NUM|0,cx=B.x+B.w/2,cy=B.y+B.h/2,moist=moistureAt(cx,cy),farm=vnz(cx/15000,cy/15000,s^0x44)*(moist<.22?.3:moist<.42?.8:1);
+  // land, not water: fields, farms, trees and ramps keep off lakes, playas and rivers
+  const wet=(x,y,pad)=>!!waterAt(x,y,pad),wetR=(R,pad)=>wet(R.x+R.w/2,R.y+R.h/2,Math.max(R.w,R.h)/2+pad);
+  const farmFree=R=>!xOutside(R.x,R.y,R.w,R.h)&&!inTown(R.x+R.w/2,R.y+R.h/2,Math.max(R.w,R.h)/2+40)&&!wetR(R,30)&&!overlapsBuilding(R.x,R.y,R.w,R.h,16)&&rectClearOfRoads(R.x,R.y,R.w,R.h,22)&&!LOTS.some(l=>rectsOverlap(l,R,14));
   // fields
   const nF=farm>.42?2+Math.floor(rand()*5):farm>.3?Math.floor(rand()*2):0;
   for(let t=0,made=0;t<nF*8&&made<nF;t++){
@@ -1945,11 +2098,11 @@ function* genChunk(u){
       const barn=farmFree(BR)?fillBuilding(BR,{color:pick(['#8a3b2e','#7a3428','#9a4a32','#6f6a5e']),levels:1,barn:true,kind:'warehouse',shop:false,H:70+rand()*20,farm:true}):null;
       // the garden behind the house, silos, a farmyard, a pen, an orchard or greenhouses
       {const front=frontFrom(nx,ny),api=parcelApi(rand,'country');
-        api.free=R=>!xOutside(R.x,R.y,R.w,R.h)&&!inTown(R.x+R.w/2,R.y+R.h/2,Math.max(R.w,R.h)/2+40)&&!overlapsBuilding(R.x,R.y,R.w,R.h,2)&&rectClearOfRoads(R.x,R.y,R.w,R.h,22)&&!LOTS.some(l=>rectsOverlap(l,R,6))&&inRect(R.x+R.w/2,R.y+R.h/2,B,-Math.max(R.w,R.h)/2);
+        api.free=R=>!xOutside(R.x,R.y,R.w,R.h)&&!inTown(R.x+R.w/2,R.y+R.h/2,Math.max(R.w,R.h)/2+40)&&!wetR(R,20)&&!overlapsBuilding(R.x,R.y,R.w,R.h,2)&&rectClearOfRoads(R.x,R.y,R.w,R.h,22)&&!LOTS.some(l=>rectsOverlap(l,R,6))&&inRect(R.x+R.w/2,R.y+R.h/2,B,-Math.max(R.w,R.h)/2);
         const H=buildings[buildings.length-(barn?2:1)];farmExtras(api,site(HR,front),H,barn);}
       if(rand()<.25){const yw=90+rand()*60,yh=80+rand()*40,YR={x:HR.x+(rand()<.5?-yw-14:hw+14),y:HR.y,w:yw,h:yh};if(farmFree(YR))addJunkLot(YR,'yard',rand);}
       if(rand()<.7){const px=hx-nx*(hd/2+36)+p.tx*(hw/2+26),py=hy-ny*(hd/2+36)+p.ty*(hw/2+26);if(!hitBuilding(px,py,28,16)&&rectClearOfRoads(px-24,py-24,48,48,4)&&inRect(px,py,B,-30))parkCar(rand()<.75?'pickup':'van',px,py,Math.atan2(ny,nx)+(rand()<.5?0:Math.PI),pick(PAINT));}
-      for(let k=0,n=2+Math.floor(rand()*3);k<n;k++){const a=rand()*6.28,rr=130+rand()*90,tx=hx+Math.cos(a)*rr,ty=hy+Math.sin(a)*rr,tr=9+rand()*8;if(inRect(tx,ty,B,-tr)&&!overlapsBuilding(tx-tr,ty-tr,2*tr,2*tr,6)&&rectClearOfRoads(tx-tr,ty-tr,2*tr,2*tr,8)&&!LOTS.some(l=>inRect(tx,ty,l,6)))trees.push({x:tx,y:ty,r:tr});}
+      for(let k=0,n=2+Math.floor(rand()*3);k<n;k++){const a=rand()*6.28,rr=130+rand()*90,tx=hx+Math.cos(a)*rr,ty=hy+Math.sin(a)*rr,tr=9+rand()*8;if(inRect(tx,ty,B,-tr)&&!overlapsBuilding(tx-tr,ty-tr,2*tr,2*tr,6)&&rectClearOfRoads(tx-tr,ty-tr,2*tr,2*tr,8)&&!LOTS.some(l=>inRect(tx,ty,l,6))&&!wet(tx,ty,tr))trees.push({x:tx,y:ty,r:tr});}
     }
   }
   yield;
@@ -1978,15 +2131,19 @@ function* genChunk(u){
     const edges=[[L.x,L.y,L.x+L.w,L.y],[L.x+L.w,L.y,L.x+L.w,L.y+L.h],[L.x+L.w,L.y+L.h,L.x,L.y+L.h],[L.x,L.y+L.h,L.x,L.y]];
     for(const[x0,y0,x1,y1]of edges){const len=Math.hypot(x1-x0,y1-y0),nx=(y1-y0)/len,ny=-(x1-x0)/len;if(rand()<.35)continue;
       for(let d=30+rand()*40;d<len-20;d+=55+rand()*70){if(rand()<.35)continue;const tx=x0+(x1-x0)*d/len-nx*14,ty=y0+(y1-y0)*d/len-ny*14,tr=6+rand()*5;
-        if(inRect(tx,ty,B,-tr)&&!inTown(tx,ty,30)&&rectClearOfRoads(tx-tr,ty-tr,2*tr,2*tr,8)&&!overlapsBuilding(tx-tr,ty-tr,2*tr,2*tr,6))trees.push({x:tx,y:ty,r:tr,hedge:true});}}
+        if(inRect(tx,ty,B,-tr)&&!inTown(tx,ty,30)&&rectClearOfRoads(tx-tr,ty-tr,2*tr,2*tr,8)&&!overlapsBuilding(tx-tr,ty-tr,2*tr,2*tr,6)&&!wet(tx,ty,tr))trees.push({x:tx,y:ty,r:tr,hedge:true});}}
   }
-  // woods: dense where the woodland noise is high, a lone tree here and there elsewhere
-  const step=115;
+  // woods: dense where the woodland noise is high (more of it in wet country, hardly any in the
+  // desert), a lone tree here and there elsewhere; wetland lakes and rivers get trees along the shore
+  const step=115,wood=.56+(.5-moist)*.34,lone=moist<.22?.004:moist<.42?.012:moist>.7?.05:.025;
+  const shores=lakesNear(B,300).filter(q=>!q.dry),banks=riversNear(B,300);
   for(let gx=B.x+step/2;gx<B.x+B.w;gx+=step)for(let gy=B.y+step/2;gy<B.y+B.h;gy+=step){
-    const x=gx+(rand()-.5)*step*.9,y=gy+(rand()-.5)*step*.9,f=vnz(x/5200,y/5200,s^0x55)*.7+vnz(x/1500,y/1500,s^0x66)*.3,p=f>.56?(f-.56)*2.6:.025;
+    const x=gx+(rand()-.5)*step*.9,y=gy+(rand()-.5)*step*.9,f=vnz(x/5200,y/5200,s^0x55)*.7+vnz(x/1500,y/1500,s^0x66)*.3;
+    let p=f>wood?(f-wood)*2.6:lone;
+    if(moist>.32&&(shores.some(q=>Math.abs(Math.hypot(q.x-x,q.y-y)-q.R*.85)<q.R*.25)||banks.some(R=>{const d=riverDist(R,x,y);return d&&d.d<d.w/2+160;})))p=Math.max(p,.22);
     if(rand()>p)continue;
     const r=8+rand()*9;
-    if(!inRect(x,y,B,-r)||inTown(x,y,40)||!rectClearOfRoads(x-r,y-r,2*r,2*r,10)||overlapsBuilding(x-r,y-r,2*r,2*r,8)||LOTS.some(l=>inRect(x,y,l,4)))continue;
+    if(!inRect(x,y,B,-r)||inTown(x,y,40)||!rectClearOfRoads(x-r,y-r,2*r,2*r,10)||overlapsBuilding(x-r,y-r,2*r,2*r,8)||LOTS.some(l=>inRect(x,y,l,4))||wet(x,y,r+6))continue;
     trees.push({x,y,r,wild:true});
   }
   yield;
@@ -1995,7 +2152,7 @@ function* genChunk(u){
   if(rand()<.14&&roadPaths.length)for(let t=0;t<40;t++){
     const r=roadPaths[Math.floor(rand()*roadPaths.length)],s0=rand()*r.len,p=sampleRoad(r,s0),side=rand()<.5?1:-1,len=110+rand()*40,wid=42,height=34+rand()*22,off=r.half+60+wid/2+rand()*40;
     const x=p.x-p.ty*side*off,y=p.y+p.tx*side*off;
-    if(inTown(x,y,200)||LOTS.some(l=>inRect(x,y,l,90))||onLane(x,y,len))continue;
+    if(inTown(x,y,200)||LOTS.some(l=>inRect(x,y,l,90))||onLane(x,y,len)||wet(x,y,len))continue;
     if(addRamp(x,y,Math.atan2(p.ty,p.tx)+(rand()<.5?0:Math.PI),len,wid,height))break;
   }
   for(let i=trees.length-1;i>=0;i--)if(RAMPS.some(r=>inRampRect(r,trees[i].x,trees[i].y,22)!==null))trees.splice(i,1);
@@ -2255,5 +2412,5 @@ export {
   AIR,WINGS,AIR_SPEC,ALT_MAX,highwaysNear,hitBuilding,surfaceOffset,surfZ,MECHANICS,RAMPS,rampHeight,rampAt,physGround,groundZ,BGRID,bgrid,roofAt,playerGround,
   deckUV,deckXY,deckLevels,deckSurface,deckBlocked,solidAt,DECK_FH,DECK_T,DECK_WALL,DECK_CORE,DECK_SLAB,DECK_STEP,
   districtAt,townAt,regionName,TYPES,PAINT,addVehicle,vehCircles,findRoute,PROPS,propsNear,areaKind,LOTS,
-  SIGNALS,signalState,routePoints,settlement,highway,settlementsNear,roadSpotNear,layoutAt,areasAt,LANES,onLane
+  SIGNALS,signalState,routePoints,settlement,highway,settlementsNear,moistureAt,roadSpotNear,layoutAt,areasAt,LANES,onLane
 };
