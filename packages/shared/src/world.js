@@ -10,6 +10,7 @@
 // browser build the same place no matter which order they load things in.
 // Units stream in around players and are forgotten again when nobody is near.
 import { CITY_LAYOUT_SCALE, hashSeed, normalizeCitySeed } from './index.js';
+import { PARCELS, site, siteRect, frontFrom, farmExtras } from './parcels.js';
 
 export const WORLD_LIMIT = 3e6;                       // ±300 km in each direction
 const CITY_SCALE = CITY_LAYOUT_SCALE;
@@ -576,8 +577,19 @@ function placeDeck(I,face,iy,rowY,rowH,ext,BACK){
   }
   return b;
 }
+// What the streets outside downtown are lined with, besides plain buildings: [kind, weight]; the
+// leftover weight is a plain building. Main roads get the drive-up trade.
+const ORGANIC_PARCELS={
+  suburb:[['home',.42],['homeGarage',.22],['messyHome',.04],['playground',.03],['church',.02],['school',.02],['allotment',.02],['court',.02],['trailers',.01],['pitch',.01],['green',.02]],
+  residential:[['home',.22],['homeGarage',.06],['messyHome',.04],['terrace',.12],['apartments',.08],['church',.02],['school',.02],['playground',.03],['green',.03],['court',.02],['site',.02],['allotment',.02]],
+  uptown:[['apartments',.16],['terrace',.1],['church',.02],['green',.04],['court',.02],['site',.04],['homeGarage',.04]],
+  industrial:[['containers',.12],['storage',.1],['depot',.12],['lumber',.06],['tanks',.05],['site',.04],['trailers',.03]],
+  arterial:[['gas',.12],['strip',.12],['motel',.08],['dealer',.08],['diner',.1],['site',.03]]
+};
+function organicFree(R){return!overlapsReserved(R.x,R.y,R.w,R.h)&&!overlapsBuilding(R.x,R.y,R.w,R.h,10)&&!xOutside(R.x,R.y,R.w,R.h)&&rectClearOfRoads(R.x,R.y,R.w,R.h,24)&&!LOTS.some(l=>overlapRect(R,l,8))&&!inRect(R.x+R.w/2,R.y+R.h/2,dtBox,60);}
 function* addOrganicDistricts(){
   const palettes=['#8a918b','#a29b8c','#7c8b8a','#9b8f80','#74858b','#b0a48f','#7d8178'],B=UNIT.box,suburbStep=150;
+  const pr=rngFactory(seedOf(UNIT.num,0x9a7ce1));   // the parcels' own stream: the plain buildings keep theirs
   for(const road of roadPaths){
     if(road.grid)continue;
     let d=95+rand()*65,step=180;
@@ -587,6 +599,21 @@ function* addOrganicDistricts(){
       for(const side of [-1,1]){
         if(rand()<.22)continue;
         const nx=-p.ty,ny=p.tx;
+        // a parcel here?
+        {const q={x:p.x+nx*side*(road.half+160),y:p.y+ny*side*(road.half+160)};
+          if(inRect(q.x,q.y,B,-120)&&!inRect(q.x,q.y,dtBox)){
+            const dt=districtFor(q.x,q.y),ak=dt.type==='industrial'||inRect(q.x,q.y,yard,150)?'industrial':dt.type;
+            const tab=ORGANIC_PARCELS[road.kind!=='local'&&ak!=='industrial'&&pr()<.35?'arterial':ak];
+            let roll=pr(),type=null;if(tab)for(const[k,w]of tab){if(roll<w){type=k;break;}roll-=w;}
+            if(type){
+              const front=frontFrom(nx*side,ny*side),{F,D}=parcelSize(type,pr);let made=null;
+              for(const sb of[road.half+34,road.half+56,road.half+90]){
+                const c=sb+D/2,R=siteRect(p.x+nx*side*c,p.y+ny*side*c,front,F,D);
+                if(organicFree(R)){made=placeParcel(R,front,type,pr,ak);break;}
+              }
+              if(made){step=Math.max(step,F+24);continue;}
+            }
+          }}
         let cx=0,cy=0,bw=0,bh=0,bx=0,by=0,dist=null,industrial=false,suburb=false,uptown=false,found=false;
         for(let attempt=0;attempt<4&&!found;attempt++){
           // the district decides the size; the size decides how far back from the road it sits
@@ -629,7 +656,7 @@ function* addOrganicDistricts(){
   // the edge of town: scattered trees in the open ground between streets
   for(let t=0,n=Math.round(B.w*B.h/260000);t<n;t++){
     const x=B.x+60+rand()*(B.w-120),y=B.y+60+rand()*(B.h-120),r=8+rand()*8;
-    if(inRect(x,y,dtBox,120)||inRect(x,y,airport,40)||overlapsReserved(x-r,y-r,2*r,2*r))continue;
+    if(inRect(x,y,dtBox,120)||inRect(x,y,airport,40)||overlapsReserved(x-r,y-r,2*r,2*r)||LOTS.some(l=>inRect(x,y,l,r)))continue;
     if(!overlapsBuilding(x-14,y-14,28,28,6)&&rectClearOfRoads(x-r,y-r,2*r,2*r,10))trees.push({x,y,r});
   }
 }
@@ -966,7 +993,7 @@ function nameFeatures(S){
   }
 }
 
-const PARKED_MAX=150;
+const PARKED_MAX=320;
 const overlapRect=(a,b,p=0)=>a.x<b.x+b.w+p&&a.x+a.w>b.x-p&&a.y<b.y+b.h+p&&a.y+a.h>b.y-p;
 function lotFree(R,pad=14,allowYard=false){
   const{x,y,w,h}=R;
@@ -1031,7 +1058,8 @@ function addJunkLot(R,k,fr){
   LOTS.push(L);clearTreesIn(R);return L;
 }
 const STORE_COLS=['#c8b59a','#b7a48d','#9fa8a0','#c4a383','#a9b0b5','#d0c3a8'];
-const FILL_CAP={vacant:80,scrap:55,plaza:30,bank:12};
+// most of a kind a settlement gets
+const FILL_CAP={vacant:60,scrap:40,plaza:24,bank:12,church:3,school:2,gas:5,diner:4,motel:2,dealer:2,strip:3,pitch:2,trailers:2,containers:4,storage:3,tanks:2,lumber:2,depot:5,site:6,apartments:14,allotment:4,playground:8,court:8,green:10,messyHome:40};
 // city density: full / medium / light / off thin out the generated fill (both sides
 // build with the same setting, so the city still matches).
 const FILL_DENSITIES={full:1,medium:.6,light:.3,off:0};
@@ -1046,25 +1074,50 @@ function placeFillRaw(R,type,fr){
   switch(type){
     case'store':{const two=fr()<.35;return fillBuilding(R,{color:STORE_COLS[Math.floor(fr()*STORE_COLS.length)],levels:two?2:1,store:true,shop:true,H:two?75:45+fr()*8});}
     case'bank':return fillBuilding(R,{color:['#cfc6b0','#d8d2c2','#bfb6a2'][Math.floor(fr()*3)],levels:2,bank:true,shop:false,H:78});
-    case'house':return fillBuilding(R,{color:['#b9a58c','#a8b0a4','#c2b8a3','#9fa7ad','#b39a86','#c9c0ae'][Math.floor(fr()*6)],levels:1+(fr()<.4?1:0),house:true,shop:false});
     case'warehouse':return fillBuilding(R,{color:['#8f9a99','#7d8784','#9a948a'][Math.floor(fr()*3)],levels:1,kind:'warehouse',shop:false,H:70+fr()*30});
     case'parking':return addParking(R,fr);
-    case'yard':case'scrap':case'vacant':return addJunkLot(R,type,fr);
+    case'scrap':case'vacant':return addJunkLot(R,type,fr);
     case'plaza':{const L={k:'plaza',...R};LOTS.push(L);clearTreesIn(R);return L;}
   }
 }
-const FILL_SIZE={store:[100,150,110,170],bank:[150,210,130,180],house:[100,135,90,125],warehouse:[300,560,240,420],parking:[260,480,220,360],yard:[90,150,80,130],scrap:[300,520,260,420],vacant:[160,320,140,260],plaza:[160,280,160,280]};
+// The api the parcel recipes (parcels.js) build with.
+function parcelApi(fr,ak){
+  return{fr,ak,pick:a=>a[Math.floor(fr()*a.length)],shade,
+    building(R,o){const b=fillBuilding(R,o);if(o.front!==undefined)b.front=o.front;if(o.sign)b.sign=o.sign;if(o.awning)b.awning=o.awning;return b;},
+    lot(R,k,o={}){const L={k,...R,seed:Math.floor(fr()*1e6),items:[],...o};LOTS.push(L);clearTreesIn(R);return L;},
+    parking:(R,o)=>addParking(R,fr,o),
+    // (depot trucks may go a little over the cap)
+    car(type,x,y,a,col){if(PARKED_FILL>=PARKED_MAX+(type==='truck'?40:0)||hitBuilding(x,y,24,12))return null;PARKED_FILL++;return parkCar(type,x,y,a,type==='truck'?null:col||PAINT[Math.floor(fr()*PAINT.length)],{lot:true});},
+    tree(x,y,r){if(!overlapsBuilding(x-r,y-r,2*r,2*r,2))trees.push({x,y,r});},
+    hits:R=>overlapsBuilding(R.x,R.y,R.w,R.h,2),
+    free:(R,pad)=>lotFree(R,pad)
+  };
+}
+// A parcel facing its street on `front`: the whole plot must be free, then the recipe lays it out.
+function placeParcel(R,front,type,fr,ak){
+  if(FILL_CAP[type]&&(FILL_N[type]||0)>=FILL_CAP[type])return null;
+  if(!keepFill(fr))return null;
+  const S=site(R,front);S.ak=ak;
+  const made=PARCELS[type].build(parcelApi(fr,ak),S);
+  if(made)FILL_N[type]=(FILL_N[type]||0)+1;
+  return made||null;
+}
+const FILL_SIZE={store:[100,150,110,170],bank:[150,210,130,180],warehouse:[300,560,240,420],parking:[260,480,220,360],scrap:[300,520,260,420],vacant:[160,320,140,260],plaza:[160,280,160,280]};
+// what goes where: parcels (oriented to their street) and the plain kinds above
 const FILL_MIX={
-  downtown:[['parking',.4],['store',.3],['bank',.06],['plaza',.16],['vacant',.08]],
-  uptown:[['store',.24],['bank',.04],['parking',.32],['house',.2],['plaza',.08],['vacant',.04],['yard',.08]],
-  residential:[['house',.52],['yard',.22],['store',.12],['parking',.06],['vacant',.06],['bank',.02]],
-  suburb:[['house',.58],['yard',.26],['store',.08],['vacant',.08]],
-  industrial:[['scrap',.3],['warehouse',.22],['parking',.18],['vacant',.2],['store',.05],['yard',.05]],
+  downtown:[['parking',.3],['store',.18],['bank',.05],['plaza',.1],['site',.12],['court',.05],['gas',.05],['diner',.04],['green',.06],['vacant',.05]],
+  uptown:[['store',.12],['bank',.03],['parking',.14],['apartments',.14],['home',.1],['terrace',.11],['site',.06],['gas',.04],['diner',.03],['church',.03],['plaza',.04],['green',.06],['court',.04],['homeGarage',.03],['vacant',.03]],
+  residential:[['home',.3],['homeGarage',.1],['terrace',.1],['messyHome',.05],['apartments',.06],['store',.07],['church',.03],['school',.03],['playground',.05],['court',.03],['gas',.03],['diner',.02],['allotment',.04],['green',.04],['vacant',.03],['bank',.02]],
+  suburb:[['home',.36],['homeGarage',.2],['messyHome',.04],['terrace',.03],['playground',.06],['church',.03],['school',.03],['court',.03],['allotment',.05],['store',.05],['gas',.03],['pitch',.03],['trailers',.03],['vacant',.03]],
+  industrial:[['containers',.14],['storage',.11],['depot',.14],['warehouse',.1],['scrap',.12],['lumber',.08],['tanks',.06],['site',.06],['parking',.06],['vacant',.06],['gas',.03],['diner',.04]],
+  // along the main roads out of the middle: the drive-up trade
+  arterial:[['gas',.18],['strip',.16],['motel',.12],['dealer',.12],['diner',.14],['store',.1],['parking',.06],['depot',.04],['apartments',.08]]
 };
 function pickFill(kind,fr){const t=FILL_MIX[kind]||FILL_MIX.residential;let r=fr();for(const[k,w]of t){if(r<w)return k;r-=w;}return t[0][0];}
+// a parcel's frontage F and depth D, or a plain kind's w and h
+function parcelSize(type,fr){const S=PARCELS[type].size;return{F:S[0]+fr()*(S[1]-S[0]),D:S[2]+fr()*(S[3]-S[2])};}
 function sizeFor(type,fr){const S=FILL_SIZE[type];return{w:S[0]+fr()*(S[1]-S[0]),h:S[2]+fr()*(S[3]-S[2])};}
 function* buildFill(S){
-  PARKED_FILL=0;FILL_N={};
   for(const b of buildings)if(b.front===undefined)b.front=frontSide(b.x,b.y,b.w,b.h);
   if(FILL_KEEP<=0)return;
   const fr=rngFactory(seedOf(UNIT.num,0x6f11a5)),B=UNIT.box,mallCap=S.kind==='city'?2:S.kind==='town'&&fr()<.35?1:0;
@@ -1110,15 +1163,19 @@ function* buildFill(S){
       if(fr()<.25)continue;
       const nx=-p.ty*side,ny=p.tx*side,ak=areaKind(p.x+nx*(r.half+90),p.y+ny*(r.half+90));
       if(ak==='park'||ak==='airport')continue;
-      const type=pickFill(ak,fr),{w,h}=sizeFor(type,fr);
+      const art=r.kind!=='local'&&ak!=='downtown'&&fr()<.3,type=pickFill(art?'arterial':ak,fr);
+      if(PARCELS[type]){
+        const front=frontFrom(nx,ny),{F,D}=parcelSize(type,fr);
+        for(const sb of[r.half+40,r.half+70,r.half+110]){
+          const d=sb+D/2,R=siteRect(p.x+nx*d,p.y+ny*d,front,F,D);
+          if(lotFree(R,8)){placeParcel(R,front,type,fr,ak);break;}
+        }
+        continue;
+      }
+      const{w,h}=sizeFor(type,fr);
       for(const sb of[r.half+40,r.half+70,r.half+110]){
         const d=sb+Math.max(w,h)/2,cx=p.x+nx*d,cy=p.y+ny*d,R={x:cx-w/2,y:cy-h/2,w,h};
-        if(lotFree(R,type==='house'||type==='yard'?10:14,type==='scrap')){
-          const made=placeFillAt(R,type,fr);
-          // a house often gets a messy yard or a driveway beside it
-          if(made&&type==='house'&&fr()<.5&&keepFill(fr)){const yw=70+fr()*50,yh=h*.9,YR=Math.abs(nx)>Math.abs(ny)?{x:R.x,y:fr()<.5?R.y-yh-12:R.y+h+12,w:w,h:yh}:{x:fr()<.5?R.x-yw-12:R.x+w+12,y:R.y,w:yw,h:yh};if(lotFree(YR,6))addJunkLot(YR,'yard',fr);}
-          break;
-        }
+        if(lotFree(R,14,type==='scrap')){placeFillAt(R,type,fr);break;}
       }
     }
   }}
@@ -1127,7 +1184,17 @@ function* buildFill(S){
   for(let ix=0;ix<roadXs.length-1;ix++)for(let iy=0;iy<roadYs.length-1;iy++){
     const B={x:roadXs[ix]+70,y:roadYs[iy]+70,w:roadXs[ix+1]-roadXs[ix]-140,h:roadYs[iy+1]-roadYs[iy]-140};
     for(let t=0,fails=0;t<40&&fails<14;t++){
-      const type=pickFill('downtown',fr),{w,h}=sizeFor(type,fr);if(w>B.w-10||h>B.h-10){fails++;continue;}
+      const type=pickFill('downtown',fr);
+      if(PARCELS[type]){
+        const{F,D}=parcelSize(type,fr),front=Math.floor(fr()*4),w=front<2?F:D,h=front<2?D:F;if(w>B.w-10||h>B.h-10){fails++;continue;}
+        const R={x:B.x+fr()*(B.w-w),y:B.y+fr()*(B.h-h),w,h};
+        // face the nearer street of the block
+        const nf=frontSide(R.x,R.y,R.w,R.h);
+        const R2=nf<2===front<2?R:{x:R.x,y:R.y,w:h,h:w};
+        if(R2.w<=B.w-10&&R2.h<=B.h-10&&R2.x+R2.w<=B.x+B.w&&R2.y+R2.h<=B.y+B.h&&lotFree(R2,12)&&placeParcel(R2,nf,type,fr,'downtown'))fails=0;else fails++;
+        continue;
+      }
+      const{w,h}=sizeFor(type,fr);if(w>B.w-10||h>B.h-10){fails++;continue;}
       const R={x:B.x+fr()*(B.w-w),y:B.y+fr()*(B.h-h),w,h};
       if(lotFree(R,12)&&placeFillAt(R,type,fr))fails=0;else fails++;
     }
@@ -1137,7 +1204,15 @@ function* buildFill(S){
   for(let gx=B.x+250;gx<B.x+B.w-250;gx+=380){yield 'open';for(let gy=B.y+250;gy<B.y+B.h-250;gy+=380){
     const cx=gx+(fr()-.5)*160,cy=gy+(fr()-.5)*160,ak=areaKind(cx,cy);
     if(ak==='park'||ak==='airport'||ak==='downtown')continue;
-    const type=ak==='industrial'?(fr()<.6?'scrap':'vacant'):ak==='suburb'||ak==='residential'?(fr()<.55?'house':fr()<.65?'yard':'vacant'):(fr()<.5?'parking':fr()<.5?'house':'vacant');
+    const OPEN={industrial:[['scrap',.24],['vacant',.14],['containers',.14],['storage',.1],['lumber',.1],['tanks',.08],['depot',.1],['trailers',.1]],
+      suburb:[['home',.34],['homeGarage',.16],['messyHome',.1],['allotment',.1],['pitch',.08],['trailers',.07],['playground',.05],['vacant',.1]],
+      residential:[['home',.3],['messyHome',.12],['homeGarage',.08],['allotment',.1],['playground',.08],['green',.08],['court',.06],['site',.06],['vacant',.12]]}[ak]||[['parking',.3],['home',.2],['site',.15],['green',.15],['vacant',.2]];
+    let roll=fr(),type=OPEN[0][0];for(const[k,w]of OPEN){if(roll<w){type=k;break;}roll-=w;}
+    if(PARCELS[type]){
+      const ns=nearestRoadSample(cx,cy,1200),front=ns?frontFrom(cx-ns.x,cy-ns.y):Math.floor(fr()*4),{F,D}=parcelSize(type,fr),R=siteRect(cx,cy,front,F,D);
+      if(lotFree(R,18))placeParcel(R,front,type,fr,ak);
+      continue;
+    }
     const{w,h}=sizeFor(type,fr),R={x:cx-w/2,y:cy-h/2,w,h};
     if(lotFree(R,18,type==='scrap'))placeFillAt(R,type,fr);
   }}
@@ -1199,11 +1274,12 @@ function* buildLanes(S){
     T.push({R,kind,gap,doors,self:{...self,R}});
   };
   for(const b of buildings){
-    if(b.deck||b.mall||b.mech||b.hall||b.tower||inRect(b.x+b.w/2,b.y+b.h/2,dtBox,0)||inRect(b.x+b.w/2,b.y+b.h/2,airport,0))continue;
+    if(b.deck||b.mall||b.mech||b.hall||b.tower||b.part||inRect(b.x+b.w/2,b.y+b.h/2,dtBox,0)||inRect(b.x+b.w/2,b.y+b.h/2,airport,0))continue;
+    if(b.driveLot){consider(b.driveLot,'house',{lot:b.driveLot});continue;}   // a house with its own drive: the drive needs the way in
     consider(b,b.house||b.farm?'house':'bld',{b});
   }
   for(const l of LOTS){
-    if(!(l.k==='yard'||l.k==='scrap'||l.k==='vacant'||l.k==='parking')||l.mall)continue;
+    if(!(l.k==='yard'||l.k==='scrap'||l.k==='vacant'||l.k==='parking'||l.access)||l.mall)continue;
     if(l.k==='yard'&&overlapsBuilding(l.x,l.y,l.w,l.h,26))continue;   // a yard beside a house shares its drive
     consider(l,'lot',{lot:l});
   }
@@ -1349,6 +1425,8 @@ function buildProps(){
   const JUNK={yard:[['tires',.25],['appliance',.2],['pallet',.15],['barrel',.12],['bags',.14],['bin',.08],['crate',.06]],
     scrap:[['tires',.45],['barrel',.2],['pallet',.15],['appliance',.12],['crate',.08]],vacant:[['tires',.3],['bags',.25],['appliance',.2],['pallet',.15],['cone',.1]]};
   for(const L of LOTS){
+    if(L.props)for(const q of L.props)if(lotSpot(q.x,q.y,5))addProp(q.k,q.x,q.y,q.a,q.k==='bench'?{nx:-Math.sin(q.a),ny:Math.cos(q.a)}:{});
+    if(L.junk){for(let i=0,n=3+Math.floor(rr()*5);i<n;i++){const x=L.x+8+rr()*(L.w-16),y=L.y+8+rr()*(L.h-16);if(L.wrecks.some(w=>Math.hypot(w.x-x,w.y-y)<26)||!lotSpot(x,y,6))continue;let roll=rr(),k='tires';for(const[t,w]of JUNK.yard){if(roll<w){k=t;break;}roll-=w;}addProp(k,x,y,rr()*6.28,{});}continue;}
     if(JUNK[L.k]){
       const n=L.k==='scrap'?Math.round(L.w*L.h/1500):L.k==='yard'?3+Math.floor(rr()*5):2+Math.floor(rr()*4);
       for(let i=0;i<n;i++){
@@ -1463,7 +1541,7 @@ function* genHighway(u){
 }
 // Countryside: fields, farmsteads by the road, woods and the odd stunt ramp on a verge.
 function* genChunk(u){
-  const B=u.box;rand=rngFactory(seedOf(u.num,1));
+  const B=u.box;rand=rngFactory(seedOf(u.num,1));PARKED_FILL=0;
   for(const H of highwaysNear(B,300))for(const run of clipRuns(H.pts,B,300))roadPaths.push({pts:run,width:H.width,kind:H.kind,foreign:true,name:H.name});
   indexRoads();
   const sets=settlementsNear(B,400),inTown=(x,y,pad)=>sets.some(S=>inRect(x,y,S.box,pad));
@@ -1489,10 +1567,33 @@ function* genChunk(u){
       fillBuilding(HR,{color:pick(['#c9c0ae','#b9a58c','#d8d2c2','#a8b0a4','#c2b8a3']),levels:1+(rand()<.4?1:0),house:true,shop:false,farm:true});
       homes.push(HR);
       const bw=200+rand()*120,bd=140+rand()*80,bset=set+hd+90+rand()*80,along=(rand()-.5)*160,bx=p.x+nx*(bset+bd/2)+p.tx*along,by=p.y+ny*(bset+bd/2)+p.ty*along,BR={x:bx-bw/2,y:by-bd/2,w:bw,h:bd};
-      if(farmFree(BR))fillBuilding(BR,{color:pick(['#8a3b2e','#7a3428','#9a4a32','#6f6a5e']),levels:1,barn:true,kind:'warehouse',shop:false,H:70+rand()*20,farm:true});
-      if(rand()<.45){const yw=90+rand()*60,yh=80+rand()*40,YR={x:HR.x+(rand()<.5?-yw-14:hw+14),y:HR.y,w:yw,h:yh};if(farmFree(YR))addJunkLot(YR,'yard',rand);}
+      const barn=farmFree(BR)?fillBuilding(BR,{color:pick(['#8a3b2e','#7a3428','#9a4a32','#6f6a5e']),levels:1,barn:true,kind:'warehouse',shop:false,H:70+rand()*20,farm:true}):null;
+      // the garden behind the house, silos, a farmyard, a pen, an orchard or greenhouses
+      {const front=frontFrom(nx,ny),api=parcelApi(rand,'country');
+        api.free=R=>!xOutside(R.x,R.y,R.w,R.h)&&!inTown(R.x+R.w/2,R.y+R.h/2,Math.max(R.w,R.h)/2+40)&&!overlapsBuilding(R.x,R.y,R.w,R.h,2)&&rectClearOfRoads(R.x,R.y,R.w,R.h,22)&&!LOTS.some(l=>rectsOverlap(l,R,6))&&inRect(R.x+R.w/2,R.y+R.h/2,B,-Math.max(R.w,R.h)/2);
+        const H=buildings[buildings.length-(barn?2:1)];farmExtras(api,site(HR,front),H,barn);}
+      if(rand()<.25){const yw=90+rand()*60,yh=80+rand()*40,YR={x:HR.x+(rand()<.5?-yw-14:hw+14),y:HR.y,w:yw,h:yh};if(farmFree(YR))addJunkLot(YR,'yard',rand);}
       if(rand()<.7){const px=hx-nx*(hd/2+36)+p.tx*(hw/2+26),py=hy-ny*(hd/2+36)+p.ty*(hw/2+26);if(!hitBuilding(px,py,28,16)&&rectClearOfRoads(px-24,py-24,48,48,4)&&inRect(px,py,B,-30))parkCar(rand()<.75?'pickup':'van',px,py,Math.atan2(ny,nx)+(rand()<.5?0:Math.PI),pick(PAINT));}
       for(let k=0,n=2+Math.floor(rand()*3);k<n;k++){const a=rand()*6.28,rr=130+rand()*90,tx=hx+Math.cos(a)*rr,ty=hy+Math.sin(a)*rr,tr=9+rand()*8;if(inRect(tx,ty,B,-tr)&&!overlapsBuilding(tx-tr,ty-tr,2*tr,2*tr,6)&&rectClearOfRoads(tx-tr,ty-tr,2*tr,2*tr,8)&&!LOTS.some(l=>inRect(tx,ty,l,6)))trees.push({x:tx,y:ty,r:tr});}
+    }
+  }
+  yield;
+  // along the highways: now and then a gas station, a diner or a motel, and billboards
+  FILL_N={};
+  for(const r of roadPaths){
+    if(r.kind!=='highway')continue;
+    for(let d=300+rand()*1200;d<r.len-300;d+=900+rand()*1600){
+      const p=sampleRoad(r,d),side=rand()<.5?1:-1,nx=-p.ty*side,ny=p.tx*side,front=frontFrom(nx,ny),roll=rand();
+      if(roll<.16){
+        const type=roll<.08?'gas':roll<.12?'diner':'motel',{F,D}=parcelSize(type,rand),R=siteRect(p.x+nx*(r.half+50+D/2),p.y+ny*(r.half+50+D/2),front,F,D);
+        if(!farmFree(R)||!inRect(R.x+R.w/2,R.y+R.h/2,B,-Math.max(F,D)/2)||(FILL_N[type]||0)>=1)continue;
+        const api=parcelApi(rand,'country');api.free=farmFree;
+        if(PARCELS[type].build(api,site(R,front),{}))FILL_N[type]=1;
+      }else if(roll<.4){
+        const R=siteRect(p.x+nx*(r.half+46),p.y+ny*(r.half+46),front,70,14);
+        if(!farmFree(R)||!inRect(R.x+R.w/2,R.y+R.h/2,B,-40))continue;
+        const L={k:'verge',...R,items:[],seed:Math.floor(rand()*1e6)};L.items.push({t:'billboard',x:R.x+R.w/2,y:R.y+R.h/2,a:Math.atan2(-ny,-nx),col:pick(['#c0392b','#2f6f8f','#d9a441','#3f7a52','#7b4f9a','#e8e4d8']),seed:L.seed});LOTS.push(L);
+      }
     }
   }
   yield;
@@ -1527,12 +1628,14 @@ function* genChunk(u){
   buildBuildingGrid();
   finalize(u);
 }
+// lots with a hard surface a little above the ground (cars ride on it)
+const PAVED_LOTS=new Set(['parking','plaza','scrap','forecourt','court','storage','depot','containers','drive']);
 function finalize(u){
   for(const p of parks)addArea(p,1.6,'park');
   if(civic.w>0){addArea(civic,1.6,'civic');addArea({x:civic.x+60,y:civic.y+60,w:civic.w-120,h:civic.h-120},1.9,'civic');}
   if(airport.w>0){addArea(airport,1.6,'airport');for(const r of RUNWAYS)addArea(r,2.6,'runway');}
   if(yard.w>0)addArea(yard,1.6,'yard');
-  for(const l of LOTS)if(l.k==='parking'||l.k==='plaza'||l.k==='scrap')addArea(l,1.6,'lot');
+  for(const l of LOTS)if(PAVED_LOTS.has(l.k))addArea(l,1.6,'lot');
   for(const m of MECHANICS)addArea(m.pad,1.7,'mech');
   for(const r of RAMPS)addRampCell(r);
   let h=2166136261;const mix=v=>{h=Math.imul(h^(Math.round(v*4)|0),16777619);};

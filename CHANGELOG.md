@@ -1,5 +1,47 @@
 # Changelog
 
+## v14.0 — Neighbourhoods
+
+The ground between the streets was a handful of fill types (a house, a store, a junk yard …) scattered on their own. It is now built from *parcels*: small composites laid out facing their street, so things combine the way they do in a real town, and there are many more kinds of them. They're in `packages/shared/src/parcels.js`.
+
+### Homes
+- **A house, its drive and a fenced back garden.** The drive runs down one side from the street, often with a car on it; some homes have a garage at the end of it. The garden is behind the house, fenced in picket, wood, hedge, brick wall, iron railings or chain-link (by neighbourhood), with a gate by the drive.
+- **Gardens are furnished**: sheds (solid), pools, trampolines, swing sets, patios with a table and sometimes an umbrella, vegetable beds, washing lines, kennels, playhouses, barbecues and trees, mixed by neighbourhood (pools and trampolines in the suburbs, sheds and veg beds in the country). Bins by the drive.
+- **Messy homes** keep the junk-filled yard of before, now as the back garden, sometimes with a wreck.
+- **Terraces** of three to five two-storey houses wall to wall (roofs run along the street), each with a small walled garden; **blocks of flats** with a car park behind.
+
+### Around town
+- **Churches** with a steeple and spire, lit clock faces and a graveyard (headstones, yews, an iron or hedge boundary). **Schools** with a basketball court and a playground.
+- **Playgrounds** (swings, slide, climbing frame, sandpit, roundabout, springers, benches), **basketball and tennis courts** with lines, hoops and nets behind chain-link, **sports pitches** with lines, goals and a clubhouse, **allotments** with crop plots, sheds and water butts, **pocket parks**.
+- **Building sites**: a coloured hoarding, a concrete frame part-way up (columns, slabs, rebar), a site cabin, sand, gravel, pipes and bricks, cones and barriers, and on the bigger ones a tower crane.
+
+### On the main roads
+- **Gas stations**: a lit canopy over two or three pump islands, the shop at the back, a price sign on the corner. **Strip malls** with a sign per shop, **motels** with a walkway and a pole sign, **diners** with a stripe and a roof sign, **car dealers** with a glass showroom, a forecourt full of cars and bunting.
+
+### Industrial
+- **Container yards** (stacks one to three high), **self storage** (rows of roll-up doors), **depots** with trucks at the loading doors, **lumber yards**, **fuel tanks** and **trailer parks**.
+
+### Countryside
+- Farms get a fenced garden behind the house, silos by the barn, a farmyard of hay bales, and sometimes a livestock pen, an orchard or greenhouses. Highways get billboards and the odd gas station, diner or motel.
+
+### Details
+- Parcels line the streets outside downtown as they're built (about four in five slots in the suburbs, fewer further in), and also fill gaps, downtown block leftovers and open ground. Each kind has a per-town cap so the rarer ones stay rare.
+- Small buildings in parcels (sheds, garages, containers, pump islands, tanks, silos, site frames, cabins, mobile homes, greenhouses) are solid and walkable on top; fences, hedges, garden and playground furniture, canopy posts and crane masts are scenery.
+- A house with its own drive gets its dirt track (when it's set back) from the drive's street end. Lots you drive in (drives, forecourts, depots, container and storage yards) get a short apron to their road.
+- The cap on parked cars per town is 320 (was 150): drives, dealers and motels take their share. Random trees no longer grow inside parcels.
+- The radar shows the new lot kinds in their own colours.
+- **CITY DENSITY** thins parcels like the rest of the fill; where a street slot loses its parcel it gets the plain building it would have had before.
+
+### Fixed
+- **A tow truck could get stuck behind a car parked at the kerb** on the wider roads: it drove in a lane that overlapped the parking lane. It now keeps to the inside of it.
+
+### Tests
+- A new test covers homes (drive at the front, fenced garden behind, in several styles and with the expected furniture), that every parcel kind turns up, that parcel buildings stay off the street and don't overlap, and the countryside extras.
+- Three tests that leaned on the old layout were made layout-independent: the tow test breaks down back in town (the taxi drop-off can now be kilometres out), the server's prop test walks an L-shaped route to its prop, and the dirt-track test counts a house's own drive as its way in.
+
+### Compatibility
+- Protocol `16` and generator `14`: the world changed, so 13.x clients can't join 14.0 servers or the other way round. Race routes are unchanged (they follow the roads), so race records and ghosts carry over; outside the starting city a stunt ramp can have moved (see the README's upgrade notes to clear jump records).
+
 ## v13.2 — Steal a police car
 
 - **Jack a cruiser from its officer.** Police units that pull up beside you on foot can be jacked like any other car: press E before they cuff you, the officer is dragged out and that unit drops out of the chase (others are sent to replace it). It's a serious crime (90 heat, witnessed by the officer, so usually two stars or more). Cars from a roadblock could already be taken; now they get the same treatment.

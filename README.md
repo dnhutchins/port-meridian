@@ -1,4 +1,4 @@
-# Port Meridian v13.2
+# Port Meridian v14.0
 
 A procedurally generated, GTA III–style world in the browser, playable solo or with friends. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world, on the server and in every browser.
 
@@ -22,10 +22,15 @@ Coming from 12.x, that's all. From an older version, see [Upgrading](#upgrading)
   - **Airfields** (14%): a small settlement beside its own airport.
   - **Villages**: a crossroads with houses, often a green, sometimes a garage.
 - **Roads.** Every place connects to its four neighbours. Roads touching a city are highways ("HWY 42"), the rest country routes ("ROUTE 318"); out of town they have verges instead of pavements. Houses, yards and lots set back from the street are reached by gravel drives and branching dirt tracks.
-- **Countryside.** Fields, farmsteads (house, barn, pickup, the odd junk yard), woods, rolling hills, and now and then a stunt ramp on a verge.
+- **Countryside.** Fields, woods, rolling hills, farmsteads (a house with a fenced garden, a barn, often silos, a farmyard of hay bales, and sometimes a livestock pen, an orchard or greenhouses), billboards and the odd gas station, diner or motel along the highways, and now and then a stunt ramp on a verge.
 - **Real scale.** One unit is 10 cm and everything is life-sized: 1.75 m people, 1.8–2.55 m wide vehicles, 10 × 12 m houses, built-up downtown blocks, 6–14 m trees, an 11 m-wingspan plane.
 - **Built around you.** The world is generated in pieces (each place, each highway, 400 m countryside squares) a few milliseconds per frame as you move, and dropped when nobody is near. Each piece is a pure function of the seed, so it comes out the same whichever order it's built in.
-- **City fill.** Between the streets: corner stores, banks, shopping centres, car parks with real (jackable) parked cars, houses with junk-filled yards, scrap yards, vacant lots and small plazas. The pause menu's **CITY DENSITY** (or `PM_FILL_DENSITY` online) thins it out for slower devices.
+- **Neighbourhoods.** Outside downtown the streets are lined with *parcels*, each laid out facing its street:
+  - **Homes**: a house with a drive down one side (often a car on it, sometimes a garage at the end) and a fenced back garden. Fences are picket, wood, hedge, brick wall, iron railings or chain-link, and gardens get a mix of sheds, pools, trampolines, swings, patios, vegetable beds, washing lines, kennels and trees. A few are messy, with junk and a wreck out back. Terraces of three to five houses share walls, each with its own little garden; blocks of flats have a car park behind.
+  - **Around town**: churches with a steeple and graveyard, schools with a basketball court and playground, playgrounds, basketball and tennis courts, sports pitches, allotments, pocket parks, and building sites with a hoarding, a concrete frame going up and sometimes a tower crane.
+  - **On the main roads**: gas stations (canopy, pumps, shop, price sign), strip malls, motels, diners and car dealers.
+  - **Industrial areas**: container yards, self storage, depots with trucks at the doors, lumber yards, fuel tanks and trailer parks.
+- **City fill.** In the gaps: corner stores, banks, shopping centres, car parks with real (jackable) parked cars, scrap yards, vacant lots and small plazas. The pause menu's **CITY DENSITY** (or `PM_FILL_DENSITY` online) thins out the fill and the parcels for slower devices (streets keep plain buildings).
 - **Multi-storey car parks.** Most downtowns have one to three: a gate off the street, then one long lap per floor (a flat lane past the parked cars, a hairpin, a ramp up along the back, another hairpin) up to an open roof deck, three or four floors in all. The parked cars are real and the walls and core are solid, so it's a good place to practise drifting the hairpins. You can walk up too.
 - **Street life.** Traffic and pedestrians appear out of sight around each player and are dropped far away. Pedestrians use the zebra crossings and wait for their red. Lamp posts, signals, meters, hydrants, bins, benches, shelters and crates can all be knocked over (hydrants burst, shelters shatter, bins spill), and every player sees the same knocks. Litter blows along the gutters in the wind.
 - **Roofs.** The plane can land on a roof and take off again, and you can step out of a car or the plane onto a roof and walk about up there.
@@ -104,7 +109,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v13.2` | Local image tags |
+| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v14.0` | Local image tags |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | Containers are `<prefix>-server` and `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Client and server ports (host mode listens on them directly) |
@@ -138,12 +143,10 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 ## Upgrading
 
-- **From 13.1:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `15` is unchanged, so 13.1 and 13.2 clients and servers work together (a 13.1 browser on a 13.2 server just shows a stolen police car without its light bar while the siren is off).
-- **From 12.x or 13.0:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `15` (13.1) changed the world and the physics, so client and server must both be 13.1 or later; older tabs are asked to reload. The race routes are unchanged, so race records and ghosts carry over. A few stunt ramps moved to make room for the car parks, so an existing jump record can show up under a different ramp; to clear just the jump records (use your container name if you changed `PM_CONTAINER_PREFIX`):
+- **From 12.x or 13.x:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `16` and generator `14`: the world changed, so client and server must both be 14.0; older tabs are asked to reload. Profiles, garages, race records and ghosts carry over (race routes follow the roads, which haven't changed). Stunt ramps keep clear of car parks (12.x) and parcels (13.x), so some have moved and an old jump record can show up under a different ramp. To clear just the jump records (use your container name if you changed `PM_CONTAINER_PREFIX`):
   ```sh
   docker exec port-meridian-server node --no-warnings -e "const {DatabaseSync}=require('node:sqlite');console.log(new DatabaseSync('/data/port-meridian.sqlite').prepare(\"DELETE FROM scores WHERE board LIKE 'jump:%'\").run().changes,'jump records cleared')"
   ```
-
 - **From v11 or older:** the same steps. Every seed builds the endless world now, so an old city is not inside its seed; cash, garages and stats carry over, while race and ramp boards start fresh. From v8.x, extract into a fresh folder (the Python server is gone) and note the server now needs the `port-meridian-data` volume.
 
 ---
@@ -155,6 +158,7 @@ packages/shared/src/
   index.js     versions, constants, seed helpers
   world.js     the generator: seeded skeleton (places, highways, terrain), per-piece generation
                in small steps, streaming, and the world queries everything else uses
+  parcels.js   the parcel recipes (homes, gas stations, container yards …) laid out facing a street
   physics.js   vehicle and on-foot physics: one input command = one deterministic step
   sim.js       traffic, pedestrians, police, tow, mechanics, jobs and every activity
   props.js     street furniture knocks; weather.js the seeded weather timeline
@@ -193,7 +197,7 @@ The tests cover generator determinism (the starting city, and every piece whatev
 - **Streaming.** The radar shows what's been built around you. After a teleport or a fast drive, the distance beyond about 1 km fills in over the first frames. The server keeps about 1.5 km built around each online player, so players far apart cost it more.
 - **On foot** you can't climb onto ordinary roofs by yourself (walk or drive up a car park, or fly, then step out), and steps are scenery.
 - **Car parks.** Traffic and police don't drive into them, so a car park is somewhere to lie low. Big vehicles (buses, trucks) don't fit through the gate.
-- **Scenery** you pass through: fences, wrecks, ground clutter and knocked-over props. Traffic AI never hits props, and doesn't slow down in the rain.
+- **Scenery** you pass through: fences and hedges, garden and playground furniture, the gas-station canopy posts, crane masts, wrecks, ground clutter and knocked-over props. Sheds, garages, containers, pump islands, tanks, silos and the other small buildings are solid. Traffic AI never hits props, and doesn't slow down in the rain.
 - **Rendering.** Wet-road gloss and puddles are GPU-only. Rain falls inside car parks. Litter isn't shared between players.
 - **Police** don't shoot or use spike strips; the helicopter never lands, and its searchlight is only blocked by a roof directly over you. Wanted levels don't persist across sessions. Getaway interceptors can get stuck on very sparse road networks (they reverse out).
 - **Online:** slow motion becomes a camera kick (the shared clock can't slow down for one player); the player token is a bearer secret in `localStorage` (no accounts); rooms live in memory in one process, so don't load-balance replicas without sticky routing by seed. If a browser's `Math.sin` differs from V8's in the last bit (possible in Safari), the fingerprint check warns and server corrections cover the difference.

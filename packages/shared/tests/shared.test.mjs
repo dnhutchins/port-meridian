@@ -119,12 +119,13 @@ test('getaway spawns interceptors that give chase; derby fills the grid with ram
 });
 
 test('taxi fare, tow to the nearest mechanic, garage purchase and respray', () => {
-  const { sim, P, run } = offlineSim();
+  const { sim, P, run } = offlineSim(), home = { x: P.vehicle.x, y: P.vehicle.y };
   sim.activity('local', { kind: 'taxi' }); run({}, 40);
   let t = sim.statusFor('local').taxi; assert.equal(t.phase, 'pickup');
   put(P, t.x + 20, t.y); run({}, 3); t = sim.statusFor('local').taxi; assert.equal(t.phase, 'ride');
   put(P, t.x, t.y); run({}, 3); assert.ok(sim.statusFor('local').cash > 0, 'fare paid'); assert.equal(sim.statusFor('local').stats.fares, 1);
   sim.activity('local', { kind: 'taxi' });
+  put(P, home.x, home.y);   // break down back in town, so the tow stays near (the drop-off can be kilometres out)
   P.vehicle.damage = 1.2; sim.callTow('local'); for (let k = 0; k < 18 && !sim.statusFor('local').stats.tows; k++) run({}, 30 * 10);
   assert.equal(sim.statusFor('local').stats.tows, 1, 'tow delivered the car'); assert.ok(sim.pkMap.get(W.SPAWN.pk).damage < .01, 'and it was repaired');
   const m = W.MECHANICS[0]; P.x = m.cx; P.y = m.cy; P.vehicle = null; const car = sim.pkMap.get(W.SPAWN.pk);
@@ -368,7 +369,7 @@ test('urban fill: shops, banks, malls, parking, yards — clear of roads, buildi
   assert.equal(n('mall'), 2, 'two shopping centres'); assert.ok(n('store') > 25, 'corner stores'); assert.ok(n('bank') >= 3 && n('bank') <= 12, 'a few banks');
   assert.ok(W.buildings.filter(b => b.deck).length >= 2, 'drive-in car parks downtown'); assert.ok(n('house') > 40, 'houses');
   const lots = k => W.LOTS.filter(l => l.k === k).length;
-  for (const k of ['parking', 'yard', 'scrap', 'vacant', 'plaza']) assert.ok(lots(k) > 0, `has ${k} lots`);
+  for (const k of ['parking', 'scrap', 'vacant', 'plaza', 'garden', 'drive']) assert.ok(lots(k) > 0, `has ${k} lots`);
   const ov = (a, b, p = 0) => a.x < b.x + b.w + p && a.x + a.w > b.x - p && a.y < b.y + b.h + p && a.y + a.h > b.y - p;
   for (const b of fill) {
     assert.ok(W.rectClearOfRoads(b.x, b.y, b.w, b.h, 20), `fill building ${b.id} is off the street`);
@@ -376,7 +377,7 @@ test('urban fill: shops, banks, malls, parking, yards — clear of roads, buildi
   }
   for (let i = 0; i < W.LOTS.length; i++) for (let j = i + 1; j < W.LOTS.length; j++) assert.ok(!ov(W.LOTS[i], W.LOTS[j]), `lots do not overlap (${W.LOTS[i].k} · ${W.LOTS[j].k})`);
   const parked = W.unitOf('S:0:0').parked.filter(c => c.lot);
-  assert.ok(parked.length > 30 && parked.length <= 150, `cars parked in lots (${parked.length})`);
+  assert.ok(parked.length > 30 && parked.length <= 360, `cars parked in lots (${parked.length})`);
   for (const v of parked) assert.ok(!W.hitBuilding(v.x, v.y, 10, 6), 'parked cars are not inside buildings');
   assert.ok(W.buildings.every(b => b.front >= 0 && b.front <= 3), 'every building knows which side faces the street');
 });
@@ -419,6 +420,45 @@ test('car parks: drive in through the gate and lap up every level to the roof', 
   assert.ok(W.solidAt(mid.x, mid.y, 20, 9, b.base + W.DECK_FH, 2), 'the core wall is solid on every floor');
   const lane = W.deckXY(b, D.L / 2, D.W / 4);
   assert.ok(!W.solidAt(lane.x, lane.y, 20, 9, b.base + W.DECK_FH, 2), 'the lanes are open');
+});
+
+test('parcels: homes with drives and back gardens, and a wide mix of everything else', () => {
+  W.buildWorld('harbor-falcon-42', { render: false }); W.ensureAround([{ x: 0, y: 0 }], 14000);
+  const lots = k => W.LOTS.filter(l => l.k === k), models = m => W.buildings.filter(b => b.model === m);
+  // a home: its drive runs from the street side, the fenced garden is behind the house
+  const homes = W.buildings.filter(b => b.driveLot);
+  assert.ok(homes.length > 300, `plenty of homes with their own drive (${homes.length})`);
+  let behind = 0;
+  for (const h of homes.slice(0, 200)) {
+    const g = h.garden, f = h.front, d = h.driveLot;
+    // the garden is on the far side of the house from the side facing the street; the drive comes from that side
+    const back = f === 0 ? g.y >= h.y + h.h : f === 1 ? g.y + g.h <= h.y : f === 2 ? g.x >= h.x + h.w : g.x + g.w <= h.x;
+    const drive = f === 0 ? d.y < h.y + h.h / 2 : f === 1 ? d.y + d.h > h.y + h.h / 2 : f === 2 ? d.x < h.x + h.w / 2 : d.x + d.w > h.x + h.w / 2;
+    if (back && drive) behind++;
+  }
+  assert.equal(behind, 200, 'gardens sit behind their houses, drives come in from the street side');
+  assert.ok(lots('garden').every(l => l.fence && l.fence !== 'none'), 'gardens are fenced (picket, wood, hedge, wall …)');
+  const fences = new Set(lots('garden').map(l => l.fence)); assert.ok(fences.size >= 5, `in several styles (${[...fences]})`);
+  // what's in them
+  const items = new Set(lots('garden').flatMap(l => l.items.map(i => i.t)));
+  for (const t of ['pool', 'tramp', 'swing', 'patio', 'beds', 'line']) assert.ok(items.has(t), `some gardens have a ${t}`);
+  assert.ok(models('shed').length > 50 && models('garage').length > 50, 'sheds and garages');
+  // the rest of the catalogue turns up around town
+  for (const k of ['forecourt', 'court', 'playground', 'allotment', 'cemetery', 'containers', 'storage', 'depot', 'site', 'trailers', 'green']) assert.ok(lots(k).length > 0, `has ${k}`);
+  for (const m of ['church', 'steeple', 'container', 'storage', 'frame', 'cabin', 'mobile', 'island', 'diner']) assert.ok(models(m).length > 0, `has ${m} buildings`);
+  assert.ok(W.buildings.some(b => b.terrace) && W.buildings.some(b => b.apts), 'terraces and flats');
+  // parcel parts stay inside their parcel's lots or clear of the street, and nothing overlaps
+  for (const b of W.buildings.filter(b => b.part)) assert.ok(W.rectClearOfRoads(b.x, b.y, b.w, b.h, 10), `parcel part ${b.model} is off the street`);
+  const ov = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  const parts = W.buildings.filter(b => b.fill);
+  for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) if (ov(parts[i], parts[j])) {
+    const a = parts[i], b = parts[j], touch = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) < .01 || Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) < .01;
+    assert.ok(touch, `buildings ${a.model || a.kind} and ${b.model || b.kind} don't overlap (terraces only touch)`);
+  }
+  // and the countryside: farms get gardens, silos, farmyards; billboards by the highways
+  W.ensureAround([{ x: 0, y: 0 }], 30000);
+  assert.ok(models('silo').length > 3 && lots('farmyard').length > 3, 'farms with silos and farmyards');
+  assert.ok(lots('verge').some(l => l.items.some(i => i.t === 'billboard')), 'billboards along the highways');
 });
 
 test('on foot: brisker walk, proper run, and a stride that lengthens with speed', () => {
@@ -658,7 +698,9 @@ test('dirt tracks: houses and lots set back from the street are joined to a road
   for (const b of u.buildings) { if (!b.house || W.inRect(b.x + b.w / 2, b.y + b.h / 2, L.dtBox, 0)) continue;
     const ns = W.nearestRoadSample(b.x + b.w / 2, b.y + b.h / 2, 3000); if (!ns) continue; const dx = Math.max(b.x - ns.x, 0, ns.x - (b.x + b.w)), dy = Math.max(b.y - ns.y, 0, ns.y - (b.y + b.h));
     if (Math.hypot(dx, dy) - W.roadPaths[ns.ri].half < 40) continue; need++;
-    let ok = false; for (let t = 0; t <= 1 && !ok; t += .1) for (const [x, y] of [[b.x + b.w * t, b.y - 12], [b.x + b.w * t, b.y + b.h + 12], [b.x - 12, b.y + b.h * t], [b.x + b.w + 12, b.y + b.h * t]]) if (W.onLane(x, y, 4)) ok = true;
+    // a track at its door, or its own drive, which reaches the road or a track
+    const R = b.driveLot || b, near = (x, y) => { const q = W.nearestRoadSample(x, y, 300); return W.onLane(x, y, 4) || (q && Math.hypot(q.x - x, q.y - y) < W.roadPaths[q.ri].half + 60); };
+    let ok = false; for (let t = 0; t <= 1 && !ok; t += .1) for (const [x, y] of [[R.x + R.w * t, R.y - 12], [R.x + R.w * t, R.y + R.h + 12], [R.x - 12, R.y + R.h * t], [R.x + R.w + 12, R.y + R.h * t]]) if (b.driveLot ? near(x, y) : W.onLane(x, y, 4)) ok = true;
     if (ok) served++; }
   assert.ok(need > 50 && served / need > .95, `houses away from the street have a way in (${served}/${need})`);
   assert.ok(!W.trees.some(t => W.onLane(t.x, t.y, 0)), 'no trees on the tracks');

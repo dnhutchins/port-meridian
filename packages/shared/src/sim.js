@@ -639,7 +639,9 @@ export function createSim(opts = {}) {
     const step = Math.min(Math.abs(seg.s1 - tow.s), tow.speed * dt); tow.s += dir * step;
     if (Math.abs(seg.s1 - tow.s) < .5) { tow.k++; if (tow.k < segs.length) { tow.ri = segs[tow.k].ri; tow.s = segs[tow.k].s0; } }
     const rr = roadPaths[tow.ri], p = sampleRoad(rr, tow.s), d2 = tow.k < segs.length ? Math.sign(segs[tow.k].s1 - tow.s) || dir : dir;
-    tow.lat += (rr.width * .2 * d2 - tow.lat) * (1 - Math.exp(-dt * 2.2));
+    // keep to the inside of the kerb lane, where cars are parked on the wider roads
+    const lane = Math.min(rr.width * .2, Math.max(rr.width * .1, rr.half - 25 - TYPES.tow.width / 2));
+    tow.lat += (lane * d2 - tow.lat) * (1 - Math.exp(-dt * 2.2));
     const tx = p.x - p.ty * tow.lat, ty = p.y + p.tx * tow.lat, k = 1 - Math.exp(-dt * 6), ox = v.x, oy = v.y;
     v.x += (tx - v.x) * k; v.y += (ty - v.y) * k;
     const idt = 1 / Math.max(dt, 1e-4); v.vx = (v.x - ox) * idt; v.vy = (v.y - oy) * idt; v.speed = tow.speed;

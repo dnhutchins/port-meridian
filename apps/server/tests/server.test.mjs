@@ -137,15 +137,20 @@ test('street props: a knock is authoritative, reaches nearby players and is in t
     let target = null, bd = 1e9;
     // a loose prop with open ground on one side of it to run in from
     const clear = (p, k) => !W.solidAt(p.x + p.nx * k, p.y + p.ny * k, 10, 9, 0, 6), side = p => clear(p, 26) ? 26 : clear(p, -26) ? -26 : 0;
-    for (const p of W.PROPS) { if (PROP_SPEC[p.k].solid || p.nx === undefined || !side(p)) continue; const d = Math.hypot(p.x - x, p.y - y); if (d < bd) { bd = d; target = p; } }
-    // walk to that side of it, then run straight into it
-    const k = side(target), goal = { x: target.x + target.nx * k, y: target.y + target.ny * k };
-    const deadline = Date.now() + 25000;
-    let phase = 0;
+    // …that we can walk to: straight, or with one turn (along x then y, or y then x)
+    const open = (ax, ay, bx, by) => { const n = Math.ceil(Math.hypot(bx - ax, by - ay) / 8); for (let i = 1; i < n; i++) if (W.solidAt(ax + (bx - ax) * i / n, ay + (by - ay) * i / n, 10, 9, 0, 6)) return false; return true; };
+    const route = p => { const k = side(p), gx = p.x + p.nx * k, gy = p.y + p.ny * k; if (open(x, y, gx, gy)) return [{ x: gx, y: gy }];
+      for (const m of [{ x: gx, y }, { x, y: gy }]) if (open(x, y, m.x, m.y) && open(m.x, m.y, gx, gy)) return [m, { x: gx, y: gy }]; return null; };
+    let wps = null;
+    for (const p of W.PROPS) { if (PROP_SPEC[p.k].solid || p.nx === undefined || !side(p)) continue; const d = Math.hypot(p.x - x, p.y - y); if (d >= bd || d > 1500) continue; const r = route(p); if (r) { bd = d; target = p; wps = r; } }
+    // walk there, then run straight into it
+    wps.push({ x: target.x, y: target.y });
+    const deadline = Date.now() + 30000;
+    let wi = 0;
     while (Date.now() < deadline && !a.msgs.some(m => m.k === 'prop')) {
       const snap = a.snaps[a.snaps.length - 1]; if (snap) { x = snap.self.x; y = snap.self.y; }
-      if (phase === 0 && Math.hypot(goal.x - x, goal.y - y) < 6) phase = 1;
-      const tx = phase ? target.x : goal.x, ty = phase ? target.y : goal.y;
+      if (wi < wps.length - 1 && Math.hypot(wps[wi].x - x, wps[wi].y - y) < 6) wi++;
+      const tx = wps[wi].x, ty = wps[wi].y;
       const cmds = []; for (let i = 0; i < 3; i++) cmds.push({ q: ++q, dt: 1 / 30, f: 1, s: 0, h: Math.atan2(ty - y, tx - x), run: true, hb: false, dn: false });
       a.send({ t: 'cmd', c: cmds });
       await new Promise(r => setTimeout(r, 100));
