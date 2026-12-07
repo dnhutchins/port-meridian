@@ -45,7 +45,7 @@ test('join → welcome with world fingerprint, binary snapshots, input acks and 
   try {
     const a = await client(s.port, { token: 'a'.repeat(32) }).ready;
     assert.equal(a.welcome.fingerprint.hash, 'd49d2d80', 'server generated the city itself from the seed');
-    assert.equal(a.welcome.catalog.length, 126);
+    assert.equal(a.welcome.catalog.length, a.welcome.fingerprint.vehicles, "every vehicle (traffic, parked and lot cars) is in the catalog");
     let q = 0; const timer = setInterval(() => a.send({ t: 'cmd', c: [{ q: ++q, dt: 1 / 30, f: 1, s: 0, h: 0 }] }), 33);
     a.send({ t: 'e' });
     await wait(1500); clearInterval(timer);
@@ -57,7 +57,7 @@ test('join → welcome with world fingerprint, binary snapshots, input acks and 
     const avg = a.snaps.reduce((n, x) => n + x.bytes, 0) / a.snaps.length;
     assert.ok(avg < 4000, `snapshots stay small (avg ${Math.round(avg)} bytes)`);
     const health = await (await fetch(`http://127.0.0.1:${s.port}/health`)).json();
-    assert.equal(health.activeRooms, 1); assert.equal(health.activePlayers, 1); assert.equal(health.version, '10.0.0');
+    assert.equal(health.activeRooms, 1); assert.equal(health.activePlayers, 1); assert.equal(health.version, '10.2.0');
     await a.close();
   } finally { await s.stop(); }
 });
@@ -116,4 +116,36 @@ test('ghosts: uploads without a server-measured finish are ignored; the store ke
     assert.equal(st.getGhost('seed-a', 2), null);
     st.close();
   }
+});
+
+test('street props: a knock is authoritative, reaches nearby players and is in the welcome for late joiners', async () => {
+  const W = await import('../../../packages/shared/src/world.js');
+  const { PROP_SPEC } = await import('../../../packages/shared/src/props.js');
+  W.buildWorld('harbor-falcon-42', { render: false });
+  const s = await startServer();
+  try {
+    const a = await client(s.port, { name: 'Kicker' }).ready, b = await client(s.port, { name: 'Watcher' }).ready;
+    let x = a.welcome.x, y = a.welcome.y, q = 0;
+    let target = null, bd = 1e9;
+    for (const p of W.PROPS) { if (PROP_SPEC[p.k].solid || p.nx === undefined) continue; const d = Math.hypot(p.x - x, p.y - y); if (d < bd) { bd = d; target = p; } }
+    // walk to the kerb in front of it, then run straight into it from the road side
+    const goal = { x: target.x + target.nx * 26, y: target.y + target.ny * 26 };
+    const deadline = Date.now() + 25000;
+    let phase = 0;
+    while (Date.now() < deadline && !a.msgs.some(m => m.k === 'prop')) {
+      const snap = a.snaps[a.snaps.length - 1]; if (snap) { x = snap.self.x; y = snap.self.y; }
+      if (phase === 0 && Math.hypot(goal.x - x, goal.y - y) < 6) phase = 1;
+      const tx = phase ? target.x : goal.x, ty = phase ? target.y : goal.y;
+      const cmds = []; for (let i = 0; i < 3; i++) cmds.push({ q: ++q, dt: 1 / 30, f: 1, s: 0, h: Math.atan2(ty - y, tx - x), run: true, hb: false, dn: false });
+      a.send({ t: 'cmd', c: cmds });
+      await new Promise(r => setTimeout(r, 100));
+    }
+    const fx = a.msgs.find(m => m.k === 'prop');
+    assert.ok(fx, `the player punted something (target ${target.k} ${Math.round(bd)} away)`);
+    await new Promise(r => setTimeout(r, 300));
+    assert.ok(b.msgs.some(m => m.k === 'prop' && m.id === fx.id), 'a nearby player sees the same knock');
+    const c = await client(s.port, { name: 'Late' }).ready;
+    assert.ok(c.welcome.props.some(k => k.id === fx.id && k.t0 === fx.t0), 'a late joiner gets the knocked props in the welcome');
+    await Promise.all([a.close(), b.close(), c.close()]);
+  } finally { await s.stop(); }
 });

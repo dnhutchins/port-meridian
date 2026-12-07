@@ -1,6 +1,6 @@
-export const GAME_VERSION = '10.0.0';
-export const PROTOCOL_VERSION = 5;
-export const GENERATOR_VERSION = 8;
+export const GAME_VERSION = '10.2.0';
+export const PROTOCOL_VERSION = 7;
+export const GENERATOR_VERSION = 10;
 export const WORLD_BOUNDS = Object.freeze({ width: 14080, height: 11440 });
 export const CITY_LAYOUT_SCALE = 2.2; // 2.2× each dimension = 4.84× world area.
 export const WORLD_TO_METERS = 0.1;

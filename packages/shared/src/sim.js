@@ -6,8 +6,9 @@ import * as W from './world.js';
 import {
   stepPlayer, collidePair, pushFootOutOfVehicles, applyCrash, initVehicleZ, updateAttitude,
   WORLD_TO_METERS, CMD_MAX_DT, NEUTRAL_CMD
-} from './physics.js';
+, strideRate } from './physics.js';
 import { sanitizePlayerName } from './index.js';
+import { PROP_SPEC, PROP_RESPAWN, vehiclePropContacts, vehicleHitProp, footPropContacts, makeKnock } from './props.js';
 
 const { TYPES, vehicles, peds, roadPaths, MECHANICS, RAMPS, RACES, SIGNALS, signalState, civic, clamp, dist, angleWrap, inRect, sampleRoad,
   nearestRoadSample, randomRoadPoint, findRoute, hitBuilding, riverShoreX, airport, yard, WORLD } = W;
@@ -56,7 +57,10 @@ export function createSim(opts = {}) {
   const spawnMsg = v => ({ t: 'spawn', v: vehicleInfo(v) });
 
   // ---------------------------------------------------------------- vehicles
-  function vehicleInfo(v) { return { id: v.id, type: v.type, color: v.color, wheel: v.wheel | 0, flags: (v.service ? 1 : 0) | (v.pursuit ? 2 : 0) | (v.owner ? 4 : 0) }; }
+  function vehicleInfo(v) { return { id: v.id, type: v.type, color: v.color, wheel: v.wheel | 0, flags: (v.service ? 1 : 0) | (v.pursuit ? 2 : 0) | (v.owner ? 4 : 0) | (v.dormant ? 8 : 0) }; }
+  // Lot cars sit untouched at their generated spot (every client knows where) until something
+  // moves them; only then do they start appearing in snapshots.
+  function wakeDormant() { for (const v of vehicles) if (v.dormant && (v.driver || v.towed || Math.abs(v.speed) > .01 || Math.abs(v.vx) + Math.abs(v.vy) > .01 || v.x !== v.hx || v.y !== v.hy)) v.dormant = false; }
   function spawnVehicle(type, x, y, a, color, extra = {}) {
     const v = W.addVehicle(type, x, y, a, color);
     Object.assign(v, extra);
@@ -134,10 +138,36 @@ export function createSim(opts = {}) {
       },
       blocked: v => { if (offline) emit(P.id, { t: 'fx', k: 'blocked', plane: v.type === 'plane' }); },
       dead: () => { if (offline && elapsed - P.deadT > 4) { P.deadT = elapsed; emit(P.id, { t: 'fx', k: 'dead' }); } },
-      land: (v, info) => { if (offline) emit(P.id, { t: 'fx', k: 'land', ...info, id: v.id }); onLanding(P, v, info); }
+      land: (v, info) => { if (offline) emit(P.id, { t: 'fx', k: 'land', ...info, id: v.id }); onLanding(P, v, info); },
+      ...propHooks(P)
     };
   }
-  const botHooks = { crash: () => {}, blocked: () => {}, dead: () => {}, land: () => {} };
+  // ---------------------------------------------------------------- street furniture (v10.1)
+  const knocked = new Map();                         // prop id → knock record (see props.js)
+  const isDown = id => knocked.has(id);
+  function knockProp(p, vx, vy, sp, P, kicked) {
+    if (knocked.has(p.id)) return;
+    const k = makeKnock(p, vx, vy, sp, elapsed, rnd(), kicked);
+    knocked.set(p.id, k);
+    emit({ near: { x: p.x, y: p.y, r: 2600 } }, { t: 'fx', k: 'prop', ...k });
+    const S = PROP_SPEC[p.k];
+    if (S.heat || S.fall) scarePeds(p, 140);
+    if (P && S.heat) crime(P, S.heat, true, 'Property damage');
+    if (P) P.stats.smashed = (P.stats.smashed || 0) + 1;
+  }
+  const propHooks = P => ({
+    props: v => vehiclePropContacts(v, isDown, (p, S, c) => vehicleHitProp(v, p, S, c, (q, vx, vy, sp) => knockProp(q, vx, vy, sp, P))),
+    footProps: Q => footPropContacts(Q, isDown, (q, vx, vy, sp, kicked) => knockProp(q, vx, vy, sp, P, kicked))
+  });
+  function respawnProps() {
+    for (const k of knocked.values()) {
+      if (elapsed - k.t0 < PROP_RESPAWN) continue;
+      const p = W.PROPS[k.id]; if (!farFromPlayers(p.x, p.y, 1400)) continue;
+      knocked.delete(k.id); broadcast({ t: 'fx', k: 'propfix', id: k.id });
+    }
+    if (knocked.size > 900) { const oldest = [...knocked.values()].sort((a, b) => a.t0 - b.t0).slice(0, knocked.size - 900); for (const k of oldest) { knocked.delete(k.id); broadcast({ t: 'fx', k: 'propfix', id: k.id }); } }
+  }
+  const botHooks = { crash: () => {}, blocked: () => {}, dead: () => {}, land: () => {}, ...propHooks(null) };
 
   // Commands arrive from the network (or the local tab) with their own dt.
   function queueCmds(id, cmds) {
@@ -286,14 +316,24 @@ export function createSim(opts = {}) {
       if (p.down > 0) {
         p.down -= dt; p.x += (p.dvx || 0) * dt; p.y += (p.dvy || 0) * dt; const f = Math.exp(-dt * 4); p.dvx *= f; p.dvy *= f;
         if (hitBuilding(p.x, p.y, 4, 4)) { p.x -= p.dvx * dt; p.y -= p.dvy * dt; p.dvx = p.dvy = 0; }
+        p.cross = null;
         if (p.down <= 0) { const ns = nearestRoadSample(p.x, p.y, 300); if (ns) { p.ri = ns.ri; p.s = ns.s; } p.panic = 4; p.down = 0; }
         continue;
       }
       for (const v of fast) { const dx = p.x - v.x, dy = p.y - v.y; if (dx * dx + dy * dy < 80 * 80) p.panic = 3; }
       if (p.panic > 0) p.panic -= dt;
       if (p.fare && p.panic <= 0) { p.phase += dt * 2; continue; }   // waiting for a cab
-      const sp = p.panic > 0 ? 52 : p.speed;
-      let r = roadPaths[p.ri]; p.s += p.dir * sp * dt;
+      const sp = p.panic > 0 ? 58 : p.speed;
+      let r = roadPaths[p.ri];
+      if (p.cross) { if (p.panic > 0 && !p.cross.go) p.cross = null; else { crossStep(p, r, sp, dt); continue; } }
+      const prev = p.s; p.s += p.dir * sp * dt;
+      if (p.crossCool > 0) p.crossCool -= dt;
+      else if (p.panic <= 0 && !p.fare) {
+        const cs = r.crossings;
+        if (cs && cs.length) { for (const c of cs) if ((prev - c.s) * (p.s - c.s) <= 0 && prev !== c.s) { if (rnd() < .45) { p.s = c.s; p.cross = { c, t: 0, go: false, wait: 0 }; } else p.crossCool = 3; break; } }
+        else if (rnd() < dt * .01 && p.s > 30 && p.s < r.len - 30) p.cross = { c: { s: p.s, sig: -1, axis: 0 }, t: 0, go: false, wait: 0 };   // jaywalk on minor roads
+        if (p.cross) { crossStep(p, r, sp, 0); continue; }
+      }
       if (p.s < 0 || p.s > r.len) {
         const endS = p.s < 0 ? 0 : r.len, j = r.junctions.find(j => j.end && j.s === endS && j.gap < 40);
         if (j) { const nr = roadPaths[j.to]; p.ri = j.to; p.s = j.ts; p.dir = j.ts < 20 ? 1 : (j.ts > nr.len - 20 ? -1 : (rnd() < .5 ? 1 : -1)); }
@@ -302,8 +342,34 @@ export function createSim(opts = {}) {
       }
       const q = sampleRoad(r, p.s), offT = r.half + (p.panic > 0 ? 19 : 14);
       p.off += (offT - p.off) * (1 - Math.exp(-dt * 3));
-      p.x = q.x - q.ty * p.side * p.off; p.y = q.y + q.tx * p.side * p.off; p.a = Math.atan2(q.ty * p.dir, q.tx * p.dir); p.phase += dt * sp * .42;
+      p.x = q.x - q.ty * p.side * p.off; p.y = q.y + q.tx * p.side * p.off; p.a = Math.atan2(q.ty * p.dir, q.tx * p.dir); p.phase += dt * strideRate(sp);
     }
+  }
+  // Pedestrians cross at zebra crossings: wait at the kerb for the road's red
+  // (with time to spare) or, where there are no lights, for a gap in traffic.
+  function crossStep(p, r, sp, dt) {
+    const C = p.cross, c = C.c, q = sampleRoad(r, c.s), nx = -q.ty, ny = q.tx, edge = r.half + 7;
+    if (!C.go) {
+      C.wait += dt;
+      let safe;
+      if (c.sig >= 0) { const S = SIGNALS[c.sig]; safe = signalState(S, elapsed, c.axis) === 0 && signalState(S, elapsed + 4.5, c.axis) === 0; }
+      else {
+        safe = true;
+        for (const v of vehicles) {
+          if (!(v.ai || v.driver) || Math.abs(v.x - q.x) > 200 || Math.abs(v.y - q.y) > 200 || Math.abs(v.speed) < 8) continue;
+          if ((q.x - v.x) * Math.cos(v.a) + (q.y - v.y) * Math.sin(v.a) > -20 * Math.sign(v.speed)) { safe = false; break; }
+        }
+      }
+      if (safe && C.wait > .4 + (p.ri % 3) * .3) C.go = true;
+      else if (C.wait > 32) { p.cross = null; p.crossCool = 8; return; }
+      p.off = edge; p.x = q.x + nx * p.side * edge; p.y = q.y + ny * p.side * edge;
+      p.a = Math.atan2(-ny * p.side, -nx * p.side);
+      return;
+    }
+    C.t += sp * dt / (2 * edge);
+    const lat = p.side * edge * (1 - 2 * Math.min(1, C.t));
+    p.x = q.x + nx * lat; p.y = q.y + ny * lat; p.a = Math.atan2(-ny * p.side, -nx * p.side); p.phase += dt * strideRate(sp);
+    if (C.t >= 1) { p.side = -p.side; p.off = edge; p.cross = null; p.crossCool = 10; if (rnd() < .5) p.dir = -p.dir; }
   }
   function updateLooseVehicles(dt) {
     for (const v of vehicles) {
@@ -713,7 +779,48 @@ export function createSim(opts = {}) {
     for (let i = 1; i < 7; i++) { const t = i / 7; if (hitBuilding(v.x + dx * t, v.y + dy * t, 3, 3)) return false; }
     return true;
   }
-  function copSees(P) { const q = posOf(P), range = 650 + P.wanted.level * 90; return bots.some(b => b.mode === 'police' && !b.vehicle.towed && canSee(b.vehicle, q, range)); }
+  function copSees(P) {
+    const q = posOf(P), range = 650 + P.wanted.level * 90;
+    return bots.some(b => b.mode === 'police' && !b.vehicle.towed && canSee(b.vehicle, q, range)) ||
+      roadblocks.some(B => B.cars.some(v => !v.driver && canSee(v, q, range * .8)));
+  }
+  // ---------------------------------------------------------------- roadblocks (★★★★+)
+  const roadblocks = [];
+  function placeRoadblock(P) {
+    const v = P.vehicle; if (!v || v.type === 'plane') return false;
+    const sp = Math.hypot(v.vx, v.vy), h = sp > 30 ? Math.atan2(v.vy, v.vx) : v.a, d = clamp(650 + sp * 1.6, 650, 1400);
+    const ns = nearestRoadSample(v.x + Math.cos(h) * d, v.y + Math.sin(h) * d, 320); if (!ns) return false;
+    const r = roadPaths[ns.ri]; if (r.len < 160) return false;
+    const s0 = clamp(ns.s, 60, r.len - 60);
+    if (r.junctions.some(j => Math.abs(j.s - s0) < (roadPaths[j.to]?.half || 30) + 45)) return false;
+    const p = sampleRoad(r, s0), a = Math.atan2(p.ty, p.tx);
+    for (const Q of players.values()) { const z = posOf(Q); if (Math.hypot(z.x - p.x, z.y - p.y) < 520) return false; }
+    if (roadblocks.some(B => Math.hypot(B.x - p.x, B.y - p.y) < 600)) return false;
+    // cars parked nose-to-tail across the carriageway, angled, with a gap you might just squeeze through
+    const L = TYPES.compact.length, n = Math.max(2, Math.ceil(r.width / (L * .95))), span = r.width - 6, cars = [];
+    for (let i = 0; i < n; i++) {
+      if (n >= 3 && i === Math.floor(rnd() * n) && rnd() < .5) continue;
+      const lat = -span / 2 + span * (i + .5) / n, ang = a + Math.PI / 2 + (i % 2 ? .35 : -.35);
+      const c = spawnVehicle(i % 3 === 2 ? 'van' : 'compact', p.x - p.ty * lat, p.y + p.tx * lat, ang, '#1d2a44', { police: true, pursuit: true, roadblock: true });
+      initVehicleZ(c); cars.push(c);
+    }
+    roadblocks.push({ owner: P.id, x: p.x, y: p.y, cars, t: elapsed });
+    emit(P.id, { t: 'fx', k: 'roadblock', x: p.x, y: p.y });
+    return true;
+  }
+  function updateRoadblocks(dt) {
+    for (const P of players.values()) {
+      const w = P.wanted; if (w.level < 4 || !P.vehicle) continue;
+      w.rbT = (w.rbT ?? 4) - dt;
+      if (w.rbT <= 0) w.rbT = roadblocks.filter(B => B.owner === P.id).length < 2 && placeRoadblock(P) ? 24 : 3;
+    }
+    for (let i = roadblocks.length - 1; i >= 0; i--) {
+      const B = roadblocks[i], P = players.get(B.owner);
+      for (let k = B.cars.length - 1; k >= 0; k--) { const c = B.cars[k]; if (c.driver || !vehicles.includes(c)) { c.roadblock = false; B.cars.splice(k, 1); } }   // stolen!
+      const stale = !P || P.wanted.level < 3 || elapsed - B.t > 90;
+      if ((stale && farFromPlayers(B.x, B.y, 900)) || !B.cars.length) { for (const c of B.cars) despawnVehicle(c); roadblocks.splice(i, 1); }
+    }
+  }
   function pedWitness(q) { for (const p of peds) if (!p.hidden && !(p.down > 0) && Math.abs(p.x - q.x) < 380 && Math.abs(p.y - q.y) < 380) return true; return false; }
   function crime(P, heat, needCop, what) {
     if (!P || P.isBot || (P.act && P.act.kind === 'derby')) return;
@@ -763,8 +870,9 @@ export function createSim(opts = {}) {
     }
     // busted: boxed in and stopped, or caught on foot
     let close = false;
-    for (const b of cops) {
-      const cv = b.vehicle, d = Math.hypot(cv.x - q.x, cv.y - q.y);
+    const units = cops.map(b => b.vehicle); for (const B of roadblocks) for (const c of B.cars) if (Math.abs(c.x - q.x) < 120 && Math.abs(c.y - q.y) < 120) units.push(c);
+    for (const cv of units) {
+      const d = Math.hypot(cv.x - q.x, cv.y - q.y);
       if (P.vehicle ? d < TYPES[cv.type].length / 2 + TYPES[P.vehicle.type].length / 2 + 16 && Math.abs(P.vehicle.speed) < 25 : d < 85 && Math.abs(cv.speed) < 40) { close = true; break; }
     }
     w.bustT = close ? w.bustT + dt * (P.vehicle ? 1 : 1.5) : Math.max(0, w.bustT - dt * 2);
@@ -1039,13 +1147,15 @@ export function createSim(opts = {}) {
     if (vote) { vote.t -= dt; if (vote.t <= 0) { vote = null; notice('🕐 Not enough votes — the clock stays put.'); } }
     for (const P of players.values()) processPlayer(P, dt);
     updateBots(dt);
+    wakeDormant();
     updateTraffic(dt); updatePeds(dt); updateLooseVehicles(dt);
     for (const v of vehicles) if (!v.driver && !v.towed && v.type !== 'plane') updateAttitude(v, dt, false);
     resolveCollisions();
     hitPeds();
+    updateRoadblocks(dt);
     for (const P of players.values()) { updateTow(P, dt); updateMechanics(P, dt); updateJob(P, dt); updateTaxi(P, dt); checkRedLights(P, dt); updateWanted(P, dt); }
     updateActivities(dt);
-    respawnT -= dt; if (respawnT <= 0) { respawnT = 2; replenishTraffic(); }
+    respawnT -= dt; if (respawnT <= 0) { respawnT = 2; replenishTraffic(); respawnProps(); }
   }
 
   // ---------------------------------------------------------------- views
@@ -1076,7 +1186,8 @@ export function createSim(opts = {}) {
   function catalog() { return vehicles.map(vehicleInfo); }
 
   return {
-    players, bots, acts, records,
+    players, bots, acts, records, knocked, roadblocks,
+    knockedList: () => [...knocked.values()],
     get clock() { return ((clock % 1440) + 1440) % 1440; }, set clock(v) { clock = v; },
     get elapsed() { return elapsed; },
     addPlayer, removePlayer, queueCmds, tick, interact, horn, callTow,

@@ -1,4 +1,4 @@
-# Port Meridian v10.0 — Shared City
+# Port Meridian v10.2 — Shared City
 
 A procedurally generated, GTA III–style waterfront city in the browser, playable solo or with friends in the same seed.
 
@@ -12,7 +12,7 @@ cp -r /path/to/old/port-meridian/apps/client/public/music/* apps/client/public/m
 ./scripts/run-docker.sh
 ```
 
-If you're upgrading, read "Upgrading from v8.6" below first; it's short. Coming from v9.x, it's just extract, copy `.env.docker`, build and run (see "Upgrading from v9.x").
+If you're upgrading, read "Upgrading from v8.6" below first; it's short. Coming from v9.x or v10.0, it's just extract, copy `.env.docker`, build and run (see "Upgrading from v9.x / v10.0").
 
 ---
 
@@ -95,6 +95,64 @@ Crimes raise **heat**, and heat becomes **wanted stars** (up to five). Crimes on
 - **Busted.** Stopped with a cop pulled up against you for 2.6 s, or caught on foot. That costs a 10% fine (at least $100), and you're released outside City Hall.
 - **Traffic signals.** Every major junction has working lights on a shared clock, so all players see the same phase. Traffic queues at red stop lines and pulls aside for sirens.
 - **Pedestrians.** They get knocked down (and get back up), scatter from crashes and gunned engines, and report carjackings.
+- **Roadblocks (★★★★+).** Police park cars across the road ahead of you, angled and sometimes with a gap you might squeeze through. A siren and **ROADBLOCK AHEAD** warn you, and a red marker shows on the radar. The cars watch for you like any unit. Stop next to them and you're busted. Ram through and they shove aside, though ramming police adds heat. You can steal one. A roadblock is cleared once you drop below three stars or it's been left behind for 90 s.
+
+### A fuller city (v10.2)
+
+- **The empty ground is built on.**
+  - A second, seeded layer fills the gaps between streets without moving anything that was already there.
+  - Every player in the same seed gets the same layout.
+  - On `harbor-falcon-42` it adds about 450 buildings and 400 lots.
+- **Corner stores** sit at junction corners, with a single shopfront facing the street, an awning, a lit sign and an OPEN light.
+- **Banks:** columns, a pediment, a gold sign and wide steps.
+- **Shopping centres:** two per city. Each is a long two-storey building with an entrance canopy, shop signs and a big car park out front, complete with trolleys you can punt.
+- **Car parks and parking decks.**
+  - Car parks have painted bays, edging, lamps and a driveway to the street.
+  - Up to 150 parked cars in them are real and can be jacked.
+  - Decks are open-sided, two or three storeys, with parked cars on each level and a stair tower.
+  - **Drive up the ramp onto the roof.**
+- **Houses** with pitched roofs and front steps, often next to a fenced yard full of junk: tyres, old fridges and washers, pallets, barrels and bags.
+- **Scrap yards:** chain-link fences, gravel and oil stains, rusting wrecks (some crushed and stacked), and piles of tyres.
+- **Vacant lots** of bare earth with weeds and fly-tipping, and small **plazas** with benches and a planter.
+- **Every building with a street front gets a door and entrance steps.** The steps run down to the ground, so buildings on slopes get proper flights.
+- **Ground.**
+  - On the GPU renderer, grass no longer shows a 5.5 m tile grid: a rotated second texture layer, dry, lush and dark zones, and worn earth patches break it up.
+  - Grass tufts, wildflowers, clover, stones, shrubs and weeds cover open ground near you, with the mix set by the area.
+  - The software renderer gets smooth colour patches instead of diagonal stripes.
+- **On foot.**
+  - Walking is now 3 m/s and running 6.2 m/s, up from 2.3 and 4.6.
+  - Stride length grows with speed, so running is long, leaning steps rather than a shuffle.
+
+### Street life (v10.1)
+
+- **Everything on the kerb can be knocked over.** That covers lamp posts, traffic lights, parking meters, hydrants, benches, bins, newspaper boxes, rubbish bags, cones, barrels, crates, roadworks barriers and bus shelters.
+  - Posts topple and bounce, and lighter things fly, tumble and settle.
+  - Hydrants burst into a geyser that leaves a spreading puddle.
+  - Shelters shatter their glass.
+  - Bins, bags and newspaper boxes spill rubbish that blows away.
+  - At walking pace, posts, hydrants and benches are solid: you stop. At speed they go over, and the heavier ones cost you some speed.
+  - **On foot, run into light things to punt them.**
+  - Knocking things over where a cop can see it adds a little heat.
+  - Knocked props are put back once nobody has been near for about 2½ minutes.
+- **Every player sees the same knocks.**
+  - Props are generated from the seed, so the server only sends each knock once as a small record, and every browser computes the same tumble from it.
+  - Your own knocks are predicted instantly.
+  - Late joiners see what's already been flattened.
+- **The kind of area sets the mix.**
+  - Downtown has meters, newspaper boxes, bag piles and shelters.
+  - Industrial areas have barrels, crates and cones.
+  - Parks have benches along the paths, and suburbs have bins and hydrants.
+  - There are a few roadworks with cone tapers.
+- **Litter and grime.**
+  - Paper, newspapers, wrappers, cans, bottles, cardboard and leaves lie in the gutters and on the pavements.
+  - There is a dirty band along the kerb.
+  - Density follows the area: heaviest downtown, in industrial areas and along the waterfront, lighter in the suburbs, with leaves in parks and under trees.
+  - Loose pieces blow along the street in gusts, skitter, lift and settle again.
+  - Fast cars whip litter up in their slipstream.
+  - Litter is cosmetic and local to each browser.
+- **Pedestrians use the crossings.**
+  - They walk to the zebra crossings, wait at the kerb for their road's red (with time to spare), and then cross. Traffic waits for anyone still in the road.
+  - On minor roads without lights they wait for a gap.
 
 
 ### Feel
@@ -123,13 +181,17 @@ What else to check:
 - **`ALLOWED_ORIGINS`.** Set it to your real origin, e.g. `https://david.virginia.dev`. The run script warns if it's `*`.
 - **Reverse proxy.** The game needs `/ws/` (WebSocket upgrade) forwarded to `:8000`, exactly as before. Optionally also forward `GET /scores` so online leaderboards show on the pause and start screens. Without it they fall back to the browser's local records.
 
-## Upgrading from v9.x
+## Upgrading from v9.x / v10.x
 
 Extract into a fresh folder, copy your `.env.docker` (and music) across, then run `./scripts/build-docker.sh && ./scripts/run-docker.sh`. There are no new settings.
 
-- **Protocol** is now `5`. Players with a cached v9 tab get the "reload" message.
+- **Protocol** is now `7` (v10.1 was `6`). Players with a cached older tab get the "reload" message.
 - **Database.** The `ghosts` table is created automatically in the existing `port-meridian-data` volume. Profiles and leaderboards carry over.
-- **Same cities.** The city for a seed is unchanged; traffic signals are added on top.
+- **Same cities, more of them.**
+  - The original layout for a seed is unchanged; the core fingerprint `hash` is the same.
+  - Signals, crossings, street furniture and the v10.2 fill layer (fingerprint `fill`) are added on top.
+  - Leaderboards and race and ramp records carry over.
+- **Network.** Lot cars nobody has touched aren't sent in snapshots, because every client knows where they are. Bandwidth per player is unchanged.
 - **Reverse proxy (optional).** To share online ghosts, also forward `GET /ghost` to `:8000`, the same way as `/scores`. Without it, players race their own local best instead.
 
 ## Deployment reference
@@ -206,12 +268,35 @@ The tests cover:
 - Wanted levels: a witnessed carjacking, police dispatch, a bust and fine, escaping out of sight.
 - Pedestrian knockdown and recovery.
 - Ghosts: uploads without a server-timed finish are rejected, and the store keeps only the fastest.
+- Street props:
+  - Generated the same way from the seed, with the right mix for each area.
+  - Cars knock things over and are slowed, slow bumps are blocked, and feet punt bins.
+  - Poses are deterministic and come to rest, and props respawn.
+  - Online, a knock reaches nearby players and late joiners.
+- Pedestrians only start crossing on their road's red.
+- Roadblocks at four stars, a bust at the roadblock, and clean-up.
+- Urban fill:
+  - Deterministic, with a separate `fill` hash.
+  - Clear of roads, the original buildings and other lots.
+  - Every deck can be driven onto.
+- On-foot speeds and stride length.
 
 ## Known limitations
 
-- **v10 law, first pass.**
-  - Pedestrians walk the pavements but don't use the zebra crossings or wait for signals.
-  - There are no helicopters, spike strips or roadblocks yet.
+- **Urban fill.**
+  - Fences, wrecks and ground clutter are cosmetic: cars pass through them.
+  - Parking-deck interiors can't be entered; drive up the ramp to the roof instead.
+  - On foot you can't climb onto deck roofs.
+  - Steps are scenery: you walk through them at ground level.
+- **Street props.**
+  - Once knocked, a prop is scenery: it doesn't block cars and isn't hit again.
+  - Traffic AI never hits props, because it stays in its lane.
+  - Flung props stop short of walls rather than bouncing off them.
+- **Litter.** It isn't shared, so two players see different loose pieces in the same street. It's drawn within about 44 m (about 26 m on the software renderer).
+- **Crossings.** Pedestrians only cross at junction crossings, or now and then mid-block on minor roads. There are no walk/don't-walk lights.
+
+- **The law.**
+  - There are no helicopters or spike strips yet.
   - Police don't shoot; busts are physical.
   - A wanted level doesn't persist across sessions.
 - **Ghosts.**

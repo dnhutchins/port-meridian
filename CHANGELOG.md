@@ -1,5 +1,124 @@
 # Changelog
 
+## v10.2 — A fuller city
+
+### Urban fill (shared, deterministic)
+- **A new generator layer** (`buildFill` in `world.js`) runs after traffic and pedestrians are seeded, with its own RNG, so the original city is untouched. The core fingerprint is still `d49d2d80`, and a new `fill` hash covers the added layer.
+- **What it places:**
+  - Corner stores at junction corners.
+  - Banks (12 at most).
+  - Two shopping centres, each with a big car park, sited on the largest open ground.
+  - Car parks with bays, lamps and real parked cars (150 at most).
+  - Open-sided parking decks (9 at most) with ramps.
+  - Houses with junk-filled yards, scrap yards, vacant lots and plazas.
+  - The mix follows the area: downtown, uptown, residential, suburb, industrial or waterfront.
+- **Deck ramps** follow an S-curve that meets the roof level. Cars drive up onto the roof, which already counts as ground from above, and down again. Deck ramps don't count as stunt jumps.
+- **Surfaces.** Car parks, plazas and scrap yards raise the drivable surface (`surfaceOffset`) exactly as they're drawn.
+- **New junk props**, knockable and synced like the rest: tyre stacks, old appliances, pallets and shopping trolleys. Yards and scrap yards are stocked with barrels, crates and bags.
+- **Street fronts.** Every building records which side faces the street (`front`). Fill shops show their shopfront on that side only.
+
+### Rendering
+- **Lots.**
+  - Asphalt car parks with painted bays, edging, oil stains and a driveway to the street.
+  - Tiled plazas with planters, gravel scrap yards with oil, bare-earth vacant lots and worn yards.
+- **Fences and wrecks.**
+  - Wooden board fences and chain-link fences (posts, rail and a see-through mesh), with gates.
+  - Rusting wrecks, some crushed flat and stacked.
+- **Buildings.**
+  - Parking decks: slabs, parapets with a gap where the ramp meets the roof, columns, a stair tower, lights under the slabs at night, and parked cars on every level.
+  - Banks: columns, a pediment and a gold sign.
+  - Malls: entrance canopy, glazing and shop signs.
+  - Corner stores: a neon OPEN sign.
+  - Doors, door canopies and entrance steps on street fronts, with steps reaching down to the ground on slopes.
+- **Ground (GPU).** Grass blends a rotated, rescaled second texture sample, with large dry, lush and dark zones and worn-earth patches. Asphalt, gravel, rock, concrete, slabs and tiles get the lighter anti-tiling blend.
+- **Ground (software).** Smooth noise colour patches replace the diagonal stripes.
+- **Ground clutter.** Tufts, wildflowers, clover, stones, shrubs and weeds near the camera, with the mix and density set by the area. Vacant lots and yards are weedier.
+- **Radar.** It shows lots, decks and malls.
+
+### On foot
+- Walking is 3 m/s and running 6.2 m/s, up from 2.3 and 4.6.
+- Stride length grows with speed (`strideRate`), with bigger leg swing, more bob and a forward lean when running.
+- Panicking pedestrians sprint faster.
+
+### Network
+- **Dormant lot cars.** Parked lot cars stay dormant until something moves, drives or tows them, and dormant cars are left out of snapshots.
+  - The join catalogue flags them, so clients show them at their generated spots.
+  - Snapshot size is unchanged at about 1.6 KB.
+- Protocol 7, generator 10.
+
+### Tests
+- New:
+  - Fill sanity: what gets placed, clearance from roads and the original buildings, no overlapping lots, parked cars not inside buildings, and every building has a street front.
+  - Every deck can be driven onto.
+  - On-foot speeds and stride length.
+- 36 tests in all.
+
+## v10.1 — Street life
+
+### Knockable street furniture
+- Street furniture is generated from the seed in shared code (`world.js`), so prop ids agree between server and browsers. That covers lamps, signals, parking meters, hydrants, bus shelters, benches, bins, newspaper boxes, rubbish bags, cones, barrels, crates and roadworks barriers.
+- **What's placed depends on the area:**
+  - Downtown: meters, newspaper boxes, bag piles.
+  - Industrial: barrels, crates, cones.
+  - Parks: benches along the paths.
+  - Suburbs: bins and hydrants.
+  - A few roadworks with cone tapers.
+  - About 2,600 props on `harbor-falcon-42`, built in about 30 ms. The city fingerprint is unchanged.
+- **Physics** (`props.js`, shared):
+  - A hook in the vehicle and foot steps runs the same code on the server and in client prediction.
+  - Heavy props block at walking pace and topple at speed, costing the car 5–26% of its speed.
+  - On foot you punt light props.
+  - Police units smash through things too.
+- **Knock records.**
+  - Each knock is a small record (`id, t0, impulse, spin`); the pose at any time is a pure function of the record and the clock.
+  - The server sends each knock once (`fx: prop`), and the welcome lists current knocks for late joiners.
+  - Clients predict their own knocks, tagged with the command that caused them, so input replay applies the slowdown exactly once.
+  - Fling distance is clipped at walls and at the river.
+  - Props are put back after 150 s once nobody is within 140 m.
+- **Rendering and effects.**
+  - One renderer draws every prop in a local frame that the pose tilts, so posts topple and bounce and bins tumble and roll.
+  - Hydrants burst into a geyser with a jet, spray and a spreading puddle.
+  - Shelters shatter into glass shards.
+  - Crates splinter.
+  - Bins, bags and newspaper boxes spill rubbish.
+  - New sounds: metal clang, glass smash, plastic and wood knocks, and water spray.
+- Property damage where a cop can see it adds 1–4 heat.
+
+### Litter, grime and wind
+- **Static litter.**
+  - About 49,000 pieces in gutters and on pavements: paper, newspapers, wrappers, cans and bottles (small cylinders up close), cardboard and leaves.
+  - Density and mix per area: downtown, industrial and waterfront are heaviest, suburbs lightest, and parks and tree bases get leaves.
+  - A grime band runs along each kerb, darker downtown and in industrial areas.
+- **Loose debris.**
+  - A pool of loose pieces is sized to how dirty the area is.
+  - Gusty wind makes paper skitter and lift, bags float, and leaves swirl.
+  - Fast cars suck litter up in their slipstream.
+  - Knocked bins top up the pool.
+
+### Pedestrians
+- Zebra crossings are now shared data (`road.crossings`, each linked to its signal).
+- Pedestrians walk up, wait at the kerb until their road shows red for at least 4.5 more seconds, and cross. Traffic stops for anyone in the road.
+- On minor roads without lights they jaywalk now and then, when there's a gap in traffic.
+
+### Police
+- **Roadblocks at four stars and up.**
+  - Police cars (and sometimes a van) are parked across the road 65–140 m ahead in your direction of travel, angled, sometimes with a gap.
+  - They watch for you like any unit, and stopping next to them is a bust.
+  - They shove aside if rammed, and you can steal them.
+  - A roadblock clears when you drop below three stars, or after 90 s once it's left behind.
+- **Warning.** A **ROADBLOCK AHEAD** banner, a siren chirp and a red radar marker.
+
+### Protocol and tests
+- Protocol 6, generator 9: there's a `props` list in the welcome and new `prop`, `propfix` and `roadblock` fx.
+- New tests:
+  - Prop determinism and area mix.
+  - Knock, slow-down, block and punt.
+  - Pose determinism, settling and respawn.
+  - Crossings only on red.
+  - Roadblock placement, bust and clean-up.
+  - Server knock sync to a second player and to a late joiner.
+- 33 tests in all.
+
 ## v10.0 — Law and order
 
 ### Wanted level and police

@@ -140,21 +140,28 @@ export function stepVehicle(v, cmd, dt, hooks) {
   } else {
     v.y = clamp(ny, 20, WORLD.h - 20); v.x = clamp(nx, 20, v.alt > 35 ? WORLD.w - 20 : riverShoreX(v.y) - 42);
   }
+  if (!v.air && hooks?.props) hooks.props(v);                      // street furniture (v10.1)
   if (v.type !== 'plane') { verticalPhysics(v, cmd, dt, hooks); updateAttitude(v, dt, true); }
   v.bumpCooldown -= dt;
 }
 
 // One input command on foot. Movement is relative to the camera heading cmd.h.
-export function stepFoot(P, cmd, dt) {
+// On foot (v10.2): 3 m/s walk, 6.2 m/s run (10 world units = 1 m).
+export const FOOT_WALK = 30, FOOT_RUN = 62;
+// Animation phase per second for a given ground speed: stride lengthens as you speed up,
+// so a run is long bounding steps rather than a fast shuffle. One phase cycle = two steps.
+export const strideRate = sp => sp * 2 * Math.PI / (14 + 24 * Math.max(0, Math.min(1, (sp - 18) / 44)));
+export function stepFoot(P, cmd, dt, hooks) {
   const forward = clamp(+cmd.f || 0, -1, 1), strafe = clamp(+cmd.s || 0, -1, 1), heading = Number.isFinite(cmd.h) ? cmd.h : P.a;
   P.a = angleWrap(heading);
   let mx = Math.cos(heading) * forward - Math.sin(heading) * strafe, my = Math.sin(heading) * forward + Math.cos(heading) * strafe;
   const mag = Math.hypot(mx, my); if (mag > 1) { mx /= mag; my /= mag; }
-  const maxSpeed = cmd.run ? 46 : 23, moving = mag > 0, blend = 1 - Math.exp(-dt * (moving ? 9.5 : 12.5));
+  const maxSpeed = cmd.run ? FOOT_RUN : FOOT_WALK, moving = mag > 0, blend = 1 - Math.exp(-dt * (moving ? 9.5 : 12.5));
   P.vx += (mx * maxSpeed - P.vx) * blend; P.vy += (my * maxSpeed - P.vy) * blend;
   const nx = P.x + P.vx * dt, ny = P.y + P.vy * dt, g0 = groundZ(P.x, P.y);
   if (!hitBuilding(nx, P.y, 10, 9) && groundZ(nx, P.y) - g0 < 7) P.x = clamp(nx, 18, riverShoreX(P.y) - 34); else P.vx = 0;
   if (!hitBuilding(P.x, ny, 10, 9) && groundZ(P.x, ny) - groundZ(P.x, P.y) < 7) P.y = clamp(ny, 18, WORLD.h - 18); else P.vy = 0;
+  if (hooks?.footProps) hooks.footProps(P);
 }
 
 // Advance a player record by one command. P.vehicle is the driven vehicle (or null).
@@ -164,7 +171,7 @@ export function stepPlayer(P, cmd, dt, hooks) {
   if (v) {
     stepVehicle(v, cmd, dt, hooks);
     P.x = v.x; P.y = v.y; P.a = v.a; P.vx = v.vx; P.vy = v.vy;
-  } else stepFoot(P, cmd, dt);
+  } else stepFoot(P, cmd, dt, hooks);
 }
 
 // Separate two vehicles (circle sets). oneSided=true moves only `a` (client prediction).

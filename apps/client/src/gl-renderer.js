@@ -27,6 +27,7 @@ precision highp float; precision mediump sampler2DArray;
 uniform sampler2DArray uTex; uniform sampler2DArray uMatTex;
 uniform vec3 uLight; uniform vec3 uFog; uniform vec2 uFogRange; uniform vec3 uWarm; uniform int uGlow;
 uniform vec3 uSun; uniform vec2 uAmbDif; uniform vec3 uSky; uniform vec3 uHor; uniform vec3 uSunCol; uniform vec2 uCamXY; uniform float uTime; uniform float uDetail;
+uniform int uGrassL; uniform int uDirtL; uniform int uAnti;
 in vec2 vUV; in vec4 vCol; flat in vec4 vEx; flat in float vMat; in float vD; in vec3 vP;
 out vec4 outColor;
 float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
@@ -46,8 +47,25 @@ void main(){
   if(dot(Nf,vP)>0.0) Nf=-Nf;
   vec3 N=Nf; float gloss=0.04, cav=1.0;
   if(mode>0){
-    vec3 uvl=vec3(vUV, floor(vEx.x*255.0+0.5));
-    vec4 t=texture(uTex,uvl); c*=t.rgb*2.0;
+    float lay=floor(vEx.x*255.0+0.5); int li=int(lay);
+    vec3 uvl=vec3(vUV, lay);
+    vec4 t=texture(uTex,uvl);
+    // anti-tiling (v10.2): blend in a rotated, rescaled second sample on ground layers
+    if(li<31 && ((uAnti>>li)&1)==1){
+      vec2 wq=vP.xy+uCamXY;
+      vec4 t2=texture(uTex,vec3(mat2(0.8,-0.6,0.6,0.8)*vUV*0.37+vec2(0.31,0.17),lay));
+      t.rgb=mix(t.rgb,t2.rgb,(li==uGrassL?0.3:0.18)+(li==uGrassL?0.45:0.25)*vn(wq*0.011));
+    }
+    c*=t.rgb*2.0;
+    if(li==uGrassL){
+      vec2 wq=vP.xy+uCamXY;
+      float n1=vn(wq*0.0022)*0.65+vn(wq*0.009)*0.35, n2=vn(wq*0.031+7.3);
+      c*=mix(vec3(1.0),vec3(1.14,1.05,0.74),smoothstep(0.56,0.82,n1)*0.85);   // dry, sun-bleached
+      c*=mix(vec3(1.0),vec3(0.82,0.98,0.80),smoothstep(0.44,0.18,n1)*0.8);    // lush and damp
+      c*=mix(vec3(1.0),vec3(0.80,0.88,0.77),smoothstep(0.62,0.86,n2)*0.5);    // clover/shade clumps
+      float dn=vn(wq*0.0065+3.1)*0.62+vn(wq*0.045)*0.38, dm=smoothstep(0.72,0.8,dn);
+      if(dm>0.0){ vec4 td=texture(uTex,vec3(vUV*1.3,float(uDirtL))); c=mix(c,vec3(0.60,0.51,0.38)*td.rgb*2.2,dm*0.85); }   // worn earth
+    }
     if(mode==2 && t.a<0.5) discard;
     vec4 m=texture(uMatTex,uvl);
     vec2 nxy=(m.rg*2.0-1.0)*uDetail; vec3 nm=vec3(nxy, sqrt(max(0.05,1.0-dot(nxy,nxy))));
@@ -117,7 +135,8 @@ export function createGLBackend(textureList) {
   gl.linkProgram(prog);
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { console.warn('WebGL link error', gl.getProgramInfoLog(prog)); return null; }
   gl.useProgram(prog);
-  const U = {}; for (const n of ['uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uTime', 'uDetail']) U[n] = gl.getUniformLocation(prog, n);
+  const U = {}; for (const n of ['uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uAnti']) U[n] = gl.getUniformLocation(prog, n);
+  gl.uniform1i(U.uGrassL, -1); gl.uniform1i(U.uDirtL, 0); gl.uniform1i(U.uAnti, 0);
   gl.uniform1i(gl.getUniformLocation(prog, 'uTex'), 0); gl.uniform1i(gl.getUniformLocation(prog, 'uMatTex'), 1);
 
   // ---- materials → two RGBA8 texture arrays (colour/mask and normal/gloss/cavity)
@@ -226,6 +245,7 @@ export function createGLBackend(textureList) {
     return canvas;
   }
   return {
+    setGroundLayers(grass, dirt, anti) { gl.useProgram(prog); gl.uniform1i(U.uGrassL, grass); gl.uniform1i(U.uDirtL, dirt); gl.uniform1i(U.uAnti, anti); },
     canvas, tri, line, begin, end,
     setLayer(l) { layer = l ? 1 : 0; },
     set detail(v) { detail = v; }, get detail() { return detail; },

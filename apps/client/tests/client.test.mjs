@@ -23,7 +23,7 @@ test('reconciliation restores the server state, drops acknowledged commands and 
   const r = fn('reconcileSelf');
   assert.match(r, /pendingCmds\[0\]\.q\s*<=\s*s\.ack/);
   assert.match(r, /restoreVehicleState\(v,\s*S\.vehicle\)/);
-  assert.match(r, /for \(const c of pendingCmds\) stepPlayer\(me,\s*c,\s*c\.dt,\s*silentHooks\)/);
+  assert.match(r, /for \(const c of pendingCmds\) \{ curQ = c\.q; stepPlayer\(me,\s*c,\s*c\.dt,\s*silentHooks\); \}/);
   assert.doesNotMatch(r.replace(/else if \(prev\)[^\n]*\n/, ''), /footLookYaw\s*=/, 'look is only re-derived when leaving a vehicle');
 });
 test('commands are pumped on a timer, not the render loop (slow devices never starve the server)', () => {

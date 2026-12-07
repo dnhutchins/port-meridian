@@ -99,6 +99,11 @@ export function createSfx() {
     whoosh() { if (!ctx) return; noise(.9, .12, 2400); },
     checkpoint() { tone(880, .1, 'triangle', .08); tone(1175, .16, 'triangle', .08, .09); },
     fanfare() { [523, 659, 784, 1047].forEach((f, i) => tone(f, .25, 'triangle', .08, i * .11)); },
+    // v10.1 street furniture
+    clang(vol = 1, panV = 0) { if (!ctx) return; [311, 487, 733, 1129].forEach((f, i) => tone(f * (.97 + Math.random() * .06), .9 - i * .15, 'triangle', .05 * vol / (1 + i * .5), 0, panV)); noise(.12, .1 * vol, 3000); },
+    smash(vol = 1) { if (!ctx) return; noise(.5, .22 * vol, 9000); for (let i = 0; i < 6; i++) tone(2400 + Math.random() * 3600, .08 + Math.random() * .2, 'sine', .025 * vol, i * .035); },
+    knock(vol = 1, pitch = 1, panV = 0) { if (!ctx) return; tone(170 * pitch, .12, 'triangle', .08 * vol, 0, panV); noise(.09, .08 * vol, 1400 * pitch); },
+    spray(vol = 1) { if (!ctx) return; noise(1.6, .05 * vol, 5200); },
     siren(panV = 0, vol = 1) { tone(740, .22, 'sawtooth', .02 * vol, 0, panV); tone(988, .22, 'sawtooth', .02 * vol, .22, panV); }
   };
 }

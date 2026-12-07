@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { CITY_LAYOUT_SCALE, GENERATOR_VERSION, WORLD_BOUNDS, WORLD_TO_METERS } from '../../../packages/shared/src/index.js';
 
 test('v8 city expands both horizontal dimensions by 2.2x (4.84x area)', () => {
-  assert.equal(GENERATOR_VERSION, 8);
+  assert.equal(GENERATOR_VERSION, 10);
   assert.equal(WORLD_BOUNDS.width, 14080);
   assert.equal(WORLD_BOUNDS.height, 11440);
   assert.equal(CITY_LAYOUT_SCALE, 2.2);

@@ -58,7 +58,7 @@ function vehiclesFor(P, far) {
   if (P.tow) { must.add(P.tow.truck); must.add(P.tow.car); }
   for (let gx = g0; gx <= g1; gx++) for (let gy = h0; gy <= h1; gy++) {
     const a = grid.get(gx * 1000 + gy); if (!a) continue;
-    for (const i of a) { const v = W.vehicles[i], dx = v.x - cx, dy = v.y - cy; if (dx * dx + dy * dy <= R2 || must.has(v)) { out.push(i); must.delete(v); } }
+    for (const i of a) { const v = W.vehicles[i]; if (v.dormant) continue; const dx = v.x - cx, dy = v.y - cy; if (dx * dx + dy * dy <= R2 || must.has(v)) { out.push(i); must.delete(v); } }
   }
   for (const v of must) { const i = W.vehicles.indexOf(v); if (i >= 0) out.push(i); }
   return out;
@@ -140,7 +140,7 @@ parentPort.on('message', msg => {
     const roster = [...sim.players.values()].map(Q => ({ id: Q.id, name: Q.name, color: Q.color }));
     sendTo([P.id], {
       t: 'welcome', pid: P.id, seed: fingerprint.seed, fingerprint, x: P.x, y: P.y, a: P.a, clock: sim.clock,
-      simulationHz: SIMULATION_HZ, snapshotHz: SNAPSHOT_HZ, roster, catalog: sim.catalog(), acts: sim.publicActs(), tick
+      simulationHz: SIMULATION_HZ, snapshotHz: SNAPSHOT_HZ, roster, catalog: sim.catalog(), acts: sim.publicActs(), tick, props: sim.knockedList(), now: sim.elapsed
     });
     for (const Q of sim.players.values()) if (Q.id !== P.id) sendTo([Q.id], { t: 'roster', add: [{ id: P.id, name: P.name, color: P.color }] });
     sendTo('*', { t: 'toast', text: `${P.name} arrived in the city.`, quiet: true });

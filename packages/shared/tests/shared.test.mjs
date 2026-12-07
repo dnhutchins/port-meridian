@@ -12,7 +12,8 @@ test('generator is deterministic and matches the v8.6 city for the same seed', (
   const b = W.buildWorld('harbor-falcon-42');
   assert.equal(a.hash, b.hash, 'render geometry must not change the simulated world');
   assert.equal(a.hash, 'd49d2d80');
-  assert.equal(a.buildings, 410); assert.equal(a.roads, 45); assert.equal(a.vehicles, 126); assert.equal(a.peds, 150);
+  assert.equal(a.coreBuildings, 410); assert.equal(a.roads, 45); assert.equal(a.vehicles - a.parkedFill, 126); assert.equal(a.peds, 150);
+  assert.equal(a.fill, b.fill, 'the v10.2 fill layer is deterministic too');
   assert.equal(Math.round(b5.x * 1000), 3600390, 'building 5 sits where v8.6 put it');
   assert.equal(Math.round(v3 * 1000), 10341521, 'vehicle 3 sits where v8.6 put it');
   assert.ok(W.RACES.length >= 2, 'named race routes are generated');
@@ -180,7 +181,7 @@ test('wanted: staying out of sight long enough loses the stars', () => {
   const { sim, P, run, log } = wantedSim(3);
   run({}, 30);
   P.wanted.heat = 25; P.wanted.level = 1; P.wanted.lastSeen = { x: P.x + 4000, y: P.y };   // search area far away, nobody near
-  for (const b of sim.bots.slice()) b.mode === 'police' && (b.vehicle.x += 0);
+  P.wanted.spawnT = 1e9;                                    // no units dispatched: this is about the escape clock
   run({}, 30 * 40);
   assert.equal(P.wanted.level, 0, 'escaped');
   assert.ok(log.some(m => m.k === 'wanted' && m.level === 0));
@@ -199,4 +200,152 @@ test('pedestrians are knocked down by fast cars and get back up', () => {
   assert.ok(ped.down > 0, `the pedestrian is knocked over (${ped.down})`);
   run({}, 30 * 12);
   assert.ok(!(ped.down > 0), 'and gets back up');
+});
+
+// ---------------------------------------------------------------- v10.1
+import { PROP_SPEC, propPose, makeKnock } from '../src/props.js';
+
+test('street props: generated identically from the seed, with area-dependent furniture', () => {
+  W.buildWorld('harbor-falcon-42', { render: false });
+  const a = W.PROPS.map(p => `${p.k}:${p.x.toFixed(2)}:${p.y.toFixed(2)}`).join('|');
+  W.buildWorld('another-seed', { render: false }); W.buildWorld('harbor-falcon-42', { render: false });
+  assert.equal(W.PROPS.map(p => `${p.k}:${p.x.toFixed(2)}:${p.y.toFixed(2)}`).join('|'), a, 'same seed, same props');
+  const kinds = new Set(W.PROPS.map(p => p.k));
+  for (const k of ['lamp', 'signal', 'hydrant', 'bin', 'bench', 'meter', 'cone', 'crate']) assert.ok(kinds.has(k), `has ${k}`);
+  const dt = W.PROPS.filter(p => W.areaKind(p.x, p.y) === 'downtown'), ind = W.PROPS.filter(p => W.areaKind(p.x, p.y) === 'industrial');
+  assert.ok(dt.some(p => p.k === 'meter') && !ind.some(p => p.k === 'meter'), 'parking meters downtown, not in the yards');
+  assert.ok(ind.some(p => p.k === 'barrel' || p.k === 'crate'), 'barrels and crates in industrial areas');
+  for (const p of W.PROPS) assert.ok(!W.hitBuilding(p.x, p.y, 1, 1) || p.k === 'lamp' || p.k === 'signal', `${p.k} ${p.id} not inside a building`);
+});
+
+test('street props: cars knock things over (and are slowed), slow bumps are blocked, feet punt bins', () => {
+  const { sim, P, run, log } = wantedSim(4);
+  run({}, 10);
+  const car = W.vehicleById.get(W.SPAWN.carId); P.x = car.x + 15; P.y = car.y; sim.interact('local');
+  const v = P.vehicle;
+  const hit = (kind, speed) => {
+    const pr = W.PROPS.find(p => p.k === kind && !sim.knocked.has(p.id) && p.nx !== undefined);
+    Object.assign(v, { x: pr.x - pr.nx * 40, y: pr.y - pr.ny * 40, a: Math.atan2(pr.ny, pr.nx), speed, vx: pr.nx * speed, vy: pr.ny * speed, z: undefined, air: false, damage: 0 });
+    run({ f: speed > 50 ? .3 : .15 }, 20);
+    return pr;
+  };
+  for (const kind of ['hydrant', 'bin', 'bench', 'meter']) { const pr = hit(kind, 160); assert.ok(sim.knocked.has(pr.id), `${kind} knocked`); }
+  assert.ok(log.filter(m => m.k === 'prop').length >= 4, 'knocks are broadcast');
+  const lamp = W.PROPS.find(p => p.k === 'lamp' && !sim.knocked.has(p.id));
+  const la = lamp.a + Math.PI;   // approach from the road side
+  Object.assign(v, { x: lamp.x - Math.cos(la) * 24, y: lamp.y - Math.sin(la) * 24, a: la, speed: 14, vx: Math.cos(la) * 14, vy: Math.sin(la) * 14, z: undefined });
+  run({ f: .2 }, 45);
+  assert.ok(!sim.knocked.has(lamp.id), 'a lamp post stops a car at walking pace');
+  assert.ok(Math.hypot(v.x - lamp.x, v.y - lamp.y) > W.TYPES[v.type].length / 2 - 2, 'and the car does not pass through it');
+  const s0 = 150; Object.assign(v, { x: lamp.x - Math.cos(la) * 40, y: lamp.y - Math.sin(la) * 40, a: la, speed: s0, vx: Math.cos(la) * s0, vy: Math.sin(la) * s0, z: undefined });
+  run({}, 12);
+  assert.ok(sim.knocked.has(lamp.id), 'at speed it goes over');
+  Object.assign(v, { speed: 0, vx: 0, vy: 0 }); sim.interact('local'); run({}, 3);
+  assert.ok(!P.vehicle, 'on foot');
+  const bin = W.PROPS.find(p => p.k === 'bin' && !sim.knocked.has(p.id) && p.nx !== undefined);
+  P.x = bin.x + bin.nx * 30; P.y = bin.y + bin.ny * 30; P.vx = P.vy = 0; run({ f: 1, h: Math.atan2(-bin.ny, -bin.nx), run: true }, 40);
+  assert.ok(sim.knocked.has(bin.id), 'running into a bin punts it');
+});
+
+test('street props: knock poses are deterministic, settle, and respawn once nobody is around', () => {
+  const { sim, P, run } = wantedSim(6);
+  const bin = W.PROPS.find(p => p.k === 'bin'), lamp = W.PROPS.find(p => p.k === 'lamp');
+  const kb = makeKnock(bin, 200, 30, 200, 10, .7), kl = makeKnock(lamp, 0, 120, 120, 10, .2);
+  assert.deepEqual(propPose(bin, kb, 11.3), propPose(bin, JSON.parse(JSON.stringify(kb)), 11.3), 'same record → same pose after a network round trip');
+  const late = propPose(bin, kb, 20), later = propPose(bin, kb, 40);
+  assert.ok(Math.abs(late.x - later.x) < .5 && late.z === 0 && Math.abs(late.tilt - PROP_SPEC.bin.lie) < 1e-6, 'a flung bin comes to rest lying down');
+  assert.ok(propPose(lamp, kl, 13).tilt > 1.3, 'a lamp post ends up on the ground');
+  // respawn
+  const hydrant = W.PROPS.find(p => p.k === 'hydrant' && Math.hypot(p.x - P.x, p.y - P.y) > 3000);
+  sim.knocked.set(hydrant.id, makeKnock(hydrant, 100, 0, 100, sim.elapsed, .5));
+  run({}, 30 * 160);
+  assert.ok(!sim.knocked.has(hydrant.id), 'fixed after a few minutes out of sight');
+});
+
+test('pedestrians wait for the red light and cross at zebra crossings', () => {
+  const { sim, run } = wantedSim(5);
+  let crossed = 0, badStart = 0, inRoadOnGreen = 0; const was = new Map();
+  run({}, 30 * 90);
+  for (let i = 0; i < 30 * 60; i++) {
+    run({}, 1);
+    for (const p of W.peds) {
+      const c = p.cross, prev = was.get(p);
+      if (prev && !c) crossed++;
+      if (c && c.go && !prev?.go && c.c.sig >= 0 && W.signalState(W.SIGNALS[c.c.sig], sim.elapsed, c.c.axis) !== 0) badStart++;
+      was.set(p, c ? { go: c.go } : null);
+    }
+  }
+  assert.ok(crossed > 20, `pedestrians cross roads (${crossed})`);
+  assert.equal(badStart, 0, 'nobody steps out while their road has a green or amber');
+});
+
+test('roadblocks: four stars put police cars across the road ahead, and they bust you if you stop there', () => {
+  const { sim, P, run, log } = wantedSim(7);
+  run({}, 10);
+  const car = W.vehicleById.get(W.SPAWN.carId); P.x = car.x + 15; P.y = car.y; sim.interact('local');
+  P.wanted.heat = 210; P.wanted.level = 4; P.wanted.lastSeen = { x: P.x, y: P.y }; P.wanted.spawnT = 1e9;
+  let tries = 0;
+  while (!sim.roadblocks.length && tries++ < 40) { P.vehicle.a = tries * .7; run({ hb: true }, 30); P.wanted.unseen = 0; }
+  assert.ok(sim.roadblocks.length, 'a roadblock is set up');
+  const B = sim.roadblocks[0];
+  assert.ok(B.cars.length >= 2 && B.cars.every(c => c.police && c.pursuit), 'with police cars');
+  assert.ok(log.some(m => m.k === 'roadblock'), 'and the player is warned');
+  const c = B.cars[0], v = P.vehicle;
+  Object.assign(v, { x: c.x + 40, y: c.y + 4, a: Math.PI, speed: 0, vx: 0, vy: 0, z: undefined });
+  run({ hb: true }, 30 * 4);
+  assert.ok(log.some(m => m.k === 'busted'), 'stopping at a roadblock gets you busted');
+  run({}, 30 * 95);
+  assert.equal(sim.roadblocks.length, 0, 'the roadblock is cleared afterwards');
+});
+
+// ---------------------------------------------------------------- v10.2
+import { FOOT_RUN, FOOT_WALK, strideRate } from '../src/physics.js';
+
+test('urban fill: shops, banks, malls, decks, parking, yards — clear of roads, buildings and each other', () => {
+  const f = W.buildWorld('harbor-falcon-42', { render: false });
+  const fill = W.buildings.filter(b => b.fill), core = W.buildings.filter(b => !b.fill);
+  assert.equal(core.length, f.coreBuildings);
+  const n = k => fill.filter(b => b[k]).length;
+  assert.equal(n('mall'), 2, 'two shopping centres'); assert.ok(n('store') > 40, 'corner stores'); assert.ok(n('bank') >= 3 && n('bank') <= 12, 'a few banks');
+  assert.ok(n('deck') >= 2, 'parking decks'); assert.ok(n('house') > 40, 'houses');
+  const lots = k => W.LOTS.filter(l => l.k === k).length;
+  for (const k of ['parking', 'yard', 'scrap', 'vacant', 'plaza']) assert.ok(lots(k) > 0, `has ${k} lots`);
+  const ov = (a, b, p = 0) => a.x < b.x + b.w + p && a.x + a.w > b.x - p && a.y < b.y + b.h + p && a.y + a.h > b.y - p;
+  for (const b of fill) {
+    assert.ok(W.rectClearOfRoads(b.x, b.y, b.w, b.h, 20), `fill building ${b.id} is off the street`);
+    assert.ok(!core.some(c => ov(b, c)), `fill building ${b.id} doesn't overlap the original city`);
+  }
+  for (let i = 0; i < W.LOTS.length; i++) for (let j = i + 1; j < W.LOTS.length; j++) assert.ok(!ov(W.LOTS[i], W.LOTS[j]), 'lots do not overlap');
+  const parked = W.vehicles.filter(v => v.lotParked);
+  assert.ok(parked.length > 30 && parked.length <= 150, `cars parked in lots (${parked.length})`);
+  for (const v of parked) assert.ok(!W.hitBuilding(v.x, v.y, 10, 6), 'parked cars are not inside buildings');
+  assert.ok(W.buildings.every(b => b.front >= 0 && b.front <= 3), 'every building knows which side faces the street');
+});
+
+test('urban fill: every parking deck can be driven up onto the roof', () => {
+  const { sim, P, run } = wantedSim(4);
+  run({}, 3);
+  const car = W.vehicleById.get(W.SPAWN.carId); P.x = car.x + 15; P.y = car.y; sim.interact('local');
+  assert.ok(W.DECK_RAMPS.length >= 2);
+  for (const r of W.DECK_RAMPS) {
+    const b = W.buildings[r.deck], v = P.vehicle;
+    Object.assign(v, { x: r.x - r.ca * (r.len / 2 + 50), y: r.y - r.sa * (r.len / 2 + 50), a: r.h, speed: 60, vx: r.ca * 60, vy: r.sa * 60, z: undefined, air: false, damage: 0 });
+    let roof = false;
+    for (let i = 0; i < 150 && !roof; i++) { run({ f: .6 }, 1); roof = v.onRoof && v.x > b.x && v.x < b.x + b.w && v.y > b.y && v.y < b.y + b.h; }
+    assert.ok(roof, `deck ${b.id}: drove up the ramp onto the roof`);
+    assert.ok(Math.abs(v.z - (b.top + 1.3)) < 6, `and is driving on the roof deck (z ${v.z.toFixed(1)} vs ${(b.top + 1.3).toFixed(1)})`);
+  }
+});
+
+test('on foot: brisker walk, proper run, and a stride that lengthens with speed', () => {
+  const { sim, P, run } = wantedSim(2);
+  run({}, 3);
+  run({ f: 1, h: P.a, run: true }, 30);
+  assert.ok(Math.hypot(P.vx, P.vy) > FOOT_RUN * .9 || Math.hypot(P.vx, P.vy) === 0, 'running reaches ~6 m/s (unless blocked)');
+  assert.equal(FOOT_WALK, 30); assert.equal(FOOT_RUN, 62);
+  const steps = sp => strideRate(sp) / (2 * Math.PI) * 2;               // steps per second
+  const len = sp => sp / steps(sp) / 10;                                 // metres per step
+  assert.ok(len(FOOT_RUN) > 1.3 && len(FOOT_RUN) < 2.2, `running step ≈ ${len(FOOT_RUN).toFixed(2)} m`);
+  assert.ok(len(FOOT_WALK) > .7 && len(FOOT_WALK) < 1.15, `walking step ≈ ${len(FOOT_WALK).toFixed(2)} m`);
+  assert.ok(steps(FOOT_RUN) < 4.2, `cadence ${steps(FOOT_RUN).toFixed(1)} steps/s, not a shuffle`);
 });
