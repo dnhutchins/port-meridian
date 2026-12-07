@@ -1,0 +1,41 @@
+export const PROTOCOL_VERSION = 3;
+export const GENERATOR_VERSION = 7;
+export const WORLD_BOUNDS = Object.freeze({ width: 6400, height: 5200 });
+export const WORLD_TO_METERS = 0.1;
+export const VEHICLE_SPEED_LIMITS = Object.freeze({
+  compact: 290, sport: 410, pickup: 270, van: 255,
+  truck: 205, bus: 190, tow: 240, plane: 520
+});
+export const DEFAULT_CITY_SEED = 'port-meridian-7';
+
+export function normalizeCitySeed(value) {
+  const seed = String(value ?? DEFAULT_CITY_SEED).trim().toLowerCase().slice(0, 40);
+  return seed || DEFAULT_CITY_SEED;
+}
+
+// FNV-1a, kept byte-for-byte compatible with the v7 browser generator.
+export function hashSeed(value) {
+  const seed = normalizeCitySeed(value);
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
+  return h >>> 0;
+}
+
+export function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value));
+}
+
+export function finiteNumber(value, fallback = 0) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+export function normalizeAngle(value) {
+  const angle = finiteNumber(value, 0);
+  return Math.atan2(Math.sin(angle), Math.cos(angle));
+}
+
+export function sanitizePlayerName(value) {
+  const name = String(value ?? 'Driver').replace(/[<>\u0000-\u001f]/g, '').trim().slice(0, 20);
+  return name || 'Driver';
+}

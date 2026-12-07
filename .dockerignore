@@ -1,0 +1,11 @@
+node_modules
+**/node_modules
+**/dist
+.venv
+**/__pycache__
+*.py[cod]
+.git
+*.zip
+.env
+.env.docker
+.env.swarm

@@ -1,0 +1,266 @@
+# Port Meridian v8.3 — Bare Docker deployment
+
+This package is the Docker deployment edition of Port Meridian v8.3. It deliberately does **not** require Docker Swarm or Docker Compose. It builds two ordinary Docker images and starts them with `docker run`:
+
+- `port-meridian-server`: Python 3.12, FastAPI, WebSockets, and the authoritative simulation.
+- `port-meridian-client`: Nginx serving the built browser client.
+
+The browser client is served on TCP `8080`; the Python server listens on TCP `8000`.
+
+## Why this edition uses host networking by default
+
+The default configuration uses `--network host`. On Linux this makes each container share the host's network namespace, so Docker does not need to create a bridge or overlay network for runtime traffic. It also avoids the Swarm overlay/VXLAN path that commonly depends on bridge netfilter support.
+
+In host mode:
+
+- Nginx listens directly on host port `8080`.
+- Uvicorn listens directly on host port `8000`.
+- Docker port publishing (`-p`) is not used or needed.
+- Ports 8080 and 8000 must be free on the host.
+
+An optional `bridge` mode is included for hosts where ordinary Docker bridge networking works. Host mode is recommended for the constrained-kernel environment described for this deployment.
+
+## Requirements
+
+- Linux host with a working Docker Engine/daemon.
+- Permission to run `docker` commands (root or membership in the Docker group).
+- Outbound network access during image builds to pull base images and install npm/Python dependencies, unless the images are built elsewhere and transferred to this host.
+- TCP ports 8080 and 8000 available, unless using different published ports in optional bridge mode.
+
+Neither Python, Node.js, npm, Docker Compose, nor Docker Swarm needs to be installed on the host. Node.js and Python are used inside the image builds/runtime containers. Node.js is only a frontend build tool; the deployed simulation server is Python.
+
+## 1. Extract and configure
+
+Copy `port-meridian-v8.3-bare-docker.zip` to the host, then:
+
+```bash
+unzip port-meridian-v8.3-bare-docker.zip
+cd port-meridian-v8.3-bare-docker
+cp .env.docker.example .env.docker
+```
+
+Edit `.env.docker`. For a basic direct-HTTP test:
+
+```dotenv
+PM_SERVER_IMAGE=port-meridian-server:v8.3
+PM_CLIENT_IMAGE=port-meridian-client:v8.3
+PM_DOCKER_NETWORK_MODE=host
+PM_DOCKER_NETWORK=port-meridian-net
+PM_BUILD_NETWORK=
+PM_CLIENT_PORT=8080
+PM_SERVER_PORT=8000
+PM_BIND_ADDRESS=0.0.0.0
+ALLOWED_ORIGINS=http://test-host.example.edu:8080
+VITE_GAME_SERVER_URL=
+```
+
+`ALLOWED_ORIGINS` must exactly match the browser origin used to load the game. Include the scheme and any non-default port. For example, if the client is opened at `http://10.20.30.40:8080`, set:
+
+```dotenv
+ALLOWED_ORIGINS=http://10.20.30.40:8080
+```
+
+Leave `VITE_GAME_SERVER_URL` blank for direct access. The client then derives the WebSocket endpoint from the hostname used to open the game and connects to port 8000.
+
+For a TLS reverse proxy, build the client with the public WebSocket URL, for example:
+
+```dotenv
+ALLOWED_ORIGINS=https://game.example.edu
+VITE_GAME_SERVER_URL=wss://game.example.edu
+```
+
+Configure the reverse proxy to serve the client and forward WebSocket requests for `/ws/` to the Python server on port 8000, preserving the WebSocket upgrade. Rebuild the client image after changing `VITE_GAME_SERVER_URL`, because Vite embeds that value at build time.
+
+The scripts source `.env.docker` as a trusted shell configuration file. Keep it under administrator control; do not put untrusted shell content in it.
+
+## 2. Build the images
+
+From the project root:
+
+```bash
+./scripts/build-docker.sh
+```
+
+This runs ordinary `docker build` commands. It creates two local images and does not require a registry:
+
+```text
+port-meridian-server:v8.3
+port-meridian-client:v8.3
+```
+
+The default `PM_BUILD_NETWORK=` leaves build networking at Docker's default. This is independent of runtime networking: the containers still use host mode by default. If image-build dependency downloads fail because the host's Docker bridge is also unavailable, build the images on another machine and transfer them with `docker save` / `docker load` as described below. You may also try `PM_BUILD_NETWORK=host`, but some BuildKit configurations require the `network.host` entitlement for host-network builds.
+
+You can also build manually:
+
+```bash
+docker build -f Dockerfile.server -t port-meridian-server:v8.3 .
+docker build \
+  -f Dockerfile.client \
+  --build-arg VITE_GAME_SERVER_URL= \
+  -t port-meridian-client:v8.3 \
+  .
+```
+
+The `--network` build option only affects network access during image build steps; runtime networking is configured separately. Docker BuildKit may require explicit permission for host-network builds, so the default configuration leaves this option unused.
+
+### Building on a different machine
+
+If the test host cannot reach image registries/package registries, build the images on another Linux machine of the same CPU architecture, then transfer them:
+
+```bash
+docker save port-meridian-server:v8.3 port-meridian-client:v8.3 -o port-meridian-v8.3-images.tar
+```
+
+Copy the tar file to the test host and load it:
+
+```bash
+docker load -i port-meridian-v8.3-images.tar
+```
+
+Ensure the client image was built with the correct `VITE_GAME_SERVER_URL` for the test environment.
+
+## 3. Start the containers
+
+```bash
+./scripts/run-docker.sh
+```
+
+The script:
+
+1. Checks that the Docker daemon is reachable and both images exist locally.
+2. Uses host networking by default, without creating Docker bridge/overlay networks or publishing ports.
+3. Replaces containers previously created by this deployment script.
+4. Starts the Python server and Nginx client with `--restart unless-stopped` and health checks.
+
+Open:
+
+- Game client: `http://<host-or-ip>:8080`
+- Python health: `http://<host-or-ip>:8000/health`
+
+For example, `http://10.20.30.40:8080`.
+
+## 4. Check status and logs
+
+```bash
+./scripts/status-docker.sh
+```
+
+Follow server logs:
+
+```bash
+./scripts/logs-docker.sh server
+```
+
+Follow client logs:
+
+```bash
+./scripts/logs-docker.sh client
+```
+
+To follow both, use two terminals, one for each service. (Docker's `docker logs` command follows one container at a time.)
+
+You can also use Docker directly:
+
+```bash
+docker ps --filter name=port-meridian
+docker logs -f port-meridian-server
+docker logs -f port-meridian-client
+```
+
+## 5. Stop or restart
+
+Stop and remove both containers:
+
+```bash
+./scripts/stop-docker.sh
+```
+
+Start them again without rebuilding:
+
+```bash
+./scripts/run-docker.sh
+```
+
+Rebuild and replace both containers after changing the project:
+
+```bash
+./scripts/build-docker.sh
+./scripts/run-docker.sh
+```
+
+## Optional: use a normal Docker bridge network
+
+If the host supports Docker's regular bridge networking, edit `.env.docker`:
+
+```dotenv
+PM_DOCKER_NETWORK_MODE=bridge
+PM_DOCKER_NETWORK=port-meridian-net
+PM_CLIENT_PORT=8080
+PM_SERVER_PORT=8000
+PM_BIND_ADDRESS=0.0.0.0
+```
+
+Then run:
+
+```bash
+./scripts/run-docker.sh
+```
+
+The script creates a user-defined bridge network if it does not exist and publishes host ports 8080 and 8000 to the containers. If network creation or container connectivity fails because the kernel lacks required bridge support, switch back to `PM_DOCKER_NETWORK_MODE=host`.
+
+## Firewall and reverse proxy notes
+
+In host mode the processes bind directly to the host network namespace. Restrict access to port 8000 using the host firewall or a reverse proxy if the simulation endpoint should not be generally exposed. The browser needs WebSocket access to the configured game server URL.
+
+For direct testing, allow TCP 8080 and TCP 8000 from the clients that need to connect. For a reverse-proxy deployment, you may expose only the proxy's public port and keep the backend ports restricted to localhost or the trusted proxy network, subject to your host firewall and proxy arrangement.
+
+## Troubleshooting
+
+### `docker compose` is unavailable or has no `--build` option
+
+This deployment does not use Compose. Build and run with the included scripts, or use the plain Docker commands below. Also note that `--build` is an option to `docker compose up`, not a standalone `docker compose` subcommand:
+
+```bash
+docker compose up --build -d
+```
+
+That command is only relevant when the Compose plugin is installed. It is not required here.
+
+### `Cannot contact the Docker daemon`
+
+Check that the Docker service is running and that your account can access its socket:
+
+```bash
+docker info
+```
+
+### `port is already allocated` / address already in use
+
+In host mode, ports 8080 and 8000 must be free. Check:
+
+```bash
+ss -ltnp | grep -E ':(8080|8000)\b'
+```
+
+Stop the conflicting service or change the listen ports in the Nginx/Python container configuration and corresponding client endpoint. In optional bridge mode, change the host-side `PM_CLIENT_PORT` and `PM_SERVER_PORT` values instead.
+
+### Browser loads, but multiplayer cannot connect
+
+- Check `http://<host>:8000/health` from the browser's machine.
+- Confirm `ALLOWED_ORIGINS` exactly matches the client URL's origin.
+- Check the `VITE_GAME_SERVER_URL` value used when building the client image.
+- Inspect `./scripts/logs-docker.sh server` for WebSocket origin or protocol errors.
+
+### Container won't start
+
+```bash
+docker ps -a --filter name=port-meridian
+docker logs port-meridian-server
+docker logs port-meridian-client
+```
+
+## Current multiplayer limitations
+
+The Python process owns dynamic player, vehicle, traffic, pedestrian, collision, and shared clock state. Room state is held in memory, so run one server container only. Do not start multiple server replicas: they would create independent, unsynchronized rooms.
+
+The browser still generates the deterministic static city and submits its manifest when a room is first created. Courier jobs/economy, towing, garage repairs, stunt scoring, persistence, authentication, reconnect/resume, and full vertical flight/terrain physics are not yet authoritative multiplayer systems. See `CHANGELOG.md` for the v8.3 scope.

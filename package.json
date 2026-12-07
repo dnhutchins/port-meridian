@@ -1,0 +1,12 @@
+{
+  "name": "port-meridian-v8",
+  "version": "0.8.3",
+  "private": true,
+  "scripts": {
+    "dev": "npm --prefix apps/client run dev",
+    "build": "npm --prefix apps/client run build",
+    "check:client": "node --check apps/client/src/game.js && node --check apps/client/src/network.js && node --check apps/client/vite.config.js",
+    "check:server": "python -m compileall -q apps/server/port_meridian_server packages/shared/python/port_meridian_shared && python -m unittest discover -s apps/server/tests -v",
+    "check": "npm run check:client && npm run check:server"
+  }
+}
