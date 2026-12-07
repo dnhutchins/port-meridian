@@ -19,7 +19,8 @@ from port_meridian_shared import hash_seed, normalize_city_seed  # noqa: E402
 def small_manifest(seed: str = "copper-harbor-42") -> dict:
     return {
         "seed": seed,
-        "generatorVersion": 7,
+        "generatorVersion": 8,
+        "bounds": {"width": 14080, "height": 11440},
         "shore": {"base": 6200, "a1": 0, "f1": 690, "p1": 0, "a2": 0, "f2": 1770, "p2": 0},
         "buildings": [{"x": 260, "y": 80, "w": 80, "h": 120, "top": 100}],
         "roads": [{
@@ -42,7 +43,7 @@ def small_manifest(seed: str = "copper-harbor-42") -> dict:
 class SharedProtocolTests(unittest.TestCase):
     def test_seed_normalization(self) -> None:
         self.assertEqual(normalize_city_seed("  COPPER-HARBOR-42  "), "copper-harbor-42")
-        self.assertEqual(normalize_city_seed(""), "port-meridian-7")
+        self.assertEqual(normalize_city_seed(""), "port-meridian-8")
 
     def test_seed_hash_is_stable(self) -> None:
         self.assertEqual(hash_seed("copper-harbor-42"), hash_seed("COPPER-HARBOR-42"))
@@ -123,6 +124,12 @@ class AuthoritativeSimulationTests(unittest.TestCase):
             self.sim.step({}, 1 / 30)
         self.assertNotEqual(car["x"], start_car)
         self.assertNotEqual(ped["s"], start_ped)
+
+    def test_world_geometry_uses_expanded_v8_bounds(self) -> None:
+        self.assertEqual((self.geometry.width, self.geometry.height), (14080, 11440))
+        x, y = self.geometry.clamp_position(13990, 11390, flying=True)
+        self.assertLessEqual(x, 14062)
+        self.assertLessEqual(y, 11422)
 
     def test_buildings_block_player_movement(self) -> None:
         self.player["x"], self.player["y"], self.player["a"] = 220, 130, 0
@@ -208,6 +215,12 @@ class MultiplayerWebSocketTests(unittest.TestCase):
                 action = socket.receive_json()
                 self.assertEqual(action["type"], "action_result")
                 self.assertTrue(action["ok"])
+
+    def test_world_manifest_rejects_old_or_incompatible_bounds(self) -> None:
+        manifest = small_manifest()
+        manifest["bounds"] = {"width": 6400, "height": 5200}
+        with self.assertRaises(WorldManifestError):
+            CityRoom("bad-bounds", "copper-harbor-42", manifest)
 
     def test_first_player_must_supply_world_manifest(self) -> None:
         with self.assertRaises(WorldManifestError):

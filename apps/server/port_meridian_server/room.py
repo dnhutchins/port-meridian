@@ -46,6 +46,13 @@ class CityRoom:
             raise WorldManifestError("World manifest seed does not match the room seed.")
         if version != GENERATOR_VERSION:
             raise WorldManifestError(f"World generator mismatch. Expected version {GENERATOR_VERSION}.")
+        bounds = manifest.get("bounds") if isinstance(manifest.get("bounds"), dict) else {}
+        width = finite_number(bounds.get("width"), -1)
+        height = finite_number(bounds.get("height"), -1)
+        if abs(width - WORLD_WIDTH) > 0.5 or abs(height - WORLD_HEIGHT) > 0.5:
+            raise WorldManifestError(
+                f"World bounds mismatch. Expected {WORLD_WIDTH}x{WORLD_HEIGHT}; received {width}x{height}."
+            )
         self.geometry = WorldGeometry(self.seed, manifest)
         if not self.geometry.roads:
             raise WorldManifestError("The city manifest does not contain a usable road network.")
@@ -70,8 +77,8 @@ class CityRoom:
 
             spawn = options.get("spawn") if isinstance(options.get("spawn"), dict) else {}
             heading = normalize_angle(spawn.get("a", 0))
-            x = finite_number(spawn.get("x"), WORLD_WIDTH * 0.5)
-            y = finite_number(spawn.get("y"), WORLD_HEIGHT * 0.5)
+            x = finite_number(spawn.get("x"), self.geometry.width * 0.5)
+            y = finite_number(spawn.get("y"), self.geometry.height * 0.5)
             slot = len(self.players)
             # A second client may have generated a different local seed before
             # receiving the room's canonical seed. Spawn arrivals beside the
@@ -116,7 +123,7 @@ class CityRoom:
                             break
                     if safe:
                         break
-                x, y = safe if safe else (WORLD_WIDTH * 0.5, WORLD_HEIGHT * 0.5)
+                x, y = safe if safe else (self.geometry.width * 0.5, self.geometry.height * 0.5)
             session_id = uuid.uuid4().hex[:16]
             player = {
                 "sessionId": session_id,

@@ -1,12 +1,13 @@
 export const PROTOCOL_VERSION = 3;
-export const GENERATOR_VERSION = 7;
-export const WORLD_BOUNDS = Object.freeze({ width: 6400, height: 5200 });
+export const GENERATOR_VERSION = 8;
+export const WORLD_BOUNDS = Object.freeze({ width: 14080, height: 11440 });
+export const CITY_LAYOUT_SCALE = 2.2; // 2.2× each dimension = 4.84× world area.
 export const WORLD_TO_METERS = 0.1;
 export const VEHICLE_SPEED_LIMITS = Object.freeze({
   compact: 290, sport: 410, pickup: 270, van: 255,
   truck: 205, bus: 190, tow: 240, plane: 520
 });
-export const DEFAULT_CITY_SEED = 'port-meridian-7';
+export const DEFAULT_CITY_SEED = 'port-meridian-8';
 
 export function normalizeCitySeed(value) {
   const seed = String(value ?? DEFAULT_CITY_SEED).trim().toLowerCase().slice(0, 40);

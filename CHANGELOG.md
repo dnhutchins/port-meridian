@@ -1,5 +1,17 @@
 # Changelog
 
+## v8.5 — Expanded city and model detail
+
+- Expanded the generated world bounds to 14,080 × 11,440 world units: 2.2× each dimension and approximately 4.84× the previous map area.
+- Preserved physical scale for vehicles, pedestrians, road widths, building heights, movement speeds, and the world-to-metre conversion.
+- Reduced terrain amplitudes and increased hill radii/wavelengths so relief reads as broader, gentler regional geography.
+- Increased the maximum district count and scaled road-network links, district spacing, airport footprint, parks, plaza, industrial yard, and waterfront features with the new geography.
+- Increased ambient traffic to 88 moving vehicles, parked traffic to 36 vehicles plus waterfront work vehicles, and pedestrians to 150.
+- Extended terrain draw distance, fog range, object visibility, and LOD thresholds for the larger world.
+- Increased polygon detail on car wheels/hubs, pedestrian limbs and heads, tree canopies/trunks, streetlamps, tanks, fountain geometry, and ramp details.
+- Updated the shared JS/Python bounds and generator version to 8; Python now rejects world manifests with incompatible dimensions.
+- Retained the v8.4 third-person camera and the `docker run --env` deployment correction.
+
 ## v8.4 — Third-person camera
 
 - Made an over-the-shoulder third-person follow camera the default on foot and in vehicles/aircraft.

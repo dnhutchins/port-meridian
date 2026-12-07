@@ -1,5 +1,7 @@
 # Port Meridian v8.4 — Third-person camera and look update
 
+> This hotfix is included in the v8.5 release.
+
 ## What's new
 
 Third-person is now the default camera perspective. On foot, the camera follows over the character's shoulder and the local character is drawn as an animated world-space figure. In vehicles and aircraft, the camera follows the occupied vehicle and the vehicle itself remains visible in the scene. The former first-person perspective remains available at any time.

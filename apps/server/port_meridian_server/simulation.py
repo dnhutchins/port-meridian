@@ -1,6 +1,6 @@
 """Authoritative fixed-step Port Meridian world simulation.
 
-The browser still constructs the deterministic v7 static city and sends a bounded
+The browser still constructs the deterministic v8 static city and sends a bounded
 collision/navigation manifest when a room is first created. Dynamic actor state
 (players, vehicles, traffic and pedestrians) is owned and advanced here.
 """
@@ -73,10 +73,12 @@ class Road:
 
 
 class WorldGeometry:
-    """Static world collision and navigation data supplied by the v7 generator."""
+    """Static world collision and navigation data supplied by the v8 generator."""
 
     def __init__(self, seed: str, manifest: dict[str, Any]) -> None:
         self.seed = seed
+        self.width = WORLD_WIDTH
+        self.height = WORLD_HEIGHT
         self.buildings: list[dict[str, float]] = []
         self.roads: list[Road] = []
         self.vehicles: dict[str, dict[str, Any]] = {}
@@ -99,7 +101,7 @@ class WorldGeometry:
                 continue
             x, y = finite_number(raw.get("x"), -1), finite_number(raw.get("y"), -1)
             w, h = finite_number(raw.get("w"), 0), finite_number(raw.get("h"), 0)
-            if x < 0 or y < 0 or w <= 0 or h <= 0 or x + w > WORLD_WIDTH or y + h > WORLD_HEIGHT:
+            if x < 0 or y < 0 or w <= 0 or h <= 0 or x + w > self.width or y + h > self.height:
                 continue
             self.buildings.append({"x": x, "y": y, "w": w, "h": h, "top": finite_number(raw.get("top"), 100)})
 
@@ -126,7 +128,7 @@ class WorldGeometry:
                 if not isinstance(point, dict):
                     continue
                 x, y = finite_number(point.get("x"), -1), finite_number(point.get("y"), -1)
-                if 0 <= x <= WORLD_WIDTH and 0 <= y <= WORLD_HEIGHT:
+                if 0 <= x <= self.width and 0 <= y <= self.height:
                     points.append((x, y))
             if len(points) < 2:
                 # Preserve the generator's road indices so vehicle/pedestrian
@@ -155,7 +157,7 @@ class WorldGeometry:
                 continue
             vehicle_id = str(raw.get("id") or f"veh-{index}")[:32]
             x, y = finite_number(raw.get("x"), -1), finite_number(raw.get("y"), -1)
-            if not (0 <= x <= WORLD_WIDTH and 0 <= y <= WORLD_HEIGHT):
+            if not (0 <= x <= self.width and 0 <= y <= self.height):
                 continue
             ai_raw = raw.get("ai") if isinstance(raw.get("ai"), dict) else None
             ai = None
@@ -228,8 +230,8 @@ class WorldGeometry:
         return s["base"] + s["a1"] * math.sin(y / max(1, s["f1"]) + s["p1"]) + s["a2"] * math.sin(y / max(1, s["f2"]) + s["p2"])
 
     def clamp_position(self, x: float, y: float, *, flying: bool = False) -> tuple[float, float]:
-        y = clamp(y, 18, WORLD_HEIGHT - 18)
-        right = WORLD_WIDTH - 18 if flying else self.shore_x(y) - 34
+        y = clamp(y, 18, self.height - 18)
+        right = self.width - 18 if flying else self.shore_x(y) - 34
         return clamp(x, 18, right), y
 
     def building_hit(self, x: float, y: float, half_x: float, half_y: float, *, altitude: float = 0) -> bool:

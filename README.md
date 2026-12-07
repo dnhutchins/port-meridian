@@ -1,11 +1,22 @@
-# Port Meridian v8.4 — Bare Docker deployment
+# Port Meridian v8.5 — Bare Docker deployment
 
-This package is the Docker deployment edition of Port Meridian v8.4. It deliberately does **not** require Docker Swarm or Docker Compose. It builds two ordinary Docker images and starts them with `docker run`:
+This package is the Docker deployment edition of Port Meridian v8.5. It deliberately does **not** require Docker Swarm or Docker Compose. It builds two ordinary Docker images and starts them with `docker run`:
 
 - `port-meridian-server`: Python 3.12, FastAPI, WebSockets, and the authoritative simulation.
 - `port-meridian-client`: Nginx serving the built browser client.
 
 The browser client is served on TCP `8080`; the Python server listens on TCP `8000`.
+
+## v8.5 — Expanded city and model detail
+
+- Enlarged the procedural world from 6,400 × 5,200 to 14,080 × 11,440 world units, giving approximately 4.84× the world area.
+- Kept vehicle, pedestrian, road, building-height, movement-speed, and world-to-metre scales consistent; this expands geography rather than making objects bigger.
+- Broadened and softened the terrain relief, reduced hill amplitudes, and lengthened terrain wavelengths to make hills feel like regional topography instead of extreme local slopes.
+- Expanded district placement and connected-road reach, increased traffic and pedestrian populations, and extended visibility/fog ranges to suit the larger city.
+- Increased detail on wheels, hubs, pedestrians, trees, streetlamps, the civic fountain, and other scene objects.
+- Bumped the procedural generator version to 8 and added an explicit world-bounds check to the Python server so mismatched clients cannot join with incompatible geometry.
+- Preserved the v8.4 third-person camera, camera-look hotfix, and the corrected `docker run --env` option.
+
 
 ## Why this edition uses host networking by default
 
@@ -31,8 +42,8 @@ The v8.3 multiplayer look fix is preserved: local view yaw remains separate from
 To update an existing bare-Docker deployment, preserve your current `.env.docker` settings, but update the image tags if they are explicitly set:
 
 ```dotenv
-PM_SERVER_IMAGE=port-meridian-server:v8.4
-PM_CLIENT_IMAGE=port-meridian-client:v8.4
+PM_SERVER_IMAGE=port-meridian-server:v8.5
+PM_CLIENT_IMAGE=port-meridian-client:v8.5
 ```
 
 Replace the project files with this package, then run:
@@ -55,19 +66,19 @@ Neither Python, Node.js, npm, Docker Compose, nor Docker Swarm needs to be insta
 
 ## 1. Extract and configure
 
-Copy `port-meridian-v8.4-bare-docker.zip` to the host, then:
+Copy `port-meridian-v8.5-bare-docker.zip` to the host, then:
 
 ```bash
-unzip port-meridian-v8.4-bare-docker.zip
-cd port-meridian-v8.4-bare-docker
+unzip port-meridian-v8.5-bare-docker.zip
+cd port-meridian-v8.5-bare-docker
 cp .env.docker.example .env.docker
 ```
 
 Edit `.env.docker`. For a basic direct-HTTP test:
 
 ```dotenv
-PM_SERVER_IMAGE=port-meridian-server:v8.4
-PM_CLIENT_IMAGE=port-meridian-client:v8.4
+PM_SERVER_IMAGE=port-meridian-server:v8.5
+PM_CLIENT_IMAGE=port-meridian-client:v8.5
 PM_DOCKER_NETWORK_MODE=host
 PM_DOCKER_NETWORK=port-meridian-net
 PM_BUILD_NETWORK=
@@ -108,8 +119,8 @@ From the project root:
 This runs ordinary `docker build` commands. It creates two local images and does not require a registry:
 
 ```text
-port-meridian-server:v8.4
-port-meridian-client:v8.4
+port-meridian-server:v8.5
+port-meridian-client:v8.5
 ```
 
 The default `PM_BUILD_NETWORK=` leaves build networking at Docker's default. This is independent of runtime networking: the containers still use host mode by default. If image-build dependency downloads fail because the host's Docker bridge is also unavailable, build the images on another machine and transfer them with `docker save` / `docker load` as described below. You may also try `PM_BUILD_NETWORK=host`, but some BuildKit configurations require the `network.host` entitlement for host-network builds.
@@ -117,11 +128,11 @@ The default `PM_BUILD_NETWORK=` leaves build networking at Docker's default. Thi
 You can also build manually:
 
 ```bash
-docker build -f Dockerfile.server -t port-meridian-server:v8.4 .
+docker build -f Dockerfile.server -t port-meridian-server:v8.5 .
 docker build \
   -f Dockerfile.client \
   --build-arg VITE_GAME_SERVER_URL= \
-  -t port-meridian-client:v8.4 \
+  -t port-meridian-client:v8.5 \
   .
 ```
 
@@ -132,13 +143,13 @@ The `--network` build option only affects network access during image build step
 If the test host cannot reach image registries/package registries, build the images on another Linux machine of the same CPU architecture, then transfer them:
 
 ```bash
-docker save port-meridian-server:v8.4 port-meridian-client:v8.4 -o port-meridian-v8.4-images.tar
+docker save port-meridian-server:v8.5 port-meridian-client:v8.5 -o port-meridian-v8.5-images.tar
 ```
 
 Copy the tar file to the test host and load it:
 
 ```bash
-docker load -i port-meridian-v8.4-images.tar
+docker load -i port-meridian-v8.5-images.tar
 ```
 
 Ensure the client image was built with the correct `VITE_GAME_SERVER_URL` for the test environment.
@@ -287,4 +298,4 @@ docker logs port-meridian-client
 
 The Python process owns dynamic player, vehicle, traffic, pedestrian, collision, and shared clock state. Room state is held in memory, so run one server container only. Do not start multiple server replicas: they would create independent, unsynchronized rooms.
 
-The browser still generates the deterministic static city and submits its manifest when a room is first created. Courier jobs/economy, towing, garage repairs, stunt scoring, persistence, authentication, reconnect/resume, and full vertical flight/terrain physics are not yet authoritative multiplayer systems. See `CHANGELOG.md` for the v8.3/v8.4 scope.
+The browser still generates the deterministic static city and submits its manifest when a room is first created. The v8.5 generator expands the world bounds to 14,080 × 11,440 world units (2.2× each dimension, about 4.84× the previous map area) while keeping the real-world scale of roads, buildings, vehicles, people, movement speeds, and building heights consistent. Courier jobs/economy, towing, garage repairs, stunt scoring, persistence, authentication, reconnect/resume, and full vertical flight/terrain physics are not yet authoritative multiplayer systems. See `CHANGELOG.md` for the v8.3–v8.5 scope.
