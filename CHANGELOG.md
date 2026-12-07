@@ -1,5 +1,17 @@
 # Changelog
 
+## v15.3 — Hill country
+
+The endless world had flattened out: every town levelled a huge area around itself (room for its airport), and the hills in between were broad and low. The land now changes between biomes.
+
+- **Four kinds of land**, changing every few kilometres: **plains** (almost flat: about 1% average slope, a few metres of rise across 200 m), **rolling** country (about 2%, 5–10 m), **hills** (about 7%, 10–20 m, sometimes 40 m) and **high hills** (about 17% average with steep sides, ridges and knolls, typically 30–60 m). About a quarter of the world is each. Port Meridian sits in the hills.
+- **Towns keep some of the land.** A town is eased toward its own level so its streets stay drivable: downtowns keep about 40% of the local relief, towns half, villages two thirds, and the outskirts more (less in hill country, so the ring roads don't lean). Before, a city flattened everything for about 1 km around it.
+- **Level airfields**: every site a city's airport could take is levelled, so runways stay flat (within about 40 cm over 680 m) however hilly the town.
+- **Graded roads.** Highways and country roads follow a smoothed line through the hills and the land is cut and filled to it: a level road bed with 1:3 slopes either side, so you drive through cuttings and along embankments instead of leaning across hillsides. Grades stay under about 15%, and roads don't tilt sideways.
+- **Region names follow the land**: FLATS, PRAIRIE and FARMS on the plains; DOWNS and VALE in rolling country; HILLS, KNOBS and HOLLOWS in the hills; CRAGS, PEAKS and HIGHLANDS in the high hills.
+- Buildings on slopes stand on plinths as before. Some multi-storey car parks no longer fit on hillier downtowns, so a few stunt ramps moved; race routes are unchanged.
+- Protocol 19, generator 17. Server cost is about the same (1.8 → 2.0 ms a tick in the benchmark).
+
 ## v15.2 — Passing zones
 
 - **Passing zones in the double yellow.** Two-lane roads outside towns now mark where you may pass, the way US roads do: a double solid line where nobody may, a solid line beside a broken one where only one direction may (the line nearest your lane is the one that counts), and a single broken yellow line where both may. Broken lines are 3 m dashes with 9 m gaps.

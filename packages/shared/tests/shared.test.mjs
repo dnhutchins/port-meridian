@@ -465,7 +465,10 @@ test('fences: cars go through wood, picket and hedges, brick walls stop slow car
   const { sim, P, run } = wantedSim(3);
   const car = sim.pkMap.get(W.SPAWN.pk); P.x = car.x + 18; P.y = car.y; sim.interact('local'); const v = P.vehicle;
   // a fence side with open ground outside and inside, for a clean run at it
-  const clear = (g, L) => { const mx = (g.x0 + g.x1) / 2, my = (g.y0 + g.y1) / 2; for (let d = 8; d <= 120; d += 8) if (W.solidAt(mx + g.nx * d, my + g.ny * d, 24, 12, 0, 2)) return false; for (let d = 6; d <= 40; d += 6) if (W.solidAt(mx - g.nx * d, my - g.ny * d, 24, 12, 0, 2)) return false; return true; };
+  // (and no other fence across the run-up or just inside)
+  const segs = W.LOTS.filter(l => l.fence).flatMap(l => W.fenceSegs(l));
+  const lotOf = k => k.slice(0, k.indexOf(':')), otherFence = (g, x, y) => segs.some(q => lotOf(q.key) !== lotOf(g.key) && (() => { const ux = q.x1 - q.x0, uy = q.y1 - q.y0, l2 = ux * ux + uy * uy || 1, t = Math.max(0, Math.min(1, ((x - q.x0) * ux + (y - q.y0) * uy) / l2)); return Math.hypot(q.x0 + ux * t - x, q.y0 + uy * t - y) < 16; })());
+  const clear = (g, L) => { const mx = (g.x0 + g.x1) / 2, my = (g.y0 + g.y1) / 2; for (let d = 8; d <= 120; d += 8) if (W.solidAt(mx + g.nx * d, my + g.ny * d, 24, 12, 0, 2) || otherFence(g, mx + g.nx * d, my + g.ny * d)) return false; for (let d = 6; d <= 40; d += 6) if (W.solidAt(mx - g.nx * d, my - g.ny * d, 24, 12, 0, 2) || otherFence(g, mx - g.nx * d, my - g.ny * d)) return false; return true; };
   const drive = (g, sp, f) => { const mx = (g.x0 + g.x1) / 2, my = (g.y0 + g.y1) / 2, a = Math.atan2(-g.ny, -g.nx); sim.broken.clear(); Object.assign(v, { x: mx + g.nx * 70, y: my + g.ny * 70, a, z: undefined, speed: sp, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, damage: 0, air: false }); run({ f }, f ? 30 : 150); return (v.x - mx) * g.nx + (v.y - my) * g.ny < 0; };
   for (const kind of ['wood', 'picket', 'hedge', 'wall']) {
     let g = null; const L = W.LOTS.find(l => l.fence === kind && (g = W.fenceSegs(l).find(q => clear(q, l))));
@@ -690,10 +693,37 @@ test('endless world: the ground is finite and walkable everywhere; no world edge
   W.buildWorld('harbor-falcon-42', { render: false });
   let lo = Infinity, hi = -Infinity;
   for (let k = 0; k < 4000; k++) { const x = (k * 7919 % 4001 - 2000) * 1300, y = (k * 104729 % 3989 - 1994) * 1300, z = W.terrainHeight(x, y); assert.ok(Number.isFinite(z)); lo = Math.min(lo, z); hi = Math.max(hi, z); }
-  assert.ok(lo >= -30 && hi <= 340 && hi - lo > 120, `rolling hills (${lo.toFixed(0)}…${hi.toFixed(0)})`);
+  assert.ok(lo >= -60 && hi <= 1400 && hi - lo > 500, `plains to high hills (${lo.toFixed(0)}…${hi.toFixed(0)})`);
+  // every kind of land turns up, and the hill country is much steeper than the plains
+  const slope = { plains: [], rolling: [], hills: [], 'high hills': [] };
+  for (let k = 0; k < 3000; k++) { const x = (k * 7919 % 2003 - 1000) * 180, y = (k * 104729 % 1999 - 1000) * 180, z = W.terrainHeight(x, y); slope[W.biomeName(x, y)].push(Math.hypot(W.terrainHeight(x + 30, y) - z, W.terrainHeight(x, y + 30) - z) / 30); }
+  const mean = a => a.reduce((p, q) => p + q, 0) / Math.max(1, a.length);
+  for (const k in slope) assert.ok(slope[k].length > 200, `${k}: ${slope[k].length} samples`);
+  assert.ok(mean(slope.plains) < .025 && mean(slope['high hills']) > .1 && mean(slope.hills) > mean(slope.rolling), `mean slopes ${Object.entries(slope).map(([k, a]) => k + ' ' + (mean(a) * 100).toFixed(1) + '%').join(', ')}`);
   const far = W.settlement(-40, 33); W.ensureAround([{ x: far.cx, y: far.cy }], 3000);
   const r = W.nearestRoadSample(far.cx, far.cy, 1500); assert.ok(r, `${far.name}, 120 km from home, is built on demand`);
   assert.ok(W.townAt(far.cx, far.cy) === far.name || W.regionName(far.cx, far.cy).includes(far.name));
+});
+
+test('terrain: highways and country roads are graded through the hills, and runways are level', () => {
+  W.buildWorld('harbor-falcon-42', { render: false });
+  let maxG = 0, maxX = 0, hilly = 0;
+  for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) for (const d of [0, 1]) {
+    const H = W.highway(i, j, d);
+    for (let k = 0; k + 3 < H.pts.length; k += 3) {
+      const a = H.pts[k], b = H.pts[k + 3], l = Math.hypot(b.x - a.x, b.y - a.y), nx = -(b.y - a.y) / l, ny = (b.x - a.x) / l, h = H.width / 2;
+      const za = W.terrainHeight(a.x, a.y), zb = W.terrainHeight(b.x, b.y);
+      maxG = Math.max(maxG, Math.abs(zb - za) / l);
+      maxX = Math.max(maxX, Math.abs(W.terrainHeight(a.x + nx * h, a.y + ny * h) - W.terrainHeight(a.x - nx * h, a.y - ny * h)) / (2 * h));
+      if (W.biomeName(a.x, a.y) === 'high hills') hilly++;
+    }
+  }
+  assert.ok(hilly > 100, `${hilly} samples of road through high hills`);
+  assert.ok(maxG < .2 && maxX < .03, `steepest grade ${(maxG * 100).toFixed(1)}%, most sideways tilt ${(maxX * 100).toFixed(1)}%`);
+  W.ensureAround([{ x: 0, y: 0 }], 9000);
+  const rw = W.layoutAt(0, 0).RUNWAYS[0], zs = [];
+  for (let t = 0; t <= 1; t += .05) zs.push(W.terrainHeight(rw.x + rw.w * t, rw.y + rw.h / 2));
+  assert.ok(Math.max(...zs) - Math.min(...zs) < 8, `runway rises ${(Math.max(...zs) - Math.min(...zs)).toFixed(1)} over its length`);
 });
 
 test('countryside: farms, fields and woods between the towns', () => {

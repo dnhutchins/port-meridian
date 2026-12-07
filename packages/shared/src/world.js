@@ -97,27 +97,92 @@ function genName(rng,used,suffixes=NAME_B){
   return 'DISTRICT '+used.size;
 }
 const TOWN_SUFFIX={city:['CITY','FALLS','BAY','SPRINGS','HEIGHTS','PORT','HAVEN'],town:['TOWN','FORD','BURY','MILLS','FIELD','WELLS','BRIDGE'],village:['HOLLOW','GREEN','END','CORNER','STEAD'],airfield:['FIELD','AIRPARK']};
-const REGION_SUFFIX=['HILLS','VALLEY','FIELDS','WOODS','MEADOWS','RIDGE','DOWNS','FARMS','MOOR','BOTTOMS'];
+// countryside names fit the land: [plains, rolling, hills, high hills]
+const REGION_SUFFIX=[['FIELDS','FLATS','MEADOWS','FARMS','PRAIRIE','PLAINS'],['DOWNS','VALLEY','WOODS','BOTTOMS','MEADOWS','VALE'],['HILLS','RIDGE','MOOR','KNOBS','HEIGHTS','HOLLOWS'],['MOUNTAINS','PEAKS','RIDGE','BLUFFS','HIGHLANDS','CRAGS']];
 
 // ===========================================================================
-// TERRAIN: rolling value-noise hills everywhere, flattened toward each
-// settlement's own level so towns sit on gentle ground.
+// TERRAIN: biomes from flat plains to steep hill country, each settlement
+// flattened toward its own level (and its airport pad levelled), and the
+// highways and country roads graded through it on cuttings and embankments.
 // ===========================================================================
 function vnz(x,y,s){const ix=Math.floor(x),iy=Math.floor(y),fx=x-ix,fy=y-iy,sx=fx*fx*(3-2*fx),sy=fy*fy*(3-2*fy);
   const a=hash3(ix,iy,s),b=hash3(ix+1,iy,s),c=hash3(ix,iy+1,s),d=hash3(ix+1,iy+1,s);return a+(b-a)*sx+(c-a)*sy+(a-b-c+d)*sx*sy;}
-function rawTerrain(x,y){
-  const s=SEED_NUM|0;
-  return 72+(vnz(x/11000,y/11000,s^0x11)-.5)*300+(vnz(x/4200,y/4200,s^0x22)-.5)*120+(vnz(x/1500,y/1500,s^0x33)-.5)*34;
+// Biome value 0..1 over ~5 km regions: <.25 plains, .25-.5 rolling, .5-.75 hills, >.75 high hills.
+export const BIOMES=[{name:'plains',max:.25},{name:'rolling',max:.5},{name:'hills',max:.75},{name:'high hills',max:1}];
+function biomeAt(x,y){
+  const s=SEED_NUM|0,v=vnz(x/52000,y/52000,s^0x61)*.75+vnz(x/19000,y/19000,s^0x62)*.25;
+  let b=clamp((v-.53)*1.75+.5,0,1);
+  const d=Math.hypot(x,y);if(d<26000)b+=(.62-b)*(1-smooth01(d/26000))*.8;   // Port Meridian sits in rolling hills
+  return b;
 }
-const FLAT_FADE=2600;
-function baseTerrainHeight(x,y){
+export function biomeName(x,y){const b=biomeAt(x,y);return BIOMES.find(q=>b<=q.max).name;}
+// hilliness: how much relief the biome carries (plains 0.2, rolling ~1, hills ~2.3, high hills up to 3.8)
+const hilliness=b=>b<.25?.2+.5*smooth01(b/.25):b<.5?.7+.8*smooth01((b-.25)/.25):b<.75?1.5+1.3*smooth01((b-.5)/.25):2.8+1*smooth01((b-.75)/.25);
+function rawTerrain(x,y){
+  const s=SEED_NUM|0,b=biomeAt(x,y),H=hilliness(b),hill=Math.max(0,H-.6),ridge=Math.max(0,H-1.4);
+  let z=72+H*55+(vnz(x/11000,y/11000,s^0x11)-.5)*300*Math.min(1.6,.5+H*.5)
+    +(vnz(x/4200,y/4200,s^0x22)-.5)*150*H+(vnz(x/1500,y/1500,s^0x33)-.5)*(34+75*hill)+(vnz(x/620,y/620,s^0x36)-.5)*14*hill;
+  if(ridge>0){const r=1-Math.abs(vnz(x/1900,y/1900,s^0x44)*2-1);z+=(r*r-.35)*130*ridge+(vnz(x/700,y/700,s^0x55)-.5)*22*ridge;}   // ridges and knolls
+  return z<30?30-(30-z)*.35:z;   // valley floors flatten out softly instead of hitting a floor
+}
+const FLAT_FADE=2600,PAD_FADE=1400;
+// Land before the roads are graded in: raw terrain, eased toward each settlement's own level.
+function landHeight(x,y){
   let z=rawTerrain(x,y);
   const i0=Math.round(x/SET_CELL),j0=Math.round(y/SET_CELL);
   for(let i=i0-1;i<=i0+1;i++)for(let j=j0-1;j<=j0+1;j++){
-    const S=settlement(i,j),d=rectDist(S.box,x,y);if(d>=FLAT_FADE)continue;
-    const w=1-smooth01(d/FLAT_FADE);z+=(S.base+(z-S.base)*S.relief-z)*w;
+    // the centre keeps S.relief of the hills, the outskirts (suburbs, airport room) S.outer: most of
+    // it on gentle land, about half in hill country so the ring roads stay drivable
+    const S=settlement(i,j),d=rectDist(S.core,x,y),e=rectDist(S.box,x,y);
+    if(e<FLAT_FADE){
+      const rel=d<=0?S.relief:S.relief+(S.outer-S.relief)*smooth01(d/FLAT_FADE),w=1-smooth01(e/FLAT_FADE);
+      z+=(S.base+(z-S.base)*rel-z)*w;
+    }
+    // the airport (whichever of its candidate sites it takes) needs a level field
+    for(const P of S.pads){const e=rectDist(P,x,y);if(e<PAD_FADE){const w=1-smooth01(e/PAD_FADE);z+=(S.base+(z-S.base)*.04-z)*w;}}
   }
-  return clamp(z,-30,340);
+  return z;
+}
+// Highways and country roads: a smoothed height profile along each, and the land graded to it
+// across a flat bed (the road plus shoulders) with cut or fill slopes about 1:3 either side.
+const HW_FLAT=110,HW_FMAX=520,HW_CELL=500,HCELL=2500,hwCells=new Map();
+function roadGrade(H){
+  if(H.prof)return H;
+  const pts=H.pts,n=pts.length,z=new Float64Array(n);
+  for(let k=0;k<n;k++)z[k]=landHeight(pts[k].x,pts[k].y);
+  const ends=[z[0],z[n-1]];
+  for(const W of[22,14,8]){   // three box passes ≈ a gaussian over ±1 km
+    const c=new Float64Array(n+1);for(let k=0;k<n;k++)c[k+1]=c[k]+z[k];
+    for(let k=0;k<n;k++){const a=Math.max(0,k-W),b=Math.min(n-1,k+W);z[k]=(c[b+1]-c[a])/(b-a+1);}
+  }
+  // pin both ends to the towns' streets over the first and last 900 units
+  let cum=0;for(let k=1;k<n;k++)cum+=Math.hypot(pts[k].x-pts[k-1].x,pts[k].y-pts[k-1].y);
+  let s=0;for(let k=0;k<n;k++){if(k)s+=Math.hypot(pts[k].x-pts[k-1].x,pts[k].y-pts[k-1].y);const wa=1-smooth01(s/900),wb=1-smooth01((cum-s)/900);z[k]+=(ends[0]-z[k])*wa+(ends[1]-z[k])*wb;}
+  // each cell keeps the range of point indices that could be nearest within reach of it
+  // (one range: a road passes a cell once), packed as lo*65536+hi
+  const grid=new Map(),R=H.width/2+HW_FLAT+HW_FMAX+HW_CELL;
+  for(let k=0;k<n;k++){const p=pts[k];for(let i=Math.floor((p.x-R)/HW_CELL);i<=Math.floor((p.x+R)/HW_CELL);i++)for(let j=Math.floor((p.y-R)/HW_CELL);j<=Math.floor((p.y+R)/HW_CELL);j++){const key=hkey(i,j),v=grid.get(key);grid.set(key,v===undefined?k*65536+k:Math.floor(v/65536)*65536+k);}}
+  H.prof=z;H.grid=grid;H.half=H.width/2;return H;
+}
+function gradedNear(x,y){
+  const key=hkey(Math.floor(x/HCELL),Math.floor(y/HCELL));let l=hwCells.get(key);
+  if(!l){const cx=Math.floor(x/HCELL)*HCELL,cy=Math.floor(y/HCELL)*HCELL;l=highwaysNear({x:cx,y:cy,w:HCELL,h:HCELL},900);if(hwCells.size>3000)hwCells.clear();hwCells.set(key,l);}
+  return l;
+}
+function baseTerrainHeight(x,y){
+  let z=landHeight(x,y);
+  for(const H0 of gradedNear(x,y)){
+    const H=roadGrade(H0),v=H.grid.get(hkey(Math.floor(x/HW_CELL),Math.floor(y/HW_CELL)));if(v===undefined)continue;
+    const pts=H.pts,lo=Math.floor(v/65536),hi=v-lo*65536;let best=Infinity,bk=-1;
+    for(let k=lo;k<=hi;k++){const dx=pts[k].x-x,dy=pts[k].y-y,d=dx*dx+dy*dy;if(d<best){best=d;bk=k;}}
+    // nearest point on the two segments either side of the nearest vertex
+    let dl=Math.sqrt(best),pz=H.prof[bk];
+    for(const k of[bk-1,bk]){if(k<0||k+1>=pts.length)continue;const a=pts[k],b=pts[k+1],ux=b.x-a.x,uy=b.y-a.y,L2=ux*ux+uy*uy||1,t=clamp(((x-a.x)*ux+(y-a.y)*uy)/L2,0,1),d=Math.hypot(a.x+ux*t-x,a.y+uy*t-y);if(d<dl){dl=d;pz=H.prof[k]+(H.prof[k+1]-H.prof[k])*t;}}
+    const flat=H.half+HW_FLAT,F=clamp(Math.abs(z-pz)*3,90,HW_FMAX);
+    if(dl>=flat+F)continue;
+    const w=dl<=flat?1:1-smooth01((dl-flat)/F);z+=(pz-z)*w;
+  }
+  return clamp(z,-60,1400);
 }
 const terrainHeightCache=new Map();
 function terrainHeight(x,y){
@@ -148,11 +213,18 @@ function settlement(i,j){
   const margin=kind==='city'?6500:kind==='airfield'?8100:kind==='town'?2400:1500;   // cities and airfields leave room for an airport
   const box={x:x0-ext-margin,y:y0-ext-margin,w:gw+2*ext+2*margin,h:gh+2*ext+2*margin};
   const name=spawn?'PORT MERIDIAN':kind==='airfield'?(pick(NAME_A,r)+' '+pick(TOWN_SUFFIX.airfield,r)).toUpperCase():(pick(NAME_A,r)+(kind==='town'?'':' ')+pick(TOWN_SUFFIX[kind],r).toLowerCase()).toUpperCase();
-  const base=clamp(rawTerrain(cx,cy),10,220),relief=kind==='city'?.32:kind==='town'?.45:kind==='airfield'?.1:.6;
-  S={i,j,num,key:'S:'+i+':'+j,kind,spawn,cx,cy,cols,rows,sx,sy,roadXs,roadYs,phX,phY,ext,box,name,base,relief};
+  const base=clamp(rawTerrain(cx,cy),10,1100),relief=kind==='city'?.38:kind==='town'?.5:kind==='airfield'?.15:.65;
+  // the built-up area the land is eased toward (the box adds room for an airport and outskirts)
+  const cm=kind==='city'?900:kind==='town'?700:500,core={x:x0-ext-cm,y:y0-ext-cm,w:gw+2*ext+2*cm,h:gh+2*ext+2*cm};
+  const outer=clamp(.3+.45/hilliness(biomeAt(cx,cy)),relief,.75);
+  S={i,j,num,key:'S:'+i+':'+j,kind,spawn,cx,cy,cols,rows,sx,sy,roadXs,roadYs,phX,phY,ext,box,core,name,base,relief,outer,pads:[]};
   S.streets=gridStreets(S);
   const mid=Math.floor(roadYs.length/2),midC=Math.floor(roadXs.length/2),row=S.streets.find(g=>g.row===mid),col=S.streets.find(g=>g.col===midC);
   S.gates={W:row.pts[0],E:row.pts[row.pts.length-1],N:col.pts[0],S:col.pts[col.pts.length-1],row:mid,col:midC};
+  if(kind==='city'||kind==='airfield'){   // every site settlementLayout may pick for the airport
+    const gy0=roadYs[0]-ext,gy1=roadYs[roadYs.length-1]+ext,ccx=(roadXs[0]+roadXs[roadXs.length-1])/2,P=150;
+    for(const c of[{x:ccx+1200,y:gy0-400-AIR_H},{x:ccx-1200-AIR_W,y:gy0-400-AIR_H},{x:ccx+1200,y:gy1+400},{x:ccx-1200-AIR_W,y:gy1+400}])S.pads.push({x:c.x-P,y:c.y-P,w:AIR_W+2*P,h:AIR_H+2*P});
+  }
   if(SETTLE.size>4000)SETTLE.clear();
   SETTLE.set(key,S);return S;
 }
@@ -195,7 +267,7 @@ function highway(i,j,dir){
   const xs=pts.map(p=>p.x),ys=pts.map(p=>p.y),bx=Math.min(...xs)-200,by=Math.min(...ys)-200;
   const route=1+Math.floor(hash3(i*2+dir,j,SEED_NUM%9973)*(big?99:899));
   H={i,j,dir,num,key:'H:'+i+':'+j+':'+dir,A,B,pts,width:big?124:small?80:96,kind:big?'highway':'country',name:(big?'HWY ':'ROUTE ')+route,box:{x:bx,y:by,w:Math.max(...xs)+200-bx,h:Math.max(...ys)+200-by}};
-  if(HWAYS.size>4000)HWAYS.clear();
+  if(HWAYS.size>4000){HWAYS.clear();hwCells.clear();}   // the cell lists hold highways too
   HWAYS.set(key,H);return H;
 }
 // Highways touching a settlement: east and south are its own, west and north its neighbours'.
@@ -218,7 +290,8 @@ function clipRuns(pts,box,pad){
 }
 function regionName(x,y){
   const rx=Math.floor(x/16000),ry=Math.floor(y/16000),r=rngFactory(seedOf(rx>>>0,ry>>>0,0x5e610));r();r();
-  return(pick(NAME_A,r)+' '+pick(REGION_SUFFIX,r)).toUpperCase();
+  const cx=(rx+.5)*16000,cy=(ry+.5)*16000,b=biomeAt(cx,cy),bi=BIOMES.findIndex(q=>b<=q.max);
+  return(pick(NAME_A,r)+' '+pick(REGION_SUFFIX[bi],r)).toUpperCase();
 }
 
 // ===========================================================================
@@ -2005,7 +2078,7 @@ export function buildWorld(seed,options={}){
   FILL_DENSITY=FILL_DENSITIES[options.fill]!==undefined?options.fill:'full';FILL_KEEP=FILL_DENSITIES[FILL_DENSITY];
   WORLD_SEED=normalizeCitySeed(seed||randomSeedName());SEED_NUM=hashSeed(WORLD_SEED);
   setCtx(GLOBAL);
-  units.clear();LAYOUTS.clear();freeSlots.length=0;SETTLE.clear();HWAYS.clear();terrainHeightCache.clear();
+  units.clear();LAYOUTS.clear();freeSlots.length=0;SETTLE.clear();HWAYS.clear();terrainHeightCache.clear();hwCells.clear();
   for(const a of[buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,PROPS,SIGNALS,parks,RUNWAYS,LANES,vehicles,peds])a.length=0;
   for(const m of[roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,FGRID,fenceByKey,surfCache,vehicleById,propById,rampById,raceById,signalById])m.clear();
   roadGraph=null;nextVehicleId=1;Object.assign(SPAWN,{x:0,y:0,a:0,pk:-1});
