@@ -74,6 +74,7 @@ export function createSim(opts = {}) {
         if (woken.has(c.pk) || pkMap.has(c.pk)) continue;
         const v = W.addVehicle(c.type, c.x, c.y, c.a, c.color);
         Object.assign(v, { pk: c.pk, unitKey: u.key, dormant: true, hx: c.x, hy: c.y, lotParked: !!c.lot }); initVehicleZ(v); pkMap.set(c.pk, v);
+        if (c.z !== undefined) { v.z = c.z; v.surf = 0; }   // parked up on a deck level
       }
       return;
     }
@@ -293,7 +294,7 @@ export function createSim(opts = {}) {
       // step out beside it, at its level: on a roof, onto the roof if there's room
       const s = TYPES[v.type], out = (v.type === 'plane' ? 22 : s.width * .5) + 16, vz = vehicleFloorZ(v);
       const level = (x, y) => { const G = W.playerGround(x, y, vz); return G.g + G.surf; };
-      const fits = (x, y, strict) => { const b = hitBuilding(x, y, 10, 9); if (b && vz < b.top - 6) return false; return !strict || Math.abs(level(x, y) - vz) < 7; };
+      const fits = (x, y, strict) => !W.solidAt(x, y, 10, 9, vz, 6) && (!strict || Math.abs(level(x, y) - vz) < 7);
       const spots = [-1, 1].map(side => ({ x: v.x + Math.cos(v.a + Math.PI / 2) * out * side, y: v.y + Math.sin(v.a + Math.PI / 2) * out * side }));
       spots.push({ x: v.x - Math.cos(v.a) * (s.length * .5 + 16), y: v.y - Math.sin(v.a) * (s.length * .5 + 16) });
       const spot = spots.find(q => fits(q.x, q.y, true)) || spots.find(q => fits(q.x, q.y, false)) || { x: v.x, y: v.y };
@@ -457,7 +458,7 @@ export function createSim(opts = {}) {
       v.idleT = (v.idleT || 0) + dt;
       if (Math.abs(v.vx) + Math.abs(v.vy) < .5) { v.vx = v.vy = 0; v.speed = 0; continue; }
       const s = TYPES[v.type], nx = v.x + v.vx * dt, ny = v.y + v.vy * dt;
-      if (hitBuilding(nx, ny, s.length * .42, s.width * .45)) { v.vx *= -.2; v.vy *= -.2; }
+      if (W.solidAt(nx, ny, s.length * .42, s.width * .45, v.z ?? 0, 2)) { v.vx *= -.2; v.vy *= -.2; }
       else { v.y = clamp(ny, -LIM, LIM); v.x = clamp(nx, -LIM, LIM); }
       const f = Math.exp(-dt * 2.6); v.vx *= f; v.vy *= f;
     }

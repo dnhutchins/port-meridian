@@ -135,9 +135,11 @@ test('street props: a knock is authoritative, reaches nearby players and is in t
     const a = await client(s.port, { name: 'Kicker' }).ready, b = await client(s.port, { name: 'Watcher' }).ready;
     let x = a.welcome.x, y = a.welcome.y, q = 0;
     let target = null, bd = 1e9;
-    for (const p of W.PROPS) { if (PROP_SPEC[p.k].solid || p.nx === undefined) continue; const d = Math.hypot(p.x - x, p.y - y); if (d < bd) { bd = d; target = p; } }
-    // walk to the kerb in front of it, then run straight into it from the road side
-    const goal = { x: target.x + target.nx * 26, y: target.y + target.ny * 26 };
+    // a loose prop with open ground on one side of it to run in from
+    const clear = (p, k) => !W.solidAt(p.x + p.nx * k, p.y + p.ny * k, 10, 9, 0, 6), side = p => clear(p, 26) ? 26 : clear(p, -26) ? -26 : 0;
+    for (const p of W.PROPS) { if (PROP_SPEC[p.k].solid || p.nx === undefined || !side(p)) continue; const d = Math.hypot(p.x - x, p.y - y); if (d < bd) { bd = d; target = p; } }
+    // walk to that side of it, then run straight into it
+    const k = side(target), goal = { x: target.x + target.nx * k, y: target.y + target.ny * k };
     const deadline = Date.now() + 25000;
     let phase = 0;
     while (Date.now() < deadline && !a.msgs.some(m => m.k === 'prop')) {

@@ -1617,7 +1617,7 @@ function drawLanes(c){
 }
 function drawLots(c){
   for(const L of W.LOTS){
-    if(L.k==='deckramp'||L.k==='yard'||L.k==='apron')continue;
+    if(L.k==='yard')continue;
     const cx=L.x+L.w/2,cy=L.y+L.h/2,rad=Math.hypot(L.w,L.h)/2,d=Math.hypot(cx-c.x,cy-c.y)-rad;
     if(d>(L.k==='field'?DRAW_FAR:2600)||!inFrustum(cx,cy,rad+40))continue;
     if(L.k==='field'){
@@ -1692,57 +1692,60 @@ function drawWrecks(c){
     for(const w of L.wrecks){drawWreck(w);if(w.stack)drawWreck({...w,a:w.a+.25,flat:true,col:PAINT_ALT[(L.seed+Math.round(w.x))%PAINT_ALT.length]},w.flat?5.5:14);}}
 }
 const PAINT_ALT=['#7a2f2a','#2f4a6a','#6a6a2f','#3f5f4a','#8a8a8a','#5a3f6a'];
-function drawDeckRamp(r,c){
-  // S-curve profile (matches world.js deckRampHeight): sliced into short flat panels
-  const C=r.corners,N=10,lerp=(a,b,t)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t}),S=t=>r.cap*t*t*(3-2*t);
-  const dx=c.x-r.x,dy=c.y-r.y,cly=-dx*r.sa+dy*r.ca,side=cly>r.wid/2-2?1:cly<-r.wid/2+2?-1:0;
-  for(let i=0;i<N;i++){
-    const t0=i/N,t1=(i+1)/N,A0=lerp(C[0],C[1],t0),A1=lerp(C[0],C[1],t1),B0=lerp(C[3],C[2],t0),B1=lerp(C[3],C[2],t1);
-    const z=(p,t)=>terrainHeight(p.x,p.y)+1+S(t),dz=S(t1)-S(t0),sl=Math.hypot(r.len/N,dz),nlx=-dz/sl,nlz=(r.len/N)/sl;
-    const a0={...A0,z:z(A0,t0)},a1={...A1,z:z(A1,t1)},b0={...B0,z:z(B0,t0)},b1={...B1,z:z(B1,t1)};
-    worldPolyT([{...a0,u:t0*r.len,v:0},{...a1,u:t1*r.len,v:0},{...b1,u:t1*r.len,v:r.wid},{...b0,u:t0*r.len,v:r.wid}],'#9c9f98',shadeN(r.ca*nlx,r.sa*nlx,nlz),T.concrete,.5,64/50,64/40);
-    for(const[p0,p1,sg]of[[a0,a1,-1],[b0,b1,1]]){
-      const ox=-r.sa*sg*1.6,oy=r.ca*sg*1.6,O=p=>({...p,x:p.x+ox,y:p.y+oy});
-      if(side===sg)worldPolyT([O({...p0,z:terrainHeight(p0.x,p0.y)}),O({...p1,z:terrainHeight(p1.x,p1.y)}),O({...p1,z:p1.z+5}),O({...p0,z:p0.z+5})],'#8e918a',shadeN(-r.sa*sg,r.ca*sg,0),null,0);
-      worldPolyT([{...p0,z:p0.z+5},{...p1,z:p1.z+5},O({...p1,z:p1.z+5}),O({...p0,z:p0.z+5})],'#b0b3ab',shadeN(0,0,1),null,0);
-    }
-    if(i>0&&i<N-1){const m0=lerp(a0,b0,.48),m1=lerp(a0,b0,.52),zz=a0.z+.25;fp([{...m0,z:zz},{...m1,z:zz},{x:m1.x+r.ca*9,y:m1.y+r.sa*9,z:zz+dz*.4},{x:m0.x+r.ca*9,y:m0.y+r.sa*9,z:zz+dz*.4}],'#e2e0d4',shadeN(0,0,1),1);}
-  }
-}
-// Open-sided multi-storey car park: slabs, parapets, columns, a stair tower and parked cars.
+// Drive-in multi-storey car park (see the deck notes in world.js): floors with undersides you
+// see from below, the helix ramps, the core wall, low walls that follow the ramps, columns,
+// the gate, painted bays and (at night) lights under every floor. Parked cars are real vehicles.
 function drawDeck(b,c,night,near){
-  const{x,y,w,h,base,top}=b,n=b.levels||Math.round((top-base)/30),fh=(top-base)/n,cx=x+w/2,cy=y+h/2;
-  const ramp=W.DECK_RAMPS.find(r=>r.deck===b.id);
-  for(let i=1;i<=n;i++){
-    const z=i===n?top:base+i*fh,col=i===n?'#a4a7a0':'#9a9d96';
-    worldBox({x:cx,y:cy},0,w,h,z-2.4,i===n?top+1.3:z,col,i===n?'#9fa29b':null,T.concrete,64/40);
-    const pz=i===n?top+1.3:z;
-    for(const[sx,sy,sw,sh,side]of[[cx,y+1,w,2,0],[cx,y+h-1,w,2,1],[x+1,cy,2,h,2],[x+w-1,cy,2,h,3]]){
-      if(i===n&&ramp&&b.rampSide===side){
-        if(side<2){const g0=ramp.x-ramp.wid/2,g1=ramp.x+ramp.wid/2;if(g0-x>2)worldBox({x:(x+g0)/2,y:sy},0,g0-x,sh,pz,pz+5,'#b4b7af');if(x+w-g1>2)worldBox({x:(g1+x+w)/2,y:sy},0,x+w-g1,sh,pz,pz+5,'#b4b7af');}
-        else{const g0=ramp.y-ramp.wid/2,g1=ramp.y+ramp.wid/2;if(g0-y>2)worldBox({x:sx,y:(y+g0)/2},0,sw,g0-y,pz,pz+5,'#b4b7af');if(y+h-g1>2)worldBox({x:sx,y:(g1+y+h)/2},0,sw,y+h-g1,pz,pz+5,'#b4b7af');}
-        continue;
-      }
-      worldBox({x:sx,y:sy},0,sw,sh,pz,pz+5,'#b4b7af');
+  const D=b.deck,{base,top}=b,FH=W.DECK_FH,T=W.DECK_T,WL=W.DECK_WALL,CW=W.DECK_CORE/2,SL=W.DECK_SLAB,L=D.L,Wd=D.W,n=D.n;
+  const P=(u,v,z)=>{const p=W.deckXY(b,u,v);return{x:p.x,y:p.y,z};};
+  const cam=W.deckUV(b,c.x,c.y),tex=gtex(T.concrete),dens=64/40;
+  const nU=shadeN(D.ux,D.uy,0),nUm=shadeN(-D.ux,-D.uy,0),nV=shadeN(D.vx,D.vy,0),nVm=shadeN(-D.vx,-D.vy,0),up=shadeN(0,0,1),down=shadeN(0,0,-1)*.85;
+  const quad=(pts,col,mul,t=null)=>worldPolyT(pts,col,mul,t,0,dens,dens);
+  // a flat floor rect [u0,u1]×[v0,v1] at h: its top from above, its underside from below
+  const slab=(u0,u1,v0,v1,h,col)=>{
+    if(c.z>h)quad([P(u0,v0,h),P(u1,v0,h),P(u1,v1,h),P(u0,v1,h)],col,up,tex);
+    else if(c.z<h-SL)quad([P(u0,v0,h-SL),P(u1,v0,h-SL),P(u1,v1,h-SL),P(u0,v1,h-SL)],'#8c908a',down);
+  };
+  // an upright wall face along u (at v) or along v (at u), from z0 to z1 (both may slope along its length)
+  const wallU=(u0,u1,v,z0a,z0b,z1a,z1b,col)=>quad([P(u0,v,z0a),P(u1,v,z0b),P(u1,v,z1b),P(u0,v,z1a)],col,cam.v<v?nVm:nV);
+  const wallV=(v0,v1,u,z0,z1,col)=>quad([P(u,v0,z0),P(u,v1,z0),P(u,v1,z1),P(u,v0,z1)],col,cam.u<u?nUm:nU);
+  const PARA='#b4b7af',FLOOR='#9a9d96',ROOF='#a4a7a0',vB0=Wd/2+CW;
+  // ground floor
+  quad([P(0,0,base+.15),P(L,0,base+.15),P(L,Wd,base+.15),P(0,Wd,base+.15)],'#7d817b',up,tex);
+  for(let k=0;k<=n;k++){
+    const h=base+k*FH,col=k===n?ROOF:FLOOR;
+    if(k>0){slab(0,L,0,Wd/2-CW,h,col);slab(0,T,Wd/2-CW,Wd,h,col);slab(L-T,L,Wd/2-CW,Wd,h,col);}
+    // the edges of the turn zones where the ramp comes up through
+    if(k>0){wallV(vB0,Wd,T,h-SL,h,'#8c908a');wallV(vB0,Wd,L-T,h-SL,h,'#8c908a');}
+    // low walls round the level: street side (with the gate on the ground floor), the ends, and the back at the turns
+    const pz=h+(k===n?1.3:0),ph=pz+10;
+    if(k===0){wallU(0,D.g0,WL/2,pz,pz,ph,ph,PARA);wallU(D.g1,L,WL/2,pz,pz,ph,ph,PARA);}
+    else wallU(0,L,WL/2,pz,pz,ph,ph,PARA);
+    wallV(0,Wd,WL/2,pz,ph,PARA);wallV(0,Wd,L-WL/2,pz,ph,PARA);
+    wallU(0,T,Wd-WL/2,pz,pz,ph,ph,PARA);wallU(L-T,L,Wd-WL/2,pz,pz,ph,ph,PARA);
+    // the ramp from this level to the next, and its wall along the back
+    if(k<n){
+      const h0=h,h1=h+FH,f=clamp((L-T-cam.u)/(L-2*T),0,1),hp=h0+(h1-h0)*f;
+      if(c.z>hp+.2)quad([P(L-T,vB0,h0+.4),P(T,vB0,h1+.4),P(T,Wd,h1+.4),P(L-T,Wd,h0+.4)],FLOOR,up,tex);
+      else quad([P(L-T,vB0,h0-SL),P(T,vB0,h1-SL),P(T,Wd,h1-SL),P(L-T,Wd,h0-SL)],'#8c908a',down);
+      wallU(L-T,T,Wd-WL/2,h0+.4,h1+.4,h0+10.4,h1+10.4,PARA);
+      if(near)for(const t of[.25,.5,.75]){const u=L-T-(L-2*T)*t,hz=h0+FH*t+.6;quad([P(u+8,Wd*.75-3,hz),P(u-8,Wd*.75,hz),P(u+8,Wd*.75+3,hz)],'#e8e4d2',up);}   // arrows up the ramp
     }
-    if(night&&i<n){emitLevel=170;worldBox({x:cx,y:cy},0,w+.6,h+.6,z-3.2,z-2.4,'#f0e6c8');emitLevel=0;}
+    // lights under the floor above, along both lanes
+    if(night&&k<n&&c.z<h+FH){emitLevel=200;const hz=h+FH-SL-.3;
+      for(let u=T/2;u<L-T/2+1;u+=70)quad([P(u-6,Wd/4-2,hz),P(u+6,Wd/4-2,hz),P(u+6,Wd/4+2,hz),P(u-6,Wd/4+2,hz)],'#fff1cc',1);
+      emitLevel=0;}
+    // painted bays along the street wall of lane A
+    if(near&&k<=n)for(let u=T+20;u+27<=L-T+.1;u+=27){const hz=pz+.5;quad([P(u,WL,hz),P(u+1,WL,hz),P(u+1,WL+52,hz),P(u,WL+52,hz)],'#e8e4d2',up);}
   }
-  // columns round the edge, dark interior behind them
-  worldBox({x:cx,y:cy},0,w-10,h-10,base,top-2.4,'#3e4245',null,null,0);
-  const step=42;for(let u=0;u<=w;u+=w/Math.max(1,Math.round(w/step)))for(const v of[y+2,y+h-2])worldBox({x:x+clamp(u,2,w-2),y:v},0,3.4,3.4,base,top-2.4,'#a4a7a0');
-  for(let v=0;v<=h;v+=h/Math.max(1,Math.round(h/step)))for(const u of[x+2,x+w-2])worldBox({x:u,y:y+clamp(v,2,h-2)},0,3.4,3.4,base,top-2.4,'#a4a7a0');
-  // stair tower (with a lit window strip) on the corner away from the ramp
-  const sx=b.rampSide===2?x+w-11:x+11,sy=b.rampSide===0?y+h-11:y+11;
-  worldBox({x:sx,y:sy},0,20,20,base,top+16,'#8d918c',null,T.concrete,64/40);
-  emitLevel=night?160:0;worldBox({x:sx,y:sy},0,20.4,6,base+4,top+12,night?'#d8e0e8':'#5f6a70');emitLevel=0;
-  if(!near)return;
-  // parked cars on every level and the roof
-  for(let i=0;i<=n;i++){const z=i===0?base:i===n?top+1.3:base+i*fh;
-    for(let k=0;k<10;k++){const h1=hash3(b.id,i*31+k,17);if(h1<.4)continue;
-      const along=w>=h,px=along?x+14+((k%5)+.5)/5*(w-28):x+(k<5?24:w-24),py=along?y+(k<5?24:h-24):y+14+((k%5)+.5)/5*(h-28);
-      const a=along?Math.PI/2:0,F=vehicleFrame({x:px,y:py,a,pitch:0,roll:0},z),col=PAINT_ALT[Math.floor(h1*60)%PAINT_ALT.length];
-      localBox(F,0,0,40,17,3,9,col);localBox(F,-3,0,19,15,9,14,col);localBox(F,6.6,0,.3,13.6,9.5,13.6,'#1c2226');localBox(F,-12.6,0,.3,13.6,9.5,13.4,'#1c2226');for(const[a2,e]of[[12,8.4],[12,-8.4],[-12,8.4],[-12,-8.4]])localBox(F,a2,e,6.5,1.6,0,6,'#16181a');}
-  }
+  // the core wall between the lanes, bottom to roof
+  const mid=P(L/2,Wd/2,0);worldBox({x:mid.x,y:mid.y},Math.atan2(D.uy,D.ux),L-2*T,CW*2,base,top+11,'#8d918c',null,tex,dens);
+  // columns round the outside, floor to roof
+  const cols=Math.max(2,Math.round(L/90));
+  for(let i=0;i<=cols;i++){const u=clamp(i/cols*L,4,L-4);for(const v of[3,Wd-3]){const q=P(u,v,0);worldBox({x:q.x,y:q.y},0,4,4,base,top+1,'#a4a7a0');}}
+  for(const u of[3,L-3])for(const v of[Wd/3,Wd*2/3]){const q=P(u,v,0);worldBox({x:q.x,y:q.y},0,4,4,base,top+1,'#a4a7a0');}
+  // the gate: a yellow height bar over the entrance
+  const g=P((D.g0+D.g1)/2,WL/2,0);worldBox({x:g.x,y:g.y},Math.atan2(D.uy,D.ux),D.g1-D.g0,3,base+30,base+34,'#e0b640');
 }
 // Doors with entrance steps on the street side; columns for banks; mall canopy and signs.
 function drawEntrance(b,c,night){
@@ -1951,7 +1954,7 @@ const STREET={crossings:[],signals:[],props:[],manholes:[]};
 const wokenPks=new Set();let localVehId=1000000;
 function addLocalParked(c,u){
   const v={id:localVehId++,type:c.type,x:c.x,y:c.y,a:c.a,speed:0,vx:0,vy:0,steer:0,throttle:0,alt:0,occupied:false,color:c.color,wheel:0,damage:0,ai:null,bumpCooldown:0,dormant:true,local:true,pk:c.pk,unitKey:u.key,hx:c.x,hy:c.y};
-  initVehicleZ(v);vehicles.push(v);vehicleById.set(v.id,v);
+  initVehicleZ(v);if(c.z!==undefined){v.z=c.z;v.surf=0;}vehicles.push(v);vehicleById.set(v.id,v);
 }
 function onClientUnit(kind,u){
   if(kind==='load'){
@@ -2181,7 +2184,6 @@ function drawObjects(c) {
   drawDebris(c);
   drawClutter(c);
   for (const r of RAMPS) if (inFrustum(r.x, r.y, r.rad) && dist2(r.x, r.y) < 5600 * 5600) drawRamp(r, c);
-  for (const r of W.DECK_RAMPS) if (inFrustum(r.x, r.y, r.rad) && dist2(r.x, r.y) < 5600 * 5600) drawDeckRamp(r, c);
   drawFences(c); drawWrecks(c);
   for (const R of RACES) if (inFrustum(R.x, R.y, 120) && dist2(R.x, R.y) < 4000 * 4000) drawRaceFlag(R, c);
   drawStreetProps(c, night);
@@ -2376,7 +2378,12 @@ function cameraTarget(){
 function cameraBuildingAt(x,y,z){
   const bucket=bgrid.get(hkey(Math.floor(x/BGRID),Math.floor(y/BGRID)));
   if(!bucket)return false;
-  for(const b of bucket)if(x>b.x-5&&x<b.x+b.w+5&&y>b.y-5&&y<b.y+b.h+5&&z<b.top+7)return true;
+  for(const b of bucket)if(x>b.x-5&&x<b.x+b.w+5&&y>b.y-5&&y<b.y+b.h+5&&z<b.top+7){
+    if(!b.deck)return true;
+    // a car park is open between its floors: only the walls, core and slabs stop the camera
+    if(W.deckBlocked(b,x,y,z,3,true))return true;
+    const S=W.deckSurface(b,x,y,z-W.DECK_STEP);if(z<S.g+3||z>S.ceil-2)return true;
+  }
   return false;
 }
 function desiredCameraPose(){
@@ -2400,6 +2407,10 @@ function desiredCameraPose(){
     heading=footLookYaw;
     distance=116;height=41;shoulder=15;
   }
+  // inside a car park: keep the camera low and close, under the floor above
+  const db=W.roofAt(focus.x,focus.y);
+  if(db&&db.deck){const S=W.deckSurface(db,focus.x,focus.y,focus.z-10);
+    if(S.ceil<Infinity){height=clamp(S.ceil-focus.z-6,4,height);distance=Math.min(distance,v?100:80);shoulder*=.5;}}
 
   const fx=Math.cos(heading),fy=Math.sin(heading),rx=-fy,ry=fx;
   const desiredX=focus.x-fx*distance+rx*shoulder;
@@ -2553,7 +2564,7 @@ function drawCountdown(dt) {
 // Radar: the world is drawn in 2 km tiles on demand (and redrawn when towns stream in or out).
 const MAP_SCALE = .25, MTILE = 2048, mapTiles = new Map();
 function mapTilesDirty(box) { for (const [k, t] of mapTiles) if (t.x < box.x + box.w + 200 && t.x + MTILE > box.x - 200 && t.y < box.y + box.h + 200 && t.y + MTILE > box.y - 200) mapTiles.delete(k); }
-const LOT_MAP = { parking: '#4a5255', plaza: '#a3a99b', scrap: '#8c8670', vacant: '#94866a', yard: '#8f8e6c', deckramp: '#9a9c95' };
+const LOT_MAP = { parking: '#4a5255', plaza: '#a3a99b', scrap: '#8c8670', vacant: '#94866a', yard: '#8f8e6c' };
 const FIELD_MAP = { wheat: '#b9a865', corn: '#7f8f47', furrow: '#7b6650', hay: '#a8a466', green: '#6f9152' };
 function renderMapTile(tx, ty) {
   const x0 = tx * MTILE, y0 = ty * MTILE, cv = document.createElement('canvas'); cv.width = cv.height = MTILE * MAP_SCALE;

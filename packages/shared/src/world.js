@@ -61,17 +61,17 @@ function shade(color,amount){
 // unit never sees, or depends on, whatever else happens to be loaded); the rest
 // of the time they point at the loaded world, which the renderer and the sim use.
 // ===========================================================================
-let buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,DECK_RAMPS,PROPS,SIGNALS,parks,RUNWAYS,LANES;
+let buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,PROPS,SIGNALS,parks,RUNWAYS,LANES;
 let roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,surfCache;
 let airport,civic,yard,dtBox,roadXs,roadYs,DISTRICTS,totalRoadLen,roadGraph,PARKED_FILL,FILL_N,rand,UNIT,PARKED;
 function newCtx(u){
-  return {buildings:[],trees:[],lamps:[],roadPaths:[],roadPieces:[],MECHANICS:[],RAMPS:[],RACES:[],LOTS:[],DECK_RAMPS:[],PROPS:[],SIGNALS:[],parks:[],RUNWAYS:[],LANES:[],
+  return {buildings:[],trees:[],lamps:[],roadPaths:[],roadPieces:[],MECHANICS:[],RAMPS:[],RACES:[],LOTS:[],PROPS:[],SIGNALS:[],parks:[],RUNWAYS:[],LANES:[],
     roadHash:new Map(),bgrid:new Map(),PGRID:new Map(),AGRID:new Map(),RGRID:new Map(),LGRID:new Map(),surfCache:new Map(),
     airport:{...FAR_RECT(),name:''},civic:FAR_RECT(),yard:FAR_RECT(),dtBox:FAR_RECT(),roadXs:[],roadYs:[],DISTRICTS:[],
     totalRoadLen:0,roadGraph:null,PARKED_FILL:0,FILL_N:{},rand:rngFactory(20261130),UNIT:u,PARKED:[]};
 }
-function getCtx(){return{buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,DECK_RAMPS,PROPS,SIGNALS,parks,RUNWAYS,LANES,roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,surfCache,airport,civic,yard,dtBox,roadXs,roadYs,DISTRICTS,totalRoadLen,roadGraph,PARKED_FILL,FILL_N,rand,UNIT,PARKED};}
-function setCtx(C){({buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,DECK_RAMPS,PROPS,SIGNALS,parks,RUNWAYS,LANES,roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,surfCache,airport,civic,yard,dtBox,roadXs,roadYs,DISTRICTS,totalRoadLen,roadGraph,PARKED_FILL,FILL_N,rand,UNIT,PARKED}=C);}
+function getCtx(){return{buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,PROPS,SIGNALS,parks,RUNWAYS,LANES,roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,surfCache,airport,civic,yard,dtBox,roadXs,roadYs,DISTRICTS,totalRoadLen,roadGraph,PARKED_FILL,FILL_N,rand,UNIT,PARKED};}
+function setCtx(C){({buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,PROPS,SIGNALS,parks,RUNWAYS,LANES,roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,surfCache,airport,civic,yard,dtBox,roadXs,roadYs,DISTRICTS,totalRoadLen,roadGraph,PARKED_FILL,FILL_N,rand,UNIT,PARKED}=C);}
 const GLOBAL=newCtx(null);setCtx(GLOBAL);
 const GEN=()=>UNIT!==null;   // generating a unit right now?
 
@@ -522,6 +522,8 @@ function buildCity(S){
     const central=clamp(1-Math.hypot(I.x+I.w/2-cx,I.y+I.h/2-cy)/maxD,0,1);
     const depth=city?200+rand()*120*(.5+central):town?150+rand()*70:120+rand()*50;
     const levelsFor=()=>city?3+Math.floor(rand()*(3+9*central)):town?2+(rand()<.45?1:0):1+(rand()<.4?1:0);
+    // now and then a drive-in parking deck on a street side
+    if(city&&rand()<.1+.3*central)placeDeck(I,rand()<.5?0:1,iy,rowY,rowH,ext,BACK);
     // towers on corner lots
     if(city)for(const[qx,qy]of[[0,0],[1,0],[0,1],[1,1]]){
       if(rand()>.08+.5*central*central)continue;
@@ -553,6 +555,26 @@ function buildCity(S){
       if(!overlapsBuilding(tx-r,ty-r,2*r,2*r,4)&&rectClearOfRoads(tx-r,ty-r,2*r,2*r,6))trees.push({x:tx,y:ty,r});
     }
   }
+}
+// A deck along the north (face 0) or south (face 1) side of a downtown block, long side
+// to the street, gate on the street. Only on flat ground.
+function placeDeck(I,face,iy,rowY,rowH,ext,BACK){
+  const L=500+rand()*120,Wd=340+rand()*60,n=3+(rand()<.45?1:0),u0=I.x+rand()*Math.max(0,I.w-L);
+  if(I.w<L+40||I.h<Wd+200)return null;
+  const R=face===0?{x:u0,y:ext(x=>rowY(iy,x),u0,u0+L,true)+rowH(iy)+BACK,w:L,h:Wd}:{x:u0,y:ext(x=>rowY(iy+1,x),u0,u0+L,false)-rowH(iy+1)-BACK-Wd,w:L,h:Wd};
+  const g=[terrainHeight(R.x,R.y),terrainHeight(R.x+L,R.y),terrainHeight(R.x,R.y+Wd),terrainHeight(R.x+L,R.y+Wd)];
+  if(Math.max(...g)-Math.min(...g)>6||overlapsReserved(R.x,R.y,R.w,R.h)||overlapsBuilding(R.x,R.y,R.w,R.h,2)||!rectClearOfRoads(R.x,R.y,R.w,R.h,22))return null;
+  const deck=face===0?{ox:R.x,oy:R.y,ux:1,uy:0,vx:0,vy:1}:{ox:R.x,oy:R.y+Wd,ux:1,uy:0,vx:0,vy:-1};
+  Object.assign(deck,{L,W:Wd,n,g0:DECK_T+10,g1:DECK_T+120});
+  addBuilding({...R,color:'#a9aba3',levels:n,H:n*DECK_FH,kind:'block',front:face,deck});
+  const b=buildings[buildings.length-1];b.props=[];b.shop=false;
+  // parked cars in bays along the street wall of lane A, on every level (not by the gate)
+  for(let k=0;k<=n;k++)for(let u=DECK_T+20;u+27<=L-DECK_T;u+=27){
+    if(k===0&&u<deck.g1+20)continue;if(rand()>.35)continue;
+    const p=deckXY(b,u+13.5,DECK_WALL+26),a=Math.atan2(-deck.vy,-deck.vx)+(rand()<.5?0:Math.PI);
+    parkCar(pick(['compact','compact','sport','pickup','van']),p.x,p.y,a,pick(PAINT),{deck:b.id,z:b.base+k*DECK_FH+(k===n?1.3:0)});
+  }
+  return b;
 }
 function* addOrganicDistricts(){
   const palettes=['#8a918b','#a29b8c','#7c8b8a','#9b8f80','#74858b','#b0a48f','#7d8178'],B=UNIT.box,suburbStep=150;
@@ -724,12 +746,12 @@ function placeRamps(S,rr){
 const RCELL=400;
 function addRampCell(r){for(let gx=Math.floor((r.x-r.rad)/RCELL);gx<=Math.floor((r.x+r.rad)/RCELL);gx++)for(let gy=Math.floor((r.y-r.rad)/RCELL);gy<=Math.floor((r.y+r.rad)/RCELL);gy++){const k=hkey(gx,gy);let l=RGRID.get(k);if(!l)RGRID.set(k,l=[]);l.push(r);}}
 function rampsAt(x,y){return RGRID.get(hkey(Math.floor(x/RCELL),Math.floor(y/RCELL)));}
-// The stunt ramp (not a deck ramp) under or just behind a point, for jump records.
-function rampAt(x,y,pad=24){const l=RGRID.get(hkey(Math.floor(x/RCELL),Math.floor(y/RCELL)));if(l)for(const r of l){if(r.deck!==undefined)continue;const dx=x-r.x,dy=y-r.y;if(dx*dx+dy*dy>(r.rad+30)**2)continue;if(inRampRect(r,x,y,pad)!==null)return r;}return null;}
+// The stunt ramp under or just behind a point, for jump records.
+function rampAt(x,y,pad=24){const l=RGRID.get(hkey(Math.floor(x/RCELL),Math.floor(y/RCELL)));if(l)for(const r of l){const dx=x-r.x,dy=y-r.y;if(dx*dx+dy*dy>(r.rad+30)**2)continue;if(inRampRect(r,x,y,pad)!==null)return r;}return null;}
 function rampHeight(x,y){
   let best=0;const l=rampsAt(x,y);if(!l)return 0;
   for(const r of l){const dx=x-r.x,dy=y-r.y;if(dx*dx+dy*dy>r.rad*r.rad)continue;const lx=inRampRect(r,x,y,0);if(lx===null)continue;
-    let h;if(r.deck!==undefined){const t=(lx+r.len/2)/r.len;h=r.cap*t*t*(3-2*t);}else h=r.height*(lx+r.len/2)/r.len;   // deck ramps: S-curve, no lip
+    const h=r.height*(lx+r.len/2)/r.len;
     if(h>best)best=h;}
   return best;
 }
@@ -743,7 +765,54 @@ function buildBuildingGrid(){
 }
 function gridBuilding(G,b){for(let gx=Math.floor(b.x/BGRID);gx<=Math.floor((b.x+b.w)/BGRID);gx++)for(let gy=Math.floor(b.y/BGRID);gy<=Math.floor((b.y+b.h)/BGRID);gy++){const k=hkey(gx,gy);let a=G.get(k);if(!a)G.set(k,a=[]);a.push(b);}}
 function roofAt(x,y){const a=bgrid.get(hkey(Math.floor(x/BGRID),Math.floor(y/BGRID)));if(a)for(const b of a)if(x>b.x&&x<b.x+b.w&&y>b.y&&y<b.y+b.h)return b;return null;}
-function playerGround(x,y,z){const b=roofAt(x,y);if(b&&z>b.top-6)return{g:b.top+1.3,surf:0,roof:b};return{g:physGround(x,y),surf:surfaceOffset(x,y),roof:null};}
+function playerGround(x,y,z){
+  const b=roofAt(x,y);
+  if(b&&b.deck){const S=deckSurface(b,x,y,z);return{g:S.g,surf:0,roof:S.g>b.base+1?b:null,ceil:S.ceil};}
+  if(b&&z>b.top-6)return{g:b.top+1.3,surf:0,roof:b};
+  return{g:physGround(x,y),surf:surfaceOffset(x,y),roof:null};
+}
+
+// ---- drive-in parking decks: a single-helix multi-storey car park -----------------
+// In the deck's own frame u runs along the street side (0..L) and v away from the street
+// (0..W). A core wall splits it into two lanes between turn zones at each end. Lane A
+// (street side) is flat on every level; lane B is a ramp that climbs one floor toward
+// u=0, so a lap — along A, round the far turn, up B, round the near turn — goes up a
+// level. The gate is in the street wall of lane A on the ground floor.
+const DECK_FH=40,DECK_T=140,DECK_WALL=8,DECK_CORE=12,DECK_SLAB=3,DECK_STEP=12;
+function deckUV(b,x,y){const D=b.deck,dx=x-D.ox,dy=y-D.oy;return{u:dx*D.ux+dy*D.uy,v:dx*D.vx+dy*D.vy};}
+function deckXY(b,u,v){const D=b.deck;return{x:D.ox+u*D.ux+v*D.vx,y:D.oy+u*D.uy+v*D.vy};}
+// heights of every surface you can stand on at (u,v), lowest first
+function deckLevels(b,u,v){
+  const D=b.deck,out=[];
+  if(v>D.W/2&&u>DECK_T&&u<D.L-DECK_T){const f=(D.L-DECK_T-u)/(D.L-2*DECK_T);for(let k=0;k<D.n;k++)out.push(b.base+(k+f)*DECK_FH);}
+  else for(let k=0;k<=D.n;k++)out.push(b.base+k*DECK_FH);
+  return out;
+}
+// the surface under something at height z (it can be up to a step above, to climb a ramp)
+// and the underside of the one above it
+function deckSurface(b,x,y,z){
+  const{u,v}=deckUV(b,x,y),L=deckLevels(b,u,v);let i=0;
+  while(i+1<L.length&&L[i+1]<=z+DECK_STEP)i++;
+  return{g:L[i]+(i===L.length-1&&L[i]>=b.top-1?1.3:0),ceil:i+1<L.length?L[i+1]-DECK_SLAB:Infinity,level:i};
+}
+// walls inside and around a deck, for something of radius r at height z
+function deckBlocked(b,x,y,z,r,big=false){
+  const D=b.deck,{u,v}=deckUV(b,x,y);
+  if(z>b.top+8)return false;                                              // above it all
+  if(u>DECK_T-r&&u<D.L-DECK_T+r&&Math.abs(v-D.W/2)<DECK_CORE/2+r)return true;   // the core wall
+  if(u>DECK_WALL+r&&u<D.L-DECK_WALL-r&&v>DECK_WALL+r&&v<D.W-DECK_WALL-r)return false;
+  return big||!(z<b.base+DECK_FH*.5&&u>D.g0+r&&u<D.g1-r&&v<D.W/2);          // outer walls, except the gate
+}
+// Something solid at (x,y) for a body of half-size hl×hw whose floor is at z: a building
+// below its roofline, or a deck's walls. `margin` is how far below the roof still counts.
+function solidAt(x,y,hl,hw,z,margin=2,big=false){
+  const r=Math.max(hl,hw)*.78,a0=Math.floor((x-r-5)/BGRID),a1=Math.floor((x+r+5)/BGRID),c0=Math.floor((y-r-5)/BGRID),c1=Math.floor((y+r+5)/BGRID);
+  for(let gx=a0;gx<=a1;gx++)for(let gy=c0;gy<=c1;gy++){const l=bgrid.get(hkey(gx,gy));if(!l)continue;
+    for(const b of l){if(x<b.x-r-5||x>b.x+b.w+r+5||y<b.y-r-5||y>b.y+b.h+r+5)continue;
+      const cx=clamp(x,b.x,b.x+b.w),cy=clamp(y,b.y,b.y+b.h);if(Math.hypot(x-cx,y-cy)>=r)continue;
+      if(b.deck?deckBlocked(b,x,y,z,r,big):z<b.top-margin)return b;}}
+  return null;
+}
 
 const TYPES={
   // real widths (a compact is 1.8 m across, a bus 2.55 m); lengths were already right
@@ -907,7 +976,6 @@ function lotFree(R,pad=14,allowYard=false){
   if(overlapsBuilding(x,y,w,h,pad))return false;
   if(!rectClearOfRoads(x,y,w,h,26))return false;
   if(RAMPS.some(r=>overlapRect(R,{x:r.x-r.rad,y:r.y-r.rad,w:2*r.rad,h:2*r.rad},110)))return false;
-  if(DECK_RAMPS.some(r=>overlapRect(R,{x:r.x-r.rad,y:r.y-r.rad,w:2*r.rad,h:2*r.rad},10)))return false;
   if(MECHANICS.some(m=>overlapRect(R,m.pad,40)))return false;
   if(LOTS.some(l=>overlapRect(R,l,pad)))return false;
   if(PARKED.some(v=>v.x>x-34&&v.x<x+w+34&&v.y>y-34&&v.y<y+h+34))return false;
@@ -920,7 +988,6 @@ function frontSide(x,y,w,h){
   const dx=ns.x-(x+w/2),dy=ns.y-(y+h/2);
   return Math.abs(dx)/w>Math.abs(dy)/h?(dx<0?2:3):(dy<0?0:1);
 }
-const FRONT_N=[[0,-1],[0,1],[-1,0],[1,0]];
 function fillBuilding(R,o){
   const b={x:R.x,y:R.y,w:R.w,h:R.h,roof:.3,kind:'block',fill:true,...o};
   b.front=frontSide(b.x,b.y,b.w,b.h);
@@ -963,27 +1030,8 @@ function addJunkLot(R,k,fr){
   for(let i=0;i<nw;i++){const x=R.x+20+fr()*(R.w-40),y=R.y+20+fr()*(R.h-40);if(L.wrecks.some(q=>Math.hypot(q.x-x,q.y-y)<36))continue;L.wrecks.push({x,y,a:fr()*6.28,col:PAINT[Math.floor(fr()*PAINT.length)],stack:k==='scrap'&&fr()<.3,flat:fr()<.35});}
   LOTS.push(L);clearTreesIn(R);return L;
 }
-function addDeck(R,fr){
-  // the ramp runs out from one side and rises to the roof edge; try the street side first
-  const levels=2+(fr()<.4?1:0),len=Math.round(levels*30*3.6+60),wid=52,f=frontSide(R.x,R.y,R.w,R.h),order=[f,f^1,(f+2)%4,((f+2)%4)^1];
-  for(const side of order){
-    const[nx,ny]=FRONT_N[side],along=side<2?R.w:R.h,off=Math.max(wid/2+4,Math.min(along-wid/2-4,along*(fr()<.5?.22:.78)));
-    const ex=side<2?R.x+off:(side===2?R.x:R.x+R.w),ey=side<2?(side===0?R.y:R.y+R.h):R.y+off;
-    const RR={x:Math.min(ex,ex+nx*len)-wid/2*Math.abs(ny),y:Math.min(ey,ey+ny*len)-wid/2*Math.abs(nx),w:Math.abs(nx)*len+Math.abs(ny)*wid,h:Math.abs(ny)*len+Math.abs(nx)*wid};
-    const probe={x:RR.x-(nx<0?75:0),y:RR.y-(ny<0?75:0),w:RR.w+(nx?75:0),h:RR.h+(ny?75:0)};
-    if(!lotFree(probe,6))continue;
-    const b=fillBuilding(R,{color:'#a9aba3',levels,H:levels*30,deck:true,noProps:true,shop:false});
-    b.rampSide=side;
-    const h=Math.atan2(-ny,-nx),cx=ex+nx*len/2,cy=ey+ny*len/2,endZ=terrainHeight(ex,ey);
-    const cap=b.top+1.3-endZ;
-    DECK_RAMPS.push({x:cx,y:cy,h,ca:Math.cos(h),sa:Math.sin(h),len,wid,height:cap*len/(len-40),cap,deck:b.id,rad:Math.hypot(len,wid)/2,corners:[[-len/2,-wid/2],[len/2,-wid/2],[len/2,wid/2],[-len/2,wid/2]].map(([lx,ly])=>({x:cx+Math.cos(h)*lx-Math.sin(h)*ly,y:cy+Math.sin(h)*lx+Math.cos(h)*ly}))});
-    LOTS.push({k:'deckramp',...RR});LOTS.push({k:'apron',x:nx<0?RR.x-75:nx>0?RR.x+RR.w:RR.x,y:ny<0?RR.y-75:ny>0?RR.y+RR.h:RR.y,w:nx?75:RR.w,h:ny?75:RR.h});clearTreesIn(R);clearTreesIn(RR);
-    return b;
-  }
-  return null;
-}
 const STORE_COLS=['#c8b59a','#b7a48d','#9fa8a0','#c4a383','#a9b0b5','#d0c3a8'];
-const FILL_CAP={deck:9,vacant:80,scrap:55,plaza:30,bank:12};
+const FILL_CAP={vacant:80,scrap:55,plaza:30,bank:12};
 // city density: full / medium / light / off thin out the generated fill (both sides
 // build with the same setting, so the city still matches).
 const FILL_DENSITIES={full:1,medium:.6,light:.3,off:0};
@@ -1001,15 +1049,14 @@ function placeFillRaw(R,type,fr){
     case'house':return fillBuilding(R,{color:['#b9a58c','#a8b0a4','#c2b8a3','#9fa7ad','#b39a86','#c9c0ae'][Math.floor(fr()*6)],levels:1+(fr()<.4?1:0),house:true,shop:false});
     case'warehouse':return fillBuilding(R,{color:['#8f9a99','#7d8784','#9a948a'][Math.floor(fr()*3)],levels:1,kind:'warehouse',shop:false,H:70+fr()*30});
     case'parking':return addParking(R,fr);
-    case'deck':return addDeck(R,fr);
     case'yard':case'scrap':case'vacant':return addJunkLot(R,type,fr);
     case'plaza':{const L={k:'plaza',...R};LOTS.push(L);clearTreesIn(R);return L;}
   }
 }
-const FILL_SIZE={store:[100,150,110,170],bank:[150,210,130,180],house:[100,135,90,125],warehouse:[300,560,240,420],parking:[260,480,220,360],deck:[330,440,300,380],yard:[90,150,80,130],scrap:[300,520,260,420],vacant:[160,320,140,260],plaza:[160,280,160,280]};
+const FILL_SIZE={store:[100,150,110,170],bank:[150,210,130,180],house:[100,135,90,125],warehouse:[300,560,240,420],parking:[260,480,220,360],yard:[90,150,80,130],scrap:[300,520,260,420],vacant:[160,320,140,260],plaza:[160,280,160,280]};
 const FILL_MIX={
-  downtown:[['parking',.3],['deck',.2],['store',.22],['bank',.06],['plaza',.14],['vacant',.08]],
-  uptown:[['store',.24],['bank',.04],['parking',.24],['deck',.08],['house',.2],['plaza',.08],['vacant',.04],['yard',.08]],
+  downtown:[['parking',.4],['store',.3],['bank',.06],['plaza',.16],['vacant',.08]],
+  uptown:[['store',.24],['bank',.04],['parking',.32],['house',.2],['plaza',.08],['vacant',.04],['yard',.08]],
   residential:[['house',.52],['yard',.22],['store',.12],['parking',.06],['vacant',.06],['bank',.02]],
   suburb:[['house',.58],['yard',.26],['store',.08],['vacant',.08]],
   industrial:[['scrap',.3],['warehouse',.22],['parking',.18],['vacant',.2],['store',.05],['yard',.05]],
@@ -1127,7 +1174,7 @@ function* buildLanes(S){
   const inLot=(x,y,self)=>{const a=LG.get(hkey(Math.floor(x/LCELL),Math.floor(y/LCELL)));if(a)for(const l of a)if(l!==self&&inRect(x,y,l,4))return true;return false;};
   const fields=LOTS.filter(l=>l.k==='field'),fieldAt=(x,y)=>fields.length>0&&fields.some(l=>inRect(x,y,l,-6));
   const roadAt=(x,y,pad)=>forSamplesNear(x,y,90+pad,q=>Math.hypot(q.x-x,q.y-y)<q.half+pad);
-  const fixed=[...RAMPS.map(r=>({x:r.x-r.rad-14,y:r.y-r.rad-14,w:2*r.rad+28,h:2*r.rad+28,r})),...DECK_RAMPS.map(r=>({x:r.x-r.rad-10,y:r.y-r.rad-10,w:2*r.rad+20,h:2*r.rad+20,r})),...MECHANICS.map(m=>({x:m.pad.x-10,y:m.pad.y-10,w:m.pad.w+20,h:m.pad.h+20}))];
+  const fixed=[...RAMPS.map(r=>({x:r.x-r.rad-14,y:r.y-r.rad-14,w:2*r.rad+28,h:2*r.rad+28,r})),...MECHANICS.map(m=>({x:m.pad.x-10,y:m.pad.y-10,w:m.pad.w+20,h:m.pad.h+20}))];
   const blocked=(x,y,self)=>!inRect(x,y,B,-15)||(self.b?!inRect(x,y,self.R,6):true)&&overlapsBuilding(x-7,y-7,14,14,0)||inLot(x,y,self.lot)||overlapsReserved(x-4,y-4,8,8)||
     fixed.some(f=>inRect(x,y,f,0)&&(!f.r||inRampRect(f.r,x,y,14)!==null||!f.r.len));
   // a leg from a to b is clear: off buildings, lots and roads (except where it meets the road at b)
@@ -1298,7 +1345,7 @@ function buildProps(){
     }
   }
   // junk in yards and scrap yards, trolleys in car parks, benches on plazas
-  const lotSpot=(x,y,d)=>!overlapsBuilding(x-6,y-6,12,12,2)&&propFree(x,y,d)&&!PARKED.some(v=>Math.abs(v.x-x)<30&&Math.abs(v.y-y)<30)&&!DECK_RAMPS.some(r=>inRampRect(r,x,y,8)!==null);
+  const lotSpot=(x,y,d)=>!overlapsBuilding(x-6,y-6,12,12,2)&&propFree(x,y,d)&&!PARKED.some(v=>Math.abs(v.x-x)<30&&Math.abs(v.y-y)<30);
   const JUNK={yard:[['tires',.25],['appliance',.2],['pallet',.15],['barrel',.12],['bags',.14],['bin',.08],['crate',.06]],
     scrap:[['tires',.45],['barrel',.2],['pallet',.15],['appliance',.12],['crate',.08]],vacant:[['tires',.3],['bags',.25],['appliance',.2],['pallet',.15],['cone',.1]]};
   for(const L of LOTS){
@@ -1487,7 +1534,7 @@ function finalize(u){
   if(yard.w>0)addArea(yard,1.6,'yard');
   for(const l of LOTS)if(l.k==='parking'||l.k==='plaza'||l.k==='scrap')addArea(l,1.6,'lot');
   for(const m of MECHANICS)addArea(m.pad,1.7,'mech');
-  for(const r of RAMPS)addRampCell(r);for(const r of DECK_RAMPS)addRampCell(r);
+  for(const r of RAMPS)addRampCell(r);
   let h=2166136261;const mix=v=>{h=Math.imul(h^(Math.round(v*4)|0),16777619);};
   for(const b of buildings){mix(b.x);mix(b.y);mix(b.w);mix(b.h);mix(b.top);}
   for(const r of roadPaths)if(!r.foreign){mix(r.len);mix(r.width);}
@@ -1548,7 +1595,7 @@ function commitUnit(u){
   linkUnit(u);
   tag(C.buildings,u,buildings);for(const b of C.buildings)gridBuilding(bgrid,b);
   for(const b of C.buildings)for(let gx=Math.floor(b.x/BGRID);gx<=Math.floor((b.x+b.w)/BGRID);gx++)for(let gy=Math.floor(b.y/BGRID);gy<=Math.floor((b.y+b.h)/BGRID);gy++)u.cells.b.push(hkey(gx,gy));
-  tag(C.trees,u,trees);tag(C.lamps,u,lamps);tag(C.roadPieces,u,roadPieces);tag(C.LOTS,u,LOTS);tag(C.DECK_RAMPS,u,DECK_RAMPS);tag(C.LANES,u,LANES);
+  tag(C.trees,u,trees);tag(C.lamps,u,lamps);tag(C.roadPieces,u,roadPieces);tag(C.LOTS,u,LOTS);tag(C.LANES,u,LANES);
   tag(C.RAMPS,u,RAMPS);tag(C.MECHANICS,u,MECHANICS);tag(C.RACES,u,RACES);tag(C.SIGNALS,u,SIGNALS);tag(C.PROPS,u,PROPS);
   for(const p of C.PROPS)propById.set(p.id,p);for(const r of C.RAMPS)rampById.set(r.id,r);for(const R of C.RACES)raceById.set(R.id,R);for(const S of C.SIGNALS)signalById.set(S.id,S);
   mergeGrid(C.PGRID,PGRID,u,u.cells.p);mergeGrid(C.AGRID,AGRID,u,u.cells.a);mergeGrid(C.RGRID,RGRID,u,u.cells.r);mergeGrid(C.LGRID,LGRID,u,u.cells.l);
@@ -1579,7 +1626,7 @@ function unloadUnit(u){
   while(roadPaths.length&&roadPaths[roadPaths.length-1]===undefined){const s=roadPaths.length-1;roadPaths.length=s;const i=freeSlots.indexOf(s);if(i>=0)freeSlots.splice(i,1);}
   for(const r of roadPaths)if(r)r.junctions=r.junctions.filter(j=>!slots.has(j.to));
   const mine=it=>it._u!==u;
-  for(const a of[buildings,trees,lamps,roadPieces,LOTS,DECK_RAMPS,RAMPS,MECHANICS,RACES,SIGNALS,PROPS,LANES])filterInPlace(a,mine);
+  for(const a of[buildings,trees,lamps,roadPieces,LOTS,RAMPS,MECHANICS,RACES,SIGNALS,PROPS,LANES])filterInPlace(a,mine);
   const clean=(G,keys)=>{for(const k of new Set(keys)){const l=G.get(k);if(!l)continue;filterInPlace(l,mine);if(!l.length)G.delete(k);}};
   clean(roadHash,u.cells.road);clean(bgrid,u.cells.b);clean(PGRID,u.cells.p);clean(AGRID,u.cells.a);clean(RGRID,u.cells.r);clean(LGRID,u.cells.l);
   for(const p of u.props)propById.delete(p.id);for(const r of u.ramps)rampById.delete(r.id);for(const R of u.races)raceById.delete(R.id);
@@ -1667,7 +1714,7 @@ export function buildWorld(seed,options={}){
   WORLD_SEED=normalizeCitySeed(seed||randomSeedName());SEED_NUM=hashSeed(WORLD_SEED);
   setCtx(GLOBAL);
   units.clear();LAYOUTS.clear();freeSlots.length=0;SETTLE.clear();HWAYS.clear();terrainHeightCache.clear();
-  for(const a of[buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,DECK_RAMPS,PROPS,SIGNALS,parks,RUNWAYS,LANES,vehicles,peds])a.length=0;
+  for(const a of[buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,PROPS,SIGNALS,parks,RUNWAYS,LANES,vehicles,peds])a.length=0;
   for(const m of[roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,surfCache,vehicleById,propById,rampById,raceById,signalById])m.clear();
   roadGraph=null;nextVehicleId=1;Object.assign(SPAWN,{x:0,y:0,a:0,pk:-1});
   const S0=settlement(0,0),u={key:S0.key,num:S0.num,box:S0.box,S:S0,spawn:true,spawnPin:!!options.pinSpawn,kind:'settlement',state:'pending'};
@@ -1692,6 +1739,7 @@ export {
   rgbaColor,shade,buildings,trees,lamps,roadPaths,roadPieces,RUNWAYS,RACES,
   randomSeedName,terrainHeight,districtFor,sampleRoad,rectClearOfRoads,onOtherRoad,nearestRoadSample,
   hitBuilding,surfaceOffset,surfZ,MECHANICS,RAMPS,rampHeight,rampAt,physGround,groundZ,BGRID,bgrid,roofAt,playerGround,
-  districtAt,townAt,regionName,TYPES,PAINT,addVehicle,vehCircles,findRoute,PROPS,propsNear,areaKind,LOTS,DECK_RAMPS,
+  deckUV,deckXY,deckLevels,deckSurface,deckBlocked,solidAt,DECK_FH,DECK_T,DECK_WALL,DECK_CORE,DECK_SLAB,DECK_STEP,
+  districtAt,townAt,regionName,TYPES,PAINT,addVehicle,vehCircles,findRoute,PROPS,propsNear,areaKind,LOTS,
   SIGNALS,signalState,routePoints,settlement,highway,settlementsNear,roadSpotNear,layoutAt,areasAt,LANES,onLane
 };

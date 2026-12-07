@@ -271,8 +271,11 @@ test('street props: cars knock things over (and are slowed), slow bumps are bloc
   assert.ok(sim.knocked.has(lamp.id), 'at speed it goes over');
   Object.assign(v, { speed: 0, vx: 0, vy: 0 }); sim.interact('local'); run({}, 3);
   assert.ok(!P.vehicle, 'on foot');
-  const bin = W.PROPS.find(p => p.k === 'bin' && !sim.knocked.has(p.id) && p.nx !== undefined);
-  P.x = bin.x + bin.nx * 30; P.y = bin.y + bin.ny * 30; P.vx = P.vy = 0; run({ f: 1, h: Math.atan2(-bin.ny, -bin.nx), run: true }, 40);
+  // a bin with open pavement on the side we run in from
+  const clear = (p, k) => !W.solidAt(p.x + p.nx * k, p.y + p.ny * k, 10, 9, 0, 6);
+  const bin = W.PROPS.find(p => p.k === 'bin' && !sim.knocked.has(p.id) && p.nx !== undefined && (clear(p, 30) || clear(p, -30)));
+  const k = clear(bin, 30) ? 30 : -30;
+  P.x = bin.x + bin.nx * k; P.y = bin.y + bin.ny * k; P.z = undefined; P.vx = P.vy = 0; run({ f: 1, h: Math.atan2(-bin.ny * k, -bin.nx * k), run: true }, 40);
   assert.ok(sim.knocked.has(bin.id), 'running into a bin punts it');
 });
 
@@ -330,12 +333,12 @@ test('roadblocks: four stars put police cars across the road ahead, and they bus
 // ---------------------------------------------------------------- v10.2
 import { FOOT_RUN, FOOT_WALK, strideRate } from '../src/physics.js';
 
-test('urban fill: shops, banks, malls, decks, parking, yards — clear of roads, buildings and each other', () => {
+test('urban fill: shops, banks, malls, parking, yards — clear of roads, buildings and each other', () => {
   W.buildWorld('harbor-falcon-42', { render: false });
   const fill = W.buildings.filter(b => b.fill), core = W.buildings.filter(b => !b.fill);
   const n = k => fill.filter(b => b[k]).length;
   assert.equal(n('mall'), 2, 'two shopping centres'); assert.ok(n('store') > 25, 'corner stores'); assert.ok(n('bank') >= 3 && n('bank') <= 12, 'a few banks');
-  assert.ok(n('deck') >= 2, 'parking decks'); assert.ok(n('house') > 40, 'houses');
+  assert.ok(W.buildings.filter(b => b.deck).length >= 2, 'drive-in car parks downtown'); assert.ok(n('house') > 40, 'houses');
   const lots = k => W.LOTS.filter(l => l.k === k).length;
   for (const k of ['parking', 'yard', 'scrap', 'vacant', 'plaza']) assert.ok(lots(k) > 0, `has ${k} lots`);
   const ov = (a, b, p = 0) => a.x < b.x + b.w + p && a.x + a.w > b.x - p && a.y < b.y + b.h + p && a.y + a.h > b.y - p;
@@ -350,19 +353,44 @@ test('urban fill: shops, banks, malls, decks, parking, yards — clear of roads,
   assert.ok(W.buildings.every(b => b.front >= 0 && b.front <= 3), 'every building knows which side faces the street');
 });
 
-test('urban fill: every parking deck can be driven up onto the roof', () => {
+// Put the player's car on the street outside a car park's gate and steer it round the helix to
+// the roof with a simple waypoint autopilot. Returns the highest level reached.
+function deckLap(sim, run, P, b) {
+  const D = b.deck, v = P.vehicle, A = D.W / 4, B = D.W * 3 / 4, T = W.DECK_T;
+  const out = W.deckXY(b, (D.g0 + D.g1) / 2, -60), inn = W.deckXY(b, (D.g0 + D.g1) / 2, 60);
+  Object.assign(v, { x: out.x, y: out.y, a: Math.atan2(inn.y - out.y, inn.x - out.x), speed: 0, vx: 0, vy: 0, z: undefined, air: false, damage: 0 });
+  const wp = [[(D.g0 + D.g1) / 2, A]];
+  for (let k = 0; k < D.n; k++) wp.push([D.L - T - 40, A], [D.L - T / 2, A + 40], [D.L - T / 2, B - 40], [D.L - T - 20, B], [T + 20, B], [T / 2, B - 40], [T / 2, A + 40], [T + 40, A]);
+  let wi = 0, top = 0;
+  for (let t = 0; t < 30 * 240 && wi < wp.length; t++) {
+    const q = W.deckXY(b, wp[wi][0], wp[wi][1]), dx = q.x - v.x, dy = q.y - v.y;
+    if (Math.hypot(dx, dy) < 45) { wi++; continue; }
+    const err = W.angleWrap(Math.atan2(dy, dx) - v.a);
+    run({ f: Math.abs(v.speed) > 140 ? 0 : .7, s: Math.max(-1, Math.min(1, err * 2.2)) }, 1);
+    top = Math.max(top, W.deckSurface(b, v.x, v.y, v.z ?? 0).level);
+  }
+  return top;
+}
+
+test('car parks: drive in through the gate and lap up every level to the roof', () => {
   const { sim, P, run } = wantedSim(4);
   run({}, 3);
   const car = sim.pkMap.get(W.SPAWN.pk); P.x = car.x + 15; P.y = car.y; sim.interact('local');
-  assert.ok(W.DECK_RAMPS.length >= 2);
-  for (const r of W.DECK_RAMPS) {
-    const b = W.buildings.find(q => q.id === r.deck), v = P.vehicle;
-    Object.assign(v, { x: r.x - r.ca * (r.len / 2 + 45), y: r.y - r.sa * (r.len / 2 + 45), a: r.h, speed: 60, vx: r.ca * 60, vy: r.sa * 60, z: undefined, air: false, damage: 0 });
-    let roof = false;
-    for (let i = 0; i < 150 && !roof; i++) { run({ f: .6 }, 1); roof = v.onRoof && v.x > b.x && v.x < b.x + b.w && v.y > b.y && v.y < b.y + b.h; }
-    assert.ok(roof, `deck ${b.id}: drove up the ramp onto the roof`);
-    assert.ok(Math.abs(v.z - (b.top + 1.3)) < 6, `and is driving on the roof deck (z ${v.z.toFixed(1)} vs ${(b.top + 1.3).toFixed(1)})`);
+  const decks = W.buildings.filter(b => b.deck);
+  assert.ok(decks.length >= 2, `car parks in town (${decks.length})`);
+  for (const b of decks) {
+    const v = P.vehicle, lvl = deckLap(sim, run, P, b);
+    assert.equal(lvl, b.deck.n, `deck ${b.id}: reached the roof (level ${lvl} of ${b.deck.n})`);
+    assert.ok(W.inRect(v.x, v.y, b, 0) && v.onRoof && Math.abs(v.z - (b.top + 1.3)) < 6, `deck ${b.id}: driving on the roof (z ${v.z?.toFixed(1)} vs ${(b.top + 1.3).toFixed(1)})`);
+    assert.ok(v.damage < 20, `deck ${b.id}: without hitting much (${v.damage.toFixed(1)})`);
   }
+  // the walls hold: nothing gets in except through the gate, and the core splits the lanes
+  const b = decks[0], D = b.deck, side = W.deckXY(b, D.L / 2, -30), mid = W.deckXY(b, D.L / 2, D.W / 2);
+  assert.ok(W.solidAt(side.x + D.vx * 30, side.y + D.vy * 30, 20, 9, b.base, 2), 'the street wall away from the gate is solid');
+  assert.ok(!W.solidAt(W.deckXY(b, (D.g0 + D.g1) / 2, 4).x, W.deckXY(b, (D.g0 + D.g1) / 2, 4).y, 20, 9, b.base, 2), 'the gate is open');
+  assert.ok(W.solidAt(mid.x, mid.y, 20, 9, b.base + W.DECK_FH, 2), 'the core wall is solid on every floor');
+  const lane = W.deckXY(b, D.L / 2, D.W / 4);
+  assert.ok(!W.solidAt(lane.x, lane.y, 20, 9, b.base + W.DECK_FH, 2), 'the lanes are open');
 });
 
 test('on foot: brisker walk, proper run, and a stride that lengthens with speed', () => {
@@ -641,7 +669,7 @@ test('people on roofs: get out of the plane up there, walk about, step off the e
   const P = sim.addPlayer({ id: 'local', name: 'T' }); let q = 0;
   const run = (c, n) => { for (let i = 0; i < n; i++) { sim.queueCmds('local', [{ q: ++q, dt: 1 / 30, f: 0, s: 0, h: 0, ...c }]); sim.tick(1 / 30); } };
   run({}, 2);
-  const b = W.buildings.filter(o => !o.fill && o.kind === 'block' && o.w > 250 && o.h > 180 && o.H > 80 && o.H < 300).sort((m, n) => n.w * n.h - m.w * m.h)[0];
+  const b = W.buildings.filter(o => !o.fill && !o.deck && o.kind === 'block' && o.w > 250 && o.h > 180 && o.H > 80 && o.H < 300).sort((m, n) => n.w * n.h - m.w * m.h)[0];
   const pl = W.vehicles.find(v => v.type === 'plane'), cx = b.x + b.w / 2, cy = b.y + b.h / 2;
   Object.assign(pl, { x: cx, y: cy, a: 0, alt: b.top + 1.3 - W.groundZ(cx, cy), speed: 0, vx: 0, vy: 0 });
   P.vehicle = null; P.x = cx; P.y = cy; P.z = b.top + 1.3; sim.interact('local');
@@ -675,17 +703,27 @@ test('snapshot carries feet height for you and for other players', () => {
   assert.equal(s.players[1].z, undefined, 'and one on the ground');
 });
 
-test('cars on roofs: drive up a parking deck, get out on the roof, get back in', () => {
+test('car parks: get out on a level and on the roof, walk about, get back in', () => {
   const { sim, P, run } = wantedSim(6);
   run({}, 3);
   const car = sim.pkMap.get(W.SPAWN.pk); P.x = car.x + 15; P.y = car.y; sim.interact('local');
-  const r = W.DECK_RAMPS[0], b = W.buildings.find(q => q.id === r.deck), v = P.vehicle;
-  Object.assign(v, { x: r.x - r.ca * (r.len / 2 + 45), y: r.y - r.sa * (r.len / 2 + 45), a: r.h, speed: 60, vx: r.ca * 60, vy: r.sa * 60, z: undefined, air: false, damage: 0 });
-  let roof = false; for (let i = 0; i < 150 && !roof; i++) { run({ f: .6 }, 1); roof = v.onRoof && W.inRect(v.x, v.y, b, 0); }
-  assert.ok(roof, 'up on the deck');
+  const b = W.buildings.find(q => q.deck), v = P.vehicle;
+  deckLap(sim, run, P, b);
+  assert.ok(v.onRoof && W.inRect(v.x, v.y, b, 0), 'up on the roof');
   run({ f: 0, run: true }, 45); sim.interact('local');
   assert.equal(P.vehicle, null, 'out of the car on the roof');
-  assert.ok(Math.abs(P.z - (b.top + 1.3)) < 2, 'standing on the deck roof');
+  assert.ok(Math.abs(P.z - (b.top + 1.3)) < 2, `standing on the roof (z ${P.z?.toFixed(1)})`);
   run({}, 10); sim.interact('local');
-  assert.equal(P.vehicle, v, 'and back in');
+  assert.ok(P.vehicle, 'and back in (ours, or one parked up there beside it)');
+  assert.ok(Math.abs(P.vehicle.z - (b.top + 1.3)) < 3, 'a car on the roof, not one on the street below');
+  // a middle level: park in lane A on level 1 and get out there
+  const w = P.vehicle, D = b.deck, at = W.deckXY(b, D.L / 2, D.W / 4), h1 = b.base + W.DECK_FH;
+  Object.assign(w, { x: at.x, y: at.y, z: h1, speed: 0, vx: 0, vy: 0, a: Math.atan2(D.uy, D.ux), air: false });
+  run({ f: 0 }, 20);
+  assert.ok(Math.abs(w.z - h1) < 3, `the car stays on level 1 (z ${w.z?.toFixed(1)} vs ${h1})`);
+  sim.interact('local');
+  assert.equal(P.vehicle, null, 'out on level 1');
+  assert.ok(Math.abs(P.z - h1) < 3, `standing on level 1, not the roof or the street (z ${P.z?.toFixed(1)})`);
+  run({ f: 1, h: Math.atan2(D.uy, D.ux) }, 30);
+  assert.ok(Math.abs(P.z - h1) < 3 && W.inRect(P.x, P.y, b, 0), 'walks along the level under the floor above');
 });

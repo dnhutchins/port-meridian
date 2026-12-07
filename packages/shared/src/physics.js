@@ -4,7 +4,7 @@
 // replay unacknowledged commands after a correction and land in the same place.
 import {
   TYPES, WORLD_LIMIT, clamp, angleWrap, hitBuilding, playerGround, groundZ, physGround,
-  surfaceOffset, vehCircles, rampAt, roofAt
+  surfaceOffset, vehCircles, rampAt, roofAt, solidAt
 } from './world.js';
 
 export const STUNT_G = 185;          // gravity in world units/s² (arcade-floaty, ~1.9 g)
@@ -71,6 +71,7 @@ function verticalPhysics(v, cmd, dt, hooks) {
     return;
   }
   v.vz -= STUNT_G * dt; v.z += v.vz * dt; v.airT += dt; v.airMax = Math.max(v.airMax, v.z - G.g);
+  if (G.ceil !== undefined && v.z + 15 > G.ceil) { v.z = G.ceil - 15; if (v.vz > 0) v.vz = 0; }   // inside a parking deck: the floor above
   const hs = Math.hypot(v.vx, v.vy) || 1, air = clamp(cmd.f, -1, 1) * .2;
   v.pitch += (clamp(Math.atan2(v.vz, hs) * .85 + air, -.75, .75) - v.pitch) * (1 - Math.exp(-dt * 2.2));
   v.roll *= Math.exp(-dt * 1.5);
@@ -142,8 +143,8 @@ export function stepVehicle(v, cmd, dt, hooks) {
   let blocked = false;
   if (v.type === 'plane') { const b = hitBuilding(nx, ny, 32, 25); blocked = !!b && groundZ(nx, ny) + v.alt < b.top - 2; }   // a wall only below the roofline
   else {
-    const b = hitBuilding(nx, ny, s.length * .42, s.width * .45);
-    blocked = !!b && v.z < b.top - 2;                                // below the roofline: it's a wall
+    // below a roofline a building is a wall; a parking deck has its own walls and a gate (too low for buses and trucks)
+    blocked = !!solidAt(nx, ny, s.length * .42, s.width * .45, v.z, 2, v.type === 'bus' || v.type === 'truck');
     if (!blocked && playerGround(nx, ny, v.z).g - v.z > 7) blocked = true; // side or back of a ramp
   }
   if (blocked) {
@@ -177,7 +178,7 @@ export function stepFoot(P, cmd, dt, hooks) {
   // roofline a building is a wall; walk off an edge and you drop. P.z undefined = on the ground.
   const nx = P.x + P.vx * dt, ny = P.y + P.vy * dt, z0 = footZ(P);
   const under = (x, y) => { const G = playerGround(x, y, z0); return G.g + G.surf; };
-  const wall = (x, y) => { const b = hitBuilding(x, y, 10, 9); return !!b && z0 < b.top - 6; };
+  const wall = (x, y) => !!solidAt(x, y, 10, 9, z0, 6);
   if (!wall(nx, P.y) && under(nx, P.y) - z0 < 7) P.x = clamp(nx, -LIM, LIM); else P.vx = 0;
   if (!wall(P.x, ny) && under(P.x, ny) - z0 < 7) P.y = clamp(ny, -LIM, LIM); else P.vy = 0;
   const g = under(P.x, P.y);

@@ -1,5 +1,22 @@
 # Changelog
 
+## v13.1 — Drive-in car parks
+
+The parking decks were shells with an outside ramp to the roof. They are now real multi-storey car parks you drive into and lap up, floor by floor.
+
+### Car parks
+- **A gate off the street and a helix to the roof.** Each floor is one lap: a flat lane along the street side with painted bays, a hairpin at the end, a ramp climbing one floor along the back, and another hairpin into the next floor's lane. The two lanes are split by a solid core wall; low walls round each floor follow the ramps. Three or four floors plus the roof deck, about 55–62 m long and 34–40 m deep.
+- **Everything inside is real.** Parked cars on every floor and the roof are jackable vehicles (about a third of the bays are taken), floors stop you falling through and ceilings stop you bouncing through, and you can get in and out of a car, or walk, on any floor.
+- **Placed with the downtown blocks**, one to three per city (more often near the centre), instead of as fill. The outside ramps, their approach aprons and the fill-deck type are gone.
+- **Drawn as car parks**: floor tops and undersides, ramp slabs, the core wall, columns, low walls with a gap for the gate, a yellow height bar over the entrance, arrows up the ramps, and ceiling lights at night.
+- **Camera.** Inside a car park the chase camera drops under the floor above and pulls in closer, and the camera's wall check treats the open floors as open.
+
+### Fixed
+- Two tests picked a street prop to run into from a side that could be inside a building; they now pick a prop with open ground beside it.
+
+### Compatibility
+- Protocol `15` and generator `13`: the world (car-park placement) and the shared physics changed, so 13.0 clients can't join 13.1 servers or the other way round. Profiles, garages, race records and ghosts carry over (the race routes are unchanged). A few stunt ramps moved to make room for the car parks, so old jump records can be listed under a different ramp; the README's upgrade notes have a one-line command to clear just those.
+
 ## v13.0 — Clean-up and sanity pass
 
 No new features. A review of the code after the v12 run of changes, removing what no longer earns its place and fixing the few things that no longer made sense. The generated world is identical to 12.1.3 (checked piece by piece across three seeds, with a scripted play session), and protocol `14` is unchanged, so 12.1.3 and 13.0 clients and servers work together.
