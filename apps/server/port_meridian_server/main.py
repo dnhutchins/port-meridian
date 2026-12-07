@@ -36,7 +36,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="Port Meridian Game Server",
-    version="0.8.3",
+    version="0.8.4",
     description="Python-authoritative simulation server for Port Meridian multiplayer.",
     lifespan=lifespan,
 )

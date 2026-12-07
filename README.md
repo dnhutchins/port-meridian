@@ -1,6 +1,6 @@
-# Port Meridian v8.3 — Bare Docker deployment
+# Port Meridian v8.4 — Bare Docker deployment
 
-This package is the Docker deployment edition of Port Meridian v8.3. It deliberately does **not** require Docker Swarm or Docker Compose. It builds two ordinary Docker images and starts them with `docker run`:
+This package is the Docker deployment edition of Port Meridian v8.4. It deliberately does **not** require Docker Swarm or Docker Compose. It builds two ordinary Docker images and starts them with `docker run`:
 
 - `port-meridian-server`: Python 3.12, FastAPI, WebSockets, and the authoritative simulation.
 - `port-meridian-client`: Nginx serving the built browser client.
@@ -20,6 +20,30 @@ In host mode:
 
 An optional `bridge` mode is included for hosts where ordinary Docker bridge networking works. Host mode is recommended for the constrained-kernel environment described for this deployment.
 
+## Third-person camera (v8.4)
+
+Third-person is now the default camera perspective, both on foot and while driving/flying. On foot, the animated player character is rendered in the world. Occupied vehicles are visible from behind rather than replaced by the cockpit overlay. Press **V** to switch to first-person and press it again to return to third-person; touchscreen users have a **VIEW** button.
+
+The camera follows with a shoulder offset and checks terrain/building volumes to avoid clipping through nearby geometry. The camera is still entirely client-side presentation state.
+
+The v8.3 multiplayer look fix is preserved: local view yaw remains separate from server-authoritative body heading, so snapshots do not pull the camera back. On-foot movement inputs remain relative to the local view direction.
+
+To update an existing bare-Docker deployment, preserve your current `.env.docker` settings, but update the image tags if they are explicitly set:
+
+```dotenv
+PM_SERVER_IMAGE=port-meridian-server:v8.4
+PM_CLIENT_IMAGE=port-meridian-client:v8.4
+```
+
+Replace the project files with this package, then run:
+
+```bash
+./scripts/build-docker.sh
+./scripts/run-docker.sh
+```
+
+The build script reuses the image names from `.env.docker`; the run script replaces the two existing containers. Your Nginx reverse-proxy configuration does not need to change.
+
 ## Requirements
 
 - Linux host with a working Docker Engine/daemon.
@@ -31,19 +55,19 @@ Neither Python, Node.js, npm, Docker Compose, nor Docker Swarm needs to be insta
 
 ## 1. Extract and configure
 
-Copy `port-meridian-v8.3-bare-docker.zip` to the host, then:
+Copy `port-meridian-v8.4-bare-docker.zip` to the host, then:
 
 ```bash
-unzip port-meridian-v8.3-bare-docker.zip
-cd port-meridian-v8.3-bare-docker
+unzip port-meridian-v8.4-bare-docker.zip
+cd port-meridian-v8.4-bare-docker
 cp .env.docker.example .env.docker
 ```
 
 Edit `.env.docker`. For a basic direct-HTTP test:
 
 ```dotenv
-PM_SERVER_IMAGE=port-meridian-server:v8.3
-PM_CLIENT_IMAGE=port-meridian-client:v8.3
+PM_SERVER_IMAGE=port-meridian-server:v8.4
+PM_CLIENT_IMAGE=port-meridian-client:v8.4
 PM_DOCKER_NETWORK_MODE=host
 PM_DOCKER_NETWORK=port-meridian-net
 PM_BUILD_NETWORK=
@@ -84,8 +108,8 @@ From the project root:
 This runs ordinary `docker build` commands. It creates two local images and does not require a registry:
 
 ```text
-port-meridian-server:v8.3
-port-meridian-client:v8.3
+port-meridian-server:v8.4
+port-meridian-client:v8.4
 ```
 
 The default `PM_BUILD_NETWORK=` leaves build networking at Docker's default. This is independent of runtime networking: the containers still use host mode by default. If image-build dependency downloads fail because the host's Docker bridge is also unavailable, build the images on another machine and transfer them with `docker save` / `docker load` as described below. You may also try `PM_BUILD_NETWORK=host`, but some BuildKit configurations require the `network.host` entitlement for host-network builds.
@@ -93,11 +117,11 @@ The default `PM_BUILD_NETWORK=` leaves build networking at Docker's default. Thi
 You can also build manually:
 
 ```bash
-docker build -f Dockerfile.server -t port-meridian-server:v8.3 .
+docker build -f Dockerfile.server -t port-meridian-server:v8.4 .
 docker build \
   -f Dockerfile.client \
   --build-arg VITE_GAME_SERVER_URL= \
-  -t port-meridian-client:v8.3 \
+  -t port-meridian-client:v8.4 \
   .
 ```
 
@@ -108,13 +132,13 @@ The `--network` build option only affects network access during image build step
 If the test host cannot reach image registries/package registries, build the images on another Linux machine of the same CPU architecture, then transfer them:
 
 ```bash
-docker save port-meridian-server:v8.3 port-meridian-client:v8.3 -o port-meridian-v8.3-images.tar
+docker save port-meridian-server:v8.4 port-meridian-client:v8.4 -o port-meridian-v8.4-images.tar
 ```
 
 Copy the tar file to the test host and load it:
 
 ```bash
-docker load -i port-meridian-v8.3-images.tar
+docker load -i port-meridian-v8.4-images.tar
 ```
 
 Ensure the client image was built with the correct `VITE_GAME_SERVER_URL` for the test environment.
@@ -263,4 +287,4 @@ docker logs port-meridian-client
 
 The Python process owns dynamic player, vehicle, traffic, pedestrian, collision, and shared clock state. Room state is held in memory, so run one server container only. Do not start multiple server replicas: they would create independent, unsynchronized rooms.
 
-The browser still generates the deterministic static city and submits its manifest when a room is first created. Courier jobs/economy, towing, garage repairs, stunt scoring, persistence, authentication, reconnect/resume, and full vertical flight/terrain physics are not yet authoritative multiplayer systems. See `CHANGELOG.md` for the v8.3 scope.
+The browser still generates the deterministic static city and submits its manifest when a room is first created. Courier jobs/economy, towing, garage repairs, stunt scoring, persistence, authentication, reconnect/resume, and full vertical flight/terrain physics are not yet authoritative multiplayer systems. See `CHANGELOG.md` for the v8.3/v8.4 scope.

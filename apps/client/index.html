@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>PORT MERIDIAN — v8.3 Python-Authoritative Simulation</title>
+<title>PORT MERIDIAN — v8.4 Third-Person Camera · Python-Authoritative Simulation</title>
 <link rel="stylesheet" href="/src/style.css">
 </head>
 <body>
@@ -22,7 +22,7 @@
     <div class="mapfoot"><span id="mapSeed">PORT MERIDIAN</span><span id="mapCoords">—</span></div>
   </div>
   <div class="objective panel" id="objective"><b>FREE ROAM</b>&nbsp;&nbsp; Find a ride — couriers wanted.</div>
-  <div class="cornerhint">CLICK / DRAG&nbsp; LOOK<br>E&nbsp; ENTER · JACK · C&nbsp; TOW<br>H&nbsp; HORN · R&nbsp; RADIO<br>T&nbsp; SKIP HOUR · G&nbsp; TEXTURES<br>F&nbsp; FULLSCREEN</div>
+  <div class="cornerhint">CLICK / DRAG&nbsp; LOOK<br>E&nbsp; ENTER · JACK · C&nbsp; TOW<br>H&nbsp; HORN · R&nbsp; RADIO<br>T&nbsp; SKIP HOUR · G&nbsp; TEXTURES<br>V&nbsp; CAMERA · F&nbsp; FULLSCREEN</div>
   <div class="bottomleft panel">
     <div class="eyebrow">FIELD CONTROLS</div>
     <div class="keys">
@@ -38,6 +38,7 @@
       <div class="keyrow"><kbd>M</kbd><span>Mute radio</span></div>
       <div class="keyrow"><kbd>T</kbd><span>Skip one hour</span></div>
       <div class="keyrow"><kbd>G</kbd><span>Ground textures</span></div>
+      <div class="keyrow"><kbd>V</kbd><span>Toggle camera</span></div>
       <div class="keyrow"><kbd>C</kbd><span>Call / cancel tow</span></div>
       <div class="keyrow"><kbd>ESC</kbd><span>Pause</span></div>
     </div>
@@ -57,7 +58,7 @@
   </div>
   <div class="touch" id="touch">
     <div class="stick" id="stick"><div class="knob" id="knob"></div></div>
-    <div class="tbtns"><button class="tbtn" data-k="KeyE">ENTER</button><button class="tbtn" data-k="Space">BRAKE</button><button class="tbtn" data-k="KeyH">HORN</button><button class="tbtn" data-k="KeyR">RADIO</button><button class="tbtn" data-k="KeyC">TOW</button></div>
+    <div class="tbtns"><button class="tbtn" data-k="KeyE">ENTER</button><button class="tbtn" data-k="Space">BRAKE</button><button class="tbtn" data-k="KeyH">HORN</button><button class="tbtn" data-k="KeyR">RADIO</button><button class="tbtn" data-k="KeyC">TOW</button><button class="tbtn" data-k="KeyV">VIEW</button></div>
     <button class="tbtn tpause" data-k="Escape">II</button>
   </div>
   <div class="toast" id="toast">Welcome to Port Meridian.</div>
@@ -65,7 +66,7 @@
     <div class="intro">
       <div class="intro-kicker">WELCOME TO THE COAST</div>
       <h1>PORT<br>MERIDIAN.</h1>
-      <p>A procedurally generated waterfront city seen from street level. Walk the sidewalks, take any car off the street, run courier jobs against the clock, or lift off from the airfield in a small plane.</p>
+      <p>A procedurally generated waterfront city with a third-person follow camera. Toggle first-person view whenever you want. Walk the sidewalks, take any car off the street, run courier jobs against the clock, or lift off from the airfield in a small plane.</p>
       <div class="featuregrid">
         <div class="feature"><b>01 / OPEN CITY</b>Hills, a river bluff, a downtown grid and winding districts.</div>
         <div class="feature"><b>02 / GET AROUND</b>Jack any car, truck or bus — or take the plane up.</div>
@@ -88,7 +89,7 @@
         <div class="netroom" id="roomCode">Python simulation · 30 Hz world tick · connect another browser to join the same city.</div>
       </div>
       <button class="start" id="startButton">ENTER THE CITY&nbsp; →</button>
-      <div class="footnote">ON A PHONE OR TABLET: LEFT STICK TO MOVE · DRAG TO LOOK · BUTTONS ON THE RIGHT<br>WASD MOVE / MOUSE LOOK (CLICK OR DRAG) / E ENTER · JACK / H HORN / R RADIO / T SKIP HOUR / ESC PAUSE</div>
+      <div class="footnote">ON A PHONE OR TABLET: LEFT STICK TO MOVE · DRAG TO LOOK · BUTTONS ON THE RIGHT<br>WASD MOVE / MOUSE LOOK (CLICK OR DRAG) / V CAMERA / E ENTER · JACK / H HORN / R RADIO / T SKIP HOUR / ESC PAUSE</div>
     </div>
   </div>
   <div class="overlay hidden" id="pauseOverlay">

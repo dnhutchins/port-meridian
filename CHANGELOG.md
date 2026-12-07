@@ -1,5 +1,18 @@
 # Changelog
 
+## v8.4 — Third-person camera
+
+- Made an over-the-shoulder third-person follow camera the default on foot and in vehicles/aircraft.
+- Added a locally rendered animated player character in third-person mode, using the existing jointed pedestrian model.
+- Occupied vehicles are now rendered as world geometry in third-person; cockpit/dashboard overlays remain available in first-person.
+- Added `V` to toggle between third-person and first-person, including a VIEW button on touch controls.
+- Added camera boom collision checks against building volumes and terrain to reduce camera clipping in tight streets and on hills.
+- Added smoothed camera follow with a slightly offset shoulder perspective and a stable horizon when driving/flying.
+- Preserved local camera-look ownership and multiplayer reconciliation from the v8.3 camera-look hotfix.
+- Updated startup/help text and added regression tests for camera mode, boom clearance, local avatar rendering, and vehicle visibility.
+- Corrected the bare-Docker run script to use `docker run --env` for the allowed-origin setting.
+
+
 ## v8.3 — Python-authoritative simulation
 
 - Moved live player movement, vehicle control/ownership, traffic AI, pedestrian movement, collision checks, damage, and the shared clock into a fixed-step Python simulation.
@@ -26,3 +39,11 @@
 - Replaced the Colyseus backend with FastAPI, Uvicorn, and native JSON WebSockets.
 - Established separate browser client, Python server, and shared protocol/seed packages.
 - Added room/session handling and a first multiplayer player replication path.
+
+## v8.3 camera-look hotfix
+
+- Separated the on-foot first-person camera yaw (`footLookYaw`) from the server-authoritative player/body heading (`player.a`).
+- Incoming multiplayer snapshots continue to reconcile body heading and position without overwriting local camera look.
+- On-foot movement prediction and input packets now use the local view heading, keeping WASD camera-relative while the server remains authoritative for movement.
+- Preserved view direction when entering or exiting a network-owned vehicle; vehicle free-look behavior is unchanged.
+- Added client regression tests for camera/input/reconciliation ownership.

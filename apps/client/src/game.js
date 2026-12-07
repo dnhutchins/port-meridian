@@ -34,16 +34,21 @@ const multiplayer=createMultiplayerClient({
         const v=vehicles.find(item=>item.netId===vehicleId);
         if(v){
           if(previousVehicle&&previousVehicle!==v)previousVehicle.occupied=false;
-          if(!previousVehicle||previousVehicle!==v){lookYaw=angleWrap(player.a-v.a);lookIdle=0;}
+          // Keep local camera orientation independent from server body heading.
+          if(!previousVehicle||previousVehicle!==v){lookYaw=angleWrap(footLookYaw-(snapshot.self.a??v.a));lookIdle=0;}
           currentVehicle=v;v.occupied=true;
         }
       }else if(currentVehicle){
-        player.a=angleWrap(currentVehicle.a+lookYaw);
-        currentVehicle.occupied=false;currentVehicle=null;lookYaw=0;
+        // Preserve the driver's free-look direction when returning to foot view.
+        player.a=angleWrap(snapshot.self.a??currentVehicle.a);
+        footLookYaw=angleWrap(player.a+lookYaw);
+        footLookTouched=false;
+        currentVehicle.occupied=false;currentVehicle=null;lookYaw=0;lookIdle=9;
       }
       if(!networkWarmStart){
         player.x=snapshot.self.x;player.y=snapshot.self.y;player.a=snapshot.self.a;
-        camera.x=player.x;camera.y=player.y;networkWarmStart=true;
+        if(!footLookTouched)footLookYaw=player.a;
+        {const pose=desiredCameraPose();camera.x=pose.x;camera.y=pose.y;camera.z=pose.z;}networkWarmStart=true;
       }
     }
     if(Array.isArray(snapshot.vehicles)){
@@ -100,6 +105,7 @@ function updateNetworkTargets(dt){
     if(!currentVehicle){
       player.x+=(networkSelfTarget.x-player.x)*k;player.y+=(networkSelfTarget.y-player.y)*k;
       player.vx=networkSelfTarget.vx||0;player.vy=networkSelfTarget.vy||0;
+      // Reconcile the server-owned body heading, never the local camera yaw.
       player.a=angleWrap(player.a+angleWrap(networkSelfTarget.a-player.a)*k);
     }
   }
@@ -123,7 +129,7 @@ function publishMultiplayerInput(dt){
   multiplayer.sendInput({
     forward:clamp((keys.KeyW?1:0)-(keys.KeyS?1:0)-touchAxis.y,-1,1),
     steer:clamp((keys.KeyD?1:0)-(keys.KeyA?1:0)+touchAxis.x,-1,1),
-    heading:player.a,
+    heading:currentVehicle?currentVehicle.a:footLookYaw,
     run:!!keys.ShiftLeft,brake:!!keys.ShiftLeft,handbrake:!!keys.Space,
     climb:!!keys.Space,descend:!!keys.KeyX||!!keys.ControlLeft
   });
@@ -705,6 +711,17 @@ function vehCircles(v){
   return out;
 }
 const player={x:3560,y:3400,a:-Math.PI/2,vx:0,vy:0};
+// The local avatar is rendered only in third-person mode. Its transform follows
+// the local predicted player state; multiplayer body heading remains server-owned.
+const localAvatar={x:player.x,y:player.y,a:player.a,phase:0,panic:0,speed:0,ri:2718,
+  shirt:'#397d88',pants:'#27333d',skin:'#c99a76',hair:'#29231f',shoe:'#24282b',
+  sleeve:true,longHair:false,scale:1.02,build:1.02};
+function updateLocalAvatar(dt){
+  localAvatar.x=player.x;localAvatar.y=player.y;localAvatar.a=player.a;
+  localAvatar.speed=Math.hypot(player.vx,player.vy);
+  localAvatar.phase+=dt*localAvatar.speed*.42;
+  localAvatar.panic=0;
+}
 function seedVehicles(){
   const kinds=['compact','compact','compact','sport','pickup','van','truck','bus'];
   let placed=0,tries=0;
@@ -908,7 +925,7 @@ function enterExit(){
   if(riding){
     if(tow&&tow.truck.speed>20){toast('Wait for the truck to stop.');return;}
     const t=tow?tow.truck:null;riding=false;lookYaw=0;
-    if(t){player.x=t.x+Math.cos(t.a+Math.PI/2)*30;player.y=t.y+Math.sin(t.a+Math.PI/2)*30;player.a=t.a;}
+    if(t){player.x=t.x+Math.cos(t.a+Math.PI/2)*30;player.y=t.y+Math.sin(t.a+Math.PI/2)*30;player.a=t.a;footLookYaw=player.a;footLookTouched=false;}
     toast('You hop out of the tow truck.');return;
   }
   if(!currentVehicle&&tow&&dist(player,tow.truck)<60){
@@ -925,7 +942,7 @@ function enterExit(){
     let spot=null;
     for(const side of [-1,1]){const x=v.x+Math.cos(v.a+Math.PI/2)*out*side,y=v.y+Math.sin(v.a+Math.PI/2)*out*side;if(!hitBuilding(x,y,10,9)&&x<riverShoreX(y)-34){spot={x,y};break;}}
     if(!spot)spot={x:v.x-Math.cos(v.a)*(s.length*.5+16),y:v.y-Math.sin(v.a)*(s.length*.5+16)};
-    player.x=clamp(spot.x,30,WORLD.w-30);player.y=clamp(spot.y,30,WORLD.h-30);player.a=angleWrap(v.a+lookYaw);player.vx=player.vy=0;
+    player.x=clamp(spot.x,30,WORLD.w-30);player.y=clamp(spot.y,30,WORLD.h-30);player.a=angleWrap(v.a+lookYaw);footLookYaw=player.a;footLookTouched=false;player.vx=player.vy=0;
     v.occupied=false;v.speed=0;v.throttle=0;currentVehicle=null;lookYaw=0;lastVehicle=v;toast(v.damage>=1?'Back on foot. Press C to call a tow.':'Back on foot.');return;
   }
   const v=nearestVehicle();
@@ -934,7 +951,7 @@ function enterExit(){
   const jacked=!!v.ai;
   if(jacked){v.ai=null;scarePeds(v,160);}
   currentVehicle=v;lastVehicle=v;v.occupied=true;v.steer=0;v.throttle=0;v.speed=0;v.vx=v.vy=0;
-  lookYaw=angleWrap(player.a-v.a);lookIdle=0;player.vx=player.vy=0;
+  lookYaw=angleWrap(footLookYaw-v.a);lookIdle=0;player.vx=player.vy=0;
   if(v.type==='plane')toast('Aircraft ready. Build speed down the runway, then hold SPACE to climb.');
   else toast(jacked?`You jacked a ${TYPES[v.type].label}. The driver runs off.`:`You got into a ${TYPES[v.type].label}.`);
 }
@@ -1001,7 +1018,11 @@ function updatePlayer(dt){
     player.x=v.x;player.y=v.y;
   }else{
     const strafe=steerInput;
-    let mx=Math.cos(player.a)*forward-Math.sin(player.a)*strafe,my=Math.sin(player.a)*forward+Math.cos(player.a)*strafe;
+    // Walking direction is camera-relative. The server may reconcile player.a,
+    // but it must not overwrite footLookYaw (the locally-owned view direction).
+    const moveHeading=footLookYaw;
+    if(!multiplayer.connected)player.a=moveHeading;
+    let mx=Math.cos(moveHeading)*forward-Math.sin(moveHeading)*strafe,my=Math.sin(moveHeading)*forward+Math.cos(moveHeading)*strafe;
     const mag=Math.hypot(mx,my);if(mag>1){mx/=mag;my/=mag;}
     const maxSpeed=keys.ShiftLeft?46:23,moving=mag>0,blend=1-Math.exp(-dt*(moving?9.5:12.5));
     player.vx+=(mx*maxSpeed-player.vx)*blend;player.vy+=(my*maxSpeed-player.vy)*blend;
@@ -1226,7 +1247,7 @@ function updateTow(dt){
     car.pitch=.14*(1-e);car.z=physGround(car.x,car.y)+TYPES[car.type].length*.5*Math.sin(car.pitch);car.surf=surfaceOffset(car.x,car.y);car.attT=frameNo;
     if(T>=1){
       car.towed=false;car.z=undefined;car.vx=car.vy=0;towCount++;
-      if(riding){riding=false;player.x=m.cx-Math.cos(m.heading)*48+Math.sin(m.heading)*30;player.y=m.cy-Math.sin(m.heading)*48-Math.cos(m.heading)*30;player.a=Math.atan2(m.cy-player.y,m.cx-player.x);player.vx=player.vy=0;lookYaw=0;}
+      if(riding){riding=false;player.x=m.cx-Math.cos(m.heading)*48+Math.sin(m.heading)*30;player.y=m.cy-Math.sin(m.heading)*48-Math.cos(m.heading)*30;player.a=Math.atan2(m.cy-player.y,m.cx-player.x);footLookYaw=player.a;footLookTouched=false;player.vx=player.vy=0;lookYaw=0;}
       toast(repairAt(m,car)+' It is waiting on the pad.');chime(true);
       truck.service=false;giveTruckToTraffic(truck);tow=null;
     }
@@ -1308,11 +1329,11 @@ const stars=[];for(let i=0;i<160;i++)stars.push({az:rand()*Math.PI*2,el:.04+rand
 // SOFTWARE RENDERER — per-pixel Z-buffer, perspective-correct mip-mapped
 // procedural textures, sun/moon shading, distance fog and an emissive buffer.
 // ===========================================================================
-let viewPitch=.06,lookYaw=0,lookIdle=9,fovScale=1,shake=0,footBobTime=0;
+let viewPitch=.06,lookYaw=0,lookIdle=9,footLookYaw=player.a,footLookTouched=false,fovScale=1,shake=0,footBobTime=0,cameraMode='third';
 let activeCamera=null,frameFocal=1,frameHorizon=0,frustumK=1,emitLevel=0,env=environment();
 let depthCanvas=null,depthCtx=null,depthImage=null,depthPixels=null,depthValues=null,emitBuf=null,depthW=0,depthH=0,depthScale=.8;
 let pixWorld=1,texNightEmit=0,highQuality=true,curLodK=1,SL=[0,0,1],AMB=.6,DIF=.45,deferredTrans=[];
-const camera={x:player.x,y:player.y};
+const camera={x:player.x,y:player.y,z:groundZ(player.x,player.y)+40};
 const TEX_BIAS=1048576,WARM=[255,214,150];
 const shadeN=(nx,ny,nz)=>{const d=nx*SL[0]+ny*SL[1]+nz*SL[2];return AMB+DIF*(d>0?d:0);};
 const gtex=t=>highQuality?t:null;   // ground textures can be switched off with G
@@ -2111,10 +2132,14 @@ function drawObjects(c){
   for(const l of lamps)if(inFrustum(l.x,l.y,40)&&dist2(l.x,l.y)<1800*1800)drawLamp(l,c,night);
   for(const r of RAMPS)if(inFrustum(r.x,r.y,r.rad)&&dist2(r.x,r.y)<2600*2600)drawRamp(r,c);
   for(const v of vehicles){
-    if(v===currentVehicle||(riding&&tow&&v===tow.truck))continue;  // the cockpit overlay stands in for the vehicle you're in
+    // In third-person the occupied vehicle is ordinary world geometry. In
+    // first-person its cockpit is supplied by the view overlay instead.
+    if((cameraMode==='first'&&v===currentVehicle)||(riding&&tow&&v===tow.truck&&cameraMode==='first'))continue;
     const d2=dist2(v.x,v.y);if(inFrustum(v.x,v.y,150)&&d2<3200*3200)drawVehicle(v,night,c,d2<650*650);
   }
   for(const p of peds){const d2=dist2(p.x,p.y);if(inFrustum(p.x,p.y,20)&&d2<1300*1300)drawPed(p,d2<230*230?2:d2<560*560?1:0);}
+  // Draw the local character as a real world-space figure in third-person.
+  if(cameraMode==='third'&&!currentVehicle&&!riding&&inFrustum(localAvatar.x,localAvatar.y,28))drawPed(localAvatar,2);
   // Network peers are replicated actors. Their transforms come from the room;
   // local rendering smooths the snapshots between server updates.
   for(const p of remotePlayers.values()){
@@ -2135,6 +2160,7 @@ function drawTranslucent(c){
     else blobShadow(v.x,v.y,v.a,sp.length,sp.width,'rgba(8,12,14,.34)');
   }
   for(const p of peds)if(dist2(p.x,p.y)<500*500&&inFrustum(p.x,p.y,20))blobShadow(p.x,p.y,p.a,4,5,'rgba(8,12,14,.26)');
+  if(cameraMode==='third'&&!currentVehicle&&!riding&&dist2(localAvatar.x,localAvatar.y)<500*500&&inFrustum(localAvatar.x,localAvatar.y,22))blobShadow(localAvatar.x,localAvatar.y,localAvatar.a,4,5,'rgba(8,12,14,.30)');
   for(const p of remotePlayers.values())if(dist2(p.x,p.y)<700*700&&inFrustum(p.x,p.y,30))blobShadow(p.x,p.y,p.a,p.mode==='vehicle'?TYPES[p.vehicleType]?.length||12:4,p.mode==='vehicle'?TYPES[p.vehicleType]?.width||6:5,'rgba(8,12,14,.30)');
   if(n>.2){
     for(const l of lamps){
@@ -2253,6 +2279,13 @@ function drawJobMarker(c){
   ctx.restore();
 }
 function drawFirstPersonOverlay(c){
+  if(cameraMode==='third'){
+    const cx=cw/2,cy=ch/2;
+    const vignette=ctx.createRadialGradient(cx,cy,Math.min(cw,ch)*.28,cx,cy,Math.max(cw,ch)*.78);
+    vignette.addColorStop(.55,'rgba(0,0,0,0)');vignette.addColorStop(1,`rgba(0,0,0,${(.22+shake*.2).toFixed(3)})`);
+    ctx.fillStyle=vignette;ctx.fillRect(0,0,cw,ch);
+    return;
+  }
   const currentVehicle=viewVeh(),isPlane=currentVehicle&&currentVehicle.type==='plane';
   if(currentVehicle){
     const g=ctx.createLinearGradient(0,ch*.78,0,ch);g.addColorStop(0,'rgba(10,17,21,0)');g.addColorStop(.28,'rgba(9,15,19,.86)');g.addColorStop(1,'#080d11');
@@ -2298,7 +2331,7 @@ function buildStaticMap(){
   g.fillStyle='#e0b640';for(const r of RAMPS){g.beginPath();r.corners.forEach((p,i)=>i?g.lineTo(p.x,p.y):g.moveTo(p.x,p.y));g.closePath();g.fill();}
 }
 function drawMinimap(){
-  const w=mini.width,h=mini.height,t=currentVehicle||player,yaw=t.a,S=.28,cx=w/2,cy=h*.6,th=-Math.PI/2-yaw;
+  const w=mini.width,h=mini.height,t=currentVehicle||player,yaw=currentVehicle?currentVehicle.a:footLookYaw,S=.28,cx=w/2,cy=h*.6,th=-Math.PI/2-yaw;
   mctx.save();mctx.fillStyle='#22302e';mctx.fillRect(0,0,w,h);
   mctx.translate(cx,cy);mctx.rotate(th);mctx.scale(S,S);mctx.translate(-t.x,-t.y);
   mctx.drawImage(staticMap,0,0,WORLD.w,WORLD.h);
@@ -2331,23 +2364,100 @@ function seatPoint(v,passenger=false){
   const{f,r,u}=vehAxes(v),eye=eyeHeight(v),base=vehBaseRaw(v);
   return{x:v.x+f[0]*fwd+r[0]*seat+u[0]*eye,y:v.y+f[1]*fwd+r[1]*seat+u[1]*eye,z:base+f[2]*fwd+r[2]*seat+u[2]*eye};
 }
-function cameraTarget(){const v=viewVeh();return v?seatPoint(v,riding):{x:player.x,y:player.y};}
+function cameraTarget(){
+  const v=viewVeh();
+  if(v)return seatPoint(v,riding);
+  return{x:player.x,y:player.y,z:groundZ(player.x,player.y)+16.5};
+}
+function cameraBuildingAt(x,y,z){
+  const bucket=bgrid.get(hkey(Math.floor(x/BGRID),Math.floor(y/BGRID)));
+  if(!bucket)return false;
+  for(const b of bucket)if(x>b.x-5&&x<b.x+b.w+5&&y>b.y-5&&y<b.y+b.h+5&&z<b.top+7)return true;
+  return false;
+}
+function desiredCameraPose(){
+  const v=viewVeh();
+  if(cameraMode==='first'){
+    const t=cameraTarget();
+    return{x:t.x,y:t.y,z:t.z,yaw:v?v.a+lookYaw:footLookYaw,pitch:viewPitch,roll:v?(v.roll||0):0};
+  }
+
+  let focus,heading,distance,height,shoulder;
+  if(v){
+    const base=vehBaseRaw(v);
+    focus={x:v.x,y:v.y,z:base+(v.type==='plane'?9:(v.type==='bus'?16:12))};
+    heading=angleWrap(v.a+lookYaw);
+    if(v.type==='plane'){distance=285;height=88;shoulder=10;}
+    else if(v.type==='bus'){distance=205;height=67;shoulder=12;}
+    else if(v.type==='truck'||v.type==='tow'){distance=180;height=61;shoulder=12;}
+    else{distance=148;height=52;shoulder=13;}
+  }else{
+    focus={x:player.x,y:player.y,z:groundZ(player.x,player.y)+9.5};
+    heading=footLookYaw;
+    distance=116;height=41;shoulder=15;
+  }
+
+  const fx=Math.cos(heading),fy=Math.sin(heading),rx=-fy,ry=fx;
+  const desiredX=focus.x-fx*distance+rx*shoulder;
+  const desiredY=focus.y-fy*distance+ry*shoulder;
+  let desiredZ=focus.z+height,safe=1;
+
+  // Camera boom collision: stop the camera before walls or terrain that cross
+  // the line from the character/vehicle to the desired over-the-shoulder point.
+  for(let i=1;i<=16;i++){
+    const t=i/16,x=focus.x+(desiredX-focus.x)*t,y=focus.y+(desiredY-focus.y)*t;
+    const rayZ=focus.z+(desiredZ-focus.z)*t;
+    if(rayZ<groundZ(x,y)+8||cameraBuildingAt(x,y,rayZ)){
+      safe=Math.max(.12,t-.055);
+      break;
+    }
+  }
+  const x=focus.x+(desiredX-focus.x)*safe;
+  const y=focus.y+(desiredY-focus.y)*safe;
+  const z=Math.max(desiredZ,groundZ(x,y)+10);
+  const dx=focus.x-x,dy=focus.y-y,d=Math.max(1,Math.hypot(dx,dy));
+  const yaw=Math.atan2(dy,dx);
+  const focal=Math.min(cw,ch)*1.08*fovScale;
+  const desiredTargetY=ch*.60;
+  const pitch=(desiredTargetY-ch*.405)/focal+(focus.z-z)/d+(viewPitch-.06);
+  return{x,y,z,yaw,pitch:clamp(pitch,-.42,.12),roll:0};
+}
 function updateCamera(dt){
-  const t=cameraTarget(),follow=1-Math.exp(-dt*(currentVehicle?40:18));
-  camera.x+=(t.x-camera.x)*follow;camera.y+=(t.y-camera.y)*follow;
+  const pose=desiredCameraPose();
+  const follow=cameraMode==='first'?(currentVehicle?40:18):(currentVehicle?9.5:7.5);
+  const k=1-Math.exp(-dt*follow);
+  camera.x+=(pose.x-camera.x)*k;camera.y+=(pose.y-camera.y)*k;camera.z+=(pose.z-camera.z)*k;
+  // If smoothing would leave the camera inside a wall or below a ridge, snap
+  // toward the collision-safe boom point rather than allowing a visual clip.
+  if(camera.z<groundZ(camera.x,camera.y)+7||cameraBuildingAt(camera.x,camera.y,camera.z)){
+    camera.x=pose.x;camera.y=pose.y;camera.z=pose.z;
+  }
+}
+function setCameraMode(mode){
+  const next=mode|| (cameraMode==='third'?'first':'third');
+  if(next===cameraMode)return;
+  cameraMode=next;
+  const pose=desiredCameraPose();camera.x=pose.x;camera.y=pose.y;camera.z=pose.z;
+  toast(cameraMode==='third'?'Third-person camera':'First-person camera');
 }
 function cameraState(){
-  const v=viewVeh();let z,yaw,pitch=viewPitch,roll=0;
-  if(v){
-    z=seatPoint(v,riding).z;yaw=v.a+lookYaw;
-    const p=v.pitch||0,r=v.roll||0,cl=Math.cos(lookYaw),sl=Math.sin(lookYaw);
-    pitch+=p*cl+r*sl;roll=r*cl-p*sl;
-  }else{
+  const v=viewVeh();
+  if(cameraMode==='first'){
+    const pose=desiredCameraPose();
     const fs=Math.hypot(player.vx,player.vy),bob=fs>2?Math.sin(footBobTime)*Math.min(1,fs/48)*1.1:0;
-    z=groundZ(player.x,player.y)+16.5+bob;yaw=player.a;
+    const z=v?pose.z:groundZ(player.x,player.y)+16.5+bob;
+    const yaw=v?v.a+lookYaw:footLookYaw;
+    const pitch=pose.pitch+(v?(v.pitch||0)*Math.cos(lookYaw)+(v.roll||0)*Math.sin(lookYaw):0);
+    const roll=v?(v.roll||0)*Math.cos(lookYaw)-(v.pitch||0)*Math.sin(lookYaw):0;
+    return{x:camera.x,y:camera.y,z,yaw,pitch,roll,cos:Math.cos(yaw),sin:Math.sin(yaw)};
   }
-  yaw+=(rnd()-.5)*shake*.03;pitch+=(rnd()-.5)*shake*.02;
-  return{x:camera.x,y:camera.y,z,yaw,pitch,roll,cos:Math.cos(yaw),sin:Math.sin(yaw)};
+  const dx=(v?v.x:player.x)-camera.x,dy=(v?v.y:player.y)-camera.y;
+  const yaw=Math.atan2(dy,dx);
+  const targetZ=v?vehBaseRaw(v)+(v.type==='plane'?9:(v.type==='bus'?16:12)):groundZ(player.x,player.y)+9.5;
+  const d=Math.max(1,Math.hypot(dx,dy));
+  const focal=Math.min(cw,ch)*1.08*fovScale;
+  const pitch=clamp((ch*.60-ch*.405)/focal+(targetZ-camera.z)/d+(viewPitch-.06),-.42,.12);
+  return{x:camera.x,y:camera.y,z:camera.z,yaw,pitch,roll:0,cos:Math.cos(yaw),sin:Math.sin(yaw)};
 }
 function updateLook(dt){
   if(viewVeh()){lookIdle+=dt;if(lookIdle>1.1&&!riding)lookYaw*=Math.exp(-dt*3.2);}else lookYaw=0;
@@ -2511,7 +2621,7 @@ let pointerLocked=false,dragging=false,lastUnlock=-1e9;
 function requestLock(){try{const r=canvas.requestPointerLock?.();r?.catch?.(()=>{});}catch(e){}}
 function applyLook(mx,my){
   if(viewVeh()){lookYaw=clamp(lookYaw+mx*.0024,-2.4,2.4);lookIdle=0;}
-  else player.a=angleWrap(player.a+mx*.0024);
+  else{footLookYaw=angleWrap(footLookYaw+mx*.0024);footLookTouched=true;}
   viewPitch=clamp(viewPitch-my*.0017,-.32,.34);
 }
 // Click locks the pointer; if the browser or an embedding iframe refuses, drag-to-look still works.
@@ -2526,7 +2636,7 @@ document.addEventListener('pointerlockchange',()=>{
 function setPaused(p){
   if(!gameStarted)return;
   if(p&&multiplayer.connected){
-    multiplayer.sendInput({forward:0,steer:0,heading:player.a,run:false,brake:true,handbrake:true,climb:false,descend:false});
+    multiplayer.sendInput({forward:0,steer:0,heading:currentVehicle?currentVehicle.a:footLookYaw,run:false,brake:true,handbrake:true,climb:false,descend:false});
   }
   paused=p;$('pauseOverlay').classList.toggle('hidden',!p);keys=Object.create(null);dragging=false;
   if(p){$('statCash').textContent=`$${cash.toLocaleString()}`;$('statJobs').textContent=jobsDone;$('statCrashes').textContent=crashCount;$('statStunts').textContent=stuntCount;$('statTows').textContent=towCount;if(document.pointerLockElement)document.exitPointerLock?.();}
@@ -2564,9 +2674,13 @@ $('connectButton').addEventListener('click',async()=>{
   if(multiplayer.connected){await multiplayer.disconnect();remotePlayers.clear();button.textContent='CONNECT TO CITY';$('roomCode').textContent='Disconnected. You can continue playing locally.';return;}
   button.disabled=true;button.textContent='CONNECTING…';
   try{
-    const info=await multiplayer.connect({endpoint:$('serverUrl').value.trim(),seed:WORLD_SEED,name:$('playerName').value.trim()||'Driver',spawn:{x:player.x,y:player.y,a:player.a},manifest:buildNetworkManifest()});
+    const info=await multiplayer.connect({endpoint:$('serverUrl').value.trim(),seed:WORLD_SEED,name:$('playerName').value.trim()||'Driver',spawn:{x:player.x,y:player.y,a:footLookYaw},manifest:buildNetworkManifest()});
     if(info.seed&&info.seed.toLowerCase()!==WORLD_SEED)buildWorld(info.seed);
-    if(Number.isFinite(info.x)&&Number.isFinite(info.y)){player.x=info.x;player.y=info.y;player.a=Number.isFinite(info.a)?info.a:player.a;camera.x=player.x;camera.y=player.y;}
+    if(Number.isFinite(info.x)&&Number.isFinite(info.y)){
+      player.x=info.x;player.y=info.y;player.a=Number.isFinite(info.a)?info.a:player.a;
+      if(!footLookTouched)footLookYaw=player.a;
+      {const pose=desiredCameraPose();camera.x=pose.x;camera.y=pose.y;camera.z=pose.z;}
+    }
     button.textContent='DISCONNECT';
     $('roomCode').textContent=`Room ${info.roomId} · Seed ${info.seed} · Share the same server address to meet here.`;
     toast(`Connected to shared city · Python simulation running at ${info.simulationHz||30} Hz`);
@@ -2582,7 +2696,7 @@ $('startButton').addEventListener('click',startGame);
 $('resumeButton').addEventListener('click',()=>{setPaused(false);requestLock();});
 const KEYMAP={ArrowUp:'KeyW',ArrowDown:'KeyS',ArrowLeft:'KeyA',ArrowRight:'KeyD',ShiftRight:'ShiftLeft',ControlRight:'ControlLeft'};
 const PREVENT=new Set(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Tab']);
-const ONE_SHOT=new Set(['KeyC','KeyG','KeyE','KeyR','KeyM','Escape','KeyF','KeyH','KeyT','Digit1','Digit2','Digit3']);
+const ONE_SHOT=new Set(['KeyC','KeyG','KeyE','KeyR','KeyM','Escape','KeyF','KeyH','KeyT','KeyV','Digit1','Digit2','Digit3']);
 function pressKey(code,repeat=false){
   if(repeat&&ONE_SHOT.has(code))return;
   keys[code]=true;
@@ -2594,6 +2708,7 @@ function pressKey(code,repeat=false){
     case 'KeyR':setStation(stationIndex+1);break;
     case 'KeyM':toggleMute();break;
     case 'KeyF':toggleFullscreen();break;
+    case 'KeyV':setCameraMode();break;
     case 'KeyH':if(currentVehicle&&currentVehicle.type!=='plane'){honk();if(multiplayer.connected)multiplayer.horn();else scarePeds(currentVehicle,220);}break;
     case 'KeyG':highQuality=!highQuality;toast(highQuality?'Ground textures on.':'Ground textures off — faster on slow machines.');break;
     case 'KeyC':if(multiplayer.connected)toast('Tow service is being migrated to the shared simulation.');else callTow();break;
@@ -2642,10 +2757,11 @@ function frame(ts){
     // Predict local movement immediately; authoritative snapshots reconcile it.
     updatePlayer(dt);
     updateLook(dt);
-  }else player.a=angleWrap(player.a+dt*.06);
+  }else{player.a=angleWrap(player.a+dt*.06);if(!footLookTouched)footLookYaw=player.a;}
   updateRemotePlayers(dt);
   if(multiplayer.connected)updateNetworkTargets(dt);
   else{updateTraffic(dt);updatePeds(dt);updateLooseVehicles(dt);}
+  updateLocalAvatar(dt);
   updateAttitudes(dt);updateParticles(dt);
   if(gameStarted){
     if(!multiplayer.connected){resolveCollisions();updateTow(dt);updateMechanics(dt);updateJob(dt);}
@@ -2672,8 +2788,9 @@ function buildWorld(seed){
   // fresh game state for the new city
   currentVehicle=null;riding=false;tow=null;lastVehicle=null;repairT=0;
   cash=0;jobsDone=crashCount=stuntCount=towCount=0;Object.assign(job,{state:'idle',timer:4,target:null});
-  camera.x=player.x;camera.y=player.y;lookYaw=0;viewPitch=.06;
+  lookYaw=0;footLookYaw=player.a;footLookTouched=false;viewPitch=.06;
   buildSurfaces();buildStaticMap();textCache.clear();
+  {const pose=desiredCameraPose();camera.x=pose.x;camera.y=pose.y;camera.z=pose.z;}
   $('seedInput').value=WORLD_SEED;$('pauseSeed').textContent=WORLD_SEED;$('mapSeed').textContent=WORLD_SEED.toUpperCase();
   $('shareLink').value=shareLink();
   try{history.replaceState(null,'','#seed='+encodeURIComponent(WORLD_SEED));}catch(e){}

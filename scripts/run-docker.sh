@@ -12,8 +12,8 @@ set -a
 source "$CONFIG_FILE"
 set +a
 
-PM_SERVER_IMAGE="${PM_SERVER_IMAGE:-port-meridian-server:v8.3}"
-PM_CLIENT_IMAGE="${PM_CLIENT_IMAGE:-port-meridian-client:v8.3}"
+PM_SERVER_IMAGE="${PM_SERVER_IMAGE:-port-meridian-server:v8.4}"
+PM_CLIENT_IMAGE="${PM_CLIENT_IMAGE:-port-meridian-client:v8.4}"
 PM_DOCKER_NETWORK_MODE="${PM_DOCKER_NETWORK_MODE:-host}"
 PM_DOCKER_NETWORK="${PM_DOCKER_NETWORK:-port-meridian-net}"
 PM_CLIENT_PORT="${PM_CLIENT_PORT:-8080}"
@@ -70,7 +70,7 @@ docker rm --force port-meridian-client port-meridian-server >/dev/null 2>&1 || t
 
 echo "Starting Python simulation server..."
 docker run "${SERVER_ARGS[@]}" \
-  --environment "ALLOWED_ORIGINS=$ALLOWED_ORIGINS" \
+  --env "ALLOWED_ORIGINS=$ALLOWED_ORIGINS" \
   --health-cmd "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)\"" \
   --health-interval 15s --health-timeout 4s --health-retries 5 --health-start-period 15s \
   "$PM_SERVER_IMAGE" >/dev/null
