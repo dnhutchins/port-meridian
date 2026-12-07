@@ -868,23 +868,29 @@ function drawRoads(c){
     const r=pc.road,half=r.half,a=pc.a,b=pc.b,near=d<1600,asph=gtex(T.asphalt),slab=gtex(T.slabs);
     if(near){const hp=(r.width-2)*.5;roadStrip(a,b,hp,2.6,ASPHALT,5,hp*.5,.34,asph,ASPH_D);roadStrip(a,b,hp,2.6,ASPHALT,5,-hp*.5,-.34,asph,ASPH_D);}
     else roadStrip(a,b,r.width-2,2.6,ASPHALT,5,0,0,asph,ASPH_D);
+    const L=(t)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t}),S=t=>pc.s0+(pc.s1-pc.s0)*t;
     for(let si=0;si<2;si++){
-      if(!pc.walk[si])continue;const side=si?1:-1;
-      roadStrip(a,b,22,4.0,SIDEWALK,3,side*(half+11),0,slab,SLAB_D,pc.s0,pc.s1);
-      if(near){
-        roadCurbFace(a,b,side*half,side,pc.s0,pc.s1);
-        roadStrip(a,b,2.6,4.15,CURB_CAP,7,side*(half+1),0,gtex(T.concrete),64/40);
-        roadStrip(a,b,4.5,2.7,GUTTER,6,side*(half-3),0,asph,ASPH_D);
+      const side=si?1:-1;
+      for(const run of pc.side[si]){
+        // Sidewalk narrows where another road's asphalt begins (shallow merges taper instead of crossing).
+        const ra=L(run.t0),rb=L(run.t1),w=run.w;
+        roadStrip(ra,rb,w,4.0,SIDEWALK,3,side*(half+w/2),0,slab,SLAB_D,S(run.t0),S(run.t1));
+        if(near){
+          roadCurbFace(ra,rb,side*half,side,S(run.t0),S(run.t1));
+          roadStrip(ra,rb,2.6,4.15,CURB_CAP,7,side*(half+1),0,gtex(T.concrete),64/40);
+          roadStrip(ra,rb,4.5,2.7,GUTTER,6,side*(half-3),0,asph,ASPH_D);
+        }
       }
     }
     if(near&&pc.wear)roadStrip(a,b,r.width*.2,2.95,'rgba(27,32,34,.20)',8,r.width*.18);
-    if(d<6000&&pc.mark){
+    if(d<6000)for(const run of pc.markRuns){
+      const ra=L(run.t0),rb=L(run.t1);
       if(pc.major){
-        roadStrip(a,b,1.5,3.1,'#e2c66f',9,-1.5);roadStrip(a,b,1.5,3.1,'#e2c66f',9,1.5);
-        if(r.width>100){roadStrip(a,b,1.1,3.1,'rgba(231,235,223,.72)',9,-r.width*.22);roadStrip(a,b,1.1,3.1,'rgba(231,235,223,.72)',9,r.width*.22);}
+        roadStrip(ra,rb,1.5,3.1,'#e2c66f',9,-1.5);roadStrip(ra,rb,1.5,3.1,'#e2c66f',9,1.5);
+        if(r.width>100){roadStrip(ra,rb,1.1,3.1,'rgba(231,235,223,.72)',9,-r.width*.22);roadStrip(ra,rb,1.1,3.1,'rgba(231,235,223,.72)',9,r.width*.22);}
       }else if(pc.dash){
-        const da={x:a.x+(b.x-a.x)*.2,y:a.y+(b.y-a.y)*.2},db={x:a.x+(b.x-a.x)*.65,y:a.y+(b.y-a.y)*.65};
-        roadStrip(da,db,1.45,3.1,'rgba(232,225,195,.78)',9);
+        const t0=Math.max(run.t0,.2),t1=Math.min(run.t1,.65);
+        if(t1>t0)roadStrip(L(t0),L(t1),1.45,3.1,'rgba(232,225,195,.78)',9);
       }
     }
   }
@@ -959,7 +965,7 @@ function drawBuilding(b,c,night,near){
 }
 
 // ---- trees, lamps -------------------------------------------------------------
-function drawTree(t,c,near){
+function drawTreeBillboard(t,c,near){
   if(t.kind===undefined)t.kind=hash3(t.x|0,t.y|0,5)<.28?1:0;
   const rightX=-c.sin,rightY=c.cos,r=t.r||14,cx=t.x,cy=t.y,base=terrainHeight(cx,cy);
   const shadow=[];
@@ -981,6 +987,89 @@ function drawTree(t,c,near){
   worldPolyT(ring(24,0,0,r*1.5,r*1.2),'#34634a',lt*.86,leaves,0,ld,ld);
   worldPolyT(ring(18,-r*.3,r*.45,r*.95,r*.75),'#4d7d52',lt,leaves,-.5,ld,ld,17,9);
   worldPolyT(ring(16,r*.45,-r*.2,r*.72,r*.6),'#3f7049',lt*.94,leaves,-.3,ld,ld,31,23);
+}
+
+// ---- trees: seeded recursive (fractal) branching ---------------------------------
+// Broadleaf: trunk → 3–4 limbs → 2–3 branches each (depth 3) with phototropism, leaf
+// clumps at the tips plus a few inner fill clumps. Conifer: trunk with drooping whorls
+// that shorten toward the top, carrying spiky needle sprays. Built once per tree from
+// its position (same seed, same forest) and drawn with three levels of detail.
+const vnorm3=v=>{const l=Math.hypot(v[0],v[1],v[2])||1;return[v[0]/l,v[1]/l,v[2]/l];};
+const vcross3=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+function vrot3(v,k,ang){const c=Math.cos(ang),s=Math.sin(ang),d=k[0]*v[0]+k[1]*v[1]+k[2]*v[2],x=vcross3(k,v);return[v[0]*c+x[0]*s+k[0]*d*(1-c),v[1]*c+x[1]*s+k[1]*d*(1-c),v[2]*c+x[2]*s+k[2]*d*(1-c)];}
+const LEAF_PAL=[['#3c6843','#4b7b50','#5d8a4e'],['#477838','#5a8b42','#6c9a4b'],['#33603f','#40714b','#528159'],['#76782f','#8e8738','#a8933d']];
+const PINE_PAL=['#22503a','#2b5a40','#386a4a'];
+function treeModel(t){
+  if(t.model)return t.model;
+  if(t.kind===undefined)t.kind=hash3(t.x|0,t.y|0,5)<.28?1:0;
+  const rng=rngFactory((hash3(t.x|0,t.y|0,77)*4294967296)>>>0),r=t.r||14,base={x:t.x,y:t.y,z:terrainHeight(t.x,t.y)};
+  const segs=[],leaves=[];
+  if(!t.kind){
+    const pal=LEAF_PAL[rng()<.07?3:Math.floor(rng()*3)],MAXD=3;
+    const grow=(p,dir,len,rad,depth,group)=>{
+      const e={x:p.x+dir[0]*len,y:p.y+dir[1]*len,z:p.z+dir[2]*len};
+      segs.push({a:p,b:e,r0:rad,r1:Math.max(.22,rad*.64),depth});
+      if(depth===MAXD){leaves.push({x:e.x,y:e.y,z:e.z,r:r*(.5+rng()*.24),group,seed:rng(),col:pal[Math.floor(rng()*3)]});return;}
+      const n=depth===0?3+(rng()<.5?1:0):2+(rng()<.4?1:0),side0=vnorm3(vcross3(dir,Math.abs(dir[2])<.95?[0,0,1]:[1,0,0])),phase=rng()*6.283;
+      for(let i=0;i<n;i++){
+        const side=vrot3(side0,dir,phase+i*6.283/n+(rng()-.5)*.7),tilt=depth===0?.62+rng()*.35:.36+rng()*.42,ct=Math.cos(tilt),st=Math.sin(tilt);
+        const nd=vnorm3([dir[0]*ct+side[0]*st,dir[1]*ct+side[1]*st,dir[2]*ct+side[2]*st+.24]);
+        grow(e,nd,len*(.66+rng()*.14),rad*.6,depth+1,depth===0?i:group);
+      }
+      if(depth===2&&rng()<.75)leaves.push({x:e.x,y:e.y,z:e.z+1,r:r*(.42+rng()*.16),group,seed:rng(),col:pal[0]});
+      if(depth===1&&rng()<.45)leaves.push({x:e.x,y:e.y,z:e.z+2,r:r*(.48+rng()*.14),group,seed:rng(),col:pal[0]});
+    };
+    grow(base,vnorm3([(rng()-.5)*.16,(rng()-.5)*.16,1]),10+r*.85+rng()*6,Math.max(1.6,r*.16),0,0);
+  }else{
+    const H=56+r*2.5+rng()*12,whorls=6+(rng()<.5?1:0);
+    segs.push({a:base,b:{x:base.x,y:base.y,z:base.z+H},r0:Math.max(1.4,r*.13),r1:.3,depth:0});
+    for(let i=0;i<whorls;i++){
+      const f=i/(whorls-1),h=H*(.2+.68*f),len=r*1.8*Math.pow(1-f*.85,1.05)+3,k=5+(rng()<.5?1:0),droop=.16+.3*(1-f),ph=rng()*6.283;
+      for(let j=0;j<k;j++){
+        const az=ph+j*6.283/k+(rng()-.5)*.5,d=[Math.cos(az)*Math.cos(droop),Math.sin(az)*Math.cos(droop),-Math.sin(droop)];
+        const p={x:base.x,y:base.y,z:base.z+h},e={x:p.x+d[0]*len,y:p.y+d[1]*len,z:p.z+d[2]*len};
+        segs.push({a:p,b:e,r0:.6,r1:.2,depth:2});
+        leaves.push({x:p.x+d[0]*len*.6,y:p.y+d[1]*len*.6,z:p.z+d[2]*len*.6+1.2,r:len*.6+1.6,group:i,seed:rng(),col:PINE_PAL[Math.floor(rng()*3)],spiky:true});
+      }
+    }
+    leaves.push({x:base.x,y:base.y,z:base.z+H-3,r:r*.5+2.5,group:whorls,seed:rng(),col:PINE_PAL[2],spiky:true});
+  }
+  const groups=new Map();
+  for(const l of leaves){let g=groups.get(l.group);if(!g)groups.set(l.group,g={x:0,y:0,z:0,n:0,col:l.col,spiky:l.spiky,list:[]});g.x+=l.x;g.y+=l.y;g.z+=l.z;g.n++;g.list.push(l);}
+  const mids=[...groups.values()].map(g=>{const x=g.x/g.n,y=g.y/g.n,z=g.z/g.n;let rr=0;for(const l of g.list)rr=Math.max(rr,Math.hypot(l.x-x,l.y-y,(l.z-z)*.8)+l.r*.75);return{x,y,z,r:rr,col:g.col,spiky:g.spiky,seed:hash3(x|0,y|0,3)};});
+  let top=0;for(const l of leaves)top=Math.max(top,l.z-base.z);
+  return t.model={segs,leaves,mids,base,top};
+}
+// A camera-facing, star/blob-shaped leaf clump, fanned from its centre so concave outlines draw correctly.
+function drawLeafClump(l,c,cx,cy,baseZ,top,detail){
+  const rx=-c.sin,ry=c.cos,n=l.spiky?12:detail?10:7,sd=(l.seed*997)|0,pts=[{x:l.x,y:l.y,z:l.z,u:0,v:0}];
+  for(let i=0;i<=n;i++){
+    const k=i%n,a=k/n*6.283+l.seed*6.283,rr=l.r*(l.spiky?(k&1?.48:1):(.74+.36*hash3(k,sd,3))),h=Math.cos(a)*rr,v=Math.sin(a)*rr*(l.spiky?.62:.9);
+    pts.push({x:l.x+rx*h,y:l.y+ry*h,z:l.z+v,u:h,v});
+  }
+  const ox=l.x-cx,oy=l.y-cy,ol=Math.hypot(ox,oy)||1,sun=Math.max(0,(ox*SL[0]+oy*SL[1])/ol);
+  const mul=(AMB+DIF*Math.max(0,SL[2]))*(.66+.3*clamp((l.z-baseZ)/(top||1),0,1)+.16*sun)*(.92+.16*l.seed);
+  worldPolyT(pts,l.col,mul,detail?T.leaves:null,0,64/(l.r*2.2),64/(l.r*2.2),l.seed*61,l.seed*37);
+}
+function drawTree(t,c,d2){
+  const near=(GLR?1100:550)*treeLod,mid=(GLR?2600:1400)*treeLod;
+  if(d2>mid*mid){drawTreeBillboard(t,c,false);return;}
+  const M=treeModel(t),r=t.r||14,cx=t.x,cy=t.y,b=M.base;
+  if(d2<2500*2500){const shadow=[];for(let i=0;i<16;i++){const a=i*Math.PI*2/16,px=cx+Math.cos(a)*r*1.6,py=cy+Math.sin(a)*r*1.25;shadow.push({x:px,y:py,z:groundZ(px,py)+.3});}worldPoly(shadow,'rgba(20,38,28,.22)');}
+  if(d2>near*near){
+    if(t.kind){drawTreeBillboard(t,c,false);return;}
+    const s0=M.segs[0];prismW(s0.a,s0.b,s0.r0,s0.r1,6,[1,0,0],'#5f4a36');
+    for(const m of M.mids)drawLeafClump(m,c,cx,cy,b.z,M.top,false);
+    return;
+  }
+  const vclose=d2<300*300,lt=AMB+DIF*Math.max(0,SL[2]);
+  for(const sg of M.segs){
+    if(sg.depth===3&&!vclose)continue;
+    if(t.kind&&sg.depth===2&&d2>420*420)continue;
+    const ax=sg.b.x-sg.a.x,ay=sg.b.y-sg.a.y,az=sg.b.z-sg.a.z,vertical=Math.abs(az)>.9*Math.hypot(ax,ay,az);
+    prismW(sg.a,sg.b,sg.r0,sg.r1,sg.depth===0?8:sg.depth===1?6:4,vertical?[1,0,0]:[0,0,1],sg.depth<2?'#5f4a36':'#6a5440',sg.depth===0?T.bark:null,64/12);
+  }
+  for(const l of M.leaves)drawLeafClump(l,c,cx,cy,b.z,M.top,true);
 }
 function drawLamp(l,c,night){
   const base=terrainHeight(l.x,l.y)+4,side=[-l.dy,l.dx,0],P=(d,z)=>({x:l.x+l.dx*d,y:l.y+l.dy*d,z:base+z});
@@ -1302,7 +1391,7 @@ function drawObjects(c) {
     if (!inFrustum(x, y, rad) || d2 > (DRAW_FAR + rad) ** 2) continue;
     drawBuilding(b, c, night, d2 < 1500 * 1500);
   }
-  for (const t of trees) { const d2 = dist2(t.x, t.y); if (inFrustum(t.x, t.y, 90) && d2 < 6800 * 6800) drawTree(t, c, d2 < 1700 * 1700); }
+  for (const t of trees) { const d2 = dist2(t.x, t.y); if (inFrustum(t.x, t.y, 90) && d2 < 6800 * 6800) drawTree(t, c, d2); }
   for (const l of lamps) if (inFrustum(l.x, l.y, 40) && dist2(l.x, l.y) < 4200 * 4200) drawLamp(l, c, night);
   for (const r of RAMPS) if (inFrustum(r.x, r.y, r.rad) && dist2(r.x, r.y) < 5600 * 5600) drawRamp(r, c);
   for (const R of RACES) if (inFrustum(R.x, R.y, 120) && dist2(R.x, R.y) < 4000 * 4000) drawRaceFlag(R, c);
@@ -1548,7 +1637,9 @@ function setCameraMode(mode){
   const pose=desiredCameraPose();camera.x=pose.x;camera.y=pose.y;camera.z=pose.z;
   toast(cameraMode==='third'?'Third-person camera':'First-person camera');
 }
+let debugCam=null;   // set via window.__pm.cam(...) for screenshots / inspection
 function cameraState(){
+  if(debugCam)return{...debugCam,roll:0,cos:Math.cos(debugCam.yaw),sin:Math.sin(debugCam.yaw)};
   const v=viewVeh();
   if(cameraMode==='first'){
     const pose=desiredCameraPose();
@@ -2119,9 +2210,11 @@ addEventListener('beforeunload', saveOfflineProfile);
 })();
 
 // Adaptive resolution keeps either renderer near 60 fps on slower machines.
-let perfEMA = 16, perfTimer = 0;
+let perfEMA = 16, perfTimer = 0, treeLod = 1;
 function adaptQuality(ms, dt) {
   perfEMA = perfEMA * .92 + ms * .08; perfTimer += dt; if (perfTimer < 1.2) return; perfTimer = 0;
+  // Tree detail is the first thing to give back on slow machines.
+  if (perfEMA > 24) treeLod = Math.max(.45, treeLod - .1); else if (perfEMA < 14) treeLod = Math.min(1, treeLod + .05);
   if (GLR) { if (perfEMA > 22 && glScale > .55) glScale = Math.max(.55, glScale - .1); else if (perfEMA < 11 && glScale < dpr) glScale = Math.min(dpr, glScale + .1); return; }
   if (perfEMA > 24 && depthScale > .5) depthScale = Math.max(.5, depthScale - .06);
   else if (perfEMA < 12 && depthScale < .9) depthScale = Math.min(.9, depthScale + .04);
@@ -2218,5 +2311,5 @@ newOfflineSession(seedFromURL() || randomSeedName());
 setStation(0);
 requestAnimationFrame(frame);
 // Exposed for automated play-tests and debugging in the console.
-window.__pm = { get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; } };
+window.__pm = { get tris() { return GLR ? GLR.triangles : 0; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; } };
 })();

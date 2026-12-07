@@ -287,6 +287,22 @@ function nearestRoadSample(x,y,rad=500,ri=-1){
   forSamplesNear(x,y,rad,s=>{if(ri>=0&&s.ri!==ri)return;const d=(s.x-x)**2+(s.y-y)**2;if(d<bd){bd=d;best=s;}});
   return best;
 }
+// Is (x,y) on another road's asphalt? Uses the true lateral/along distance to the nearest
+// centreline sample (no angle exemptions, so shallow merges are caught). With `collinear`,
+// a coincident continuation of the same carriageway (markings that line up) is not a hit.
+function onOtherAsphalt(x,y,ri,tx=0,ty=0,collinear=false){
+  return forSamplesNear(x,y,90,o=>{
+    if(o.ri===ri)return;
+    const dx=x-o.x,dy=y-o.y,lat=Math.abs(-o.ty*dx+o.tx*dy),along=Math.abs(o.tx*dx+o.ty*dy);
+    if(along>SAMPLE_STEP*.55||lat>=o.half-.5)return;
+    if(collinear&&Math.abs(o.tx*tx+o.ty*ty)>.97&&lat<4)return;
+    return true;
+  });
+}
+// Road pieces are cut into ~10-unit slices. For each side we keep how much sidewalk fits
+// before running into another road's asphalt (0, 5, 10, 15 or the full 22), then merge equal
+// neighbours into runs. Markings get their own runs. drawRoads renders the runs.
+const SLICE=10,WALK_STEPS=[5,10,15,22];
 function buildRoadPieces(){
   for(const r of roadPaths){
     let idx=0;
@@ -295,8 +311,21 @@ function buildRoadPieces(){
       const n=Math.max(1,Math.ceil(len/70)),tx=dx/len,ty=dy/len,nx=-ty,ny=tx;
       for(let j=0;j<n;j++){
         const a={x:A.x+dx*j/n,y:A.y+dy*j/n},b={x:A.x+dx*(j+1)/n,y:A.y+dy*(j+1)/n},mx=(a.x+b.x)/2,my=(a.y+b.y)/2;
-        const walk=[-1,1].map(s=>![a,b,{x:mx,y:my}].some(p=>onOtherRoad(p.x+nx*s*(r.half+11),p.y+ny*s*(r.half+11),r.index,12,tx,ty)));
-        roadPieces.push({road:r,a,b,mx,my,s0:r.cum[i]+len*j/n,s1:r.cum[i]+len*(j+1)/n,walk,major:r.kind!=='local',mark:!onOtherRoad(mx,my,r.index,6,tx,ty),dash:idx%2===0,wear:idx%11===4&&r.width>88});
+        const plen=len/n,m=Math.max(1,Math.round(plen/SLICE));
+        const walks=[[],[]],marks=[];
+        for(let k=0;k<m;k++){
+          const t=(k+.5)/m,px=a.x+(b.x-a.x)*t,py=a.y+(b.y-a.y)*t;
+          [-1,1].forEach((sd,si)=>{
+            let w=0;
+            for(const W of WALK_STEPS){const lat=r.half+Math.min(W,21);if(onOtherAsphalt(px+nx*sd*lat,py+ny*sd*lat,r.index))break;w=W;}
+            if(w&&onOtherAsphalt(px+nx*sd*(r.half-3),py+ny*sd*(r.half-3),r.index))w=0;   // our kerb line would sit on their road
+            walks[si].push(w);
+          });
+          marks.push(!onOtherAsphalt(px,py,r.index,tx,ty,true));
+        }
+        const runs=arr=>{const out=[];let st=0;for(let k=1;k<=arr.length;k++)if(k===arr.length||arr[k]!==arr[st]){if(arr[st])out.push({t0:st/m,t1:k/m,w:arr[st]===true?1:arr[st]});st=k;}return out;};
+        const side=walks.map(runs),markRuns=runs(marks);
+        roadPieces.push({road:r,a,b,mx,my,s0:r.cum[i]+len*j/n,s1:r.cum[i]+len*(j+1)/n,side,walk:side.map(x=>x.length>0),major:r.kind!=='local',markRuns,mark:markRuns.length>0,dash:idx%2===0,wear:idx%11===4&&r.width>88});
         idx++;
       }
     }

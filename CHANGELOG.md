@@ -1,5 +1,21 @@
 # Changelog
 
+## v9.1 — Kerbs and trees
+
+- **Shallow intersections:** sidewalks, kerbs, gutters and lane markings no longer run across the other road where two roads meet at a shallow angle.
+  - The generator used to ignore any road within about 32° of parallel, and it checked only three points per 70-unit road piece.
+  - Each piece is now checked in 10-unit slices against the other road's actual asphalt, at every angle.
+  - Each slice's sidewalk narrows to the room it has (22, 15, 10 or 5 units, or none), so pavements taper into a merge.
+  - Markings stop at the junction but continue where two roads simply carry on in line.
+  - This is client-only; the server-side city and its fingerprint are unchanged.
+- **Branching (fractal) trees:**
+  - Broadleaf trees grow recursively (trunk → 3–4 limbs → 2–3 branches, depth 3), bending toward the light, with irregular leaf clumps that are brighter on the sun side.
+  - Conifers have drooping branch whorls that shorten toward the top, carrying spiky needle sprays.
+  - Shapes are seeded from each tree's position, so a seed always grows the same forest.
+  - Three levels of detail: full branches up close, a trunk plus 3–4 merged clumps in the middle distance, and the old cards far away. The distances adapt to frame rate.
+- Debug hook `window.__pm.cam(x, y, z, yaw, pitch)` for framing screenshots; call it with no arguments to release.
+- No protocol change: v9.1 clients and v9.0 servers work together.
+
 ## v9.0 — Shared City
 
 ### Netcode and server
