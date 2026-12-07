@@ -99,7 +99,7 @@ export function createSim(opts = {}) {
   }
   function dropPed(i) { const p = peds[i]; peds.splice(i, 1); pedById.delete(p.id); pedIds.give(p.id); }
   function addPed(r, s, side) {
-    const id = pedIds.take(), p0 = sampleRoad(r, s), off = r.half + 14, look = pedLook(id);
+    const id = pedIds.take(), p0 = sampleRoad(r, s), off = W.halfAt(r, s) + 14, look = pedLook(id);
     const p = { id, ri: r.index, s, dir: rnd() < .5 ? 1 : -1, side, off, speed: 11 + rnd() * 9, panic: 0, phase: rnd() * 6, x: p0.x - p0.ty * side * off, y: p0.y + p0.tx * side * off, a: 0, ...look };
     peds.push(p); pedById.set(id, p); return p;
   }
@@ -137,7 +137,7 @@ export function createSim(opts = {}) {
       }
       for (let k = 0; k < (warm ? wantPeds * 2 : 4) && people < wantPeds; k++) {
         const spot = W.roadSpotNear(q.x, q.y, warm ? 150 : 1300, 2600, rnd, 20, (r, p) => r.kind !== 'highway' && r.kind !== 'country' && hidden(r, p)); if (!spot) break;
-        const side = rnd() < .5 ? 1 : -1, x = spot.p.x - spot.p.ty * side * (spot.r.half + 14), y = spot.p.y + spot.p.tx * side * (spot.r.half + 14);
+        const side = rnd() < .5 ? 1 : -1, sh = W.halfAt(spot.r, spot.s) + 14, x = spot.p.x - spot.p.ty * side * sh, y = spot.p.y + spot.p.tx * side * sh;
         if (W.onOtherRoad(x, y, spot.r.index, 4) || hitBuilding(x, y, 4, 4)) continue;
         addPed(spot.r, spot.s, side); people++;
       }
@@ -192,7 +192,7 @@ export function createSim(opts = {}) {
     const near = nearestRoadSample(P.x, P.y, 600); if (!near) return;
     const r = roadPaths[near.ri];
     for (const ds of [50, -50, 110, -110, 170]) {
-      const p = sampleRoad(r, clamp(near.s + ds, 20, r.len - 20)), side = ((P.x - p.x) * -p.ty + (P.y - p.y) * p.tx) >= 0 ? 1 : -1, off = (r.half - 12) * side;
+      const sd = clamp(near.s + ds, 20, r.len - 20), p = sampleRoad(r, sd), side = ((P.x - p.x) * -p.ty + (P.y - p.y) * p.tx) >= 0 ? 1 : -1, off = (W.halfAt(r, sd) - 12) * side;
       const x = p.x - p.ty * off, y = p.y + p.tx * off;
       if (hitBuilding(x, y, 26, 14) || vehicles.some(o => Math.hypot(o.x - x, o.y - y) < 70)) continue;
       spawnVehicle(['compact', 'sport', 'pickup'][Math.floor(rnd() * 3)], x, y, Math.atan2(p.ty, p.tx) + (side > 0 ? 0 : Math.PI), W.PAINT[Math.floor(rnd() * W.PAINT.length)], { transient: true });
@@ -369,7 +369,7 @@ export function createSim(opts = {}) {
       const r = roadPaths[ns.ri], p = sampleRoad(r, ns.s), dx = v.x - p.x, dy = v.y - p.y, d = Math.hypot(dx, dy) || 1;
       if (vehicles.some(o => o !== v && Math.abs(o.x - p.x) < 70 && Math.abs(o.y - p.y) < 70)) continue;
       const spec = TYPES[v.type];
-      v.ai = { exit: { x: p.x + dx / d * (r.half - 10), y: p.y + dy / d * (r.half - 10) }, ri: ns.ri, s: ns.s, dir: rnd() < .5 ? 1 : -1, lat: 0, speed: 0, cruise: spec.cruise * (.85 + rnd() * .3), wait: 0, stun: 0, cool: 0, honk: 0 };
+      v.ai = { exit: { x: p.x + dx / d * (W.halfAt(r, ns.s) - 10), y: p.y + dy / d * (W.halfAt(r, ns.s) - 10) }, ri: ns.ri, s: ns.s, dir: rnd() < .5 ? 1 : -1, lat: 0, speed: 0, cruise: spec.cruise * (.85 + rnd() * .3), wait: 0, stun: 0, cool: 0, honk: 0 };
       v.onDrive = false; v.transient = true; v.lotParked = false;
     }
   }
@@ -483,7 +483,7 @@ export function createSim(opts = {}) {
         else { p.s = endS; p.dir *= -1; }
         r = roadPaths[p.ri];
       }
-      const q = sampleRoad(r, p.s), offT = r.half + (p.panic > 0 ? 19 : 14);
+      const q = sampleRoad(r, p.s), offT = W.halfAt(r, p.s) + (p.panic > 0 ? 19 : 14);
       p.off += (offT - p.off) * (1 - Math.exp(-dt * 3));
       p.x = q.x - q.ty * p.side * p.off; p.y = q.y + q.tx * p.side * p.off; p.a = Math.atan2(q.ty * p.dir, q.tx * p.dir); p.phase += dt * strideRate(sp);
     }
@@ -491,7 +491,7 @@ export function createSim(opts = {}) {
   // Pedestrians cross at zebra crossings: wait at the kerb for the road's red
   // (with time to spare) or, where there are no lights, for a gap in traffic.
   function crossStep(p, r, sp, dt) {
-    const C = p.cross, c = C.c, q = sampleRoad(r, c.s), nx = -q.ty, ny = q.tx, edge = r.half + 7;
+    const C = p.cross, c = C.c, q = sampleRoad(r, c.s), nx = -q.ty, ny = q.tx, edge = W.halfAt(r, c.s) + 7;
     if (!C.go) {
       C.wait += dt;
       let safe;
@@ -602,7 +602,7 @@ export function createSim(opts = {}) {
       if (P.vehicle) return toast(P, 'Step out of this vehicle first.');
       if (elapsed < P.deliverT) return toast(P, `Delivery driver is busy — ${Math.ceil(P.deliverT - elapsed)} s.`);
       const near = nearestRoadSample(P.x, P.y, 900); if (!near) return toast(P, 'No road nearby for the delivery.');
-      const r = roadPaths[near.ri], p = sampleRoad(r, near.s), side = ((P.x - p.x) * -p.ty + (P.y - p.y) * p.tx) >= 0 ? 1 : -1, off = (r.half - 12) * side;
+      const r = roadPaths[near.ri], p = sampleRoad(r, near.s), side = ((P.x - p.x) * -p.ty + (P.y - p.y) * p.tx) >= 0 ? 1 : -1, off = (W.halfAt(r, near.s) - 12) * side;
       const old = P.ownedCarId != null ? W.vehicleById.get(P.ownedCarId) : null;
       if (old && !old.driver && !old.towed) dropVehicle(old);
       const car = spawnVehicle(g.type, p.x - p.ty * off, p.y + p.tx * off, Math.atan2(p.ty, p.tx), g.color, { owner: P.id, wheel: g.wheel | 0 });
@@ -832,7 +832,7 @@ export function createSim(opts = {}) {
     const t = posOf(P);
     for (let i = 0; i < 8; i++) {
       const sp = roadSpotNear(t.x, t.y, 1100, 3300, 30); if (!sp) continue;
-      const { r, p } = sp, off = r.half - 8, x = p.x - p.ty * off, y = p.y + p.tx * off, d = Math.hypot(x - t.x, y - t.y);
+      const { r, p } = sp, off = W.halfAt(r, sp.s) - 8, x = p.x - p.ty * off, y = p.y + p.tx * off, d = Math.hypot(x - t.x, y - t.y);
       if (d < 1100 || d > 3300) continue;
       Object.assign(P.job, { state: 'active', target: { x, y }, district: W.districtAt(x, y), time: Math.round(d / 105 + 24), reward: Math.round((120 + d * .12) / 10) * 10 });
       toast(P, `Courier job: get the package to ${P.job.district} — $${P.job.reward}`); chime(P); return;
@@ -874,7 +874,7 @@ export function createSim(opts = {}) {
       if (Math.hypot(p.x - v.x, p.y - v.y) < 75 && Math.abs(v.speed) < 35) {
         p.hidden = true;
         const spot = roadSpotNear(v.x, v.y, 3000, 11000); if (!spot) { endTaxi(P, 'TAXI · Nowhere to go — off duty.'); return; }
-        const off = spot.r.half - 10, dx = spot.p.x - spot.p.ty * off, dy = spot.p.y + spot.p.tx * off, d = Math.hypot(dx - v.x, dy - v.y);
+        const off = W.halfAt(spot.r, spot.s) - 10, dx = spot.p.x - spot.p.ty * off, dy = spot.p.y + spot.p.tx * off, d = Math.hypot(dx - v.x, dy - v.y);
         Object.assign(tx, { phase: 'ride', dest: { x: dx, y: dy }, ri: spot.r.index, s: spot.s, time: Math.round(d / 95 + 25), t: Math.round(d / 95 + 25), fare: Math.round((80 + d * .09) / 5) * 5, district: W.districtAt(dx, dy) });
         toast(P, `TAXI · “${W.districtAt(dx, dy)}, please.” $${tx.fare}`); chime(P);
       }
@@ -1089,7 +1089,7 @@ export function createSim(opts = {}) {
     if (P.vehicle) { P.vehicle.driver = null; P.vehicle.occupied = false; P.lastVehicle = P.vehicle; P.vehicle = null; }
     if (P.tow) cancelTow(P, null);
     const civic = W.nearestCivic(P.x, P.y), ns = civic ? nearestRoadSample(civic.x + civic.w / 2, civic.y + civic.h / 2, 1500) : nearestRoadSample(P.x, P.y, 800);
-    if (ns) { const r = roadPaths[ns.ri], p = sampleRoad(r, ns.s); P.x = p.x - p.ty * (r.half + 14); P.y = p.y + p.tx * (r.half + 14); }
+    if (ns) { const r = roadPaths[ns.ri], p = sampleRoad(r, ns.s); const h = W.halfAt(r, ns.s) + 14; P.x = p.x - p.ty * h; P.y = p.y + p.tx * h; }
     P.vx = P.vy = 0; hop(P);
     Object.assign(w, { heat: 0, level: 0, unseen: 0, seen: false, lastSeen: null, bustT: 0 });
     emit(P.id, { t: 'fx', k: 'busted', fine });

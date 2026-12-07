@@ -1,5 +1,14 @@
 # Changelog
 
+## v15.1 — Smoother roads
+
+Where roads meet end to end, or a road bends, the surfaces now join up properly.
+
+- **Width changes taper.** Where a wider road runs straight on into a narrower one (a four-lane avenue into a local street, a highway entering a town), the wider road narrows over its last 5–16 m instead of stopping square against the narrow one. The outer lane lines stop where the narrowing starts, so the lanes visibly merge, and kerbs, pavements, gutters and verges follow the new edge. Kerbside parked cars, lamps, bins, meters, road works and pedestrians use the narrowed edge too, and traffic stays inside it.
+- **Joins are filled.** Two roads meeting end to end at an angle, or with a small gap between them, get a patch: asphalt across the join, a rounded outer kerb with its pavement, and a pavement corner on the inside. No more grass wedges, notches or square sidewalk ends at those joins.
+- **No more grass slivers on curves.** Every bend in a road left a thin crack on its outside edge where two pieces met, and the grass showed through as long green wedges across the road and pavement. Piece ends are now mitred so neighbouring pieces share an edge. This was the main thing making transitions look rough, and it was on nearly every curved road.
+- Protocol 18, generator 16. Buildings, ramps and race routes are unchanged, so records and ghosts carry over.
+
 ## v15.0 — Smash, shop, live
 
 v14 filled the streets; v15 makes them physical and gives you reasons to stop.

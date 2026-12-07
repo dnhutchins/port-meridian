@@ -1,4 +1,4 @@
-# Port Meridian v15.0
+# Port Meridian v15.1
 
 A procedurally generated, GTA III–style world in the browser, playable solo or with friends. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world, on the server and in every browser.
 
@@ -117,7 +117,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v15.0` | Local image tags |
+| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v15.1` | Local image tags |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | Containers are `<prefix>-server` and `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Client and server ports (host mode listens on them directly) |
@@ -151,6 +151,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 ## Upgrading
 
+- **From 15.0:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `18` and generator `16`: road surfaces and some kerbside props moved, so client and server must both be 15.1 (older tabs are asked to reload). Buildings, ramps and race routes are unchanged, so every record, ghost, profile and garage carries over; nothing to clear.
 - **From 12.x, 13.x or 14.0:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `17` and generator `15`: the world changed, so client and server must both be 15.0; older tabs are asked to reload. Profiles, garages, cash and stats carry over. Race routes changed once in 15.0 (they now have their own random stream, so ramps and parcels can't move them again) and have new ids, so old race records and ghosts simply stop matching; stunt ramps have moved too, so an old jump record can show up under a different ramp. To clear the old race and jump records and ghosts (use your container name if you changed `PM_CONTAINER_PREFIX`):
   ```sh
   docker exec port-meridian-server node --no-warnings -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('/data/port-meridian.sqlite');console.log(db.prepare(\"DELETE FROM scores WHERE board LIKE 'jump:%' OR board LIKE 'race:%'\").run().changes,'records and',db.prepare('DELETE FROM ghosts').run().changes,'ghosts cleared')"

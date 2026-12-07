@@ -1098,52 +1098,87 @@ function drawSurfaces(c){
 const ASPHALT='#3d4447',SIDEWALK='#9ea398',CURB_CAP='#c4c4b8',GUTTER='#5a6265',ASPH_D=64/60,SLAB_D=64/48;
 // Road ribbons. With s0/s1 the texture runs along the road (u) and across it (v),
 // so pavement slabs line up with the kerb; otherwise it is mapped in world x/y.
-function roadStrip(a,b,width,offset,color,depthBias=0,lateral=0,crossfall=0,tex=null,dens=0,s0,s1){
-  const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);if(len<.01||width<=0)return;
-  const nx=-dy/len,ny=dx/len,o=lateral+width*.5,i=lateral-width*.5;
-  const x0=a.x+nx*o,y0=a.y+ny*o,x1=b.x+nx*o,y1=b.y+ny*o,x2=b.x+nx*i,y2=b.y+ny*i,x3=a.x+nx*i,y3=a.y+ny*i;
+// width1/lateral1 (optional) give the far end its own width and offset: a taper.
+// na/nb (optional) are the across-road vectors at each end (mitred at bends); else square ends.
+function roadStrip(a,b,width,offset,color,depthBias=0,lateral=0,crossfall=0,tex=null,dens=0,s0,s1,width1=width,lateral1=lateral,na=null,nb=null){
+  const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);if(len<.01||(width<=0&&width1<=0))return;
+  const nx=na?na.x:-dy/len,ny=na?na.y:dx/len,mx=nb?nb.x:nx,my=nb?nb.y:ny,o=lateral+width*.5,i=lateral-width*.5,o1=lateral1+width1*.5,i1=lateral1-width1*.5;
+  const x0=a.x+nx*o,y0=a.y+ny*o,x1=b.x+mx*o1,y1=b.y+my*o1,x2=b.x+mx*i1,y2=b.y+my*i1,x3=a.x+nx*i,y3=a.y+ny*i;
   const along=s0!==undefined;
   const pts=[{x:x0,y:y0,z:terrainHeight(x0,y0)+offset-crossfall},{x:x1,y:y1,z:terrainHeight(x1,y1)+offset-crossfall},
     {x:x2,y:y2,z:terrainHeight(x2,y2)+offset+crossfall},{x:x3,y:y3,z:terrainHeight(x3,y3)+offset+crossfall}];
-  if(along){pts[0].u=s0;pts[0].v=o;pts[1].u=s1;pts[1].v=o;pts[2].u=s1;pts[2].v=i;pts[3].u=s0;pts[3].v=i;}
+  if(along){pts[0].u=s0;pts[0].v=o;pts[1].u=s1;pts[1].v=o1;pts[2].u=s1;pts[2].v=i1;pts[3].u=s0;pts[3].v=i;}
   if(tex||typeof color!=='string'||crossfall)worldPolyT(pts,color,shadeN(0,0,1),tex,depthBias,dens,dens);
   else worldPoly(pts,color,null,1,depthBias);
 }
-function roadCurbFace(a,b,lateral,side,s0,s1){
+function roadCurbFace(a,b,lateral,side,s0,s1,lateral1=lateral,na=null,nb=null){
   const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);if(len<.01)return;
-  const nx=-dy/len,ny=dx/len,ex0=a.x+nx*lateral,ey0=a.y+ny*lateral,ex1=b.x+nx*lateral,ey1=b.y+ny*lateral;
-  const ga=terrainHeight(ex0,ey0),gb=terrainHeight(ex1,ey1);
-  worldPolyT([{x:ex0,y:ey0,z:ga+2.2,u:s0,v:0},{x:ex1,y:ey1,z:gb+2.2,u:s1,v:0},{x:ex1,y:ey1,z:gb+4.05,u:s1,v:2},{x:ex0,y:ey0,z:ga+4.05,u:s0,v:2}],'#8b918a',shadeN(-nx*side,-ny*side,0),gtex(T.concrete),7,64/40,64/40);
+  const nx=na?na.x:-dy/len,ny=na?na.y:dx/len,mx=nb?nb.x:nx,my=nb?nb.y:ny;
+  curbFaceW({x:a.x+nx*lateral,y:a.y+ny*lateral},{x:b.x+mx*lateral1,y:b.y+my*lateral1},side,s0,s1);
+}
+// Kerb face between two world points; side: which way the road lies (to the left of a→b when -1).
+function curbFaceW(e0,e1,side,s0,s1){
+  const dx=e1.x-e0.x,dy=e1.y-e0.y,len=Math.hypot(dx,dy);if(len<.01)return;
+  const nx=-dy/len,ny=dx/len,ga=terrainHeight(e0.x,e0.y),gb=terrainHeight(e1.x,e1.y);
+  worldPolyT([{x:e0.x,y:e0.y,z:ga+2.2,u:s0,v:0},{x:e1.x,y:e1.y,z:gb+2.2,u:s1,v:0},{x:e1.x,y:e1.y,z:gb+4.05,u:s1,v:2},{x:e0.x,y:e0.y,z:ga+4.05,u:s0,v:2}],'#8b918a',shadeN(-nx*side,-ny*side,0),gtex(T.concrete),7,64/40,64/40);
+}
+// Where two roads meet end to end: asphalt patch (a low cone so it meets both cambers),
+// rounded outer kerb with its pavement, mitred pavement corner on the inside.
+function drawJoint(pc,near,far){
+  const C=pc.C,zc=terrainHeight(C.x,C.y)+2.94,asph=gtex(T.asphalt),P=pc.poly,mul=shadeN(0,0,1);
+  for(let i=0;i<P.length;i++){const a=P[i],b=P[(i+1)%P.length];
+    worldPolyT([{x:C.x,y:C.y,z:zc},{x:a.x,y:a.y,z:terrainHeight(a.x,a.y)+2.26},{x:b.x,y:b.y,z:terrainHeight(b.x,b.y)+2.26}],ASPHALT,mul,asph,4.5,ASPH_D,ASPH_D);}
+  if(far)return;
+  const slab=gtex(T.slabs),Z=(q,o)=>({x:q.x,y:q.y,z:terrainHeight(q.x,q.y)+o});
+  if(pc.ring){const{inn,out}=pc.ring;
+    for(let i=0;i+1<inn.length;i++){
+      worldPolyT([Z(inn[i],4),Z(inn[i+1],4),Z(out[i+1],4),Z(out[i],4)],SIDEWALK,mul,slab,2.5,SLAB_D,SLAB_D);
+      if(near){
+        const a=inn[i],b=inn[i+1],sd=((b.x-a.x)*(C.y-a.y)-(b.y-a.y)*(C.x-a.x))>0?-1:1;
+        curbFaceW(a,b,sd,i*6,i*6+6);
+        // cap and gutter at the same offsets from the kerb line as along the roads
+        const R=(q,k)=>{const dx=q.x-C.x,dy=q.y-C.y,l=Math.hypot(dx,dy)||1;return{x:q.x+dx/l*k,y:q.y+dy/l*k};};
+        worldPolyT([Z(R(a,-.3),4.15),Z(R(b,-.3),4.15),Z(R(b,2.3),4.15),Z(R(a,2.3),4.15)],CURB_CAP,mul,gtex(T.concrete),7,64/40,64/40);
+        worldPolyT([Z(R(a,-5.25),2.7),Z(R(b,-5.25),2.7),Z(R(b,-.75),2.7),Z(R(a,-.75),2.7)],GUTTER,mul,gtex(T.asphalt),6,ASPH_D,ASPH_D);
+      }
+    }
+  }
+  if(pc.miter)worldPolyT(pc.miter.map(q=>Z(q,4)),SIDEWALK,mul,slab,2.5,SLAB_D,SLAB_D);
 }
 function drawRoads(c){
   for(const pc of roadPieces){
     if(!inFrustum(pc.mx,pc.my,80))continue;
     const d=Math.hypot(pc.mx-c.x,pc.my-c.y);if(d>DRAW_FAR)continue;
-    const r=pc.road,half=r.half,a=pc.a,b=pc.b,near=d<1600,asph=gtex(T.asphalt),slab=gtex(T.slabs);
-    if(near){const hp=(r.width-2)*.5;roadStrip(a,b,hp,2.6,ASPHALT,5,hp*.5,.34,asph,ASPH_D);roadStrip(a,b,hp,2.6,ASPHALT,5,-hp*.5,-.34,asph,ASPH_D);}
-    else roadStrip(a,b,r.width-2,2.6,ASPHALT,5,0,0,asph,ASPH_D);
+    if(pc.joint){drawJoint(pc,d<1600,d>3800);continue;}
+    const r=pc.road,a=pc.a,b=pc.b,near=d<1600,asph=gtex(T.asphalt),slab=gtex(T.slabs);
+    // half-width at t along the piece: constant except where a wide road narrows into a narrow one
+    const h0=pc.h0??r.half,h1=pc.h1??r.half,H=t=>h0+(h1-h0)*t,tap=h0!==h1||h0<r.half-.5,U=undefined;
+    const na=pc.na||null,nb=pc.nb||null,N=t=>na?{x:na.x+(nb.x-na.x)*t,y:na.y+(nb.y-na.y)*t}:null;
+    if(near){const p0=h0-1,p1=h1-1;roadStrip(a,b,p0,2.6,ASPHALT,5,p0*.5,.34,asph,ASPH_D,U,U,p1,p1*.5,na,nb);roadStrip(a,b,p0,2.6,ASPHALT,5,-p0*.5,-.34,asph,ASPH_D,U,U,p1,-p1*.5,na,nb);}
+    else roadStrip(a,b,2*h0-2,2.6,ASPHALT,5,0,0,asph,ASPH_D,U,U,2*h1-2,0,na,nb);
     const L=(t)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t}),S=t=>pc.s0+(pc.s1-pc.s0)*t;
     for(let si=0;si<2;si++){
       const side=si?1:-1;
       if(d>3800)break;   // too far to make out the pavements
       for(const run of pc.side[si]){
         // Sidewalk narrows where another road's asphalt begins (shallow merges taper instead of crossing).
-        const ra=L(run.t0),rb=L(run.t1),w=run.w;
-        roadStrip(ra,rb,w,4.0,SIDEWALK,3,side*(half+w/2),0,slab,SLAB_D,S(run.t0),S(run.t1));
+        const ra=L(run.t0),rb=L(run.t1),w=run.w,ha=H(run.t0),hb=H(run.t1),qa=N(run.t0),qb=N(run.t1);
+        roadStrip(ra,rb,w,4.0,SIDEWALK,3,side*(ha+w/2),0,slab,SLAB_D,S(run.t0),S(run.t1),w,side*(hb+w/2),qa,qb);
         if(near){
-          roadCurbFace(ra,rb,side*half,side,S(run.t0),S(run.t1));
-          roadStrip(ra,rb,2.6,4.15,CURB_CAP,7,side*(half+1),0,gtex(T.concrete),64/40);
-          roadStrip(ra,rb,4.5,2.7,GUTTER,6,side*(half-3),0,asph,ASPH_D);
+          roadCurbFace(ra,rb,side*ha,side,S(run.t0),S(run.t1),side*hb,qa,qb);
+          roadStrip(ra,rb,2.6,4.15,CURB_CAP,7,side*(ha+1),0,gtex(T.concrete),64/40,U,U,2.6,side*(hb+1),qa,qb);
+          roadStrip(ra,rb,4.5,2.7,GUTTER,6,side*(ha-3),0,asph,ASPH_D,U,U,4.5,side*(hb-3),qa,qb);
         }
       }
     }
-    if(pc.verge&&d<3000){for(const sd of[-1,1]){roadStrip(a,b,9,1.7,'#8d8670',2.5,sd*(half+3.6),0,gtex(T.gravel),64/40);if(near)roadStrip(a,b,1.3,2.9,'rgba(232,230,220,.85)',8.5,sd*(half-4.5));}}
-    if(near&&pc.wear)roadStrip(a,b,r.width*.2,2.95,'rgba(27,32,34,.20)',8,r.width*.18);
+    if(pc.verge&&d<3000){for(const sd of[-1,1]){roadStrip(a,b,9,1.7,'#8d8670',2.5,sd*(h0+3.6),0,gtex(T.gravel),64/40,U,U,9,sd*(h1+3.6),na,nb);if(near)roadStrip(a,b,1.3,2.9,'rgba(232,230,220,.85)',8.5,sd*(h0-4.5),0,null,0,U,U,1.3,sd*(h1-4.5),na,nb);}}
+    if(near&&pc.wear&&!tap)roadStrip(a,b,r.width*.2,2.95,'rgba(27,32,34,.20)',8,r.width*.18,0,null,0,U,U,r.width*.2,r.width*.18,na,nb);
     if(d<(pc.major?3600:2400))for(const run of pc.markRuns){
-      const ra=L(run.t0),rb=L(run.t1);
+      const ra=L(run.t0),rb=L(run.t1),qa=N(run.t0),qb=N(run.t1),lw=r.width*.22;
       if(pc.major){
-        roadStrip(ra,rb,1.5,3.1,'#e2c66f',9,-1.5);roadStrip(ra,rb,1.5,3.1,'#e2c66f',9,1.5);
-        if(r.width>100){roadStrip(ra,rb,1.1,3.1,'rgba(231,235,223,.72)',9,-r.width*.22);roadStrip(ra,rb,1.1,3.1,'rgba(231,235,223,.72)',9,r.width*.22);}
+        roadStrip(ra,rb,1.5,3.1,'#e2c66f',9,-1.5,0,null,0,U,U,1.5,-1.5,qa,qb);roadStrip(ra,rb,1.5,3.1,'#e2c66f',9,1.5,0,null,0,U,U,1.5,1.5,qa,qb);
+        // lane lines stop where the road starts to narrow: the lanes merge
+        if(r.width>100&&!tap){roadStrip(ra,rb,1.1,3.1,'rgba(231,235,223,.72)',9,-lw,0,null,0,U,U,1.1,-lw,qa,qb);roadStrip(ra,rb,1.1,3.1,'rgba(231,235,223,.72)',9,lw,0,null,0,U,U,1.1,lw,qa,qb);}
       }else if(pc.dash){
         const t0=Math.max(run.t0,.2),t1=Math.min(run.t1,.65);
         if(t1>t0)roadStrip(L(t0),L(t1),1.45,3.1,'rgba(232,225,195,.78)',9);
@@ -1630,10 +1665,10 @@ function blob(cx,cy,rx,ry,seed,n=10){const pts=[];for(let i=0;i<n;i++){const a=i
 function lotDrive(L){
   if(L.drive!==undefined)return L.drive;
   const cx=L.x+L.w/2,cy=L.y+L.h/2,ns=W.nearestRoadSample(cx,cy,700);if(!ns)return L.drive=null;
-  const r=roadPaths[ns.ri],ex=clamp(ns.x,L.x,L.x+L.w),ey=clamp(ns.y,L.y,L.y+L.h),d=Math.hypot(ns.x-ex,ns.y-ey);
-  if(d<r.half+4||d>r.half+160)return L.drive=null;
+  const ex=clamp(ns.x,L.x,L.x+L.w),ey=clamp(ns.y,L.y,L.y+L.h),d=Math.hypot(ns.x-ex,ns.y-ey);
+  const nh=W.halfAt(roadPaths[ns.ri],ns.s);if(d<nh+4||d>nh+160)return L.drive=null;
   const ux=(ns.x-ex)/d,uy=(ns.y-ey)/d;
-  return L.drive={a:{x:ex-ux*3,y:ey-uy*3},b:{x:ns.x-ux*(r.half-2),y:ns.y-uy*(r.half-2)}};
+  return L.drive={a:{x:ex-ux*3,y:ey-uy*3},b:{x:ns.x-ux*(nh-2),y:ns.y-uy*(nh-2)}};
 }
 // which lots get a short drive across the verge to their road
 const DRIVE_IN=new Set(['parking','scrap','drive','forecourt','depot','containers','storage']);
@@ -2339,7 +2374,7 @@ const unitRng=(u,salt)=>rngFactory(((u.num%4294967296)^salt)>>>0);
 function addStreetDetail(u){
   const rr=unitRng(u,0x51ab7);
   for(const r of u.roads){
-    for(const k of r.crossings||[]){const q=sampleRoad(r,k.s);STREET.crossings.push({x:q.x,y:q.y,tx:q.tx,ty:q.ty,half:r.half,_u:u});}
+    for(const k of r.crossings||[]){const q=sampleRoad(r,k.s);STREET.crossings.push({x:q.x,y:q.y,tx:q.tx,ty:q.ty,half:W.halfAt(r,k.s),_u:u});}
     if(r.kind==='highway'||r.kind==='country')continue;
     for(let s0=90+rr()*200;s0<r.len-40;s0+=300+rr()*320){const p=sampleRoad(r,s0),l=(rr()<.5?-1:1)*r.width*.2;STREET.manholes.push({x:p.x-p.ty*l,y:p.y+p.tx*l,_u:u});}
   }
@@ -3269,19 +3304,19 @@ function addLitterFor(u){
   // grime: a dirty band along each kerb, darker in busy and industrial areas
   for(const r of roads){if(r.kind==='highway'||r.kind==='country')continue;for(const side of[-1,1])for(let s0=0;s0<r.len-20;s0+=36){
     if(r.junctions.some(j=>Math.abs(j.s-s0-18)<(roadPaths[j.to]?.half||30)+20))continue;
-    const a=sampleRoad(r,s0),b=sampleRoad(r,Math.min(r.len,s0+37)),al=(GRIME[W.areaKind(a.x-a.ty*side*r.half,a.y+a.tx*side*r.half)]??.1)*(.75+rr()*.5);
+    const a=sampleRoad(r,s0),b=sampleRoad(r,Math.min(r.len,s0+37)),gh=W.halfAt(r,s0+18),al=(GRIME[W.areaKind(a.x-a.ty*side*gh,a.y+a.tx*side*gh)]??.1)*(.75+rr()*.5);
     if(al<.01)continue;
     const k=W.hkey(Math.floor(a.x/LCELL),Math.floor(a.y/LCELL));let l=grimeGrid.get(k);if(!l)grimeGrid.set(k,l=[]);u.litterKeys.add(k);
-    l.push({a:{x:a.x,y:a.y},b:{x:b.x,y:b.y},lat:side*(r.half+4.6),w:3.4+rr()*1.8,col:`rgba(34,30,24,${al.toFixed(3)})`,col2:`rgba(30,27,22,${(al*.45).toFixed(3)})`,_u:u});
+    l.push({a:{x:a.x,y:a.y},b:{x:b.x,y:b.y},lat:side*(gh+4.6),w:3.4+rr()*1.8,col:`rgba(34,30,24,${al.toFixed(3)})`,col2:`rgba(30,27,22,${(al*.45).toFixed(3)})`,_u:u});
   }}
   for(const r of roads){
     const rural=r.kind==='highway'||r.kind==='country';
     for(const side of[-1,1]){
       for(let s0=10+rr()*20;s0<r.len-10;){
-        const q=sampleRoad(r,s0),ax=q.x-q.ty*side*(r.half+10),ay=q.y+q.tx*side*(r.half+10);
+        const q=sampleRoad(r,s0),qh=W.halfAt(r,s0),ax=q.x-q.ty*side*(qh+10),ay=q.y+q.tx*side*(qh+10);
         const A=AREA_LITTER[W.areaKind(ax,ay)]||AREA_LITTER.residential;s0+=100/A[0]*(.4+rr()*1.2);
         if(r.junctions.some(j=>Math.abs(j.s-s0)<(roadPaths[j.to]?.half||30)+6))continue;
-        const gutter=!rural&&rr()<.62,lat=gutter?r.half-2.5+rr()*3.5:r.half+5+rr()*20,x=q.x-q.ty*side*lat,y=q.y+q.tx*side*lat;
+        const gutter=!rural&&rr()<.62,lat=gutter?qh-2.5+rr()*3.5:qh+5+rr()*20,x=q.x-q.ty*side*lat,y=q.y+q.tx*side*lat;
         if(!gutter&&W.hitBuilding(x,y,1.5,1.5))continue;
         if(W.onOtherRoad(x,y,r.index,-4))continue;
         const kind=pickMix(A[1],rr());addLitter(x,y,kind,rr()*6.28,rr);

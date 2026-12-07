@@ -325,7 +325,7 @@ function forSamplesNear(x,y,rad,fn){
   return false;
 }
 function measureRoad(r,ri){
-  r.index=ri;r.half=r.width*.5;r.cum=[0];r.junctions=[];
+  r.index=ri;r.half=r.width*.5;r.cum=[0];r.junctions=[];r.tapers=null;
   for(let i=1;i<r.pts.length;i++)r.cum.push(r.cum[i-1]+Math.hypot(r.pts[i].x-r.pts[i-1].x,r.pts[i].y-r.pts[i-1].y));
   r.len=r.cum[r.cum.length-1];
 }
@@ -355,7 +355,34 @@ function prepareRoads(){
     if(best){r.junctions=r.junctions.filter(j=>!(j.to===best.ri&&Math.abs(j.s-endS)<120));r.junctions.push({s:endS,to:best.ri,ts:best.s,end:true,gap:bd});}
   }
   for(const r of roadPaths)r.junctions.sort((a,b)=>a.s-b.s);
+  computeTapers();
   totalRoadLen=roadPaths.reduce((a,r)=>a+(r.foreign?0:r.len),0);
+}
+// Where a wider road runs straight on into a narrower one, the wider one narrows over the
+// last stretch (lanes merge) instead of stopping square against the narrow road.
+// endJoin: the far road's end that this end meets head-on, with both directions into/out of the join.
+function endJoin(r,j){
+  const o=roadPaths[j.to];if(!o||!j.end)return null;
+  const oe=j.ts<30?0:j.ts>o.len-30?1:-1;if(oe<0)return null;
+  const re=j.s<1?0:1,p=sampleRoad(r,re?r.len:0),q=sampleRoad(o,oe?o.len:0);
+  const ix=re?p.tx:-p.tx,iy=re?p.ty:-p.ty,ox=oe?-q.tx:q.tx,oy=oe?-q.ty:q.ty;
+  return{o,re,oe,p,q,ix,iy,ox,oy,dot:ix*ox+iy*oy};
+}
+function computeTapers(){
+  for(const r of roadPaths){
+    for(const j of r.junctions){
+      const J=endJoin(r,j);if(!J||J.dot<.85)continue;
+      const dh=r.half-J.o.half;if(dh<2)continue;
+      const len=Math.min(clamp(dh*7,50,160),r.len*.4);
+      (r.tapers||(r.tapers=[])).push({end:J.re,len,h:J.o.half});
+    }
+  }
+}
+// Half-width of a road's asphalt at distance s along it (narrower inside a taper).
+function halfAt(r,s){
+  let h=r.half;if(!r.tapers)return h;
+  for(const tp of r.tapers){const d=tp.end?r.len-s:s;if(d>=tp.len)continue;const t=Math.max(d,0)/tp.len,k=t*t*(3-2*t);h=Math.min(h,tp.h+(r.half-tp.h)*k);}
+  return h;
 }
 // Keep only the largest connected network so every road can be reached by car.
 // Roads that belong to other units (highways) always stay.
@@ -395,7 +422,8 @@ function onOtherAsphalt(x,y,ri,tx=0,ty=0,collinear=false){
   return forSamplesNear(x,y,90,o=>{
     if(o.ri===ri)return;
     const dx=x-o.x,dy=y-o.y,lat=Math.abs(-o.ty*dx+o.tx*dy),along=Math.abs(o.tx*dx+o.ty*dy);
-    if(along>SAMPLE_STEP*.55||lat>=o.half-.5)return;
+    if(along>SAMPLE_STEP*.55)return;
+    const R=roadPaths[o.ri],oh=R&&R.tapers?halfAt(R,o.s):o.half;if(lat>=oh-.5)return;
     if(collinear&&Math.abs(o.tx*tx+o.ty*ty)>.97&&lat<4)return;
     return true;
   });
@@ -410,7 +438,12 @@ function* buildRoadPieces(){
     let idx=0;const rural=r.kind==='highway'||r.kind==='country';
     for(let i=0;i<r.pts.length-1;i++){
       const A=r.pts[i],B=r.pts[i+1],dx=B.x-A.x,dy=B.y-A.y,len=Math.hypot(dx,dy);if(len<2)continue;
-      const n=Math.max(1,Math.ceil(len/70)),tx=dx/len,ty=dy/len,nx=-ty,ny=tx;
+      // piece ends at a bend are mitred (normal halfway between the two segments, stretched so
+      // offsets land on the offset lines): neighbouring pieces then share an edge and leave no crack
+      const segN=k=>{const P=r.pts[k],Q=r.pts[k+1];if(!P||!Q)return null;const l=Math.hypot(Q.x-P.x,Q.y-P.y);return l<2?null:{x:-(Q.y-P.y)/l,y:(Q.x-P.x)/l};};
+      const miter=(m,n)=>{if(!m)return n;let x=m.x+n.x,y=m.y+n.y;const l=Math.hypot(x,y);if(l<1e-6)return n;x/=l;y/=l;const k=1/Math.max(.5,x*n.x+y*n.y);return{x:x*k,y:y*k};};
+      const sa=r.cum[i],inTaper=r.tapers&&r.tapers.some(tp=>tp.end?sa+len>r.len-tp.len:sa<tp.len);
+      const n=Math.max(1,Math.ceil(len/(inTaper?20:70))),tx=dx/len,ty=dy/len,nx=-ty,ny=tx,nc={x:nx,y:ny},nIn=miter(segN(i-1),nc),nOut=miter(segN(i+1),nc);
       for(let j=0;j<n;j++){
         const a={x:A.x+dx*j/n,y:A.y+dy*j/n},b={x:A.x+dx*(j+1)/n,y:A.y+dy*(j+1)/n},mx=(a.x+b.x)/2,my=(a.y+b.y)/2;
         const plen=len/n,m=Math.max(1,Math.round(plen/SLICE));
@@ -418,12 +451,12 @@ function* buildRoadPieces(){
         // country roads and highways have verges, not pavements, except where they pass through a town
         const kerbed=!rural||settlementsNear({x:mx,y:my,w:0,h:0}).length>0;
         for(let k=0;k<m;k++){
-          const t=(k+.5)/m,px=a.x+(b.x-a.x)*t,py=a.y+(b.y-a.y)*t;
+          const t=(k+.5)/m,px=a.x+(b.x-a.x)*t,py=a.y+(b.y-a.y)*t,hk=halfAt(r,sa+len*(j+t)/n);
           [-1,1].forEach((sd,si)=>{
             let w=0;
             if(kerbed){
-              for(const W of WALK_STEPS){const lat=r.half+Math.min(W,21);if(onOtherAsphalt(px+nx*sd*lat,py+ny*sd*lat,r.index))break;w=W;}
-              if(w&&onOtherAsphalt(px+nx*sd*(r.half-3),py+ny*sd*(r.half-3),r.index))w=0;   // our kerb line would sit on their road
+              for(const W of WALK_STEPS){const lat=hk+Math.min(W,21);if(onOtherAsphalt(px+nx*sd*lat,py+ny*sd*lat,r.index))break;w=W;}
+              if(w&&onOtherAsphalt(px+nx*sd*(hk-3),py+ny*sd*(hk-3),r.index))w=0;   // our kerb line would sit on their road
             }
             walks[si].push(w);
           });
@@ -431,10 +464,76 @@ function* buildRoadPieces(){
         }
         const runs=arr=>{const out=[];let st=0;for(let k=1;k<=arr.length;k++)if(k===arr.length||arr[k]!==arr[st]){if(arr[st])out.push({t0:st/m,t1:k/m,w:arr[st]===true?1:arr[st]});st=k;}return out;};
         const side=walks.map(runs),markRuns=runs(marks);
-        roadPieces.push({road:r,a,b,mx,my,s0:r.cum[i]+len*j/n,s1:r.cum[i]+len*(j+1)/n,side,walk:side.map(x=>x.length>0),major:r.kind!=='local',verge:!kerbed,markRuns,mark:markRuns.length>0,dash:idx%2===0,wear:idx%11===4&&r.width>88});
+        const s0=sa+len*j/n,s1=sa+len*(j+1)/n;
+        roadPieces.push({road:r,a,b,mx,my,s0,s1,h0:halfAt(r,s0),h1:halfAt(r,s1),na:j===0?nIn:nc,nb:j===n-1?nOut:nc,side,walk:side.map(x=>x.length>0),major:r.kind!=='local',verge:!kerbed,markRuns,mark:markRuns.length>0,dash:idx%2===0,wear:idx%11===4&&r.width>88});
         idx++;
       }
       if(i%40===39)yield 'pieces';
+    }
+  }
+  buildJoints();
+}
+// Two roads that meet end to end leave square ends, a wedge at a bend and a gap where they
+// don't quite touch. A joint fills it: an asphalt patch, a rounded outer kerb with its
+// pavement and a mitred pavement corner on the inside. Drawn by the client; no physics.
+function onAsphaltExcept(x,y,a,b){
+  return forSamplesNear(x,y,90,o=>{
+    if(o.ri===a||o.ri===b)return;
+    const dx=x-o.x,dy=y-o.y,lat=Math.abs(-o.ty*dx+o.tx*dy),along=Math.abs(o.tx*dx+o.ty*dy);
+    const R=roadPaths[o.ri],oh=R&&R.tapers?halfAt(R,o.s):o.half;
+    return along<=SAMPLE_STEP*.55&&lat<oh-.5;
+  });
+}
+function hull(P){
+  const p=P.slice().sort((a,b)=>a.x-b.x||a.y-b.y),cr=(o,a,b)=>(a.x-o.x)*(b.y-o.y)-(a.y-o.y)*(b.x-o.x),lo=[],up=[];
+  for(const q of p){while(lo.length>=2&&cr(lo[lo.length-2],lo[lo.length-1],q)<=0)lo.pop();lo.push(q);}
+  for(let i=p.length-1;i>=0;i--){const q=p[i];while(up.length>=2&&cr(up[up.length-2],up[up.length-1],q)<=0)up.pop();up.push(q);}
+  return lo.slice(0,-1).concat(up.slice(0,-1));
+}
+function buildJoints(){
+  const ends=new Map();
+  for(const pc of roadPieces){if(pc.joint)continue;const r=pc.road;let e=ends.get(r);if(!e)ends.set(r,e=[null,null]);if(pc.s0<.01)e[0]=pc;if(pc.s1>r.len-.01)e[1]=pc;}
+  const kerbed=(r,end,p)=>{const pc=ends.get(r)?.[end];if(pc)return !pc.verge;return !(r.kind==='highway'||r.kind==='country')||settlementsNear({x:p.x,y:p.y,w:0,h:0}).length>0;};
+  const walkAt=(r,end,si,p)=>{const pc=ends.get(r)?.[end];if(!pc)return kerbed(r,end,p)?22:0;const run=pc.side[si].find(q=>end?q.t1>.999:q.t0<.001);return run?run.w:0;};
+  const done=new Set(),P2=(x,y)=>({x:Math.round(x*10)/10,y:Math.round(y*10)/10});
+  for(const r of roadPaths){
+    if(r.foreign)continue;
+    for(const j of r.junctions){
+      const J=endJoin(r,j);if(!J||J.dot<-.2)continue;
+      const o=J.o,P=J.p,Q=J.q;if(Math.hypot(P.x-Q.x,P.y-Q.y)>40)continue;
+      const k1=r.index+'.'+J.re,k2=o.index+'.'+J.oe,key=k1<k2?k1+'|'+k2:k2+'|'+k1;if(done.has(key))continue;done.add(key);
+      const hA=halfAt(r,J.re?r.len:0),hB=halfAt(o,J.oe?o.len:0),C={x:(P.x+Q.x)/2,y:(P.y+Q.y)/2};
+      const LA={x:-J.iy,y:J.ix},LB={x:-J.oy,y:J.ox},so=(J.ix*J.oy-J.iy*J.ox)>0?-1:1;   // so: the outer side, as a multiple of L
+      const cA=sd=>({x:P.x+LA.x*hA*sd,y:P.y+LA.y*hA*sd}),cB=sd=>({x:Q.x+LB.x*hB*sd,y:Q.y+LB.y*hB*sd});
+      const pts=[];for(const sd of[-1,1]){const a=cA(sd),b=cB(sd);pts.push(a,b,{x:a.x-J.ix*4,y:a.y-J.iy*4},{x:b.x+J.ox*4,y:b.y+J.oy*4});}
+      const Ao=cA(so),Bo=cB(so),rA=Math.hypot(Ao.x-C.x,Ao.y-C.y),rB=Math.hypot(Bo.x-C.x,Bo.y-C.y),a0=Math.atan2(Ao.y-C.y,Ao.x-C.x);
+      let da=Math.atan2(Bo.y-C.y,Bo.x-C.x)-a0;while(da>Math.PI)da-=2*Math.PI;while(da<-Math.PI)da+=2*Math.PI;
+      const arc=[];
+      if(Math.abs(da)>.02){const N=Math.max(2,Math.ceil(Math.abs(da)/(Math.PI/16)));for(let i=0;i<=N;i++){const t=i/N,an=a0+da*t,rad=rA+(rB-rA)*t;arc.push({t,an,rad,x:C.x+Math.cos(an)*rad,y:C.y+Math.sin(an)*rad});}}
+      pts.push(...arc);
+      const poly=hull(pts).map(q=>P2(q.x,q.y));
+      // outer pavement: a ring behind the rounded kerb, as wide as each road's pavement on that side
+      let ring=null;
+      const siA=(so>0)===(J.re===1)?1:0,siB=(so>0)===(J.oe===0)?1:0,wA=walkAt(r,J.re,siA,P),wB=walkAt(o,J.oe,siB,Q);
+      if(arc.length&&(wA||wB)){
+        const inn=[],out=[];let ok=true;
+        for(const q of arc){const w=wA+(wB-wA)*q.t,ox=C.x+Math.cos(q.an)*(q.rad+w),oy=C.y+Math.sin(q.an)*(q.rad+w);if(onAsphaltExcept(ox,oy,r.index,o.index)){ok=false;break;}inn.push(P2(q.x,q.y));out.push(P2(ox,oy));}
+        if(ok)ring={inn,out};
+      }
+      // inner corner: the two kerb lines cross; pave the corner behind that point
+      let miter=null;
+      if(Math.abs(da)>.15&&(kerbed(r,J.re,P)||kerbed(o,J.oe,Q))){
+        const NA={x:-so*LA.x,y:-so*LA.y},NB={x:-so*LB.x,y:-so*LB.y};
+        const p1={x:P.x+NA.x*hA,y:P.y+NA.y*hA},p2={x:Q.x+NB.x*hB,y:Q.y+NB.y*hB},den=J.ix*J.oy-J.iy*J.ox;
+        if(Math.abs(den)>1e-3){
+          const t=((p2.x-p1.x)*J.oy-(p2.y-p1.y)*J.ox)/den,X={x:p1.x+J.ix*t,y:p1.y+J.iy*t};
+          let mx=NA.x+NB.x,my=NA.y+NB.y;const ml=Math.hypot(mx,my)||1;mx/=ml;my/=ml;
+          const w=21,mlen=w/Math.max(.35,mx*NA.x+my*NA.y);
+          const q=[X,{x:X.x+NA.x*w,y:X.y+NA.y*w},{x:X.x+mx*mlen,y:X.y+my*mlen},{x:X.x+NB.x*w,y:X.y+NB.y*w}];
+          if(Math.hypot(X.x-C.x,X.y-C.y)<3*Math.max(hA,hB)&&!q.slice(1).some(z=>onAsphaltExcept(z.x,z.y,r.index,o.index)))miter=q.map(z=>P2(z.x,z.y));
+        }
+      }
+      roadPieces.push({joint:true,road:r,mx:C.x,my:C.y,C:P2(C.x,C.y),poly,ring,miter});
     }
   }
 }
@@ -666,7 +765,7 @@ function placeLamps(){
     let side=1;
     for(let s=60;s<r.len-30;s+=240){
       const p=sampleRoad(r,s),nx=-p.ty,ny=p.tx,used=side;side=-side;
-      const x=p.x+nx*used*(r.half+6),y=p.y+ny*used*(r.half+6);
+      const hh=halfAt(r,s),x=p.x+nx*used*(hh+6),y=p.y+ny*used*(hh+6);
       if(!inRect(x,y,B,-30)||onOtherRoad(x,y,r.index,4)||overlapsBuilding(x-4,y-4,8,8,4)||inRect(x,y,airport))continue;
       lamps.push({x,y,dx:-nx*used,dy:-ny*used});
     }
@@ -879,7 +978,7 @@ function seedParked(S){
   let placed=0,tries=0;
   while(placed<kerb&&tries<kerb*40){
     tries++;const rp=randomRoadPoint();if(!rp)break;const{r,s}=rp;if(r.width<90||s<50||s>r.len-50)continue;
-    const type=pick(['compact','compact','sport','pickup','van']),p=sampleRoad(r,s),side=rand()<.5?1:-1,off=(r.half-TYPES[type].width/2-3)*side,x=p.x-p.ty*off,y=p.y+p.tx*off;
+    const type=pick(['compact','compact','sport','pickup','van']),p=sampleRoad(r,s),side=rand()<.5?1:-1,off=(halfAt(r,s)-TYPES[type].width/2-3)*side,x=p.x-p.ty*off,y=p.y+p.tx*off;
     if(onOtherRoad(x,y,r.index,16)||hitBuilding(x,y,26,14)||inRect(x,y,airport,30)||PARKED.some(o=>Math.hypot(o.x-x,o.y-y)<70))continue;
     parkCar(type,x,y,side>0?Math.atan2(p.ty,p.tx):Math.atan2(-p.ty,-p.tx),pick(PAINT));placed++;
   }
@@ -894,8 +993,8 @@ function seedParked(S){
   if(S.spawn){
     // the player starts on a downtown sidewalk with a sports coupe at the kerb
     const sp=nearestRoadSample(dtBox.x+dtBox.w/2,dtBox.y+dtBox.h/2,900),r=roadPaths[sp.ri],p=sampleRoad(r,sp.s);
-    SPAWN.x=p.x-p.ty*(r.half+14);SPAWN.y=p.y+p.tx*(r.half+14);SPAWN.a=Math.atan2(p.ty,p.tx);
-    const s2=clamp(sp.s+60,0,r.len),q=sampleRoad(r,s2),ko=r.half-TYPES.sport.width/2-3,cx=q.x-q.ty*ko,cy=q.y+q.tx*ko;
+    const sh=halfAt(r,sp.s);SPAWN.x=p.x-p.ty*(sh+14);SPAWN.y=p.y+p.tx*(sh+14);SPAWN.a=Math.atan2(p.ty,p.tx);
+    const s2=clamp(sp.s+60,0,r.len),q=sampleRoad(r,s2),ko=halfAt(r,s2)-TYPES.sport.width/2-3,cx=q.x-q.ty*ko,cy=q.y+q.tx*ko;
     for(let i=PARKED.length-1;i>=0;i--)if(Math.hypot(PARKED[i].x-cx,PARKED[i].y-cy)<80)PARKED.splice(i,1);
     PARKED.forEach((c,k)=>c.pk=UNIT.num*ID_SPAN+k);
     const car=parkCar('sport',cx,cy,Math.atan2(q.ty,q.tx),'#e36a50',{spawn:true});SPAWN.pk=car.pk;
@@ -1275,7 +1374,7 @@ function* buildLanes(S){
   const T=[];
   const consider=(R,kind,self)=>{
     const cx=R.x+R.w/2,cy=R.y+R.h/2,ns=nearRoad(cx,cy,Math.max(R.w,R.h)/2+6000);if(!ns)return;
-    const r=roadPaths[ns.ri],dx=Math.max(R.x-ns.x,0,ns.x-(R.x+R.w)),dy=Math.max(R.y-ns.y,0,ns.y-(R.y+R.h)),gap=Math.hypot(dx,dy)-r.half;
+    const dx=Math.max(R.x-ns.x,0,ns.x-(R.x+R.w)),dy=Math.max(R.y-ns.y,0,ns.y-(R.y+R.h)),gap=Math.hypot(dx,dy)-ns.half;
     const need=kind==='house'?36:kind==='lot'?60:90;if(gap<need)return;
     // doors: the middle of each side, a little out from the wall, the one facing the road first
     const vx=ns.x-cx,vy=ns.y-cy,face=Math.abs(vx)/R.w>Math.abs(vy)/R.h?(vx<0?2:3):(vy<0?0:1),o=10;
@@ -1302,7 +1401,7 @@ function* buildLanes(S){
     const f=q=>{const d=Math.hypot(q.x-P.x,q.y-P.y);if(d<=R)pick.push({q,d});};f.done=r=>r>R;ringScan(P.x,P.y,R,f);
     pick.sort((a,b)=>a.d-b.d);
     for(const{q}of pick){if(out.length>=7)break;if(out.some(o=>Math.hypot(o.q.x-q.x,o.q.y-q.y)<70))continue;
-      const r=roadPaths[q.ri],ux=P.x-q.x,uy=P.y-q.y,ul=Math.hypot(ux,uy)||1;out.push({q,p:{x:q.x+ux/ul*(r.half-3),y:q.y+uy/ul*(r.half-3)}});}
+      const ux=P.x-q.x,uy=P.y-q.y,ul=Math.hypot(ux,uy)||1;out.push({q,p:{x:q.x+ux/ul*(q.half-3),y:q.y+uy/ul*(q.half-3)}});}
     return out;
   };
   let n=0;
@@ -1389,7 +1488,7 @@ function buildProps(){
     if(r.kind==='local'||r.kind==='highway'||r.kind==='country')continue;
     for(let s0=200+rr()*300;s0<r.len-120;s0+=700+rr()*900){
       if(r.junctions.some(j=>Math.abs(j.s-s0)<90))continue;
-      const p=sampleRoad(r,s0),side=rr()<.5?1:-1,lat=r.half+16,x=p.x-p.ty*side*lat,y=p.y+p.tx*side*lat;
+      const p=sampleRoad(r,s0),side=rr()<.5?1:-1,lat=halfAt(r,s0)+16,x=p.x-p.ty*side*lat,y=p.y+p.tx*side*lat;
       if(!propSpotOK(x,y,r.index,30)||overlapsBuilding(x-16,y-16,32,32,4))continue;
       addProp('shelter',x,y,Math.atan2(p.ty,p.tx),{nx:-p.ty*side,ny:p.tx*side});
     }
@@ -1398,14 +1497,14 @@ function buildProps(){
   for(const r of roadPaths){
     for(let s0=40+rr()*60;s0<r.len-40;s0+=55+rr()*85){
       if(r.junctions.some(j=>Math.abs(j.s-s0)<(roadPaths[j.to]?.half||30)+22))continue;
-      const p=sampleRoad(r,s0),side=rr()<.5?1:-1,lat=r.half+15+rr()*4,x=p.x-p.ty*side*lat,y=p.y+p.tx*side*lat;
+      const p=sampleRoad(r,s0),side=rr()<.5?1:-1,lat=halfAt(r,s0)+15+rr()*4,x=p.x-p.ty*side*lat,y=p.y+p.tx*side*lat;
       const table=AREA_PROPS[areaKind(x,y)]||AREA_PROPS.residential;
       let roll=rr(),k=null;for(const[t,w]of table){if(roll<w){k=t;break;}roll-=w;}
       if(!k||!propSpotOK(x,y,r.index,k==='meter'?7:12))continue;
       const a=Math.atan2(p.ty,p.tx),nx=-p.ty*side,ny=p.tx*side;
       addProp(k,x,y,k==='crate'||k==='barrel'||k==='bags'?a+(rr()-.5)*1.2:a,{nx,ny});
       // meters come in runs, crates and barrels in little stacks
-      if(k==='meter')for(let m=1;m<3;m++){const q=sampleRoad(r,Math.min(r.len-5,s0+m*14)),mx=q.x-q.ty*side*(r.half+8),my=q.y+q.tx*side*(r.half+8);if(propSpotOK(mx,my,r.index,6)&&areaKind(mx,my)!=='industrial')addProp('meter',mx,my,a,{nx,ny});}
+      if(k==='meter')for(let m=1;m<3;m++){const sm=Math.min(r.len-5,s0+m*14),q=sampleRoad(r,sm),qh=halfAt(r,sm),mx=q.x-q.ty*side*(qh+8),my=q.y+q.tx*side*(qh+8);if(propSpotOK(mx,my,r.index,6)&&areaKind(mx,my)!=='industrial')addProp('meter',mx,my,a,{nx,ny});}
       if(k==='crate'||k==='barrel')for(let m=0;m<2;m++){if(rr()<.45)continue;const ox=x+(rr()-.5)*14,oy=y+(rr()-.5)*14;if(propSpotOK(ox,oy,r.index,5))addProp(k,ox,oy,rr()*6.28,{nx,ny});}
     }
   }
@@ -1415,8 +1514,8 @@ function buildProps(){
     const r=roadPaths[Math.floor(rr()*roadPaths.length)];if(!r||r.foreign||r.len<300||r.half<24)continue;
     const s0=80+rr()*(r.len-220);if(r.junctions.some(j=>j.s>s0-90&&j.s<s0+150))continue;
     const side=rr()<.5?1:-1;made++;
-    for(let i=0;i<7;i++){const q=sampleRoad(r,s0+i*13),lat=r.half-4-Math.min(i,3)*1.5,x=q.x-q.ty*side*lat,y=q.y+q.tx*side*lat;if(propFree(x,y,4))addProp('cone',x,y,0,{});}
-    for(const e of[-14,104]){const q=sampleRoad(r,s0+e),lat=r.half-7,x=q.x-q.ty*side*lat,y=q.y+q.tx*side*lat;if(propFree(x,y,6))addProp('barrier',x,y,Math.atan2(q.ty,q.tx),{});}
+    for(let i=0;i<7;i++){const q=sampleRoad(r,s0+i*13),lat=halfAt(r,s0+i*13)-4-Math.min(i,3)*1.5,x=q.x-q.ty*side*lat,y=q.y+q.tx*side*lat;if(propFree(x,y,4))addProp('cone',x,y,0,{});}
+    for(const e of[-14,104]){const q=sampleRoad(r,s0+e),lat=halfAt(r,s0+e)-7,x=q.x-q.ty*side*lat,y=q.y+q.tx*side*lat;if(propFree(x,y,6))addProp('barrier',x,y,Math.atan2(q.ty,q.tx),{});}
   }
   // park paths: benches and bins around the inner edge
   for(const pk of parks){
@@ -1886,7 +1985,7 @@ export function layouts(){return LAYOUTS;}
 
 export {
   rgbaColor,shade,buildings,trees,lamps,roadPaths,roadPieces,RUNWAYS,RACES,
-  randomSeedName,terrainHeight,districtFor,sampleRoad,rectClearOfRoads,onOtherRoad,nearestRoadSample,
+  randomSeedName,terrainHeight,districtFor,sampleRoad,halfAt,rectClearOfRoads,onOtherRoad,nearestRoadSample,
   hitBuilding,surfaceOffset,surfZ,MECHANICS,RAMPS,rampHeight,rampAt,physGround,groundZ,BGRID,bgrid,roofAt,playerGround,
   deckUV,deckXY,deckLevels,deckSurface,deckBlocked,solidAt,DECK_FH,DECK_T,DECK_WALL,DECK_CORE,DECK_SLAB,DECK_STEP,
   districtAt,townAt,regionName,TYPES,PAINT,addVehicle,vehCircles,findRoute,PROPS,propsNear,areaKind,LOTS,
