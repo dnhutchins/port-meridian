@@ -3,7 +3,7 @@
 // {id, t0, …impulse}; the pose at any later time is a pure function of that
 // record and the clock, so the server sends each knock once and every client
 // animates the same tumble without per-tick traffic.
-import { propsNear, TYPES, hitBuilding, clamp, fencedLotsNear, fenceSegs } from './world.js';
+import { propsNear, TYPES, hitBuilding, clamp, fencedLotsNear, fenceSegs, AIR } from './world.js';
 
 const G = 185;
 // r: radius · hl: half-length for long props (along p.a) · knock: impact speed that topples it
@@ -51,7 +51,7 @@ function centre(p, S) { const o = S.off || 0; return o ? { x: p.x + (p.nx || 0) 
 // Visit every upright prop overlapping a vehicle. cb(p, S, contact) with the
 // contact in the vehicle frame: lx/ly and the overlap along each axis.
 export function vehiclePropContacts(v, isDown, cb) {
-  if (v.type === 'plane' || v.alt > 8) return;
+  if (AIR.has(v.type) || v.alt > 8) return;
   const s = TYPES[v.type], ca = Math.cos(v.a), sa = Math.sin(v.a), hl = s.length / 2, hw = s.width / 2;
   propsNear(v.x, v.y, hl + 16, p => {
     if (isDown(p.id)) return;
@@ -153,7 +153,7 @@ export const FENCE_RESPAWN = 180;     // seconds a broken fence stays down (if n
 // Visit each standing fence segment a vehicle's box overlaps: cb(seg, lot, contact) with
 // the contact's signed distance along the segment normal (cn) and its overlap (pen).
 export function vehicleFenceContacts(v, isBroken, cb) {
-  if (v.type === 'plane' || v.alt > 8 || (v.z !== undefined && v.z > 20 && v.onRoof)) return;
+  if (AIR.has(v.type) || v.alt > 8 || (v.z !== undefined && v.z > 20 && v.onRoof)) return;
   const s = TYPES[v.type], ca = Math.cos(v.a), sa = Math.sin(v.a), hl = s.length / 2, hw = s.width / 2;
   fencedLotsNear(v.x, v.y, hl + 6, L => {
     for (const g of fenceSegs(L)) {

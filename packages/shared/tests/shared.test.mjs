@@ -705,6 +705,32 @@ test('endless world: the ground is finite and walkable everywhere; no world edge
   assert.ok(W.townAt(far.cx, far.cy) === far.name || W.regionName(far.cx, far.cy).includes(far.name));
 });
 
+test('aviation: planes, jets and helicopters at the airport; throttle lever, hover, bail out under a parachute', () => {
+  const { sim, P, run } = wantedSim(3); W.ensureAround([{ x: 0, y: 0 }], 9000);
+  const parked = W.unitOf('S:0:0').parked.filter(c => W.AIR.has(c.type)), kinds = new Set(parked.map(c => c.type));
+  assert.ok(kinds.has('plane') && kinds.has('jet') && kinds.has('heli'), `the airport has ${[...kinds].join(', ')}`);
+  assert.ok(W.layoutAt(0, 0).airport.pads.length === 2, 'two helipads');
+  const board = type => { if (P.vehicle) { P.vehicle.speed = 0; P.vehicle.alt = 0; sim.interact('local'); } const c = parked.find(q => q.type === type); P.x = c.x + 5; P.y = c.y; P.z = undefined; P.chute = false; run({}, 5); sim.interact('local'); assert.ok(P.vehicle && P.vehicle.type === type, `boarded the ${type}`); return P.vehicle; };
+  // the jet: W moves the lever and it stays; the speed follows the lever without holding anything
+  const jet = board('jet'), R = W.layoutAt(0, 0).RUNWAYS[0]; Object.assign(jet, { x: R.x + 1500, y: R.y + R.h / 2, a: 0 });
+  run({ f: 1 }, 45); const lever = jet.thr; assert.ok(lever > .4 && lever < .7, `lever at ${lever.toFixed(2)} after 1.5 s of W`);
+  run({}, 150); assert.ok(Math.abs(jet.thr - lever) < 1e-9 && Math.abs(jet.speed - lever * W.TYPES.jet.max) < 20, `cruising at ${jet.speed.toFixed(0)} with the lever left at ${jet.thr.toFixed(2)}`);
+  run({ f: 1 }, 60); run({ hb: true }, 90); assert.ok(jet.alt > 200, `jet climbed to ${jet.alt.toFixed(0)}`);
+  const alt = jet.alt; run({}, 60); assert.ok(Math.abs(jet.alt - alt) < 60, 'level flight holds its height');
+  run({ f: -1 }, 120); run({}, 30 * 16); assert.ok(jet.alt < alt - 50, `throttled back to ${jet.speed.toFixed(0)}, below stall speed, it sinks`);
+  // the helicopter: lifts on SPACE, hovers where it's left, turns on the spot
+  const heli = board('heli'); run({ f: 1 }, 30); assert.ok(Math.abs(heli.speed) < 5, 'no rolling about on the ground');
+  run({ hb: true }, 120); assert.ok(heli.alt > 150, `helicopter up to ${heli.alt.toFixed(0)}`);
+  const hov = heli.alt, a0 = heli.a; run({ s: 1 }, 30); run({}, 60); assert.ok(Math.abs(heli.alt - hov) < 40 && Math.abs(heli.speed) < 5 && Math.abs(heli.a - a0) > .5, 'it hovers and turns on the spot');
+  // bail out: a parachute brings you down slowly; the helicopter comes down on its own and is a wreck
+  sim.bail('local'); assert.ok(!P.vehicle && P.chute && heli.pilotless, 'bailed out under a canopy');
+  let fastest = 0; for (let i = 0; i < 30 * 30 && P.chute; i++) { run({ f: 1 }, 1); fastest = Math.min(fastest, P.vz || 0); }
+  assert.ok(!P.chute && fastest > -60, `landed, falling no faster than ${(-fastest).toFixed(0)} units/s`);
+  run({}, 30 * 10); assert.ok(!heli.pilotless && heli.damage >= 1, 'the empty helicopter crashed');
+  // on the ground E just gets you out; in the air a tap says how
+  const plane = board('plane'); plane.alt = 300; plane.speed = 400; plane.thr = .8; sim.interact('local'); assert.ok(P.vehicle === plane, 'no stepping out in mid-air');
+});
+
 test('terrain: highways and country roads are graded through the hills, and runways are level', () => {
   W.buildWorld('harbor-falcon-42', { render: false });
   let maxG = 0, maxX = 0, hilly = 0;
@@ -859,7 +885,7 @@ test('people on roofs: get out of the plane up there, walk about, step off the e
 
 test('snapshot carries feet height for you and for other players', () => {
   W.buildWorld('harbor-falcon-42', { render: false });
-  const P = createPlayerState({ id: 9 }); Object.assign(P, { x: 100, y: 200, z: 1234.5, vz: -3 });
+  const P = createPlayerState({ id: 9 }); Object.assign(P, { x: 100, y: 200, z: 1234.5, vz: -3, chute: true });
   const Q = createPlayerState({ id: 10 }); Object.assign(Q, { x: 120, y: 210 });
   const size = HEADER + selfBytes(P) + 1 + 2 * PLY_REC + 2 + 2, buf = new ArrayBuffer(size), view = new DataView(buf);
   writeHeader(view, 1, 1, 0, 0, 0, 0); let o = writeSelf(view, HEADER, P, 0, 0);
@@ -869,6 +895,7 @@ test('snapshot carries feet height for you and for other players', () => {
   assert.ok(Math.abs(s.self.z - 1234.5) < .01 && Math.abs(s.self.vz + 3) < .01, 'own height and fall speed');
   assert.ok(Math.abs(s.players[0].z - 1234.5) <= .5, 'another player up on a roof');
   assert.equal(s.players[1].z, undefined, 'and one on the ground');
+  assert.ok(s.self.chute && s.players[0].chute && !s.players[1].chute, 'who is under a parachute');
 });
 
 test('car parks: get out on a level and on the roof, walk about, get back in', () => {

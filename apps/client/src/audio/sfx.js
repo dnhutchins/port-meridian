@@ -8,13 +8,17 @@ const PROFILES = {
   truck: { wave: 'square', base: 26, range: 34, gears: 6, cut: 330, sub: .9, gain: 1.15 },
   bus: { wave: 'square', base: 24, range: 30, gears: 5, cut: 300, sub: .9, gain: 1.1 },
   tow: { wave: 'square', base: 29, range: 40, gears: 5, cut: 360, sub: .8, gain: 1.05 },
-  plane: { wave: 'sawtooth', base: 68, range: 50, gears: 1, cut: 1200, sub: .25, gain: .9 }
+  plane: { wave: 'sawtooth', base: 68, range: 50, gears: 1, cut: 1200, sub: .25, gain: .9 },
+  jet: { wave: 'sawtooth', base: 150, range: 140, gears: 1, cut: 2800, sub: .08, gain: .6 },
+  heli: { wave: 'triangle', base: 54, range: 26, gears: 1, cut: 700, sub: .6, gain: .8 }
 };
 export const engineProfile = t => PROFILES[t] || PROFILES.compact;
 
 export function engineFrequency(type, speedRatio, throttle) {
   const p = engineProfile(type), r = Math.max(0, Math.min(1.2, speedRatio));
   if (type === 'plane') return p.base + r * p.range * 2.4;
+  if (type === 'jet') return p.base + (Math.max(0, throttle) * .7 + r * .3) * p.range * 2;   // the turbines follow the lever
+  if (type === 'heli') return p.base + Math.max(0, throttle) * p.range + r * p.range * .5;
   const g = Math.min(p.gears - 1, Math.floor(r * p.gears)), fr = r * p.gears - g;
   return p.base + fr * p.range + g * p.range * .11 + Math.max(0, throttle) * 9;
 }
@@ -84,7 +88,7 @@ export function createSfx() {
     // own engine: type, speed ratio (0..1), throttle (-1..1), audible?
     engine(type, ratio, throttle, on) {
       if (!ctx) return;
-      const lvl = on ? (type === 'plane' ? .045 : .03 + Math.abs(throttle) * .024) : 0;
+      const lvl = on ? (type === 'plane' || type === 'jet' || type === 'heli' ? .045 : .03 + Math.abs(throttle) * .024) : 0;
       tuneVoice(own, type || 'compact', engineFrequency(type, ratio, throttle), lvl, 0);
     },
     // nearby engines: [{type, ratio, dist, pan}] nearest first

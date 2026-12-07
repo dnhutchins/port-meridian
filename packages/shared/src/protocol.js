@@ -5,6 +5,7 @@
 // Static data (vehicle type, paint, wheels) travels once in JSON spawn/restyle
 // messages; snapshots only carry what changes every tick.
 import { VEHICLE_STATE_FIELDS } from './physics.js';
+import { AIR } from './world.js';
 
 export const SNAPSHOT_KIND = 1;
 export const VEH_REC = 17;   // bytes per vehicle record
@@ -21,13 +22,13 @@ const qang = a => Math.max(-32767, Math.min(32767, Math.round(Math.atan2(Math.si
 const i16 = v => Math.max(-32767, Math.min(32767, Math.round(v)));
 const i8 = v => Math.max(-127, Math.min(127, Math.round(v)));
 
-// Encode one vehicle into `view` at `o`. Planes carry altitude instead of z.
+// Encode one vehicle into `view` at `o`. Aircraft carry altitude instead of z.
 export function writeVehicle(view, o, v, ox = 0, oy = 0) {
   view.setUint16(o, v.id & 0xffff, true);
   view.setInt16(o + 2, qrel(v.x - ox), true);
   view.setInt16(o + 4, qrel(v.y - oy), true);
   view.setInt16(o + 6, qang(v.a), true);
-  view.setInt16(o + 8, i16((v.type === 'plane' ? (v.alt || 0) : (v.z ?? 0)) * 8), true);
+  view.setInt16(o + 8, i16((AIR.has(v.type) ? (v.alt || 0) : (v.z ?? 0)) * 8), true);
   view.setInt16(o + 10, i16((v.speed || 0) * 8), true);
   view.setInt8(o + 12, i8((v.pitch || 0) * 100));
   view.setInt8(o + 13, i8((v.roll || 0) * 100));
@@ -50,7 +51,7 @@ export function writePlayer(view, o, P) {
   view.setInt32(o + 6, qabs(P.y), true);
   view.setInt16(o + 10, qang(P.a), true);
   view.setUint16(o + 12, v ? v.id & 0xffff : NO_ID, true);
-  view.setUint8(o + 14, (P.riding ? 1 : 0) | (P.act ? 2 : 0));
+  view.setUint8(o + 14, (P.riding ? 1 : 0) | (P.act ? 2 : 0) | (P.chute ? 4 : 0));
   view.setUint8(o + 15, Math.min(255, Math.round(Math.hypot(P.vx || 0, P.vy || 0) / 2)));
   view.setInt16(o + 16, P.vehicle || P.z === undefined ? NO_Z : Math.max(-32767, Math.min(32767, Math.round(P.z * 2))), true);   // half-unit steps, ±1.6 km
 }
@@ -63,7 +64,7 @@ export function selfBytes(P) { return SELF_FIXED + (P.vehicle ? SELF_VEH : 0); }
 const rel = (k, val, ox, oy) => REL_X.has(k) ? val - ox : REL_Y.has(k) ? val - oy : val;
 export function writeSelf(view, o, P, ox = 0, oy = 0) {
   const v = P.vehicle;
-  view.setUint8(o, (v ? 1 : 0) | (P.riding ? 2 : 0) | (P.frozen ? 4 : 0)); o += 1;
+  view.setUint8(o, (v ? 1 : 0) | (P.riding ? 2 : 0) | (P.frozen ? 4 : 0) | (P.chute ? 8 : 0)); o += 1;
   view.setUint16(o, P.tp & 0xffff, true); o += 2;
   view.setUint16(o, v ? v.id & 0xffff : NO_ID, true); o += 2;
   for (const k of ['x', 'y', 'a', 'vx', 'vy']) { view.setFloat32(o, rel(k, P[k] || 0, ox, oy), true); o += 4; }
@@ -92,7 +93,7 @@ export function decodeSnapshot(buffer) {
   const snap = { tick: view.getUint32(1, true), ack: view.getUint32(5, true), time: view.getFloat32(9, true), clock: view.getFloat32(13, true), ox, oy };
   o = HEADER;
   const sf = view.getUint8(o); o += 1;
-  const self = { inVehicle: !!(sf & 1), riding: !!(sf & 2), frozen: !!(sf & 4), tp: view.getUint16(o, true) };
+  const self = { inVehicle: !!(sf & 1), riding: !!(sf & 2), frozen: !!(sf & 4), chute: !!(sf & 8), tp: view.getUint16(o, true) };
   o += 2;
   const vid = view.getUint16(o, true); o += 2; self.vehicleId = vid === NO_ID ? null : vid;
   const unrel = (k, val) => REL_X.has(k) ? val + ox : REL_Y.has(k) ? val + oy : val;
@@ -108,7 +109,7 @@ export function decodeSnapshot(buffer) {
   snap.players = [];
   for (let i = 0; i < np; i++, o += PLY_REC) {
     const vid2 = view.getUint16(o + 12, true);
-    snap.players.push({ id: view.getUint16(o, true), x: view.getInt32(o + 2, true) / 4, y: view.getInt32(o + 6, true) / 4, a: view.getInt16(o + 10, true) / 32767 * Math.PI, vehicleId: vid2 === NO_ID ? null : vid2, riding: !!(view.getUint8(o + 14) & 1), active: !!(view.getUint8(o + 14) & 2), speed: view.getUint8(o + 15) * 2, z: view.getInt16(o + 16, true) === NO_Z ? undefined : view.getInt16(o + 16, true) / 2 });
+    snap.players.push({ id: view.getUint16(o, true), x: view.getInt32(o + 2, true) / 4, y: view.getInt32(o + 6, true) / 4, a: view.getInt16(o + 10, true) / 32767 * Math.PI, vehicleId: vid2 === NO_ID ? null : vid2, riding: !!(view.getUint8(o + 14) & 1), active: !!(view.getUint8(o + 14) & 2), chute: !!(view.getUint8(o + 14) & 4), speed: view.getUint8(o + 15) * 2, z: view.getInt16(o + 16, true) === NO_Z ? undefined : view.getInt16(o + 16, true) / 2 });
   }
   const nv = view.getUint16(o, true); o += 2;
   snap.vehicles = [];

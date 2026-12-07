@@ -1,5 +1,15 @@
 # Changelog
 
+## v15.4 — Aviation
+
+- **A mix of aircraft at every airport.** The Skyhopper still waits on the runway; one or two more light aircraft sit on the apron with their noses to the taxiway, a city's airport has one or two **Meridian Swift** business jets (a field now and then has one), and two **helipads** past the hangars usually have a **Meridian Kestrel** helicopter each, in civilian colours.
+- **Throttle lever for planes and jets.** W pushes the lever up and S pulls it back, and it stays put: throttle up, take off, let go and cruise. The HUD and the cockpit display show the lever (THR %). Level flight now holds its height (it used to drift down unless you held SPACE); below stall speed you sink, faster the slower you go. On the ground with the lever closed, S brakes and then taxis backwards.
+- **The jet**: about 410 km/h flat out, takes off from about 90 km/h, climbs fast to 380 m, turns wide. Turbine sound follows the lever.
+- **The helicopter**: SPACE lifts off, W/S fly forward and back, A/D turn on the spot, X comes down; it hovers wherever you leave it and lands anywhere, roofs included. Rotor sound and downwash like the police helicopter's.
+- **Hills are real for aircraft.** An aircraft keeps its height above sea level (it used to follow the ground), so the new hills rise to meet you; fly into one fast and the aircraft takes damage.
+- **Bail out (hold E in the air).** A tap in the air tells you how; hold E (or A on a gamepad) for about 0.7 s and you jump. The canopy opens, you come down at about 4.5 m/s and steer with WASD, and the camera pulls back so you can see the canopy. The aircraft flies on without you: a plane or jet slowly noses down, a helicopter spins and autorotates, and either way it comes down hard and is a wreck. Other players see your parachute.
+- Protocol 20 (vehicle state carries the throttle lever; player records carry the parachute), generator 18 (airport aircraft and helipads). Records and ghosts carry over.
+
 ## v15.3 — Hill country
 
 The endless world had flattened out: every town levelled a huge area around itself (room for its airport), and the hills in between were broad and low. The land now changes between biomes.

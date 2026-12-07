@@ -159,6 +159,7 @@ parentPort.on('message', msg => {
     switch (d.t) {
       case 'cmd': sim.queueCmds(pid, d.c); break;
       case 'e': sim.interact(pid); break;
+      case 'bail': sim.bail(pid); break;
       case 'horn': sim.horn(pid); break;
       case 'tow': sim.callTow(pid); break;
       case 'act': if (typeof d.kind === 'string') sim.activity(pid, { kind: d.kind }); break;

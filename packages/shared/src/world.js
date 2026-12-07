@@ -68,7 +68,7 @@ let airport,civic,yard,dtBox,roadXs,roadYs,DISTRICTS,totalRoadLen,roadGraph,PARK
 function newCtx(u){
   return {buildings:[],trees:[],lamps:[],roadPaths:[],roadPieces:[],MECHANICS:[],RAMPS:[],RACES:[],LOTS:[],PROPS:[],SIGNALS:[],parks:[],RUNWAYS:[],LANES:[],
     roadHash:new Map(),bgrid:new Map(),PGRID:new Map(),AGRID:new Map(),RGRID:new Map(),LGRID:new Map(),surfCache:new Map(),
-    airport:{...FAR_RECT(),name:''},civic:FAR_RECT(),yard:FAR_RECT(),dtBox:FAR_RECT(),roadXs:[],roadYs:[],DISTRICTS:[],
+    airport:{...FAR_RECT(),name:'',pads:[]},civic:FAR_RECT(),yard:FAR_RECT(),dtBox:FAR_RECT(),roadXs:[],roadYs:[],DISTRICTS:[],
     totalRoadLen:0,roadGraph:null,PARKED_FILL:0,FILL_N:{},rand:rngFactory(20261130),UNIT:u,PARKED:[]};
 }
 function getCtx(){return{buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,PROPS,SIGNALS,parks,RUNWAYS,LANES,roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,surfCache,airport,civic,yard,dtBox,roadXs,roadYs,DISTRICTS,totalRoadLen,roadGraph,PARKED_FILL,FILL_N,rand,UNIT,PARKED};}
@@ -1073,8 +1073,22 @@ const TYPES={
   truck:{label:'Box Truck',class:'HEAVY TRUCK',max:205,acc:135,turn:1.45,mass:2.2,color:'#7ca8a0',length:75,width:24.5,cruise:115},
   bus:{label:'City Bus',class:'TRANSIT',max:190,acc:125,turn:1.25,mass:2.6,color:'#d6b25c',length:120,width:25.5,cruise:105},
   tow:{label:'Tow Truck',class:'RECOVERY',max:240,acc:170,turn:1.8,mass:2,color:'#e0a530',length:64,width:24,cruise:160},
-  plane:{label:'Meridian Skyhopper',class:'SINGLE-ENGINE AIRCRAFT',max:520,acc:170,turn:1.15,mass:1.5,color:'#e2e7e8',length:83,width:110,cruise:0}
+  plane:{label:'Meridian Skyhopper',class:'SINGLE-ENGINE AIRCRAFT',max:520,acc:170,turn:1.15,mass:1.5,color:'#e2e7e8',length:83,width:110,cruise:0},
+  // a light business jet, 15 m long, 13.5 m span; and a five-seat helicopter, 11 m long, 10 m rotor
+  jet:{label:'Meridian Swift',class:'BUSINESS JET',max:1150,acc:150,turn:.85,mass:3,color:'#eef0f0',length:150,width:136,cruise:0},
+  heli:{label:'Meridian Kestrel',class:'HELICOPTER',max:340,acc:160,turn:1.7,mass:1.4,color:'#c23b32',length:110,width:26,cruise:0}
 };
+// Aircraft. Their height is v.alt above the ground (or the roof) under them; fixed-wing ones
+// have a throttle lever (v.thr, set with W/S and left there). Speeds in units/s, rates per second.
+//   lever: throttle travel per second · lift: speed where SPACE climbs · stall: below it you sink
+//   climb/dive: vertical rates · ceiling: highest above the ground · drag: slowing toward the lever
+const AIR=new Set(['plane','jet','heli']),WINGS=new Set(['plane','jet']);
+const AIR_SPEC={
+  plane:{lever:.5,lift:110,stall:90,climb:72,dive:78,ceiling:2500,drag:55,r:30},
+  jet:{lever:.35,lift:250,stall:200,climb:118,dive:125,ceiling:3800,drag:70,r:40},
+  heli:{climb:62,dive:70,ceiling:2500,r:28}
+};
+const ALT_MAX=4000;   // the snapshot carries altitude in eighths of a unit in 16 bits
 const PAINT=['#e0e4e0','#b5c2c2','#d16b58','#5c8490','#d3b66e','#738b82','#a2a5ab','#2f3a40','#8a4b5c','#3d6e5a'];
 // Runtime vehicles (traffic, police, cars people drive): ids come from the owner's allocator.
 function addVehicle(type,x,y,a=0,color=null){
@@ -1085,7 +1099,7 @@ function addVehicle(type,x,y,a=0,color=null){
 // real vehicles (dormant until touched) when the unit loads.
 function parkCar(type,x,y,a,color,extra){const c={pk:UNIT.num*ID_SPAN+PARKED.length,type,x,y,a,color:color||TYPES[type].color,...extra};PARKED.push(c);return c;}
 function vehCircles(v){
-  const s=TYPES[v.type];if(v.type==='plane')return[{x:v.x,y:v.y,r:30}];
+  const s=TYPES[v.type];if(AIR.has(v.type))return[{x:v.x,y:v.y,r:AIR_SPEC[v.type].r}];
   const r=s.width*.55,n=Math.max(1,Math.round(s.length/(s.width*1.1))),span=s.length/2-r,out=[];
   for(let i=0;i<n;i++){const t=n===1?0:-span+2*span*i/(n-1);out.push({x:v.x+Math.cos(v.a)*t,y:v.y+Math.sin(v.a)*t,r});}
   return out;
@@ -1106,7 +1120,16 @@ function seedParked(S){
       for(let i=0;i<6;i++)parkCar(i%3===0?'truck':'van',x,y0+i*62+30,Math.PI/2);break;
     }
   }
-  if(airport.w>0){const q=apR(1000,500);parkCar('plane',q.x,q.y,0);}   // lined up at the start of the runway
+  if(airport.w>0){
+    const at=(dx,dy)=>apR(dx,dy),q=at(1000,500);parkCar('plane',q.x,q.y,0);   // lined up at the start of the runway
+    // on the apron between the taxiway and the hangars: light aircraft and (at a city's airport, or
+    // now and then at a field) business jets; helicopters on their pads past the hangars
+    const city=airport.name.endsWith(' AIRPORT'),jets=city?1+(rand()<.5?1:0):rand()<.45?1:0,planes=1+(rand()<.6?1:0);
+    let x=1900;const out=airport.flip?Math.PI/2:-Math.PI/2;   // noses toward the taxiway
+    for(let k=0;k<planes;k++){x+=75;const p=at(x,1250);parkCar('plane',p.x,p.y,out,pick(['#e2e7e8','#e9e2d1','#d9e1e6','#f0e6c8'],rand));x+=75;}
+    for(let k=0;k<jets;k++){x+=100;const p=at(x,1280);parkCar('jet',p.x,p.y,out,pick(['#eef0f0','#e8e4da','#dfe6ea','#2b343b'],rand));x+=100;}
+    for(const P of airport.pads){if(rand()<.85)parkCar('heli',P.x+P.w/2,P.y+P.h/2,Math.PI/2,pick(['#c23b32','#2f5d8a','#e8c547','#eef0f0','#2f3a40','#3f7a52'],rand));}
+  }
   if(S.spawn){
     // the player starts on a downtown sidewalk with a sports coupe at the kerb
     const sp=nearestRoadSample(dtBox.x+dtBox.w/2,dtBox.y+dtBox.h/2,900),r=roadPaths[sp.ri],p=sampleRoad(r,sp.s);
@@ -1702,7 +1725,8 @@ function settlementLayout(S,rng){
     const aw=AIR_W,ah=AIR_H,gy0=roadYs[0]-S.ext,gy1=roadYs[roadYs.length-1]+S.ext,ccx=(roadXs[0]+roadXs[roadXs.length-1])/2;
     const cands=[{x:ccx+1200,y:gy0-400-ah,flip:false},{x:ccx-1200-aw,y:gy0-400-ah,flip:false},{x:ccx+1200,y:gy1+400,flip:true},{x:ccx-1200-aw,y:gy1+400,flip:true}],start=Math.floor(rng()*4);
     for(let k=0;k<4;k++){const c=cands[(start+k)%4],r={x:c.x,y:c.y,w:aw,h:ah};if(free(r,60)){Object.assign(airport,r,{flip:c.flip});break;}}
-    if(airport.w>0){airport.name=S.kind==='city'?S.name+' AIRPORT':S.name;RUNWAYS.push(apR(300,350,6800,300),apR(700,900,6000,150));forbidden.push(airport);}
+    if(airport.w>0){airport.name=S.kind==='city'?S.name+' AIRPORT':S.name;RUNWAYS.push(apR(300,350,6800,300),apR(700,900,6000,150));forbidden.push(airport);
+      airport.pads=[apR(3310,1180,180,180),apR(3610,1180,180,180)];}   // helipads past the hangars
   }
   if((S.kind==='city'&&rng()<.75)||(S.kind==='town'&&rng()<.3)){
     const big=S.kind==='city',r=placeRect((big?1000:560)*Sc,(big?760:440)*Sc,250*Sc);
@@ -2103,7 +2127,7 @@ export function layouts(){return LAYOUTS;}
 export {
   rgbaColor,shade,buildings,trees,lamps,roadPaths,roadPieces,RUNWAYS,RACES,
   randomSeedName,terrainHeight,districtFor,sampleRoad,halfAt,rectClearOfRoads,onOtherRoad,nearestRoadSample,
-  hitBuilding,surfaceOffset,surfZ,MECHANICS,RAMPS,rampHeight,rampAt,physGround,groundZ,BGRID,bgrid,roofAt,playerGround,
+  AIR,WINGS,AIR_SPEC,ALT_MAX,hitBuilding,surfaceOffset,surfZ,MECHANICS,RAMPS,rampHeight,rampAt,physGround,groundZ,BGRID,bgrid,roofAt,playerGround,
   deckUV,deckXY,deckLevels,deckSurface,deckBlocked,solidAt,DECK_FH,DECK_T,DECK_WALL,DECK_CORE,DECK_SLAB,DECK_STEP,
   districtAt,townAt,regionName,TYPES,PAINT,addVehicle,vehCircles,findRoute,PROPS,propsNear,areaKind,LOTS,
   SIGNALS,signalState,routePoints,settlement,highway,settlementsNear,roadSpotNear,layoutAt,areasAt,LANES,onLane

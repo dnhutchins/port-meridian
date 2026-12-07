@@ -4,7 +4,7 @@
 // replay unacknowledged commands after a correction and land in the same place.
 import {
   TYPES, WORLD_LIMIT, clamp, angleWrap, hitBuilding, playerGround, groundZ, physGround,
-  surfaceOffset, vehCircles, rampAt, roofAt, solidAt
+  surfaceOffset, vehCircles, rampAt, roofAt, solidAt, AIR, WINGS, AIR_SPEC, ALT_MAX
 } from './world.js';
 
 export const STUNT_G = 185;          // gravity in world units/s² (arcade-floaty, ~1.9 g)
@@ -17,7 +17,7 @@ export function planeFloor(x, y) { const b = roofAt(x, y); return b ? Math.max(0
 export function planeHeight(v) { return (v.alt || 0) - planeFloor(v.x, v.y); }
 // Where someone on foot is standing (absolute height of their feet), and where a vehicle's floor is.
 export function footZ(P) { return P.z ?? groundZ(P.x, P.y); }
-export function vehicleFloorZ(v) { return v.type === 'plane' ? groundZ(v.x, v.y) + (v.alt || 0) : (v.z ?? groundZ(v.x, v.y)); }
+export function vehicleFloorZ(v) { return AIR.has(v.type) ? groundZ(v.x, v.y) + (v.alt || 0) : (v.z ?? groundZ(v.x, v.y)); }
 export const KMH_PER_WORLD_SPEED = WORLD_TO_METERS * 3.6;
 export const CMD_MAX_DT = 1 / 20;    // longer frames are split into several commands
 
@@ -30,7 +30,7 @@ export function vehAxes(v) {
   return { f: [ca * cp, sa * cp, sp], r: [-sa * cr + ux * sr, ca * cr + uy * sr, uz * sr], u: [ux * cr + sa * sr, uy * cr - ca * sr, uz * cr] };
 }
 export function vehBaseRaw(v) {
-  return v.type === 'plane' ? groundZ(v.x, v.y) + (v.alt || 0) : (v.z !== undefined ? v.z + (v.surf || 0) : groundZ(v.x, v.y));
+  return AIR.has(v.type) ? groundZ(v.x, v.y) + (v.alt || 0) : (v.z !== undefined ? v.z + (v.surf || 0) : groundZ(v.x, v.y));
 }
 export function initVehicleZ(v) {
   v.z = physGround(v.x, v.y); v.vz = 0; v.surf = surfaceOffset(v.x, v.y);
@@ -42,7 +42,7 @@ function rampIndexAt(x, y) { const r = rampAt(x, y, 24); return r ? r.id : -1; }
 
 // Pitch/roll from four ground samples under the wheels (springy suspension feel).
 export function updateAttitude(v, dt, driven) {
-  if (v.type === 'plane' || v.towed) return;
+  if (AIR.has(v.type) || v.towed) return;
   if (v.z === undefined) initVehicleZ(v);
   if (!driven) {   // parked: rest on whatever is under it (a roof it was left on, or the ground)
     const G = v.z === undefined ? { g: physGround(v.x, v.y), surf: surfaceOffset(v.x, v.y) } : playerGround(v.x, v.y, v.z);
@@ -106,23 +106,45 @@ export function stepVehicle(v, cmd, dt, hooks) {
   v.throttle = ease(v.throttle, forward, forward === 0 ? 14 : 5.5);
   v.steer = ease(v.steer, steerInput, 8.5);
   v.handbrake = !!cmd.hb;
-  if (v.type === 'plane') {
-    if (v.throttle > .015) v.speed = clamp(v.speed + s.acc * v.throttle * dt, -45, s.max);
-    else if (v.throttle < -.015) v.speed = clamp(v.speed + 260 * v.throttle * dt, -45, s.max);
-    else v.speed *= Math.exp(-dt * .13);
+  const air = AIR.has(v.type), A = air ? AIR_SPEC[v.type] : null, g0 = air ? groundZ(v.x, v.y) : 0;
+  const flying = air && (v.alt || 0) - planeFloor(v.x, v.y) > 2;
+  if (air && WINGS.has(v.type)) {
+    // W/S move the throttle lever, and it stays where you leave it: throttle up, then cruise
+    if (forward > 0) v.thr = Math.min(1, (v.thr || 0) + A.lever * dt);
+    else if (forward < 0) v.thr = Math.max(0, (v.thr || 0) - A.lever * dt);
+    v.throttle = v.thr || 0;
+    const target = (v.thr || 0) * s.max;
+    if (!flying && !(v.thr > 0) && forward < 0) v.speed = Math.max(-45, v.speed - 220 * dt);   // wheel brakes, then a slow reverse taxi
+    else if (v.speed < target) v.speed = Math.min(target, v.speed + s.acc * dt);
+    else v.speed = Math.max(target, v.speed - A.drag * (flying ? 1 : 2.5) * dt);
     if (cmd.run) v.speed *= Math.exp(-dt * 1.6);
     const steerFactor = .2 + Math.min(1, Math.abs(v.speed) / 210) * .8;
     v.a = angleWrap(v.a + v.steer * s.turn * steerFactor * dt * (v.speed < 0 ? -1 : 1));
-    const floor = planeFloor(v.x, v.y), top = Math.max(PLANE_CEILING, floor + 300);
+    const floor = planeFloor(v.x, v.y), top = Math.max(A.ceiling, floor + 300);
     if (v.alt < floor) v.alt = floor;
-    if (cmd.hb && v.speed > 110) v.alt = clamp(v.alt + 72 * dt, floor, top);
-    if (cmd.dn) v.alt = clamp(v.alt - 78 * dt, floor, top);
-    else if (v.alt > floor && !cmd.hb) v.alt = clamp(v.alt - 7 * dt, floor, top);
-    if (v.alt > floor && v.speed < 90) v.alt = Math.max(floor, v.alt - 30 * dt);
-    const h = v.alt - floor, climb = cmd.hb && v.speed > 110 ? .16 : (cmd.dn && h > 0 ? -.13 : 0);
+    const lift = v.speed > A.lift;
+    if (cmd.hb && lift && v.alt < top) v.alt = Math.min(v.alt + A.climb * dt, top);
+    if (cmd.dn) v.alt = Math.max(floor, v.alt - A.dive * dt);
+    // level flight holds its height; below stall speed it sinks, faster the slower it goes
+    if (v.alt > floor && v.speed < A.stall) v.alt = Math.max(floor, v.alt - (22 + 60 * (1 - Math.max(0, v.speed) / A.stall)) * dt);
+    const h = v.alt - floor, climb = cmd.hb && lift ? .16 : (cmd.dn && h > 0 ? -.13 : 0);
     v.pitch = ease(v.pitch || 0, h > 2 ? climb : 0, 3);
     // bank into the turn: steering toward the right-hand wing (+steer turns that way) drops that wing
     v.roll = ease(v.roll || 0, h > 4 ? -v.steer * .42 * Math.min(1, Math.abs(v.speed) / 250) : 0, 3);
+  } else if (air) {
+    // helicopter: lift off with SPACE, W/S fly forward and back, A/D turn on the spot, X descends;
+    // it hovers where you leave it. On the ground it doesn't roll about.
+    const floor = planeFloor(v.x, v.y), top = Math.max(A.ceiling, floor + 300);
+    if (v.alt < floor) v.alt = floor;
+    if (cmd.hb && v.alt < top) v.alt = Math.min(v.alt + A.climb * dt, top);
+    if (cmd.dn) v.alt = Math.max(floor, v.alt - A.dive * dt);
+    const h = v.alt - floor, up = h > 2 || cmd.hb;
+    v.throttle = up ? 1 : 0;
+    const target = up ? (forward >= 0 ? forward * s.max : forward * s.max * .4) : 0;
+    v.speed = ease(v.speed, target, forward ? 1.1 : .7);
+    v.a = angleWrap(v.a + v.steer * s.turn * (up ? 1 : 0) * dt);
+    v.pitch = ease(v.pitch || 0, h > 2 ? -.2 * v.speed / s.max : 0, 2.5);
+    v.roll = ease(v.roll || 0, h > 2 ? -v.steer * .22 * (.3 + .7 * Math.min(1, Math.abs(v.speed) / 200)) : 0, 3);
   } else if (!v.air) {
     if (v.damage >= 1) { v.throttle = 0; if (forward !== 0) hooks?.dead?.(v); }
     if (v.throttle > .015) v.speed = clamp(v.speed + s.acc * v.throttle * dt * (.6 + .4 * cond), -70, maxSp);
@@ -136,12 +158,12 @@ export function stepVehicle(v, cmd, dt, hooks) {
     v.a = angleWrap(v.a + v.steer * s.turn * steerFactor * dt * (v.speed < 0 ? -1 : 1));
   } else v.speed *= Math.exp(-dt * .05);                             // airborne: momentum only
   if (!v.air) {
-    const traction = (v.type === 'plane' ? 7.5 : (v.type === 'bus' || v.type === 'truck' ? 4.1 : (cmd.hb ? 2.2 : 6.2))) * (v.type === 'plane' ? 1 : 1 - .32 * WET), blend = 1 - Math.exp(-dt * traction);
+    const traction = (air ? (v.type === 'heli' ? 3 : 7.5) : (v.type === 'bus' || v.type === 'truck' ? 4.1 : (cmd.hb ? 2.2 : 6.2))) * (air ? 1 : 1 - .32 * WET), blend = 1 - Math.exp(-dt * traction);
     v.vx += (Math.cos(v.a) * v.speed - v.vx) * blend; v.vy += (Math.sin(v.a) * v.speed - v.vy) * blend;
   }
   const nx = v.x + v.vx * dt, ny = v.y + v.vy * dt;
   let blocked = false;
-  if (v.type === 'plane') { const b = hitBuilding(nx, ny, 32, 25); blocked = !!b && groundZ(nx, ny) + v.alt < b.top - 2; }   // a wall only below the roofline
+  if (air) { const b = hitBuilding(nx, ny, A.r + 2, 25); blocked = !!b && groundZ(nx, ny) + v.alt < b.top - 2; }   // a wall only below the roofline
   else {
     // below a roofline a building is a wall; a parking deck has its own walls and a gate (too low for buses and trucks)
     blocked = !!solidAt(nx, ny, s.length * .42, s.width * .45, v.z, 2, v.type === 'bus' || v.type === 'truck');
@@ -155,16 +177,23 @@ export function stepVehicle(v, cmd, dt, hooks) {
   } else {
     v.y = clamp(ny, -LIM, LIM); v.x = clamp(nx, -LIM, LIM);
   }
-  if (v.type === 'plane') { const f = planeFloor(v.x, v.y); if (v.alt < f) v.alt = f; v.onRoof = f > 0 && v.alt - f < 2; }
+  if (air) {
+    // in the air it keeps its height above sea level, so hills rise to meet it; fly into one
+    // fast and it hurts
+    const f = planeFloor(v.x, v.y);
+    if (flying) v.alt += g0 - groundZ(v.x, v.y);
+    if (v.alt < f) { if (flying && f - v.alt > 4 && Math.hypot(v.vx, v.vy) > 140) { applyCrash(v, Math.hypot(v.vx, v.vy) * .6, hooks); v.speed *= .35; v.vx *= .35; v.vy *= .35; } v.alt = f; }
+    v.alt = Math.min(v.alt, ALT_MAX); v.onRoof = f > 0 && v.alt - f < 2;
+  }
   if (!v.air && hooks?.props) hooks.props(v);                      // street furniture
   if (!v.air && hooks?.fences) hooks.fences(v);                    // garden fences, hedges, walls
-  if (v.type !== 'plane') { verticalPhysics(v, cmd, dt, hooks); updateAttitude(v, dt, true); }
+  if (!air) { verticalPhysics(v, cmd, dt, hooks); updateAttitude(v, dt, true); }
   v.bumpCooldown -= dt;
 }
 
 // One input command on foot. Movement is relative to the camera heading cmd.h.
 // On foot: 3 m/s walk, 6.2 m/s run (10 world units = 1 m).
-export const FOOT_WALK = 30, FOOT_RUN = 62;
+export const FOOT_WALK = 30, FOOT_RUN = 62, CHUTE_SINK = 45, CHUTE_STEER = 75;
 // Animation phase per second for a given ground speed: stride lengthens as you speed up,
 // so a run is long bounding steps rather than a fast shuffle. One phase cycle = two steps.
 export const strideRate = sp => sp * 2 * Math.PI / (14 + 24 * Math.max(0, Math.min(1, (sp - 18) / 44)));
@@ -173,7 +202,7 @@ export function stepFoot(P, cmd, dt, hooks) {
   P.a = angleWrap(heading);
   let mx = Math.cos(heading) * forward - Math.sin(heading) * strafe, my = Math.sin(heading) * forward + Math.cos(heading) * strafe;
   const mag = Math.hypot(mx, my); if (mag > 1) { mx /= mag; my /= mag; }
-  const maxSpeed = cmd.run ? FOOT_RUN : FOOT_WALK, moving = mag > 0, blend = 1 - Math.exp(-dt * (moving ? 9.5 : 12.5));
+  const chute = !!P.chute, maxSpeed = chute ? CHUTE_STEER : cmd.run ? FOOT_RUN : FOOT_WALK, moving = mag > 0, blend = 1 - Math.exp(-dt * (chute ? .9 : moving ? 9.5 : 12.5));
   P.vx += (mx * maxSpeed - P.vx) * blend; P.vy += (my * maxSpeed - P.vy) * blend;
   // people have a height (P.z, feet). A roof is a floor once you're up on it; below its
   // roofline a building is a wall; walk off an edge and you drop. P.z undefined = on the ground.
@@ -183,8 +212,13 @@ export function stepFoot(P, cmd, dt, hooks) {
   if (!wall(nx, P.y) && under(nx, P.y) - z0 < 7) P.x = clamp(nx, -LIM, LIM); else P.vx = 0;
   if (!wall(P.x, ny) && under(P.x, ny) - z0 < 7) P.y = clamp(ny, -LIM, LIM); else P.vy = 0;
   const g = under(P.x, P.y);
-  if (z0 > g + .5) { P.vz = (P.vz || 0) - STUNT_G * dt; P.z = z0 + P.vz * dt; if (P.z <= g) { P.z = g; P.vz = 0; } }
-  else { P.z = g; P.vz = 0; }
+  if (z0 > g + .5) {
+    // under a parachute the fall settles to about 4.5 m/s and WASD steers the drift
+    const v0 = P.vz || 0;
+    P.vz = !chute ? v0 - STUNT_G * dt : v0 < -CHUTE_SINK ? -CHUTE_SINK + (v0 + CHUTE_SINK) * Math.exp(-dt * 2.5) : Math.max(v0 - STUNT_G * dt, -CHUTE_SINK);
+    P.z = z0 + P.vz * dt; if (P.z <= g) { P.z = g; P.vz = 0; P.chute = false; }
+  }
+  else { P.z = g; P.vz = 0; P.chute = false; }
   if (hooks?.footProps) hooks.footProps(P);
 }
 
@@ -226,7 +260,7 @@ export function pushFootOutOfVehicles(P, list) {
 }
 
 // Fields that define a driven vehicle's physical state (sent to its driver for reconciliation).
-export const VEHICLE_STATE_FIELDS = ['x', 'y', 'a', 'vx', 'vy', 'speed', 'steer', 'throttle', 'z', 'vz', 'surf', 'pitch', 'roll', 'alt', 'damage', 'airT', 'airX', 'airY', 'airMax', 'bumpCooldown'];
+export const VEHICLE_STATE_FIELDS = ['x', 'y', 'a', 'vx', 'vy', 'speed', 'steer', 'throttle', 'thr', 'z', 'vz', 'surf', 'pitch', 'roll', 'alt', 'damage', 'airT', 'airX', 'airY', 'airMax', 'bumpCooldown'];
 export function captureVehicleState(v) {
   const o = {}; for (const k of VEHICLE_STATE_FIELDS) o[k] = v[k] ?? 0;
   o.air = !!v.air; o.onRoof = !!v.onRoof; o.airRamp = v.airRamp ?? -1; return o;

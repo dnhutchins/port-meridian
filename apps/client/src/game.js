@@ -4,6 +4,7 @@
 // hosts that simulation itself; online, it predicts your own movement with the
 // same physics and reconciles against the server's acknowledged input sequence.
 import * as W from '@port-meridian/shared/world';
+const isAir = t => W.AIR.has(t);   // plane, jet, helicopter (local `W` widths shadow the module in places)
 import {
   stepPlayer, collidePair, pushFootOutOfVehicles, vehAxes, vehBaseRaw, initVehicleZ, restoreVehicleState,
   CMD_MAX_DT, WORLD_TO_METERS, KMH_PER_WORLD_SPEED, NEUTRAL_CMD, strideRate, setWetness, planeHeight, vehicleFloorZ
@@ -188,7 +189,7 @@ const propPred = {
 const silentHooks = { ...propPred };
 const predHooks = {
   crash: (v, p) => onFx({ k: 'crash', p, id: v.id }),
-  blocked: v => onFx({ k: 'blocked', plane: v.type === 'plane' }),
+  blocked: v => onFx({ k: 'blocked', plane: isAir(v.type) }),
   dead: () => onFx({ k: 'dead' }),
   land: (v, info) => onFx({ k: 'land', ...info, id: v.id }),
   ...propPred
@@ -204,7 +205,7 @@ let predCrashCool = 0;
 function predictCollisions() {
   const a = me.vehicle;
   if (!a) { pushFootOutOfVehicles(me, vehicles.filter(v => !v.hidden)); return; }
-  if (a.type === 'plane' && a.alt > 20) return;
+  if (isAir(a.type) && a.alt > 20) return;
   for (const o of vehicles) {
     if (o === a || o.hidden || o.alt > 20 || o.towed) continue;
     if (Math.abs(o.x - a.x) > 140 || Math.abs(o.y - a.y) > 140) continue;
@@ -226,7 +227,7 @@ function onSnapshot(s) {
         shirt: info.color, pants: '#202c35', skin: ['#c99a76', '#8d5f3f', '#e7c28a', '#6b4430'][r.id % 4], hair: '#29231f', shoe: '#24282b', sleeve: true, longHair: r.id % 3 === 0, scale: 1.02, build: 1, ri: r.id * 97 };
       remotePlayers.set(r.id, p);
     }
-    p.tx = r.x; p.ty = r.y; p.ta = r.a; p.tz = r.z; p.vehicleId = r.vehicleId; p.riding = r.riding; p.speed = r.speed; p.seen = now;
+    p.tx = r.x; p.ty = r.y; p.ta = r.a; p.tz = r.z; p.vehicleId = r.vehicleId; p.riding = r.riding; p.chute = r.chute; p.speed = r.speed; p.seen = now;
   }
   for (const [id, p] of remotePlayers) if (now - p.seen > 3) remotePlayers.delete(id);
   for (const r of s.vehicles) applyVehicleRecord(r, s.time);
@@ -254,7 +255,7 @@ function applyVehicleRecord(r, t) {
   v.damage = r.damage;
   if (jump) {
     v.x = r.x; v.y = r.y; v.a = r.a; v.pitch = r.pitch; v.roll = r.roll; v.speed = r.speed;
-    if (v.type === 'plane') v.alt = r.z; else { v.z = r.z; v.surf = surfaceOffset(r.x, r.y); }
+    if (isAir(v.type)) v.alt = r.z; else { v.z = r.z; v.surf = surfaceOffset(r.x, r.y); }
     v.skidL = v.skidR = null;
   }
 }
@@ -268,7 +269,7 @@ function updateRemoteVehicles(dt) {
     const lead = clamp(tNow - n.t, 0, .25), tx = n.x + Math.cos(n.a) * n.speed * lead, ty = n.y + Math.sin(n.a) * n.speed * lead;
     v.x += (tx - v.x) * k; v.y += (ty - v.y) * k; v.a = angleWrap(v.a + angleWrap(n.a - v.a) * k);
     v.speed = n.speed; v.vx = Math.cos(v.a) * v.speed; v.vy = Math.sin(v.a) * v.speed; v.air = n.air;
-    if (v.type === 'plane') v.alt += (n.z - (v.alt || 0)) * k;
+    if (isAir(v.type)) v.alt += (n.z - (v.alt || 0)) * k;
     else {
       v.z = v.z === undefined ? n.z : v.z + (n.z - v.z) * k;
       const so = surfaceOffset(v.x, v.y); v.surf = v.surf === undefined ? so : v.surf + (so - v.surf) * k;
@@ -306,7 +307,7 @@ function reconcileSelf(s) {
     me.vehicle = sv; hard = true;
   }
   const v = me.vehicle, bx = v ? v.x : me.x, by = v ? v.y : me.y;
-  me.x = S.x; me.y = S.y; me.a = S.a; me.vx = S.vx; me.vy = S.vy; me.z = S.z; me.vz = S.vz; me.riding = S.riding; me.frozen = S.frozen;
+  me.x = S.x; me.y = S.y; me.a = S.a; me.vx = S.vx; me.vy = S.vy; me.z = S.z; me.vz = S.vz; me.riding = S.riding; me.frozen = S.frozen; me.chute = S.chute;
   if (v && S.vehicle) restoreVehicleState(v, S.vehicle);
   for (const c of pendingCmds) { curQ = c.q; stepPlayer(me, c, c.dt, silentHooks); }
   const ax = v ? v.x : me.x, ay = v ? v.y : me.y, err = Math.hypot(bx - ax, by - ay);
@@ -371,6 +372,15 @@ function onFx(m) {
       break;
     }
     case 'impact': { const q = viewVeh() || me, d = Math.hypot(m.x - q.x, m.y - q.y); if (d < 1200 && d > 60) sfx.crash(m.p, clamp(1 - d / 1200, .1, .8)); dustBurst(m.x, m.y, groundZ(m.x, m.y) + 4, 4, m.p / 260); break; }
+    case 'bail': sfx.crash(60, .5); shake = Math.max(shake, .25); break;
+    case 'aircrash': {
+      const q = viewVeh() || me, d = Math.hypot(m.x - q.x, m.y - q.y), z = m.z ?? groundZ(m.x, m.y);
+      dustBurst(m.x, m.y, z + 4, 18, 3);
+      for (let i = 0; i < 26; i++) { const a = i / 26 * 6.283; puff(m.x + Math.cos(a) * 20, m.y + Math.sin(a) * 20, z + 6, Math.cos(a) * 40, Math.sin(a) * 40, 30 + rnd() * 40, 3 + rnd() * 2, 14, 26, i % 3 ? [52, 50, 48] : [210, 120, 50], .6, -3); }
+      if (d < 4000) { sfx.crash(400, clamp(1 - d / 4000, .15, 1)); shake = Math.max(shake, clamp(1 - d / 2500, 0, 1)); }
+      if (d < 2500) toast(m.type === 'heli' ? 'The helicopter comes down hard.' : 'The aircraft goes down.');
+      break;
+    }
     case 'blocked': if (blockedCool <= 0) { toast(m.plane ? 'Careful — the aircraft needs room.' : 'Blocked. Find another way.'); blockedCool = 1.2; } break;
     case 'dead': if (deadCool <= 0) { toast("The engine's dead — press C to call a tow."); deadCool = 4; } break;
     case 'land':
@@ -483,7 +493,7 @@ function updateWeather(dt) {
   if (wx.wet > .25 && gameStarted) {
     const c = camera;
     for (const v of vehicles) {
-      if (v.hidden || v.air || v.type === 'plane') continue;
+      if (v.hidden || v.air || isAir(v.type)) continue;
       const sp = Math.abs(v.speed || 0); if (sp < 60 || (v.x - c.x) ** 2 + (v.y - c.y) ** 2 > 650 * 650) continue;
       if (Math.random() > dt * 22 * wx.wet * Math.min(1.6, sp / 220)) continue;
       const ca = Math.cos(v.a), sa = Math.sin(v.a), L = TYPES[v.type].length, side = Math.random() < .5 ? -1 : 1, Wd = TYPES[v.type].width * .4;
@@ -629,14 +639,17 @@ function updateHeliViews(dt) {
   // rotor noise from the nearest, and downwash on loose litter
   let best = null, bd = Infinity; const q = camera;
   for (const h of heliViews.values()) { const d = Math.hypot(h.x - q.x, h.y - q.y, (h.z - q.z) * .7); if (d < bd) { bd = d; best = h; } }
-  sfx.rotor(best && gameStarted ? clamp(1 - bd / 2600, 0, 1) ** 1.6 : 0, best ? panFor(best.x, best.y) : 0);
+  // your own helicopter, or a civilian one nearby with its rotor turning, counts too
+  for (const v of vehicles) if (v.type === 'heli' && !v.hidden && (v === currentVehicle || v.pilotless || (v.throttle || 0) > 0 || planeHeight(v) > 2)) { const z = groundZ(v.x, v.y) + (v.alt || 0), d = v === currentVehicle ? 0 : Math.hypot(v.x - q.x, v.y - q.y, (z - q.z) * .7); if (d < bd) { bd = d; best = { x: v.x, y: v.y, own: v === currentVehicle }; } }
+  sfx.rotor(best && gameStarted ? (best.own ? .8 : clamp(1 - bd / 2600, 0, 1) ** 1.6) : 0, best && !best.own ? panFor(best.x, best.y) : 0);
   for (const h of heliViews.values()) {
     const alt = h.z - groundZ(h.x, h.y), wash = clamp(1 - alt / 420, 0, 1); if (wash < .05) continue;
     for (const d of debris) { const dx = d.x - h.x, dy = d.y - h.y, r = Math.hypot(dx, dy); if (r > 190 || r < 1) continue; const f = wash * (1 - r / 190) * 260 * dt; d.vx += dx / r * f; d.vy += dy / r * f; if (Math.random() < dt * wash * 2) d.vz = (d.vz || 0) + 20 * wash; }
   }
 }
 const HELI_NAVY = '#1b2b4a', HELI_WHITE = '#e8ecef';
-function drawHeli(h, night) {
+function drawHeli(h, night, main = HELI_NAVY, light = HELI_WHITE, lamp = true) {
+  const HELI_NAVY = main, HELI_WHITE = light;
   const v = { x: h.x, y: h.y, a: h.a, pitch: h.pitch, roll: h.roll }, F = vehicleFrame(v, h.z), at = F.at, f = F.f, r = F.r;
   for (const s of [-1, 1]) {   // skids and struts
     localBox(F, 4, s * 11, 50, 1.6, 0, 1.6, '#2a2e33');
@@ -656,7 +669,7 @@ function drawHeli(h, night) {
   emitLevel = 255;
   localBox(F, 2, -11.4, 2, 1.2, 9, 11, night ? '#ff4a3a' : '#c0473b'); localBox(F, 2, 11.4, 2, 1.2, 9, 11, night ? '#4aff7a' : '#4a9a5a');
   if (blink) localBox(F, -59, 0, 2, 2, 34, 36, '#ffffff');
-  localBox(F, 24, 0, 4, 4, 3, 6, h.seen ? '#fffbe8' : '#f6efd2');
+  if (lamp) localBox(F, 24, 0, 4, 4, 3, 6, h.seen ? '#fffbe8' : '#f6efd2');
   emitLevel = 0;
   deferredTrans.push(() => {
     // rotor discs + two blades (blurred), tail rotor
@@ -702,7 +715,7 @@ function updateParticles(dt) {
   // tyre marks + smoke wherever a car is sliding (own car from physics, others from replicated state)
   let ownSlip = 0;
   for (const v of vehicles) {
-    if (v.hidden || v.type === 'plane' || v.air || v.towed) { v.skidL = v.skidR = null; continue; }
+    if (v.hidden || isAir(v.type) || v.air || v.towed) { v.skidL = v.skidR = null; continue; }
     if (Math.abs(v.x - camera.x) > 1200 || Math.abs(v.y - camera.y) > 1200) { v.skidL = v.skidR = null; continue; }
     const sp = Math.abs(v.speed || 0), lat = Math.abs(-Math.sin(v.a) * (v.vx || 0) + Math.cos(v.a) * (v.vy || 0));
     let yawRate = 0; if (v._lastA !== undefined) yawRate = Math.abs(angleWrap(v.a - v._lastA)) / Math.max(dt, 1e-3); v._lastA = v.a;
@@ -720,7 +733,7 @@ function updateParticles(dt) {
   squealLevel += (ownSlip - squealLevel) * (1 - Math.exp(-dt * 10));
   smokeClock -= dt; if (smokeClock > 0) return; smokeClock = .07;
   for (const v of vehicles) {
-    if (v.hidden || v.damage < .5 || v.type === 'plane' || Math.abs(v.x - camera.x) > 900 || Math.abs(v.y - camera.y) > 900) continue;
+    if (v.hidden || v.damage < .5 || isAir(v.type) || Math.abs(v.x - camera.x) > 900 || Math.abs(v.y - camera.y) > 900) continue;
     const s = TYPES[v.type], { f } = vehAxes(v), base = vehBaseRaw(v), dark = v.damage >= 1 ? 45 : 110;
     puff(v.x + f[0] * s.length * .36 + (rnd() - .5) * 6, v.y + f[1] * s.length * .36 + (rnd() - .5) * 6, base + 12, v.vx * .3, v.vy * .3, 14 + rnd() * 8, 1.4 + rnd(), 3, 12, [dark, dark, dark + 6], .5);
   }
@@ -1059,6 +1072,12 @@ function buildSurfaces(){
     if(civic.w>0)SURFACES.push([civic.x,civic.y,civic.w,civic.h,1.6,'#a3aca0',1,'tiles',64/40],[civic.x+60,civic.y+60,civic.w-120,civic.h-120,1.9,'#8e978d',1.5,'tiles',64/30]);
     if(airport.w>0)SURFACES.push([airport.x,airport.y,airport.w,airport.h,1.6,'#8e9696',1,'slabs',64/90]);
     if(yard.w>0)SURFACES.push([yard.x,yard.y,yard.w,yard.h,1.6,'#9a9b8c',1,'gravel',64/40]);
+    for(const P of airport.pads||[]){   // helipad: concrete square, yellow border, white H
+      const cx=P.x+P.w/2,cy=P.y+P.h/2;
+      SURFACES.push([P.x,P.y,P.w,P.h,2.3,'#a8aba5',4,'concrete',64/40],
+        [P.x+8,P.y+8,P.w-16,6,3,'#d6b13c',8],[P.x+8,P.y+P.h-14,P.w-16,6,3,'#d6b13c',8],[P.x+8,P.y+8,6,P.h-16,3,'#d6b13c',8],[P.x+P.w-14,P.y+8,6,P.h-16,3,'#d6b13c',8],
+        [cx-34,cy-45,14,90,3.05,'#f0eddb',9],[cx+20,cy-45,14,90,3.05,'#f0eddb',9],[cx-20,cy-7,40,14,3.05,'#f0eddb',9]);
+    }
     if(R&&TW){   // runway: edge lines, centreline dashes, threshold bars at both ends; a taxiway with its yellow line
       const cyR=R.y+R.h/2,n=Math.floor((R.w-900)/300),bars=[];
       for(const x0 of[R.x+60,R.x+R.w-60-110])for(let k=0;k<8;k++){const off=(k-3.5)*(R.h-60)/8;bars.push([x0,cyR+off-8,110,14,3.1,'#f0eddb',9]);}
@@ -1486,6 +1505,7 @@ const PROFILES={
   bus:{belt:15,bottom:3,taper:1,pts:[[-.5,33],[-.48,34.5],[.47,34.5],[.5,32]],glass:[],side:[1],frontGlass:true,gb:2.5,gt:4,litGlass:true,lz:[6,10,7,11],mirror:.49,axles:[-.3,.3],wheel:5},
   truck:{belt:18,bottom:4,pts:[[.16,31],[.40,31],[.46,22],[.5,18]],glass:[1],side:[0],lz:[6,10,8,11],mirror:.42,axles:[-.36,-.22,.33],wheel:5},
   tow:{belt:15,bottom:4,pts:[[.04,26],[.28,26],[.37,19],[.5,15.5]],glass:[1],side:[0],lz:[6.5,10,7,10],mirror:.34,axles:[-.3,.3],wheel:4.6},
+  jet:{belt:16,bottom:7,taper:.7,chamfer:1,pts:[[-.5,20],[-.5,24],[-.3,25],[.24,25],[.34,22],[.44,17],[.5,13]],glass:[3],side:[],gb:.4,gt:.8},
   plane:{belt:13,bottom:3,taper:.75,chamfer:.8,pts:[[-.5,9],[-.5,12],[-.36,12.5],[-.06,13],[.08,17],[.22,17],[.32,13.2],[.45,11.5],[.5,9.5]],glass:[3,5],side:[4],gb:.3,gt:.6}
 };
 // Body frame: local x forward, y right, z up — pitched and rolled with the vehicle.
@@ -1596,6 +1616,45 @@ function drawPlane(v,night){
   }
   if(planeHeight(v)<25)for(const[lx,ly]of[[25,0],[-2,-12],[-2,12]]){localBox(F,lx,ly,1.2,1.2,2,5,'#4a5054');localBox(F,lx,ly,4,1.8,0,3.2,'#181c1e');}
 }
+// The helicopter you can fly: the police helicopter's airframe in civilian paint, rotor turning
+// while it's running.
+function drawCivHeli(v,night){
+  const run=v===currentVehicle||v.pilotless||(v.throttle||0)>0||planeHeight(v)>2||Math.abs(v.speed)>2;
+  drawHeli({x:v.x,y:v.y,z:groundZ(v.x,v.y)+(v.alt||0),a:v.a,pitch:v.pitch||0,roll:v.roll||0,rot:run?elapsed*31:(v.id%7)*.45,seen:false},night,rgbaColor(v.damage>.6?shade(v.color,.6):v.color),'#e8ecef',false);
+}
+// Business jet: 15 m long, 13.5 m swept wing, two engines on the tail, T-tail.
+function drawJet(v,night){
+  const z=groundZ(v.x,v.y)+(v.alt||0),body=rgbaColor(v.damage>.6?shade(v.color,.65):v.color),F=vehicleFrame(v,z),at=F.at;
+  const dark=v.color==='#2b343b',stripe=dark?'#c9a54a':'#2f5d8a',low=planeHeight(v)<25;
+  drawProfileBody(v,PROFILES.jet,150,19,F,body,night);
+  // cabin windows along both sides
+  for(const sd of[-1,1])for(let k=0;k<6;k++)localBox(F,30-k*12,sd*9.4,5,.6,16.5,19.5,GLASS);
+  for(const sd of[-1,1])localBox(F,-10,sd*9.6,110,.5,11.5,12.8,stripe);
+  // swept wings (top and underside), winglets
+  const wing=(zz,col)=>{for(const sd of[-1,1])fp([at(14,sd*8,zz),at(-16,sd*8,zz),at(-40,sd*66,zz+3),at(-28,sd*66,zz+3)],col,F.wn(0,0,zz>9?1:-1));};
+  wing(9.6,body);wing(8.4,shade(v.color,.78));
+  for(const sd of[-1,1])fp([at(-28,sd*66,12),at(-40,sd*66,12),at(-46,sd*67,24),at(-40,sd*67,24)],body,F.cly*sd>0?1:.8);
+  // engines on the tail, on pylons
+  for(const sd of[-1,1]){localBox(F,-46,sd*11.5,10,4,18,21,shade(v.color,.8));prismW(at(-31,sd*17,22),at(-61,sd*17,22),5.2,4.4,10,F.u,'#c9cdcf',null,0,true);fp([at(-30.5,sd*17,26.6),at(-30.5,sd*17,17.4),at(-30.4,sd*17+.1,22)],'#2a2f31');}
+  // T-tail: fin and the tailplane on top
+  fp([at(-52,0,22),at(-73,0,24),at(-82,0,50),at(-70,0,50)],body,F.cly>0?1:.8);
+  fp([at(-52,.1,22),at(-73,.1,24),at(-82,.1,50),at(-70,.1,50)],stripe,F.cly>0?.9:.7);
+  for(const sd of[-1,1])fp([at(-70,0,49.5),at(-82,0,49.5),at(-90,sd*25,50.5),at(-82,sd*25,50.5)],body,F.wn(0,0,1));
+  emitLevel=night?255:0;
+  localBox(F,-40,-67.5,3,1.5,22,24,night?'#ff4a3a':'#a84a3e');localBox(F,-40,67.5,3,1.5,22,24,night?'#4aff7a':'#4a8a5a');
+  if(night&&(elapsed*1.1)%1<.1)localBox(F,-83,0,2,2,50,52,'#ffffff');
+  emitLevel=0;
+  if(low){   // landing gear down near the ground
+    for(const[lx,ly]of[[52,0],[-18,-12],[-18,12]]){localBox(F,lx,ly,1.4,1.4,3,10,'#4a5054');localBox(F,lx,ly,5,ly?3:2.4,0,4,'#181c1e');}
+  }
+}
+// A parachute over someone coming down: a striped canopy and its lines to the harness.
+function drawChute(x,y,z,a){
+  const F=vehicleFrame({x,y,a,pitch:0,roll:0},z),at=F.at,R=34,top=z+0,n=8,cols=['#d9472f','#f2efe6'];
+  const arc=k=>{const t=(k/n-.5)*2.2;return[Math.sin(t)*R,62+Math.cos(t)*R*.55];};
+  for(let k=0;k<n;k++){const[a0,h0]=arc(k),[a1,h1]=arc(k+1);fp([at(22,a0,h0-3),at(22,a1,h1-3),at(0,a1,h1+2),at(0,a0,h0+2)],cols[k&1],.95-.25*Math.abs(k/n-.5));fp([at(0,a0,h0+2),at(0,a1,h1+2),at(-22,a1,h1-3),at(-22,a0,h0-3)],cols[k&1],.85-.25*Math.abs(k/n-.5));}
+  for(const k of[0,n])for(const lx of[20,-20]){const[ay,ah]=arc(k);prismW(at(lx,ay,ah),at(0,0,top-z+16),.18,.18,3,F.u,'#3a3f42');}
+}
 function drawTowTruck(v,F,L,W,night){
   const body=rgbaColor(v.damage>.6?shade(v.color,.7):v.color);
   localBox(F,0,0,L*.98,W*.72,3,6.5,'#22282a');
@@ -1624,7 +1683,9 @@ function drawVehicle(v,night,c,near){
 }
 function drawVehicleBody(v,night,c,near){
   if(v.type==='plane'){drawPlane(v,night);return;}
-  const sp=TYPES[v.type],L=sp.length,W=sp.width,fresh=v.z!==undefined||v.type==='plane',base=fresh?vehBaseRaw(v):groundZ(v.x,v.y);
+  if(v.type==='jet'){drawJet(v,night);return;}
+  if(v.type==='heli'){drawCivHeli(v,night);return;}
+  const sp=TYPES[v.type],L=sp.length,W=sp.width,fresh=v.z!==undefined||isAir(v.type),base=fresh?vehBaseRaw(v):groundZ(v.x,v.y);
   const F=vehicleFrame(fresh?v:{x:v.x,y:v.y,a:v.a},base);curHub=HUBS[v.wheel|0]||HUBS[0];
   if(!near){drawVehicleSimple(v,F,L,W,night);return;}
   if(v.type==='tow'){drawTowTruck(v,F,L,W,night);return;}
@@ -2294,9 +2355,9 @@ function drawSunShadows(c){
   const d2=(x,y)=>(x-c.x)**2+(y-c.y)**2,reach=Math.hypot(shadowDir.x,shadowDir.y)*40+40;
   for(const v of vehicles){
     if(v.hidden||d2(v.x,v.y)>1300*1300||!inFrustum(v.x,v.y,120+reach))continue;
-    const sp=TYPES[v.type],lift=v.type==='plane'?(v.alt||0):(v.air?Math.max(0,(v.z??0)-groundZ(v.x,v.y)):0);
+    const sp=TYPES[v.type],lift=isAir(v.type)?(v.alt||0):(v.air?Math.max(0,(v.z??0)-groundZ(v.x,v.y)):0);
     if(lift>400)continue;
-    if(v.type==='plane')sunShadow(rectFoot(v.x,v.y,v.a,sp.length*.9,sp.width*.85),lift+6,lift+12);
+    if(isAir(v.type))sunShadow(rectFoot(v.x,v.y,v.a,sp.length*.9,sp.width*.85),lift+6,lift+12);
     else sunShadow(rectFoot(v.x,v.y,v.a,sp.length*.94,sp.width*.9),lift+2,lift+VEH_H[v.type]);
   }
   const ped=(p,h)=>{if(onHigh(p))return;if(d2(p.x,p.y)<700*700&&inFrustum(p.x,p.y,20+reach))sunShadow(discFoot(p.x,p.y,2.6),0,h);};
@@ -2632,17 +2693,19 @@ function drawObjects(c) {
     const d2 = dist2(v.x, v.y); if (!inFrustum(v.x, v.y, 150) || d2 > 7000 * 7000) continue;
     // distance detail: parked cars drop out first, everything else becomes a body-coloured block
     if (v.dormant && d2 > 2600 * 2600) continue;
-    if (d2 > 1900 * 1900 && v.type !== 'plane') { const s = TYPES[v.type], z = (v.z ?? groundZ(v.x, v.y)) + (v.alt || 0); const hh = v.type === 'bus' || v.type === 'truck' ? 30 : v.type === 'van' ? 20 : 13; worldBox(v, v.a, s.length, s.width, z + 2, z + hh, v.color || '#888', shade(v.color || '#888', .7)); continue; }
+    if (d2 > 1900 * 1900 && !isAir(v.type)) { const s = TYPES[v.type], z = (v.z ?? groundZ(v.x, v.y)) + (v.alt || 0); const hh = v.type === 'bus' || v.type === 'truck' ? 30 : v.type === 'van' ? 20 : 13; worldBox(v, v.a, s.length, s.width, z + 2, z + hh, v.color || '#888', shade(v.color || '#888', .7)); continue; }
     drawVehicle(v, night, c, d2 < 1050 * 1050);
   }
   for (const h of heliViews.values()) if (inFrustum(h.x, h.y, 80) && dist2(h.x, h.y) < 9000 * 9000) drawHeli(h, night);
   for (const p of peds) { if (p.hidden) continue; const d2 = dist2(p.x, p.y); if (inFrustum(p.x, p.y, 20) && d2 < 3000 * 3000) drawPed(p, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
   for (const p of ambient) { if (p.hidden) continue; const d2 = dist2(p.x, p.y); if (d2 < 1200 * 1200 && inFrustum(p.x, p.y, 20)) drawPed(p, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
   if (cameraMode === 'third' && !currentVehicle && !riding && inFrustum(localAvatar.x, localAvatar.y, 28)) drawPed(localAvatar, 2);
+  if (!currentVehicle && me.chute) drawChute(localAvatar.x, localAvatar.y, localAvatar.z ?? me.z ?? groundZ(me.x, me.y), me.a);
   for (const p of remotePlayers.values()) {
     if (p.vehicleId !== null && p.vehicleId !== undefined || p.riding) continue;
     const d2 = dist2(p.x, p.y); if (!inFrustum(p.x, p.y, 100) || d2 > 4400 * 4400) continue;
     drawPed(p, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0);
+    if (p.chute) drawChute(p.x, p.y, p.z ?? groundZ(p.x, p.y), p.a);
   }
 }
 function drawTranslucent(c) {
@@ -2652,7 +2715,7 @@ function drawTranslucent(c) {
   for (const v of vehicles) {
     if (v.hidden || dist2(v.x, v.y) > 1500 * 1500 || !inFrustum(v.x, v.y, 120)) continue;
     const sp = TYPES[v.type];
-    if (v.type === 'plane') { if (v.alt < 120) blobShadow(v.x, v.y, v.a, 54, v.alt < 20 ? 80 : 50, v.alt < 20 ? 'rgba(8,12,14,.26)' : 'rgba(8,12,14,.14)'); }
+    if (isAir(v.type)) { if (v.alt < 120) blobShadow(v.x, v.y, v.a, 54, v.alt < 20 ? 80 : 50, v.alt < 20 ? 'rgba(8,12,14,.26)' : 'rgba(8,12,14,.14)'); }
     else blobShadow(v.x, v.y, v.a, sp.length, sp.width, v.air ? 'rgba(8,12,14,.18)' : 'rgba(8,12,14,.34)');
   }
   for (const p of peds) if (!p.hidden && dist2(p.x, p.y) < 800 * 800 && inFrustum(p.x, p.y, 20)) blobShadow(p.x, p.y, p.a, 4, 5, 'rgba(8,12,14,.26)');
@@ -2665,7 +2728,7 @@ function drawTranslucent(c) {
       const hx = l.x + l.dx * 12, hy = l.y + l.dy * 12; lightPool(hx, hy, 48, Math.round(55 * n)); lightPool(hx, hy, 26, Math.round(70 * n));
     }
     for (const v of vehicles) {
-      if (v.hidden || v.type === 'plane' || !(v.ai || v.occupied || v.predicted || Math.abs(v.speed) > 3)) continue;
+      if (v.hidden || isAir(v.type) || !(v.ai || v.occupied || v.predicted || Math.abs(v.speed) > 3)) continue;
       if (dist2(v.x, v.y) > 1500 * 1500 || !inFrustum(v.x, v.y, 200)) continue;
       headlightPool(v, n);
     }
@@ -2778,7 +2841,7 @@ function drawFirstPersonOverlay(c){
     ctx.fillStyle=vignette;ctx.fillRect(0,0,cw,ch);
     return;
   }
-  const currentVehicle=viewVeh(),isPlane=currentVehicle&&currentVehicle.type==='plane';
+  const currentVehicle=viewVeh(),isPlane=currentVehicle&&isAir(currentVehicle.type);
   if(currentVehicle){
     const g=ctx.createLinearGradient(0,ch*.78,0,ch);g.addColorStop(0,'rgba(10,17,21,0)');g.addColorStop(.28,'rgba(9,15,19,.86)');g.addColorStop(1,'#080d11');
     ctx.fillStyle=g;ctx.beginPath();ctx.moveTo(0,ch);ctx.lineTo(0,ch*.91);ctx.quadraticCurveTo(cw*.5,ch*.74,cw,ch*.91);ctx.lineTo(cw,ch);ctx.fill();
@@ -2788,7 +2851,7 @@ function drawFirstPersonOverlay(c){
       ctx.strokeStyle='rgba(160,184,185,.35)';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(cw*.16,ch*.13);ctx.lineTo(cw*.84,ch*.13);ctx.stroke();
       ctx.fillStyle='#18272c';ctx.fillRect(cw*.28,ch*.91,cw*.44,ch*.09);
       ctx.fillStyle=env.night>.3?glow:'#7ec5b8';ctx.font='700 11px ui-monospace,monospace';ctx.textAlign='center';
-      ctx.fillText(`ALT ${String(Math.round(currentVehicle.alt*WORLD_TO_METERS)).padStart(2,'0')}M   SPD ${String(Math.round(Math.abs(currentVehicle.speed)*KMH_PER_WORLD_SPEED)).padStart(3,'0')}   HDG ${String(Math.round(((currentVehicle.a*180/Math.PI)+450)%360)).padStart(3,'0')}`,cw*.5,ch*.965);ctx.textAlign='left';
+      ctx.fillText(`${W.WINGS.has(currentVehicle.type)?`THR ${String(Math.round((currentVehicle.thr||0)*100)).padStart(3,'0')}%   `:''}ALT ${String(Math.round(currentVehicle.alt*WORLD_TO_METERS)).padStart(2,'0')}M   SPD ${String(Math.round(Math.abs(currentVehicle.speed)*KMH_PER_WORLD_SPEED)).padStart(3,'0')}   HDG ${String(Math.round(((currentVehicle.a*180/Math.PI)+450)%360)).padStart(3,'0')}`,cw*.5,ch*.965);ctx.textAlign='left';
     }else{
       ctx.fillStyle='rgba(15,23,27,.96)';ctx.beginPath();ctx.moveTo(cw*.25,ch);ctx.lineTo(cw*.34,ch*.88);ctx.quadraticCurveTo(cw*.5,ch*.82,cw*.66,ch*.88);ctx.lineTo(cw*.75,ch);ctx.fill();
       if(!riding){ctx.save();ctx.translate(cw*.5,ch*.965);ctx.rotate(currentVehicle.steer*.6);
@@ -2806,9 +2869,9 @@ function drawFirstPersonOverlay(c){
   const vignette=ctx.createRadialGradient(cx,cy,Math.min(cw,ch)*.2,cx,cy,Math.max(cw,ch)*.72);vignette.addColorStop(.5,'rgba(0,0,0,0)');vignette.addColorStop(1,`rgba(0,0,0,${(.33+shake*.25).toFixed(3)})`);ctx.fillStyle=vignette;ctx.fillRect(0,0,cw,ch);
 }
 // ---- camera & frame ---------------------------------------------------------
-function eyeHeight(v){const t=v.type;return t==='plane'?26:t==='bus'?23.5:t==='truck'?24.5:t==='van'?19.5:t==='pickup'?18.5:15.5;}
+function eyeHeight(v){const t=v.type;return t==='jet'?40:t==='heli'?20:t==='plane'?26:t==='bus'?23.5:t==='truck'?24.5:t==='van'?19.5:t==='pickup'?18.5:15.5;}
 function seatPoint(v,passenger=false){
-  const s=TYPES[v.type],fwd=v.type==='plane'?8:(v.type==='bus'?s.length*.38:v.type==='tow'?s.length*.2:s.length*.06),seat=v.type==='plane'?0:s.width*(v.type==='bus'?.22:.18)*(passenger?1:-1);
+  const s=TYPES[v.type],fwd=v.type==='jet'?52:v.type==='heli'?22:isAir(v.type)?8:(v.type==='bus'?s.length*.38:v.type==='tow'?s.length*.2:s.length*.06),seat=isAir(v.type)?(v.type==='heli'?-5:0):s.width*(v.type==='bus'?.22:.18)*(passenger?1:-1);
   const{f,r,u}=vehAxes(v),eye=eyeHeight(v),base=vehBaseRaw(v);
   return{x:v.x+f[0]*fwd+r[0]*seat+u[0]*eye,y:v.y+f[1]*fwd+r[1]*seat+u[1]*eye,z:base+f[2]*fwd+r[2]*seat+u[2]*eye};
 }
@@ -2838,9 +2901,9 @@ function desiredCameraPose(){
   let focus,heading,distance,height,shoulder;
   if(v){
     const base=vehBaseRaw(v);
-    focus={x:v.x,y:v.y,z:base+(v.type==='plane'?9:(v.type==='bus'?16:12))};
+    focus={x:v.x,y:v.y,z:base+(isAir(v.type)?9:(v.type==='bus'?16:12))};
     heading=angleWrap(v.a+lookYaw);
-    if(v.type==='plane'){distance=285;height=88;shoulder=10;}
+    if(v.type==='jet'){distance=420;height=120;shoulder=12;}else if(v.type==='heli'){distance=230;height=80;shoulder=8;}else if(isAir(v.type)){distance=285;height=88;shoulder=10;}
     else if(v.type==='bus'){distance=205;height=67;shoulder=12;}
     else if(v.type==='truck'||v.type==='tow'){distance=180;height=61;shoulder=12;}
     else{distance=148;height=52;shoulder=13;}
@@ -2848,6 +2911,7 @@ function desiredCameraPose(){
     focus={x:me.x,y:me.y,z:(me.z??groundZ(me.x,me.y))+9.5};
     heading=footLookYaw;
     distance=116;height=41;shoulder=15;
+    if(me.chute){focus.z+=34;distance=230;height=-6;shoulder=0;}   // under a parachute: back and level, canopy in view
   }
   // inside a car park: keep the camera low and close, under the floor above
   const db=W.roofAt(focus.x,focus.y);
@@ -2912,7 +2976,7 @@ function cameraState(){
   }
   const dx=(v?v.x:me.x)-camera.x,dy=(v?v.y:me.y)-camera.y;
   const yaw=Math.atan2(dy,dx);
-  const targetZ=v?vehBaseRaw(v)+(v.type==='plane'?9:(v.type==='bus'?16:12)):(me.z??groundZ(me.x,me.y))+9.5;
+  const targetZ=v?vehBaseRaw(v)+(isAir(v.type)?9:(v.type==='bus'?16:12)):(me.z??groundZ(me.x,me.y))+9.5;
   const d=Math.max(1,Math.hypot(dx,dy));
   const focal=Math.min(cw,ch)*1.08*fovScale;
   const pitch=clamp((ch*.60-ch*.405)/focal+(targetZ-camera.z)/d+(viewPitch-.06),-.42,.12);
@@ -2973,7 +3037,7 @@ function drawNameTags(c) {
 let speedLineSeed = 0;
 function drawSpeedFx() {
   const v = viewVeh();
-  if (v && v.type !== 'plane') {
+  if (v && !isAir(v.type)) {
     const r = Math.abs(v.speed) / TYPES[v.type].max, k = clamp((r - .62) / .38, 0, 1) * (cameraMode === 'third' ? .8 : 1) + fovKick * .6;
     if (k > .02) {
       ctx.save(); ctx.strokeStyle = `rgba(235,242,248,${(.22 * k).toFixed(3)})`; ctx.lineWidth = 1.4;
@@ -3171,7 +3235,7 @@ function objectiveHTML() {
   if (s.mech) return s.mech.cost ? `<b>🔧 ${esc(s.mech.name)}</b>&nbsp;&nbsp; Hold still to repair · $${s.mech.cost} · J → GARAGE to buy, paint or swap wheels` : `<b>🔧 ${esc(s.mech.name)}</b>&nbsp;&nbsp; In good shape · J → GARAGE: buy $${s.mech.price}, paint, wheels`;
   if (s.job) return `<b>${s.job.kind === 'food' ? 'HOT FOOD' : 'DELIVERY'}</b>&nbsp;&nbsp; ${esc(s.job.district)} · ${m(s.job.x, s.job.y)} m · <span class="${s.job.time < 15 ? 'warn' : ''}">${fmtT(s.job.time)}</span> · $${s.job.reward}`;
   const v = currentVehicle;
-  if (v && v.type === 'plane') return '<b>FLIGHT</b>&nbsp;&nbsp; Courier dispatch is ground-only. Enjoy the view.';
+  if (v && isAir(v.type)) return '<b>FLIGHT</b>&nbsp;&nbsp; Courier dispatch is ground-only. Enjoy the view.';
   const f = nearestFlag();
   if (v && f && f.d < 700) return `<b>🏁 ${esc(f.R.name)}</b>&nbsp;&nbsp; Press J → RACE to start · ${Math.round(f.R.length * WORLD_TO_METERS / 100) / 10} km`;
   const live = publicActs.find(a => a.phase === 'lobby' || a.kind === 'getaway');
@@ -3187,9 +3251,11 @@ function updateHUD(dt) {
   const max = v ? TYPES[v.type].max * KMH_PER_WORLD_SPEED : 20;
   $('speedMeter').style.width = `${clamp(speed / max * 100, 0, 100).toFixed(1)}%`;
   if (riding && v) { setText('vehName', 'RIDING ALONG'); setText('vehSub', 'MERIDIAN RECOVERY · E TO HOP OUT'); }
+  else if (!v && me.chute) { setText('vehName', 'PARACHUTE'); setText('vehSub', `${Math.max(0, Math.round(((me.z ?? 0) - groundZ(me.x, me.y)) * WORLD_TO_METERS))}M · WASD TO STEER`); }
   else if (v) {
     setText('vehName', (v.owner === me.id || v.owned && status.owned === v.id ? '★ ' : '') + TYPES[v.type].label.toUpperCase());
-    setText('vehSub', v.air ? `AIRBORNE · ${(v.airT || 0).toFixed(1)}s` : TYPES[v.type].class + (v.type === 'plane' ? ` · ALT ${Math.round(v.alt * WORLD_TO_METERS)}M` : ` · ${Math.round(clamp(1 - v.damage, 0, 1) * 100)}% CONDITION`));
+    const bar = eHold ? '▮'.repeat(Math.ceil(eHold.t / BAIL_HOLD * 6)).padEnd(6, '▯') : '';
+    setText('vehSub', eHold ? `HOLD E · BAILING OUT ${bar}` : v.air ? `AIRBORNE · ${(v.airT || 0).toFixed(1)}s` : TYPES[v.type].class + (isAir(v.type) ? ` · ALT ${Math.round(v.alt * WORLD_TO_METERS)}M` + (W.WINGS.has(v.type) ? ` · THR ${Math.round((v.thr || 0) * 100)}%` : '') : ` · ${Math.round(clamp(1 - v.damage, 0, 1) * 100)}% CONDITION`));
   } else {
     const n = nearbyVehicle();
     const shop = !n || Math.hypot(n.x - me.x, n.y - me.y) > 30 ? W.shopAt(me.x, me.y) : null;
@@ -3213,7 +3279,7 @@ function updateHUD(dt) {
 function nearbyVehicle() {
   let best = null, bd = 60;
   for (const v of vehicles) {
-    if (v.hidden || (v.type === 'plane' && planeHeight(v) > 10) || Math.abs(vehicleFloorZ(v) - (me.z ?? groundZ(me.x, me.y))) > 25 || v.towed || v.service || (v.pursuit && !v.police) || (v.occupied && !v.ai && mode === 'online' && remoteDriverOf(v))) continue;
+    if (v.hidden || (isAir(v.type) && planeHeight(v) > 10) || Math.abs(vehicleFloorZ(v) - (me.z ?? groundZ(me.x, me.y))) > 25 || v.towed || v.service || (v.pursuit && !v.police) || (v.occupied && !v.ai && mode === 'online' && remoteDriverOf(v))) continue;
     if (Math.abs(v.x - me.x) > 160 || Math.abs(v.y - me.y) > 160) continue;
     const d = Math.hypot(v.x - me.x, v.y - me.y) - TYPES[v.type].length * .5; if (d < bd) { bd = d; best = v; }
   }
@@ -3397,7 +3463,7 @@ function updateDebris(dt){
       if(l&&l.length){const it=l[Math.floor(rnd()*l.length)];const kind=it.kind==='can'||it.kind==='bottle'||it.kind==='card'?(rnd()<.5?'paper':'wrapper'):it.kind==='news'?'news':it.kind==='leaf'?'leaf':rnd()<.12?'bag':'paper';addDebris(it.x+(rnd()-.5)*4,it.y+(rnd()-.5)*4,0,kind,0,0,0);}
     }
   }
-  const movers=[];for(const v of vehicles){if(v.hidden||v.type==='plane'&&v.alt>10)continue;const sp=Math.hypot(v.vx||0,v.vy||0);if(sp>35&&Math.abs(v.x-cx)<650&&Math.abs(v.y-cy)<650)movers.push([v,sp]);}
+  const movers=[];for(const v of vehicles){if(v.hidden||isAir(v.type)&&v.alt>10)continue;const sp=Math.hypot(v.vx||0,v.vy||0);if(sp>35&&Math.abs(v.x-cx)<650&&Math.abs(v.y-cy)<650)movers.push([v,sp]);}
   for(let i=debris.length-1;i>=0;i--){
     const d=debris[i],ph=DEBRIS_PHYS[d.kind]||DEBRIS_PHYS.paper;d.life-=dt;
     if(d.life<=0||Math.abs(d.x-cx)>620||Math.abs(d.y-cy)>620){debris.splice(i,1);continue;}
@@ -3442,7 +3508,7 @@ function pollGamepad(dt) {
   if (!pad.announced) { pad.announced = true; toast(`🎮 ${g.id.split('(')[0].trim() || 'Gamepad'} connected`); }
   pad.on = true;
   const val = i => g.buttons[i] ? g.buttons[i].value : 0, down = i => !!(g.buttons[i] && g.buttons[i].pressed), ax = i => { const v = g.axes[i] || 0; return Math.abs(v) < .16 ? 0 : (v - Math.sign(v) * .16) / .84; };
-  const v = currentVehicle, plane = v && v.type === 'plane';
+  const v = currentVehicle, plane = v && isAir(v.type);
   if (v) { pad.f = clamp(val(7) - val(6), -1, 1); pad.s = ax(0); pad.hb = down(1); pad.run = false; pad.dn = plane && down(4); }
   else { pad.f = -ax(1); pad.s = ax(0); pad.run = down(1) || val(7) > .5; pad.hb = false; pad.dn = false; }
   pad.lx = ax(2); pad.ly = ax(3);
@@ -3462,6 +3528,7 @@ function pollGamepad(dt) {
   if (paused) { if (edge(9) || edge(0)) { setPaused(false); } for (const i of [1, 2, 3, 4, 5, 8, 12, 13]) edge(i); return; }
   const map = { 0: 'KeyE', 2: 'KeyH', 3: 'KeyV', 5: 'KeyQ', 8: 'KeyJ', 9: 'Escape', 12: 'KeyC', 13: 'KeyT', 14: 'KeyM', 15: 'KeyR' };
   if (!plane) map[4] = 'KeyR';
+  if (pad.aHeld && !down(0)) keys.KeyE = false; pad.aHeld = down(0);   // so holding A can bail out of an aircraft
   for (const [i, code] of Object.entries(map)) if (edge(+i)) pressKey(code);
   for (const i of [1, 4, 6, 7]) edge(i);
 }
@@ -3521,7 +3588,7 @@ function sendAction(msg) {
   if (mode === 'online') { net.send(msg); return; }
   const id = 'local';
   switch (msg.t) {
-    case 'e': sim.interact(id); break; case 'horn': sim.horn(id); break; case 'tow': sim.callTow(id); break;
+    case 'e': sim.interact(id); break; case 'bail': sim.bail(id); break; case 'horn': sim.horn(id); break; case 'tow': sim.callTow(id); break;
     case 'act': sim.activity(id, { kind: msg.kind }); break; case 'garage': sim.garage(id, msg); break;
     case 'chat': sim.chat(id, msg.text); break; case 'emote': sim.emote(id, msg.e); break;
     case 'ping': sim.ping(id, msg.x, msg.y); break; case 'vote': sim.voteHour(id); break;
@@ -3633,7 +3700,7 @@ function updateAudio(dt) {
   const list = [];
   if (live) {
     const q = v || me;
-    for (const o of vehicles) { if (o === v || o.hidden || o.type === 'plane' || Math.abs(o.speed) < 8) continue; const d = Math.hypot(o.x - q.x, o.y - q.y); if (d < 900) list.push({ type: o.type, ratio: Math.abs(o.speed) / TYPES[o.type].max, dist: d, pan: panFor(o.x, o.y), o }); }
+    for (const o of vehicles) { if (o === v || o.hidden || isAir(o.type) || Math.abs(o.speed) < 8) continue; const d = Math.hypot(o.x - q.x, o.y - q.y); if (d < 900) list.push({ type: o.type, ratio: Math.abs(o.speed) / TYPES[o.type].max, dist: d, pan: panFor(o.x, o.y), o }); }
     list.sort((a, b) => a.dist - b.dist);
     sirenT -= dt; if (sirenT <= 0) { sirenT = .44; const cop = list.find(e => e.o.pursuit && e.dist < 800); if (cop) sfx.siren(cop.pan, clamp(1 - cop.dist / 800, .2, 1)); }
   }
@@ -3787,6 +3854,15 @@ $('rendererToggle').addEventListener('click', () => { rendererPref = GLR ? 'soft
 const KEYMAP = { ArrowUp: 'KeyW', ArrowDown: 'KeyS', ArrowLeft: 'KeyA', ArrowRight: 'KeyD', ShiftRight: 'ShiftLeft', ControlRight: 'ControlLeft' };
 const PREVENT = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab']);
 const ONE_SHOT = new Set(['KeyC', 'KeyG', 'KeyE', 'KeyR', 'KeyM', 'Escape', 'KeyF', 'KeyH', 'KeyT', 'KeyV', 'KeyJ', 'KeyQ', 'Enter', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit0']);
+// E in the air: a tap says how to get out, holding it for BAIL_HOLD seconds bails out.
+const BAIL_HOLD = .7; let eHold = null;
+function airborneCraft() { const v = currentVehicle; return v && isAir(v.type) && !riding && planeHeight(v) > 12 ? v : null; }
+function updateEHold() {
+  if (!eHold) return;
+  if (!airborneCraft() || paused || menuOpen) { eHold = null; return; }
+  if (!keys.KeyE) { eHold = null; sendAction({ t: 'e' }); return; }
+  eHold.t = (performance.now() - eHold.t0) / 1000; if (eHold.t >= BAIL_HOLD) { eHold = null; keys.KeyE = false; sendAction({ t: 'bail' }); }
+}
 function pressKey(code, repeat = false, raw = code) {
   if (repeat && ONE_SHOT.has(code)) return;
   if (menuOpen) { menuKey(raw.startsWith('Arrow') ? raw : code); return; }
@@ -3795,12 +3871,12 @@ function pressKey(code, repeat = false, raw = code) {
   if (code === 'Escape') { if (performance.now() - lastUnlock < 450) return; setPaused(!paused); return; }
   if (paused) return;
   switch (code) {
-    case 'KeyE': sendAction({ t: 'e' }); break;
+    case 'KeyE': if (airborneCraft()) eHold = { t: 0, t0: performance.now() }; else sendAction({ t: 'e' }); break;   // in the air: hold to bail out
     case 'KeyR': setStation(stationIndex + 1); break;
     case 'KeyM': toggleMute(); break;
     case 'KeyF': toggleFullscreen(); break;
     case 'KeyV': setCameraMode(); break;
-    case 'KeyH': if (currentVehicle && currentVehicle.type !== 'plane') { if (!currentVehicle.police) sfx.honk(); sendAction({ t: 'horn' }); } break;   // a police car: siren on/off
+    case 'KeyH': if (currentVehicle && !isAir(currentVehicle.type)) { if (!currentVehicle.police) sfx.honk(); sendAction({ t: 'horn' }); } break;   // a police car: siren on/off
     case 'KeyG': highQuality = !highQuality; toast(highQuality ? 'Ground textures on.' : 'Ground textures off — faster on slow machines.'); break;
     case 'KeyC': sendAction({ t: 'tow' }); break;
     case 'KeyT': sendAction({ t: 'vote' }); break;
@@ -3848,7 +3924,7 @@ function adaptQuality(ms, dt) {
 function updateSlowmo(dt) {
   const v = currentVehicle;
   slowmoCool -= dt; fovKick = Math.max(0, fovKick - dt * 1.4);
-  if (v && v.air && v.type !== 'plane' && slowmoCool <= 0 && (v.airT || 0) > .3 && Math.abs(v.vz || 0) < 40 && (v.airMax || 0) > 55) {
+  if (v && v.air && !isAir(v.type) && slowmoCool <= 0 && (v.airT || 0) > .3 && Math.abs(v.vz || 0) < 40 && (v.airMax || 0) > 55) {
     slowmoCool = 3.5; sfx.whoosh();
     if (mode === 'offline') slowmoT = .85; else fovKick = 1;
   }
@@ -3871,7 +3947,7 @@ function frame(ts) {
   if (paused && mode === 'offline') { updateAudio(dt); return; }
   frameNo++;
   streamClient(gameStarted ? 5 : 12);
-  pollGamepad(dt);
+  pollGamepad(dt); updateEHold();
   if (gameStarted) {
     elapsed += dt;
     updateSlowmo(dt);
