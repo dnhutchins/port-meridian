@@ -1,4 +1,4 @@
-# Port Meridian v12.0 — Endless World
+# Port Meridian v12.0.1 — Endless World
 
 A procedurally generated, GTA III–style world in the browser, playable solo or with friends in the same seed. From v12, a seed is no longer one city: it is an endless land of cities, towns, villages and airfields, joined by highways and country roads through farmland and woods. Everything is built on the fly around each player, and the same seed always builds the same world.
 
@@ -19,9 +19,9 @@ If you're upgrading, read "Upgrading from v8.6" below first; it's short. Coming 
 ## The endless world (v12)
 
 - **A world, not a map.** There is no edge. Places sit on a seeded lattice about 3 km apart, each shifted a little off the grid:
-  - **Cities** (30%): a 4–6 block downtown grid with avenues, a civic centre, parks, malls, parking decks, two mechanics, races and ramps, and usually an industrial yard for the derby.
+  - **Cities** (30%): a 4–6 block downtown grid with avenues, a civic centre, parks, malls, parking decks, two mechanics, races and ramps, an airport on the edge of town (runways, terminal, tower, hangar and a plane), and usually an industrial yard for the derby.
   - **Towns** (32%): two or three blocks of shops and houses with a civic centre and a mechanic, sometimes a yard.
-  - **Airfields** (14%): a small settlement beside two runways, a terminal, control tower, hangar and a plane.
+  - **Airfields** (14%): a small country settlement beside its own airfield (runways, terminal, tower, hangar and a plane).
   - **Villages**: a crossroads with houses, often a village green, sometimes a garage.
   - You always start in **Port Meridian**; every other place has its own name ("IRONFIELD", "ASHBY GREEN").
 - **Highways and country roads.** Every place connects to its four neighbours. Roads leave by the main streets, then wander through the hills. Roads touching a city are wide highways ("HWY 42"), the rest are country routes ("ROUTE 318"). Out of town they have gravel verges and edge lines instead of pavements, and traffic runs faster on them.
@@ -231,7 +231,7 @@ What else to check:
 
 **Replacing v11.** Extract into a fresh folder, copy your `.env.docker` and music across, change the image tags to `v12.0` if you like, then `./scripts/build-docker.sh && ./scripts/run-docker.sh`.
 
-- **Protocol** is now `9`. A tab still running v11 gets the "reload" message.
+- **Protocol** is now `10` (12.0 was `9`). A tab still running an older version gets the "reload" message.
 - **Every seed is a new world.** Seeds now build the endless world, so a v11 city is not inside its v12 seed. Cash, garages and stats carry over. Race and ramp records are keyed differently, so v12 boards start empty while v11 rows stay in the database.
 - `PM_WEATHER` and `PM_FILL_DENSITY` work as before; density applies to every city and town.
 

@@ -17,6 +17,10 @@ test('generator: the spawn city is deterministic, named, and render geometry nev
   assert.ok(a.buildings > 500 && a.roads > 15, `a real city (${a.buildings} buildings, ${a.roads} roads)`);
   assert.ok(W.RACES.length >= 2, 'named race routes are generated');
   assert.ok(W.RAMPS.length >= 4 && W.RAMPS.every(r => r.name), 'every ramp has a stunt-jump name');
+  const A = W.layouts().get('S:0:0').airport;
+  assert.ok(A.w > 0 && A.name === 'PORT MERIDIAN AIRPORT', 'the city has its airport');
+  assert.ok(W.unitOf('S:0:0').parked.some(c => c.type === 'plane' && W.inRect(c.x, c.y, A, 0)), 'with a plane on the apron');
+  assert.equal(W.districtAt(A.x + A.w / 2, A.y + A.h / 2), 'PORT MERIDIAN AIRPORT', 'the HUD names it');
   assert.ok(W.SPAWN.pk >= 0 && Number.isFinite(W.SPAWN.x), 'a spawn point with a car');
   assert.notEqual(W.buildWorld('another-seed-7').hash, a.hash);
 });

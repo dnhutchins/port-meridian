@@ -1,5 +1,12 @@
 # Changelog
 
+## v12.0.1 — Every city has its airport
+
+- **Airports are back in the cities.** In 12.0 only the separate airfields (14% of places, usually 6–12 km out) had runways, so Port Meridian and the other cities had none. Now every city gets an airport on the edge of town, just past a corner of the downtown grid, as the v11 city had: two runways, a terminal, control tower, hangar, apron, two stunt ramps and a plane. The HUD calls it "<CITY> AIRPORT"; airfields keep their own names ("ASH AIRPARK"). Checked on 37 cities across four seeds: all 37 got one.
+- Cities reserve a wider margin (480 m) around the grid to make room, the same as airfields. This changes the layout of every city, so the fingerprint changes and the protocol is now `10`: a 12.0 tab is asked to reload.
+- Parking-meter runs no longer spill over the edge of downtown into an industrial district.
+- The spawn-city test now also checks Port Meridian's airport, its plane and its HUD name.
+
 ## v12.0 — Endless world
 
 A seed is no longer one city. It is an endless world of cities, towns, villages and airfields, joined by highways and country roads through farmland and woods, generated around each player as they travel. v11 stays available as "classic" and can run beside v12 (see the README).

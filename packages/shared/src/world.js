@@ -148,7 +148,7 @@ function settlement(i,j){
   const gw=cols*sx,gh=rows*sy,x0=cx-gw/2,y0=cy-gh/2,ext=230*Sc;
   const roadXs=Array.from({length:cols+1},(_,k)=>x0+k*sx),roadYs=Array.from({length:rows+1},(_,k)=>y0+k*sy);
   const phX=roadXs.map(()=>r()*6),phY=roadYs.map(()=>r()*6);
-  const margin=kind==='city'?3800:kind==='town'?2400:kind==='airfield'?4800:1500;
+  const margin=kind==='city'||kind==='airfield'?4800:kind==='town'?2400:1500;   // cities and airfields leave room for an airport
   const box={x:x0-ext-margin,y:y0-ext-margin,w:gw+2*ext+2*margin,h:gh+2*ext+2*margin};
   const name=spawn?'PORT MERIDIAN':kind==='airfield'?(pick(NAME_A,r)+' '+pick(TOWN_SUFFIX.airfield,r)).toUpperCase():(pick(NAME_A,r)+(kind==='town'?'':' ')+pick(TOWN_SUFFIX[kind],r).toLowerCase()).toUpperCase();
   const base=clamp(rawTerrain(cx,cy),10,220),relief=kind==='city'?.32:kind==='town'?.45:kind==='airfield'?.1:.6;
@@ -1111,7 +1111,7 @@ function buildProps(){
       const a=Math.atan2(p.ty,p.tx),nx=-p.ty*side,ny=p.tx*side;
       addProp(k,x,y,k==='crate'||k==='barrel'||k==='bags'?a+(rr()-.5)*1.2:a,{nx,ny});
       // meters come in runs, crates and barrels in little stacks
-      if(k==='meter')for(let m=1;m<3;m++){const q=sampleRoad(r,Math.min(r.len-5,s0+m*14)),mx=q.x-q.ty*side*(r.half+8),my=q.y+q.tx*side*(r.half+8);if(propSpotOK(mx,my,r.index,6))addProp('meter',mx,my,a,{nx,ny});}
+      if(k==='meter')for(let m=1;m<3;m++){const q=sampleRoad(r,Math.min(r.len-5,s0+m*14)),mx=q.x-q.ty*side*(r.half+8),my=q.y+q.tx*side*(r.half+8);if(propSpotOK(mx,my,r.index,6)&&areaKind(mx,my)!=='industrial')addProp('meter',mx,my,a,{nx,ny});}
       if(k==='crate'||k==='barrel')for(let m=0;m<2;m++){if(rr()<.45)continue;const ox=x+(rr()-.5)*14,oy=y+(rr()-.5)*14;if(propSpotOK(ox,oy,r.index,5))addProp(k,ox,oy,rr()*6.28,{nx,ny});}
     }
   }
@@ -1181,11 +1181,11 @@ function settlementLayout(S,rng){
   const B=UNIT.box,inner={x:B.x+300,y:B.y+300,w:B.w-600,h:B.h-600},forbidden=[dtBox];
   const free=(r,pad)=>inRect(r.x,r.y,inner)&&inRect(r.x+r.w,r.y+r.h,inner)&&!forbidden.some(f=>rectsOverlap(r,f,pad))&&!parks.some(p=>rectsOverlap(r,p,pad))&&rectClearOfRoads(r.x,r.y,r.w,r.h,90);
   const placeRect=(w,h,pad)=>{for(let t=0;t<300;t++){const r={x:inner.x+rng()*(inner.w-w),y:inner.y+rng()*(inner.h-h),w,h};if(free(r,pad))return r;}return null;};
-  if(S.kind==='airfield'){
+  if(S.kind==='airfield'||S.kind==='city'){   // every city has its airport on the edge of town, as Port Meridian always did
     const aw=1650*Sc,ah=1000*Sc,gx0=roadXs[0]-S.ext,gx1=roadXs[roadXs.length-1]+S.ext,gy0=roadYs[0]-S.ext,gy1=roadYs[roadYs.length-1]+S.ext;
     const cands=[{x:gx1+400,y:gy0-400-ah},{x:gx0-400-aw,y:gy0-400-ah},{x:gx1+400,y:gy1+400},{x:gx0-400-aw,y:gy1+400}],start=Math.floor(rng()*4);
     for(let k=0;k<4;k++){const c=cands[(start+k)%4],r={...c,w:aw,h:ah};if(free(r,60)){Object.assign(airport,r);break;}}
-    if(airport.w>0){airport.name=S.name;RUNWAYS.push({x:airport.x+100*Sc,y:airport.y+230*Sc,w:1450*Sc,h:170*Sc},{x:airport.x+235*Sc,y:airport.y+450*Sc,w:1230*Sc,h:72*Sc});forbidden.push(airport);}
+    if(airport.w>0){airport.name=S.kind==='city'?S.name+' AIRPORT':S.name;RUNWAYS.push({x:airport.x+100*Sc,y:airport.y+230*Sc,w:1450*Sc,h:170*Sc},{x:airport.x+235*Sc,y:airport.y+450*Sc,w:1230*Sc,h:72*Sc});forbidden.push(airport);}
   }
   if((S.kind==='city'&&rng()<.75)||(S.kind==='town'&&rng()<.3)){
     const big=S.kind==='city',r=placeRect((big?1000:560)*Sc,(big?760:440)*Sc,250*Sc);
