@@ -1,5 +1,12 @@
 # Changelog
 
+## v13.2 — Steal a police car
+
+- **Jack a cruiser from its officer.** Police units that pull up beside you on foot can be jacked like any other car: press E before they cuff you, the officer is dragged out and that unit drops out of the chase (others are sent to replace it). It's a serious crime (90 heat, witnessed by the officer, so usually two stars or more). Cars from a roadblock could already be taken; now they get the same treatment.
+- **Siren.** In a police car, H (or the pad's X) switches the siren and lights on and off instead of honking. Traffic pulls over for it, other players hear and see it, and getting out switches it off. With the siren off the car keeps an unlit light bar, so it still reads as a police car.
+- A stolen cruiser is yours: getting back in isn't another crime, and it's cleared away like other abandoned cars. Driving one doesn't fool the police.
+- Protocol `15` is unchanged; vehicle info gains a "police" flag that 13.1 clients ignore.
+
 ## v13.1 — Drive-in car parks
 
 The parking decks were shells with an outside ramp to the roof. They are now real multi-storey car parks you drive into and lap up, floor by floor.

@@ -206,6 +206,34 @@ test('wanted: a witnessed carjacking earns a star, police respond, and a boxed-i
   assert.ok(!sim.bots.some(b => b.mode === 'police'), 'units stand down after the bust');
 });
 
+test('wanted: jack a police car from its officer, run its siren, and it stays yours', () => {
+  const { sim, P, run } = wantedSim(5);
+  run({}, 30);
+  P.wanted.heat = 30; P.wanted.level = 1; P.wanted.seen = true; P.wanted.lastSeen = { x: P.x, y: P.y };
+  // wait on foot for a unit to pull up, and take its car the moment it's in reach
+  let cop = null;
+  for (let i = 0; i < 30 * 60 && !cop; i++) {
+    run({}, 1);
+    const B = sim.bots.find(b => b.mode === 'police' && Math.abs(b.vehicle.speed) < 25 && Math.hypot(b.vehicle.x - P.x, b.vehicle.y - P.y) < 70);
+    if (B) cop = B.vehicle;
+  }
+  assert.ok(cop, 'a police unit pulls up');
+  const units = sim.bots.filter(b => b.mode === 'police').length, heat = P.wanted.heat;
+  sim.interact('local');
+  assert.equal(P.vehicle, cop, 'dragged the officer out and took the cruiser');
+  assert.ok(!sim.bots.some(b => b.vehicle === cop) && sim.bots.filter(b => b.mode === 'police').length === units - 1, 'that unit is out of the chase');
+  assert.ok(cop.police && !cop.bot && cop.driver === 'local' && !cop.pursuit, 'a police car, lights off, now driven by you');
+  assert.ok(P.wanted.heat > heat && P.wanted.level >= 2, `stealing it is a serious crime (${P.wanted.level} stars)`);
+  sim.horn('local'); assert.ok(cop.pursuit, 'H puts the siren and lights on');
+  sim.horn('local'); assert.ok(!cop.pursuit, 'and off');
+  sim.horn('local');
+  Object.assign(cop, { speed: 0, vx: 0, vy: 0 }); sim.interact('local');
+  assert.ok(!P.vehicle && !cop.pursuit, 'getting out switches the siren off');
+  const heat2 = P.wanted.heat; P.x = cop.x + 15; P.y = cop.y; P.z = undefined; sim.interact('local');
+  assert.equal(P.vehicle, cop, 'back in');
+  assert.ok(P.wanted.heat <= heat2, 'getting back into a car you already stole is no new crime');
+});
+
 test('wanted: staying out of sight long enough loses the stars', () => {
   const { sim, P, run, log } = wantedSim(3);
   run({}, 30);

@@ -1,4 +1,4 @@
-# Port Meridian v13.1
+# Port Meridian v13.2
 
 A procedurally generated, GTA III–style world in the browser, playable solo or with friends. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world, on the server and in every browser.
 
@@ -45,7 +45,7 @@ Coming from 12.x, that's all. From an older version, see [Upgrading](#upgrading)
 | WASD / arrows | drive / walk | Shift | run / brake |
 | Space | handbrake / climb (plane) | X | descend (plane) |
 | E | enter / jack / exit, ride along with a tow | **J** | **activities menu** |
-| C | call / cancel tow | H | horn |
+| C | call / cancel tow | H | horn (police car: siren) |
 | **Q** | **ping where you're looking** | **Enter** | **chat** (`/1`–`/6` emotes) |
 | T | skip an hour (online: majority vote) | V | first / third person |
 | R, 1–3 | radio station | M | mute radio |
@@ -58,7 +58,7 @@ Coming from 12.x, that's all. From an older version, see [Upgrading](#upgrading)
 |---|---|---|---|
 | RT / LT | throttle / brake & reverse | Left stick | steer / walk |
 | Right stick | look | A | enter / jack / exit |
-| B | handbrake (driving) · run (on foot) | X | horn |
+| B | handbrake (driving) · run (on foot) | X | horn (police car: siren) |
 | Y | camera | LB | radio station (plane: descend) |
 | RB | ping | Back / View | activities menu |
 | Start / Menu | pause | D-pad ↑ / ↓ | tow · skip hour (in menus: move, A select, B back) |
@@ -87,6 +87,7 @@ Crimes raise **heat** and heat becomes **wanted stars** (up to five), but only w
 | Reckless driving, running a red light, knocking things over | a cop |
 
 - **Response.** Police are dispatched along the roads, more per star. They chase, box you in and pull alongside. At four stars they set **roadblocks** ahead of you; at five a **police helicopter** keeps its searchlight on you (it can't bust you; outrun the beam or hide under a roof).
+- **Stealing a cruiser.** When a unit pulls up beside you while you're on foot, press E before they cuff you: you drag the officer out and take the car (a lot of heat, usually two stars or more). Roadblock cars can be taken too. In a police car, H switches the siren and lights on and off, and traffic pulls over for it; getting out switches it off. Getting back into a cruiser you've already stolen isn't a new crime, but driving one doesn't fool the police.
 - **Losing them.** Break line of sight and stay hidden while the search clock runs down; the radar shows where they're looking. Switching cars where nobody sees you drops a star.
 - **Busted.** Stopped with a cop against you for 2.6 s, or caught on foot: a 10% fine (at least $100), and you're released outside the nearest City Hall.
 
@@ -103,7 +104,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v13.1` | Local image tags |
+| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v13.2` | Local image tags |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | Containers are `<prefix>-server` and `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Client and server ports (host mode listens on them directly) |
@@ -137,7 +138,8 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 ## Upgrading
 
-- **From 12.x or 13.0:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `15` (13.1) changed the world and the physics, so client and server must both be 13.1; older tabs are asked to reload. The race routes are unchanged, so race records and ghosts carry over. A few stunt ramps moved to make room for the car parks, so an existing jump record can show up under a different ramp; to clear just the jump records (use your container name if you changed `PM_CONTAINER_PREFIX`):
+- **From 13.1:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `15` is unchanged, so 13.1 and 13.2 clients and servers work together (a 13.1 browser on a 13.2 server just shows a stolen police car without its light bar while the siren is off).
+- **From 12.x or 13.0:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `15` (13.1) changed the world and the physics, so client and server must both be 13.1 or later; older tabs are asked to reload. The race routes are unchanged, so race records and ghosts carry over. A few stunt ramps moved to make room for the car parks, so an existing jump record can show up under a different ramp; to clear just the jump records (use your container name if you changed `PM_CONTAINER_PREFIX`):
   ```sh
   docker exec port-meridian-server node --no-warnings -e "const {DatabaseSync}=require('node:sqlite');console.log(new DatabaseSync('/data/port-meridian.sqlite').prepare(\"DELETE FROM scores WHERE board LIKE 'jump:%'\").run().changes,'jump records cleared')"
   ```

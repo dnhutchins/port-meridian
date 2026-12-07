@@ -314,7 +314,7 @@ function ensureVehicle(e) {
   }
   if (e.color) v.color = e.color;
   v.wheel = e.wheel | 0;
-  if (e.flags !== undefined) { v.service = !!(e.flags & 1); v.pursuit = !!(e.flags & 2); v.owned = !!(e.flags & 4); v.dormant = !!(e.flags & 8); }
+  if (e.flags !== undefined) { v.service = !!(e.flags & 1); v.pursuit = !!(e.flags & 2); v.owned = !!(e.flags & 4); v.dormant = !!(e.flags & 8); v.police = !!(e.flags & 16); }
   if (e.pk !== undefined && mode === 'online') {   // someone moved a parked car: the server's copy replaces ours
     wokenPks.add(e.pk);
     for (let i = vehicles.length - 1; i >= 0; i--) { const o = vehicles[i]; if (o.local && o.pk === e.pk) { if (v.hidden) { v.x = o.x; v.y = o.y; v.a = o.a; } vehicleById.delete(o.id); vehicles.splice(i, 1); } }
@@ -1555,7 +1555,7 @@ function drawVehicleBody(v,night,c,near){
     }
   }
   for(const lx of P.axles)for(const s of[-1,1])drawWheel(F,lx*L,s,W/2,P.wheel,4);
-  if(v.pursuit)drawLightBar(F,L,W,P.pts.reduce((m,p)=>Math.max(m,p[1]),0)+.2,true);
+  if(v.pursuit||v.police)drawLightBar(F,L,W,P.pts.reduce((m,p)=>Math.max(m,p[1]),0)+.2,true,v.pursuit);
 }
 // ---- stunt ramps ------------------------------------------------------------------
 function drawRamp(r,c){
@@ -2135,9 +2135,10 @@ function drawRaceFlag(R, c) {
   const live = publicActs.find(a => a.kind === 'race' && a.race === R.id && a.phase === 'lobby');
   if (live) { emitLevel = 200; const ring = []; for (let i = 0; i < 18; i++) { const a = i / 18 * Math.PI * 2; ring.push({ x: R.x + Math.cos(a) * 230, y: R.y + Math.sin(a) * 230 }); } groundPoly(ring, .6, 'rgba(255,255,255,.16)', 1.5); emitLevel = 0; }
 }
-function drawLightBar(F, L, W, roofZ, pursuit) {
+function drawLightBar(F, L, W, roofZ, pursuit, lit = true) {
   const flash = Math.sin(elapsed * 14) > 0;
   localBox(F, L * .02, 0, 4, W * .72, roofZ, roofZ + 1.2, '#1a1d20');
+  if (!lit) { for (const s of [-1, 1]) localBox(F, L * .02, s * W * .2, 3.4, W * .3, roofZ + 1.2, roofZ + 3, s > 0 ? '#6e2a2a' : '#2a3a6e'); return; }   // a parked police car
   emitLevel = 255;
   for (const s of [-1, 1]) localBox(F, L * .02, s * W * .2, 3.4, W * .3, roofZ + 1.2, roofZ + 3, (s > 0) === flash ? (pursuit ? '#ff3030' : '#ffb21f') : (pursuit ? '#2f5bff' : '#7a5410'));
   emitLevel = 0;
@@ -2750,7 +2751,7 @@ function updateHUD(dt) {
     setText('vehSub', v.air ? `AIRBORNE · ${(v.airT || 0).toFixed(1)}s` : TYPES[v.type].class + (v.type === 'plane' ? ` · ALT ${Math.round(v.alt * WORLD_TO_METERS)}M` : ` · ${Math.round(clamp(1 - v.damage, 0, 1) * 100)}% CONDITION`));
   } else {
     const n = nearbyVehicle();
-    if (n) { setText('vehName', 'VEHICLE NEARBY'); setText('vehSub', `E · ${n.ai || n.occupied ? 'JACK' : 'ENTER'} ${TYPES[n.type].label.toUpperCase()}`); }
+    if (n) { setText('vehName', 'VEHICLE NEARBY'); setText('vehSub', `E · ${n.ai || n.occupied ? 'JACK' : 'ENTER'} ${n.police ? 'POLICE ' : ''}${TYPES[n.type].label.toUpperCase()}`); }
     else { setText('vehName', 'ON FOOT'); setText('vehSub', 'PEDESTRIAN · EXPLORE'); }
   }
   setHTML('objective', objectiveHTML());
@@ -2769,7 +2770,7 @@ function updateHUD(dt) {
 function nearbyVehicle() {
   let best = null, bd = 60;
   for (const v of vehicles) {
-    if (v.hidden || (v.type === 'plane' && planeHeight(v) > 10) || Math.abs(vehicleFloorZ(v) - (me.z ?? groundZ(me.x, me.y))) > 25 || v.towed || v.service || v.pursuit || (v.occupied && !v.ai && mode === 'online' && remoteDriverOf(v))) continue;
+    if (v.hidden || (v.type === 'plane' && planeHeight(v) > 10) || Math.abs(vehicleFloorZ(v) - (me.z ?? groundZ(me.x, me.y))) > 25 || v.towed || v.service || (v.pursuit && !v.police) || (v.occupied && !v.ai && mode === 'online' && remoteDriverOf(v))) continue;
     if (Math.abs(v.x - me.x) > 160 || Math.abs(v.y - me.y) > 160) continue;
     const d = Math.hypot(v.x - me.x, v.y - me.y) - TYPES[v.type].length * .5; if (d < bd) { bd = d; best = v; }
   }
@@ -3354,7 +3355,7 @@ function pressKey(code, repeat = false, raw = code) {
     case 'KeyM': toggleMute(); break;
     case 'KeyF': toggleFullscreen(); break;
     case 'KeyV': setCameraMode(); break;
-    case 'KeyH': if (currentVehicle && currentVehicle.type !== 'plane') { sfx.honk(); sendAction({ t: 'horn' }); } break;
+    case 'KeyH': if (currentVehicle && currentVehicle.type !== 'plane') { if (!currentVehicle.police) sfx.honk(); sendAction({ t: 'horn' }); } break;   // a police car: siren on/off
     case 'KeyG': highQuality = !highQuality; toast(highQuality ? 'Ground textures on.' : 'Ground textures off — faster on slow machines.'); break;
     case 'KeyC': sendAction({ t: 'tow' }); break;
     case 'KeyT': sendAction({ t: 'vote' }); break;

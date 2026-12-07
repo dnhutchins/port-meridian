@@ -145,7 +145,7 @@ export function createSim(opts = {}) {
   const STREAM_LOAD = opts.streamLoad || 12500, STREAM_KEEP = opts.streamKeep || 15500;
 
   // ---------------------------------------------------------------- vehicles
-  function vehicleInfo(v) { const o = { id: v.id, type: v.type, color: v.color, wheel: v.wheel | 0, flags: (v.service ? 1 : 0) | (v.pursuit ? 2 : 0) | (v.owner ? 4 : 0) | (v.dormant ? 8 : 0) }; if (v.pk !== undefined) o.pk = v.pk; return o; }
+  function vehicleInfo(v) { const o = { id: v.id, type: v.type, color: v.color, wheel: v.wheel | 0, flags: (v.service ? 1 : 0) | (v.pursuit ? 2 : 0) | (v.owner ? 4 : 0) | (v.dormant ? 8 : 0) | (v.police ? 16 : 0) }; if (v.pk !== undefined) o.pk = v.pk; return o; }
   // Lot cars sit untouched at their generated spot (every client knows where) until something
   // moves them; only then do they start appearing in snapshots.
   function wakeDormant() { for (const v of vehicles) if (v.dormant && (v.driver || v.towed || Math.abs(v.speed) > .01 || Math.abs(v.vx) + Math.abs(v.vy) > .01 || v.x !== v.hx || v.y !== v.hy)) { v.dormant = false; woken.add(v.pk); broadcast(spawnMsg(v)); } }
@@ -157,10 +157,11 @@ export function createSim(opts = {}) {
     return v;
   }
   function hop(P) { P.tp++; P.z = undefined; P.vz = 0; }   // a teleport: back on the ground unless set after
+  const copAtWheel = v => v.police && v.bot && bots.some(B => B.vehicle === v && B.mode === 'police');
   function nearestVehicle(P) {
     let best = null, bd = 60;
     for (const v of vehicles) {
-      if ((v.type === 'plane' && planeHeight(v) > 10) || v.towed || v.service || v.bot || v.driver) continue;
+      if ((v.type === 'plane' && planeHeight(v) > 10) || v.towed || v.service || ((v.bot || v.driver) && !copAtWheel(v))) continue;
       if (Math.abs(v.x - P.x) > 200 || Math.abs(v.y - P.y) > 200) continue;
       if (Math.abs(vehicleFloorZ(v) - footZ(P)) > 25) continue;   // not one on the street below your roof
       for (const c of W.vehCircles(v)) { const d = Math.hypot(P.x - c.x, P.y - c.y) - c.r; if (d < bd) { bd = d; best = v; } }
@@ -300,26 +301,32 @@ export function createSim(opts = {}) {
       const spot = spots.find(q => fits(q.x, q.y, true)) || spots.find(q => fits(q.x, q.y, false)) || { x: v.x, y: v.y };
       P.x = clamp(spot.x, -LIM, LIM); P.y = clamp(spot.y, -LIM, LIM); P.vx = P.vy = 0; hop(P); P.z = vz; P.vz = 0;
       v.occupied = false; v.driver = null; v.speed = 0; v.throttle = 0; v.idleT = 0; P.vehicle = null; P.lastVehicle = v;
+      if (v.police) v.pursuit = false;
       toast(P, v.damage >= 1 ? 'Back on foot. Press C to call a tow.' : 'Back on foot.');
       return;
     }
     const v = nearestVehicle(P);
     if (!v) { toast(P, 'No vehicle nearby.'); return; }
     if (!v.ai && Math.abs(v.speed) > 25) { toast(P, 'Wait for the vehicle to stop.'); return; }
-    const jacked = !!v.ai;
+    const jacked = !!v.ai, fromCop = copAtWheel(v), fromCops = fromCop || !!v.roadblock;
     if (jacked) { v.ai = null; scarePeds(v, 160); crime(P, 22, false, 'Carjacking'); }
-    if (v.police) crime(P, 90, false, 'Stole a police car');
+    // a cruiser taken from the police (from its officer, who saw it all, or from a roadblock) is now just yours
+    if (fromCops) { crime(P, 90, false, 'Stole a police car'); v.roadblock = false; v.pursuit = false; }
+    if (fromCop) { const i = bots.findIndex(B => B.vehicle === v); if (i >= 0) bots.splice(i, 1); v.bot = false; v.driver = null; scarePeds(v, 160); }
     // new wheels while nobody is watching: the search loses your description
     else if (P.wanted.level && !P.wanted.seen && P.wanted.unseen > 3) { P.wanted.level--; P.wanted.heat = P.wanted.level ? STAR_HEAT[P.wanted.level] + 4 : 0; P.wanted.unseen = 0; emit(P.id, { t: 'fx', k: 'wanted', level: P.wanted.level }); toast(P, 'New wheels — the description on the radio no longer matches.'); }
     if (v.z === undefined) initVehicleZ(v);
     P.vehicle = v; P.lastVehicle = v; v.occupied = true; v.driver = P.id; v.steer = 0; v.throttle = 0; v.speed = 0; v.vx = v.vy = 0; v.idleT = 0;
     P.x = v.x; P.y = v.y; hop(P);
     if (v.type === 'plane') toast(P, 'Aircraft ready. Build speed down the runway, then hold SPACE to climb.');
+    else if (fromCop) toast(P, 'You drag the officer out and take the cruiser. H for the siren.');
+    else if (v.police) toast(P, `You got into a police ${TYPES[v.type].label}. H for the siren.`);
     else if (v.owner === P.id) toast(P, `Your ${TYPES[v.type].label}.`);
     else toast(P, jacked ? `You jacked a ${TYPES[v.type].label}. The driver runs off.` : `You got into a ${TYPES[v.type].label}.`);
   }
   function horn(id) {
     const P = players.get(id); if (!P || !P.vehicle || P.vehicle.type === 'plane') return;
+    if (P.vehicle.police) { const v = P.vehicle; v.pursuit = !v.pursuit; if (v.pursuit) scarePeds(v, 300); toast(P, v.pursuit ? 'Siren on.' : 'Siren off.'); return; }
     scarePeds(P.vehicle, 220);
     emit({ near: { x: P.vehicle.x, y: P.vehicle.y, r: 900 }, except: offline ? null : id }, { t: 'fx', k: 'horn', x: P.vehicle.x, y: P.vehicle.y });
   }
