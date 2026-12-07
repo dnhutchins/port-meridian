@@ -142,7 +142,7 @@ parentPort.on('message', msg => {
     const roster = [...sim.players.values()].map(Q => ({ id: Q.id, name: Q.name, color: Q.color }));
     sendTo([P.id], {
       t: 'welcome', pid: P.id, seed: fingerprint.seed, fingerprint, x: P.x, y: P.y, a: P.a, clock: sim.clock,
-      simulationHz: SIMULATION_HZ, snapshotHz: SNAPSHOT_HZ, roster, catalog: sim.catalog(), acts: sim.publicActs(), tick, props: sim.knockedList(), now: sim.elapsed, weather: sim.weatherFix, density, woken: [...sim.woken]
+      simulationHz: SIMULATION_HZ, snapshotHz: SNAPSHOT_HZ, roster, catalog: sim.catalog(), acts: sim.publicActs(), tick, props: sim.knockedList(), fences: sim.brokenList(), now: sim.elapsed, weather: sim.weatherFix, density, woken: [...sim.woken]
     });
     for (const Q of sim.players.values()) if (Q.id !== P.id) sendTo([Q.id], { t: 'roster', add: [{ id: P.id, name: P.name, color: P.color }] });
     sendTo('*', { t: 'toast', text: `${P.name} arrived in the city.`, quiet: true });

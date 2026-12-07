@@ -157,6 +157,7 @@ export function stepVehicle(v, cmd, dt, hooks) {
   }
   if (v.type === 'plane') { const f = planeFloor(v.x, v.y); if (v.alt < f) v.alt = f; v.onRoof = f > 0 && v.alt - f < 2; }
   if (!v.air && hooks?.props) hooks.props(v);                      // street furniture
+  if (!v.air && hooks?.fences) hooks.fences(v);                    // garden fences, hedges, walls
   if (v.type !== 'plane') { verticalPhysics(v, cmd, dt, hooks); updateAttitude(v, dt, true); }
   v.bumpCooldown -= dt;
 }

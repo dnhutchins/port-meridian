@@ -721,7 +721,7 @@ function placeMechanic(name,tx,ty,rr){
       const rect=(d0,d1,w)=>{const ax=fx+nx*d0,ay=fy+ny*d0,bx=fx+nx*d1,by=fy+ny*d1;
         return alongX?{x:p.x-w/2,y:Math.min(ay,by),w,h:Math.abs(by-ay)}:{x:Math.min(ax,bx),y:p.y-w/2,w:Math.abs(bx-ax),h:w};};
       const pad=rect(0,padD,pw),bld=rect(padD,padD+bd,bw);
-      const bad=q=>overlapsReserved(q.x,q.y,q.w,q.h)||overlapsBuilding(q.x,q.y,q.w,q.h,10)||xOutside(q.x,q.y,q.w,q.h)||MECHANICS.some(m=>Math.hypot(m.pad.x-q.x,m.pad.y-q.y)<300*CITY_SCALE);
+      const bad=q=>overlapsReserved(q.x,q.y,q.w,q.h)||overlapsBuilding(q.x,q.y,q.w,q.h,10)||xOutside(q.x,q.y,q.w,q.h)||LOTS.some(l=>overlapRect(q,l,6))||PARKED.some(c=>inRect(c.x,c.y,q,20))||MECHANICS.some(m=>Math.hypot(m.pad.x-q.x,m.pad.y-q.y)<300*CITY_SCALE);
       if(bad(pad)||bad(bld)||!rectClearOfRoads(pad.x,pad.y,pad.w,pad.h,2)||!rectClearOfRoads(bld.x,bld.y,bld.w,bld.h,26))continue;
       best={d,name,pad,bld,nx,ny,ri:r.index,s,heading:Math.atan2(ny,nx)};
     }
@@ -750,18 +750,18 @@ function placeMechanics(S,rr){
 }
 // ---- stunt ramps: wedges that rise along their heading, kept off roads and sidewalks
 function inRampRect(r,x,y,pad){const dx=x-r.x,dy=y-r.y,lx=dx*r.ca+dy*r.sa,ly=-dx*r.sa+dy*r.ca;return Math.abs(lx)<=r.len/2+pad&&Math.abs(ly)<=r.wid/2+pad?lx:null;}
-function addRamp(x,y,h,len,wid,height){
+function addRamp(x,y,h,len,wid,height,o={}){
   const ca=Math.cos(h),sa=Math.sin(h),corners=[[-len/2,-wid/2],[len/2,-wid/2],[len/2,wid/2],[-len/2,wid/2]].map(([lx,ly])=>({x:x+ca*lx-sa*ly,y:y+sa*lx+ca*ly}));
   const xs=corners.map(p=>p.x),ys=corners.map(p=>p.y),bx=Math.min(...xs),by=Math.min(...ys),bw=Math.max(...xs)-bx,bh=Math.max(...ys)-by;
-  if(xOutside(bx-60,by-60,bw+120,bh+120)||overlapsBuilding(bx,by,bw,bh,12)||MECHANICS.some(m=>bx<m.pad.x+m.pad.w+30&&bx+bw>m.pad.x-30&&by<m.pad.y+m.pad.h+30&&by+bh>m.pad.y-30)||!rectClearOfRoads(bx,by,bw,bh,30)||RUNWAYS.some(r=>bx<r.x+r.w+20&&bx+bw>r.x-20&&by<r.y+r.h+20&&by+bh>r.y-20)||RAMPS.some(q=>Math.hypot(q.x-x,q.y-y)<200)||LOTS.some(l=>rectsOverlap(l,{x:bx,y:by,w:bw,h:bh},20)))return false;
-  RAMPS.push({id:UNIT.num*64+RAMPS.length,x,y,h,ca,sa,len,wid,height,corners,rad:Math.hypot(len,wid)/2});return true;
+  if(xOutside(bx-60,by-60,bw+120,bh+120)||overlapsBuilding(bx,by,bw,bh,12)||MECHANICS.some(m=>bx<m.pad.x+m.pad.w+30&&bx+bw>m.pad.x-30&&by<m.pad.y+m.pad.h+30&&by+bh>m.pad.y-30)||!rectClearOfRoads(bx,by,bw,bh,30)||RUNWAYS.some(r=>bx<r.x+r.w+20&&bx+bw>r.x-20&&by<r.y+r.h+20&&by+bh>r.y-20)||RAMPS.some(q=>Math.hypot(q.x-x,q.y-y)<200)||LOTS.some(l=>l!==o.lot&&rectsOverlap(l,{x:bx,y:by,w:bw,h:bh},20))||RAMPS.length>=62)return false;
+  RAMPS.push({id:UNIT.num*64+RAMPS.length,x,y,h,ca,sa,len,wid,height,corners,rad:Math.hypot(len,wid)/2,...(o.style?{style:o.style,col:o.col}:{})});return true;
 }
 function placeRamps(S,rr){
   const cap=S.kind==='city'?10:S.kind==='town'?5:S.kind==='airfield'?3:2;
   if(airport.w>0){const a=apR(4700,1650),b=apR(6000,1550);addRamp(a.x,a.y,0,110,44,40);addRamp(b.x,b.y,Math.PI,110,44,40);}
   if(yard.w>0)for(let i=0;i<2;i++)addRamp(yard.x+250+rr()*(yard.w-500),yard.y+250+rr()*(yard.h-500),rr()*6.28,110+rr()*20,46,38+rr()*8);
   for(const p of parks)for(let t=0;t<6;t++)if(addRamp(p.x+120+rr()*(p.w-240),p.y+120+rr()*(p.h-240),rr()*6.28,100,40,30+rr()*12))break;
-  for(let t=0;t<900&&RAMPS.length<cap;t++){
+  for(let t=0;t<900&&RAMPS.filter(r=>!r.style).length<cap;t++){
     const rp=randomRoadPoint(rr);if(!rp)break;const{r,s}=rp;if(s<120||s>r.len-120)continue;
     const p=sampleRoad(r,s),side=rr()<.5?1:-1,len=100+rr()*40,wid=40,height=32+rr()*20,off=r.half+22+34+wid/2+rr()*30;
     const x=p.x-p.ty*side*off,y=p.y+p.tx*side*off;
@@ -791,6 +791,13 @@ function buildBuildingGrid(){
   for(const b of buildings)gridBuilding(bgrid,b);
 }
 function gridBuilding(G,b){for(let gx=Math.floor(b.x/BGRID);gx<=Math.floor((b.x+b.w)/BGRID);gx++)for(let gy=Math.floor(b.y/BGRID);gy<=Math.floor((b.y+b.h)/BGRID);gy++){const k=hkey(gx,gy);let a=G.get(k);if(!a)G.set(k,a=[]);a.push(b);}}
+export function buildingsNear(x,y,r,fn){const seen=new Set(),g0=Math.floor((x-r)/BGRID),g1=Math.floor((x+r)/BGRID),h0=Math.floor((y-r)/BGRID),h1=Math.floor((y+r)/BGRID);
+  for(let gx=g0;gx<=g1;gx++)for(let gy=h0;gy<=h1;gy++){const a=bgrid.get(hkey(gx,gy));if(a)for(const b of a)if(!seen.has(b)){seen.add(b);fn(b);}}}
+export const isShop=b=>!!(b.store||b.gasShop||b.model==='diner');
+export function shopDoor(b,x,y){const s=b.front??0,cl=(v,a,l)=>Math.max(a+6,Math.min(a+l-6,v));
+  return s===0?{x:cl(x,b.x,b.w),y:b.y-8}:s===1?{x:cl(x,b.x,b.w),y:b.y+b.h+8}:s===2?{x:b.x-8,y:cl(y,b.y,b.h)}:{x:b.x+b.w+8,y:cl(y,b.y,b.h)};}
+// the shop whose door is within reach of a point
+export function shopAt(x,y,reach=16){let best=null,bd=reach;buildingsNear(x,y,120,b=>{if(!isShop(b))return;const d=shopDoor(b,x,y),dd=Math.hypot(d.x-x,d.y-y);if(dd<bd){bd=dd;best=b;}});return best;}
 function roofAt(x,y){const a=bgrid.get(hkey(Math.floor(x/BGRID),Math.floor(y/BGRID)));if(a)for(const b of a)if(x>b.x&&x<b.x+b.w&&y>b.y&&y<b.y+b.h)return b;return null;}
 function playerGround(x,y,z){
   const b=roofAt(x,y);
@@ -976,12 +983,13 @@ function nameFeatures(S){
   const rng=rngFactory(seedOf(UNIT.num,0x7a11ce)),used=new Set();
   for(const r of RAMPS)r.name=genName(rng,used,JUMP_WORDS);
   if(S.kind!=='city'&&S.kind!=='town')return;
-  const want=S.kind==='city'?2:(rng()<.5?1:0);
+  // races draw from a stream of their own, so ramps and parcels coming and going never move them
+  const rq=rngFactory(seedOf(UNIT.num,0x9ace51)),want=S.kind==='city'?2:(rq()<.5?1:0);
   for(let t=0;t<70&&RACES.length<want;t++){
-    const a=randomRoadPoint(rng);if(!a||a.s<90||a.s>a.r.len-90)continue;
+    const a=randomRoadPoint(rq);if(!a||a.s<90||a.s>a.r.len-90)continue;
     const pa=sampleRoad(a.r,a.s);
     if(inRect(pa.x,pa.y,airport,200)||RACES.some(q=>Math.hypot(q.x-pa.x,q.y-pa.y)<2000))continue;
-    const b=randomRoadPoint(rng),pb=sampleRoad(b.r,b.s),d=Math.hypot(pb.x-pa.x,pb.y-pa.y);
+    const b=randomRoadPoint(rq),pb=sampleRoad(b.r,b.s),d=Math.hypot(pb.x-pa.x,pb.y-pa.y);
     if(d<(S.kind==='city'?4500:2500)||d>11000||inRect(pb.x,pb.y,airport,200))continue;
     const route=findRoute(a.r.index,a.s,b.r.index,b.s);
     if(!route||route.cost<(S.kind==='city'?7000:4000)||route.cost>17000)continue;
@@ -989,11 +997,12 @@ function nameFeatures(S){
     for(const p of pts)if(!cps.length||p.acc-cps[cps.length-1].acc>=2000)cps.push(p);
     const end=pts[pts.length-1];if(end.acc-cps[cps.length-1].acc<800)cps.pop();cps.push(end);
     cps.shift();
-    RACES.push({id:UNIT.num*8+RACES.length,name:genName(rng,used,RACE_WORDS),town:S.name,x:pa.x,y:pa.y,a:Math.atan2(pts[0].ty,pts[0].tx),ri:a.r.index,s:a.s,length:route.cost,checkpoints:cps.map(p=>({x:p.x,y:p.y})),path:pts.filter((p,i)=>i%3===0).map(p=>({x:p.x,y:p.y}))});
+    RACES.push({id:UNIT.num*8+4+RACES.length,name:genName(rq,used,RACE_WORDS),   // ids 4–7 since v15 (0–3: the routes before races had their own stream)
+      town:S.name,x:pa.x,y:pa.y,a:Math.atan2(pts[0].ty,pts[0].tx),ri:a.r.index,s:a.s,length:route.cost,checkpoints:cps.map(p=>({x:p.x,y:p.y})),path:pts.filter((p,i)=>i%3===0).map(p=>({x:p.x,y:p.y}))});
   }
 }
 
-const PARKED_MAX=320;
+const PARKED_MAX=320,DRIVE_MAX=220;   // cars in lots; cars on house drives (a budget of their own)
 const overlapRect=(a,b,p=0)=>a.x<b.x+b.w+p&&a.x+a.w>b.x-p&&a.y<b.y+b.h+p&&a.y+a.h>b.y-p;
 function lotFree(R,pad=14,allowYard=false){
   const{x,y,w,h}=R;
@@ -1044,7 +1053,7 @@ function addParking(R,fr,o={}){
     if(PARKED_FILL>=PARKED_MAX||fr()>occ)continue;
     const kind=o.trucks&&fr()<.45?(fr()<.5?'truck':'van'):['compact','compact','sport','pickup','van','compact'][Math.floor(fr()*6)];
     if(kind==='truck'&&!o.trucks)continue;
-    const c=parkCar(kind,st.x,st.y,st.a+(fr()<.5?0:Math.PI)+(fr()-.5)*.06,kind==='truck'?null:PAINT[Math.floor(fr()*PAINT.length)],{lot:true});
+    const c=parkCar(kind,st.x,st.y,st.a+(fr()<.5?0:Math.PI)+(fr()-.5)*.06,kind==='truck'?null:PAINT[Math.floor(fr()*PAINT.length)],o.sale?{lot:true,sale:1}:{lot:true});
     st.car=c.pk;PARKED_FILL++;
   }
   const n=Math.max(1,Math.round(R.w*R.h/26000));
@@ -1084,10 +1093,11 @@ function placeFillRaw(R,type,fr){
 function parcelApi(fr,ak){
   return{fr,ak,pick:a=>a[Math.floor(fr()*a.length)],shade,
     building(R,o){const b=fillBuilding(R,o);if(o.front!==undefined)b.front=o.front;if(o.sign)b.sign=o.sign;if(o.awning)b.awning=o.awning;return b;},
-    lot(R,k,o={}){const L={k,...R,seed:Math.floor(fr()*1e6),items:[],...o};LOTS.push(L);clearTreesIn(R);return L;},
+    lot(R,k,o={}){const L={k,...R,seed:Math.floor(fr()*1e6),items:[],props:[],...o};LOTS.push(L);clearTreesIn(R);return L;},
     parking:(R,o)=>addParking(R,fr,o),
+    ramp:(x,y,h,len,wid,height,o)=>addRamp(x,y,h,len,wid,height,o),
     // (depot trucks may go a little over the cap)
-    car(type,x,y,a,col){if(PARKED_FILL>=PARKED_MAX+(type==='truck'?40:0)||hitBuilding(x,y,24,12))return null;PARKED_FILL++;return parkCar(type,x,y,a,type==='truck'?null:col||PAINT[Math.floor(fr()*PAINT.length)],{lot:true});},
+    car(type,x,y,a,col,extra){if(extra&&extra.drive?PARKED.filter(c=>c.drive).length>=DRIVE_MAX:PARKED_FILL>=PARKED_MAX+(type==='truck'?40:0))return null;if(hitBuilding(x,y,type==='truck'?24:13,9))return null;if(!(extra&&extra.drive))PARKED_FILL++;return parkCar(type,x,y,a,type==='truck'?null:col||PAINT[Math.floor(fr()*PAINT.length)],{lot:true,...extra});},
     tree(x,y,r){if(!overlapsBuilding(x-r,y-r,2*r,2*r,2))trees.push({x,y,r});},
     hits:R=>overlapsBuilding(R.x,R.y,R.w,R.h,2),
     free:(R,pad)=>lotFree(R,pad)
@@ -1425,7 +1435,7 @@ function buildProps(){
   const JUNK={yard:[['tires',.25],['appliance',.2],['pallet',.15],['barrel',.12],['bags',.14],['bin',.08],['crate',.06]],
     scrap:[['tires',.45],['barrel',.2],['pallet',.15],['appliance',.12],['crate',.08]],vacant:[['tires',.3],['bags',.25],['appliance',.2],['pallet',.15],['cone',.1]]};
   for(const L of LOTS){
-    if(L.props)for(const q of L.props)if(lotSpot(q.x,q.y,5))addProp(q.k,q.x,q.y,q.a,q.k==='bench'?{nx:-Math.sin(q.a),ny:Math.cos(q.a)}:{});
+    if(L.props)for(const q of L.props)if(q.own||lotSpot(q.x,q.y,5))addProp(q.k,q.x,q.y,q.a,q.k==='bench'?{nx:-Math.sin(q.a),ny:Math.cos(q.a)}:q.umb?{umb:1}:{});
     if(L.junk){for(let i=0,n=3+Math.floor(rr()*5);i<n;i++){const x=L.x+8+rr()*(L.w-16),y=L.y+8+rr()*(L.h-16);if(L.wrecks.some(w=>Math.hypot(w.x-x,w.y-y)<26)||!lotSpot(x,y,6))continue;let roll=rr(),k='tires';for(const[t,w]of JUNK.yard){if(roll<w){k=t;break;}roll-=w;}addProp(k,x,y,rr()*6.28,{});}continue;}
     if(JUNK[L.k]){
       const n=L.k==='scrap'?Math.round(L.w*L.h/1500):L.k==='yard'?3+Math.floor(rr()*5):2+Math.floor(rr()*4);
@@ -1680,6 +1690,42 @@ function stepUnit(u){
   if(r.done)commitUnit(u);
 }
 const tag=(list,u,dst)=>{for(const it of list){it._u=u;dst.push(it);}};
+// ---------------------------------------------------------------- fences
+// Fences break: each side of a fenced lot is cut into fixed segments with stable keys
+// (lot uid : side : index), so the server, every client and a late joiner agree on which bit
+// of fence a car went through. FGRID finds the fenced lots near a point.
+const FCELL=400,FGRID=new Map();
+export const FENCE_SEG={wood:16,picket:16,chain:16,iron:16,rail:24,hedge:20,wall:24,hoarding:24};
+function fenceGate(L){return L.k==='garden'?14:28;}
+// [x0,y0,x1,y1] of a lot's four sides in facade order (0 -y, 1 +y, 2 -x, 3 +x)
+const lotSide=(L,i)=>[[L.x,L.y,L.x+L.w,L.y],[L.x,L.y+L.h,L.x+L.w,L.y+L.h],[L.x,L.y,L.x,L.y+L.h],[L.x+L.w,L.y,L.x+L.w,L.y+L.h]][i];
+export function fenceSegs(L){
+  if(L._segs)return L._segs;
+  const out=[],seg=FENCE_SEG[L.fence]||16;
+  if(!L.fence||L.fence==='none')return L._segs=out;
+  for(let i=0;i<4;i++){
+    if(L.open&&L.open.includes(i))continue;
+    const[x0,y0,x1,y1]=lotSide(L,i),len=Math.hypot(x1-x0,y1-y0),n=Math.max(1,Math.round(len/seg)),ux=(x1-x0)/len,uy=(y1-y0)/len;
+    const g=i===L.gate?fenceGate(L):0,g0=(len-g)/2,g1=(len+g)/2;
+    for(let k=0;k<n;k++){
+      let a=len*k/n,b=len*(k+1)/n;
+      if(g){if(a>=g0&&b<=g1)continue;if(a<g0&&b>g0)b=g0;else if(a<g1&&b>g1)a=g1;if(b-a<2)continue;}
+      out.push({key:L.uid+':'+i+':'+k,x0:x0+ux*a,y0:y0+uy*a,x1:x0+ux*b,y1:y0+uy*b,side:i,nx:uy,ny:-ux,len:b-a});
+    }
+  }
+  return L._segs=out;
+}
+export function fencedLotsNear(x,y,r,fn){const g0=Math.floor((x-r)/FCELL),g1=Math.floor((x+r)/FCELL),h0=Math.floor((y-r)/FCELL),h1=Math.floor((y+r)/FCELL);
+  for(let gx=g0;gx<=g1;gx++)for(let gy=h0;gy<=h1;gy++){const l=FGRID.get(hkey(gx,gy));if(l)for(const L of l)if(x>L.x-r&&x<L.x+L.w+r&&y>L.y-r&&y<L.y+L.h+r)fn(L);}}
+const fenceByKey=new Map();   // lot uid → lot (to look a key up)
+export function fenceSegOf(key){const i=key.indexOf(':'),L=fenceByKey.get(key.slice(0,i));if(!L)return null;const g=fenceSegs(L).find(q=>q.key===key);return g?{seg:g,lot:L}:null;}
+function gridFences(u,lots){
+  lots.forEach((L,i)=>{
+    if(!L.fence||L.fence==='none')return;
+    L.uid=u.num+'.'+i;fenceByKey.set(L.uid,L);
+    for(let gx=Math.floor(L.x/FCELL);gx<=Math.floor((L.x+L.w)/FCELL);gx++)for(let gy=Math.floor(L.y/FCELL);gy<=Math.floor((L.y+L.h)/FCELL);gy++){const k=hkey(gx,gy);let l=FGRID.get(k);if(!l)FGRID.set(k,l=[]);l.push(L);u.cells.f.push(k);}
+  });
+}
 function mergeGrid(src,dst,u,keys){for(const[k,l]of src){let d=dst.get(k);if(!d)dst.set(k,d=[]);for(const it of l){if(it._u===undefined)it._u=u;d.push(it);}keys.push(k);}}
 function commitUnit(u){
   const C=u.ctx;u.state='ready';u.loadedAt=now();
@@ -1693,7 +1739,7 @@ function commitUnit(u){
   for(const S of C.SIGNALS)S.roads=S.roads.map(i=>map[i]);
   for(const m of C.MECHANICS)m.ri=map[m.ri];
   for(const R of C.RACES)R.ri=map[R.ri];
-  u.cells={road:[],b:[],p:[],a:[],r:[],l:[]};
+  u.cells={road:[],b:[],p:[],a:[],r:[],l:[],f:[]};
   for(const[k,l]of C.roadHash){let d=null;for(const smp of l){if(map[smp.ri]<0)continue;smp.ri=map[smp.ri];smp._u=u;if(!d){d=roadHash.get(k);if(!d)roadHash.set(k,d=[]);u.cells.road.push(k);}d.push(smp);}}
   linkUnit(u);
   tag(C.buildings,u,buildings);for(const b of C.buildings)gridBuilding(bgrid,b);
@@ -1701,7 +1747,7 @@ function commitUnit(u){
   tag(C.trees,u,trees);tag(C.lamps,u,lamps);tag(C.roadPieces,u,roadPieces);tag(C.LOTS,u,LOTS);tag(C.LANES,u,LANES);
   tag(C.RAMPS,u,RAMPS);tag(C.MECHANICS,u,MECHANICS);tag(C.RACES,u,RACES);tag(C.SIGNALS,u,SIGNALS);tag(C.PROPS,u,PROPS);
   for(const p of C.PROPS)propById.set(p.id,p);for(const r of C.RAMPS)rampById.set(r.id,r);for(const R of C.RACES)raceById.set(R.id,R);for(const S of C.SIGNALS)signalById.set(S.id,S);
-  mergeGrid(C.PGRID,PGRID,u,u.cells.p);mergeGrid(C.AGRID,AGRID,u,u.cells.a);mergeGrid(C.RGRID,RGRID,u,u.cells.r);mergeGrid(C.LGRID,LGRID,u,u.cells.l);
+  mergeGrid(C.PGRID,PGRID,u,u.cells.p);mergeGrid(C.AGRID,AGRID,u,u.cells.a);mergeGrid(C.RGRID,RGRID,u,u.cells.r);mergeGrid(C.LGRID,LGRID,u,u.cells.l);gridFences(u,C.LOTS);
   u.parked=C.PARKED;u.lanes=C.LANES;u.trees=C.trees;u.lamps=C.lamps;u.lots=C.LOTS;u.buildings=C.buildings;u.props=C.PROPS;u.pieces=C.roadPieces;u.ramps=C.RAMPS;u.races=C.RACES;u.mechanics=C.MECHANICS;
   if(u.S)LAYOUTS.set(u.key,u.layout);
   surfCache.clear();roadGraph=null;u.ctx=null;u.gen=null;
@@ -1731,7 +1777,7 @@ function unloadUnit(u){
   const mine=it=>it._u!==u;
   for(const a of[buildings,trees,lamps,roadPieces,LOTS,RAMPS,MECHANICS,RACES,SIGNALS,PROPS,LANES])filterInPlace(a,mine);
   const clean=(G,keys)=>{for(const k of new Set(keys)){const l=G.get(k);if(!l)continue;filterInPlace(l,mine);if(!l.length)G.delete(k);}};
-  clean(roadHash,u.cells.road);clean(bgrid,u.cells.b);clean(PGRID,u.cells.p);clean(AGRID,u.cells.a);clean(RGRID,u.cells.r);clean(LGRID,u.cells.l);
+  clean(roadHash,u.cells.road);clean(bgrid,u.cells.b);clean(PGRID,u.cells.p);clean(AGRID,u.cells.a);clean(RGRID,u.cells.r);clean(LGRID,u.cells.l);clean(FGRID,u.cells.f);for(const L of u.lots||[])if(L.uid)fenceByKey.delete(L.uid);
   for(const p of u.props)propById.delete(p.id);for(const r of u.ramps)rampById.delete(r.id);for(const R of u.races)raceById.delete(R.id);
   for(const[id,S]of signalById)if(S._u===u)signalById.delete(id);
   LAYOUTS.delete(u.key);u.state='gone';
@@ -1818,7 +1864,7 @@ export function buildWorld(seed,options={}){
   setCtx(GLOBAL);
   units.clear();LAYOUTS.clear();freeSlots.length=0;SETTLE.clear();HWAYS.clear();terrainHeightCache.clear();
   for(const a of[buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,PROPS,SIGNALS,parks,RUNWAYS,LANES,vehicles,peds])a.length=0;
-  for(const m of[roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,surfCache,vehicleById,propById,rampById,raceById,signalById])m.clear();
+  for(const m of[roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,FGRID,fenceByKey,surfCache,vehicleById,propById,rampById,raceById,signalById])m.clear();
   roadGraph=null;nextVehicleId=1;Object.assign(SPAWN,{x:0,y:0,a:0,pk:-1});
   const S0=settlement(0,0),u={key:S0.key,num:S0.num,box:S0.box,S:S0,spawn:true,spawnPin:!!options.pinSpawn,kind:'settlement',state:'pending'};
   units.set(u.key,u);

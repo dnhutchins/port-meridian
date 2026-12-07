@@ -1,4 +1,4 @@
-# Port Meridian v14.0
+# Port Meridian v15.0
 
 A procedurally generated, GTA III–style world in the browser, playable solo or with friends. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world, on the server and in every browser.
 
@@ -29,7 +29,9 @@ Coming from 12.x, that's all. From an older version, see [Upgrading](#upgrading)
   - **Homes**: a house with a drive down one side (often a car on it, sometimes a garage at the end) and a fenced back garden. Fences are picket, wood, hedge, brick wall, iron railings or chain-link, and gardens get a mix of sheds, pools, trampolines, swings, patios, vegetable beds, washing lines, kennels and trees. A few are messy, with junk and a wreck out back. Terraces of three to five houses share walls, each with its own little garden; blocks of flats have a car park behind.
   - **Around town**: churches with a steeple and graveyard, schools with a basketball court and playground, playgrounds, basketball and tennis courts, sports pitches, allotments, pocket parks, and building sites with a hoarding, a concrete frame going up and sometimes a tower crane.
   - **On the main roads**: gas stations (canopy, pumps, shop, price sign), strip malls, motels, diners and car dealers.
-  - **Industrial areas**: container yards, self storage, depots with trucks at the doors, lumber yards, fuel tanks and trailer parks.
+  - **Industrial areas**: container yards (some with container ramps for jumping), self storage, depots with trucks at the doors, lumber yards, fuel tanks and trailer parks. Some building sites have a plank ramp too; yard ramps count for jump records like any other.
+- **Smashable scenery.** Cars go through wood, picket, chain-link and rail fences, hedges and building-site hoardings, which fall flat where you hit them (and stand again about 3 minutes after everyone's gone). Iron railings stop a car going slower than about 22 km/h and brick walls one slower than about 32 km/h; going through a wall costs a little damage. Trampolines, swing sets, patio sets, kennels, playhouses, barbecues, playground gear, basketball hoops and goals get knocked flying like street props. All of it is shared online.
+- **Life.** People sit out on the patio, kids bounce on trampolines and run around playgrounds, there's a game of basketball, customers stand outside diners, and now and then a car reverses off a drive and joins the traffic.
 - **City fill.** In the gaps: corner stores, banks, shopping centres, car parks with real (jackable) parked cars, scrap yards, vacant lots and small plazas. The pause menu's **CITY DENSITY** (or `PM_FILL_DENSITY` online) thins out the fill and the parcels for slower devices (streets keep plain buildings).
 - **Multi-storey car parks.** Most downtowns have one to three: a gate off the street, then one long lap per floor (a flat lane past the parked cars, a hairpin, a ramp up along the back, another hairpin) up to an open roof deck, three or four floors in all. The parked cars are real and the walls and core are solid, so it's a good place to practise drifting the hairpins. You can walk up too.
 - **Street life.** Traffic and pedestrians appear out of sight around each player and are dropped far away. Pedestrians use the zebra crossings and wait for their red. Lamp posts, signals, meters, hydrants, bins, benches, shelters and crates can all be knocked over (hydrants burst, shelters shatter, bins spill), and every player sees the same knocks. Litter blows along the gutters in the wind.
@@ -78,6 +80,10 @@ Coming from 12.x, that's all. From an older version, see [Upgrading](#upgrading)
 - **💥 Demolition derby** in the nearest industrial yard: last car running wins. AI rammers fill empty slots.
 - **🚕 Taxi.** Pick up a pedestrian who flags you down, beat the meter, earn tips.
 - **🔧 Garage.** On a mechanic's pad: buy the car you're in, respray it, swap wheels. Anywhere: have an owned car delivered to the kerb.
+- **🚗 Car dealers.** Get into a car on a dealer's forecourt for a test drive (the prompt shows the price). Buy it from the garage menu (J, then 5) wherever you are on the drive; take it more than about 70 m from the lot without paying and the dealer calls the police.
+- **⛽ Gas stations.** Stop under the canopy for a second and a half: a quick patch-up takes off up to 35% damage for a few dollars (a mechanic does the rest).
+- **🍔 Diner drive-thru.** Stop by a diner's door and you're handed an order: get it to someone's drive (marked like a courier job) before it goes cold. The faster, the bigger the tip.
+- **💰 Hold-ups.** On foot at the door of a gas station shop, corner store, strip mall or diner, press E to empty the till: $120–380 and two stars (the alarm always reports it). Each shop needs about 5 minutes to refill.
 - **Courier jobs, towing and repairs.**
 
 ### The law
@@ -89,6 +95,8 @@ Crimes raise **heat** and heat becomes **wanted stars** (up to five), but only w
 | Carjacking | a pedestrian or a cop nearby |
 | Hitting a pedestrian | always counts |
 | Stealing or ramming a police car | always counts |
+| Holding up a shop, driving off a dealer's car | always counts (alarm, the dealer) |
+| Knocking down iron railings or a brick wall | a cop |
 | Reckless driving, running a red light, knocking things over | a cop |
 
 - **Response.** Police are dispatched along the roads, more per star. They chase, box you in and pull alongside. At four stars they set **roadblocks** ahead of you; at five a **police helicopter** keeps its searchlight on you (it can't bust you; outrun the beam or hide under a roof).
@@ -109,7 +117,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v14.0` | Local image tags |
+| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v15.0` | Local image tags |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | Containers are `<prefix>-server` and `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Client and server ports (host mode listens on them directly) |
@@ -143,9 +151,9 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 ## Upgrading
 
-- **From 12.x or 13.x:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `16` and generator `14`: the world changed, so client and server must both be 14.0; older tabs are asked to reload. Profiles, garages, race records and ghosts carry over (race routes follow the roads, which haven't changed). Stunt ramps keep clear of car parks (12.x) and parcels (13.x), so some have moved and an old jump record can show up under a different ramp. To clear just the jump records (use your container name if you changed `PM_CONTAINER_PREFIX`):
+- **From 12.x, 13.x or 14.0:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `17` and generator `15`: the world changed, so client and server must both be 15.0; older tabs are asked to reload. Profiles, garages, cash and stats carry over. Race routes changed once in 15.0 (they now have their own random stream, so ramps and parcels can't move them again) and have new ids, so old race records and ghosts simply stop matching; stunt ramps have moved too, so an old jump record can show up under a different ramp. To clear the old race and jump records and ghosts (use your container name if you changed `PM_CONTAINER_PREFIX`):
   ```sh
-  docker exec port-meridian-server node --no-warnings -e "const {DatabaseSync}=require('node:sqlite');console.log(new DatabaseSync('/data/port-meridian.sqlite').prepare(\"DELETE FROM scores WHERE board LIKE 'jump:%'\").run().changes,'jump records cleared')"
+  docker exec port-meridian-server node --no-warnings -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('/data/port-meridian.sqlite');console.log(db.prepare(\"DELETE FROM scores WHERE board LIKE 'jump:%' OR board LIKE 'race:%'\").run().changes,'records and',db.prepare('DELETE FROM ghosts').run().changes,'ghosts cleared')"
   ```
 - **From v11 or older:** the same steps. Every seed builds the endless world now, so an old city is not inside its seed; cash, garages and stats carry over, while race and ramp boards start fresh. From v8.x, extract into a fresh folder (the Python server is gone) and note the server now needs the `port-meridian-data` volume.
 
@@ -192,12 +200,13 @@ The tests cover generator determinism (the starting city, and every piece whatev
 
 ## Known limitations
 
-- **The world forgets.** Knocked props come back and traffic is new when you return; parked cars you drove away never return to their spot.
+- **The world forgets.** Knocked props and broken fences come back and traffic is new when you return; parked cars you drove away never return to their spot.
 - **No water**: no harbour, rivers or bridges, and highways meet at level junctions. Places only connect to their four lattice neighbours, so a route can be longer than the crow flies.
 - **Streaming.** The radar shows what's been built around you. After a teleport or a fast drive, the distance beyond about 1 km fills in over the first frames. The server keeps about 1.5 km built around each online player, so players far apart cost it more.
 - **On foot** you can't climb onto ordinary roofs by yourself (walk or drive up a car park, or fly, then step out), and steps are scenery.
 - **Car parks.** Traffic and police don't drive into them, so a car park is somewhere to lie low. Big vehicles (buses, trucks) don't fit through the gate.
-- **Scenery** you pass through: fences and hedges, garden and playground furniture, the gas-station canopy posts, crane masts, wrecks, ground clutter and knocked-over props. Sheds, garages, containers, pump islands, tanks, silos and the other small buildings are solid. Traffic AI never hits props, and doesn't slow down in the rain.
+- **Scenery.** Fences, hedges and walls break only for vehicles (on foot you still pass through them); the gas-station canopy posts, crane masts, pools, washing lines, flower beds, wrecks and ground clutter are scenery. Sheds, garages, containers, pump islands, tanks, silos and the other small buildings are solid. Traffic AI never hits props or fences, and doesn't slow down in the rain.
+- **Neighbourhood life** (people in gardens, at playgrounds and courts, outside diners) is drawn by each browser on its own: other players see the same people in the same places, but not where they ran to. They never get hit (they always get out of the way), and they stay indoors at night and in the rain.
 - **Rendering.** Wet-road gloss and puddles are GPU-only. Rain falls inside car parks. Litter isn't shared between players.
 - **Police** don't shoot or use spike strips; the helicopter never lands, and its searchlight is only blocked by a roof directly over you. Wanted levels don't persist across sessions. Getaway interceptors can get stuck on very sparse road networks (they reverse out).
 - **Online:** slow motion becomes a camera kick (the shared clock can't slow down for one player); the player token is a bearer secret in `localStorage` (no accounts); rooms live in memory in one process, so don't load-balance replicas without sticky routing by seed. If a browser's `Math.sin` differs from V8's in the last bit (possible in Safari), the fingerprint check warns and server corrections cover the difference.

@@ -57,15 +57,15 @@ function fillGarden(api, L, S, n, area, house) {
   for (let i = 0; i < n; i++) {
     let k = roll(api, table); if (used.has(k)) k = roll(api, table); if (used.has(k)) continue; used.add(k);
     if (k === 'pool') { const r = put(70 + api.fr() * 30, 45 + api.fr() * 20, 14); if (r) L.items.push({ t: 'pool', ...r }); }
-    else if (k === 'tramp') { const r = put(36, 36, 10); if (r) L.items.push({ t: 'tramp', x: r.x + 18, y: r.y + 18, r: 17 }); }
-    else if (k === 'swing') { const r = put(36, 22, 8); if (r) L.items.push({ t: 'swing', ...mid(r), a: r.w > r.h ? 0 : Math.PI / 2 }); }
+    else if (k === 'tramp') { const r = put(36, 36, 10); if (r) L.props.push({ k: 'tramp', x: r.x + 18, y: r.y + 18, a: api.fr() * 6.28, own: true }); }
+    else if (k === 'swing') { const r = put(36, 22, 8); if (r) L.props.push({ k: 'swingset', ...mid(r), a: r.w > r.h ? 0 : Math.PI / 2, own: true }); }
     else if (k === 'shed') { const w = 26 + api.fr() * 14, h = 22 + api.fr() * 8, r = put(w, h, 4); if (r) api.building(r, { model: 'shed', part: true, levels: 1, H: 22 + api.fr() * 6, color: api.pick(SHED_COLS), front: S.side.front }); }
     else if (k === 'beds') { const r = put(40 + api.fr() * 30, 30 + api.fr() * 20, 8); if (r) L.items.push({ t: 'beds', ...r, rows: api.fr() < .5 }); }
     else if (k === 'line') { const r = put(50, 8, 10); if (r) L.items.push({ t: 'line', x0: r.x, y0: r.y + 4, x1: r.x + r.w, y1: r.y + 4, seed: Math.floor(api.fr() * 1e5) }); }
-    else if (k === 'patio') { const r = put(46 + api.fr() * 20, 30 + api.fr() * 10, 4); if (r) L.items.push({ t: 'patio', ...r, umbrella: api.fr() < .5 }); }
-    else if (k === 'kennel') { const r = put(12, 12, 8); if (r) L.items.push({ t: 'kennel', ...mid(r), a: S.vdir + Math.PI }); }
-    else if (k === 'playhouse') { const r = put(20, 18, 8); if (r) L.items.push({ t: 'playhouse', ...mid(r), a: S.vdir + Math.PI }); }
-    else if (k === 'bbq') { const r = put(10, 8, 8); if (r) L.items.push({ t: 'bbq', ...mid(r) }); }
+    else if (k === 'patio') { const r = put(46 + api.fr() * 20, 30 + api.fr() * 10, 4); if (r) { L.items.push({ t: 'patio', ...r }); L.props.push({ k: 'patioset', ...mid(r), a: 0, umb: api.fr() < .5, own: true }); } }
+    else if (k === 'kennel') { const r = put(12, 12, 8); if (r) L.props.push({ k: 'kennel', ...mid(r), a: S.vdir + Math.PI, own: true }); }
+    else if (k === 'playhouse') { const r = put(20, 18, 8); if (r) L.props.push({ k: 'playhouse', ...mid(r), a: S.vdir + Math.PI, own: true }); }
+    else if (k === 'bbq') { const r = put(10, 8, 8); if (r) L.props.push({ k: 'bbq', ...mid(r), a: api.fr() * 6.28, own: true }); }
   }
   // a tree or two at the back
   for (let i = 0, nt = api.fr() < .6 ? 1 + (api.fr() < .4 ? 1 : 0) : 0; i < nt; i++) { const r = put(22, 22, 10, 10); if (r) api.tree(r.x + 11, r.y + 11, 9 + api.fr() * 5); }
@@ -96,7 +96,7 @@ export const PARCELS = {
     if (garage) { const gu = left ? 4 : F - 4 - gw; api.building(S.rect(gu, sb + 12, gw, 62), { model: 'garage', part: true, levels: 1, H: 30, color: house.color, front: S.front }); dlen = sb + 11; }
     const DR = S.rect(du, 0, dw, dlen);
     house.driveLot = api.lot(DR, 'drive', { paved: fr() < .7 });   // the way in: lanes start from its street end
-    if (dlen > 56 && fr() < .45) { const c = S.pt(du + dw / 2, dlen - 27); api.car(api.pick(CAR_TYPES), c.x, c.y, S.vdir + (fr() < .6 ? Math.PI : 0)); }
+    if (dlen > 56 && fr() < .45) { const c = S.pt(du + dw / 2, dlen - 27); api.car(api.pick(CAR_TYPES), c.x, c.y, S.vdir + (fr() < .6 ? Math.PI : 0), null, { drive: 1 }); }
     else if (garage && fr() < .5) { const c = S.pt(du + dw / 2, Math.max(24, dlen - 24)); if (dlen > 40) api.car(api.pick(CAR_TYPES), c.x, c.y, S.vdir + Math.PI); }
     // the back garden
     const gv = sb + hd + 3, G = api.lot(S.rect(4, gv, F - 8, D - gv - 4), 'garden', { fence: fenceFor(api, area, o.messy), gate: left ? S.side.left : S.side.right, messy: !!o.messy, wrecks: [] });
@@ -107,7 +107,7 @@ export const PARCELS = {
       if (fr() < .5) fillGarden(api, G, S, 1, 'country', house);
     } else fillGarden(api, G, S, 2 + Math.floor(fr() * 3), area, house);
     // wheelie bins by the drive
-    const bp = S.pt(left ? du + dw + 4 : du - 4, sb + hd * .45); G.props = [{ k: 'bin', x: bp.x, y: bp.y, a: S.udir }];
+    const bp = S.pt(left ? du + dw + 4 : du - 4, sb + hd * .45); G.props.push({ k: 'bin', x: bp.x, y: bp.y, a: S.udir });
     return house;
   } },
   homeGarage: { size: [190, 232, 250, 330], build(api, S) { return PARCELS.home.build(api, S, { garage: true }); } },
@@ -179,12 +179,12 @@ export const PARCELS = {
     const brand = api.pick(['#c0392b', '#1f6f5a', '#2f5b8a', '#d9a441', '#7b4f9a']);
     const L = api.lot(S.rect(0, 0, F, kv - 2), 'forecourt', { brand });
     const cu0 = F * .14, cu1 = F * .86, cv0 = 26, cv1 = Math.min(kv - 30, cv0 + 92), C = S.rect(cu0, cv0, cu1 - cu0, cv1 - cv0);
-    L.items.push({ t: 'canopy', ...C, col: brand });
+    L.items.push({ t: 'canopy', ...C, col: brand }); L.canopy = C;
     const n = F > 240 ? 3 : 2;
     for (let i = 0; i < n; i++) { const u = cu0 + (cu1 - cu0) * (i + .5) / n; api.building(S.rect(u - 5, cv0 + 18, 10, cv1 - cv0 - 36), { model: 'island', part: true, levels: 1, H: 16, color: '#b8bab4', brand, front: S.front }); }
     api.building(S.rect(F / 2 - 52, kv, 104, kd), { store: true, shop: true, levels: 1, H: 42, color: '#d8d6ce', front: S.front, awning: brand, sign: brand, gasShop: true });
     const sp = S.pt(fr() < .5 ? 10 : F - 10, 10); L.items.push({ t: 'pricesign', ...sp, a: S.vdir + Math.PI, col: brand });
-    L.props = [{ k: 'bin', ...S.pt(F / 2 + 60, kv - 8), a: S.udir }, { k: 'bin', ...S.pt(F / 2 - 60, kv - 8), a: S.udir }];
+    L.props.push({ k: 'bin', ...S.pt(F / 2 + 60, kv - 8), a: S.udir }, { k: 'bin', ...S.pt(F / 2 - 60, kv - 8), a: S.udir });
     if (fr() < .5) { const c = S.pt(F / 2 + (fr() < .5 ? -1 : 1) * 70, kv - 28); api.car(api.pick(CAR_TYPES), c.x, c.y, S.vdir + Math.PI); }
     return L;
   } },
@@ -221,7 +221,7 @@ export const PARCELS = {
   dealer: { size: [280, 380, 250, 320], build(api, S) {
     const { fr } = api, { F, D } = S;
     const b = api.building(S.rect(F * .22, D - 86, F * .56, 78), { model: 'showroom', levels: 1, H: 48, color: '#e4e6e2', front: S.front, shop: true });
-    const L = api.parking(S.rect(6, 6, F - 12, D - 102), { occ: .9 });
+    const L = api.parking(S.rect(6, 6, F - 12, D - 102), { occ: .9, sale: true });
     L.dealer = true; L.items = [];
     const a = S.pt(6, 4), e = S.pt(F - 6, 4); L.items.push({ t: 'bunting', x0: a.x, y0: a.y, x1: e.x, y1: e.y, seed: Math.floor(fr() * 1e5) });
     for (const u of [10, F - 10]) L.items.push({ t: 'flag', ...S.pt(u, 6), col: api.pick(SIGN_COLS) });
@@ -232,13 +232,20 @@ export const PARCELS = {
   containers: { size: [320, 480, 280, 420], build(api, S) {
     const { fr } = api, { F, D } = S;
     const L = api.lot(S.rect(4, 4, F - 8, D - 8), 'containers', { fence: 'chain', gate: S.side.front, access: true });
-    for (let v = 50; v + 52 < D - 14; v += 100) for (let u = 22; u + 62 < F - 18; u += 70) for (let k = 0; k < 2; k++) {
+    const stunt = fr() < .5 && F >= 330, v0 = stunt ? 150 : 50;
+    if (stunt) {
+      // two container ramps facing each other across the front strip: launch off one, land on (or over) the other
+      const col = api.pick(CONTAINER_COLS), a = S.pt(F * .3, 78), b = S.pt(F * .72, 78);
+      if (api.ramp(a.x, a.y, S.udir, 120, 44, 40, { lot: L, style: 'container', col })) L.stunt = true;
+      api.ramp(b.x, b.y, S.udir + Math.PI, 110, 44, 34, { lot: L, style: 'container', col: api.pick(CONTAINER_COLS) });
+    }
+    for (let v = v0; v + 52 < D - 14; v += 100) for (let u = 22; u + 62 < F - 18; u += 70) for (let k = 0; k < 2; k++) {
       if (fr() < .16) continue;
       const n = 1 + Math.floor(fr() * 3), cols = []; for (let i = 0; i < n; i++) cols.push(api.pick(CONTAINER_COLS));
       api.building(S.rect(u, v + k * 27, 62, 25), { model: 'container', part: true, levels: n, H: 26 * n, color: cols[0], cols, front: S.front, alongU: true });
     }
     if (fr() < .6) { const c = S.pt(F / 2, 28); api.car('truck', c.x, c.y, S.udir + (fr() < .5 ? Math.PI : 0)); }
-    L.props = []; for (let i = 0; i < 3; i++) { const p = S.pt(16 + fr() * (F - 32), 12 + fr() * 24); L.props.push({ k: fr() < .5 ? 'pallet' : 'barrel', ...p, a: fr() * 6.28 }); }
+    for (let i = 0; i < 3; i++) { const p = S.pt(16 + fr() * (F - 32), 12 + fr() * 24); L.props.push({ k: fr() < .5 ? 'pallet' : 'barrel', ...p, a: fr() * 6.28 }); }
     return L;
   } },
 
@@ -259,7 +266,7 @@ export const PARCELS = {
     const L = api.lot(S.rect(6, 6, F - 12, D - wd - 18), 'depot', { access: true });
     const n = 2 + Math.floor(fr() * 3);
     for (let i = 0; i < n; i++) { if (fr() < .25) continue; const c = S.pt(30 + (F - 60) * (i + .5) / n, D - wd - 48); api.car('truck', c.x, c.y, S.vdir); }
-    L.props = []; for (let i = 0; i < 5; i++) { const p = S.pt(14 + fr() * (F - 28), 14 + fr() * (D - wd - 90)); L.props.push({ k: fr() < .6 ? 'pallet' : 'crate', ...p, a: fr() * 6.28 }); }
+    for (let i = 0; i < 5; i++) { const p = S.pt(14 + fr() * (F - 28), 14 + fr() * (D - wd - 90)); L.props.push({ k: fr() < .6 ? 'pallet' : 'crate', ...p, a: fr() * 6.28 }); }
     return b;
   } },
 
@@ -272,9 +279,10 @@ export const PARCELS = {
     api.building(S.rect(fu, fv, F * .5, D * .46), { model: 'frame', part: true, levels: lv, H: lv * 29, done: Math.floor(fr() * lv * .6), color: '#a8aaa4', front: S.front });
     api.building(S.rect(F - 76, 16, 62, 30), { model: 'cabin', part: true, levels: 1, H: 28, color: api.pick(['#e2e0d8', '#d8c870', '#e8a030']), front: S.front });
     if (lv >= 4 || fr() < .3) { const p = S.pt(fu - 22 > 30 ? fu - 22 : F * .82, D * .7); L.items.push({ t: 'crane', ...p, h: lv * 29 + 110 + fr() * 60, jib: 160 + fr() * 80, a: fr() * 6.28, col: api.pick(['#e0b020', '#d05a20', '#e8e4d8']) }); }
-    const put = placer(api, L);
+    if (fr() < .45) { const p = S.pt(80, D * .16); if (api.ramp(p.x, p.y, S.udir + (fr() < .5 ? 0 : Math.PI), 96, 38, 28 + fr() * 8, { lot: L, style: 'planks' })) L.stunt = true; }
+    const put = placer(api, L, [S.rect(20, D * .16 - 26, 120, 52)]);
     for (let i = 0; i < 4; i++) { const r = put(26, 26, 14, 30); if (!r) continue; const k = api.pick(['sand', 'gravel', 'pipes', 'rebar', 'bricks']); L.items.push({ t: 'pile', ...mid(r), k, a: fr() * 6.28 }); }
-    L.props = []; for (let i = 0; i < 5; i++) { const p = S.pt(16 + fr() * (F - 32), 14 + fr() * 30); L.props.push({ k: api.pick(['cone', 'cone', 'barrier', 'pallet', 'barrel']), ...p, a: S.udir + (fr() - .5) * .4 }); }
+    for (let i = 0; i < 5; i++) { const p = S.pt(16 + fr() * (F - 32), 14 + fr() * 30); L.props.push({ k: api.pick(['cone', 'cone', 'barrier', 'pallet', 'barrel']), ...p, a: S.udir + (fr() - .5) * .4 }); }
     return L;
   } },
 
@@ -314,9 +322,8 @@ export const PARCELS = {
     const L = api.lot(R, 'playground', { fence: 'picket', gate: S ? S.side.front : 0 }), put = placer(api, L), fr = api.fr;
     for (const [t, w, h] of [['swing', 44, 24], ['slide', 40, 16], ['climber', 34, 34], ['sandbox', 34, 30], ['roundabout', 26, 26], ['springer', 10, 10]]) {
       if (t === 'springer' && fr() < .5) continue; const r = put(w, h, 12, 10); if (!r) continue;
-      L.items.push(t === 'sandbox' ? { t, ...r } : { t, ...mid(r), a: r.w >= r.h ? 0 : Math.PI / 2 });
+      if (t === 'sandbox') L.items.push({ t, ...r }); else L.props.push({ k: t === 'swing' ? 'swingset' : t, ...mid(r), a: r.w >= r.h ? 0 : Math.PI / 2, own: true });
     }
-    L.props = [];
     for (const [u, v] of [[.2, .08], [.8, .08]]) { const p = { x: L.x + L.w * u, y: L.y + L.h * v }; L.props.push({ k: 'bench', ...p, a: 0 }); }
     L.props.push({ k: 'bin', x: L.x + L.w * .5, y: L.y + 8, a: 0 });
     return L;
@@ -326,7 +333,7 @@ export const PARCELS = {
   court: { size: [170, 200, 290, 380], make(api, R, kind, alongX) {
     const L = api.lot(R, 'court', { court: kind, alongX: R.w >= R.h, fence: 'chain', gate: R.w >= R.h ? 0 : 2, col: api.pick(kind === 'tennis' ? ['#3f7a52', '#3a5f8a', '#b0583a'] : ['#3a5f8a', '#8a4a3a', '#4a6a4a', '#7a7d80']) });
     const ax = L.alongX, cx = R.x + R.w / 2, cy = R.y + R.h / 2, len = ax ? R.w : R.h;
-    if (kind === 'basket') for (const s of [-1, 1]) L.items.push({ t: 'hoop', x: ax ? cx + s * (len / 2 - 14) : cx, y: ax ? cy : cy + s * (len / 2 - 14), a: ax ? (s > 0 ? Math.PI : 0) : (s > 0 ? -Math.PI / 2 : Math.PI / 2) });
+    if (kind === 'basket') for (const s of [-1, 1]) L.props.push({ k: 'hoop', own: true, x: ax ? cx + s * (len / 2 - 14) : cx, y: ax ? cy : cy + s * (len / 2 - 14), a: ax ? (s > 0 ? Math.PI : 0) : (s > 0 ? -Math.PI / 2 : Math.PI / 2) });
     else L.items.push({ t: 'net', x0: ax ? cx : R.x + 14, y0: ax ? R.y + 14 : cy, x1: ax ? cx : R.x + R.w - 14, y1: ax ? R.y + R.h - 14 : cy });
     return L;
   }, build(api, S) { const tennis = api.fr() < .4; return PARCELS.court.make(api, S.rect(10, 10, Math.min(S.F - 20, tennis ? 180 : 156), Math.min(S.D - 20, tennis ? 360 : 286)), tennis ? 'tennis' : 'basket'); } },
@@ -335,7 +342,6 @@ export const PARCELS = {
   allotment: { size: [230, 330, 230, 330], build(api, S) {
     const { fr } = api, { F, D } = S;
     const L = api.lot(S.rect(4, 4, F - 8, D - 8), 'allotment', { fence: 'chain', gate: S.side.front, access: true });
-    L.props = [];
     for (let v = 24; v + 56 < D - 12; v += 66) for (let u = 16; u + 60 < F - 14; u += 68) {
       if (fr() < .12) continue;
       const r = S.rect(u, v, 60, 56); L.items.push({ t: 'plot', ...r, crop: Math.floor(fr() * 5), rows: S.alongX === (fr() < .5) });
@@ -351,7 +357,7 @@ export const PARCELS = {
     const { F, D } = S, pw = Math.min(F - 40, 600), pd = Math.min(D - 70, 400);
     const L = api.lot(S.rect((F - pw) / 2, 20, pw, pd), 'pitch', { alongX: S.alongX, access: true });
     const ax = S.alongX, cx = L.x + L.w / 2, cy = L.y + L.h / 2;
-    for (const s of [-1, 1]) L.items.push({ t: 'goal', x: ax ? cx + s * (L.w / 2 - 2) : cx, y: ax ? cy : cy + s * (L.h / 2 - 2), a: ax ? (s > 0 ? Math.PI : 0) : (s > 0 ? -Math.PI / 2 : Math.PI / 2) });
+    for (const s of [-1, 1]) L.props.push({ k: 'goal', own: true, x: ax ? cx + s * (L.w / 2 - 2) : cx, y: ax ? cy : cy + s * (L.h / 2 - 2), a: ax ? Math.PI / 2 : 0 });   // a: along the crossbar
     if (D - pd - 30 >= 50) api.building(S.rect(F / 2 - 50, pd + 30, 100, Math.min(56, D - pd - 36)), { levels: 1, H: 36, color: api.pick(['#a39784', '#8e9590', '#b2a48e']), front: S.front, shop: false });
     return L;
   } },
@@ -360,7 +366,7 @@ export const PARCELS = {
   green: { size: [150, 240, 150, 240], build(api, S) {
     const { fr } = api, { F, D } = S, L = api.lot(S.rect(4, 4, F - 8, D - 8), 'green', {});
     for (let i = 0, n = 3 + Math.floor(fr() * 4); i < n; i++) { const p = { x: L.x + 18 + fr() * (L.w - 36), y: L.y + 18 + fr() * (L.h - 36) }; api.tree(p.x, p.y, 10 + fr() * 6); }
-    L.props = [{ k: 'bench', ...S.pt(F * .3, 14), a: S.udir }, { k: 'bench', ...S.pt(F * .7, 14), a: S.udir }, { k: 'bin', ...S.pt(F * .5, 12), a: S.udir }];
+    L.props.push({ k: 'bench', ...S.pt(F * .3, 14), a: S.udir }, { k: 'bench', ...S.pt(F * .7, 14), a: S.udir }, { k: 'bin', ...S.pt(F * .5, 12), a: S.udir });
     return L;
   } }
 };

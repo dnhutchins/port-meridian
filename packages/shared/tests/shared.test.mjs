@@ -377,7 +377,7 @@ test('urban fill: shops, banks, malls, parking, yards — clear of roads, buildi
   }
   for (let i = 0; i < W.LOTS.length; i++) for (let j = i + 1; j < W.LOTS.length; j++) assert.ok(!ov(W.LOTS[i], W.LOTS[j]), `lots do not overlap (${W.LOTS[i].k} · ${W.LOTS[j].k})`);
   const parked = W.unitOf('S:0:0').parked.filter(c => c.lot);
-  assert.ok(parked.length > 30 && parked.length <= 360, `cars parked in lots (${parked.length})`);
+  assert.ok(parked.length > 30 && parked.length <= 600, `cars parked in lots (${parked.length})`);
   for (const v of parked) assert.ok(!W.hitBuilding(v.x, v.y, 10, 6), 'parked cars are not inside buildings');
   assert.ok(W.buildings.every(b => b.front >= 0 && b.front <= 3), 'every building knows which side faces the street');
 });
@@ -440,8 +440,8 @@ test('parcels: homes with drives and back gardens, and a wide mix of everything 
   assert.ok(lots('garden').every(l => l.fence && l.fence !== 'none'), 'gardens are fenced (picket, wood, hedge, wall …)');
   const fences = new Set(lots('garden').map(l => l.fence)); assert.ok(fences.size >= 5, `in several styles (${[...fences]})`);
   // what's in them
-  const items = new Set(lots('garden').flatMap(l => l.items.map(i => i.t)));
-  for (const t of ['pool', 'tramp', 'swing', 'patio', 'beds', 'line']) assert.ok(items.has(t), `some gardens have a ${t}`);
+  const items = new Set(lots('garden').flatMap(l => l.items.map(i => i.t).concat(l.props.map(p => p.k))));
+  for (const t of ['pool', 'tramp', 'swingset', 'patio', 'patioset', 'beds', 'line', 'kennel', 'bbq']) assert.ok(items.has(t), `some gardens have a ${t}`);
   assert.ok(models('shed').length > 50 && models('garage').length > 50, 'sheds and garages');
   // the rest of the catalogue turns up around town
   for (const k of ['forecourt', 'court', 'playground', 'allotment', 'cemetery', 'containers', 'storage', 'depot', 'site', 'trailers', 'green']) assert.ok(lots(k).length > 0, `has ${k}`);
@@ -459,6 +459,74 @@ test('parcels: homes with drives and back gardens, and a wide mix of everything 
   W.ensureAround([{ x: 0, y: 0 }], 30000);
   assert.ok(models('silo').length > 3 && lots('farmyard').length > 3, 'farms with silos and farmyards');
   assert.ok(lots('verge').some(l => l.items.some(i => i.t === 'billboard')), 'billboards along the highways');
+});
+
+test('fences: cars go through wood, picket and hedges, brick walls stop slow cars, and breaks respawn', () => {
+  const { sim, P, run } = wantedSim(3);
+  const car = sim.pkMap.get(W.SPAWN.pk); P.x = car.x + 18; P.y = car.y; sim.interact('local'); const v = P.vehicle;
+  // a fence side with open ground outside and inside, for a clean run at it
+  const clear = (g, L) => { const mx = (g.x0 + g.x1) / 2, my = (g.y0 + g.y1) / 2; for (let d = 8; d <= 120; d += 8) if (W.solidAt(mx + g.nx * d, my + g.ny * d, 24, 12, 0, 2)) return false; for (let d = 6; d <= 40; d += 6) if (W.solidAt(mx - g.nx * d, my - g.ny * d, 24, 12, 0, 2)) return false; return true; };
+  const drive = (g, sp, f) => { const mx = (g.x0 + g.x1) / 2, my = (g.y0 + g.y1) / 2, a = Math.atan2(-g.ny, -g.nx); sim.broken.clear(); Object.assign(v, { x: mx + g.nx * 70, y: my + g.ny * 70, a, z: undefined, speed: sp, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, damage: 0, air: false }); run({ f }, f ? 30 : 150); return (v.x - mx) * g.nx + (v.y - my) * g.ny < 0; };
+  for (const kind of ['wood', 'picket', 'hedge', 'wall']) {
+    let g = null; const L = W.LOTS.find(l => l.fence === kind && (g = W.fenceSegs(l).find(q => clear(q, l))));
+    assert.ok(L, `a ${kind} fence to try`);
+    assert.ok(drive(g, 160, 1) && sim.broken.size > 0, `${kind}: a fast car goes through and breaks it`);
+    assert.ok([...sim.broken.keys()].every(k => W.fenceSegOf(k)), `${kind}: every break names a real segment`);
+    if (kind === 'wall') { assert.ok(!drive(g, 60, 0) && sim.broken.size === 0, 'a car at about 20 km/h is stopped by a brick wall'); }
+    else { drive(g, 15, 0); assert.ok(sim.broken.size > 0, `${kind}: even a slow car pushes into it`); }
+  }
+  // a broken segment stands again once nobody is around
+  const [key] = sim.broken.keys(); P.vehicle.x += 20000; sim.tick(1 / 30);
+  run({}, 30 * 190);
+  assert.ok(!sim.broken.has(key), 'broken fences are put back after a while');
+});
+
+test('drive-up places: gas station patch-up, shop hold-ups, dealer test drives and diner food runs', () => {
+  const { sim, P, run } = wantedSim(7);
+  const car = sim.pkMap.get(W.SPAWN.pk); P.x = car.x + 18; P.y = car.y; sim.interact('local'); const v = P.vehicle;
+  P.cash = 5000;
+  // gas station: stop under the canopy
+  const fc = W.LOTS.find(l => l.k === 'forecourt' && l.canopy); assert.ok(fc, 'a gas station');
+  Object.assign(v, { x: fc.canopy.x + fc.canopy.w / 2, y: fc.canopy.y + fc.canopy.h / 2, z: undefined, speed: 0, vx: 0, vy: 0, damage: .6 });
+  run({}, 60);
+  assert.ok(Math.abs(v.damage - .25) < .01 && P.cash < 5000, `patched up at the pumps (damage ${v.damage.toFixed(2)}, cash ${P.cash})`);
+  // hold up its shop on foot
+  sim.interact('local'); assert.equal(P.vehicle, null, 'out of the car');
+  const shop = W.buildings.find(b => b.gasShop), door = W.shopDoor(shop, shop.x + shop.w / 2, shop.y + shop.h / 2);
+  Object.assign(P, { x: door.x, y: door.y, z: undefined }); const cash = P.cash; P.vehicle = null;
+  // (park our car well away so the hold-up isn't mistaken for getting in)
+  Object.assign(v, { x: v.x + 400, y: v.y });
+  sim.interact('local');
+  assert.ok(P.cash > cash && P.wanted.level >= 2, `held up the till (+$${P.cash - cash}, ${P.wanted.level} stars)`);
+  const c2 = P.cash; sim.interact('local'); assert.equal(P.cash, c2, 'the same shop can’t be robbed again straight away');
+  P.wanted.level = 0; P.wanted.heat = 0;
+  // dealer: a test drive, then buy it
+  const lot = W.LOTS.find(l => l.dealer); assert.ok(lot, 'a car dealer');
+  const sale = [...sim.pkMap.values()].find(c => c.sale && W.inRect(c.x, c.y, lot, 0)); assert.ok(sale, 'a car for sale on the forecourt');
+  Object.assign(P, { x: sale.x, y: sale.y }); sim.interact('local'); assert.equal(P.vehicle, sale, 'in the dealer’s car');
+  assert.ok(sim.statusFor('local').sale?.price > 0, 'the HUD knows it’s for sale');
+  const g0 = P.garage.length, price = sale.sale; sim.garage('local', { op: 'buy' });
+  assert.ok(P.garage.length === g0 + 1 && sale.owner === 'local' && !sale.sale, `bought it for $${price}`);
+  // …and driving another one off the lot is theft
+  const other = [...sim.pkMap.values()].find(c => c.sale && c !== sale && W.inRect(c.x, c.y, lot, 0));
+  if (other) {
+    sim.interact('local'); Object.assign(P, { x: other.x, y: other.y }); sim.interact('local'); assert.equal(P.vehicle, other, 'test-driving another');
+    Object.assign(other, { x: other.x + 900, y: other.y }); run({}, 3);
+    assert.ok(P.wanted.heat > 0 && !other.sale, 'not bringing it back is theft');
+  }
+  // diner: stop at its window, take the order, deliver it
+  P.wanted.level = 0; P.wanted.heat = 0;
+  const diner = W.buildings.find(b => b.model === 'diner'); assert.ok(diner, 'a diner');
+  const d = W.shopDoor(diner, diner.x + diner.w / 2, diner.y + diner.h / 2), veh = P.vehicle;
+  Object.assign(veh, { x: d.x, y: d.y, speed: 0, vx: 0, vy: 0, z: undefined });
+  run({}, 60);
+  assert.equal(P.job.kind, 'food', 'an order to deliver');
+  const tg = P.job.target, before = P.cash;
+  Object.assign(veh, { x: tg.x, y: tg.y, speed: 0, vx: 0, vy: 0 }); run({}, 3);
+  assert.ok(P.cash > before && P.job.state === 'idle', `food delivered (+$${P.cash - before})`);
+  // stunt yards have ramps of their own
+  W.ensureAround([{ x: 0, y: 0 }], 14000);
+  assert.ok(W.RAMPS.some(r => r.style === 'container') && W.RAMPS.some(r => r.style === 'planks'), 'container and plank ramps in the yards');
 });
 
 test('on foot: brisker walk, proper run, and a stride that lengthens with speed', () => {

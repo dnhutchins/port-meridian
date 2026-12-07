@@ -1,5 +1,40 @@
 # Changelog
 
+## v15.0 — Smash, shop, live
+
+v14 filled the streets; v15 makes them physical and gives you reasons to stop.
+
+### Smashable scenery
+- **Fences break.** Wood, picket, chain-link and rail fences, hedges and site hoardings give way to a car and fall flat away from it (hedges get flattened, with a burst of leaves; panels with splinters). Iron railings stop a car slower than about 22 km/h and brick walls one slower than about 32 km/h; faster, they come down (a wall costs a little damage, and both add a little heat if a cop sees). Each fence is cut into fixed segments with stable keys, so breaks are tracked like knocked props: the server sends each once, late joiners get the list, your own breaks are predicted instantly, and they stand again about 3 minutes after nobody's near.
+- **Garden and playground furniture** are props now: trampolines, swing sets, patio sets (some with a parasol), kennels, playhouses, barbecues, slides, climbing frames, roundabouts, springers, basketball hoops and goals. Light ones fly; swing sets, slides, climbing frames, hoops and goals topple over once you're going fast enough.
+
+### Drive-up places
+- **Gas stations**: stop under the canopy for a quick patch-up (up to 35% of your damage, a few dollars).
+- **Hold-ups**: on foot at a shop's door (gas station shop, corner store, strip mall, diner), E empties the till for $120–380 and two stars; the alarm always reports it, and each shop needs about 5 minutes to refill. The HUD tells you when you're at a door.
+- **Car dealers**: forecourt cars are test drives. The prompt shows the price; buy from the garage menu wherever you are on the drive, or drive more than about 70 m off the lot and it's reported as stolen.
+- **Diner drive-thru**: stop by a diner's door and take an order to someone's drive before it goes cold (it shows as HOT FOOD, like a courier job, with a tip for speed).
+- **Stunt yards**: half the bigger container yards keep a strip clear with two container ramps facing each other, and some building sites have a plank ramp. They're named ramps with jump records like any other.
+
+### Neighbourhood life
+- **People**: residents on the patio, kids bouncing on trampolines and running round playgrounds, pick-up basketball, a gardener at the allotments, someone visiting the graveyard, customers outside diners. Drawn by each browser from the lot's seed (no server cost), out in the daytime and dry weather, and they scatter off a car's line before it reaches them.
+- **Cars pull out of drives**: every few seconds, somewhere out of your way, a car reverses or drives off a house's drive to the kerb and joins the traffic.
+- Houses now get the cars on their drives they were meant to have: a clearance check was clipping the house beside the drive, and the drives also had to share the town's parked-car budget with the car parks. Drives have their own budget now (220 per town).
+
+### Distance detail
+- Road markings fade out beyond 2.4 km (3.6 km for the yellow centre lines), pavements beyond 3.8 km and verges beyond 3 km.
+- Street lamps are a plain pole and lamp head beyond 900 m, just the head (at night) beyond 2.4 km.
+- Vehicles become body-coloured blocks beyond 1.9 km; parked cars drop out beyond 2.6 km.
+- Small parcel buildings become plain blocks beyond 1 km (sheds, pumps and cabins drop out past 1.5–2.4 km), houses beyond 3.2 km; churches and steeples keep their detail as landmarks.
+- Measured on three test views: 32–44% fewer triangles per frame, with no visible difference near you. The parcels themselves were never the main cost (roads, lamps, trees and vehicles were), so the pass went after those.
+
+### Fixed
+- Mechanics could be placed over a lot or a parked car now that parcels with cars are built before them.
+
+### Compatibility
+- Protocol `17` and generator `15`: the world (props, parked cars, ramps) and the shared physics (fences) changed, so 14.0 clients can't join 15.0 servers or the other way round.
+- **Race routes changed, once.** They were drawn from the same random stream that names the stunt ramps, so the new yard ramps moved them. Races now have a stream of their own (ramps and parcels can't move them again) and new ids, so old race records and ghosts no longer attach to the new routes; ramps moved as well. The README's upgrade notes have a one-line command to clear the old race and jump records and ghosts. Profiles, garages, cash and stats carry over.
+- The server's tick went from about 1.9 to 3.1 ms with one player on the spawn city (about 200 more parked cars on drives).
+
 ## v14.0 — Neighbourhoods
 
 The ground between the streets was a handful of fill types (a house, a store, a junk yard …) scattered on their own. It is now built from *parcels*: small composites laid out facing their street, so things combine the way they do in a real town, and there are many more kinds of them. They're in `packages/shared/src/parcels.js`.

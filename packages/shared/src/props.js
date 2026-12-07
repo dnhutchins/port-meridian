@@ -3,7 +3,7 @@
 // {id, t0, …impulse}; the pose at any later time is a pure function of that
 // record and the clock, so the server sends each knock once and every client
 // animates the same tumble without per-tick traffic.
-import { propsNear, TYPES, hitBuilding, clamp } from './world.js';
+import { propsNear, TYPES, hitBuilding, clamp, fencedLotsNear, fenceSegs } from './world.js';
 
 const G = 185;
 // r: radius · hl: half-length for long props (along p.a) · knock: impact speed that topples it
@@ -27,7 +27,20 @@ export const PROP_SPEC = {
   tires:    { r: 2.7, knock: 0, keep: .96, fling: 1.15, lift: .45, tau: .8, lie: 1.57 },
   appliance:{ r: 2.6, knock: 10, keep: .9, solid: true, fling: .8, lift: .3, tau: .45, lie: 1.57, heat: 1 },
   pallet:   { r: 3.2, knock: 0, keep: .97, fling: 1.2, lift: .5, tau: .5, lie: 0, spill: 'splinters' },
-  cart:     { r: 2.4, knock: 0, keep: .99, fling: 1.4, lift: .25, tau: 1.3, lie: 0 }
+  cart:     { r: 2.4, knock: 0, keep: .99, fling: 1.4, lift: .25, tau: 1.3, lie: 0 },
+  // gardens, playgrounds, courts
+  tramp:     { r: 17, knock: 0, keep: .9, fling: .55, lift: .7, tau: .8, lie: 0 },
+  patioset:  { r: 8, knock: 0, keep: .95, fling: .9, lift: .45, tau: .45, lie: 0 },
+  kennel:    { r: 5.5, knock: 0, keep: .95, fling: 1, lift: .4, tau: .5, lie: 1.57, spill: 'splinters' },
+  playhouse: { r: 9, knock: 0, keep: .9, fling: .7, lift: .3, tau: .5, lie: 1.57, spill: 'splinters' },
+  bbq:       { r: 3.2, knock: 0, keep: .97, fling: 1.2, lift: .5, tau: .5, lie: 1.57 },
+  springer:  { r: 3, knock: 0, keep: .97, fling: 1.2, lift: .5, tau: .5, lie: 1.57 },
+  swingset:  { r: 2, hl: 16, knock: 14, keep: .85, solid: true, fall: true },
+  slide:     { r: 7, knock: 12, keep: .85, solid: true, fall: true },
+  climber:   { r: 14, knock: 18, keep: .75, solid: true, fall: true },
+  roundabout:{ r: 12, knock: 36, keep: .7, solid: true, fling: .35, lift: .25, tau: .6, lie: 0 },
+  hoop:      { r: 2, knock: 22, keep: .8, solid: true, fall: true, heat: 1 },
+  goal:      { r: 1.5, hl: 37, knock: 20, keep: .85, solid: true, fall: true }
 };
 export const PROP_RESPAWN = 150;      // seconds a knocked prop stays down (if nobody is near)
 const FOOT_PUNT = 13;                 // on-foot speed that punts light props
@@ -125,3 +138,56 @@ export function propPose(p, k, t) {
   return { x, y, z, yaw, tilt: roll, tdir: k.dir + (k.spin > 0 ? .5 : -.5), age: dt, airborne: z > .5 };
 }
 export { propOf as propById } from './world.js';
+
+// ---------------------------------------------------------------- fences
+// A car goes through a fence segment, which falls flat away from it (hedges get flattened).
+// keep: speed the car keeps · brk: impact speed needed (slower and it's a wall in the way)
+// dmg: damage at 60 u/s · heat: wanted heat for knocking it down
+export const FENCE_SPEC = {
+  wood: { keep: .9, spill: 'splinters' }, picket: { keep: .94, spill: 'splinters' }, rail: { keep: .92, spill: 'splinters' },
+  chain: { keep: .88 }, hoarding: { keep: .88, spill: 'splinters' }, hedge: { keep: .8, spill: 'leaves' },
+  iron: { keep: .8, brk: 60, heat: 1 }, wall: { keep: .55, brk: 90, dmg: .08, heat: 1, spill: 'bricks' }   // brk 60 ≈ 22 km/h, 90 ≈ 32 km/h
+};
+export const FENCE_RESPAWN = 180;     // seconds a broken fence stays down (if nobody is near)
+
+// Visit each standing fence segment a vehicle's box overlaps: cb(seg, lot, contact) with
+// the contact's signed distance along the segment normal (cn) and its overlap (pen).
+export function vehicleFenceContacts(v, isBroken, cb) {
+  if (v.type === 'plane' || v.alt > 8 || (v.z !== undefined && v.z > 20 && v.onRoof)) return;
+  const s = TYPES[v.type], ca = Math.cos(v.a), sa = Math.sin(v.a), hl = s.length / 2, hw = s.width / 2;
+  fencedLotsNear(v.x, v.y, hl + 6, L => {
+    for (const g of fenceSegs(L)) {
+      const tx = (g.x1 - g.x0) / g.len, ty = (g.y1 - g.y0) / g.len, dx = v.x - g.x0, dy = v.y - g.y0;
+      const cn = dx * g.nx + dy * g.ny, ct = dx * tx + dy * ty;
+      const en = hl * Math.abs(ca * g.nx + sa * g.ny) + hw * Math.abs(-sa * g.nx + ca * g.ny);
+      const et = hl * Math.abs(ca * tx + sa * ty) + hw * Math.abs(-sa * tx + ca * ty);
+      if (Math.abs(cn) >= en + 1.2 || ct + et <= 0 || ct - et >= g.len || isBroken(g.key)) continue;
+      cb(g, L, { cn, pen: en + 1.2 - Math.abs(cn) });
+    }
+  });
+}
+// The car's side of it: through (returns true, after breakIt) or stopped by it.
+export function vehicleHitFence(v, g, L, c, breakIt) {
+  const F = FENCE_SPEC[L.fence] || FENCE_SPEC.wood, sp = Math.hypot(v.vx, v.vy), into = -(v.vx * g.nx + v.vy * g.ny) * Math.sign(c.cn || 1);
+  if (!F.brk || sp >= F.brk) {
+    breakIt(g, L, v.vx, v.vy, sp);
+    const k = F.keep; v.speed *= k; v.vx *= k; v.vy *= k;
+    if (F.dmg) v.damage = Math.min(1.6, (v.damage || 0) + F.dmg * clamp(sp / 60, .3, 2));
+    return true;
+  }
+  // too slow: push the car back out and take away its speed into the wall
+  const sg = Math.sign(c.cn) || 1; v.x += g.nx * sg * c.pen; v.y += g.ny * sg * c.pen;
+  if (into > 0) { v.vx += g.nx * sg * into; v.vy += g.ny * sg * into; v.speed *= .3; }
+  return false;
+}
+export function makeFenceBreak(g, vx, vy, sp, t) {
+  // it falls the way the car was going, across the fence line
+  const side = Math.sign(vx * g.nx + vy * g.ny) || 1;
+  return { key: g.key, t0: +t.toFixed(3), fall: side, w: +clamp(sp / 40, .8, 3.5).toFixed(2) };
+}
+// How far over a broken segment is at time t (0 standing … 1 flat), with a small bounce.
+export function fenceFall(k, t) {
+  const dt = Math.max(0, t - k.t0), T = .9 / k.w;
+  if (dt >= T) { const b = dt - T; return 1 - .06 * Math.abs(Math.sin(b * 12)) * Math.exp(-b * 7); }
+  const f = dt / T; return f * f;
+}
