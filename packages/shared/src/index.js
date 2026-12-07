@@ -1,5 +1,5 @@
-export const GAME_VERSION = '12.1.2';
-export const PROTOCOL_VERSION = 13;
+export const GAME_VERSION = '12.1.3';
+export const PROTOCOL_VERSION = 14;
 export const GENERATOR_VERSION = 12;
 export const CITY_LAYOUT_SCALE = 2.2; // 2.2× each dimension = 4.84× world area.
 export const WORLD_TO_METERS = 0.1;

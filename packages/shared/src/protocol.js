@@ -9,7 +9,7 @@ import { VEHICLE_STATE_FIELDS } from './physics.js';
 export const SNAPSHOT_KIND = 1;
 export const VEH_REC = 17;   // bytes per vehicle record
 export const PED_REC = 8;    // bytes per pedestrian record
-export const PLY_REC = 16;   // bytes per player record
+export const PLY_REC = 18;   // bytes per player record (v12.1.3: + feet height)
 export const NO_ID = 0xffff;
 
 export const VF = { OCCUPIED: 1, AIR: 2, SERVICE: 4, TOWED: 8, PURSUIT: 16, DERBY: 32, HANDBRAKE: 64, OWNED: 128 };
@@ -52,9 +52,11 @@ export function writePlayer(view, o, P) {
   view.setUint16(o + 12, v ? v.id & 0xffff : NO_ID, true);
   view.setUint8(o + 14, (P.riding ? 1 : 0) | (P.act ? 2 : 0));
   view.setUint8(o + 15, Math.min(255, Math.round(Math.hypot(P.vx || 0, P.vy || 0) / 2)));
+  view.setInt16(o + 16, P.vehicle || P.z === undefined ? NO_Z : Math.max(-32767, Math.min(32767, Math.round(P.z * 2))), true);   // half-unit steps, ±1.6 km
 }
+const NO_Z = -32768;
 
-const SELF_FIXED = 1 + 2 + 2 + 4 * 5;
+const SELF_FIXED = 1 + 2 + 2 + 4 * 7;
 const SELF_VEH = VEHICLE_STATE_FIELDS.length * 4 + 1 + 8;
 const REL_X = new Set(['x', 'airX']), REL_Y = new Set(['y', 'airY']);   // sent relative to the origin
 export function selfBytes(P) { return SELF_FIXED + (P.vehicle ? SELF_VEH : 0); }
@@ -65,6 +67,7 @@ export function writeSelf(view, o, P, ox = 0, oy = 0) {
   view.setUint16(o, P.tp & 0xffff, true); o += 2;
   view.setUint16(o, v ? v.id & 0xffff : NO_ID, true); o += 2;
   for (const k of ['x', 'y', 'a', 'vx', 'vy']) { view.setFloat32(o, rel(k, P[k] || 0, ox, oy), true); o += 4; }
+  view.setFloat32(o, P.z ?? NaN, true); view.setFloat32(o + 4, P.vz || 0, true); o += 8;   // feet height (NaN: on the ground)
   if (v) {
     for (const k of VEHICLE_STATE_FIELDS) { view.setFloat32(o, rel(k, v[k] ?? 0, ox, oy), true); o += 4; }
     view.setUint8(o, (v.air ? 1 : 0) | (v.onRoof ? 2 : 0)); view.setFloat64(o + 1, v.airRamp ?? -1, true); o += 9;
@@ -94,6 +97,7 @@ export function decodeSnapshot(buffer) {
   const vid = view.getUint16(o, true); o += 2; self.vehicleId = vid === NO_ID ? null : vid;
   const unrel = (k, val) => REL_X.has(k) ? val + ox : REL_Y.has(k) ? val + oy : val;
   for (const k of ['x', 'y', 'a', 'vx', 'vy']) { self[k] = unrel(k, view.getFloat32(o, true)); o += 4; }
+  { const z = view.getFloat32(o, true); self.z = Number.isNaN(z) ? undefined : z; self.vz = view.getFloat32(o + 4, true); o += 8; }
   if (self.inVehicle) {
     const vs = {}; for (const k of VEHICLE_STATE_FIELDS) { vs[k] = unrel(k, view.getFloat32(o, true)); o += 4; }
     const f = view.getUint8(o); vs.air = !!(f & 1); vs.onRoof = !!(f & 2); vs.airRamp = view.getFloat64(o + 1, true); o += 9;
@@ -104,7 +108,7 @@ export function decodeSnapshot(buffer) {
   snap.players = [];
   for (let i = 0; i < np; i++, o += PLY_REC) {
     const vid2 = view.getUint16(o + 12, true);
-    snap.players.push({ id: view.getUint16(o, true), x: view.getInt32(o + 2, true) / 4, y: view.getInt32(o + 6, true) / 4, a: view.getInt16(o + 10, true) / 32767 * Math.PI, vehicleId: vid2 === NO_ID ? null : vid2, riding: !!(view.getUint8(o + 14) & 1), active: !!(view.getUint8(o + 14) & 2), speed: view.getUint8(o + 15) * 2 });
+    snap.players.push({ id: view.getUint16(o, true), x: view.getInt32(o + 2, true) / 4, y: view.getInt32(o + 6, true) / 4, a: view.getInt16(o + 10, true) / 32767 * Math.PI, vehicleId: vid2 === NO_ID ? null : vid2, riding: !!(view.getUint8(o + 14) & 1), active: !!(view.getUint8(o + 14) & 2), speed: view.getUint8(o + 15) * 2, z: view.getInt16(o + 16, true) === NO_Z ? undefined : view.getInt16(o + 16, true) / 2 });
   }
   const nv = view.getUint16(o, true); o += 2;
   snap.vehicles = [];

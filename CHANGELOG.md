@@ -1,5 +1,23 @@
 # Changelog
 
+## v12.1.3 — Roofs you can use
+
+### The plane
+- **Roofs are solid for the plane.** Its altitude is measured from the ground, and nothing treated a roof as a floor; worse, a plane sitting at roof height still counted as "inside" the building, so once it dropped onto a roof every move was blocked and it was stuck. Now the lowest it can go over a building is the roof: you can land on one, taxi across it, take off again or roll off the edge (and sink gently to the ground). Below a building's roofline its walls still stop you.
+- A plane already stuck inside a building is lifted out onto the roof.
+- The plane's wheels show whenever it's within 2.5 m of whatever is under it, roof or ground.
+
+### People and cars
+- **People have a height.** You can get out of the plane or a car on a roof and walk about up there. A roof is a floor once you're on it; walk off the edge and you drop to whatever is below (the street, or a lower roof). From street level a building is still a wall.
+- **Getting out on a roof** puts you beside the vehicle on the same roof when there's room. The old "you can't get out up here" rule is gone for cars on parking-deck roofs and for the plane.
+- **Only things at your level are in reach:** you can't climb into a car on the street from a roof above it (or the plane on a roof from the street), you don't bump into vehicles on another level, and a police car on the street can't arrest you on a roof.
+- **Parked cars stay on roofs.** A car left on a deck roof used to sink back to ground level the moment you got out (inside the deck); it now stays up top.
+- Online: your feet height is part of your snapshot (and replayed in prediction), and other players' heights are sent too, so you see a friend standing on a roof. People standing on roofs don't cast a ground shadow on the street below.
+- Teleports (respawn, bust, races, tow rides) always put you back on the ground.
+
+### Other
+- Protocol `14` (shared physics and the snapshot format changed). New tests cover landing on, taxiing across and taking off from a roof; getting out on a roof, walking about, dropping off the edge and walls from street level; getting out on a parking-deck roof and back in; and feet height in snapshots (56 tests).
+
 ## v12.1.2 — Dirt tracks
 
 - **Every house, yard and lot set back from the street now has a way in.** Short ones get a gravel drive; longer ones a dirt track. A track heads for the nearest road edge or, when it's cheaper, joins an existing track, so the houses out on the edge of town hang off little branching networks that lead back to a main road. Farmhouses get a drive, and their barns a track.

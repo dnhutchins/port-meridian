@@ -6,7 +6,7 @@
 import * as W from '@port-meridian/shared/world';
 import {
   stepPlayer, collidePair, pushFootOutOfVehicles, vehAxes, vehBaseRaw, initVehicleZ, restoreVehicleState, applyCrash,
-  CMD_MAX_DT, WORLD_TO_METERS, KMH_PER_WORLD_SPEED, NEUTRAL_CMD, strideRate, setWetness
+  CMD_MAX_DT, WORLD_TO_METERS, KMH_PER_WORLD_SPEED, NEUTRAL_CMD, strideRate, setWetness, planeHeight, vehicleFloorZ
 } from '@port-meridian/shared/physics';
 import { createSim, createPlayerState, pedLook, CLOCK_START, CLOCK_RATE, PAINT_SHOP, WHEEL_STYLES, EMOTES, TYPE_PRICE, GARAGE_LIMIT } from '@port-meridian/shared/sim';
 import { VF, PF } from '@port-meridian/shared/protocol';
@@ -76,7 +76,7 @@ const playerToken = (() => { let t = store.get('pm.token.v9', null); if (!/^[a-f
 const localAvatar = { x: 0, y: 0, a: 0, phase: 0, panic: 0, speed: 0, ri: 2718,
   shirt: '#397d88', pants: '#27333d', skin: '#c99a76', hair: '#29231f', shoe: '#24282b', sleeve: true, longHair: false, scale: 1.02, build: 1.02 };
 function updateLocalAvatar(dt) {
-  localAvatar.x = me.x + predOffset.x; localAvatar.y = me.y + predOffset.y; localAvatar.a = me.a;
+  localAvatar.x = me.x + predOffset.x; localAvatar.y = me.y + predOffset.y; localAvatar.a = me.a; localAvatar.z = me.z;
   localAvatar.speed = Math.hypot(me.vx, me.vy); localAvatar.phase += dt * strideRate(localAvatar.speed); localAvatar.panic = 0;
 }
 
@@ -216,7 +216,7 @@ function onSnapshot(s) {
         shirt: info.color, pants: '#202c35', skin: ['#c99a76', '#8d5f3f', '#e7c28a', '#6b4430'][r.id % 4], hair: '#29231f', shoe: '#24282b', sleeve: true, longHair: r.id % 3 === 0, scale: 1.02, build: 1, ri: r.id * 97 };
       remotePlayers.set(r.id, p);
     }
-    p.tx = r.x; p.ty = r.y; p.ta = r.a; p.vehicleId = r.vehicleId; p.riding = r.riding; p.speed = r.speed; p.seen = now;
+    p.tx = r.x; p.ty = r.y; p.ta = r.a; p.tz = r.z; p.vehicleId = r.vehicleId; p.riding = r.riding; p.speed = r.speed; p.seen = now;
   }
   for (const [id, p] of remotePlayers) if (now - p.seen > 3) remotePlayers.delete(id);
   for (const r of s.vehicles) applyVehicleRecord(r, s.time);
@@ -277,6 +277,7 @@ function updateRemoteVehicles(dt) {
   const kp = 1 - Math.exp(-dt * 13);
   for (const p of remotePlayers.values()) {
     p.x += (p.tx - p.x) * kp; p.y += (p.ty - p.y) * kp; p.a = angleWrap(p.a + angleWrap(p.ta - p.a) * kp);
+    if (p.tz === undefined) p.z = undefined; else p.z = p.z === undefined || Math.abs(p.tz - p.z) > 60 ? p.tz : p.z + (p.tz - p.z) * kp;
     p.phase += dt * Math.max(2, Math.min(30, p.speed)) * .34;
   }
 }
@@ -295,7 +296,7 @@ function reconcileSelf(s) {
     me.vehicle = sv; hard = true;
   }
   const v = me.vehicle, bx = v ? v.x : me.x, by = v ? v.y : me.y;
-  me.x = S.x; me.y = S.y; me.a = S.a; me.vx = S.vx; me.vy = S.vy; me.riding = S.riding; me.frozen = S.frozen;
+  me.x = S.x; me.y = S.y; me.a = S.a; me.vx = S.vx; me.vy = S.vy; me.z = S.z; me.vz = S.vz; me.riding = S.riding; me.frozen = S.frozen;
   if (v && S.vehicle) restoreVehicleState(v, S.vehicle);
   for (const c of pendingCmds) { curQ = c.q; stepPlayer(me, c, c.dt, silentHooks); }
   const ax = v ? v.x : me.x, ay = v ? v.y : me.y, err = Math.hypot(bx - ax, by - ay);
@@ -1503,7 +1504,7 @@ function drawPlane(v,night){
     fp([at(44.3,-9.5,10.4),at(44.3,9.5,10.4),at(44.3,9.5,11.6),at(44.3,-9.5,11.6)],TRIM);
     fp([at(44.3,-.6,1.5),at(44.3,.6,1.5),at(44.3,.6,20.5),at(44.3,-.6,20.5)],TRIM);
   }
-  if(v.alt<25)for(const[lx,ly]of[[25,0],[-2,-12],[-2,12]]){localBox(F,lx,ly,1.2,1.2,2,5,'#4a5054');localBox(F,lx,ly,4,1.8,0,3.2,'#181c1e');}
+  if(planeHeight(v)<25)for(const[lx,ly]of[[25,0],[-2,-12],[-2,12]]){localBox(F,lx,ly,1.2,1.2,2,5,'#4a5054');localBox(F,lx,ly,4,1.8,0,3.2,'#181c1e');}
 }
 function drawTowTruck(v,F,L,W,night){
   const body=rgbaColor(v.damage>.6?shade(v.color,.7):v.color);
@@ -1801,7 +1802,7 @@ function drawPed(p,lod){
     const h=k=>hash3(p.ri*131+k,Math.round(p.phase*1000),Math.round(p.speed*100));
     p.scale=.92+h(1)*.16;p.build=.9+h(2)*.24;p.longHair=h(3)<.38;p.sleeve=h(4)<.55;p.shoe=SHOES[Math.floor(h(5)*4)];
   }
-  const base=groundZ(p.x,p.y),ca=Math.cos(p.a),sa=Math.sin(p.a);
+  const base=p.z!==undefined?p.z:groundZ(p.x,p.y),ca=Math.cos(p.a),sa=Math.sin(p.a);
   if(lod===0&&p.down>0){worldBox({x:p.x+ca*0,y:p.y+sa*0},p.a,16,4,base+.5,base+2.6,p.shirt);return;}
   if(lod===0){worldBox(p,p.a,3,4.2,base,base+7.6,p.pants);worldBox(p,p.a,2.8,4.6,base+7.6,base+13.2,p.shirt);worldBox(p,p.a,2.3,2.2,base+13.4,base+16.8,p.skin,p.hair);return;}
   const sc=p.scale,bw=p.build,fw=[ca,sa,0],rt=[-sa,ca,0],hi=lod===2,n=hi?8:6;
@@ -1861,6 +1862,8 @@ function headlightPool(v,night){
   }
   emitLevel=0;
 }
+// someone standing up on a roof: their ground shadows would land on the street below
+const onHigh=p=>p.z!==undefined&&p.z-groundZ(p.x,p.y)>3;
 function blobShadow(x,y,a,L,W,color){
   const ca=Math.cos(a),sa=Math.sin(a),pts=[],hl=L/2+1.5,hw=W/2+1.5,cr=Math.min(hl,hw)*.45;
   const corners=[[hl-cr,hw],[-hl+cr,hw],[-hl,hw-cr],[-hl,-hw+cr],[-hl+cr,-hw],[hl-cr,-hw],[hl,-hw+cr],[hl,hw-cr]];
@@ -1934,7 +1937,7 @@ function drawSunShadows(c){
     if(v.type==='plane')sunShadow(rectFoot(v.x,v.y,v.a,sp.length*.9,sp.width*.85),lift+6,lift+12);
     else sunShadow(rectFoot(v.x,v.y,v.a,sp.length*.94,sp.width*.9),lift+2,lift+VEH_H[v.type]);
   }
-  const ped=(p,h)=>{if(d2(p.x,p.y)<700*700&&inFrustum(p.x,p.y,20+reach))sunShadow(discFoot(p.x,p.y,2.6),0,h);};
+  const ped=(p,h)=>{if(onHigh(p))return;if(d2(p.x,p.y)<700*700&&inFrustum(p.x,p.y,20+reach))sunShadow(discFoot(p.x,p.y,2.6),0,h);};
   for(const p of peds)if(!p.hidden&&!(p.down>0))ped(p,18.5);
   if(cameraMode==='third'&&!currentVehicle&&!riding)ped(localAvatar,18.5);
   for(const p of remotePlayers.values())if((p.vehicleId===null||p.vehicleId===undefined)&&!p.riding)ped(p,18.5);
@@ -2216,8 +2219,8 @@ function drawTranslucent(c) {
     else blobShadow(v.x, v.y, v.a, sp.length, sp.width, v.air ? 'rgba(8,12,14,.18)' : 'rgba(8,12,14,.34)');
   }
   for (const p of peds) if (!p.hidden && dist2(p.x, p.y) < 800 * 800 && inFrustum(p.x, p.y, 20)) blobShadow(p.x, p.y, p.a, 4, 5, 'rgba(8,12,14,.26)');
-  if (cameraMode === 'third' && !currentVehicle && !riding && dist2(localAvatar.x, localAvatar.y) < 800 * 800 && inFrustum(localAvatar.x, localAvatar.y, 22)) blobShadow(localAvatar.x, localAvatar.y, localAvatar.a, 4, 5, 'rgba(8,12,14,.30)');
-  for (const p of remotePlayers.values()) if ((p.vehicleId === null || p.vehicleId === undefined) && !p.riding && dist2(p.x, p.y) < 700 * 700 && inFrustum(p.x, p.y, 30)) blobShadow(p.x, p.y, p.a, 4, 5, 'rgba(8,12,14,.30)');
+  if (cameraMode === 'third' && !currentVehicle && !riding && !onHigh(localAvatar) && dist2(localAvatar.x, localAvatar.y) < 800 * 800 && inFrustum(localAvatar.x, localAvatar.y, 22)) blobShadow(localAvatar.x, localAvatar.y, localAvatar.a, 4, 5, 'rgba(8,12,14,.30)');
+  for (const p of remotePlayers.values()) if ((p.vehicleId === null || p.vehicleId === undefined) && !p.riding && !onHigh(p) && dist2(p.x, p.y) < 700 * 700 && inFrustum(p.x, p.y, 30)) blobShadow(p.x, p.y, p.a, 4, 5, 'rgba(8,12,14,.30)');
   if (n > .2) {
     for (let i = 0; i < lamps.length; i++) {
       const l = lamps[i];
@@ -2376,7 +2379,7 @@ function seatPoint(v,passenger=false){
 function cameraTarget(){
   const v=viewVeh();
   if(v)return seatPoint(v,riding);
-  return{x:me.x,y:me.y,z:groundZ(me.x,me.y)+16.5};
+  return{x:me.x,y:me.y,z:(me.z??groundZ(me.x,me.y))+16.5};
 }
 function cameraBuildingAt(x,y,z){
   const bucket=bgrid.get(hkey(Math.floor(x/BGRID),Math.floor(y/BGRID)));
@@ -2401,7 +2404,7 @@ function desiredCameraPose(){
     else if(v.type==='truck'||v.type==='tow'){distance=180;height=61;shoulder=12;}
     else{distance=148;height=52;shoulder=13;}
   }else{
-    focus={x:me.x,y:me.y,z:groundZ(me.x,me.y)+9.5};
+    focus={x:me.x,y:me.y,z:(me.z??groundZ(me.x,me.y))+9.5};
     heading=footLookYaw;
     distance=116;height=41;shoulder=15;
   }
@@ -2456,7 +2459,7 @@ function cameraState(){
   if(cameraMode==='first'){
     const pose=desiredCameraPose();
     const fs=Math.hypot(me.vx,me.vy),bob=fs>2?Math.sin(footBobTime)*Math.min(1,fs/48)*1.1:0;
-    const z=v?pose.z:groundZ(me.x,me.y)+15.6+bob;
+    const z=v?pose.z:(me.z??groundZ(me.x,me.y))+15.6+bob;
     const yaw=v?v.a+lookYaw:footLookYaw;
     const pitch=pose.pitch+(v?(v.pitch||0)*Math.cos(lookYaw)+(v.roll||0)*Math.sin(lookYaw):0);
     const roll=v?(v.roll||0)*Math.cos(lookYaw)-(v.pitch||0)*Math.sin(lookYaw):0;
@@ -2464,7 +2467,7 @@ function cameraState(){
   }
   const dx=(v?v.x:me.x)-camera.x,dy=(v?v.y:me.y)-camera.y;
   const yaw=Math.atan2(dy,dx);
-  const targetZ=v?vehBaseRaw(v)+(v.type==='plane'?9:(v.type==='bus'?16:12)):groundZ(me.x,me.y)+9.5;
+  const targetZ=v?vehBaseRaw(v)+(v.type==='plane'?9:(v.type==='bus'?16:12)):(me.z??groundZ(me.x,me.y))+9.5;
   const d=Math.max(1,Math.hypot(dx,dy));
   const focal=Math.min(cw,ch)*1.08*fovScale;
   const pitch=clamp((ch*.60-ch*.405)/focal+(targetZ-camera.z)/d+(viewPitch-.06),-.42,.12);
@@ -2763,7 +2766,7 @@ function updateHUD(dt) {
 function nearbyVehicle() {
   let best = null, bd = 60;
   for (const v of vehicles) {
-    if (v.hidden || v.alt > 10 || v.towed || v.service || v.pursuit || (v.occupied && !v.ai && mode === 'online' && remoteDriverOf(v))) continue;
+    if (v.hidden || (v.type === 'plane' && planeHeight(v) > 10) || Math.abs(vehicleFloorZ(v) - (me.z ?? groundZ(me.x, me.y))) > 25 || v.towed || v.service || v.pursuit || (v.occupied && !v.ai && mode === 'online' && remoteDriverOf(v))) continue;
     if (Math.abs(v.x - me.x) > 160 || Math.abs(v.y - me.y) > 160) continue;
     const d = Math.hypot(v.x - me.x, v.y - me.y) - TYPES[v.type].length * .5; if (d < bd) { bd = d; best = v; }
   }

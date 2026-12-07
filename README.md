@@ -1,4 +1,4 @@
-# Port Meridian v12.1.2 — Endless World
+# Port Meridian v12.1.3 — Endless World
 
 A procedurally generated, GTA III–style world in the browser, playable solo or with friends in the same seed. From v12, a seed is no longer one city: it is an endless land of cities, towns, villages and airfields, joined by highways and country roads through farmland and woods. Everything is built on the fly around each player, and the same seed always builds the same world.
 
@@ -233,7 +233,7 @@ What else to check:
 
 **Replacing v11.** Extract into a fresh folder, copy your `.env.docker` and music across, change the image tags to `v12.0` if you like, then `./scripts/build-docker.sh && ./scripts/run-docker.sh`.
 
-- **Protocol** is now `13` (12.0 was `9`, 12.0.1 `10`, 12.1 `11`, 12.1.1 `12`). A tab still running an older version gets the "reload" message.
+- **Protocol** is now `14` (12.0 was `9`, 12.0.1 `10`, 12.1 `11`, 12.1.1 `12`, 12.1.2 `13`). A tab still running an older version gets the "reload" message.
 - **Every seed is a new world.** Seeds now build the endless world, so a v11 city is not inside its v12 seed. Cash, garages and stats carry over. Race and ramp records are keyed differently, so v12 boards start empty while v11 rows stay in the database.
 - `PM_WEATHER` and `PM_FILL_DENSITY` work as before; density applies to every city and town.
 
@@ -376,7 +376,7 @@ The tests cover:
 - **Urban fill.**
   - Fences, wrecks and ground clutter are cosmetic: cars pass through them.
   - Parking-deck interiors can't be entered; drive up the ramp to the roof instead.
-  - On foot you can't climb onto deck roofs.
+  - On foot you can't climb onto roofs by yourself; you get up there by car (deck ramps) or by plane, and step out.
   - Steps are scenery: you walk through them at ground level.
 - **Street props.**
   - Once knocked, a prop is scenery: it doesn't block cars and isn't hit again.

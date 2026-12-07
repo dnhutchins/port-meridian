@@ -4,12 +4,19 @@
 // replay unacknowledged commands after a correction and land in the same place.
 import {
   TYPES, WORLD_LIMIT, clamp, angleWrap, hitBuilding, playerGround, groundZ, physGround,
-  surfaceOffset, vehCircles, rampAt
+  surfaceOffset, vehCircles, rampAt, roofAt
 } from './world.js';
 
 export const STUNT_G = 185;          // gravity in world units/s² (arcade-floaty, ~1.9 g)
 export const PLANE_CEILING = 2500;   // 250 m: clear of the tallest towers (~170 m)
 export const WORLD_TO_METERS = 0.1;
+// v12.1.3: roofs are solid for the plane. Its altitude is measured from the terrain; over a
+// building the lowest it can go is the roof (so it can land, taxi and take off up there).
+export function planeFloor(x, y) { const b = roofAt(x, y); return b ? Math.max(0, b.top + 1.3 - groundZ(x, y)) : 0; }
+export function planeHeight(v) { return (v.alt || 0) - planeFloor(v.x, v.y); }
+// Where someone on foot is standing (absolute height of their feet), and where a vehicle's floor is.
+export function footZ(P) { return P.z ?? groundZ(P.x, P.y); }
+export function vehicleFloorZ(v) { return v.type === 'plane' ? groundZ(v.x, v.y) + (v.alt || 0) : (v.z ?? groundZ(v.x, v.y)); }
 export const KMH_PER_WORLD_SPEED = WORLD_TO_METERS * 3.6;
 export const CMD_MAX_DT = 1 / 20;    // longer frames are split into several commands
 
@@ -36,7 +43,10 @@ function rampIndexAt(x, y) { const r = rampAt(x, y, 24); return r ? r.id : -1; }
 export function updateAttitude(v, dt, driven) {
   if (v.type === 'plane' || v.towed) return;
   if (v.z === undefined) initVehicleZ(v);
-  if (!driven) { v.z = physGround(v.x, v.y); v.surf += (surfaceOffset(v.x, v.y) - v.surf) * (1 - Math.exp(-dt * 14)); }
+  if (!driven) {   // parked: rest on whatever is under it (a roof it was left on, or the ground)
+    const G = v.z === undefined ? { g: physGround(v.x, v.y), surf: surfaceOffset(v.x, v.y) } : playerGround(v.x, v.y, v.z);
+    v.z = G.g; v.surf += (G.surf - v.surf) * (1 - Math.exp(-dt * 14));
+  }
   if (v.air) return;
   const k = 1 - Math.exp(-dt * 9);
   const s = TYPES[v.type], lf = s.length * .36, lw = s.width * .45, ca = Math.cos(v.a), sa = Math.sin(v.a);
@@ -101,14 +111,16 @@ export function stepVehicle(v, cmd, dt, hooks) {
     if (cmd.run) v.speed *= Math.exp(-dt * 1.6);
     const steerFactor = .2 + Math.min(1, Math.abs(v.speed) / 210) * .8;
     v.a = angleWrap(v.a + v.steer * s.turn * steerFactor * dt * (v.speed < 0 ? -1 : 1));
-    if (cmd.hb && v.speed > 110) v.alt = clamp(v.alt + 72 * dt, 0, PLANE_CEILING);
-    if (cmd.dn) v.alt = clamp(v.alt - 78 * dt, 0, PLANE_CEILING);
-    else if (v.alt > 0 && !cmd.hb) v.alt = clamp(v.alt - 7 * dt, 0, PLANE_CEILING);
-    if (v.alt > 0 && v.speed < 90) v.alt = Math.max(0, v.alt - 30 * dt);
-    const climb = cmd.hb && v.speed > 110 ? .16 : (cmd.dn && v.alt > 0 ? -.13 : 0);
-    v.pitch = ease(v.pitch || 0, v.alt > 2 ? climb : 0, 3);
+    const floor = planeFloor(v.x, v.y), top = Math.max(PLANE_CEILING, floor + 300);
+    if (v.alt < floor) v.alt = floor;
+    if (cmd.hb && v.speed > 110) v.alt = clamp(v.alt + 72 * dt, floor, top);
+    if (cmd.dn) v.alt = clamp(v.alt - 78 * dt, floor, top);
+    else if (v.alt > floor && !cmd.hb) v.alt = clamp(v.alt - 7 * dt, floor, top);
+    if (v.alt > floor && v.speed < 90) v.alt = Math.max(floor, v.alt - 30 * dt);
+    const h = v.alt - floor, climb = cmd.hb && v.speed > 110 ? .16 : (cmd.dn && h > 0 ? -.13 : 0);
+    v.pitch = ease(v.pitch || 0, h > 2 ? climb : 0, 3);
     // bank into the turn: steering toward the right-hand wing (+steer turns that way) drops that wing
-    v.roll = ease(v.roll || 0, v.alt > 4 ? -v.steer * .42 * Math.min(1, Math.abs(v.speed) / 250) : 0, 3);
+    v.roll = ease(v.roll || 0, h > 4 ? -v.steer * .42 * Math.min(1, Math.abs(v.speed) / 250) : 0, 3);
   } else if (!v.air) {
     if (v.damage >= 1) { v.throttle = 0; if (forward !== 0) hooks?.dead?.(v); }
     if (v.throttle > .015) v.speed = clamp(v.speed + s.acc * v.throttle * dt * (.6 + .4 * cond), -70, maxSp);
@@ -127,7 +139,7 @@ export function stepVehicle(v, cmd, dt, hooks) {
   }
   const nx = v.x + v.vx * dt, ny = v.y + v.vy * dt;
   let blocked = false;
-  if (v.type === 'plane') { const b = hitBuilding(nx, ny, 32, 25); blocked = !!b && groundZ(nx, ny) + v.alt < b.top + 6; }
+  if (v.type === 'plane') { const b = hitBuilding(nx, ny, 32, 25); blocked = !!b && groundZ(nx, ny) + v.alt < b.top - 2; }   // a wall only below the roofline
   else {
     const b = hitBuilding(nx, ny, s.length * .42, s.width * .45);
     blocked = !!b && v.z < b.top - 2;                                // below the roofline: it's a wall
@@ -141,6 +153,7 @@ export function stepVehicle(v, cmd, dt, hooks) {
   } else {
     v.y = clamp(ny, -LIM, LIM); v.x = clamp(nx, -LIM, LIM);
   }
+  if (v.type === 'plane') { const f = planeFloor(v.x, v.y); if (v.alt < f) v.alt = f; v.onRoof = f > 0 && v.alt - f < 2; }
   if (!v.air && hooks?.props) hooks.props(v);                      // street furniture (v10.1)
   if (v.type !== 'plane') { verticalPhysics(v, cmd, dt, hooks); updateAttitude(v, dt, true); }
   v.bumpCooldown -= dt;
@@ -159,9 +172,16 @@ export function stepFoot(P, cmd, dt, hooks) {
   const mag = Math.hypot(mx, my); if (mag > 1) { mx /= mag; my /= mag; }
   const maxSpeed = cmd.run ? FOOT_RUN : FOOT_WALK, moving = mag > 0, blend = 1 - Math.exp(-dt * (moving ? 9.5 : 12.5));
   P.vx += (mx * maxSpeed - P.vx) * blend; P.vy += (my * maxSpeed - P.vy) * blend;
-  const nx = P.x + P.vx * dt, ny = P.y + P.vy * dt, g0 = groundZ(P.x, P.y);
-  if (!hitBuilding(nx, P.y, 10, 9) && groundZ(nx, P.y) - g0 < 7) P.x = clamp(nx, -LIM, LIM); else P.vx = 0;
-  if (!hitBuilding(P.x, ny, 10, 9) && groundZ(P.x, ny) - groundZ(P.x, P.y) < 7) P.y = clamp(ny, -LIM, LIM); else P.vy = 0;
+  // v12.1.3: people have a height (P.z, feet). A roof is a floor once you're up on it; below its
+  // roofline a building is a wall; walk off an edge and you drop. P.z undefined = on the ground.
+  const nx = P.x + P.vx * dt, ny = P.y + P.vy * dt, z0 = footZ(P);
+  const under = (x, y) => { const G = playerGround(x, y, z0); return G.g + G.surf; };
+  const wall = (x, y) => { const b = hitBuilding(x, y, 10, 9); return !!b && z0 < b.top - 6; };
+  if (!wall(nx, P.y) && under(nx, P.y) - z0 < 7) P.x = clamp(nx, -LIM, LIM); else P.vx = 0;
+  if (!wall(P.x, ny) && under(P.x, ny) - z0 < 7) P.y = clamp(ny, -LIM, LIM); else P.vy = 0;
+  const g = under(P.x, P.y);
+  if (z0 > g + .5) { P.vz = (P.vz || 0) - STUNT_G * dt; P.z = z0 + P.vz * dt; if (P.z <= g) { P.z = g; P.vz = 0; } }
+  else { P.z = g; P.vz = 0; }
   if (hooks?.footProps) hooks.footProps(P);
 }
 
@@ -197,7 +217,7 @@ export function collidePair(a, o, oneSided = false) {
 // Keep a walker out of vehicle bodies.
 export function pushFootOutOfVehicles(P, list) {
   for (const o of list) {
-    if (Math.abs(o.x - P.x) > 90 || Math.abs(o.y - P.y) > 90 || o.alt > 10) continue;
+    if (Math.abs(o.x - P.x) > 90 || Math.abs(o.y - P.y) > 90 || Math.abs(vehicleFloorZ(o) - footZ(P)) > 25) continue;
     for (const c of vehCircles(o)) { const dx = P.x - c.x, dy = P.y - c.y, d = Math.hypot(dx, dy), m = c.r + 7; if (d < m && d > .001) { P.x = c.x + dx / d * m; P.y = c.y + dy / d * m; } }
   }
 }

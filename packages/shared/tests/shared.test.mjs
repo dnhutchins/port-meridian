@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../src/world.js';
-import { stepPlayer, captureVehicleState, restoreVehicleState, initVehicleZ, vehAxes, CMD_MAX_DT } from '../src/physics.js';
+import { stepPlayer, captureVehicleState, restoreVehicleState, initVehicleZ, vehAxes, planeHeight, CMD_MAX_DT } from '../src/physics.js';
 import { createSim, createPlayerState } from '../src/sim.js';
 import { writeVehicle, writePed, writeSelf, writeHeader, writePlayer, selfBytes, decodeSnapshot, snapshotOrigin, HEADER, VEH_REC, PED_REC, PLY_REC } from '../src/protocol.js';
 import { dailySeed, normalizeCitySeed, hashSeed } from '../src/index.js';
@@ -606,3 +606,84 @@ test('dirt tracks: houses and lots set back from the street are joined to a road
   assert.ok(!W.trees.some(t => W.onLane(t.x, t.y, 0)), 'no trees on the tracks');
 });
 function segD(p, a, b) { const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L2)); return Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t); }
+
+test('roofs are solid for the plane: land on one, taxi, take off again, or roll off the edge', () => {
+  W.buildWorld('harbor-falcon-42', { render: false });
+  const b = W.buildings.filter(q => !q.fill && q.kind === 'block' && q.w > 250 && q.h > 180 && q.H < 300).sort((p, q) => q.w * q.h - p.w * p.h)[0];
+  assert.ok(b, 'a big flat roof to land on');
+  const cx = b.x + b.w / 2, cy = b.y + b.h / 2, roofAlt = b.top + 1.3 - W.groundZ(cx, cy);
+  const pl = W.addVehicle('plane', cx - b.w / 2 + 60, cy, 0), P = createPlayerState({ id: 1 }); P.vehicle = pl;
+  Object.assign(pl, { alt: roofAlt + 150, speed: 0 });
+  const step = (c, n) => { for (let i = 0; i < n; i++) stepPlayer(P, { f: 0, s: 0, h: 0, run: false, hb: false, dn: false, ...c }, 1 / 30, {}); };
+  step({ dn: true }, 90);                                       // settle down onto the roof
+  const absZ = () => W.groundZ(pl.x, pl.y) + pl.alt;
+  assert.ok(Math.abs(absZ() - (b.top + 1.3)) < .5, `it rests on the roof (${(absZ() / 10).toFixed(1)} m vs roof ${(b.top / 10).toFixed(1)} m)`);
+  assert.ok(pl.onRoof, 'and knows it is on a roof');
+  assert.ok(Math.abs(planeHeight(pl)) < .5);
+  const x0 = pl.x; step({ f: .6 }, 45);
+  assert.ok(pl.x > x0 + 20, 'it can taxi across the roof (not stuck)');
+  assert.ok(absZ() >= b.top + .8, 'without sinking into it');
+  step({ f: 1, hb: true }, 60);                                 // and take off from it
+  assert.ok(planeHeight(pl) > 20, `airborne again (${(planeHeight(pl) / 10).toFixed(1)} m above the floor)`);
+  // a plane that somehow ended up inside a building is lifted out onto the roof
+  Object.assign(pl, { x: cx, y: cy, alt: 10, speed: 0, vx: 0, vy: 0 }); step({}, 2);
+  assert.ok(absZ() >= b.top + .8 && pl.onRoof, 'lifted out of the building');
+  // below the roofline a building is still a wall
+  Object.assign(pl, { x: b.x - 120, y: cy, a: 0, alt: 20, speed: 300, vx: 300, vy: 0, damage: 0 }); step({ f: 1 }, 30);
+  assert.ok(pl.x < b.x, 'flying low into the side of it stops you');
+});
+
+test('people on roofs: get out of the plane up there, walk about, step off the edge and drop', () => {
+  W.buildWorld('harbor-falcon-42', { render: false });
+  const sim = createSim({ offline: true, emit: () => {}, random: W.rngFactory(3) });
+  const P = sim.addPlayer({ id: 'local', name: 'T' }); let q = 0;
+  const run = (c, n) => { for (let i = 0; i < n; i++) { sim.queueCmds('local', [{ q: ++q, dt: 1 / 30, f: 0, s: 0, h: 0, ...c }]); sim.tick(1 / 30); } };
+  run({}, 2);
+  const b = W.buildings.filter(o => !o.fill && o.kind === 'block' && o.w > 250 && o.h > 180 && o.H > 80 && o.H < 300).sort((m, n) => n.w * n.h - m.w * m.h)[0];
+  const pl = W.vehicles.find(v => v.type === 'plane'), cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+  Object.assign(pl, { x: cx, y: cy, a: 0, alt: b.top + 1.3 - W.groundZ(cx, cy), speed: 0, vx: 0, vy: 0 });
+  P.vehicle = null; P.x = cx; P.y = cy; P.z = b.top + 1.3; sim.interact('local');
+  assert.equal(P.vehicle, pl, 'you can climb into a plane on the roof you are standing on');
+  run({}, 5); sim.interact('local');
+  assert.equal(P.vehicle, null, 'and get out again up there');
+  assert.ok(Math.abs(P.z - (b.top + 1.3)) < 1, `standing on the roof (${(P.z / 10).toFixed(1)} m, roof ${(b.top / 10).toFixed(1)} m)`);
+  run({ f: 1, h: Math.PI / 2 }, 20);                                   // stroll across the roof
+  assert.ok(W.inRect(P.x, P.y, b, 0) && Math.abs(P.z - (b.top + 1.3)) < 1, 'walking about on it');
+  run({ f: 1, h: 0, run: true }, 30 * 12);                             // run east until we go over the edge
+  const g = W.groundZ(P.x, P.y);
+  assert.ok(!W.inRect(P.x, P.y, b, 0) && P.z - g < 8, `dropped off the edge to the ground (${((P.z - g) / 10).toFixed(1)} m up)`);
+  // from the street, the building is a wall again and the plane up top is out of reach
+  const wx = b.x - 25; P.x = wx; P.y = cy; P.z = undefined; run({ f: 1, h: 0 }, 30);
+  assert.ok(P.x < b.x, 'a wall from street level');
+  P.x = pl.x - 40; P.y = pl.y; sim.interact('local');
+  assert.equal(P.vehicle, null, 'no climbing into a plane on the roof above you');
+});
+
+test('snapshot carries feet height for you and for other players', () => {
+  W.buildWorld('harbor-falcon-42', { render: false });
+  const P = createPlayerState({ id: 9 }); Object.assign(P, { x: 100, y: 200, z: 1234.5, vz: -3 });
+  const Q = createPlayerState({ id: 10 }); Object.assign(Q, { x: 120, y: 210 });
+  const size = HEADER + selfBytes(P) + 1 + 2 * PLY_REC + 2 + 2, buf = new ArrayBuffer(size), view = new DataView(buf);
+  writeHeader(view, 1, 1, 0, 0, 0, 0); let o = writeSelf(view, HEADER, P, 0, 0);
+  view.setUint8(o, 2); o += 1; writePlayer(view, o, P); o += PLY_REC; writePlayer(view, o, Q); o += PLY_REC;
+  view.setUint16(o, 0, true); o += 2; view.setUint16(o, 0, true); o += 2;
+  const s = decodeSnapshot(buf);
+  assert.ok(Math.abs(s.self.z - 1234.5) < .01 && Math.abs(s.self.vz + 3) < .01, 'own height and fall speed');
+  assert.ok(Math.abs(s.players[0].z - 1234.5) <= .5, 'another player up on a roof');
+  assert.equal(s.players[1].z, undefined, 'and one on the ground');
+});
+
+test('cars on roofs: drive up a parking deck, get out on the roof, get back in', () => {
+  const { sim, P, run } = wantedSim(6);
+  run({}, 3);
+  const car = sim.pkMap.get(W.SPAWN.pk); P.x = car.x + 15; P.y = car.y; sim.interact('local');
+  const r = W.DECK_RAMPS[0], b = W.buildings.find(q => q.id === r.deck), v = P.vehicle;
+  Object.assign(v, { x: r.x - r.ca * (r.len / 2 + 45), y: r.y - r.sa * (r.len / 2 + 45), a: r.h, speed: 60, vx: r.ca * 60, vy: r.sa * 60, z: undefined, air: false, damage: 0 });
+  let roof = false; for (let i = 0; i < 150 && !roof; i++) { run({ f: .6 }, 1); roof = v.onRoof && W.inRect(v.x, v.y, b, 0); }
+  assert.ok(roof, 'up on the deck');
+  run({ f: 0, run: true }, 45); sim.interact('local');
+  assert.equal(P.vehicle, null, 'out of the car on the roof');
+  assert.ok(Math.abs(P.z - (b.top + 1.3)) < 2, 'standing on the deck roof');
+  run({}, 10); sim.interact('local');
+  assert.equal(P.vehicle, v, 'and back in');
+});

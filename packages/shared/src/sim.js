@@ -6,7 +6,7 @@ import * as W from './world.js';
 import {
   stepPlayer, collidePair, pushFootOutOfVehicles, applyCrash, initVehicleZ, updateAttitude,
   WORLD_TO_METERS, CMD_MAX_DT, NEUTRAL_CMD
-, strideRate, setWetness } from './physics.js';
+, strideRate, setWetness, planeHeight, footZ, vehicleFloorZ } from './physics.js';
 import { weatherAt, fixedWeather, WEATHER_KINDS } from './weather.js';
 import { sanitizePlayerName } from './index.js';
 import { PROP_SPEC, PROP_RESPAWN, vehiclePropContacts, vehicleHitProp, footPropContacts, makeKnock } from './props.js';
@@ -90,7 +90,7 @@ export function createSim(opts = {}) {
   for (const u of W.loadedUnits()) onUnit('load', u);
   function dropVehicle(v, tell = true) {
     const i = vehicles.indexOf(v); if (i < 0) return;
-    if (v.driver) { const P = players.get(v.driver); if (P && P.vehicle === v) { P.vehicle = null; P.tp++; } }
+    if (v.driver) { const P = players.get(v.driver); if (P && P.vehicle === v) { P.vehicle = null; hop(P); } }
     vehicles.splice(i, 1); W.vehicleById.delete(v.id); vehIds.give(v.id); if (v.pk !== undefined && pkMap.get(v.pk) === v) pkMap.delete(v.pk);
     if (tell) broadcast({ t: 'despawn', id: v.id });
   }
@@ -157,11 +157,13 @@ export function createSim(opts = {}) {
   }
   function despawnVehicle(v) { dropVehicle(v, true); }
   const isFree = v => !v.driver && !v.towed && !v.service && !v.bot;
+  function hop(P) { P.tp++; P.z = undefined; P.vz = 0; }   // a teleport: back on the ground unless set after
   function nearestVehicle(P) {
     let best = null, bd = 60;
     for (const v of vehicles) {
-      if (v.alt > 10 || v.towed || v.service || v.bot || v.driver) continue;
+      if ((v.type === 'plane' && planeHeight(v) > 10) || v.towed || v.service || v.bot || v.driver) continue;
       if (Math.abs(v.x - P.x) > 200 || Math.abs(v.y - P.y) > 200) continue;
+      if (Math.abs(vehicleFloorZ(v) - footZ(P)) > 25) continue;   // not one on the street below your roof
       for (const c of W.vehCircles(v)) { const d = Math.hypot(P.x - c.x, P.y - c.y) - c.r; if (d < bd) { bd = d; best = v; } }
     }
     return best;
@@ -278,24 +280,26 @@ export function createSim(opts = {}) {
       if (t && Math.abs(t.speed) > 20) { toast(P, 'Wait for the truck to stop.'); return; }
       P.riding = false;
       if (t) { P.x = t.x + Math.cos(t.a + Math.PI / 2) * 30; P.y = t.y + Math.sin(t.a + Math.PI / 2) * 30; P.a = t.a; }
-      P.tp++; toast(P, 'You hop out of the tow truck.'); return;
+      hop(P); toast(P, 'You hop out of the tow truck.'); return;
     }
     if (!P.vehicle && P.tow && dist(P, P.tow.truck) < 60) {
       if (P.tow.phase === 'enroute') { toast(P, 'Let the driver hook up your car first.'); return; }
-      if (P.tow.phase === 'hook' || P.tow.phase === 'towing') { P.riding = true; P.tp++; toast(P, 'You climb into the passenger seat.'); return; }
+      if (P.tow.phase === 'hook' || P.tow.phase === 'towing') { P.riding = true; hop(P); toast(P, 'You climb into the passenger seat.'); return; }
     }
     if (P.vehicle) {
       const v = P.vehicle;
       if (P.frozen) { toast(P, 'Hold tight — the race is about to start.'); return; }
-      if (v.type === 'plane' && v.alt > 12) { toast(P, 'Land the aircraft before exiting.'); return; }
+      if (v.type === 'plane' && planeHeight(v) > 12) { toast(P, 'Land the aircraft before exiting.'); return; }
       if (v.air) { toast(P, 'Wait until you land.'); return; }
-      if (v.onRoof) { toast(P, "You can't get out up here — drive off the edge."); return; }
       if (Math.abs(v.speed) > 38) { toast(P, 'Slow down before getting out.'); return; }
-      const s = TYPES[v.type], out = s.width * .5 + 16;
-      let spot = null;
-      for (const side of [-1, 1]) { const x = v.x + Math.cos(v.a + Math.PI / 2) * out * side, y = v.y + Math.sin(v.a + Math.PI / 2) * out * side; if (!hitBuilding(x, y, 10, 9)) { spot = { x, y }; break; } }
-      if (!spot) spot = { x: v.x - Math.cos(v.a) * (s.length * .5 + 16), y: v.y - Math.sin(v.a) * (s.length * .5 + 16) };
-      P.x = clamp(spot.x, -LIM, LIM); P.y = clamp(spot.y, -LIM, LIM); P.vx = P.vy = 0; P.tp++;
+      // step out beside it, at its level: on a roof, onto the roof if there's room
+      const s = TYPES[v.type], out = (v.type === 'plane' ? 22 : s.width * .5) + 16, vz = vehicleFloorZ(v);
+      const level = (x, y) => { const G = W.playerGround(x, y, vz); return G.g + G.surf; };
+      const fits = (x, y, strict) => { const b = hitBuilding(x, y, 10, 9); if (b && vz < b.top - 6) return false; return !strict || Math.abs(level(x, y) - vz) < 7; };
+      const spots = [-1, 1].map(side => ({ x: v.x + Math.cos(v.a + Math.PI / 2) * out * side, y: v.y + Math.sin(v.a + Math.PI / 2) * out * side }));
+      spots.push({ x: v.x - Math.cos(v.a) * (s.length * .5 + 16), y: v.y - Math.sin(v.a) * (s.length * .5 + 16) });
+      const spot = spots.find(q => fits(q.x, q.y, true)) || spots.find(q => fits(q.x, q.y, false)) || { x: v.x, y: v.y };
+      P.x = clamp(spot.x, -LIM, LIM); P.y = clamp(spot.y, -LIM, LIM); P.vx = P.vy = 0; hop(P); P.z = vz; P.vz = 0;
       v.occupied = false; v.driver = null; v.speed = 0; v.throttle = 0; v.idleT = 0; P.vehicle = null; P.lastVehicle = v;
       toast(P, v.damage >= 1 ? 'Back on foot. Press C to call a tow.' : 'Back on foot.');
       return;
@@ -310,7 +314,7 @@ export function createSim(opts = {}) {
     else if (P.wanted.level && !P.wanted.seen && P.wanted.unseen > 3) { P.wanted.level--; P.wanted.heat = P.wanted.level ? STAR_HEAT[P.wanted.level] + 4 : 0; P.wanted.unseen = 0; emit(P.id, { t: 'fx', k: 'wanted', level: P.wanted.level }); toast(P, 'New wheels — the description on the radio no longer matches.'); }
     if (v.z === undefined) initVehicleZ(v);
     P.vehicle = v; P.lastVehicle = v; v.occupied = true; v.driver = P.id; v.steer = 0; v.throttle = 0; v.speed = 0; v.vx = v.vy = 0; v.idleT = 0;
-    P.x = v.x; P.y = v.y; P.tp++;
+    P.x = v.x; P.y = v.y; hop(P);
     if (v.type === 'plane') toast(P, 'Aircraft ready. Build speed down the runway, then hold SPACE to climb.');
     else if (v.owner === P.id) toast(P, `Your ${TYPES[v.type].label}.`);
     else toast(P, jacked ? `You jacked a ${TYPES[v.type].label}. The driver runs off.` : `You got into a ${TYPES[v.type].label}.`);
@@ -602,7 +606,7 @@ export function createSim(opts = {}) {
     if (car.towed) { car.towed = false; car.z = undefined; }
     truck.service = false; giveTruckToTraffic(truck);
     broadcast({ t: 'restyle', id: truck.id, color: truck.color, wheel: 0, service: false });
-    if (P.riding) { P.riding = false; P.x = truck.x - Math.sin(truck.a) * 24; P.y = truck.y + Math.cos(truck.a) * 24; P.tp++; }
+    if (P.riding) { P.riding = false; P.x = truck.x - Math.sin(truck.a) * 24; P.y = truck.y + Math.cos(truck.a) * 24; hop(P); }
     P.tow = null; if (msg) toast(P, msg);
   }
   function giveTruckToTraffic(truck) {
@@ -653,7 +657,7 @@ export function createSim(opts = {}) {
         tow.phase = 'hook'; tow.t = 0; tow.from = { x: car.x, y: car.y, a: car.a };
         if (P.vehicle === car) {
           P.vehicle = null; car.occupied = false; car.driver = null;
-          P.x = car.x + Math.cos(car.a + Math.PI / 2) * (TYPES[car.type].width * .5 + 16); P.y = car.y + Math.sin(car.a + Math.PI / 2) * (TYPES[car.type].width * .5 + 16); P.a = car.a; P.tp++;
+          P.x = car.x + Math.cos(car.a + Math.PI / 2) * (TYPES[car.type].width * .5 + 16); P.y = car.y + Math.sin(car.a + Math.PI / 2) * (TYPES[car.type].width * .5 + 16); P.a = car.a; hop(P);
         }
         toast(P, 'The driver is hooking up your car. Press E by the cab to ride along.');
       }
@@ -676,7 +680,7 @@ export function createSim(opts = {}) {
       poseCar(car, tow.from.x + (m.cx - tow.from.x) * e, tow.from.y + (m.cy - tow.from.y) * e, tow.from.a + angleWrap(m.heading - tow.from.a) * e, 1 - e);
       if (T >= 1) {
         car.towed = false; car.z = undefined; car.vx = car.vy = 0; P.stats.tows++;
-        if (P.riding) { P.riding = false; P.x = m.cx - Math.cos(m.heading) * 48 + Math.sin(m.heading) * 30; P.y = m.cy - Math.sin(m.heading) * 48 - Math.cos(m.heading) * 30; P.a = Math.atan2(m.cy - P.y, m.cx - P.x); P.vx = P.vy = 0; P.tp++; }
+        if (P.riding) { P.riding = false; P.x = m.cx - Math.cos(m.heading) * 48 + Math.sin(m.heading) * 30; P.y = m.cy - Math.sin(m.heading) * 48 - Math.cos(m.heading) * 30; P.a = Math.atan2(m.cy - P.y, m.cx - P.x); P.vx = P.vy = 0; hop(P); }
         toast(P, repairAt(P, m, car) + ' It is waiting on the pad.'); chime(P);
         truck.service = false; giveTruckToTraffic(truck); P.tow = null;
         broadcast({ t: 'restyle', id: truck.id, color: truck.color, wheel: 0, service: false });
@@ -965,7 +969,7 @@ export function createSim(opts = {}) {
     if (P.tow) cancelTow(P, null);
     const civic = W.nearestCivic(P.x, P.y), ns = civic ? nearestRoadSample(civic.x + civic.w / 2, civic.y + civic.h / 2, 1500) : nearestRoadSample(P.x, P.y, 800);
     if (ns) { const r = roadPaths[ns.ri], p = sampleRoad(r, ns.s); P.x = p.x - p.ty * (r.half + 14); P.y = p.y + p.tx * (r.half + 14); }
-    P.vx = P.vy = 0; P.tp++;
+    P.vx = P.vy = 0; hop(P);
     Object.assign(w, { heat: 0, level: 0, unseen: 0, seen: false, lastSeen: null, bustT: 0 });
     emit(P.id, { t: 'fx', k: 'busted', fine });
     toast(P, `BUSTED. The fine was $${fine}. You're released outside City Hall.`);
@@ -993,6 +997,7 @@ export function createSim(opts = {}) {
     const units = cops.map(b => b.vehicle); for (const B of roadblocks) for (const c of B.cars) if (Math.abs(c.x - q.x) < 120 && Math.abs(c.y - q.y) < 120) units.push(c);
     for (const cv of units) {
       const d = Math.hypot(cv.x - q.x, cv.y - q.y);
+      if (Math.abs(vehicleFloorZ(cv) - (P.vehicle ? vehicleFloorZ(P.vehicle) : footZ(P))) > 40) continue;   // a roof above (or below) them
       if (P.vehicle ? d < TYPES[cv.type].length / 2 + TYPES[P.vehicle.type].length / 2 + 16 && Math.abs(P.vehicle.speed) < 25 : d < 85 && Math.abs(cv.speed) < 40) { close = true; break; }
     }
     w.bustT = close ? w.bustT + dt * (P.vehicle ? 1 : 1.5) : Math.max(0, w.bustT - dt * 2);
@@ -1103,7 +1108,7 @@ export function createSim(opts = {}) {
       const P = players.get(id), v = P?.vehicle; if (!v) { act.members.delete(id); continue; }
       const row = Math.floor(k / 2), col = k % 2 ? 1 : -1, back = 40 + row * 70, ca = Math.cos(R.a), sa = Math.sin(R.a), side = col * 22;
       Object.assign(v, { x: R.x - ca * back - sa * side, y: R.y - sa * back + ca * side, a: R.a, speed: 0, vx: 0, vy: 0, z: undefined, air: false, steer: 0, throttle: 0 });
-      initVehicleZ(v); P.x = v.x; P.y = v.y; P.frozen = true; P.tp++; k++;
+      initVehicleZ(v); P.x = v.x; P.y = v.y; P.frozen = true; hop(P); k++;
     }
   }
   function updateRace(act, dt) {
