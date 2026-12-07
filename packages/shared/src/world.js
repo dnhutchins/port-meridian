@@ -81,7 +81,7 @@ let WORLD_SEED='',SEED_NUM=0,RENDER=true;
 function seedOf(a,b=0,c=0){let h=Math.imul(SEED_NUM^0x6d2b79f5,0x85ebca6b)|0;for(const v of[a>>>0,Math.floor(a/4294967296),b>>>0,c>>>0]){h=Math.imul(h^v,0x27d4eb2d);h^=h>>>15;}return h>>>0;}
 // unit numbers: type 0 settlement (i,j) · 1 highway east (i,j) · 2 highway south (i,j) · 3 chunk (cx,cy)
 const unitNum=(type,a,b)=>type*68719476736+(a+131072)*262144+(b+131072);
-const ID_SPAN=8192;   // local ids per unit (buildings, props, parked cars …)
+const ID_SPAN=65536;   // local ids per unit (buildings, props, parked cars …): a metro cell needs more than a city's 8192
 
 const SEED_ADJ=['amber','brisk','copper','dusky','emerald','foggy','golden','hazy','indigo','jade','keen','lunar','misty','neon','olive','rusty','salty','tidal','velvet','windy','quiet','bright','silver','crimson'];
 const SEED_NOUN=['harbor','falcon','ferry','lantern','marina','orchid','pier','quarry','raven','signal','tower','umbra','viaduct','wharf','yonder','zephyr','beacon','canal','delta','ember','summit','alley','bridge','comet'];
@@ -197,31 +197,60 @@ function terrainHeight(x,y){
 // SKELETON: settlements on a jittered lattice and the roads between them.
 // Pure functions of the seed and lattice coordinates, cached.
 // ===========================================================================
+// METROS: now and then (and always around Port Meridian) two or three neighbouring cells have
+// grown together into one metro area: one basin of city with a big downtown in the core cell,
+// smaller downtowns in the others, an arterial grid running right across it and suburbs filling
+// the space between. The lattice is cut into 4×4 blocks; a block holds at most one metro (so
+// they never touch), shaped as a pair, a line of three or an L of three.
+const METRO_B=4,METRO_P=.18,METROS=new Map();
+const METRO_SHAPES=[[[0,0],[1,0]],[[0,0],[0,1]],[[-1,0],[0,0],[1,0]],[[0,-1],[0,0],[0,1]],[[0,0],[1,0],[0,1]],[[0,0],[-1,0],[0,1]],[[0,0],[1,0],[0,-1]],[[0,0],[-1,0],[0,-1]]];
+function metroAt(bi,bj){
+  const k=hkey(bi,bj);if(METROS.has(k))return METROS.get(k);
+  const r=rngFactory(seedOf(unitNum(5,bi,bj),0x3e7a0));r();r();
+  const spawn=bi===0&&bj===0;let M=null;
+  if(spawn||r()<METRO_P){   // Port Meridian: the core with East and South Meridian
+    const shape=spawn?METRO_SHAPES[4]:METRO_SHAPES[Math.floor(r()*METRO_SHAPES.length)];
+    const ci=spawn?0:bi*METRO_B+Math.floor(r()*2),cj=spawn?0:bj*METRO_B+Math.floor(r()*2);   // offsets of ±1 stay in the block
+    M={key:'M:'+bi+':'+bj,ci,cj,cells:shape.map(([a,b])=>[ci+a,cj+b])};
+  }
+  if(METROS.size>4000)METROS.clear();
+  METROS.set(k,M);return M;
+}
+function metroOf(i,j){const M=metroAt(Math.floor((i+1)/METRO_B),Math.floor((j+1)/METRO_B));return M&&M.cells.some(c=>c[0]===i&&c[1]===j)?M:null;}
+const inMetro=(M,i,j)=>!!M&&M.cells.some(c=>c[0]===i&&c[1]===j);
 const SETTLE=new Map();
 function settlement(i,j){
   const key=hkey(i,j);let S=SETTLE.get(key);if(S)return S;
   const num=unitNum(0,i,j),r=rngFactory(seedOf(num,11));for(let k=0;k<5;k++)r();
-  const spawn=i===0&&j===0,Sc=CITY_SCALE;
-  const jx=(r()-.5)*.3,jy=(r()-.5)*.3,cx=(i+(spawn?0:jx))*SET_CELL,cy=(j+(spawn?0:jy))*SET_CELL;
-  const roll=r(),kind=spawn?'city':roll<.3?'city':roll<.62?'town':roll<.76?'airfield':'village';
-  const span=kind==='city'?[4,6]:kind==='town'?[2,3]:[1,1];
+  const spawn=i===0&&j===0,Sc=CITY_SCALE,M=metroOf(i,j),mcore=!!M&&M.ci===i&&M.cj===j;
+  const jx=(r()-.5)*.3,jy=(r()-.5)*.3,cx=(i+(spawn||M?0:jx))*SET_CELL,cy=(j+(spawn||M?0:jy))*SET_CELL;
+  const roll=r(),kind=spawn||M?'city':roll<.3?'city':roll<.62?'town':roll<.76?'airfield':'village';
+  const span=M?(mcore?[6,8]:[3,5]):kind==='city'?[4,6]:kind==='town'?[2,3]:[1,1];
   const cols=span[0]+Math.floor(r()*(span[1]-span[0]+1)),rows=span[0]+Math.floor(r()*(span[1]-span[0]+1));
   const sx=(kind==='city'?430+r()*90:kind==='town'?380+r()*70:320+r()*50)*Sc,sy=(kind==='city'?430+r()*80:kind==='town'?380+r()*70:320+r()*50)*Sc;
   const gw=cols*sx,gh=rows*sy,x0=cx-gw/2,y0=cy-gh/2,ext=230*Sc;
   const roadXs=Array.from({length:cols+1},(_,k)=>x0+k*sx),roadYs=Array.from({length:rows+1},(_,k)=>y0+k*sy);
   const phX=roadXs.map(()=>r()*6),phY=roadYs.map(()=>r()*6);
   const margin=kind==='city'?6500:kind==='airfield'?8100:kind==='town'?2400:1500;   // cities and airfields leave room for an airport
-  const box={x:x0-ext-margin,y:y0-ext-margin,w:gw+2*ext+2*margin,h:gh+2*ext+2*margin};
-  const name=spawn?'PORT MERIDIAN':kind==='airfield'?(pick(NAME_A,r)+' '+pick(TOWN_SUFFIX.airfield,r)).toUpperCase():(pick(NAME_A,r)+(kind==='town'?'':' ')+pick(TOWN_SUFFIX[kind],r).toLowerCase()).toUpperCase();
-  const base=clamp(rawTerrain(cx,cy),10,1100),relief=kind==='city'?.38:kind==='town'?.5:kind==='airfield'?.15:.65;
+  let box={x:x0-ext-margin,y:y0-ext-margin,w:gw+2*ext+2*margin,h:gh+2*ext+2*margin};
+  if(M){   // a metro cell fills its lattice cell; toward the countryside it stops 1.2 km short
+    const H=SET_CELL/2,inW=inMetro(M,i-1,j)?0:1200,inE=inMetro(M,i+1,j)?0:1200,inN=inMetro(M,i,j-1)?0:1200,inS=inMetro(M,i,j+1)?0:1200;
+    box={x:cx-H+inW,y:cy-H+inN,w:2*H-inW-inE,h:2*H-inN-inS};
+  }
+  const coreName=M&&!mcore?settlement(M.ci,M.cj).name:null;
+  const name=coreName?(i<M.ci?'WEST':i>M.ci?'EAST':j<M.cj?'NORTH':'SOUTH')+' '+coreName.split(' ').pop():spawn?'PORT MERIDIAN':kind==='airfield'?(pick(NAME_A,r)+' '+pick(TOWN_SUFFIX.airfield,r)).toUpperCase():(pick(NAME_A,r)+(kind==='town'?'':' ')+pick(TOWN_SUFFIX[kind],r).toLowerCase()).toUpperCase();
+  // a metro is one basin: every cell eased toward the core's level, the hills kept gentle
+  const base=clamp(rawTerrain(M?M.ci*SET_CELL:cx,M?M.cj*SET_CELL:cy),10,1100),relief=M?.3:kind==='city'?.38:kind==='town'?.5:kind==='airfield'?.15:.65;
   // the built-up area the land is eased toward (the box adds room for an airport and outskirts)
-  const cm=kind==='city'?900:kind==='town'?700:500,core={x:x0-ext-cm,y:y0-ext-cm,w:gw+2*ext+2*cm,h:gh+2*ext+2*cm};
-  const outer=clamp(.3+.45/hilliness(biomeAt(cx,cy)),relief,.75);
-  S={i,j,num,key:'S:'+i+':'+j,kind,spawn,cx,cy,cols,rows,sx,sy,roadXs,roadYs,phX,phY,ext,box,core,name,base,relief,outer,pads:[]};
+  const cm=kind==='city'?900:kind==='town'?700:500;
+  const core=M?{x:box.x+900,y:box.y+900,w:box.w-1800,h:box.h-1800}:{x:x0-ext-cm,y:y0-ext-cm,w:gw+2*ext+2*cm,h:gh+2*ext+2*cm};
+  const outer=M?.34:clamp(.3+.45/hilliness(biomeAt(cx,cy)),relief,.75);
+  S={i,j,num,key:'S:'+i+':'+j,kind,spawn,cx,cy,cols,rows,sx,sy,roadXs,roadYs,phX,phY,ext,box,core,name,base,relief,outer,pads:[],
+    metro:M?{key:M.key,role:mcore?'core':'sat',name:mcore?name:coreName,cells:M.cells}:null};
   S.streets=gridStreets(S);
   const mid=Math.floor(roadYs.length/2),midC=Math.floor(roadXs.length/2),row=S.streets.find(g=>g.row===mid),col=S.streets.find(g=>g.col===midC);
   S.gates={W:row.pts[0],E:row.pts[row.pts.length-1],N:col.pts[0],S:col.pts[col.pts.length-1],row:mid,col:midC};
-  if(kind==='city'||kind==='airfield'){   // every site settlementLayout may pick for the airport
+  if((kind==='city'&&!(M&&!mcore))||kind==='airfield'){   // every site settlementLayout may pick for the airport (a metro's is in its core)
     const gy0=roadYs[0]-ext,gy1=roadYs[roadYs.length-1]+ext,ccx=(roadXs[0]+roadXs[roadXs.length-1])/2,P=150;
     for(const c of[{x:ccx+1200,y:gy0-400-AIR_H},{x:ccx-1200-AIR_W,y:gy0-400-AIR_H},{x:ccx+1200,y:gy1+400},{x:ccx-1200-AIR_W,y:gy1+400}])S.pads.push({x:c.x-P,y:c.y-P,w:AIR_W+2*P,h:AIR_H+2*P});
   }
@@ -308,13 +337,23 @@ function roadPathOK(pts){
     if(!inRect(p.x,p.y,B,-120))return false;
     if(inRect(p.x,p.y,airport,70)||inRect(p.x,p.y,dtBox,-5))return false;
     if(nearForeign(p.x,p.y,46))return false;
+    if(UNIT.keep&&UNIT.keep.some(R=>inRect(p.x,p.y,R)))return false;
   }
   return true;
 }
 // Fraction of a candidate path (ignoring its first/last stretch) that runs within `gap` of an existing road.
+// The road-point grid grows with roadPaths (rebuilt when roads were taken back), so a metro's
+// thousand side streets don't each re-index every road.
+let crowdGrid=null,crowdN=0,crowdRef=null,crowdLast=null;
+function crowdIndex(){
+  const cell=120;
+  if(crowdRef!==roadPaths||crowdN>roadPaths.length||(crowdN&&roadPaths[crowdN-1]!==crowdLast)){crowdGrid=new Map();crowdN=0;crowdRef=roadPaths;}
+  for(;crowdN<roadPaths.length;crowdN++){const r=roadPaths[crowdN];if(!r)continue;for(const p of r.pts){const k=hkey(Math.floor(p.x/cell),Math.floor(p.y/cell));let a=crowdGrid.get(k);if(!a)crowdGrid.set(k,a=[]);a.push(p);}}
+  crowdLast=roadPaths[crowdN-1];
+  return crowdGrid;
+}
 function crowding(pts,gap){
-  const cell=120,grid=new Map();
-  for(const r of roadPaths)for(const p of r.pts){const k=hkey(Math.floor(p.x/cell),Math.floor(p.y/cell));let a=grid.get(k);if(!a)grid.set(k,a=[]);a.push(p);}
+  const cell=120,grid=crowdIndex();
   let close=0,n=0;
   for(let i=0;i<pts.length;i++){
     const p=pts[i];if(i<4||i>pts.length-5)continue;n++;
@@ -378,6 +417,7 @@ function* buildRoadNetwork(S,rng){
     for(let i=0;i<=n;i++){const t=i/n;pts.push({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t});}
     roadPaths.push({pts,width:84,kind:'local',name:airport.name.replace(/ AIRPORT$/,'')+' AIRPORT DRIVE'});
   }
+  if(S.metro)yield* buildMetroGrid(S,rng);
   // Side streets branch off the arterials into each district.
   const arterials=roadPaths.filter(r=>!r.grid&&!r.foreign);
   for(const d of DISTRICTS){yield 'side';for(let k=0,m=d.type==='industrial'?3:3+Math.floor(rng()*3);k<m;k++){
@@ -389,6 +429,54 @@ function* buildRoadNetwork(S,rng){
   }}
 }
 
+// A metro's arterial grid: avenues every 240 m both ways, aligned to the world so they run
+// straight on into the next cell of the metro (and join up there), kept out of the downtown grid,
+// the airport, parks and yards and off the highways' line; then curving residential streets
+// branch off them into every superblock, which the parcels fill.
+const METRO_GRID=2400;   // UNIT.keep: superblocks a metro cell keeps open for shopping centres (no side streets, no houses)
+function* buildMetroGrid(S,rng){
+  const B=UNIT.box,M=metroAt(Math.floor((S.i+1)/METRO_B),Math.floor((S.j+1)/METRO_B)),Sc=CITY_SCALE;
+  const lim={x:B.x+(inMetro(M,S.i-1,S.j)?0:500),y:B.y+(inMetro(M,S.i,S.j-1)?0:500)};
+  lim.w=B.x+B.w-(inMetro(M,S.i+1,S.j)?0:500)-lim.x;lim.h=B.y+B.h-(inMetro(M,S.i,S.j+1)?0:500)-lim.y;
+  const hw=roadPaths.filter(r=>r.foreign);
+  const bad=(x,y,tx,ty)=>!inRect(x,y,lim)||inRect(x,y,dtBox,70)||inRect(x,y,airport,160)||inRect(x,y,yard,40)||inRect(x,y,civic,40)||parks.some(p=>inRect(x,y,p,40))||
+    forSamplesNear(x,y,150,o=>{const R=roadPaths[o.ri];return !!R&&R.foreign&&Math.abs(o.tx*tx+o.ty*ty)>.7&&Math.hypot(o.x-x,o.y-y)<R.width*.5+90;});
+  const G=METRO_GRID,made=[];
+  // three superblocks kept open (no side streets into them) for shopping centres
+  const blocks=[];
+  for(let kx=Math.ceil(lim.x/G);(kx+1)*G<=lim.x+lim.w;kx++)for(let ky=Math.ceil(lim.y/G);(ky+1)*G<=lim.y+lim.h;ky++){
+    const R={x:kx*G+150,y:ky*G+150,w:G-300,h:G-300};
+    if(rectsOverlap(R,dtBox,200)||rectsOverlap(R,airport,200)||rectsOverlap(R,yard,100)||rectsOverlap(R,civic,100)||parks.some(p=>rectsOverlap(R,p,100)))continue;
+    blocks.push({R,k:rng()});
+  }
+  blocks.sort((a,b)=>a.k-b.k);UNIT.keep=blocks.slice(0,3).map(b=>b.R);rng();
+  for(const vert of[true,false]){
+    const a0=vert?lim.x:lim.y,a1=a0+(vert?lim.w:lim.h),b0=vert?lim.y:lim.x,b1=b0+(vert?lim.h:lim.w);
+    for(let k=Math.ceil(a0/G);k*G<=a1;k++){
+      const major=k%3===0,w=major?112:94,ph=hash3(k,vert?1:2,SEED_NUM%9973)*6;let run=[];
+      const flush=()=>{if(run.length>=6){const r={pts:run,width:w,kind:major?'boulevard':'avenue'};roadPaths.push(r);made.push(r);}run=[];};
+      for(let b=Math.ceil(b0/60)*60;b<=b1;b+=60){
+        const o=14*Math.sin(b/1300+ph),x=vert?k*G+o:b,y=vert?b:k*G+o;
+        if(bad(x,y,vert?0:1,vert?1:0))flush();else run.push({x,y});
+      }
+      flush();
+      yield 'metro grid';
+    }
+  }
+  // residential streets off the avenues, curving into the blocks
+  let n=0;
+  for(const r of made){
+    let len=0;for(let k=1;k<r.pts.length;k++)len+=Math.hypot(r.pts[k].x-r.pts[k-1].x,r.pts[k].y-r.pts[k-1].y);
+    for(let s=240+rng()*160;s<len-240;s+=400+rng()*300){
+      const k=Math.min(r.pts.length-2,Math.floor(s/60)),p=r.pts[k],q=r.pts[k+1],l=Math.hypot(q.x-p.x,q.y-p.y)||1,both=rng()<.35,side=rng()<.5?-1:1;
+      for(const sd of both?[-1,1]:[side]){
+        const nx=-(q.y-p.y)/l*sd,ny=(q.x-p.x)/l*sd,L=(240+rng()*280)*Sc;
+        tryRoad(p,{x:p.x+nx*L,y:p.y+ny*L},rng,66+rng()*12,'local',.3);
+      }
+      if(++n%40===0)yield 'metro streets';
+    }
+  }
+}
 // Road samples live in a spatial hash. They drive building/tree clearance,
 // junction detection for traffic, and intersection-aware sidewalks.
 const SAMPLE_STEP=12,HASH=48;
@@ -672,7 +760,7 @@ function randomRoadPoint(r=rand){
 // ===========================================================================
 function overlapsReserved(x,y,w,h){
   const hit=r=>x<r.x+r.w&&x+w>r.x&&y<r.y+r.h&&y+h>r.y;
-  return hit(airport)||parks.some(hit)||hit(civic);
+  return hit(airport)||parks.some(hit)||hit(civic)||(!!UNIT.keep&&UNIT.keep.some(hit));
 }
 function overlapsBuilding(x,y,w,h,pad=22){
   if(bgrid.size){
@@ -704,7 +792,7 @@ function addBuilding(b){
     if(b.kind!=='warehouse'&&hh(8)<.5)b.props.push({t:'hut',x:b.x+b.w*.72,y:b.y+b.h*.3,w:14,h:12,col:shade(b.color,.9)});
     if(b.kind==='block'&&b.levels>=3&&hh(9)<.4)b.props.push({t:'tank',x:b.x+b.w*.3,y:b.y+b.h*.68,r:7});
   }
-  buildings.push(b);if(bgrid.size)gridBuilding(bgrid,b);
+  buildings.push(b);gridBuilding(bgrid,b);   // always: the grid answers overlapsBuilding exactly as a scan of every building would, without the scan
 }
 function buildCity(S){
   const palettes=['#78858a','#8c9694','#9a8d7d','#6f8289','#a19a8c','#727c80','#8a887e','#67777a'];
@@ -809,7 +897,17 @@ const ORGANIC_PARCELS={
   industrial:[['containers',.12],['storage',.1],['depot',.12],['lumber',.06],['tanks',.05],['site',.04],['trailers',.03]],
   arterial:[['gas',.12],['strip',.12],['motel',.08],['dealer',.08],['diner',.1],['site',.03]]
 };
-function organicFree(R){return!overlapsReserved(R.x,R.y,R.w,R.h)&&!overlapsBuilding(R.x,R.y,R.w,R.h,10)&&!xOutside(R.x,R.y,R.w,R.h)&&rectClearOfRoads(R.x,R.y,R.w,R.h,24)&&!LOTS.some(l=>overlapRect(R,l,8))&&!inRect(R.x+R.w/2,R.y+R.h/2,dtBox,60);}
+// Lots in a grid that grows with LOTS (rebuilt if lots were taken back): parcels and plain
+// buildings check against it, so a building never lands on a playground or a patio.
+let lotGrid=null,lotN=0,lotRef=null,lotLast=null;const LOT_CELL=400;
+function lotsOverlap(R,pad){
+  if(lotRef!==LOTS||lotN>LOTS.length||(lotN&&LOTS[lotN-1]!==lotLast)){lotGrid=new Map();lotN=0;lotRef=LOTS;}
+  for(;lotN<LOTS.length;lotN++){const l=LOTS[lotN];for(let gx=Math.floor(l.x/LOT_CELL);gx<=Math.floor((l.x+l.w)/LOT_CELL);gx++)for(let gy=Math.floor(l.y/LOT_CELL);gy<=Math.floor((l.y+l.h)/LOT_CELL);gy++){const k=hkey(gx,gy);let a=lotGrid.get(k);if(!a)lotGrid.set(k,a=[]);a.push(l);}}
+  lotLast=LOTS[lotN-1];
+  for(let gx=Math.floor((R.x-pad)/LOT_CELL);gx<=Math.floor((R.x+R.w+pad)/LOT_CELL);gx++)for(let gy=Math.floor((R.y-pad)/LOT_CELL);gy<=Math.floor((R.y+R.h+pad)/LOT_CELL);gy++){const a=lotGrid.get(hkey(gx,gy));if(a)for(const l of a)if(overlapRect(R,l,pad))return true;}
+  return false;
+}
+function organicFree(R){return!overlapsReserved(R.x,R.y,R.w,R.h)&&!overlapsBuilding(R.x,R.y,R.w,R.h,10)&&!xOutside(R.x,R.y,R.w,R.h)&&rectClearOfRoads(R.x,R.y,R.w,R.h,24)&&!lotsOverlap(R,8)&&!inRect(R.x+R.w/2,R.y+R.h/2,dtBox,60);}
 function* addOrganicDistricts(){
   const palettes=['#8a918b','#a29b8c','#7c8b8a','#9b8f80','#74858b','#b0a48f','#7d8178'],B=UNIT.box,suburbStep=150;
   const pr=rngFactory(seedOf(UNIT.num,0x9a7ce1));   // the parcels' own stream: the plain buildings keep theirs
@@ -851,7 +949,7 @@ function* addOrganicDistricts(){
           const deep=Math.abs(nx)>Math.abs(ny)?bw:bh,setback=road.half+[40,30,70,110][attempt]+(industrial?40:0)+deep/2;
           cx=p.x+nx*side*setback;cy=p.y+ny*side*setback;
           bx=cx-bw/2;by=cy-bh/2;
-          found=!overlapsReserved(bx,by,bw,bh)&&!overlapsBuilding(bx,by,bw,bh)&&!xOutside(bx,by,bw,bh)&&rectClearOfRoads(bx,by,bw,bh,24);
+          found=!overlapsReserved(bx,by,bw,bh)&&!overlapsBuilding(bx,by,bw,bh)&&!xOutside(bx,by,bw,bh)&&rectClearOfRoads(bx,by,bw,bh,24)&&!lotsOverlap({x:bx,y:by,w:bw,h:bh},6);
         }
         if(!found)continue;
         step=Math.max(step,(Math.abs(nx)>Math.abs(ny)?bh:bw)+30);
@@ -860,7 +958,7 @@ function* addOrganicDistricts(){
         addBuilding({x:bx,y:by,w:bw,h:bh,color:pick(palettes),levels,roof:rand(),kind:industrial?'warehouse':(highrise?'tower':'block')});
         if(!industrial&&!suburb&&rand()<.45){
           const w2=130+rand()*130,h2=130+rand()*140,back=(Math.abs(nx)>Math.abs(ny)?bw+w2:bh+h2)*.5+60+rand()*40,c2x=cx+nx*side*back,c2y=cy+ny*side*back;
-          if(!overlapsReserved(c2x-w2/2,c2y-h2/2,w2,h2)&&!overlapsBuilding(c2x-w2/2,c2y-h2/2,w2,h2)&&!xOutside(c2x-w2/2,c2y-h2/2,w2,h2)&&!inRect(c2x,c2y,dtBox)&&rectClearOfRoads(c2x-w2/2,c2y-h2/2,w2,h2,26))
+          if(!overlapsReserved(c2x-w2/2,c2y-h2/2,w2,h2)&&!overlapsBuilding(c2x-w2/2,c2y-h2/2,w2,h2)&&!xOutside(c2x-w2/2,c2y-h2/2,w2,h2)&&!inRect(c2x,c2y,dtBox)&&rectClearOfRoads(c2x-w2/2,c2y-h2/2,w2,h2,26)&&!lotsOverlap({x:c2x-w2/2,y:c2y-h2/2,w:w2,h:h2},6))
             addBuilding({x:c2x-w2/2,y:c2y-h2/2,w:w2,h:h2,color:pick(palettes),levels:Math.max(1,levels+(rand()<.5?1:-1)),roof:rand(),kind:'block'});
         }
         if(rand()>(suburb?.35:.6)&&levels<4){
@@ -1135,7 +1233,7 @@ function seedParked(S){
     let x=1900;const out=airport.flip?Math.PI/2:-Math.PI/2;   // noses toward the taxiway
     for(let k=0;k<planes;k++){x+=75;const p=at(x,1250);parkCar('plane',p.x,p.y,out,pick(['#e2e7e8','#e9e2d1','#d9e1e6','#f0e6c8'],rand));x+=75;}
     for(let k=0;k<jets;k++){x+=100;const p=at(x,1280);parkCar('jet',p.x,p.y,out,pick(['#eef0f0','#e8e4da','#dfe6ea','#2b343b'],rand));x+=100;}
-    for(const P of airport.pads){if(rand()<.85)parkCar('heli',P.x+P.w/2,P.y+P.h/2,Math.PI/2,pick(['#c23b32','#2f5d8a','#e8c547','#eef0f0','#2f3a40','#3f7a52'],rand));}
+    for(const[k,P]of airport.pads.entries()){if(k===0||rand()<.85)parkCar('heli',P.x+P.w/2,P.y+P.h/2,Math.PI/2,pick(['#c23b32','#2f5d8a','#e8c547','#eef0f0','#2f3a40','#3f7a52'],rand));}
   }
   const lot=S.spawn&&airport.lot&&LOTS.find(l=>l.airport);
   if(lot&&lot.stalls.length>2){
@@ -1390,6 +1488,8 @@ function* buildFill(S){
   if(FILL_KEEP<=0)return;
   const fr=rngFactory(seedOf(UNIT.num,0x6f11a5)),B=UNIT.box,mallCap=S.kind==='city'?2:S.kind==='town'&&fr()<.35?1:0;
   // 1) shopping centres: the biggest open sites outside downtown get a big box behind a big car park
+  // (a metro cell's kept superblocks are open for them from here on, and for the rest of the fill)
+  UNIT.keep=null;
   let malls=0;const sites=[];
   if(mallCap)for(let gx=B.x+300;gx<B.x+B.w-300;gx+=210){for(let gy=B.y+300;gy<B.y+B.h-300;gy+=210){
     const ak=areaKind(gx,gy);if(ak==='downtown'||ak==='park'||ak==='airport'||ak==='industrial')continue;
@@ -1738,7 +1838,7 @@ function settlementLayout(S,rng){
   const B=UNIT.box,inner={x:B.x+300,y:B.y+300,w:B.w-600,h:B.h-600},forbidden=[dtBox];
   const free=(r,pad)=>inRect(r.x,r.y,inner)&&inRect(r.x+r.w,r.y+r.h,inner)&&!forbidden.some(f=>rectsOverlap(r,f,pad))&&!parks.some(p=>rectsOverlap(r,p,pad))&&rectClearOfRoads(r.x,r.y,r.w,r.h,90);
   const placeRect=(w,h,pad)=>{for(let t=0;t<300;t++){const r={x:inner.x+rng()*(inner.w-w),y:inner.y+rng()*(inner.h-h),w,h};if(free(r,pad))return r;}return null;};
-  if(S.kind==='airfield'||S.kind==='city'){   // every city has its airport on the edge of town, as Port Meridian always did
+  if(S.kind==='airfield'||(S.kind==='city'&&!(S.metro&&S.metro.role==='sat'))){   // every city has its airport on the edge of town (a metro: its core)
     // a 680 m runway, beside the town on its north or south side, clear of the highway
     // that leaves by the middle street; the terminal side faces the town.
     const aw=AIR_W,ah=AIR_H,gy0=roadYs[0]-S.ext,gy1=roadYs[roadYs.length-1]+S.ext,ccx=(roadXs[0]+roadXs[roadXs.length-1])/2;
@@ -1757,10 +1857,10 @@ function settlementLayout(S,rng){
     const big=S.kind==='city',r=placeRect((big?1000:560)*Sc,(big?760:440)*Sc,250*Sc);
     if(r){Object.assign(yard,r);forbidden.push(yard);}
   }
-  const extra=S.kind==='city'?1+Math.floor(rng()*2):S.kind==='town'&&rng()<.4?1:0;
+  const extra=S.metro?3+Math.floor(rng()*3):S.kind==='city'?1+Math.floor(rng()*2):S.kind==='town'&&rng()<.4?1:0;
   for(let i=0;i<extra;i++){const sz=S.kind==='city'?(500+rng()*500)*Sc:(350+rng()*300)*Sc,r=placeRect(sz,sz*(.7+rng()*.5),200*Sc);if(r)parks.push({...r,name:genName(rng,used,['PARK','GARDENS','COMMON','WOODS'])});}
   if(yard.w>0)DISTRICTS.push({x:yard.x+yard.w/2,y:yard.y+yard.h/2,type:'industrial',name:genName(rng,used,['YARDS','WORKS','DOCKS','FLATS'])});
-  const maxD=S.kind==='city'?10:S.kind==='town'?4:2,spacing=(S.kind==='city'?1100:S.kind==='town'?800:600)*Sc;
+  const maxD=S.metro?30:S.kind==='city'?10:S.kind==='town'?4:2,spacing=(S.metro?900:S.kind==='city'?1100:S.kind==='town'?800:600)*Sc;
   for(let t=0;t<900&&DISTRICTS.length<maxD;t++){
     const p={x:inner.x+rng()*inner.w,y:inner.y+rng()*inner.h};
     if(inRect(p.x,p.y,dtBox,250*Sc)||inRect(p.x,p.y,airport,150*Sc)||nearForeign(p.x,p.y,200)||DISTRICTS.some(d=>Math.hypot(d.x-p.x,d.y-p.y)<spacing))continue;

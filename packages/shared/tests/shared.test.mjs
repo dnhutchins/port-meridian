@@ -224,7 +224,9 @@ test('wanted: jack a police car from its officer, run its siren, and it stays yo
   let cop = null;
   for (let i = 0; i < 30 * 60 && !cop; i++) {
     run({}, 1);
-    const B = sim.bots.find(b => b.mode === 'police' && Math.abs(b.vehicle.speed) < 25 && Math.hypot(b.vehicle.x - P.x, b.vehicle.y - P.y) < 70);
+    const reach = W.shopAt(P.x, P.y) ? 30 : 70;   // by a shop door, E holds the shop up unless a car is right there
+    const near = v => Math.hypot(v.x - P.x, v.y - P.y);   // and E takes the nearest vehicle, so no passing car in between
+    const B = sim.bots.find(b => b.mode === 'police' && Math.abs(b.vehicle.speed) < 25 && near(b.vehicle) < reach && W.vehicles.every(o => o === b.vehicle || near(o) > near(b.vehicle) + 25));
     if (B) cop = B.vehicle;
   }
   assert.ok(cop, 'a police unit pulls up');
@@ -941,4 +943,35 @@ test('car parks: get out on a level and on the roof, walk about, get back in', (
   assert.ok(Math.abs(P.z - h1) < 3, `standing on level 1, not the roof or the street (z ${P.z?.toFixed(1)})`);
   run({ f: 1, h: Math.atan2(D.uy, D.ux) }, 30);
   assert.ok(Math.abs(P.z - h1) < 3 && W.inRect(P.x, P.y, b, 0), 'walks along the level under the floor above');
+});
+
+test('metros: Port Meridian and a rare few spread over two or three cells, one continuous city', () => {
+  W.buildWorld('harbor-falcon-42', { render: false });
+  const S = (i, j) => W.settlement(i, j), pm = S(0, 0);
+  assert.ok(pm.metro && pm.metro.role === 'core' && pm.name === 'PORT MERIDIAN');
+  assert.deepEqual(pm.metro.cells, [[0, 0], [1, 0], [0, 1]], 'the core with East and South Meridian');
+  assert.equal(S(1, 0).name, 'EAST MERIDIAN'); assert.equal(S(0, 1).name, 'SOUTH MERIDIAN');
+  assert.ok(S(1, 0).kind === 'city' && S(1, 0).metro.role === 'sat' && S(1, 0).pads.length === 0, 'satellites are cities without an airport');
+  assert.equal(pm.box.x + pm.box.w, S(1, 0).box.x, 'the boxes meet edge to edge'); assert.equal(pm.box.y + pm.box.h, S(0, 1).box.y);
+  assert.ok(pm.cols >= 6 && S(1, 0).cols <= 5, 'a big downtown in the core, smaller ones around it');
+  // rare, never touching another metro
+  let cells = 0, inMetro = 0;
+  for (let i = -24; i < 24; i++) for (let j = -24; j < 24; j++) {
+    const M = S(i, j).metro; cells++; if (!M) continue; inMetro++;
+    for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const N = S(i + a, j + b).metro; assert.ok(!N || N.key === M.key, 'metros never touch'); }
+    assert.ok(M.cells.length >= 2 && M.cells.length <= 3);
+  }
+  assert.ok(inMetro / cells > .015 && inMetro / cells < .08, `rare: ${inMetro} of ${cells} cells`);
+  // one city: the avenues run on into the next cell and join up there, and one level of ground
+  W.ensureAround([{ x: 15000, y: 0 }], 2000);
+  const A = W.unitOf('S:0:0'), B = W.unitOf('S:1:0');
+  assert.ok(A.state === 'ready' && B.state === 'ready');
+  const edge = 15000, endsOn = u => u.roads.flatMap(r => [r.pts[0], r.pts[r.pts.length - 1]]).filter(p => Math.abs(p.x - edge) < 1);
+  const ea = endsOn(A), eb = endsOn(B), met = ea.filter(p => eb.some(q => Math.hypot(p.x - q.x, p.y - q.y) < 1));
+  assert.ok(met.length >= 6, `avenues meet across the edge (${met.length})`);
+  const joined = A.roads.filter(r => r.junctions.some(j => B.roads.some(q => q.index === j.to)));
+  assert.ok(joined.length >= 6, 'and are joined for traffic');
+  assert.ok(Math.abs(S(1, 0).base - pm.base) < 1e-9, 'one basin: every cell eased toward the core level');
+  for (const u of [A, B]) assert.equal(u.buildings.filter(b => b.mall).length, 2, 'two shopping centres in every cell');
+  assert.ok(A.buildings.length > 4000 && B.buildings.length > 4000, 'densely built');
 });

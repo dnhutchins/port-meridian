@@ -773,6 +773,22 @@ function doorOpen(a,b){
   return true;
 }
 function doorClose(){dith0=dith1=0;}
+// Coarse spatial index (1.6 km cells) of the loaded world's static lists (road pieces, buildings,
+// trees, lamps), rebuilt when a unit loads or unloads: a frame visits only the cells in reach and
+// in view, not every one of a metro's hundred thousand road pieces.
+let worldVer=0;const VIS=new Map(),VCELL=1600;
+function visible(name,list,R,pos){
+  let G=VIS.get(name);
+  if(!G||G.ver!==worldVer||G.list!==list||G.n!==list.length){
+    const cells=new Map();
+    for(const it of list){const p=pos(it),k=(Math.floor(p[0]/VCELL)+32768)*65536+Math.floor(p[1]/VCELL)+32768;let a=cells.get(k);if(!a)cells.set(k,a=[]);a.push(it);}
+    G={ver:worldVer,list,n:list.length,cells:[...cells].map(([k,items])=>({cx:(Math.floor(k/65536)-32768+.5)*VCELL,cy:(k%65536-32768+.5)*VCELL,items}))};VIS.set(name,G);
+  }
+  const c=activeCamera,out=[];
+  for(const C of G.cells){if(Math.hypot(C.cx-c.x,C.cy-c.y)>R+VCELL||!inFrustumFar(C.cx,C.cy,VCELL*.75+600,R+VCELL))continue;for(const it of C.items)out.push(it);}
+  return out;
+}
+const posXY=t=>[t.x,t.y],posBox=b=>[b.x+b.w/2,b.y+b.h/2],posPiece=p=>[p.mx,p.my];
 const FADE_MS=1400;   // a town that has just finished loading fades its detail on over this long
 const unitFade=(u,t)=>u&&u.loadedAt!==undefined?smooth01((t-u.loadedAt)/FADE_MS):1;
 // share of the screen door the detailed world keeps as it nears DRAW_FAR (the far layer has the rest)
@@ -1059,7 +1075,28 @@ function worldBox(center,heading,length,width,z0,z1,color,topColor=null,tex=null
 function vnoise(x,y,k=7){const ix=Math.floor(x),iy=Math.floor(y),fx=x-ix,fy=y-iy,sx=fx*fx*(3-2*fx),sy=fy*fy*(3-2*fy);
   const a=hash3(ix,iy,k),b=hash3(ix+1,iy,k),c=hash3(ix,iy+1,k),d=hash3(ix+1,iy+1,k);return a+(b-a)*sx+(c-a)*sy+(a-b-c+d)*sx*sy;}
 const TCOL_CACHE=new Map();
+// Inside a metro the ground between the streets is yards, drives and roofs, not fields: tint it
+// toward a dry suburban grey-beige (patchy, with greener stretches), so from the air a metro
+// reads as one continuous city. Per 1 km cell, cached; fades over the last 1.5 km of the metro.
+const URB_K=new Map(),URB_COL=new Map();
+function urbanK(x,y){
+  const ix=Math.floor(x/1000),iy=Math.floor(y/1000),key=ix*131072+iy;let k=URB_K.get(key);if(k!==undefined)return k;
+  const cx=(ix+.5)*1000,cy=(iy+.5)*1000,S=W.settlement(Math.round(cx/W.SET_CELL),Math.round(cy/W.SET_CELL));k=0;
+  if(S.metro&&inRect(cx,cy,S.box,0)){
+    const M=S.metro,edge=(dx,dy,dist)=>M.cells.some(q=>q[0]===S.i+dx&&q[1]===S.j+dy)?99999:dist;   // shared edges don't fade
+    const e=Math.min(edge(-1,0,cx-S.box.x),edge(1,0,S.box.x+S.box.w-cx),edge(0,-1,cy-S.box.y),edge(0,1,S.box.y+S.box.h-cy));
+    k=smooth01(e/1500)*(.65+.35*vnoise(cx*.00045,cy*.00045,23));
+  }
+  if(URB_K.size>60000)URB_K.clear();
+  URB_K.set(key,k);return k;
+}
 function terrainColor(h,x,y){
+  const base=terrainColor0(h,x,y),k=urbanK(x,y);if(k<.06)return base;
+  const q=Math.round(k*8),key=base+'|'+q;let col=URB_COL.get(key);
+  if(!col){col=mixHex(base,'#aaa595',q/8*.85);URB_COL.set(key,col);}
+  return col;
+}
+function terrainColor0(h,x,y){
   if(GLR)return terrainColorBase(h,false);   // the GPU shader does the variation per pixel
   const n=vnoise(x*.0023,y*.0023)*.65+vnoise(x*.009,y*.009,11)*.35,band=n<.36?0:n<.62?1:2,hb=Math.min(6,Math.floor(h/45));
   const key=hb*6+band*2+(n>.5?1:0);let col=TCOL_CACHE.get(key);if(col)return col;
@@ -1148,7 +1185,7 @@ function drawFarRoads(c){
 // record comes from the town itself once it has loaded (and is kept after it unloads), or from
 // the far worker, which builds towns on the horizon in the background. Until one arrives a
 // stand-in from the street grid fills in, and the real one fades over it.
-const FAR_REC=new Map(),FAR_REC_MAX=48,FAR_PX=2;   // blocks under ~2 px tall are left out
+const FAR_REC=new Map(),FAR_REC_MAX=48,FAR_PX=3;   // blocks under ~3 px tall are left out (fading out from 4.2 px)
 function farItemOf(b){
   if(b._far)return b._far;
   const sty=b.deck?4:b.kind==='tower'?2:(b.kind==='warehouse'||b.kind==='garage')?3:1,fh=sty===2?38:29,cx=b.x+b.w/2,cy=b.y+b.h/2;
@@ -1215,8 +1252,18 @@ function farRecord(data,at){
     if(f.sb&&!spire)crowns.push({x:f.cx,y:f.cy,z:f.top+13,w:(f.w-2*f.sb.ins)*.45+.6,h:(f.h-2*f.sb.ins)*.45+.6,col:rgbaColor(crownCol(f.id))});
   }
   const ap=data.airport?airportOf(data.airport,items):null;
+  // 4 km tiles (each with its own items, still sorted by size, lamps and streets) so the far layer
+  // can skip most of a metro-sized record at once
+  const tiles=new Map(),tileAt=(x,y)=>{const k=(Math.floor(x/4000)+32768)*65536+Math.floor(y/4000)+32768;let T=tiles.get(k);
+    if(!T)tiles.set(k,T={x0:Infinity,y0:Infinity,x1:-Infinity,y1:-Infinity,items:[],lamps:[],roads:[]});return T;};
+  const grow=(T,ax,ay,bx,by)=>{T.x0=Math.min(T.x0,ax);T.y0=Math.min(T.y0,ay);T.x1=Math.max(T.x1,bx);T.y1=Math.max(T.y1,by);};
+  for(const f of items){const T=tileAt(f.cx,f.cy);T.items.push(f);grow(T,f.x,f.y,f.x+f.w,f.y+f.h);}
+  for(let i=0;i<data.lamps.length;i+=4){const x=data.lamps[i],y=data.lamps[i+1],T=tileAt(x,y);T.lamps.push(i);grow(T,x,y,x,y);}
+  for(const r of data.roads){let ax=Infinity,ay=Infinity,bx=-Infinity,by=-Infinity;for(let i=0;i<r.pts.length;i+=3){ax=Math.min(ax,r.pts[i]);ay=Math.min(ay,r.pts[i+1]);bx=Math.max(bx,r.pts[i]);by=Math.max(by,r.pts[i+1]);}
+    const T=tileAt((ax+bx)/2,(ay+by)/2);T.roads.push(r);grow(T,ax-r.w,ay-r.w,bx+r.w,by+r.w);}
+  const tileList=[...tiles.values()].map(T=>({...T,cx:(T.x0+T.x1)/2,cy:(T.y0+T.y1)/2,rad:Math.hypot(T.x1-T.x0,T.y1-T.y0)/2+60}));
   const lampT=new Uint8Array(data.lamps.length/4);for(let i=0;i<lampT.length;i++)lampT[i]=lampType(data.lamps[i*4],data.lamps[i*4+1],data.lamps[i*4+3]);
-  return{key:data.key,items,lamps:data.lamps,lampT,roads:data.roads,beacons,crowns,ap,cx:(x0+x1)/2,cy:(y0+y1)/2,rad:Math.hypot(x1-x0,y1-y0)/2+60,at,used:at};
+  return{key:data.key,items,lamps:data.lamps,lampT,roads:data.roads,tiles:tileList,beacons,crowns,ap,cx:(x0+x1)/2,cy:(y0+y1)/2,rad:Math.hypot(x1-x0,y1-y0)/2+60,at,used:at};
 }
 function keepFarRecord(rec){
   FAR_REC.set(rec.key,rec);
@@ -1227,7 +1274,7 @@ function keepFarRecord(rec){
 // The far worker (far-worker.js). If workers aren't available the far layer still has stand-ins,
 // and every town you have been to keeps its real record.
 let farWorker=null,farGen=0,farSeeded=-1,farDensity='full',farWantKey='',farWantAt=0,farMissing=0,farMs=0;
-function farReset(density){FAR_REC.clear();SKYLINE.clear();farGen++;farDensity=density||'full';farWantKey='';}
+function farReset(density){FAR_REC.clear();SKYLINE.clear();URB_K.clear();worldVer++;farGen++;farDensity=density||'full';farWantKey='';}
 function farWorkerUp(){
   if(farWorker===null){
     try{
@@ -1289,40 +1336,50 @@ const FAR_BEACON=rgbaColor('#e0402f'),FAR_STREET=rgbaColor('#4f5356');
 // part); when the town is loaded, the detailed world owns [0,near) of each block and each lamp
 // (near grows as you close in and as freshly loaded detail fades on), so nothing doubles up.
 function drawFarRecord(L,c,R,lo,hi,ready,uf,lights){
-  const dc=Math.hypot(L.cx-c.x,L.cy-c.y),dmin=Math.max(1,dc-L.rad);
-  for(const f of L.items){
-    if(f.m*frameFocal<FAR_PX*dmin)break;   // sorted by size: the rest are smaller still
-    const d=Math.hypot(f.cx-c.x,f.cy-c.y);
-    if(d>R+f.rad||f.m*frameFocal<FAR_PX*d)continue;
-    let a=lo;if(ready){if(f.part&&d<DRAW_FAR+f.rad)continue;a=Math.max(a,uf*farBand(d));}
-    if(hi<=a||!inFrustumFar(f.cx,f.cy,f.rad,R)||!doorOpen(a,hi))continue;
-    drawFarBox(f,c,f.m*frameFocal<6*d);
-  }
-  doorClose();
-  // streets: strips, coarser with distance
-  for(const r of L.roads){
-    const P=r.pts,n=P.length/3,hw=r.w*.5;
-    for(let k=0;k<n-1;){
-      const ka=k,ax=P[k*3],ay=P[k*3+1],d=Math.hypot(ax-c.x,ay-c.y),step=Math.max(1,Math.min(8,Math.floor(d/5000))),j=Math.min(n-1,k+step);
-      const bx=P[j*3],by=P[j*3+1],mx=(ax+bx)/2,my=(ay+by)/2,dm=Math.hypot(mx-c.x,my-c.y),l=Math.hypot(bx-ax,by-ay)||1;k=j;
-      if((ready&&dm<DRAW_FAR-400)||dm>R||!inFrustumFar(mx,my,l,R))continue;
-      const nx=-(by-ay)/l*hw,ny=(bx-ax)/l*hw,za=P[ka*3+2]+5,zb=P[j*3+2]+5;
-      if(doorOpen(lo,hi))worldPolyT([{x:ax+nx,y:ay+ny,z:za},{x:bx+nx,y:by+ny,z:zb},{x:bx-nx,y:by-ny,z:zb},{x:ax-nx,y:ay-ny,z:za}],FAR_STREET,shadeN(0,0,1),null,4);
+  const share=hi-lo;
+  for(const T of L.tiles){   // 4 km tiles: whole tiles out of reach or view are skipped
+    const dt=Math.hypot(T.cx-c.x,T.cy-c.y);
+    if(dt-T.rad>R||!inFrustumFar(T.cx,T.cy,T.rad,R))continue;
+    const dmin=Math.max(1,dt-T.rad);
+    for(const f of T.items){
+      if(f.m*frameFocal<FAR_PX*dmin)break;   // sorted by size: the rest are smaller still
+      const d=Math.hypot(f.cx-c.x,f.cy-c.y),px=f.m*frameFocal/d;
+      if(d>R+f.rad||px<FAR_PX)continue;
+      let a=lo;if(ready){if(f.part&&d<DRAW_FAR+f.rad)continue;a=Math.max(a,uf*farBand(d));}
+      const b=lo+share*smooth01((px-FAR_PX)/(FAR_PX*.4));   // small far blocks fade out rather than pop
+      if(b<=a||!inFrustumFar(f.cx,f.cy,f.rad,R)||!doorOpen(a,b))continue;
+      drawFarBox(f,c,px<6);
     }
+    doorClose();
+    // streets: strips, coarser with distance
+    for(const r of T.roads){
+      if(ready&&dt+T.rad<DRAW_FAR-400)break;
+      const P=r.pts,n=P.length/3,hw=r.w*.5;
+      for(let k=0;k<n-1;){
+        const ka=k,ax=P[k*3],ay=P[k*3+1],d=Math.hypot(ax-c.x,ay-c.y),step=Math.max(1,Math.min(12,Math.floor(d/2500))),j=Math.min(n-1,k+step);
+        const bx=P[j*3],by=P[j*3+1],mx=(ax+bx)/2,my=(ay+by)/2,dm=Math.hypot(mx-c.x,my-c.y),l=Math.hypot(bx-ax,by-ay)||1;k=j;
+        if((ready&&dm<DRAW_FAR-400)||dm>R||!inFrustumFar(mx,my,l,R))continue;
+        const nx=-(by-ay)/l*hw,ny=(bx-ax)/l*hw,za=P[ka*3+2]+5,zb=P[j*3+2]+5;
+        if(doorOpen(lo,hi))worldPolyT([{x:ax+nx,y:ay+ny,z:za},{x:bx+nx,y:by+ny,z:zb},{x:bx-nx,y:by-ny,z:zb},{x:ax-nx,y:ay-ny,z:za}],FAR_STREET,shadeN(0,0,1),null,4);
+      }
+    }
+    doorClose();
+    if(!lights)continue;
+    // street lamps after dark (the real ones are drawn out to 4200, fading from 3600)
+    emitLevel=255;
+    const Lp=L.lamps;
+    for(const i of T.lamps){
+      const x=Lp[i],y=Lp[i+1],d=Math.hypot(x-c.x,y-c.y);if(d>R||d<300)continue;
+      const thin=d>6000?Math.pow(6000/d,1.25):1;if(thin<1&&hash3(i,L.items.length,5)>thin)continue;   // far out, fewer but bigger
+      let k=share;if(ready)k*=uf*smooth01((d-3600)/600)+(1-uf);
+      if(k<.05||!inFrustumFar(x,y,20,R))continue;
+      farLight(x,y,Lp[i+2],8*Math.sqrt(k/thin),LAMP_RGB[L.lampT[i>>2]],c,1.7/Math.sqrt(thin));
+    }
+    emitLevel=0;
   }
-  doorClose();
   if(!lights)return;
-  // street lamps after dark (the real ones are drawn out to 4200, fading from 3600)
-  emitLevel=255;
-  const Lp=L.lamps,share=hi-lo;
-  for(let i=0;i<Lp.length;i+=4){
-    const x=Lp[i],y=Lp[i+1],d=Math.hypot(x-c.x,y-c.y);if(d>R||d<300)continue;
-    let k=share;if(ready)k*=uf*smooth01((d-3600)/600)+(1-uf);
-    if(k<.05||!inFrustumFar(x,y,20,R))continue;
-    const thin=d>10000?10000/d:1;if(thin<1&&hash3(i,L.items.length,5)>thin)continue;   // far out, fewer but bigger
-    farLight(x,y,Lp[i+2],8*Math.sqrt(k/thin),LAMP_RGB[L.lampT[i>>2]],c,1.7/Math.sqrt(thin));
-  }
   // aircraft warning lights on the towers, flashing as up close
+  emitLevel=255;
   const tb=performance.now();
   for(const B of L.beacons){
     const d=Math.hypot(B.x-c.x,B.y-c.y);if(d>R||!inFrustumFar(B.x,B.y,10,R)||!beaconOn(B.id,tb))continue;
@@ -1590,7 +1647,7 @@ function drawJoint(pc,near,far){
   if(pc.miter)worldPolyT(pc.miter.map(q=>Z(q,4)),SIDEWALK,mul,slab,2.5,SLAB_D,SLAB_D);
 }
 function drawRoads(c){
-  for(const pc of roadPieces){
+  for(const pc of visible('pieces',roadPieces,DRAW_FAR,posPiece)){
     if(!inFrustum(pc.mx,pc.my,80))continue;
     const d=Math.hypot(pc.mx-c.x,pc.my-c.y);if(d>DRAW_FAR)continue;
     if(pc.joint){drawJoint(pc,d<1600,d>3800);continue;}
@@ -2233,7 +2290,7 @@ function drawLanes(c){
   }
 }
 function drawLots(c){
-  for(const L of W.LOTS){
+  for(const L of visible('lots',W.LOTS,DRAW_FAR+1200,posBox)){
     if(L.k==='yard')continue;
     const cx=L.x+L.w/2,cy=L.y+L.h/2,rad=Math.hypot(L.w,L.h)/2,d=Math.hypot(cx-c.x,cy-c.y)-rad;
     if(d>(L.k==='field'?DRAW_FAR:2600)||!inFrustum(cx,cy,rad+40))continue;
@@ -2284,7 +2341,7 @@ function fenceRuns(L,fn){
 }
 function drawFences(c){
   const tt=sigTime();
-  for(const L of W.LOTS){
+  for(const L of visible('lots',W.LOTS,2800,posBox)){
     const f=L.fence;if(!f||f==='none')continue;
     const cx=L.x+L.w/2,cy=L.y+L.h/2,d=Math.hypot(cx-c.x,cy-c.y)-Math.max(L.w,L.h)/2;if(d>(f==='hoarding'||f==='hedge'?1600:1100)||!inFrustum(cx,cy,Math.max(L.w,L.h)))continue;
     const near=d<450;
@@ -2331,7 +2388,7 @@ function drawFallenFence(L,f,g,fl,side){
   fp(P,col,up,.6);
 }
 function drawFenceMesh(c){
-  for(const L of W.LOTS){
+  for(const L of visible('lots',W.LOTS,2000,posBox)){
     if(L.fence!=='chain')continue;const cx=L.x+L.w/2,cy=L.y+L.h/2;if(Math.hypot(cx-c.x,cy-c.y)>900||!inFrustum(cx,cy,Math.max(L.w,L.h)))continue;
     fenceRuns(L,r=>{if(!r)return;const{x0,y0,x1,y1}=r,g0=terrainHeight(x0,y0),g1=terrainHeight(x1,y1);
       worldPolyT([{x:x0,y:y0,z:g0+.5},{x:x1,y:y1,z:g1+.5},{x:x1,y:y1,z:g1+12.2},{x:x0,y:y0,z:g0+12.2}],[150,160,165,.28],1,null,0);});
@@ -2747,7 +2804,7 @@ function drawBuildingShadows(c){
   const strength=smooth01((s[2]-.05)/.14)*.36*(env.shadowK??1);if(strength<.02)return;
   const color=`rgba(14,22,34,${strength.toFixed(3)})`;
   matLevel=255;
-  for(const b of buildings){
+  for(const b of visible('buildings',buildings,3900,posBox)){
     const cx=b.x+b.w/2,cy=b.y+b.h/2;if(Math.abs(cx-c.x)>2700||Math.abs(cy-c.y)>2700)continue;
     const st=buildingStyle(b),gmin=Math.min(b.g00,b.g10,b.g11,b.g01),Hh=b.top+(st.pitched?st.ridgeH*.55:0)-gmin;
     const ox=shadowDir.x*Hh,oy=shadowDir.y*Hh,len=Math.hypot(ox,oy);
@@ -2790,8 +2847,9 @@ function drawSunShadows(c){
   for(const p of peds)if(!p.hidden&&!(p.down>0))ped(p,18.5);
   if(cameraMode==='third'&&!currentVehicle&&!riding)ped(localAvatar,18.5);
   for(const p of remotePlayers.values())if((p.vehicleId===null||p.vehicleId===undefined)&&!p.riding)ped(p,18.5);
-  for(let i=0;i<lamps.length;i++){
-    const l=lamps[i];if(d2(l.x,l.y)>900*900||!inFrustum(l.x,l.y,60+reach)||(l.pid!==undefined&&knockOf(l.pid)))continue;
+  const vl=visible('lamps',lamps,900+reach,posXY);
+  for(let i=0;i<vl.length;i++){
+    const l=vl[i];if(d2(l.x,l.y)>900*900||!inFrustum(l.x,l.y,60+reach)||(l.pid!==undefined&&knockOf(l.pid)))continue;
     sunShadow(discFoot(l.x,l.y,.9,4),0,58);
   }
 }
@@ -2862,6 +2920,7 @@ function updateAmbient(dt){
   }
 }
 function onClientUnit(kind,u){
+  worldVer++;   // the spatial index (visible) rebuilds
   if(kind==='load'){
     if(u.S&&!FAR_REC.has(u.key))keepFarRecord(farRecord(farTownData(W,u),performance.now()));
     addStreetDetail(u);addLitterFor(u);addAmbientFor(u);
@@ -3096,7 +3155,7 @@ const HUBS = [[168, 176, 178, 1], [232, 238, 240, 1], [36, 40, 44, 1], [217, 178
 function drawObjects(c) {
   const night = env.night > .3, dist2 = (x, y) => (x - c.x) ** 2 + (y - c.y) ** 2;
   const tNow = performance.now();
-  for (const b of buildings) {
+  for (const b of visible('buildings', buildings, Math.max(DRAW_FAR, farReach), posBox)) {
     const x = b.x + b.w / 2, y = b.y + b.h / 2, rad = Math.max(b.w, b.h), d2 = dist2(x, y), u = b._u, town = !!(u && u.S), uf = unitFade(u, tNow);
     const bigFar = b.top - b.base > 55 || b.w * b.h > 9000;
     if (d2 > (DRAW_FAR + rad) ** 2) {
@@ -3120,10 +3179,10 @@ function drawObjects(c) {
     if ((swap || !town) && doorOpen(kd, top)) drawFarBlock(b);
     doorClose();
   }
-  for (const t of trees) { const d2 = dist2(t.x, t.y); if (inFrustum(t.x, t.y, 90) && d2 < 6800 * 6800 && doorOpen(0, unitFade(t._u, tNow) * (1 - smooth01((Math.sqrt(d2) - 6000) / 800)))) drawTree(t, c, d2); }
+  for (const t of visible('trees', trees, 6800, posXY)) { const d2 = dist2(t.x, t.y); if (inFrustum(t.x, t.y, 90) && d2 < 6800 * 6800 && doorOpen(0, unitFade(t._u, tNow) * (1 - smooth01((Math.sqrt(d2) - 6000) / 800)))) drawTree(t, c, d2); }
   doorClose();
   // lamps hand over to the far layer's points of light from 3600 out
-  { const tt = sigTime(); for (let i = 0; i < lamps.length; i++) { const l = lamps[i], d2 = dist2(l.x, l.y); if (!inFrustum(l.x, l.y, 70) || d2 > 4200 * 4200 || !doorOpen(0, unitFade(l._u, tNow) * (1 - smooth01((Math.sqrt(d2) - 3600) / 600)))) continue; const lp = l.pid !== undefined ? W.propOf(l.pid) : null, k = lp && knockOf(lp.id); if (k) drawProp(lp, propPose(lp, k, tt), night); else drawLamp(l, c, night); } }
+  { const tt = sigTime(), vl = visible('lamps', lamps, 4200, posXY); for (let i = 0; i < vl.length; i++) { const l = vl[i], d2 = dist2(l.x, l.y); if (!inFrustum(l.x, l.y, 70) || d2 > 4200 * 4200 || !doorOpen(0, unitFade(l._u, tNow) * (1 - smooth01((Math.sqrt(d2) - 3600) / 600)))) continue; const lp = l.pid !== undefined ? W.propOf(l.pid) : null, k = lp && knockOf(lp.id); if (k) drawProp(lp, propPose(lp, k, tt), night); else drawLamp(l, c, night); } }
   doorClose();
   drawDebris(c);
   drawClutter(c);
@@ -3170,8 +3229,9 @@ function drawTranslucent(c) {
   if (cameraMode === 'third' && !currentVehicle && !riding && !onHigh(localAvatar) && dist2(localAvatar.x, localAvatar.y) < 800 * 800 && inFrustum(localAvatar.x, localAvatar.y, 22)) blobShadow(localAvatar.x, localAvatar.y, localAvatar.a, 4, 5, 'rgba(8,12,14,.30)');
   for (const p of remotePlayers.values()) if ((p.vehicleId === null || p.vehicleId === undefined) && !p.riding && !onHigh(p) && dist2(p.x, p.y) < 700 * 700 && inFrustum(p.x, p.y, 30)) blobShadow(p.x, p.y, p.a, 4, 5, 'rgba(8,12,14,.30)');
   if (n > .2) {
-    for (let i = 0; i < lamps.length; i++) {
-      const l = lamps[i];
+    const vl = visible('lamps', lamps, 1100, posXY);
+    for (let i = 0; i < vl.length; i++) {
+      const l = vl[i];
       if (!inFrustum(l.x, l.y, 60) || dist2(l.x, l.y) > 1100 * 1100 || (l.pid !== undefined && knockOf(l.pid))) continue;
       const hx = l.x + l.dx * 12, hy = l.y + l.dy * 12; toneLevel = LAMP_TYPES[lampTypeOf(l)][0] << 3; lightPool(hx, hy, 48, Math.round(55 * n)); lightPool(hx, hy, 26, Math.round(70 * n)); toneLevel = 0;
     }

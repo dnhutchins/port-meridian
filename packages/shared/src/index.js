@@ -1,6 +1,6 @@
-export const GAME_VERSION = '15.9';
-export const PROTOCOL_VERSION = 21;
-export const GENERATOR_VERSION = 19;
+export const GAME_VERSION = '16.0';
+export const PROTOCOL_VERSION = 22;
+export const GENERATOR_VERSION = 20;
 export const CITY_LAYOUT_SCALE = 2.2; // town layouts are drawn up in 1/2.2 units and scaled by this
 export const WORLD_TO_METERS = 0.1;
 export const DEFAULT_CITY_SEED = 'port-meridian-12';

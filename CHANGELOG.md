@@ -1,5 +1,20 @@
 # Changelog
 
+## v16.0 — Metros
+
+Some places should be more than a city: a conurbation where towns have grown into each other and the space between them is all city. Port Meridian is now one, and now and then you'll fly over another.
+
+- **Metro areas.** Neighbouring lattice cells (two or three: a pair, a line or an L) grow into one metro. Each cell is a city filling its whole 3 km cell, edge to edge with the next, all eased toward one level (a basin). The core has a big downtown (6–8 blocks a side), the others smaller downtowns of their own (3–5), named after the core (EAST MERIDIAN, SOUTH MERIDIAN). The airport is in the core.
+  - An arterial grid: avenues every 240 m both ways (boulevards every third), aligned to the world so they run straight on into the next cell and join up there for traffic; curving residential streets branch off into every block. More districts and parks, and three superblocks per cell are kept open for shopping centres (two per cell).
+  - The highways between the cells are four-lane urban freeways all the way.
+  - The ground inside a metro is tinted dry suburban grey-beige (patchy), so from the air it reads as one city. At night it's a carpet of street lights in sodium and LED patches.
+  - **Port Meridian** is always a metro: Port Meridian with East Meridian (east) and South Meridian (south). The lattice is cut into 4×4 blocks, each holding at most one metro (so they never touch), with 18% odds; about one cell in thirty is part of one.
+- **Faster to build.** Building overlap checks during generation scanned every building (the building grid was left empty while a town was built); the grid is now kept live, with identical results. Road crowding and lot checks use growing grids too. A metro cell builds in about 1.6–3 s (render data included); Port Meridian's room builds in about 2.6 s on the server; a normal city builds about 20% faster than before.
+- **Cheaper to draw.** Road pieces, buildings, trees, lamps and lots are indexed in 1.6 km cells, so a frame visits only what's in reach and in view (a metro cell has 33,000 road pieces). Far records are split into 4 km tiles. Far blocks under ~3 px fade out (were 2 px), and far street lights thin out from 6 km (fewer, bigger).
+- Fixes: a plain building could land on a parcel's playground or patio (now lots are checked); police stopped half a block short of a suspect in a big downtown, steering straight at them through the buildings (they follow the roads until 26 m out); every airport's first helipad always has a helicopter.
+- Server tick: about 3.4 ms (from 2.6 ms) with the metro's denser streets.
+- **Protocol 22, generator 20:** client and server must both be 16.0. Port Meridian's ramps and races are new and some ramps elsewhere moved: clear jump and race records (README → Upgrading).
+
 ## v15.9 — Lights on the runway
 
 Coming in to land, the airport was hard to make out: its pavement only appeared within about 900 m, a piece at a time, and at night the runway was dark. Now the field is there from the horizon and lit like a real one.

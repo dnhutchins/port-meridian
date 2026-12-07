@@ -957,7 +957,9 @@ export function createSim(opts = {}) {
     if (!T || v.damage >= 1) return { ...NEUTRAL_CMD, hb: true };
     let tx = T.x + (T.vx || 0) * .35, ty = T.y + (T.vy || 0) * .35;
     const dT = Math.hypot(T.x - v.x, T.y - v.y);
-    if ((B.mode === 'pursuit' || B.mode === 'police') && dT > 650) {
+    // by road until close: police all the way to the kerb (a big downtown block would otherwise
+    // stand between them and a suspect one street over), a pursuit until it can chase directly
+    if ((B.mode === 'pursuit' && dT > 650) || (B.mode === 'police' && dT > 260)) {
       B.pathT -= dt;
       if (B.pathT <= 0 || !B.path.length) {
         B.pathT = 1.6;
