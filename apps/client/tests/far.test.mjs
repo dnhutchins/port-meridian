@@ -112,3 +112,34 @@ test('city lights: each building its own tone, areas lean warm or cool, lamps by
   assert.match(gl, /const vec3 TONES\[12\]/); assert.match(gl, /wc=winCol\(\(tb>>3\)&15,\(tb&128\)!=0,wi\)/, 'near windows coloured per tone');
   assert.match(gl, /vec3 wc=winCol\(tone,mixed,gq\)/, 'far windows the same');
 });
+
+test('airports: drawn from the far record at any distance, with a full set of lights', () => {
+  W.buildWorld('harbor-falcon-42', { render: false });
+  const u = W.unitOf('S:0:0'), d = farTownData(W, u), A = d.airport;
+  assert.ok(A && A.w > 0 && A.runway.w > A.runway.h && A.taxiway && A.pads.length === 2, 'the record carries the airport');
+  assert.deepEqual(structuredClone(A), A);
+  assert.doesNotMatch(fn('buildSurfaces'), /RUNWAYS|airport\.pads|'slabs',64\/90/, 'no longer drawn only within DRAW_FAR');
+  assert.match(fn('drawAirportGround'), /for\(const sf of ap\.surf\)apSurface\(sf,c,R\)/);
+  assert.match(game, /drawSurfaces\(c\); drawAirportGround\(c\);/);
+  // the light layout
+  const deps = { terrainHeight: W.terrainHeight, inRect: W.inRect };
+  const mk = new Function('terrainHeight', 'inRect', `const AP_SPAN=2400;\n${fn('airportSurfaces')}\n${fn('airportOf')}\nreturn airportOf;`);
+  const items = d.buildings.filter(b => b.kind === 'tower').map(b => ({ tower: true, cx: b.x + b.w / 2, cy: b.y + b.h / 2, x: b.x, y: b.y, top: b.top }));
+  const ap = mk(deps.terrainHeight, deps.inRect)(A, items), n = t => ap.lights.filter(l => l.t === t);
+  assert.equal(ap.posts.length, 24, 'approach lights: 12 bars each end');
+  assert.equal(n(6).length, 14, 'seven sequenced flashers each end');
+  assert.deepEqual([...new Set(n(6).map(l => l.a))].sort(), [0, 1, 2, 3, 4, 5, 6], 'flash order, outermost first');
+  assert.deepEqual(n(7).map(l => +l.a.toFixed(2)), [3.5, 3.17, 2.83, 2.5, 3.5, 3.17, 2.83, 2.5], 'PAPI: four units per end, 3.5° nearest the runway');
+  assert.equal(n(1).length, 22, 'threshold/end bars at both ends');
+  assert.ok(n(0).length >= 60 && n(8).length >= 60 && n(9).length === 24 && n(10).length === 5, 'edge, taxiway, helipad and flood lights');
+  assert.equal(n(11).length, 1, 'a rotating beacon on the control tower');
+  const R = A.runway;
+  for (const l of n(4)) assert.ok(l.x < R.x || l.x > R.x + R.w, 'approach lights stand outside the runway ends');
+  for (const l of n(4)) assert.ok(l.z >= W.terrainHeight(l.x, l.y) + 4, 'on posts above the ground');
+  // per-frame states
+  const g = fn('drawAirportLights');
+  assert.match(g, /case 1:col=\(c\.x-\(l\.a<0\?Rw\.x:Rw\.x\+Rw\.w\)\)\*l\.a>0\?AP_COL\.green:AP_COL\.red/, 'green from the approach, red from the runway');
+  assert.match(g, /case 7:\{const ang=Math\.atan2\(c\.z-l\.z,Math\.max\(1,d\)\)\*180\/Math\.PI;col=ang>l\.a\?AP_COL\.white:AP_COL\.red/, 'PAPI by your angle');
+  assert.match(g, /if\(!on&&ty!==7\)continue;/, 'PAPI lit by day');
+  assert.match(g, /emitLevel=255;matLevel=6;/); assert.match(gl, /if\(mat==6\) fg=fog\*fog\*0\.55;/, 'airfield lights cut through fog');
+});

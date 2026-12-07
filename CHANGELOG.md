@@ -1,5 +1,21 @@
 # Changelog
 
+## v15.9 — Lights on the runway
+
+Coming in to land, the airport was hard to make out: its pavement only appeared within about 900 m, a piece at a time, and at night the runway was dark. Now the field is there from the horizon and lit like a real one.
+
+- **Airports at every distance.** The apron, runway, taxiway and helipads are drawn from the town's far record at any range, with coarser cells further out, the same rects near and far, so there's nothing to hand over. On the ground it looks as before.
+- **Runway lighting** (at night, in fog and in storms):
+  - white edge lights every 20 m, blue on the taxiway, green rings round the helipads;
+  - threshold/end bars: green seen from the approach, red seen from the runway;
+  - centreline lights, red/white alternating then red over the last 90 m toward the end you're rolling to; touchdown-zone bars over the first 90 m;
+  - an approach light system at each end, 240 m out on posts, level with the threshold: centre bars, a crossbar at 100 m, red side rows near the runway, and seven sequenced flashers running in toward it twice a second;
+  - **PAPI**: four lights left of each runway end, white or red by your angle (3.5°, 3.17°, 2.83°, 2.5°): two white and two red is on the glide slope. Lit by day as well;
+  - floodlight masts along the apron with pools of white light, and a rotating beacon (white, then green) on the control tower.
+- Airfield lights cut through fog far better than anything else (a material of their own in the shader), so the approach lights show in murk.
+- Cost: an airport is about 550 lights; drawing them is a fraction of a millisecond.
+- Client only: works with a 15.5 to 15.8 server. Protocol 21, generator 19 as before.
+
 ## v15.8 — Every light its own
 
 Flying over a real city, the lights aren't one colour: buildings differ, neighbourhoods differ, and the street lighting changes from area to area. Now Port Meridian's do too.

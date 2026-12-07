@@ -29,5 +29,9 @@ export function farTownData(W, u) {
     out.forEach((p, i) => pts.set([p.x, p.y, W.terrainHeight(p.x, p.y)], i * 3));
     roads.push({ w: r.width, pts });
   }
-  return { key: u.key, buildings, lamps, roads };
+  // the airport (flat pad, runway, taxiway, helipads): drawn from here at every distance
+  const A = u.layout && u.layout.airport, R = (u.layout && u.layout.RUNWAYS) || [];
+  const rect = q => ({ x: q.x, y: q.y, w: q.w, h: q.h });
+  const airport = A && A.w > 0 && R.length >= 2 ? { ...rect(A), flip: !!A.flip, pads: (A.pads || []).map(rect), runway: rect(R[0]), taxiway: rect(R[1]) } : null;
+  return { key: u.key, buildings, lamps, roads, airport };
 }

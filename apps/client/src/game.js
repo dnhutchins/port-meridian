@@ -1214,8 +1214,9 @@ function farRecord(data,at){
     if(f.top-f.base>900){const i=(f.sb?f.sb.ins:0)+3;for(const[ax,ay]of[[f.x+i,f.y+i],[f.x+f.w-i,f.y+i],[f.x+i,f.y+f.h-i],[f.x+f.w-i,f.y+f.h-i]])beacons.push({x:ax,y:ay,z:f.top+3,id:f.id,s:2.4});}
     if(f.sb&&!spire)crowns.push({x:f.cx,y:f.cy,z:f.top+13,w:(f.w-2*f.sb.ins)*.45+.6,h:(f.h-2*f.sb.ins)*.45+.6,col:rgbaColor(crownCol(f.id))});
   }
+  const ap=data.airport?airportOf(data.airport,items):null;
   const lampT=new Uint8Array(data.lamps.length/4);for(let i=0;i<lampT.length;i++)lampT[i]=lampType(data.lamps[i*4],data.lamps[i*4+1],data.lamps[i*4+3]);
-  return{key:data.key,items,lamps:data.lamps,lampT,roads:data.roads,beacons,crowns,cx:(x0+x1)/2,cy:(y0+y1)/2,rad:Math.hypot(x1-x0,y1-y0)/2+60,at,used:at};
+  return{key:data.key,items,lamps:data.lamps,lampT,roads:data.roads,beacons,crowns,ap,cx:(x0+x1)/2,cy:(y0+y1)/2,rad:Math.hypot(x1-x0,y1-y0)/2+60,at,used:at};
 }
 function keepFarRecord(rec){
   FAR_REC.set(rec.key,rec);
@@ -1354,6 +1355,131 @@ function drawFarTowns(c){
   }
   if(high)farWant(want);else farMissing=0;
 }
+// ---- airports ------------------------------------------------------------------------------
+// An airport is drawn from its town's far record at every distance, the same rects near and far
+// (coarser cells further out), so it no longer builds itself as you come in and a pilot can pick
+// the field out from the horizon. At night and in murk it lights up: runway edge lights, threshold
+// (green from the approach) and end (red from the runway) bars, a centreline that turns red/white
+// then red toward the far end, touchdown-zone bars, an approach light system on posts with a
+// crossbar and red side rows, sequenced flashers running in toward the threshold, PAPI that
+// shows you white or red by your glide angle (day too), blue taxiway edges, green helipad rings,
+// floodlit aprons and a rotating white/green beacon on the control tower.
+function airportSurfaces(A){
+  const out=[[A.x,A.y,A.w,A.h,1.6,'#8e9696',1,'slabs',64/90]],R=A.runway,TW=A.taxiway;
+  for(const P of A.pads){   // helipad: concrete square, yellow border, white H
+    const cx=P.x+P.w/2,cy=P.y+P.h/2;
+    out.push([P.x,P.y,P.w,P.h,2.3,'#a8aba5',4,'concrete',64/40],
+      [P.x+8,P.y+8,P.w-16,6,3,'#d6b13c',8],[P.x+8,P.y+P.h-14,P.w-16,6,3,'#d6b13c',8],[P.x+8,P.y+8,6,P.h-16,3,'#d6b13c',8],[P.x+P.w-14,P.y+8,6,P.h-16,3,'#d6b13c',8],
+      [cx-34,cy-45,14,90,3.05,'#f0eddb',9],[cx+20,cy-45,14,90,3.05,'#f0eddb',9],[cx-20,cy-7,40,14,3.05,'#f0eddb',9]);
+  }
+  // runway: edge lines, centreline dashes, threshold bars at both ends; a taxiway with its yellow line
+  const cyR=R.y+R.h/2,n=Math.floor((R.w-900)/300),bars=[];
+  for(const x0 of[R.x+60,R.x+R.w-60-110])for(let k=0;k<8;k++){const off=(k-3.5)*(R.h-60)/8;bars.push([x0,cyR+off-8,110,14,3.1,'#f0eddb',9]);}
+  out.push([R.x,R.y,R.w,R.h,2.6,'#353e41',5,'asphalt',64/60],[TW.x,TW.y,TW.w,TW.h,2.6,'#465052',5,'asphalt',64/60],
+    [R.x+20,R.y+12,R.w-40,4,3.1,'#e0e2d8',9],[R.x+20,R.y+R.h-16,R.w-40,4,3.1,'#e0e2d8',9],...bars,
+    ...Array.from({length:n},(_,i)=>[R.x+450+i*300,cyR-4,150,8,3.1,'#f0eddb',9]),[TW.x+20,TW.y+TW.h/2-2,TW.w-40,4,3.1,'#d6b13c',9]);
+  return out;
+}
+// Light types: 0 edge, 1 threshold/end (a = end −1 west / +1 east), 2 centreline (a = s from the
+// west end), 3 touchdown zone, 4 approach (white), 5 approach side row (red), 6 sequenced flasher
+// (a = order, outermost first), 7 PAPI (a = angle in degrees, b = end), 8 taxiway edge, 9 helipad,
+// 10 floodlight, 11 rotating beacon.
+const AP_SPAN=2400;   // approach lights reach 240 m out from each threshold
+function airportOf(A,items){
+  const R=A.runway,TW=A.taxiway,cy=R.y+R.h/2,L=[],posts=[],masts=[];
+  const add=(x,y,t,a=0,b=0,z)=>L.push({x,y,z:z??terrainHeight(x,y)+3,t,a,b});
+  const ne=Math.round(R.w/200);for(let i=0;i<=ne;i++){const x=R.x+R.w*i/ne;add(x,R.y+6,0);add(x,R.y+R.h-6,0);}
+  for(const e of[-1,1]){const tx=e<0?R.x:R.x+R.w;for(let k=0;k<=10;k++)add(tx,R.y+15+k*(R.h-30)/10,1,e);}
+  for(let s=100;s<R.w;s+=100)add(R.x+s,cy,2,s);
+  for(const e of[-1,1])for(let s=100;s<=900;s+=100){const x=e<0?R.x+s:R.x+R.w-s;for(const side of[-1,1])for(let j=0;j<3;j++)add(x,cy+side*(30+j*6),3);}
+  const papiSide=A.flip?1:-1,papiEdge=papiSide<0?R.y:R.y+R.h;   // away from the taxiway
+  for(const e of[-1,1]){
+    const tx=e<0?R.x:R.x+R.w,tz=terrainHeight(tx,cy);
+    for(let s=200;s<=AP_SPAN;s+=200){   // the approach lights stay level with the threshold, on posts
+      const x=tx+e*s,g=terrainHeight(x,cy),z=Math.max(tz,g,terrainHeight(x,cy-64),terrainHeight(x,cy+64))+5;   // level with the threshold, clear of the ground under the whole bar
+      for(let j=-2;j<=2;j++)add(x,cy+j*7,4,0,0,z);
+      if(s===1000)for(const j of[-6,-5,-4,-3,3,4,5,6])add(x,cy+j*10,4,0,0,z);
+      if(s<=600)for(const side of[-1,1])for(let j=0;j<3;j++)add(x,cy+side*(40+j*7),5,0,0,z);
+      if(s>=1200)add(x,cy,6,(AP_SPAN-s)/200,0,z+5);
+      posts.push({x,y:cy,g,z,w:s===1000?124:s<=600?110:32});
+    }
+    for(let i=0;i<4;i++)add(tx-e*900,papiEdge+papiSide*(40+i*30),7,3.5-i/3,e,tz+6);
+  }
+  const nt=Math.round(TW.w/200);for(let i=0;i<=nt;i++){const x=TW.x+TW.w*i/nt;add(x,TW.y+4,8);add(x,TW.y+TW.h-4,8);}
+  for(const P of A.pads)for(let k=0;k<12;k++){const a=k/12*Math.PI*2;add(P.x+P.w/2+Math.cos(a)*P.w*.47,P.y+P.h/2+Math.sin(a)*P.h*.47,9);}
+  for(const dx of[500,1700,3100,4600,6200]){   // apron floodlight masts along the back of the apron, clear of parked aircraft and the helipads
+    const x=A.x+dx,y=A.flip?A.y+A.h-1440:A.y+1440,g=terrainHeight(x,y);masts.push({x,y,g});add(x,y,10,0,0,g+252);
+  }
+  const twr=items.find(f=>f.tower&&inRect(f.cx,f.cy,A,0));
+  if(twr)add(twr.x+12,twr.y+12,11,0,0,twr.top+8);
+  return{A,surf:airportSurfaces(A),lights:L,posts,masts,cx:A.x+A.w/2,cy:A.y+A.h/2,rad:Math.hypot(A.w,A.h)/2+AP_SPAN};
+}
+const AP_COL={edge:rgbaColor('#fff3d6'),green:rgbaColor('#46ff74'),red:rgbaColor('#ff3a2c'),white:rgbaColor('#eef3ff'),als:rgbaColor('#fff0cc'),
+  blue:rgbaColor('#3f6cff'),flood:rgbaColor('#eef4ff'),strobe:rgbaColor('#ffffff'),beacon:rgbaColor('#3cff6a'),post:rgbaColor('#4a5054')};
+// one airport rect at any distance: cells grow with distance, lifted a little more the further
+// out it is (the far terrain is coarse); left out when it would be under a pixel wide
+function apSurface(s,c,R){
+  const[x,y,w,h,offset,color,bias,tex,dens]=s,dn=Math.hypot(clamp(c.x,x,x+w)-c.x,clamp(c.y,y,y+h)-c.y);
+  if(dn>R||Math.min(w,h)*frameFocal<.7*dn)return;
+  let S=140;while(S<4480&&S*10<dn)S*=2;
+  const col=rgbaColor(color),mul=shadeN(0,0,1),tx=tex?gtex(T[tex]):null,b=bias+Math.max(0,dn-DRAW_FAR)/500;
+  for(let gx=Math.floor(x/S)*S;gx<x+w;gx+=S)for(let gy=Math.floor(y/S)*S;gy<y+h;gy+=S){
+    const ax=Math.max(x,gx),bx=Math.min(x+w,gx+S),ay=Math.max(y,gy),by=Math.min(y+h,gy+S);
+    if(bx-ax<.5||by-ay<.5||!inFrustumFar((ax+bx)/2,(ay+by)/2,S,R))continue;
+    worldPolyT([{x:ax,y:ay,z:terrainHeight(ax,ay)+offset},{x:bx,y:ay,z:terrainHeight(bx,ay)+offset},{x:bx,y:by,z:terrainHeight(bx,by)+offset},{x:ax,y:by,z:terrainHeight(ax,by)+offset}],col,mul,tx,b,dens,dens);
+  }
+}
+let AP_VIS=[];   // airports in view this frame: [ap, share]
+function drawAirportGround(c){
+  AP_VIS=[];
+  const R=Math.max(farReach,DRAW_FAR),t=performance.now();
+  for(const S of W.settlementsNear({x:c.x-R,y:c.y-R,w:2*R,h:2*R},0)){
+    if(S.kind!=='city'&&S.kind!=='airfield')continue;
+    const rec=FAR_REC.get(S.key),ap=rec&&rec.ap;if(!ap)continue;
+    if(Math.hypot(ap.cx-c.x,ap.cy-c.y)-ap.rad>R||!inFrustumFar(ap.cx,ap.cy,ap.rad,R))continue;
+    const k=smooth01((t-rec.at)/FADE_MS);AP_VIS.push([ap,k]);
+    if(!doorOpen(0,k))continue;
+    for(const sf of ap.surf)apSurface(sf,c,R);
+    doorClose();
+  }
+}
+function drawAirportLights(c){
+  const t=performance.now(),R=Math.max(farReach,DRAW_FAR),on=env.night>.25||wx.fog>.3||wx.storm>.3;
+  for(const[ap,k]of AP_VIS){
+    const A=ap.A,Rw=A.runway,mid=Rw.x+Rw.w/2,fromW=c.x<mid;   // the end you're coming in to
+    // approach light posts and crossarms, floodlight masts (structures: seen by day too)
+    for(const P of ap.posts){const d=Math.hypot(P.x-c.x,P.y-c.y);if(d>2600||!inFrustum(P.x,P.y,P.w))continue;
+      worldBox(P,0,2.4,2.4,P.g,P.z-1,AP_COL.post);worldBox(P,0,2.2,P.w,P.z-1.6,P.z-.6,AP_COL.post);}
+    for(const M of ap.masts){const d=Math.hypot(M.x-c.x,M.y-c.y);if(d>3200||!inFrustum(M.x,M.y,20))continue;
+      prismW({x:M.x,y:M.y,z:M.g},{x:M.x,y:M.y,z:M.g+246},2.6,1.6,6,[1,0,0],'#6d7478');worldBox(M,0,14,6,M.g+246,M.g+254,'#3b4246');}
+    emitLevel=255;matLevel=6;
+    for(const l of ap.lights){
+      const ty=l.t;if(!on&&ty!==7)continue;   // PAPI is lit by day as well
+      const dx=l.x-c.x,dy=l.y-c.y,d=Math.hypot(dx,dy);
+      if(d>R||((ty===2||ty===3)&&d>7000)||(ty===8&&d>12000)||!inFrustumFar(l.x,l.y,8,R))continue;
+      let col,size=2.6,px=1.6;
+      switch(ty){
+        case 0:col=AP_COL.edge;break;
+        case 1:col=(c.x-(l.a<0?Rw.x:Rw.x+Rw.w))*l.a>0?AP_COL.green:AP_COL.red;size=3;break;
+        case 2:{const s=fromW?l.a:Rw.w-l.a,far=Rw.w-s;col=far<300?AP_COL.red:far<900&&(Math.round(s/100)&1)?AP_COL.red:AP_COL.white;size=2.2;px=1.3;break;}
+        case 3:col=AP_COL.white;size=2;px=1.2;break;
+        case 4:col=AP_COL.als;size=3.6;px=1.8;break;
+        case 5:col=AP_COL.red;size=3;px=1.6;break;
+        case 6:{const ph=(t*.001)%.5,a=l.a*.055;if(ph<a||ph>a+.06)continue;col=AP_COL.strobe;size=8;px=3;break;}
+        case 7:{const ang=Math.atan2(c.z-l.z,Math.max(1,d))*180/Math.PI;col=ang>l.a?AP_COL.white:AP_COL.red;size=4;px=2;break;}
+        case 8:col=AP_COL.blue;size=2.2;px=1.3;break;
+        case 9:col=AP_COL.green;size=2.2;px=1.3;break;
+        case 10:col=AP_COL.flood;size=7;px=2;break;
+        case 11:{const ph=(t*.001)%2;if(ph<.14)col=AP_COL.strobe;else if(ph>1&&ph<1.14)col=AP_COL.beacon;else continue;size=7;px=2.6;break;}
+      }
+      farLight(l.x,l.y,l.z,size*Math.sqrt(k),col,c,px);
+    }
+    emitLevel=0;matLevel=0;
+    // the floodlights' pools on the apron
+    if(on)for(const M of ap.masts){if(Math.hypot(M.x-c.x,M.y-c.y)>2600||!inFrustum(M.x,M.y,260))continue;
+      toneLevel=10<<3;const oy=A.flip?120:-120;lightPool(M.x,M.y+oy,230,60);lightPool(M.x,M.y+oy,130,60);toneLevel=0;}
+  }
+}
 function drawTerrain(c){
   const FINE=140,COARSE=280;
   const x0=Math.floor((c.x-DRAW_FAR)/COARSE)*COARSE,x1=c.x+DRAW_FAR;
@@ -1379,24 +1505,11 @@ let SURFACES=[];
 function buildSurfaces(){
   SURFACES=[];
   for(const L of W.layouts().values()){
-    const{parks,civic,airport,yard}=L,R=L.RUNWAYS[0],TW=L.RUNWAYS[1];
+    const{parks,civic,yard}=L;
     for(const p of parks)SURFACES.push([p.x,p.y,p.w,p.h,1.6,'#6b9567',1,'grass',GRASS_D],[p.x+45,p.y+54,p.w-90,12,2.1,'#cfc49a',2,'gravel',64/30],[p.x+55,p.y+55,12,p.h-110,2.1,'#cfc49a',2,'gravel',64/30]);
     if(civic.w>0)SURFACES.push([civic.x,civic.y,civic.w,civic.h,1.6,'#a3aca0',1,'tiles',64/40],[civic.x+60,civic.y+60,civic.w-120,civic.h-120,1.9,'#8e978d',1.5,'tiles',64/30]);
-    if(airport.w>0)SURFACES.push([airport.x,airport.y,airport.w,airport.h,1.6,'#8e9696',1,'slabs',64/90]);
     if(yard.w>0)SURFACES.push([yard.x,yard.y,yard.w,yard.h,1.6,'#9a9b8c',1,'gravel',64/40]);
-    for(const P of airport.pads||[]){   // helipad: concrete square, yellow border, white H
-      const cx=P.x+P.w/2,cy=P.y+P.h/2;
-      SURFACES.push([P.x,P.y,P.w,P.h,2.3,'#a8aba5',4,'concrete',64/40],
-        [P.x+8,P.y+8,P.w-16,6,3,'#d6b13c',8],[P.x+8,P.y+P.h-14,P.w-16,6,3,'#d6b13c',8],[P.x+8,P.y+8,6,P.h-16,3,'#d6b13c',8],[P.x+P.w-14,P.y+8,6,P.h-16,3,'#d6b13c',8],
-        [cx-34,cy-45,14,90,3.05,'#f0eddb',9],[cx+20,cy-45,14,90,3.05,'#f0eddb',9],[cx-20,cy-7,40,14,3.05,'#f0eddb',9]);
-    }
-    if(R&&TW){   // runway: edge lines, centreline dashes, threshold bars at both ends; a taxiway with its yellow line
-      const cyR=R.y+R.h/2,n=Math.floor((R.w-900)/300),bars=[];
-      for(const x0 of[R.x+60,R.x+R.w-60-110])for(let k=0;k<8;k++){const off=(k-3.5)*(R.h-60)/8;bars.push([x0,cyR+off-8,110,14,3.1,'#f0eddb',9]);}
-      SURFACES.push([R.x,R.y,R.w,R.h,2.6,'#353e41',5,'asphalt',64/60],[TW.x,TW.y,TW.w,TW.h,2.6,'#465052',5,'asphalt',64/60],
-        [R.x+20,R.y+12,R.w-40,4,3.1,'#e0e2d8',9],[R.x+20,R.y+R.h-16,R.w-40,4,3.1,'#e0e2d8',9],...bars,
-        ...Array.from({length:n},(_,i)=>[R.x+450+i*300,cyR-4,150,8,3.1,'#f0eddb',9]),[TW.x+20,TW.y+TW.h/2-2,TW.w-40,4,3.1,'#d6b13c',9]);
-    }
+    // the airport is drawn from the town's far record at every distance: drawAirportGround
   }
 }
 function drawSurfaces(c){
@@ -3514,9 +3627,9 @@ function render(dt) {
   if (rolled) { ctx.save(); ctx.translate(cw / 2, ch / 2); ctx.rotate(c.roll * .8); const sc = 1 + Math.abs(c.roll) * .9; ctx.scale(sc, sc); ctx.translate(-cw / 2, -ch / 2); }
   drawSky(c);
   if (GLR) GLR.setLayer(0);
-  drawFarTerrain(c); drawTerrain(c); drawFarRoads(c); drawSurfaces(c); drawRoads(c); drawStreetGround(c); drawSkids(c); drawBuildingShadows(c);
+  drawFarTerrain(c); drawTerrain(c); drawFarRoads(c); drawSurfaces(c); drawAirportGround(c); drawRoads(c); drawStreetGround(c); drawSkids(c); drawBuildingShadows(c);
   if (GLR) GLR.setLayer(1);
-  { const t0 = performance.now(); drawFarTowns(c); farMs += (performance.now() - t0 - farMs) * .1; } drawObjects(c);
+  { const t0 = performance.now(); drawFarTowns(c); farMs += (performance.now() - t0 - farMs) * .1; } drawAirportLights(c); drawObjects(c);
   drawTranslucent(c);
   finishDepthFrame(env);
   drawClouds();
@@ -4365,5 +4478,5 @@ setStation(0);
 requestAnimationFrame(frame);
 // Exposed for automated play-tests and debugging in the console.
 let stepDt = 1 / 30;
-window.__pm = { setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR ? GLR.triangles : 0; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, ghost, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
+window.__pm = { setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR ? GLR.triangles : 0; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, ghost, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
 })();

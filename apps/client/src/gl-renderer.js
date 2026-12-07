@@ -5,7 +5,7 @@
 // mapping (cotangent frame from UV derivatives), view vectors for specular and sky
 // reflections, and world-space macro variation that hides texture tiling.
 // Materials: 0 default (gloss from material map) · 1 glass · 2 car paint · 3 water ·
-// 4 metal · 255 shadow decal (stencilled so overlapping shadows darken only once).
+// 4 metal · 6 airfield light (cuts through fog) · 255 shadow decal (stencilled so overlapping shadows darken only once).
 // Texture mode 4 is the far facade: no texture, the window grid of the facade textures drawn
 // procedurally (same bays, floors and lit windows), filtered for distance. aMat.zw is a
 // screen-door range: the polygon shows only where the 8×8 Bayer threshold falls in [z,w), so two
@@ -186,7 +186,9 @@ void main(){
   vec3 H=normalize(uSun+V);
   float sp=pow(max(dot(N,H),0.0),mix(8.0,180.0,gloss))*gloss*(0.4+0.6*gloss)*smoothstep(-0.02,0.12,uSun.z)*dif*2.0;
   c+=sp*uSunCol*0.9;
-  c=mix(c,uFog,fog*(1.0-0.45*uFogLin*min(emit,1.0)));   // up high, lights carry through the haze
+  float fg=fog*(1.0-0.45*uFogLin*min(emit,1.0));   // up high, lights carry through the haze
+  if(mat==6) fg=fog*fog*0.55;   // airfield lights (material 6) are made to be seen through murk
+  c=mix(c,uFog,fg);
   float l=dot(c,vec3(0.299,0.587,0.114)); c=mix(vec3(l),c,0.92); c=c*(1.04-0.04*c);
   outColor=vec4(c*a,a);
 }`;
