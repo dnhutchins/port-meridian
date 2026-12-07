@@ -2,7 +2,7 @@
 // Runs unchanged in the browser (rendering + client prediction), in the Node
 // room workers (authoritative simulation) and in the offline local host.
 //
-// v12 "endless": the world has no edges. A seeded lattice of settlements
+// The world has no edges. A seeded lattice of settlements
 // (cities, towns, villages, airfields) is joined by highways and country roads
 // through open countryside. Everything is generated in independent units —
 // one per settlement, one per highway, one per 400 m countryside chunk — each a
@@ -12,10 +12,9 @@
 import { CITY_LAYOUT_SCALE, hashSeed, normalizeCitySeed } from './index.js';
 
 export const WORLD_LIMIT = 3e6;                       // ±300 km in each direction
-export const WORLD = { min: -WORLD_LIMIT, max: WORLD_LIMIT };
-export const CITY_SCALE = CITY_LAYOUT_SCALE;
+const CITY_SCALE = CITY_LAYOUT_SCALE;
 export const SET_CELL = 30000;                        // one settlement per 3 km lattice cell
-export const CHUNK = 4000;                            // countryside chunks are 400 m square
+const CHUNK = 4000;                            // countryside chunks are 400 m square
 export function rngFactory(seed){let s=seed>>>0;return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296;};}
 const rnd=Math.random;                     // runtime behaviour
 export const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -33,7 +32,6 @@ const FAR_RECT=()=>({x:-1e9,y:-1e9,w:0,h:0});
 export const vehicles=[],peds=[],vehicleById=new Map();
 let nextVehicleId=1,vehIdAlloc=null;
 export function setVehicleIdAllocator(fn){vehIdAlloc=fn;}
-export function allocVehicleId(min=0){nextVehicleId=Math.max(nextVehicleId,min);return nextVehicleId++;}
 export const SPAWN={x:0,y:0,a:0,pk:-1};
 
 // Colour parsing / shading (cached — the rasterizer asks for the same colours thousands of times a frame)
@@ -65,15 +63,15 @@ function shade(color,amount){
 // ===========================================================================
 let buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,DECK_RAMPS,PROPS,SIGNALS,parks,RUNWAYS,LANES;
 let roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,surfCache;
-let airport,civic,yard,dtBox,roadXs,roadYs,DISTRICTS,totalRoadLen,roadGraph,CORE_BUILDINGS,PARKED_FILL,FILL_N,rand,UNIT,PARKED;
+let airport,civic,yard,dtBox,roadXs,roadYs,DISTRICTS,totalRoadLen,roadGraph,PARKED_FILL,FILL_N,rand,UNIT,PARKED;
 function newCtx(u){
   return {buildings:[],trees:[],lamps:[],roadPaths:[],roadPieces:[],MECHANICS:[],RAMPS:[],RACES:[],LOTS:[],DECK_RAMPS:[],PROPS:[],SIGNALS:[],parks:[],RUNWAYS:[],LANES:[],
     roadHash:new Map(),bgrid:new Map(),PGRID:new Map(),AGRID:new Map(),RGRID:new Map(),LGRID:new Map(),surfCache:new Map(),
     airport:{...FAR_RECT(),name:''},civic:FAR_RECT(),yard:FAR_RECT(),dtBox:FAR_RECT(),roadXs:[],roadYs:[],DISTRICTS:[],
-    totalRoadLen:0,roadGraph:null,CORE_BUILDINGS:0,PARKED_FILL:0,FILL_N:{},rand:rngFactory(20261130),UNIT:u,PARKED:[]};
+    totalRoadLen:0,roadGraph:null,PARKED_FILL:0,FILL_N:{},rand:rngFactory(20261130),UNIT:u,PARKED:[]};
 }
-function getCtx(){return{buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,DECK_RAMPS,PROPS,SIGNALS,parks,RUNWAYS,LANES,roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,surfCache,airport,civic,yard,dtBox,roadXs,roadYs,DISTRICTS,totalRoadLen,roadGraph,CORE_BUILDINGS,PARKED_FILL,FILL_N,rand,UNIT,PARKED};}
-function setCtx(C){({buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,DECK_RAMPS,PROPS,SIGNALS,parks,RUNWAYS,LANES,roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,surfCache,airport,civic,yard,dtBox,roadXs,roadYs,DISTRICTS,totalRoadLen,roadGraph,CORE_BUILDINGS,PARKED_FILL,FILL_N,rand,UNIT,PARKED}=C);}
+function getCtx(){return{buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,DECK_RAMPS,PROPS,SIGNALS,parks,RUNWAYS,LANES,roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,surfCache,airport,civic,yard,dtBox,roadXs,roadYs,DISTRICTS,totalRoadLen,roadGraph,PARKED_FILL,FILL_N,rand,UNIT,PARKED};}
+function setCtx(C){({buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,DECK_RAMPS,PROPS,SIGNALS,parks,RUNWAYS,LANES,roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,surfCache,airport,civic,yard,dtBox,roadXs,roadYs,DISTRICTS,totalRoadLen,roadGraph,PARKED_FILL,FILL_N,rand,UNIT,PARKED}=C);}
 const GLOBAL=newCtx(null);setCtx(GLOBAL);
 const GEN=()=>UNIT!==null;   // generating a unit right now?
 
@@ -87,7 +85,6 @@ const ID_SPAN=8192;   // local ids per unit (buildings, props, parked cars …)
 const SEED_ADJ=['amber','brisk','copper','dusky','emerald','foggy','golden','hazy','indigo','jade','keen','lunar','misty','neon','olive','rusty','salty','tidal','velvet','windy','quiet','bright','silver','crimson'];
 const SEED_NOUN=['harbor','falcon','ferry','lantern','marina','orchid','pier','quarry','raven','signal','tower','umbra','viaduct','wharf','yonder','zephyr','beacon','canal','delta','ember','summit','alley','bridge','comet'];
 const pick=(arr,r=rand)=>arr[Math.floor(r()*arr.length)];
-export {pick};
 const randomSeedName=()=>`${pick(SEED_ADJ,rnd)}-${pick(SEED_NOUN,rnd)}-${10+Math.floor(rnd()*90)}`;
 
 // ---- place names -------------------------------------------------------------
@@ -129,7 +126,6 @@ function terrainHeight(x,y){
   if(terrainHeightCache.size>300000)terrainHeightCache.clear();
   terrainHeightCache.set(key,h);return h;
 }
-const riverShoreX=()=>Infinity;   // v12: no river (kept so old call sites read as "never in the water")
 
 // ===========================================================================
 // SKELETON: settlements on a jittered lattice and the roads between them.
@@ -159,11 +155,15 @@ function settlement(i,j){
   if(SETTLE.size>4000)SETTLE.clear();
   SETTLE.set(key,S);return S;
 }
-// The downtown grid: gently wavy streets that run 230 units past the last block.
+// The downtown grid: gently wavy streets that run 230 units past the last block. The
+// wave and widths live here once; the downtown blocks line their buildings up on them.
+const gridColX=(S,k,y)=>S.roadXs[k]+18*Math.sin(y/620+S.phX[k])+9*Math.sin(y/210+S.phX[k]*1.6);
+const gridRowY=(S,k,x)=>S.roadYs[k]+15*Math.sin(x/780+S.phY[k])+8*Math.sin(x/250+S.phY[k]*1.4);
+const gridRowWidth=(S,k)=>k===Math.floor(S.roadYs.length/2)?104:78,GRID_COL_WIDTH=84;
 function gridStreets(S){
   const out=[],ys0=S.roadYs[0]-S.ext,ys1=S.roadYs[S.roadYs.length-1]+S.ext,xs0=S.roadXs[0]-S.ext,xs1=S.roadXs[S.roadXs.length-1]+S.ext,mid=Math.floor(S.roadYs.length/2);
-  S.roadXs.forEach((x,k)=>{const pts=[],ph=S.phX[k];for(let y=ys0;y<=ys1+1;y+=95)pts.push({x:x+18*Math.sin(y/620+ph)+9*Math.sin(y/210+ph*1.6),y});out.push({pts,width:84,kind:'local',grid:true,col:k});});
-  S.roadYs.forEach((y,k)=>{const pts=[],ph=S.phY[k];for(let x=xs0;x<=xs1+1;x+=105)pts.push({x,y:y+15*Math.sin(x/780+ph)+8*Math.sin(x/250+ph*1.4)});out.push({pts,width:k===mid?104:78,kind:k===mid?'avenue':'local',grid:true,row:k});});
+  S.roadXs.forEach((x,k)=>{const pts=[];for(let y=ys0;y<=ys1+1;y+=95)pts.push({x:gridColX(S,k,y),y});out.push({pts,width:GRID_COL_WIDTH,kind:'local',grid:true,col:k});});
+  S.roadYs.forEach((y,k)=>{const pts=[];for(let x=xs0;x<=xs1+1;x+=105)pts.push({x,y:gridRowY(S,k,x)});out.push({pts,width:gridRowWidth(S,k),kind:k===mid?'avenue':'local',grid:true,row:k});});
   return out;
 }
 // Highway (or country road) from settlement (i,j) east (dir 0) or south (dir 1) to
@@ -491,14 +491,13 @@ function buildCity(S){
     addBuilding({...apR(1760,1480,640,460),color:'#8f9a99',levels:1,roof:.5,kind:'warehouse',H:120});
     addBuilding({...apR(2520,1480,560,420),color:'#9a948a',levels:1,roof:.5,kind:'warehouse',H:110});
   }
-  // Downtown blocks (v12.1, real scale): buildings line all four sides of each block,
+  // Downtown blocks: buildings line all four sides of each block,
   // shoulder to shoulder at the back of the pavement, leaving a courtyard behind them
   // for car parks and decks. Towers take corner lots toward the middle of a city.
   const cx=dtBox.x+dtBox.w/2,cy=dtBox.y+dtBox.h/2,maxD=Math.hypot(dtBox.w,dtBox.h)/2;
-  const city=S.kind==='city',town=S.kind==='town',FACE=104,midRow=Math.floor(roadYs.length/2);
+  const city=S.kind==='city',town=S.kind==='town';
   // where the back of the pavement really is: the grid streets wave a little (see gridStreets)
-  const rowY=(k,x)=>roadYs[k]+15*Math.sin(x/780+S.phY[k])+8*Math.sin(x/250+S.phY[k]*1.4),rowH=k=>(k===midRow?104:78)/2;
-  const colX=(k,y)=>roadXs[k]+18*Math.sin(y/620+S.phX[k])+9*Math.sin(y/210+S.phX[k]*1.6),colH=()=>42;
+  const rowY=(k,x)=>gridRowY(S,k,x),rowH=k=>gridRowWidth(S,k)/2,colX=(k,y)=>gridColX(S,k,y),colH=()=>GRID_COL_WIDTH/2;
   const ext=(f,a0,a1,hi)=>{let m=hi?-Infinity:Infinity;for(let i=0;i<=8;i++){const v=f(a0+(a1-a0)*i/8);m=hi?Math.max(m,v):Math.min(m,v);}return m;};
   const BACK=25;   // facade 2.5 m behind the kerb line's sidewalk edge (the sidewalk is 2.2 m)
   if(civic.w>0){   // City Hall at the back of its plaza, facing the fountain
@@ -747,7 +746,7 @@ function roofAt(x,y){const a=bgrid.get(hkey(Math.floor(x/BGRID),Math.floor(y/BGR
 function playerGround(x,y,z){const b=roofAt(x,y);if(b&&z>b.top-6)return{g:b.top+1.3,surf:0,roof:b};return{g:physGround(x,y),surf:surfaceOffset(x,y),roof:null};}
 
 const TYPES={
-  // v12.1: real widths (a compact is 1.8 m across, a bus 2.55 m); lengths were already right
+  // real widths (a compact is 1.8 m across, a bus 2.55 m); lengths were already right
   compact:{label:'Compact',class:'CITY CAR',max:290,acc:235,turn:2.55,mass:1,color:'#d6dce0',length:42,width:18,cruise:150},
   sport:{label:'Sports Coupe',class:'SPORT',max:410,acc:330,turn:2.9,mass:.8,color:'#e36a50',length:46,width:19,cruise:175},
   pickup:{label:'Pickup',class:'PICKUP TRUCK',max:270,acc:205,turn:2.05,mass:1.25,color:'#c79b5c',length:53,width:20,cruise:140},
@@ -799,7 +798,6 @@ function seedParked(S){
     const car=parkCar('sport',cx,cy,Math.atan2(q.ty,q.tx),'#e36a50',{spawn:true});SPAWN.pk=car.pk;
   }
 }
-let roadGraphBuilt=null;
 function buildRoadGraph(){
   const stops=[],nodes=[],byRoad=[];
   roadPaths.forEach((r,ri)=>{if(!r||r.foreign)return;stops[ri]=new Set([0,r.len]);});
@@ -901,19 +899,18 @@ function nameFeatures(S){
 
 const PARKED_MAX=150;
 const overlapRect=(a,b,p=0)=>a.x<b.x+b.w+p&&a.x+a.w>b.x-p&&a.y<b.y+b.h+p&&a.y+a.h>b.y-p;
-const why=()=>false;
 function lotFree(R,pad=14,allowYard=false){
   const{x,y,w,h}=R;
-  if(xOutside(x-40,y-40,w+80,h+80))return why('edge');
-  if(overlapsReserved(x-pad,y-pad,w+2*pad,h+2*pad))return why('reserved');
+  if(xOutside(x-40,y-40,w+80,h+80))return false;
+  if(overlapsReserved(x-pad,y-pad,w+2*pad,h+2*pad))return false;
   if(!allowYard&&overlapRect(R,yard,40))return false;
-  if(overlapsBuilding(x,y,w,h,pad))return why('bld');
-  if(!rectClearOfRoads(x,y,w,h,26))return why('road');
+  if(overlapsBuilding(x,y,w,h,pad))return false;
+  if(!rectClearOfRoads(x,y,w,h,26))return false;
   if(RAMPS.some(r=>overlapRect(R,{x:r.x-r.rad,y:r.y-r.rad,w:2*r.rad,h:2*r.rad},110)))return false;
   if(DECK_RAMPS.some(r=>overlapRect(R,{x:r.x-r.rad,y:r.y-r.rad,w:2*r.rad,h:2*r.rad},10)))return false;
   if(MECHANICS.some(m=>overlapRect(R,m.pad,40)))return false;
   if(LOTS.some(l=>overlapRect(R,l,pad)))return false;
-  if(PARKED.some(v=>v.x>x-34&&v.x<x+w+34&&v.y>y-34&&v.y<y+h+34))return why('veh');
+  if(PARKED.some(v=>v.x>x-34&&v.x<x+w+34&&v.y>y-34&&v.y<y+h+34))return false;
   if(UNIT.spawn&&Math.hypot(clamp(SPAWN.x,x,x+w)-SPAWN.x,clamp(SPAWN.y,y,y+h)-SPAWN.y)<70)return false;
   return true;
 }
@@ -933,7 +930,7 @@ function fillBuilding(R,o){
   b.props=o.noProps?[]:b.props;
   return b;
 }
-// v12.1: trees are drawn about twice their trunk-clearance radius across; drop the ones whose
+// trees are drawn about twice their trunk-clearance radius across; drop the ones whose
 // crown would sit inside a building.
 const CANOPY=1.9;
 function pruneCanopies(){for(let i=trees.length-1;i>=0;i--){const t=trees[i],c=(t.r||14)*CANOPY*.8;if(overlapsBuilding(t.x-c,t.y-c,2*c,2*c,0))trees.splice(i,1);}}
@@ -987,9 +984,9 @@ function addDeck(R,fr){
 }
 const STORE_COLS=['#c8b59a','#b7a48d','#9fa8a0','#c4a383','#a9b0b5','#d0c3a8'];
 const FILL_CAP={deck:9,vacant:80,scrap:55,plaza:30,bank:12};
-// v11 city density: full / medium / light / off thin out the generated fill (both sides
+// city density: full / medium / light / off thin out the generated fill (both sides
 // build with the same setting, so the city still matches).
-export const FILL_DENSITIES={full:1,medium:.6,light:.3,off:0};
+const FILL_DENSITIES={full:1,medium:.6,light:.3,off:0};
 let FILL_KEEP=1,FILL_DENSITY='full';
 const keepFill=fr=>FILL_KEEP>=1||fr()<FILL_KEEP;
 function placeFillAt(R,type,fr){
@@ -1016,7 +1013,6 @@ const FILL_MIX={
   residential:[['house',.52],['yard',.22],['store',.12],['parking',.06],['vacant',.06],['bank',.02]],
   suburb:[['house',.58],['yard',.26],['store',.08],['vacant',.08]],
   industrial:[['scrap',.3],['warehouse',.22],['parking',.18],['vacant',.2],['store',.05],['yard',.05]],
-  waterfront:[['parking',.3],['scrap',.18],['store',.14],['warehouse',.16],['vacant',.18]]
 };
 function pickFill(kind,fr){const t=FILL_MIX[kind]||FILL_MIX.residential;let r=fr();for(const[k,w]of t){if(r<w)return k;r-=w;}return t[0][0];}
 function sizeFor(type,fr){const S=FILL_SIZE[type];return{w:S[0]+fr()*(S[1]-S[0]),h:S[2]+fr()*(S[3]-S[2])};}
@@ -1052,7 +1048,7 @@ function* buildFill(S){
   let jn=0;
   for(const r of roadPaths)if(!r.foreign)for(const j of r.junctions){if(++jn%60===0)yield 'corners';
     if(j.to<r.index||fr()<.55)continue;
-    const o=roadPaths[j.to];if(!o)continue;const P=sampleRoad(r,j.s),Q=sampleRoad(o,j.ts??0);
+    const o=roadPaths[j.to];if(!o)continue;const P=sampleRoad(r,j.s);
     const qx=fr()<.5?1:-1,qy=fr()<.5?1:-1,{w,h}=sizeFor('store',fr),m=Math.max(w,h)/2+36;
     const dx=P.tx*qx*(o.half+m)-P.ty*qy*(r.half+m),dy=P.ty*qx*(o.half+m)+P.tx*qy*(r.half+m);
     const cx=P.x+dx,cy=P.y+dy,R={x:cx-w/2,y:cy-h/2,w,h};
@@ -1101,7 +1097,7 @@ function* buildFill(S){
   surfCache.clear();
 }
 
-// ---------------------------------------------------------------- v12.1.2 dirt tracks
+// ---------------------------------------------------------------- dirt tracks
 // Houses, yards, scrap lots and anything else set back from the street get a dirt track
 // (a gravel drive when it's short). A track joins the nearest road edge or, when that's
 // cheaper, an existing track, so they branch into little networks. Tracks are ground,
@@ -1211,7 +1207,7 @@ function* buildLanes(S){
   yield 'lanes';
 }
 
-// ---------------------------------------------------------------- v10.1 street furniture & crossings
+// ---------------------------------------------------------------- street furniture & crossings
 // Generated from the seed on both sides, so a prop id means the same lamp post
 // to the server and to every browser. Only knock-overs travel over the network.
 const PCELL=200;
@@ -1225,7 +1221,6 @@ const AREA_PROPS={   // [kind, weight] picked at each kerb slot; leftover weight
   residential:[['bin',.16],['bags',.12],['hydrant',.08],['bench',.03],['newsbox',.02]],
   suburb:[['bin',.12],['hydrant',.06],['bags',.05]],
   industrial:[['barrel',.18],['crate',.18],['cone',.12],['bags',.08],['hydrant',.05],['bin',.05]],
-  waterfront:[['crate',.18],['barrel',.14],['bench',.08],['bin',.06]],
   park:[['bench',.22],['bin',.14]],
   airport:[['cone',.1]],
   country:[['bin',.03]]
@@ -1302,7 +1297,7 @@ function buildProps(){
       addProp(rr()<.72?'bench':'bin',x,y,a,{nx,ny});
     }
   }
-  // v10.2: junk in yards and scrap yards, trolleys in car parks, benches on plazas
+  // junk in yards and scrap yards, trolleys in car parks, benches on plazas
   const lotSpot=(x,y,d)=>!overlapsBuilding(x-6,y-6,12,12,2)&&propFree(x,y,d)&&!PARKED.some(v=>Math.abs(v.x-x)<30&&Math.abs(v.y-y)<30)&&!DECK_RAMPS.some(r=>inRampRect(r,x,y,8)!==null);
   const JUNK={yard:[['tires',.25],['appliance',.2],['pallet',.15],['barrel',.12],['bags',.14],['bin',.08],['crate',.06]],
     scrap:[['tires',.45],['barrel',.2],['pallet',.15],['appliance',.12],['crate',.08]],vacant:[['tires',.3],['bags',.25],['appliance',.2],['pallet',.15],['cone',.1]]};
@@ -1351,7 +1346,7 @@ function settlementLayout(S,rng){
   const free=(r,pad)=>inRect(r.x,r.y,inner)&&inRect(r.x+r.w,r.y+r.h,inner)&&!forbidden.some(f=>rectsOverlap(r,f,pad))&&!parks.some(p=>rectsOverlap(r,p,pad))&&rectClearOfRoads(r.x,r.y,r.w,r.h,90);
   const placeRect=(w,h,pad)=>{for(let t=0;t<300;t++){const r={x:inner.x+rng()*(inner.w-w),y:inner.y+rng()*(inner.h-h),w,h};if(free(r,pad))return r;}return null;};
   if(S.kind==='airfield'||S.kind==='city'){   // every city has its airport on the edge of town, as Port Meridian always did
-    // v12.1: a 680 m runway, beside the town on its north or south side, clear of the highway
+    // a 680 m runway, beside the town on its north or south side, clear of the highway
     // that leaves by the middle street; the terminal side faces the town.
     const aw=AIR_W,ah=AIR_H,gy0=roadYs[0]-S.ext,gy1=roadYs[roadYs.length-1]+S.ext,ccx=(roadXs[0]+roadXs[roadXs.length-1])/2;
     const cands=[{x:ccx+1200,y:gy0-400-ah,flip:false},{x:ccx-1200-aw,y:gy0-400-ah,flip:false},{x:ccx+1200,y:gy1+400,flip:true},{x:ccx-1200-aw,y:gy1+400,flip:true}],start=Math.floor(rng()*4);
@@ -1401,7 +1396,7 @@ function* genSettlement(u){
   placeMechanics(S,rngFactory(seedOf(u.num,0x9090)));placeRamps(S,rngFactory(seedOf(u.num,0x4242)));buildBuildingGrid();
   seedParked(S);
   yield 'parked';
-  CORE_BUILDINGS=buildings.length;yield* buildFill(S);buildBuildingGrid();pruneCanopies();
+  yield* buildFill(S);buildBuildingGrid();pruneCanopies();
   yield 'fill';
   yield* buildLanes(S);
   buildRoadGraph();nameFeatures(S);
@@ -1559,7 +1554,6 @@ function commitUnit(u){
   mergeGrid(C.PGRID,PGRID,u,u.cells.p);mergeGrid(C.AGRID,AGRID,u,u.cells.a);mergeGrid(C.RGRID,RGRID,u,u.cells.r);mergeGrid(C.LGRID,LGRID,u,u.cells.l);
   u.parked=C.PARKED;u.lanes=C.LANES;u.trees=C.trees;u.lamps=C.lamps;u.lots=C.LOTS;u.buildings=C.buildings;u.props=C.PROPS;u.pieces=C.roadPieces;u.ramps=C.RAMPS;u.races=C.RACES;u.mechanics=C.MECHANICS;
   if(u.S)LAYOUTS.set(u.key,u.layout);
-  totalRoadLen=0;for(const r of roadPaths)if(r)totalRoadLen+=r.len;
   surfCache.clear();roadGraph=null;u.ctx=null;u.gen=null;
   for(const fn of unitListeners.slice())fn('load',u);
 }
@@ -1591,7 +1585,6 @@ function unloadUnit(u){
   for(const p of u.props)propById.delete(p.id);for(const r of u.ramps)rampById.delete(r.id);for(const R of u.races)raceById.delete(R.id);
   for(const[id,S]of signalById)if(S._u===u)signalById.delete(id);
   LAYOUTS.delete(u.key);u.state='gone';
-  totalRoadLen=0;for(const r of roadPaths)if(r)totalRoadLen+=r.len;
   surfCache.clear();roadGraph=null;
 }
 // Load what's needed around the focus points (nearest first) within a time budget,
@@ -1676,7 +1669,7 @@ export function buildWorld(seed,options={}){
   units.clear();LAYOUTS.clear();freeSlots.length=0;SETTLE.clear();HWAYS.clear();terrainHeightCache.clear();
   for(const a of[buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,DECK_RAMPS,PROPS,SIGNALS,parks,RUNWAYS,LANES,vehicles,peds])a.length=0;
   for(const m of[roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,surfCache,vehicleById,propById,rampById,raceById,signalById])m.clear();
-  totalRoadLen=0;roadGraph=null;nextVehicleId=1;Object.assign(SPAWN,{x:0,y:0,a:0,pk:-1});
+  roadGraph=null;nextVehicleId=1;Object.assign(SPAWN,{x:0,y:0,a:0,pk:-1});
   const S0=settlement(0,0),u={key:S0.key,num:S0.num,box:S0.box,S:S0,spawn:true,spawnPin:!!options.pinSpawn,kind:'settlement',state:'pending'};
   units.set(u.key,u);
   while(u.state!=='ready')stepUnit(u);
@@ -1684,14 +1677,11 @@ export function buildWorld(seed,options={}){
 }
 export function worldFingerprint(){
   const u=units.get('S:0:0');
-  return {seed:WORLD_SEED,generator:12,density:FILL_DENSITY,hash:u?u.hash:'',fill:u?u.hash:'',spawn:{x:Math.round(SPAWN.x),y:Math.round(SPAWN.y)},town:u?u.S.name:'',
+  return {seed:WORLD_SEED,generator:12,density:FILL_DENSITY,hash:u?u.hash:'',spawn:{x:Math.round(SPAWN.x),y:Math.round(SPAWN.y)},town:u?u.S.name:'',
     buildings:buildings.length,roads:roadPaths.filter(Boolean).length,props:PROPS.length,lots:LOTS.length,ramps:RAMPS.length,mechanics:MECHANICS.length,races:RACES.length,units:units.size};
 }
 export function worldSeed(){return WORLD_SEED;}
 export function seedNumber(){return SEED_NUM;}
-export function getRoadGraph(){if(!roadGraph)buildRoadGraph();return roadGraph;}
-export function totalRoadLength(){return totalRoadLen;}
-export const seededVehicleCount=()=>0;
 export const propOf=id=>propById.get(id),rampOf=id=>rampById.get(id),raceOf=id=>raceById.get(id),signalOf=id=>signalById.get(id);
 export const unitOf=key=>units.get(key);
 export function nearestCivic(x,y){const L=nearestLayout(x,y,L=>L.civic);return L?L.civic:null;}
@@ -1700,9 +1690,8 @@ export function layouts(){return LAYOUTS;}
 
 export {
   rgbaColor,shade,buildings,trees,lamps,roadPaths,roadPieces,RUNWAYS,RACES,
-  SEED_ADJ,SEED_NOUN,randomSeedName,riverShoreX,baseTerrainHeight,terrainHeight,NAME_A,NAME_B,NAME_DIR,genName,
-  districtFor,sampleRoad,forSamplesNear,rectClearOfRoads,onOtherRoad,nearestRoadSample,randomRoadPoint,overlapsBuilding,
-  hitBuilding,surfaceOffset,surfZ,MECHANICS,RAMPS,inRampRect,rampHeight,rampAt,physGround,groundZ,BGRID,bgrid,roofAt,playerGround,
-  districtAt,townAt,regionName,TYPES,PAINT,addVehicle,vehCircles,findRoute,PROPS,propsNear,areaKind,LOTS,DECK_RAMPS,frontSide,
-  SIGNALS,signalState,routePoints,settlement,highway,settlementsNear,highwaysNear,roadSpotNear,layoutAt,areasAt,LANES,onLane
+  randomSeedName,terrainHeight,districtFor,sampleRoad,rectClearOfRoads,onOtherRoad,nearestRoadSample,
+  hitBuilding,surfaceOffset,surfZ,MECHANICS,RAMPS,rampHeight,rampAt,physGround,groundZ,BGRID,bgrid,roofAt,playerGround,
+  districtAt,townAt,regionName,TYPES,PAINT,addVehicle,vehCircles,findRoute,PROPS,propsNear,areaKind,LOTS,DECK_RAMPS,
+  SIGNALS,signalState,routePoints,settlement,highway,settlementsNear,roadSpotNear,layoutAt,areasAt,LANES,onLane
 };

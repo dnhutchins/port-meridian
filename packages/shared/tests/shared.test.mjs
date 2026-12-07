@@ -542,7 +542,9 @@ test('countryside: farms, fields and woods between the towns', () => {
   fields = W.LOTS.filter(l => l.k === 'field').length; farms = W.buildings.filter(b => b.farm).length; trees = W.trees.length;
   assert.ok(chunks > 10, `${chunks} countryside chunks`);
   assert.ok(fields > 3 && farms > 2 && trees > 500, `fields ${fields}, farm buildings ${farms}, trees ${trees}`);
-  assert.equal(W.areaKind(W.SET_CELL * 3.5, W.SET_CELL * .5 + 9000 * 0), W.layoutAt(W.SET_CELL * 3.5, W.SET_CELL * .5) ? W.areaKind(W.SET_CELL * 3.5, W.SET_CELL * .5) : 'country');
+  const open = W.loadedUnits().find(u => u.kind === 'chunk' && !W.settlementsNear(u.box).length), ox = open.box.x + open.box.w / 2, oy = open.box.y + open.box.h / 2;
+  assert.equal(W.areaKind(ox, oy), 'country', 'out between the towns it is countryside');
+  assert.equal(W.townAt(ox, oy), W.regionName(ox, oy), 'named after its region');
   // highways out in the country have verges, not pavements
   const H = W.roadPaths.find(r => r && r.kind === 'highway'), rural = W.roadPieces.filter(p => p.road === H && p.verge);
   if (H) assert.ok(rural.length > 0, 'rural stretches have verges');

@@ -1,18 +1,18 @@
-// Port Meridian v9 — browser client.
+// Port Meridian — browser client.
 // The city generator, vehicle physics and the whole game simulation live in
 // packages/shared and are identical to what the server runs. Offline, this tab
 // hosts that simulation itself; online, it predicts your own movement with the
 // same physics and reconciles against the server's acknowledged input sequence.
 import * as W from '@port-meridian/shared/world';
 import {
-  stepPlayer, collidePair, pushFootOutOfVehicles, vehAxes, vehBaseRaw, initVehicleZ, restoreVehicleState, applyCrash,
+  stepPlayer, collidePair, pushFootOutOfVehicles, vehAxes, vehBaseRaw, initVehicleZ, restoreVehicleState,
   CMD_MAX_DT, WORLD_TO_METERS, KMH_PER_WORLD_SPEED, NEUTRAL_CMD, strideRate, setWetness, planeHeight, vehicleFloorZ
 } from '@port-meridian/shared/physics';
-import { createSim, createPlayerState, pedLook, CLOCK_START, CLOCK_RATE, PAINT_SHOP, WHEEL_STYLES, EMOTES, TYPE_PRICE, GARAGE_LIMIT } from '@port-meridian/shared/sim';
+import { createSim, createPlayerState, pedLook, CLOCK_START, PAINT_SHOP, WHEEL_STYLES, EMOTES, GARAGE_LIMIT } from '@port-meridian/shared/sim';
 import { VF, PF } from '@port-meridian/shared/protocol';
 import { PROP_SPEC, vehiclePropContacts, vehicleHitProp, footPropContacts, makeKnock, propPose } from '@port-meridian/shared/props';
 import { weatherAt, fixedWeather, lightningAt, flashLevel, WEATHER_KINDS } from '@port-meridian/shared/weather';
-import { GAME_VERSION, dailySeed, normalizeCitySeed, hashSeed as sharedHashSeed } from '@port-meridian/shared';
+import { GAME_VERSION, dailySeed, normalizeCitySeed } from '@port-meridian/shared';
 import { createNetClient, httpEndpoint } from './net.js';
 import { createRadioController, RADIO_STATIONS } from './audio/radio.js';
 import { createSfx } from './audio/sfx.js';
@@ -22,7 +22,7 @@ import { buildMaterials } from './textures.js';
 (() => {
 'use strict';
 const {
-  CITY_SCALE, clamp, dist, smooth01, angleWrap, hash3, inRect, rgbaColor, shade, rngFactory,
+  clamp, dist, smooth01, angleWrap, hash3, inRect, rgbaColor, shade, rngFactory,
   buildings, trees, vehicles, peds, lamps, roadPaths, roadPieces,
   MECHANICS, RAMPS, RACES, TYPES, terrainHeight, groundZ, surfZ, surfaceOffset, rampHeight,
   physGround, bgrid, BGRID, hkey, districtAt, vehicleById, randomSeedName, sampleRoad
@@ -159,7 +159,7 @@ const net = createNetClient({
   },
   onClose: () => { if (mode === 'online') leaveOnline('Disconnected from the server — back to your local city.'); }
 });
-// v10.1 street furniture: offline the tab's sim owns knocks; online the server
+// street furniture: offline the tab's sim owns knocks; online the server
 // sends them (netKnocks) and this tab predicts its own (predKnocks, tagged with the
 // command that caused them so input replay applies the slowdown exactly once).
 const netKnocks = new Map(), predKnocks = new Map(); let curQ = 0;
@@ -198,7 +198,7 @@ function predictCollisions() {
   for (const o of vehicles) {
     if (o === a || o.hidden || o.alt > 20 || o.towed) continue;
     if (Math.abs(o.x - a.x) > 140 || Math.abs(o.y - a.y) > 140) continue;
-    if (Math.abs((a.z ?? 0) - (o.z ?? 0)) > 14) continue;
+    if (Math.abs(vehicleFloorZ(a) - vehicleFloorZ(o)) > 14) continue;   // same test as the server
     const rel = collidePair(a, o, true);
     if (rel > 45 && predCrashCool <= 0) { predCrashCool = .4; onFx({ k: 'crash', p: rel, id: a.id }); }
   }
@@ -438,7 +438,7 @@ function environment() {
     light: [clamp(L + dusk * .1, 0, 1), clamp(L + dusk * .02, 0, 1), clamp(L - dusk * .05, 0, 1)], ground: mix3([20, 28, 27], [80, 99, 79], day), starK: 1 - day };
 }
 // ===========================================================================
-// WEATHER (v11) — the shared weatherAt() timeline, applied to sky, light, fog,
+// WEATHER — the shared weatherAt() timeline, applied to sky, light, fog,
 // wet roads (shader), rain, lightning and sound. Cosmetic except road grip.
 // ===========================================================================
 const WX_ORDER = ['live', 'clear', 'cloudy', 'rain', 'fog', 'storm'];
@@ -579,7 +579,7 @@ function drawBolt(c) {
   ctx.restore();
 }
 // ===========================================================================
-// POLICE HELICOPTER (v11) — sim-controlled; offline read straight from the sim, online
+// POLICE HELICOPTER — sim-controlled; offline read straight from the sim, online
 // from 10 Hz 'heli' messages, extrapolated and smoothed.
 // ===========================================================================
 const heliNet = new Map(), heliViews = new Map();
@@ -723,7 +723,7 @@ function drawSkids(c) {
 }
 
 // ===========================================================================
-// RENDERER (v8 software pipeline; triangles/lines route to WebGL2 when available)
+// RENDERER (a software pipeline; triangles and lines go to WebGL2 when it's available)
 // ===========================================================================
 let activeCamera=null,frameFocal=1,frameHorizon=0,frustumK=1,emitLevel=0,matLevel=0,env=environment();
 let depthCanvas=null,depthCtx=null,depthImage=null,depthPixels=null,depthValues=null,emitBuf=null,depthW=0,depthH=0,depthScale=.8;
@@ -869,7 +869,7 @@ function projectPoly(points){
     q[i]={x,y,d:p.d,tu:p.tu,tv:p.tv};if(x<minx)minx=x;if(x>maxx)maxx=x;if(y<miny)miny=y;if(y>maxy)maxy=y;
   }
   if(maxx<0||minx>cw||maxy<0||miny>ch)return null;
-  // v10.2.1 guard band: a polygon clipped at the near plane can have corners projected
+  // guard band: a polygon clipped at the near plane can have corners projected
   // 10⁵+ px off-screen. That is correct maths, but GPUs only clip robustly inside a few
   // thousand px; beyond it some drivers fire one-frame slivers off the polygon. Clip to a
   // one-screen margin here (1/d, u/d, v/d interpolate linearly in screen space).
@@ -1160,7 +1160,7 @@ function buildingStyle(b){
   return b.style={pitched,setback,roofCol:ROOF_COLS[Math.floor(hh(2)*ROOF_COLS.length)],ridgeH:Math.min(b.w,b.h)*(.32+hh(3)*.12),crown:hh(4)};
 }
 function facadeSection(b,c,night,near,sec,lowest){
-  const{x,y,w,h,z0,z1}=sec,{base,H}=b,col=rgbaColor(b.color);
+  const{x,y,w,h,z0,z1}=sec,{base}=b,col=rgbaColor(b.color);
   const ftex=FACADE[b.kind]||T.facadeBrick,floorH=b.kind==='tower'?38:29,fsu=64/BAY,fsv=64/(4*floorH),emitMul=clamp(b.litRatio*2,0,1);
   const sides=[[0,-1,x,y,x+w,y,b.g00,b.g10],[0,1,x+w,y+h,x,y+h,b.g11,b.g01],[-1,0,x,y+h,x,y,b.g01,b.g00],[1,0,x+w,y,x+w,y+h,b.g10,b.g11]];
   for(let si=0;si<4;si++){const sd=sides[si],[nx,ny,x0,y0,x1,y1,ga,gb]=sd;
@@ -1295,7 +1295,7 @@ const vcross3=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0
 function vrot3(v,k,ang){const c=Math.cos(ang),s=Math.sin(ang),d=k[0]*v[0]+k[1]*v[1]+k[2]*v[2],x=vcross3(k,v);return[v[0]*c+x[0]*s+k[0]*d*(1-c),v[1]*c+x[1]*s+k[1]*d*(1-c),v[2]*c+x[2]*s+k[2]*d*(1-c)];}
 const LEAF_PAL=[['#3c6843','#4b7b50','#5d8a4e'],['#477838','#5a8b42','#6c9a4b'],['#33603f','#40714b','#528159'],['#76782f','#8e8738','#a8933d']];
 const PINE_PAL=['#22503a','#2b5a40','#386a4a'];
-// v12.1: real-sized trees (8–15 m, crowns 5–8 m across); t.r is the generator's clearance radius
+// real-sized trees (about 6–14 m tall); t.r is the generator's clearance radius
 const TREE_GROW=1.9;
 function treeModel(t){
   if(t.model)return t.model;
@@ -1360,7 +1360,7 @@ function drawTree(t,c,d2){
     for(const m of M.mids)drawLeafClump(m,c,cx,cy,b.z,M.top,false);
     return;
   }
-  const vclose=d2<300*300,lt=AMB+DIF*Math.max(0,SL[2]);
+  const vclose=d2<300*300;
   for(const sg of M.segs){
     if(sg.depth===3&&!vclose)continue;
     if(t.kind&&sg.depth===2&&d2>420*420)continue;
@@ -1382,7 +1382,7 @@ function drawLamp(l,c,night){
 // ---- vehicles -----------------------------------------------------------------
 // Bodies are side profiles (x as a fraction of length, z in world units)
 // extruded across the width, with a narrower glasshouse above the belt line.
-const GLASS=[36,60,72,1],GLASS_LIT=[250,226,170,1],TIRE=[26,30,32,1],HUB=[168,176,178,1],TRIM=[30,34,36,1],PLATE=[232,228,208,1];
+const GLASS=[36,60,72,1],GLASS_LIT=[250,226,170,1],TIRE=[26,30,32,1],TRIM=[30,34,36,1],PLATE=[232,228,208,1];
 const PROFILES={
   compact:{belt:11,pts:[[-.5,8.5],[-.48,10.2],[-.42,10.8],[-.30,11],[-.18,15],[.08,15.5],[.24,11],[.46,10],[.5,8.5]],glass:[3,5],side:[4],lz:[5.5,7.8,5.6,7.6],mirror:.2,axles:[-.31,.31],wheel:3.4},
   sport:{belt:10,pts:[[-.5,7.5],[-.48,9],[-.38,10],[-.16,13.5],[.02,13.5],[.22,10],[.46,8.6],[.5,7.2]],glass:[2,4],side:[3],lz:[4.8,6.6,5,6.8],mirror:.18,axles:[-.32,.32],wheel:3.4,taper:.78},
@@ -1393,11 +1393,6 @@ const PROFILES={
   tow:{belt:15,bottom:4,pts:[[.04,26],[.28,26],[.37,19],[.5,15.5]],glass:[1],side:[0],lz:[6.5,10,7,10],mirror:.34,axles:[-.3,.3],wheel:4.6},
   plane:{belt:13,bottom:3,taper:.75,chamfer:.8,pts:[[-.5,9],[-.5,12],[-.36,12.5],[-.06,13],[.08,17],[.22,17],[.32,13.2],[.45,11.5],[.5,9.5]],glass:[3,5],side:[4],gb:.3,gt:.6}
 };
-function vehAxes(v){
-  const ca=Math.cos(v.a),sa=Math.sin(v.a),p=v.pitch||0,ro=v.roll||0,cp=Math.cos(p),sp=Math.sin(p),cr=Math.cos(ro),sr=Math.sin(ro);
-  const ux=-sp*ca,uy=-sp*sa,uz=cp;
-  return{f:[ca*cp,sa*cp,sp],r:[-sa*cr+ux*sr,ca*cr+uy*sr,uz*sr],u:[ux*cr+sa*sr,uy*cr-ca*sr,uz*cr]};
-}
 // Body frame: local x forward, y right, z up — pitched and rolled with the vehicle.
 function vehicleFrame(v,base){
   const{f,r,u}=vehAxes(v),c=activeCamera,dx=c.x-v.x,dy=c.y-v.y,dz=c.z-base;
@@ -1487,7 +1482,7 @@ function drawVehicleSimple(v,F,L,W,night){
   vehicleLights(F.at,L/2+.5,-L/2-.5,W,6,9,6,9,night);
 }
 function drawPlane(v,night){
-  // v12.1: Cessna-sized: 8.3 m long, 11 m wingspan
+  // Cessna-sized: 8.3 m long, 11 m wingspan
   const z=groundZ(v.x,v.y)+v.alt,body=rgbaColor(v.color),F=vehicleFrame(v,z),B=drawProfileBody(v,PROFILES.plane,83,11,F,body,night),at=F.at;
   localBox(F,5,0,22,110,8.5,10.2,'#d8dfe0');
   localBox(F,5,-46,22.4,8,8.4,10.3,'#c0473b');localBox(F,5,46,22.4,8,8.4,10.3,'#c0473b');
@@ -1584,7 +1579,7 @@ function drawRamp(r,c){
 }
 
 // ===========================================================================
-// URBAN FILL (v10.2): lots, fences, wrecks, deck ramps, parking decks, banks,
+// URBAN FILL: lots, fences, wrecks, deck ramps, parking decks, banks,
 // store/mall frontages and entrance steps. Layout is shared (world.js); this is
 // presentation only.
 // ===========================================================================
@@ -1600,7 +1595,7 @@ function lotDrive(L){
   return L.drive={a:{x:ex-ux*3,y:ey-uy*3},b:{x:ns.x-ux*(r.half-2),y:ns.y-uy*(r.half-2)}};
 }
 const FIELD_COL={wheat:['#c2ad66','#a8934f'],corn:['#7c8c40','#5c6c2e'],furrow:['#7a6248','#5c4834'],hay:['#a9a45e','#c4bb72'],green:['#6f8f4a','#5a7a3c']};
-// v12.1.2 dirt tracks and gravel drives (W.LANES), laid on the terrain in short pieces
+// dirt tracks and gravel drives (W.LANES), laid on the terrain in short pieces
 const LANE_COL={lane:'#8d7a58',drive:'#a49d8c'},RUT_COL='#6f6146';
 function drawLanes(c){
   const far=GLR?2200:1400,near=GLR?650:420,tx=gtex(T.gravel);
@@ -1669,7 +1664,7 @@ function drawFences(c){
       if(L.fence==='wood'){
         for(let i=0;i<n;i++){const a=i/n,b=(i+1)/n,X0=x0+(x1-x0)*a,Y0=y0+(y1-y0)*a,X1=x0+(x1-x0)*b,Y1=y0+(y1-y0)*b,g0=terrainHeight(X0,Y0),g1=terrainHeight(X1,Y1),wv=hash3(Math.round(X0),Math.round(Y0),L.seed%97);
           const col=wv<.15?'#5b4430':wv<.3?'#8a6c4c':'#76593e',top=9.5-(wv<.08?3:0);
-          if((c.x-X0)*nx+(c.y-Y0)*ny>0||true){fp([{x:X0,y:Y0,z:g0+.5},{x:X1,y:Y1,z:g1+.5},{x:X1,y:Y1,z:g1+top},{x:X0,y:Y0,z:g0+top}],col,mul);fp([{x:X0,y:Y0,z:g0+top-1.6},{x:X1,y:Y1,z:g1+top-1.6},{x:X1,y:Y1,z:g1+top-1},{x:X0,y:Y0,z:g0+top-1}],shade(col,.75),mul,.3);}}
+          {fp([{x:X0,y:Y0,z:g0+.5},{x:X1,y:Y1,z:g1+.5},{x:X1,y:Y1,z:g1+top},{x:X0,y:Y0,z:g0+top}],col,mul);fp([{x:X0,y:Y0,z:g0+top-1.6},{x:X1,y:Y1,z:g1+top-1.6},{x:X1,y:Y1,z:g1+top-1},{x:X0,y:Y0,z:g0+top-1}],shade(col,.75),mul,.3);}}
       }else{
         const g0=terrainHeight(x0,y0),g1=terrainHeight(x1,y1);matLevel=4;prismW({x:x0,y:y0,z:g0+12.3},{x:x1,y:y1,z:g1+12.3},.3,.3,5,[0,0,1],'#8a9295');matLevel=0;
       }
@@ -1716,15 +1711,14 @@ function drawDeckRamp(r,c){
 }
 // Open-sided multi-storey car park: slabs, parapets, columns, a stair tower and parked cars.
 function drawDeck(b,c,night,near){
-  const{x,y,w,h,base,top}=b,n=Math.round((top-base)/24),cx=x+w/2,cy=y+h/2;
+  const{x,y,w,h,base,top}=b,n=b.levels||Math.round((top-base)/30),fh=(top-base)/n,cx=x+w/2,cy=y+h/2;
   const ramp=W.DECK_RAMPS.find(r=>r.deck===b.id);
   for(let i=1;i<=n;i++){
-    const z=i===n?top:base+i*24,col=i===n?'#a4a7a0':'#9a9d96';
+    const z=i===n?top:base+i*fh,col=i===n?'#a4a7a0':'#9a9d96';
     worldBox({x:cx,y:cy},0,w,h,z-2.4,i===n?top+1.3:z,col,i===n?'#9fa29b':null,T.concrete,64/40);
     const pz=i===n?top+1.3:z;
     for(const[sx,sy,sw,sh,side]of[[cx,y+1,w,2,0],[cx,y+h-1,w,2,1],[x+1,cy,2,h,2],[x+w-1,cy,2,h,3]]){
       if(i===n&&ramp&&b.rampSide===side){
-        const ex=side<2?clamp(ramp.x-SIDE_N[side][0]*0,x,x+w):(side===2?x:x+w),ey=side<2?(side===0?y:y+h):clamp(ramp.y,y,y+h);
         if(side<2){const g0=ramp.x-ramp.wid/2,g1=ramp.x+ramp.wid/2;if(g0-x>2)worldBox({x:(x+g0)/2,y:sy},0,g0-x,sh,pz,pz+5,'#b4b7af');if(x+w-g1>2)worldBox({x:(g1+x+w)/2,y:sy},0,x+w-g1,sh,pz,pz+5,'#b4b7af');}
         else{const g0=ramp.y-ramp.wid/2,g1=ramp.y+ramp.wid/2;if(g0-y>2)worldBox({x:sx,y:(y+g0)/2},0,sw,g0-y,pz,pz+5,'#b4b7af');if(y+h-g1>2)worldBox({x:sx,y:(g1+y+h)/2},0,sw,y+h-g1,pz,pz+5,'#b4b7af');}
         continue;
@@ -1743,7 +1737,7 @@ function drawDeck(b,c,night,near){
   emitLevel=night?160:0;worldBox({x:sx,y:sy},0,20.4,6,base+4,top+12,night?'#d8e0e8':'#5f6a70');emitLevel=0;
   if(!near)return;
   // parked cars on every level and the roof
-  for(let i=0;i<=n;i++){const z=i===0?base:i===n?top+1.3:base+i*24;
+  for(let i=0;i<=n;i++){const z=i===0?base:i===n?top+1.3:base+i*fh;
     for(let k=0;k<10;k++){const h1=hash3(b.id,i*31+k,17);if(h1<.4)continue;
       const along=w>=h,px=along?x+14+((k%5)+.5)/5*(w-28):x+(k<5?24:w-24),py=along?y+(k<5?24:h-24):y+14+((k%5)+.5)/5*(h-28);
       const a=along?Math.PI/2:0,F=vehicleFrame({x:px,y:py,a,pitch:0,roll:0},z),col=PAINT_ALT[Math.floor(h1*60)%PAINT_ALT.length];
@@ -1808,7 +1802,7 @@ function drawPed(p,lod){
   const sc=p.scale,bw=p.build,fw=[ca,sa,0],rt=[-sa,ca,0],hi=lod===2,n=hi?8:6;
   const down=p.down>0;
   const spd=p.panic>0?58:(p.speed||0),ra=down?0:clamp((spd-24)/32,0,1),lean=ra*1.6;
-  // v12.1: modelled in the old 2 m units, then drawn at VS height and WS width (1.75 m tall on average)
+  // modelled in the old 2 m units, then drawn at VS height and WS width (1.75 m tall on average)
   const VS=.86,WS=.7;
   const L=down?(lx,ly,lz)=>({x:p.x+(ca*(lz-9.5)*VS-sa*ly*WS)*sc,y:p.y+(sa*(lz-9.5)*VS+ca*ly*WS)*sc,z:base+1.2+(lx+1.2)*sc*.5}):(lx,ly,lz)=>{const fx=lx+lean*Math.max(0,lz-9)/9;return{x:p.x+(ca*fx*VS-sa*ly*WS)*sc,y:p.y+(sa*fx*VS+ca*ly*WS)*sc,z:base+lz*VS*sc};};
   const run=down?0:1+ra*.8,ph=down?0:p.phase,sw=Math.sin(ph)*.42*run,bob=Math.abs(Math.cos(ph))*(.35+ra*.9);
@@ -1829,7 +1823,7 @@ function drawPed(p,lod){
     prismW(L(...el),L(...ha),(.72)*WS,(.58)*WS,n,rt,p.sleeve?p.shirt:p.skin);
     if(hi)ellipsoidW(L(ha[0]+Math.sin(a+e)*.5,ha[1],ha[2]-Math.cos(a+e)*.5),fw,rt,.5*sc,.38*sc,.64*sc,7,3,p.skin);
   }
-  if(wx.rain>.2&&typeof p.ri==='number'&&!down&&!(p.panic>0)&&hash3(p.ri,7,3)<.42){   // v11: umbrellas up in the rain
+  if(wx.rain>.2&&typeof p.ri==='number'&&!down&&!(p.panic>0)&&hash3(p.ri,7,3)<.42){   // umbrellas up in the rain
     const uc=UMBRELLAS[Math.floor(hash3(p.ri,8,3)*UMBRELLAS.length)],ax=.7,ay=1.1,rz=23.6+bob,R=7.2;
     prismW(L(1.6,2.6,12.6+bob),L(ax,ay,27+bob),(.22)*WS,(.22)*WS,4,rt,'#26282b');
     const ap=L(ax,ay,27.4+bob),rim=[];for(let i=0;i<8;i++){const a=i/8*Math.PI*2;rim.push(L(ax+Math.cos(a)*R,ay+Math.sin(a)*R,rz));}
@@ -1871,7 +1865,7 @@ function blobShadow(x,y,a,L,W,color){
   groundPoly(pts,.35,color,1.5);
 }
 
-// ---- v9.2: sun-projected building shadows -------------------------------------
+// ---- sun-projected building shadows -------------------------------------
 let shadowDir={x:0,y:0,k:0};
 function hull2(pts){
   pts=pts.slice().sort((a,b)=>a.x-b.x||a.y-b.y);
@@ -1909,7 +1903,7 @@ function drawBuildingShadows(c){
   matLevel=0;
 }
 
-// ---- v11: sun shadows for moving things (vehicles, people, poles, the helicopter) ----
+// ---- sun shadows for moving things (vehicles, people, poles, the helicopter) ----
 // The footprint is swept along the sun direction from z0 to z1 above the ground and the
 // convex hull is laid on the terrain as a stencilled shadow decal (so it never darkens
 // twice where it overlaps a building's shadow). Clouds fade them out with the sun.
@@ -1947,10 +1941,10 @@ function drawSunShadows(c){
   }
 }
 
-// ---- v9.2: street detail — zebra crossings, traffic signals, kerbside furniture --
+// ---- street detail — zebra crossings, traffic signals, kerbside furniture --
 const STREET={crossings:[],signals:[],props:[],manholes:[]};
 // ===========================================================================
-// STREAMED WORLD (v12): units load around you within a frame budget; each brings
+// STREAMED WORLD: units load around you within a frame budget; each brings
 // its street detail, litter and surfaces, and redraws the radar under it. Online,
 // parked cars are shown from the seed until the server says someone moved one.
 // ===========================================================================
@@ -2125,7 +2119,7 @@ function drawPropEffects(){
       prismW({x:p.x,y:p.y,z:g+1.4},{x:p.x+Math.sin(elapsed*7)*.8,y:p.y+Math.cos(elapsed*9)*.8,z:g+1.4+h},1.1,2.6+f,8,[1,0,0],[200,226,242,.5]);}
   });
 }
-// ---- v9 props: race start flags, pursuit light bars, objective beams -----------
+// ---- props: race start flags, pursuit light bars, objective beams -----------
 function drawRaceFlag(R, c) {
   const nx = -Math.sin(R.a), ny = Math.cos(R.a), x = R.x + nx * 62, y = R.y + ny * 62, base = groundZ(x, y);
   worldBox({ x, y }, 0, 2.2, 2.2, base, base + 46, '#d9dde0');
@@ -2175,7 +2169,6 @@ function objectiveTarget() {
 }
 let curHub = [168, 176, 178, 1];
 const HUBS = [[168, 176, 178, 1], [232, 238, 240, 1], [36, 40, 44, 1], [217, 178, 74, 1]];
-const visibleVeh = v => !v.hidden;
 function drawObjects(c) {
   const night = env.night > .3, dist2 = (x, y) => (x - c.x) ** 2 + (y - c.y) ** 2;
   for (const b of buildings) {
@@ -2368,7 +2361,6 @@ function drawFirstPersonOverlay(c){
   const cx=cw/2,cy=ch*.49;ctx.strokeStyle='rgba(241,247,245,.68)';ctx.lineWidth=1.2;ctx.beginPath();ctx.moveTo(cx-6,cy);ctx.lineTo(cx-2,cy);ctx.moveTo(cx+2,cy);ctx.lineTo(cx+6,cy);ctx.moveTo(cx,cy-6);ctx.lineTo(cx,cy-2);ctx.moveTo(cx,cy+2);ctx.lineTo(cx,cy+6);ctx.stroke();
   const vignette=ctx.createRadialGradient(cx,cy,Math.min(cw,ch)*.2,cx,cy,Math.max(cw,ch)*.72);vignette.addColorStop(.5,'rgba(0,0,0,0)');vignette.addColorStop(1,`rgba(0,0,0,${(.33+shake*.25).toFixed(3)})`);ctx.fillStyle=vignette;ctx.fillRect(0,0,cw,ch);
 }
-// ---- camera
 // ---- camera & frame ---------------------------------------------------------
 function eyeHeight(v){const t=v.type;return t==='plane'?26:t==='bus'?23.5:t==='truck'?24.5:t==='van'?19.5:t==='pickup'?18.5:15.5;}
 function seatPoint(v,passenger=false){
@@ -2778,7 +2770,7 @@ const remoteDriverOf = v => [...remotePlayers.values()].some(p => p.vehicleId ==
 
 
 // ===========================================================================
-// GROUND CLUTTER (v10.2, cosmetic): grass tufts, wildflowers, stones, weeds and
+// GROUND CLUTTER: grass tufts, wildflowers, stones, weeds and
 // shrubs on open ground near the camera, generated per cell from a hash so they
 // stay put, with a mix that depends on the area.
 // ===========================================================================
@@ -2786,9 +2778,9 @@ const GCELL=128,clutterCache=new Map();
 const CLUTTER_MIX={park:[['tuft',.45],['flower',.3],['stone',.05],['bush',.1],['clover',.1]],residential:[['tuft',.5],['flower',.18],['stone',.08],['bush',.12],['clover',.12]],
   suburb:[['tuft',.5],['flower',.22],['stone',.06],['bush',.12],['clover',.1]],uptown:[['tuft',.55],['flower',.15],['stone',.1],['bush',.1],['clover',.1]],
   downtown:[['tuft',.6],['stone',.15],['weed',.15],['flower',.1]],industrial:[['weed',.45],['tuft',.25],['stone',.25],['bush',.05]],
-  waterfront:[['weed',.35],['tuft',.35],['stone',.25],['bush',.05]],airport:[['tuft',.7],['stone',.3]],
+  airport:[['tuft',.7],['stone',.3]],
   country:[['tuft',.5],['flower',.2],['stone',.1],['bush',.12],['weed',.08]]};
-const CLUTTER_DENS={park:1.3,residential:1,suburb:1.15,uptown:.8,downtown:.55,industrial:.9,waterfront:.9,airport:.5,country:1.1};
+const CLUTTER_DENS={park:1.3,residential:1,suburb:1.15,uptown:.8,downtown:.55,industrial:.9,airport:.5,country:1.1};
 const FLOWER_COLS=['#f2d43a','#f4f1ea','#b48ad8','#e8574a','#f29a3a','#e98ab8'];
 function clutterOK(x,y){
   if(W.hitBuilding(x,y,2,2)||W.onOtherRoad(x,y,-1,24))return false;
@@ -2844,7 +2836,7 @@ function drawClutter(c){
 }
 
 // ===========================================================================
-// LITTER & WIND-BLOWN DEBRIS (v10.1, cosmetic, client-only)
+// LITTER & WIND-BLOWN DEBRIS
 // Static rubbish sits in gutters and on pavements with a density that depends on
 // the kind of area; a pool of loose pieces blows about in gusts, gets whipped up
 // by passing cars and is topped up from bins that get knocked over.
@@ -2855,7 +2847,6 @@ const LITTER_SIZE={paper:[1.5,2.1],news:[3,4],card:[3,2.5],can:[.7,1.5],bottle:[
 const AREA_LITTER={   // items per 100 units of kerb (each side), then the mix
   downtown:[15,{paper:.28,news:.12,wrapper:.2,can:.15,bottle:.08,card:.17}],
   industrial:[13,{card:.3,paper:.15,can:.15,bottle:.15,wrapper:.1,news:.15}],
-  waterfront:[11,{card:.25,paper:.2,can:.2,bottle:.2,wrapper:.15}],
   uptown:[5,{paper:.3,leaf:.3,wrapper:.2,can:.2}],
   residential:[5.5,{leaf:.55,paper:.2,wrapper:.1,can:.15}],
   suburb:[3.4,{leaf:.65,paper:.15,wrapper:.1,can:.1}],
@@ -2864,7 +2855,7 @@ const AREA_LITTER={   // items per 100 units of kerb (each side), then the mix
   country:[1.1,{paper:.25,can:.3,bottle:.25,wrapper:.2}]
 };
 const LCELL=256,litterGrid=new Map(),grimeGrid=new Map();let litterCount=0;
-const GRIME={downtown:.3,industrial:.34,waterfront:.26,uptown:.14,residential:.12,suburb:.07,park:.05,airport:.04,country:0};
+const GRIME={downtown:.3,industrial:.34,uptown:.14,residential:.12,suburb:.07,park:.05,airport:.04,country:0};
 const pickMix=(mix,r)=>{for(const k in mix){if(r<mix[k])return k;r-=mix[k];}return 'paper';};
 let LIT_U=null;
 function addLitter(x,y,kind,a,rr){
@@ -3280,7 +3271,7 @@ async function goOnline() {
     if (sim) { sim.dispose(); sim = null; }
     mode = 'online'; wokenPks.clear(); for (const pk of w.woken || []) wokenPks.add(pk);
     const fp = buildClientWorld(w.seed, w.density || 'full');
-    if (fp.hash !== w.fingerprint.hash || (w.fingerprint.fill && fp.fill !== w.fingerprint.fill)) { console.warn('World fingerprint mismatch', fp, w.fingerprint); toast(`⚠ This browser built a slightly different city than the server (${fp.hash} vs ${w.fingerprint.hash}) — expect corrections.`); }
+    if (fp.hash !== w.fingerprint.hash) { console.warn('World fingerprint mismatch', fp, w.fingerprint); toast(`⚠ This browser built a slightly different city than the server (${fp.hash} vs ${w.fingerprint.hash}) — expect corrections.`); }
     mode = 'online'; sim = null; myPid = w.pid;
     netKnocks.clear(); predKnocks.clear(); for (const k of w.props || []) netKnocks.set(k.id, k);
     netWeatherFix = w.weather || null;
@@ -3315,7 +3306,7 @@ function leaveOnline(msg) {
 $('connectButton').addEventListener('click', goOnline);
 $('startButton').addEventListener('click', startGame);
 $('resumeButton').addEventListener('click', () => { setPaused(false); requestLock(); });
-// v11: weather + city density (offline settings; an online city uses the server's)
+// weather + city density (offline settings; an online city uses the server's)
 const DENSITY_ORDER = ['full', 'medium', 'light', 'off'];
 function refreshSettingsUI() {
   $('weatherName').textContent = mode === 'online' ? (netWeatherFix ? netWeatherFix.toUpperCase() + ' · SERVER' : 'LIVE · SERVER') : wxPref.toUpperCase();

@@ -158,7 +158,7 @@ test('street props: a knock is authoritative, reaches nearby players and is in t
   } finally { await s.stop(); }
 });
 
-test('v11: server weather + city density reach the client in the welcome', async () => {
+test('server weather + city density reach the client in the welcome', async () => {
   const s = await startServer({ PM_WEATHER: 'Rain', PM_FILL_DENSITY: 'light' });
   try {
     const a = await client(s.port, { token: 'w'.repeat(32) }).ready;

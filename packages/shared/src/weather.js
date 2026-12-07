@@ -1,4 +1,4 @@
-// Port Meridian — weather (v11). A pure function of the city seed and the shared sim
+// Port Meridian — weather. A pure function of the city seed and the shared sim
 // clock, so the server, every browser and client-side prediction agree on it without
 // any network traffic. Spells of 3–6 minutes blend into each other over ~40 s.
 import { rngFactory } from './world.js';

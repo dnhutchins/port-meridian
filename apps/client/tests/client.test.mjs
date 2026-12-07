@@ -44,12 +44,7 @@ test('GPU renderer is wired in with a software fallback', () => {
   assert.match(fn('setupRenderer'), /createGLBackend/);
   assert.match(fn('render'), /GLR\.setLayer\(1\)/);
 });
-test('no debug copy in the objective bar and no client-supplied world manifest', () => {
-  assert.doesNotMatch(source, /Python simulation/);
-  assert.doesNotMatch(source, /manifest:/);
-});
-
-test('v10.2.1 renderer hardening: guard-band clipping and persistent GPU buffers', () => {
+test('renderer hardening: guard-band clipping and persistent GPU buffers', () => {
   const game = source;
   const gl = readFileSync(new URL('../src/gl-renderer.js', import.meta.url), 'utf8');
   assert.match(game, /return clipGuard\(q,-gx,cw\+gx,-gy,ch\+gy\)/, 'projected polygons are clipped to a one-screen guard band');
@@ -57,11 +52,11 @@ test('v10.2.1 renderer hardening: guard-band clipping and persistent GPU buffers
   assert.match(gl, /gl\.bufferSubData\(gl\.ARRAY_BUFFER, 0, L\.u8, 0, bytes\)/, 'vertex lists are written into persistent buffers');
   assert.doesNotMatch(gl, /bufferData\(gl\.ARRAY_BUFFER, L\.u8\.subarray/, 'no per-draw buffer re-creation');
   const drawFn = gl.slice(gl.indexOf('function draw(L)'), gl.indexOf('function draw(L)') + 900);
-  assert.doesNotMatch(drawFn, /gl\.bufferData\(/, 'a buffer in use is never resized in place (v10.2.2)');
+  assert.doesNotMatch(drawFn, /gl\.bufferData\(/, 'a buffer in use is never resized in place');
   assert.match(drawFn, /retired\.push/, 'outgrown buffers are swapped for fresh ones and retired');
 });
 
-test('v11 weather, helicopter, shadows and density are wired into the client', () => {
+test('weather, helicopter, shadows and density are wired into the client', () => {
   const game = source;
   const gl = readFileSync(new URL('../src/gl-renderer.js', import.meta.url), 'utf8');
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');

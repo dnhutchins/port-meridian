@@ -54,7 +54,7 @@ export function createSfx() {
     src.buffer = noiseBuf; src.loop = true; bp.type = 'bandpass'; bp.frequency.value = 1900; bp.Q.value = 6; g.gain.value = 0;
     src.connect(bp); bp.connect(g); g.connect(bus); src.start();
     squeal = { g, bp };
-    // v11 ambience loops: rain hiss, wind, helicopter rotor (all silent until driven)
+    // ambience loops: rain hiss, wind, helicopter rotor (all silent until driven)
     const loop = (type, freq, q) => { const s2 = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g2 = ctx.createGain(); s2.buffer = noiseBuf; s2.loop = true; f.type = type; f.frequency.value = freq; f.Q.value = q; g2.gain.value = 0; s2.connect(f); f.connect(g2); s2.start(0, Math.random() * 1.5); return { f, g: g2 }; };
     rain = loop('highpass', 1600, .5); rain.lp = ctx.createBiquadFilter(); rain.lp.type = 'lowpass'; rain.lp.frequency.value = 7000; rain.g.connect(rain.lp); rain.lp.connect(bus);
     wind = loop('bandpass', 420, .8); wind.g.connect(bus);
@@ -106,12 +106,12 @@ export function createSfx() {
     whoosh() { if (!ctx) return; noise(.9, .12, 2400); },
     checkpoint() { tone(880, .1, 'triangle', .08); tone(1175, .16, 'triangle', .08, .09); },
     fanfare() { [523, 659, 784, 1047].forEach((f, i) => tone(f, .25, 'triangle', .08, i * .11)); },
-    // v10.1 street furniture
+    // street furniture
     clang(vol = 1, panV = 0) { if (!ctx) return; [311, 487, 733, 1129].forEach((f, i) => tone(f * (.97 + Math.random() * .06), .9 - i * .15, 'triangle', .05 * vol / (1 + i * .5), 0, panV)); noise(.12, .1 * vol, 3000); },
     smash(vol = 1) { if (!ctx) return; noise(.5, .22 * vol, 9000); for (let i = 0; i < 6; i++) tone(2400 + Math.random() * 3600, .08 + Math.random() * .2, 'sine', .025 * vol, i * .035); },
     knock(vol = 1, pitch = 1, panV = 0) { if (!ctx) return; tone(170 * pitch, .12, 'triangle', .08 * vol, 0, panV); noise(.09, .08 * vol, 1400 * pitch); },
     spray(vol = 1) { if (!ctx) return; noise(1.6, .05 * vol, 5200); },
-    // v11 weather: rain hiss (0..1; muffled = inside a vehicle), wind (0..1), thunder (distance 0 near .. 1 far)
+    // weather: rain hiss (0..1; muffled = inside a vehicle), wind (0..1), thunder (distance 0 near .. 1 far)
     weather(rainAmt, windAmt, muffled) {
       if (!ctx) return; const t = ctx.currentTime;
       rain.g.gain.setTargetAtTime(Math.min(.12, rainAmt * .11), t, .4); rain.lp.frequency.setTargetAtTime(muffled ? 1500 : 7000, t, .2);

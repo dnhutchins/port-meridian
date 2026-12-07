@@ -1,5 +1,5 @@
 // One world per worker thread: the shared generator builds the spawn town from
-// the seed (no client-supplied manifest) and streams the rest in around players,
+// the seed and streams the rest in around players,
 // the shared sim runs at 30 Hz, and each player gets an interest-managed binary
 // snapshot at 15 Hz, relative to an origin near them.
 import { parentPort, workerData } from 'node:worker_threads';
@@ -15,7 +15,7 @@ const t0 = performance.now();
 const fingerprint = W.buildWorld(seed, { render: false, fill: density, pinSpawn: true });
 const buildMs = Math.round(performance.now() - t0);
 
-const meta = new Map();     // pid → {name, color, status, far}
+const meta = new Map();     // pid → {name, color, status}
 const post = (msg, transfer) => parentPort.postMessage(msg, transfer);
 const sendTo = (to, obj) => post({ t: 'send', to, data: JSON.stringify(obj) });
 
@@ -95,7 +95,7 @@ function sendStatus() {
     if (json !== m.status) { m.status = json; post({ t: 'send', to: [P.id], data: json }); }
   }
 }
-// v11 police helicopters: tiny, so everyone gets all of them at 10 Hz while any are up
+// police helicopters: tiny, so everyone gets all of them at 10 Hz while any are up
 let heliWasUp = false;
 function sendHelis() {
   const up = sim.helis.length > 0; if (!up && !heliWasUp) return; heliWasUp = up;

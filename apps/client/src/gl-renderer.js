@@ -1,4 +1,4 @@
-// WebGL2 rasterizer backend for the Port Meridian renderer (v9.2 lighting).
+// WebGL2 rasterizer backend for the Port Meridian renderer.
 // The scene code still builds, culls and projects polygons; this module rasterizes
 // them on the GPU. Each fragment reconstructs its camera-relative world position from
 // depth, which gives per-pixel face normals (derivatives), tangent frames for normal
@@ -50,7 +50,7 @@ void main(){
     float lay=floor(vEx.x*255.0+0.5); int li=int(lay);
     vec3 uvl=vec3(vUV, lay);
     vec4 t=texture(uTex,uvl);
-    // anti-tiling (v10.2): blend in a rotated, rescaled second sample on ground layers
+    // anti-tiling: blend in a rotated, rescaled second sample on ground layers
     if(li<31 && ((uAnti>>li)&1)==1){
       vec2 wq=vP.xy+uCamXY;
       vec4 t2=texture(uTex,vec3(mat2(0.8,-0.6,0.6,0.8)*vUV*0.37+vec2(0.31,0.17),lay));
@@ -90,7 +90,7 @@ void main(){
     N=normalize(Nf+vec3(g*1.2,0.0));
   }
   else if(mat==4){ gloss=max(gloss,0.6); refl=0.25; }
-  // v11 weather: wet surfaces darken and turn glossy; puddles collect on flat hard ground, rippled by rain
+  // weather: wet surfaces darken and turn glossy; puddles collect on flat hard ground, rippled by rain
   if(uWet.x>0.001 && mat!=3 && emit<0.5){
     float up=smoothstep(0.45,0.9,Nf.z), w=uWet.x*mix(0.25,1.0,up);
     c*=1.0-0.36*w*(1.0-gloss*0.6);
@@ -175,12 +175,12 @@ export function createGLBackend(textureList) {
   const colorTex = makeArray(0, colorData), matTex = makeArray(1, matData);
 
   // ---- geometry
-  // v10.2.1: every list owns a persistent, grow-only GPU buffer + VAO. Each frame the
+  // every list owns a persistent, grow-only GPU buffer + VAO. Each frame the
   // vertices are written in place (bufferSubData) and uploaded once, even when the list
   // is drawn twice. Re-creating buffer storage on every draw (bufferData per call) churns
   // driver memory and, on some drivers, let a draw read a buffer mid-reallocation, which
   // showed up as one-frame spikes shooting off real geometry.
-  // v10.2.2: buffers are sized for the busiest views up front and are NEVER reallocated
+  // buffers are sized for the busiest views up front and are NEVER reallocated
   // in place. Some drivers (seen on Linux/Mesa) briefly read stale storage after a buffer
   // is resized, which drew one-frame slivers early in a session while buffers were still
   // growing. If a list ever outgrows its buffer we switch to a brand-new buffer + VAO and

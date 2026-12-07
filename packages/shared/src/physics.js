@@ -9,8 +9,9 @@ import {
 
 export const STUNT_G = 185;          // gravity in world units/s² (arcade-floaty, ~1.9 g)
 export const PLANE_CEILING = 2500;   // 250 m: clear of the tallest towers (~170 m)
-export const WORLD_TO_METERS = 0.1;
-// v12.1.3: roofs are solid for the plane. Its altitude is measured from the terrain; over a
+import { WORLD_TO_METERS } from './index.js';
+export { WORLD_TO_METERS };
+// roofs are solid for the plane. Its altitude is measured from the terrain; over a
 // building the lowest it can go is the roof (so it can land, taxi and take off up there).
 export function planeFloor(x, y) { const b = roofAt(x, y); return b ? Math.max(0, b.top + 1.3 - groundZ(x, y)) : 0; }
 export function planeHeight(v) { return (v.alt || 0) - planeFloor(v.x, v.y); }
@@ -90,7 +91,7 @@ export function applyCrash(v, power, hooks) {
 }
 
 // One input command for a player driving a vehicle.
-// v11 weather: wet roads (0..1) cost traction and braking. Set every tick from the shared
+// weather: wet roads (0..1) cost traction and braking. Set every tick from the shared
 // weather (weatherAt) by the server sim and by client prediction alike.
 let WET = 0;
 export function setWetness(w) { WET = clamp(+w || 0, 0, 1); }
@@ -154,13 +155,13 @@ export function stepVehicle(v, cmd, dt, hooks) {
     v.y = clamp(ny, -LIM, LIM); v.x = clamp(nx, -LIM, LIM);
   }
   if (v.type === 'plane') { const f = planeFloor(v.x, v.y); if (v.alt < f) v.alt = f; v.onRoof = f > 0 && v.alt - f < 2; }
-  if (!v.air && hooks?.props) hooks.props(v);                      // street furniture (v10.1)
+  if (!v.air && hooks?.props) hooks.props(v);                      // street furniture
   if (v.type !== 'plane') { verticalPhysics(v, cmd, dt, hooks); updateAttitude(v, dt, true); }
   v.bumpCooldown -= dt;
 }
 
 // One input command on foot. Movement is relative to the camera heading cmd.h.
-// On foot (v10.2): 3 m/s walk, 6.2 m/s run (10 world units = 1 m).
+// On foot: 3 m/s walk, 6.2 m/s run (10 world units = 1 m).
 export const FOOT_WALK = 30, FOOT_RUN = 62;
 // Animation phase per second for a given ground speed: stride lengthens as you speed up,
 // so a run is long bounding steps rather than a fast shuffle. One phase cycle = two steps.
@@ -172,7 +173,7 @@ export function stepFoot(P, cmd, dt, hooks) {
   const mag = Math.hypot(mx, my); if (mag > 1) { mx /= mag; my /= mag; }
   const maxSpeed = cmd.run ? FOOT_RUN : FOOT_WALK, moving = mag > 0, blend = 1 - Math.exp(-dt * (moving ? 9.5 : 12.5));
   P.vx += (mx * maxSpeed - P.vx) * blend; P.vy += (my * maxSpeed - P.vy) * blend;
-  // v12.1.3: people have a height (P.z, feet). A roof is a floor once you're up on it; below its
+  // people have a height (P.z, feet). A roof is a floor once you're up on it; below its
   // roofline a building is a wall; walk off an edge and you drop. P.z undefined = on the ground.
   const nx = P.x + P.vx * dt, ny = P.y + P.vy * dt, z0 = footZ(P);
   const under = (x, y) => { const G = playerGround(x, y, z0); return G.g + G.surf; };

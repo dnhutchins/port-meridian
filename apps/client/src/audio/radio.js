@@ -93,9 +93,9 @@ export function createRadioController({
   let failedTracks = 0;
   const deckTokens = [0, 0];
   const deckTrack = [null, null];
-  // v9: which /music files actually exist (from /music/index.json). null = unknown → try local first.
+  // Which /music files actually exist (from /music/index.json). null = unknown → try local first.
   let localFiles = null;
-  // v9: optional Web Audio routing so the radio can be muffled when you step out of the car.
+  // Optional Web Audio routing so the radio can be muffled when you step out of the car.
   let graph = null;
   const sameOrigin = url => typeof url === 'string' && url.startsWith('/');
 

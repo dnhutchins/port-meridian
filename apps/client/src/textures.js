@@ -1,4 +1,4 @@
-// Port Meridian — procedural material library (v9.2).
+// Port Meridian — procedural material library.
 // Every material is generated at 256×256 and tiles seamlessly. Each texel has:
 //   colour multiplier (≈1.0 average, applied over the polygon's own colour),
 //   height (→ tangent-space normal map), gloss, and an optional cutout/emission mask.
@@ -54,7 +54,7 @@ function material(fn, { cutout = false, emit = false, bump = 1 } = {}) {
     mat[o] = clamp((-dx / l * .5 + .5) * 255, 0, 255); mat[o + 1] = clamp((-dy / l * .5 + .5) * 255, 0, 255);
     mat[o + 2] = clamp(gls[i] * 255, 0, 255); mat[o + 3] = cav * 255;
   }
-  // ---- software mips: box-filter to 64×64, then halve down to 1×1 (same layout as v8)
+  // ---- software mips: box-filter to 64×64, then halve down to 1×1 
   const mips = []; const f = SIZE / SOFT;
   let size = SOFT, cc = new Float32Array(SOFT * SOFT * 3), aa = cutout ? new Float32Array(SOFT * SOFT) : null, ee = emit ? new Float32Array(SOFT * SOFT) : null;
   for (let y = 0; y < SOFT; y++) for (let x = 0; x < SOFT; x++) {
@@ -78,7 +78,7 @@ function material(fn, { cutout = false, emit = false, bump = 1 } = {}) {
 }
 
 export function buildMaterials() {
-  const n = (f, s) => noise(f, s), F = (f, s) => fbm(f, s);
+  const F = (f, s) => fbm(f, s);
   const T = {};
   // ---- ground ------------------------------------------------------------------
   {
@@ -187,7 +187,7 @@ export function buildMaterials() {
   {
     const leaf = cells(22, 111), tone = F([8, 16], 112), hole = F([16, 32], 113);
     T.leaves = material((x, y) => {
-      const p = leaf(x, y), a = p[2] * 6.283, dx = Math.cos(a), dy = Math.sin(a);
+      const p = leaf(x, y), a = p[2] * 6.283, dx = Math.cos(a);
       const inside = p[0] < .42 + .1 * Math.abs(dx);
       const m = .56 + .78 * p[2] * .5 + .35 * tone(x, y) + (hash(x, y, 114) < .06 ? .22 : 0);
       const solid = inside || hole(x, y) > .38 ? 1 : 0;

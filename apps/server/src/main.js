@@ -15,7 +15,7 @@ const MAX_ROOMS = Math.max(1, Number(process.env.PM_MAX_ROOMS) || 8);
 const MAX_PLAYERS = Math.min(MAX_PLAYERS_PER_ROOM, Math.max(1, Number(process.env.PM_MAX_PLAYERS) || MAX_PLAYERS_PER_ROOM));
 const ROOM_IDLE_MS = Math.max(5, Number(process.env.PM_ROOM_IDLE_SECONDS) || 90) * 1000;
 const DATA_DIR = process.env.PM_DATA_DIR || '/data';
-// v11: weather is live (seeded cycle) unless pinned; city density trims the generated fill.
+// weather is live (seeded cycle) unless pinned; city density trims the generated fill.
 const WEATHER = ['clear', 'cloudy', 'rain', 'fog', 'storm'].includes(String(process.env.PM_WEATHER || '').toLowerCase()) ? String(process.env.PM_WEATHER).toLowerCase() : 'live';
 const DENSITY = ['full', 'medium', 'light', 'off'].includes(String(process.env.PM_FILL_DENSITY || '').toLowerCase()) ? String(process.env.PM_FILL_DENSITY).toLowerCase() : 'full';
 const COLORS = ['#55d7d6', '#f5c56b', '#ff7a6b', '#9b8cff', '#6be38f', '#ff9ad5', '#ffd36b', '#6bb8ff', '#c8ff6b', '#ffa46b'];

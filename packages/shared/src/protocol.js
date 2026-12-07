@@ -1,5 +1,5 @@
 // Port Meridian — binary snapshot format shared by the server and the browser.
-// v12: the world has no edges, so every snapshot carries an origin near its
+// The world has no edges, so every snapshot carries an origin near its
 // player; nearby things are sent relative to it (0.25 units = 2.5 cm, ±819 m),
 // other players absolutely (32-bit). Headings are 1/32767 of π.
 // Static data (vehicle type, paint, wheels) travels once in JSON spawn/restyle
@@ -9,7 +9,7 @@ import { VEHICLE_STATE_FIELDS } from './physics.js';
 export const SNAPSHOT_KIND = 1;
 export const VEH_REC = 17;   // bytes per vehicle record
 export const PED_REC = 8;    // bytes per pedestrian record
-export const PLY_REC = 18;   // bytes per player record (v12.1.3: + feet height)
+export const PLY_REC = 18;   // bytes per player record (includes feet height)
 export const NO_ID = 0xffff;
 
 export const VF = { OCCUPIED: 1, AIR: 2, SERVICE: 4, TOWED: 8, PURSUIT: 16, DERBY: 32, HANDBRAKE: 64, OWNED: 128 };

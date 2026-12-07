@@ -1,5 +1,25 @@
 # Changelog
 
+## v13.0 — Clean-up and sanity pass
+
+No new features. A review of the code after the v12 run of changes, removing what no longer earns its place and fixing the few things that no longer made sense. The generated world is identical to 12.1.3 (checked piece by piece across three seeds, with a scripted play session), and protocol `14` is unchanged, so 12.1.3 and 13.0 clients and servers work together.
+
+### Removed
+- Leftovers of the old single-map design: the river stub (`riverShoreX`), the `WORLD` bounds object, a vehicle-id allocator, road-graph and road-length accessors, and `seededVehicleCount` (always 0) that nothing called; the `waterfront` district (never generated since v12) from the fill, prop, clutter, litter and grime tables.
+- The world fingerprint's `fill` field (a copy of `hash` since the fill layer stopped having its own hash), and the client check for it.
+- Unused exports and helpers: `VEHICLE_SPEED_LIMITS` (superseded by the vehicle table), `finiteNumber`, `normalizeAngle` and a second `clamp` in `index.js`; internal generator helpers no longer exported; a debugging stub in the lot-placement check; a counter that was written but never read; unused imports and variables in the client (found with a linter, now clean); a duplicate copy of `vehAxes` in the client.
+- A client test for a long-gone v9 concern, and a countryside assertion that compared a value with itself (replaced with a real check that open country reads as countryside).
+- Release-number tags in code comments and test names ("v10.1", "v11:" …) — that history lives here.
+
+### Fixed
+- **Parking decks are drawn with their real 3 m floors.** The renderer still spaced intermediate floors 2.4 m apart (from before v12.1), so on 2–3 level decks the slabs and parked-car levels didn't line up with the building.
+- **Planes on the ground collide with cars on the server too.** The server measured a plane's height from the terrain and a car's as an absolute height, so a taxiing plane never touched traffic there while client prediction said it did. Both now use the same floor height.
+- The downtown blocks and the grid streets share one definition of the streets' gentle wave and widths (it had been copied, so the two could drift apart).
+
+### Docs
+- The README is rewritten to describe the game as it is (33 KB → 16 KB): the world, playing, deployment, upgrading, architecture, development and current limitations. Release-by-release detail stays in this changelog.
+- `.env.docker.example` sections are by topic instead of by release, its side-by-side example is the right way round (the newer copy takes the prefix), and default image tags are `v13.0`.
+
 ## v12.1.3 — Roofs you can use
 
 ### The plane

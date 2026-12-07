@@ -11,7 +11,7 @@ import { weatherAt, fixedWeather, WEATHER_KINDS } from './weather.js';
 import { sanitizePlayerName } from './index.js';
 import { PROP_SPEC, PROP_RESPAWN, vehiclePropContacts, vehicleHitProp, footPropContacts, makeKnock } from './props.js';
 
-const { TYPES, vehicles, peds, roadPaths, MECHANICS, RAMPS, RACES, SIGNALS, signalState, clamp, dist, angleWrap, inRect, sampleRoad,
+const { TYPES, vehicles, peds, roadPaths, MECHANICS, RACES, SIGNALS, signalState, clamp, dist, angleWrap, inRect, sampleRoad,
   nearestRoadSample, findRoute, hitBuilding, WORLD_LIMIT } = W;
 const LIM = WORLD_LIMIT - 1000;
 // Pedestrian looks come from the id, so a browser that only receives ids draws the same person.
@@ -64,7 +64,7 @@ export function createSim(opts = {}) {
   const posOf = P => P.vehicle || (P.riding && P.tow ? P.tow.truck : P);
   const spawnMsg = v => ({ t: 'spawn', v: vehicleInfo(v) });
 
-  // ---------------------------------------------------------------- the streamed world (v12)
+  // ---------------------------------------------------------------- the streamed world
   const vehIds = idPool(), pedIds = idPool(), pedById = new Map(), pkMap = new Map();
   const woken = new Set();          // parked cars someone has moved this session (they never reappear at home)
   W.setVehicleIdAllocator(() => vehIds.take());
@@ -155,8 +155,6 @@ export function createSim(opts = {}) {
     broadcast(spawnMsg(v));
     return v;
   }
-  function despawnVehicle(v) { dropVehicle(v, true); }
-  const isFree = v => !v.driver && !v.towed && !v.service && !v.bot;
   function hop(P) { P.tp++; P.z = undefined; P.vz = 0; }   // a teleport: back on the ground unless set after
   function nearestVehicle(P) {
     let best = null, bd = 60;
@@ -219,7 +217,7 @@ export function createSim(opts = {}) {
       ...propHooks(P)
     };
   }
-  // ---------------------------------------------------------------- street furniture (v10.1)
+  // ---------------------------------------------------------------- street furniture
   const knocked = new Map();                         // prop id → knock record (see props.js)
   const isDown = id => knocked.has(id);
   function knockProp(p, vx, vy, sp, P, kicked) {
@@ -464,10 +462,9 @@ export function createSim(opts = {}) {
       const f = Math.exp(-dt * 2.6); v.vx *= f; v.vy *= f;
     }
   }
-  // Abandoned cars quietly rejoin traffic once nobody is around to see it happen.
   // Abandoned cars and expired service trucks quietly go once nobody is around to see it happen.
   function replenishTraffic() {
-    for (const v of vehicles) if (v.transient && !v.driver && !v.towed && (v.idleT || 0) > 20 && farFromPlayers(v.x, v.y, 2000)) { despawnVehicle(v); return; }
+    for (const v of vehicles) if (v.transient && !v.driver && !v.towed && (v.idleT || 0) > 20 && farFromPlayers(v.x, v.y, 2000)) { dropVehicle(v); return; }
   }
   function resolveCollisions() {
     const driven = [];
@@ -478,7 +475,7 @@ export function createSim(opts = {}) {
         if (o === a || o.alt > 20 || o.towed) continue;
         if (o._di !== undefined && o.driver && o._di < a._di) continue;
         if (Math.abs(o.x - a.x) > 140 || Math.abs(o.y - a.y) > 140) continue;
-        if (Math.abs(vehBase(a) - vehBase(o)) > 14) continue;
+        if (Math.abs(vehicleFloorZ(a) - vehicleFloorZ(o)) > 14) continue;   // different levels (a deck roof, the street)
         const rel = collidePair(a, o);
         if (o.ai && rel > 0) o.ai.stun = 2.2;
         if (rel > 45) {
@@ -500,7 +497,6 @@ export function createSim(opts = {}) {
     for (const v of driven) delete v._di;
     for (const P of players.values()) if (!P.vehicle && !P.riding) pushFootOutOfVehicles(P, vehicles);
   }
-  const vehBase = v => v.type === 'plane' ? (v.alt || 0) : (v.z ?? 0);
 
   // ---------------------------------------------------------------- stunts & records
   function onLanding(P, v, info) {
@@ -545,7 +541,7 @@ export function createSim(opts = {}) {
       const near = nearestRoadSample(P.x, P.y, 900); if (!near) return toast(P, 'No road nearby for the delivery.');
       const r = roadPaths[near.ri], p = sampleRoad(r, near.s), side = ((P.x - p.x) * -p.ty + (P.y - p.y) * p.tx) >= 0 ? 1 : -1, off = (r.half - 12) * side;
       const old = P.ownedCarId != null ? W.vehicleById.get(P.ownedCarId) : null;
-      if (old && !old.driver && !old.towed) despawnVehicle(old);
+      if (old && !old.driver && !old.towed) dropVehicle(old);
       const car = spawnVehicle(g.type, p.x - p.ty * off, p.y + p.tx * off, Math.atan2(p.ty, p.tx), g.color, { owner: P.id, wheel: g.wheel | 0 });
       P.ownedCarId = car.id; P.deliverT = elapsed + 20; P.lastVehicle = car;
       toast(P, `Your ${TYPES[g.type].label} is at the kerb.`); chime(P); return;
@@ -780,7 +776,7 @@ export function createSim(opts = {}) {
     v.driver = B.id; v.occupied = true;
     bots.push(B); return B;
   }
-  function removeBot(B) { const i = bots.indexOf(B); if (i >= 0) bots.splice(i, 1); B.vehicle.driver = null; despawnVehicle(B.vehicle); }
+  function removeBot(B) { const i = bots.indexOf(B); if (i >= 0) bots.splice(i, 1); B.vehicle.driver = null; dropVehicle(B.vehicle); }
   function botTarget(B) {
     if (B.mode === 'police') {
       const P = players.get(B.chase); if (!P || !P.wanted.level) return null;
@@ -889,7 +885,7 @@ export function createSim(opts = {}) {
       const B = roadblocks[i], P = players.get(B.owner);
       for (let k = B.cars.length - 1; k >= 0; k--) { const c = B.cars[k]; if (c.driver || !vehicles.includes(c)) { c.roadblock = false; B.cars.splice(k, 1); } }   // stolen!
       const stale = !P || P.wanted.level < 3 || elapsed - B.t > 90;
-      if ((stale && farFromPlayers(B.x, B.y, 900)) || !B.cars.length) { for (const c of B.cars) despawnVehicle(c); roadblocks.splice(i, 1); }
+      if ((stale && farFromPlayers(B.x, B.y, 900)) || !B.cars.length) { for (const c of B.cars) dropVehicle(c); roadblocks.splice(i, 1); }
     }
   }
   // ---------------------------------------------------------------- police helicopter (★★★★★)

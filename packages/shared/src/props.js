@@ -23,7 +23,7 @@ export const PROP_SPEC = {
   barrel:  { r: 2.2, knock: 0, keep: .95, fling: 1.05, lift: .3, tau: .9, lie: 1.57 },
   crate:   { r: 3.0, knock: 0, keep: .93, fling: .9, lift: .35, tau: .45, lie: 0, spill: 'splinters' },
   barrier: { r: 1.3, hl: 5, knock: 0, keep: .97, fling: 1.2, lift: .45, tau: .5, lie: 1.57 },
-  // v10.2 junk
+  // junk
   tires:    { r: 2.7, knock: 0, keep: .96, fling: 1.15, lift: .45, tau: .8, lie: 1.57 },
   appliance:{ r: 2.6, knock: 10, keep: .9, solid: true, fling: .8, lift: .3, tau: .45, lie: 1.57, heat: 1 },
   pallet:   { r: 3.2, knock: 0, keep: .97, fling: 1.2, lift: .5, tau: .5, lie: 0, spill: 'splinters' },
@@ -85,7 +85,7 @@ export function footPropContacts(P, isDown, knock) {
 }
 
 // Build the knock record (authoritative on the server; predicted on the client).
-// Fling distance is clipped so things don't fly through walls or into the river.
+// Fling distance is clipped so things don't fly through walls.
 export function makeKnock(p, ivx, ivy, sp, t, r1 = .5, kicked = false) {
   const S = PROP_SPEC[p.k], dir = Math.atan2(ivy, ivx);
   const k = { id: p.id, t0: +t.toFixed(3), dir: +dir.toFixed(3) };
