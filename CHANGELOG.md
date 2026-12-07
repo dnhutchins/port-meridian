@@ -1,5 +1,40 @@
 # Changelog
 
+## v9.2 — Materials, light and street detail
+
+### Materials
+- 256×256 procedural materials (was 64×64); each has colour, height (turned into a bump map), gloss and cavity darkening. Startup cost is about 0.6 s.
+  - **Asphalt:** stone chips, oil stains, sparse cracks, patch repairs.
+  - **Pavements:** slabbed with chipped joints.
+  - **Grass:** blades, clover and worn patches.
+  - **Gravel:** pebbles.
+  - **Rock:** layered, with lichen.
+  - **New clay/slate roof tiles,** with moss on some.
+- New facades:
+  - **Brick:** bonded brickwork, stone sills and lintels, framed windows with mullions, blinds and curtains, glass that reflects the sky.
+  - **Towers:** curtain walls with mullions and spandrels.
+  - **Industrial:** corrugated metal with rust streaks.
+  - **Shopfronts:** doors and glazing.
+- The software renderer gets the same materials scaled down to 64×64.
+
+### GPU lighting
+- Each pixel's world position is reconstructed, which drives:
+  - Per-pixel bump lighting from the bump maps.
+  - Sun highlights and sky reflections for glass, car paint, metal and water; water ripples are animated.
+  - Warm sunlight against cool shade, warmer still at dusk.
+  - Large-scale variation that hides tiling on upward-facing surfaces.
+  - A light colour grade.
+- **Building shadows:** cast along the sun direction and laid over kerbs and slopes. The stencil buffer stops overlapping shadows from darkening twice. They fade out at dusk.
+- **Tree shadows:** shift with the sun and change strength with it.
+
+### Models and street detail
+- **Houses:** suburban and residential houses get tiled gable roofs with eaves and gable ends.
+- **Towers:** towers of nine or more storeys get a stepped crown, either a lit penthouse or a tall spire. Collision still uses the original box.
+- **Building bases:** contact darkening where walls meet the ground.
+- **Downtown junctions:** zebra crossings and stop lines, plus signal poles at every corner, with two working heads cycling green → amber → red on opposing phases. They are visual only; traffic does not obey them yet.
+- **Kerbside:** hydrants, litter bins, benches, bus shelters (lit at night) and manhole covers.
+- **Cars:** wheel arches, door shut-lines and a chrome rubbing strip on the visible side. Paint is glossy and glass reflective; hubs and trim are metal.
+
 ## v9.1 — Kerbs and trees
 
 - **Shallow intersections:** sidewalks, kerbs, gutters and lane markings no longer run across the other road where two roads meet at a shallow angle.

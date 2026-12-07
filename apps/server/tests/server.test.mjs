@@ -57,7 +57,7 @@ test('join → welcome with world fingerprint, binary snapshots, input acks and 
     const avg = a.snaps.reduce((n, x) => n + x.bytes, 0) / a.snaps.length;
     assert.ok(avg < 4000, `snapshots stay small (avg ${Math.round(avg)} bytes)`);
     const health = await (await fetch(`http://127.0.0.1:${s.port}/health`)).json();
-    assert.equal(health.activeRooms, 1); assert.equal(health.activePlayers, 1); assert.equal(health.version, '9.1.0');
+    assert.equal(health.activeRooms, 1); assert.equal(health.activePlayers, 1); assert.equal(health.version, '9.2.0');
     await a.close();
   } finally { await s.stop(); }
 });

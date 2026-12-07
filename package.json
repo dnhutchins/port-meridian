@@ -7,7 +7,7 @@
     "dev": "npm --prefix apps/client run dev",
     "dev:server": "sh scripts/dev-server.sh",
     "build": "npm --prefix apps/client run build",
-    "check:client": "node --check apps/client/src/game.js && node --check apps/client/src/net.js && node --check apps/client/src/gl-renderer.js && node --check apps/client/src/audio/radio.js && node --check apps/client/src/audio/sfx.js && node --test apps/client/tests/*.test.mjs",
+    "check:client": "node --check apps/client/src/game.js && node --check apps/client/src/textures.js && node --check apps/client/src/net.js && node --check apps/client/src/gl-renderer.js && node --check apps/client/src/audio/radio.js && node --check apps/client/src/audio/sfx.js && node --test apps/client/tests/*.test.mjs",
     "check:shared": "node --test packages/shared/tests/*.test.mjs",
     "check:server": "node --check apps/server/src/main.js && node --check apps/server/src/room-worker.js && npm --prefix apps/server test",
     "check": "npm run check:shared && npm run check:client && npm run check:server"
