@@ -188,7 +188,7 @@ export function createSim(opts = {}) {
     const near = nearestRoadSample(P.x, P.y, 600); if (!near) return;
     const r = roadPaths[near.ri];
     for (const ds of [50, -50, 110, -110, 170]) {
-      const p = sampleRoad(r, clamp(near.s + ds, 20, r.len - 20)), side = ((P.x - p.x) * -p.ty + (P.y - p.y) * p.tx) >= 0 ? 1 : -1, off = (r.half - 1) * side;
+      const p = sampleRoad(r, clamp(near.s + ds, 20, r.len - 20)), side = ((P.x - p.x) * -p.ty + (P.y - p.y) * p.tx) >= 0 ? 1 : -1, off = (r.half - 12) * side;
       const x = p.x - p.ty * off, y = p.y + p.tx * off;
       if (hitBuilding(x, y, 26, 14) || vehicles.some(o => Math.hypot(o.x - x, o.y - y) < 70)) continue;
       spawnVehicle(['compact', 'sport', 'pickup'][Math.floor(rnd() * 3)], x, y, Math.atan2(p.ty, p.tx) + (side > 0 ? 0 : Math.PI), W.PAINT[Math.floor(rnd() * W.PAINT.length)], { transient: true });

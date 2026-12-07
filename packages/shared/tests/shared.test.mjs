@@ -17,7 +17,18 @@ test('generator: the spawn city is deterministic, named, and render geometry nev
   assert.ok(a.buildings > 500 && a.roads > 15, `a real city (${a.buildings} buildings, ${a.roads} roads)`);
   assert.ok(W.RACES.length >= 2, 'named race routes are generated');
   assert.ok(W.RAMPS.length >= 4 && W.RAMPS.every(r => r.name), 'every ramp has a stunt-jump name');
-  const A = W.layouts().get('S:0:0').airport;
+  // v12.1: real scale: a built-up downtown with towers, real-sized houses and cars, City Hall
+  const S0 = W.settlement(0, 0), dt = W.layouts().get('S:0:0').dtBox;
+  const down = W.buildings.filter(b => !b.fill && W.inRect(b.x + b.w / 2, b.y + b.h / 2, dt, 0));
+  assert.ok(down.some(b => b.kind === 'tower' && b.H > 500), 'downtown towers over 50 m');
+  let built = 0; for (const b of down) built += b.w * b.h;
+  assert.ok(built / (dt.w * dt.h) > .3, `downtown is built up (${Math.round(built / (dt.w * dt.h) * 100)}% of the ground)`);
+  const houses = W.buildings.filter(b => b.house), med = a => a.sort((x, y) => x - y)[a.length >> 1];
+  assert.ok(med(houses.map(b => Math.min(b.w, b.h))) > 90, 'houses are about 10 m across');
+  assert.ok(W.buildings.some(b => b.hall), 'City Hall stands on its plaza');
+  assert.ok(W.TYPES.compact.width <= 19 && W.TYPES.bus.width <= 26, 'cars are real widths');
+  const A = W.layouts().get('S:0:0').airport, rw = W.layouts().get('S:0:0').RUNWAYS[0];
+  assert.ok(rw.w >= 6000, `a ${rw.w / 10} m runway`);
   assert.ok(A.w > 0 && A.name === 'PORT MERIDIAN AIRPORT', 'the city has its airport');
   assert.ok(W.unitOf('S:0:0').parked.some(c => c.type === 'plane' && W.inRect(c.x, c.y, A, 0)), 'with a plane on the apron');
   assert.equal(W.districtAt(A.x + A.w / 2, A.y + A.h / 2), 'PORT MERIDIAN AIRPORT', 'the HUD names it');
@@ -323,7 +334,7 @@ test('urban fill: shops, banks, malls, decks, parking, yards — clear of roads,
   W.buildWorld('harbor-falcon-42', { render: false });
   const fill = W.buildings.filter(b => b.fill), core = W.buildings.filter(b => !b.fill);
   const n = k => fill.filter(b => b[k]).length;
-  assert.equal(n('mall'), 2, 'two shopping centres'); assert.ok(n('store') > 40, 'corner stores'); assert.ok(n('bank') >= 3 && n('bank') <= 12, 'a few banks');
+  assert.equal(n('mall'), 2, 'two shopping centres'); assert.ok(n('store') > 25, 'corner stores'); assert.ok(n('bank') >= 3 && n('bank') <= 12, 'a few banks');
   assert.ok(n('deck') >= 2, 'parking decks'); assert.ok(n('house') > 40, 'houses');
   const lots = k => W.LOTS.filter(l => l.k === k).length;
   for (const k of ['parking', 'yard', 'scrap', 'vacant', 'plaza']) assert.ok(lots(k) > 0, `has ${k} lots`);

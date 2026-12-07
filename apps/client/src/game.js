@@ -1038,8 +1038,13 @@ function buildSurfaces(){
     if(civic.w>0)SURFACES.push([civic.x,civic.y,civic.w,civic.h,1.6,'#a3aca0',1,'tiles',64/40],[civic.x+60,civic.y+60,civic.w-120,civic.h-120,1.9,'#8e978d',1.5,'tiles',64/30]);
     if(airport.w>0)SURFACES.push([airport.x,airport.y,airport.w,airport.h,1.6,'#8e9696',1,'slabs',64/90]);
     if(yard.w>0)SURFACES.push([yard.x,yard.y,yard.w,yard.h,1.6,'#9a9b8c',1,'gravel',64/40]);
-    if(R&&TW)SURFACES.push([R.x,R.y,R.w,R.h,2.6,'#353e41',5,'asphalt',64/60],[TW.x,TW.y,TW.w,TW.h,2.6,'#465052',5,'asphalt',64/60],
-      [R.x+35,R.y+21,R.w-70,2.2,3.1,'#e0e2d8',9],[R.x+35,R.y+145,R.w-70,2.2,3.1,'#e0e2d8',9],...Array.from({length:16},(_,i)=>[R.x+70+i*85,R.y+76,42,5,3.1,'#f0eddb',9]));
+    if(R&&TW){   // runway: edge lines, centreline dashes, threshold bars at both ends; a taxiway with its yellow line
+      const cyR=R.y+R.h/2,n=Math.floor((R.w-900)/300),bars=[];
+      for(const x0 of[R.x+60,R.x+R.w-60-110])for(let k=0;k<8;k++){const off=(k-3.5)*(R.h-60)/8;bars.push([x0,cyR+off-8,110,14,3.1,'#f0eddb',9]);}
+      SURFACES.push([R.x,R.y,R.w,R.h,2.6,'#353e41',5,'asphalt',64/60],[TW.x,TW.y,TW.w,TW.h,2.6,'#465052',5,'asphalt',64/60],
+        [R.x+20,R.y+12,R.w-40,4,3.1,'#e0e2d8',9],[R.x+20,R.y+R.h-16,R.w-40,4,3.1,'#e0e2d8',9],...bars,
+        ...Array.from({length:n},(_,i)=>[R.x+450+i*300,cyR-4,150,8,3.1,'#f0eddb',9]),[TW.x+20,TW.y+TW.h/2-2,TW.w-40,4,3.1,'#d6b13c',9]);
+    }
   }
 }
 function drawSurfaces(c){
@@ -1249,7 +1254,7 @@ function drawBuilding(b,c,night,near){
 // ---- trees, lamps -------------------------------------------------------------
 function drawTreeBillboard(t,c,near,far=false){
   if(t.kind===undefined)t.kind=hash3(t.x|0,t.y|0,5)<.28?1:0;
-  const rightX=-c.sin,rightY=c.cos,r=t.r||14,cx=t.x,cy=t.y,base=terrainHeight(cx,cy);
+  const rightX=-c.sin,rightY=c.cos,r=(t.r||14)*TREE_GROW,cx=t.x,cy=t.y,base=terrainHeight(cx,cy);
   const bill=(side,up)=>({x:cx+rightX*side,y:cy+rightY*side,z:base+up,u:side,v:up});
   if(far){   // distant trees: a handful of triangles each (woods can hold thousands)
     const lt=shadeN(0,0,1),zc=t.kind?30:34+r*1.25;
@@ -1288,10 +1293,12 @@ const vcross3=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0
 function vrot3(v,k,ang){const c=Math.cos(ang),s=Math.sin(ang),d=k[0]*v[0]+k[1]*v[1]+k[2]*v[2],x=vcross3(k,v);return[v[0]*c+x[0]*s+k[0]*d*(1-c),v[1]*c+x[1]*s+k[1]*d*(1-c),v[2]*c+x[2]*s+k[2]*d*(1-c)];}
 const LEAF_PAL=[['#3c6843','#4b7b50','#5d8a4e'],['#477838','#5a8b42','#6c9a4b'],['#33603f','#40714b','#528159'],['#76782f','#8e8738','#a8933d']];
 const PINE_PAL=['#22503a','#2b5a40','#386a4a'];
+// v12.1: real-sized trees (8–15 m, crowns 5–8 m across); t.r is the generator's clearance radius
+const TREE_GROW=1.9;
 function treeModel(t){
   if(t.model)return t.model;
   if(t.kind===undefined)t.kind=hash3(t.x|0,t.y|0,5)<.28?1:0;
-  const rng=rngFactory((hash3(t.x|0,t.y|0,77)*4294967296)>>>0),r=t.r||14,base={x:t.x,y:t.y,z:terrainHeight(t.x,t.y)};
+  const rng=rngFactory((hash3(t.x|0,t.y|0,77)*4294967296)>>>0),r=(t.r||14)*TREE_GROW,base={x:t.x,y:t.y,z:terrainHeight(t.x,t.y)};
   const segs=[],leaves=[];
   if(!t.kind){
     const pal=LEAF_PAL[rng()<.07?3:Math.floor(rng()*3)],MAXD=3;
@@ -1343,7 +1350,7 @@ function drawLeafClump(l,c,cx,cy,baseZ,top,detail){
 function drawTree(t,c,d2){
   const wild=t.wild||t.hedge,near=(GLR?(wild?750:1100):550)*treeLod,mid=(GLR?(wild?1700:2600):1400)*treeLod;   // woods thin out to cards sooner
   if(d2>mid*mid){drawTreeBillboard(t,c,false,d2>(wild?2400:3400)**2);return;}
-  const M=treeModel(t),r=t.r||14,cx=t.x,cy=t.y,b=M.base;
+  const M=treeModel(t),r=(t.r||14)*TREE_GROW,cx=t.x,cy=t.y,b=M.base;
   if(d2<(wild?1200:2000)**2){const n=d2<600*600?14:8,ox=shadowDir.x*M.top*.6,oy=shadowDir.y*M.top*.6,ol=Math.hypot(ox,oy),of=ol>r*4?r*4/ol:1,sx=cx+ox*of,sy=cy+oy*of,shadow=[];for(let i=0;i<n;i++){const a=i*Math.PI*2/n,px=sx+Math.cos(a)*r*1.6,py=sy+Math.sin(a)*r*1.25;shadow.push({x:px,y:py,z:groundZ(px,py)+.3});}worldPoly(shadow,`rgba(20,38,28,${(.12+.14*shadowDir.k).toFixed(3)})`);}
   if(d2>near*near){
     if(t.kind){drawTreeBillboard(t,c,false);return;}
@@ -1478,23 +1485,24 @@ function drawVehicleSimple(v,F,L,W,night){
   vehicleLights(F.at,L/2+.5,-L/2-.5,W,6,9,6,9,night);
 }
 function drawPlane(v,night){
-  const z=groundZ(v.x,v.y)+v.alt,body=rgbaColor(v.color),F=vehicleFrame(v,z),B=drawProfileBody(v,PROFILES.plane,72,10,F,body,night),at=F.at;
-  localBox(F,4,0,20,98,8.5,10.2,'#d8dfe0');
-  localBox(F,4,-30,20.4,6,8.4,10.3,'#c0473b');localBox(F,4,30,20.4,6,8.4,10.3,'#c0473b');
-  localBox(F,-31,0,8,30,11,12,'#d0d8d8');
-  fp([at(-36,0,12),at(-26,0,12.5),at(-31,0,27),at(-36.5,0,27)],body,F.cly>0?B.mR:B.mL);
+  // v12.1: Cessna-sized: 8.3 m long, 11 m wingspan
+  const z=groundZ(v.x,v.y)+v.alt,body=rgbaColor(v.color),F=vehicleFrame(v,z),B=drawProfileBody(v,PROFILES.plane,83,11,F,body,night),at=F.at;
+  localBox(F,5,0,22,110,8.5,10.2,'#d8dfe0');
+  localBox(F,5,-46,22.4,8,8.4,10.3,'#c0473b');localBox(F,5,46,22.4,8,8.4,10.3,'#c0473b');
+  localBox(F,-36,0,9,36,11,12,'#d0d8d8');
+  fp([at(-41.5,0,12),at(-30,0,12.5),at(-36,0,29),at(-42,0,29)],body,F.cly>0?B.mR:B.mL);
   emitLevel=night?255:0;
-  localBox(F,5,-49.5,3,2,8,10.5,night?'#ff4a3a':'#a84a3e');localBox(F,5,49.5,3,2,8,10.5,night?'#4aff7a':'#4a8a5a');
+  localBox(F,6,-55.5,3,2,8,10.5,night?'#ff4a3a':'#a84a3e');localBox(F,6,55.5,3,2,8,10.5,night?'#4aff7a':'#4a8a5a');
   emitLevel=0;
-  localBox(F,37,0,3,4,9,13,'#30383b');
+  localBox(F,42.5,0,3,4,9,13,'#30383b');
   if(v===currentVehicle||Math.abs(v.speed)>2){
-    const disc=[];for(let k=0;k<20;k++){const a=k/20*Math.PI*2;disc.push(at(38.6,Math.cos(a)*11,11+Math.sin(a)*11));}
+    const disc=[];for(let k=0;k<20;k++){const a=k/20*Math.PI*2;disc.push(at(44.3,Math.cos(a)*9.5,11+Math.sin(a)*9.5));}
     deferredTrans.push(()=>fp(disc,'rgba(40,44,46,.28)'));
   }else{
-    fp([at(38.6,-11,10.4),at(38.6,11,10.4),at(38.6,11,11.6),at(38.6,-11,11.6)],TRIM);
-    fp([at(38.6,-.6,0),at(38.6,.6,0),at(38.6,.6,22),at(38.6,-.6,22)],TRIM);
+    fp([at(44.3,-9.5,10.4),at(44.3,9.5,10.4),at(44.3,9.5,11.6),at(44.3,-9.5,11.6)],TRIM);
+    fp([at(44.3,-.6,1.5),at(44.3,.6,1.5),at(44.3,.6,20.5),at(44.3,-.6,20.5)],TRIM);
   }
-  if(v.alt<25)for(const[lx,ly]of[[22,0],[-2,-9],[-2,9]]){localBox(F,lx,ly,1.2,1.2,2,5,'#4a5054');localBox(F,lx,ly,4,1.8,0,3.2,'#181c1e');}
+  if(v.alt<25)for(const[lx,ly]of[[25,0],[-2,-12],[-2,12]]){localBox(F,lx,ly,1.2,1.2,2,5,'#4a5054');localBox(F,lx,ly,4,1.8,0,3.2,'#181c1e');}
 }
 function drawTowTruck(v,F,L,W,night){
   const body=rgbaColor(v.damage>.6?shade(v.color,.7):v.color);
@@ -1773,48 +1781,50 @@ function drawPed(p,lod){
     p.scale=.92+h(1)*.16;p.build=.9+h(2)*.24;p.longHair=h(3)<.38;p.sleeve=h(4)<.55;p.shoe=SHOES[Math.floor(h(5)*4)];
   }
   const base=groundZ(p.x,p.y),ca=Math.cos(p.a),sa=Math.sin(p.a);
-  if(lod===0&&p.down>0){worldBox({x:p.x+ca*0,y:p.y+sa*0},p.a,18,5,base+.5,base+3,p.shirt);return;}
-  if(lod===0){worldBox(p,p.a,4.2,6,base,base+8.5,p.pants);worldBox(p,p.a,4,6.6,base+8.5,base+15,p.shirt);worldBox(p,p.a,3.4,3.4,base+15.3,base+18.8,p.skin,p.hair);return;}
+  if(lod===0&&p.down>0){worldBox({x:p.x+ca*0,y:p.y+sa*0},p.a,16,4,base+.5,base+2.6,p.shirt);return;}
+  if(lod===0){worldBox(p,p.a,3,4.2,base,base+7.6,p.pants);worldBox(p,p.a,2.8,4.6,base+7.6,base+13.2,p.shirt);worldBox(p,p.a,2.3,2.2,base+13.4,base+16.8,p.skin,p.hair);return;}
   const sc=p.scale,bw=p.build,fw=[ca,sa,0],rt=[-sa,ca,0],hi=lod===2,n=hi?8:6;
   const down=p.down>0;
   const spd=p.panic>0?58:(p.speed||0),ra=down?0:clamp((spd-24)/32,0,1),lean=ra*1.6;
-  const L=down?(lx,ly,lz)=>({x:p.x+(ca*(lz-9.5)-sa*ly)*sc,y:p.y+(sa*(lz-9.5)+ca*ly)*sc,z:base+1.4+(lx+1.2)*sc*.55}):(lx,ly,lz)=>{const fx=lx+lean*Math.max(0,lz-9)/9;return{x:p.x+(ca*fx-sa*ly)*sc,y:p.y+(sa*fx+ca*ly)*sc,z:base+lz*sc};};
+  // v12.1: modelled in the old 2 m units, then drawn at VS height and WS width (1.75 m tall on average)
+  const VS=.86,WS=.7;
+  const L=down?(lx,ly,lz)=>({x:p.x+(ca*(lz-9.5)*VS-sa*ly*WS)*sc,y:p.y+(sa*(lz-9.5)*VS+ca*ly*WS)*sc,z:base+1.2+(lx+1.2)*sc*.5}):(lx,ly,lz)=>{const fx=lx+lean*Math.max(0,lz-9)/9;return{x:p.x+(ca*fx*VS-sa*ly*WS)*sc,y:p.y+(sa*fx*VS+ca*ly*WS)*sc,z:base+lz*VS*sc};};
   const run=down?0:1+ra*.8,ph=down?0:p.phase,sw=Math.sin(ph)*.42*run,bob=Math.abs(Math.cos(ph))*(.35+ra*.9);
   for(const s of[-1,1]){
     const a=s*sw,b=a-(.12+.55*Math.max(0,-s*Math.cos(ph))*run);
     const hip=[0,s*1.35*bw,9.4+bob],knee=[Math.sin(a)*4.4,hip[1],hip[2]-Math.cos(a)*4.4],foot=[knee[0]+Math.sin(b)*4.4,hip[1],knee[2]-Math.cos(b)*4.4];
-    prismW(L(...hip),L(...knee),1.3*bw,1.05,n,rt,p.pants);
-    prismW(L(...knee),L(...foot),1.02,.78,n,rt,p.pants);
-    if(hi)prismW(L(foot[0]-.7,foot[1],foot[2]+.1),L(foot[0]+2.3,foot[1],foot[2]+.1),.75,.68,7,[0,0,1],p.shoe,null,0,true,1.1);
+    prismW(L(...hip),L(...knee),(1.3*bw)*WS,(1.05)*WS,n,rt,p.pants);
+    prismW(L(...knee),L(...foot),(1.02)*WS,(.78)*WS,n,rt,p.pants);
+    if(hi)prismW(L(foot[0]-.7,foot[1],foot[2]+.1),L(foot[0]+2.3,foot[1],foot[2]+.1),(.75)*WS,(.68)*WS,7,[0,0,1],p.shoe,null,0,true,1.1);
   }
-  prismW(L(0,0,8.6+bob),L(0,0,10.4+bob),2.35*bw,2.45*bw,n+2,rt,p.pants,null,0,false,.62);
-  prismW(L(0,0,10.2+bob),L(.1,0,15.4+bob),2.4*bw,3.2*bw,n+2,rt,p.shirt,null,0,true,.58);
-  prismW(L(.1,0,15.3+bob),L(.15,0,16.6+bob),.72,.68,n,rt,p.skin);
+  prismW(L(0,0,8.6+bob),L(0,0,10.4+bob),(2.35*bw)*WS,(2.45*bw)*WS,n+2,rt,p.pants,null,0,false,.62);
+  prismW(L(0,0,10.2+bob),L(.1,0,15.4+bob),(2.4*bw)*WS,(3.2*bw)*WS,n+2,rt,p.shirt,null,0,true,.58);
+  prismW(L(.1,0,15.3+bob),L(.15,0,16.6+bob),(.72)*WS,(.68)*WS,n,rt,p.skin);
   for(const s of[-1,1]){
     const a=-s*sw*.85,e=.3+.25*run,sh=[0,s*3.45*bw,14.9+bob];
     const el=[Math.sin(a)*3.6,sh[1]+s*.3,sh[2]-Math.cos(a)*3.6],ha=[el[0]+Math.sin(a+e)*3.3,el[1]+s*.1,el[2]-Math.cos(a+e)*3.3];
-    prismW(L(...sh),L(...el),.95,.78,n,rt,p.shirt);
-    prismW(L(...el),L(...ha),.72,.58,n,rt,p.sleeve?p.shirt:p.skin);
-    if(hi)ellipsoidW(L(ha[0]+Math.sin(a+e)*.5,ha[1],ha[2]-Math.cos(a+e)*.5),fw,rt,.62*sc,.48*sc,.78*sc,7,3,p.skin);
+    prismW(L(...sh),L(...el),(.95)*WS,(.78)*WS,n,rt,p.shirt);
+    prismW(L(...el),L(...ha),(.72)*WS,(.58)*WS,n,rt,p.sleeve?p.shirt:p.skin);
+    if(hi)ellipsoidW(L(ha[0]+Math.sin(a+e)*.5,ha[1],ha[2]-Math.cos(a+e)*.5),fw,rt,.5*sc,.38*sc,.64*sc,7,3,p.skin);
   }
   if(wx.rain>.2&&typeof p.ri==='number'&&!down&&!(p.panic>0)&&hash3(p.ri,7,3)<.42){   // v11: umbrellas up in the rain
     const uc=UMBRELLAS[Math.floor(hash3(p.ri,8,3)*UMBRELLAS.length)],ax=.7,ay=1.1,rz=23.6+bob,R=7.2;
-    prismW(L(1.6,2.6,12.6+bob),L(ax,ay,27+bob),.22,.22,4,rt,'#26282b');
+    prismW(L(1.6,2.6,12.6+bob),L(ax,ay,27+bob),(.22)*WS,(.22)*WS,4,rt,'#26282b');
     const ap=L(ax,ay,27.4+bob),rim=[];for(let i=0;i<8;i++){const a=i/8*Math.PI*2;rim.push(L(ax+Math.cos(a)*R,ay+Math.sin(a)*R,rz));}
     for(let i=0;i<8;i++)fp([ap,rim[i],rim[(i+1)%8]],i%2?uc:shade(uc,.82),1,.4);
   }
   const H=L(.2,0,18.15+bob),hu=hi?14:9,hv=hi?9:4;
-  ellipsoidW(H,fw,rt,1.7*sc,1.55*sc,2*sc,hu,hv,p.skin);
-  const Hb={x:H.x-fw[0]*.18*sc,y:H.y-fw[1]*.18*sc,z:H.z+.12*sc};
-  ellipsoidW(Hb,fw,rt,1.84*sc,1.7*sc,2.12*sc,hu,2,p.hair,.42,Math.PI/2);
-  ellipsoidW(Hb,fw,rt,1.84*sc,1.7*sc,2.12*sc,hi?9:6,hi?4:3,p.hair,p.longHair?-1.25:-.55,.5,Math.PI*.55,Math.PI*1.45);
+  ellipsoidW(H,fw,rt,1.2*sc,1.08*sc,1.42*sc,hu,hv,p.skin);
+  const Hb={x:H.x-fw[0]*.13*sc,y:H.y-fw[1]*.13*sc,z:H.z+.09*sc};
+  ellipsoidW(Hb,fw,rt,1.3*sc,1.18*sc,1.5*sc,hu,2,p.hair,.42,Math.PI/2);
+  ellipsoidW(Hb,fw,rt,1.3*sc,1.18*sc,1.5*sc,hi?9:6,hi?4:3,p.hair,p.longHair?-1.25:-.55,.5,Math.PI*.55,Math.PI*1.45);
   if(hi){
     const c=activeCamera;
     if((c.x-H.x)*fw[0]+(c.y-H.y)*fw[1]>0)for(const s of[-1,1]){
-      const e=L(.2+1.6,s*.52,18.4+bob),w=.17*sc,hh=.13*sc;
+      const e=L(.2+1.3,s*.52,18.4+bob),w=.13*sc,hh=.1*sc;
       fp([{x:e.x-rt[0]*w,y:e.y-rt[1]*w,z:e.z-hh},{x:e.x+rt[0]*w,y:e.y+rt[1]*w,z:e.z-hh},{x:e.x+rt[0]*w,y:e.y+rt[1]*w,z:e.z+hh},{x:e.x-rt[0]*w,y:e.y-rt[1]*w,z:e.z+hh}],'#2a2420',1,.6);
     }
-    prismW(L(.2+1.5,0,18.05+bob),L(.2+2.05,0,17.75+bob),.34,.14,6,[0,0,1],shade(p.skin,.88));
+    prismW(L(.2+1.2,0,18.05+bob),L(.2+1.7,0,17.75+bob),.24,.1,6,[0,0,1],shade(p.skin,.88));
   }
 }
 function groundPoly(pts2,offset,color,bias){worldPoly(pts2.map(p=>({x:p.x,y:p.y,z:groundZ(p.x,p.y)+offset})),color,null,1,bias);}
@@ -2425,7 +2435,7 @@ function cameraState(){
   if(cameraMode==='first'){
     const pose=desiredCameraPose();
     const fs=Math.hypot(me.vx,me.vy),bob=fs>2?Math.sin(footBobTime)*Math.min(1,fs/48)*1.1:0;
-    const z=v?pose.z:groundZ(me.x,me.y)+16.5+bob;
+    const z=v?pose.z:groundZ(me.x,me.y)+15.6+bob;
     const yaw=v?v.a+lookYaw:footLookYaw;
     const pitch=pose.pitch+(v?(v.pitch||0)*Math.cos(lookYaw)+(v.roll||0)*Math.sin(lookYaw):0);
     const roll=v?(v.roll||0)*Math.cos(lookYaw)-(v.pitch||0)*Math.sin(lookYaw):0;

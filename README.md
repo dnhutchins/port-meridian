@@ -1,4 +1,4 @@
-# Port Meridian v12.0.1 — Endless World
+# Port Meridian v12.1 — Endless World
 
 A procedurally generated, GTA III–style world in the browser, playable solo or with friends in the same seed. From v12, a seed is no longer one city: it is an endless land of cities, towns, villages and airfields, joined by highways and country roads through farmland and woods. Everything is built on the fly around each player, and the same seed always builds the same world.
 
@@ -19,7 +19,7 @@ If you're upgrading, read "Upgrading from v8.6" below first; it's short. Coming 
 ## The endless world (v12)
 
 - **A world, not a map.** There is no edge. Places sit on a seeded lattice about 3 km apart, each shifted a little off the grid:
-  - **Cities** (30%): a 4–6 block downtown grid with avenues, a civic centre, parks, malls, parking decks, two mechanics, races and ramps, an airport on the edge of town (runways, terminal, tower, hangar and a plane), and usually an industrial yard for the derby.
+  - **Cities** (30%): a 4–6 block downtown grid of mid-rises and towers with avenues, City Hall on its plaza, parks, malls, parking decks, two mechanics, races and ramps, an airport on the edge of town (a 680 m runway, terminal, tower, hangars and a plane), and usually an industrial yard for the derby.
   - **Towns** (32%): two or three blocks of shops and houses with a civic centre and a mechanic, sometimes a yard.
   - **Airfields** (14%): a small country settlement beside its own airfield (runways, terminal, tower, hangar and a plane).
   - **Villages**: a crossroads with houses, often a village green, sometimes a garage.
@@ -30,6 +30,7 @@ If you're upgrading, read "Upgrading from v8.6" below first; it's short. Coming 
 - **Living streets that follow you.** Traffic and pedestrians appear out of sight around each player (busier in cities, sparse in the country) and are dropped when far away. Parked cars are part of the generated world; once one is driven off, it never reappears in its spot.
 - **Online.** The server streams the world around every player independently, so friends can be in different towns. Snapshots carry an origin near you, so positions stay at 2.5 cm precision however far you drive.
 - **The HUD** shows the name of the place you're in, or the highway you're on.
+- **Real scale (v12.1).** One unit is 10 cm and everything is life-sized: 1.75 m people, 1.8–2.55 m wide vehicles, 10 × 12 m houses, built-up downtown blocks with towers up to about 170 m, 6–14 m trees, and a 680 m runway with an 11 m-wingspan plane.
 
 ---
 
@@ -231,7 +232,7 @@ What else to check:
 
 **Replacing v11.** Extract into a fresh folder, copy your `.env.docker` and music across, change the image tags to `v12.0` if you like, then `./scripts/build-docker.sh && ./scripts/run-docker.sh`.
 
-- **Protocol** is now `10` (12.0 was `9`). A tab still running an older version gets the "reload" message.
+- **Protocol** is now `11` (12.0 was `9`, 12.0.1 was `10`). A tab still running an older version gets the "reload" message.
 - **Every seed is a new world.** Seeds now build the endless world, so a v11 city is not inside its v12 seed. Cash, garages and stats carry over. Race and ramp records are keyed differently, so v12 boards start empty while v11 rows stay in the database.
 - `PM_WEATHER` and `PM_FILL_DENSITY` work as before; density applies to every city and town.
 

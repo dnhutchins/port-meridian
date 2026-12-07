@@ -1,5 +1,34 @@
 # Changelog
 
+## v12.1 — Real scale
+
+Roads, city blocks and car lengths were already life-sized, but buildings, trees and the airport were left over from the smaller pre-v8 city, people were oversized and cars too wide. Everything is now scaled to the roads (1 unit = 10 cm).
+
+### Buildings
+- **Downtown is built up.** Buildings line all four sides of every block at the back of the pavement, following the gentle wave of the streets, with courtyards behind for car parks and decks. Frontages are 17–40 m in a city (11–24 m in towns), 20–38 m deep.
+- **Heights.** City blocks are 3–14 floors (taller toward the centre); towers take corner lots near the middle, 10–45 floors (about 40–170 m). Towns are 2–3 floors, villages 1–2.
+- **City Hall** now stands at the back of its plaza, facing the fountain.
+- **Sizes across the board** (before → now): houses 6 × 7 m → 10 × 12 m; corner stores 6 × 8 m and 3 m tall → 10–15 m and 4.5–7.5 m; banks → 15–20 m and 7.8 m tall; warehouses → 30–56 m and 7–10 m tall; malls 16 × 39 m → about 60 × 120 m behind a big car park; parking decks 14 × 17 m → 33–44 × 30–38 m with 3 m floors and a ramp long enough for a sane gradient; garages (mechanics) → 18 × 15 m with a 9 m forecourt; farmhouses and barns about double.
+- **Outside downtown**, building size follows the district (suburban houses 10–14 m, residential 12–23 m, uptown 18–36 m, industrial 30–60 m), set back from the road by their own depth and spaced by their own width.
+
+### People, cars, trees
+- **People** are 1.75 m tall on average (1.6–1.9 m), with normal shoulders and head size; the first-person eye height follows.
+- **Cars** have real widths: compact 1.8 m, coupe 1.9, pickup 2.0, van 2.05, tow truck 2.4, box truck 2.45, bus 2.55. A few lengths were nudged to match (pickup 5.3 m, van 5.5, box truck 7.5, bus 12). Collisions, AI spacing and handling follow the narrower bodies.
+- **Parked cars sit in the parking lane** instead of half on the kerb.
+- **Trees** are drawn at real size (about 6–14 m tall, with crowns to match). Trees whose crown would sit inside a building are dropped.
+- Kerbs were already right (an 11–17 cm step from road to pavement), so they're unchanged.
+
+### Airports
+- **A 680 m runway** (was 320 m) with edge lines, centreline dashes, threshold bars and a taxiway, on a 740 × 230 m airport beside every city and airfield. The terminal, control tower and two hangars face the town; the airport sits north or south of town, clear of the highway leaving by the middle street.
+- **The plane** is Cessna-sized: 8.3 m long with an 11 m wingspan, parked at the start of the runway.
+- Cities and airfields reserve a wider margin to fit it, and places shift a little less off their lattice cell (±15%) so neighbouring towns never overlap. Checked on 75 cities and airfields across six seeds: all have their airport.
+
+### Other
+- Every seed's world changes (fingerprint and layout), so the protocol is now `11`; open 12.0.x tabs are asked to reload.
+- Downtown parking-meter runs stop at the edge of downtown.
+- Frame cost is unchanged: about 28k triangles in a city view and 11k in the country.
+- Tests: the spawn-city test also checks towers over 50 m, a built-up downtown, 10 m houses, City Hall, real car widths and the runway length (50 tests).
+
 ## v12.0.1 — Every city has its airport
 
 - **Airports are back in the cities.** In 12.0 only the separate airfields (14% of places, usually 6–12 km out) had runways, so Port Meridian and the other cities had none. Now every city gets an airport on the edge of town, just past a corner of the downtown grid, as the v11 city had: two runways, a terminal, control tower, hangar, apron, two stunt ramps and a plane. The HUD calls it "<CITY> AIRPORT"; airfields keep their own names ("ASH AIRPARK"). Checked on 37 cities across four seeds: all 37 got one.
