@@ -1153,6 +1153,8 @@ function drawRoads(c){
     const r=pc.road,a=pc.a,b=pc.b,near=d<1600,asph=gtex(T.asphalt),slab=gtex(T.slabs);
     // half-width at t along the piece: constant except where a wide road narrows into a narrow one
     const h0=pc.h0??r.half,h1=pc.h1??r.half,H=t=>h0+(h1-h0)*t,tap=h0!==h1||h0<r.half-.5,U=undefined;
+    // outside towns the highways are two-lane roads with shoulders (traffic keeps one lane each way)
+    const two=pc.verge&&r.width>100;
     const na=pc.na||null,nb=pc.nb||null,N=t=>na?{x:na.x+(nb.x-na.x)*t,y:na.y+(nb.y-na.y)*t}:null;
     if(near){const p0=h0-1,p1=h1-1;roadStrip(a,b,p0,2.6,ASPHALT,5,p0*.5,.34,asph,ASPH_D,U,U,p1,p1*.5,na,nb);roadStrip(a,b,p0,2.6,ASPHALT,5,-p0*.5,-.34,asph,ASPH_D,U,U,p1,-p1*.5,na,nb);}
     else roadStrip(a,b,2*h0-2,2.6,ASPHALT,5,0,0,asph,ASPH_D,U,U,2*h1-2,0,na,nb);
@@ -1171,19 +1173,39 @@ function drawRoads(c){
         }
       }
     }
-    if(pc.verge&&d<3000){for(const sd of[-1,1]){roadStrip(a,b,9,1.7,'#8d8670',2.5,sd*(h0+3.6),0,gtex(T.gravel),64/40,U,U,9,sd*(h1+3.6),na,nb);if(near)roadStrip(a,b,1.3,2.9,'rgba(232,230,220,.85)',8.5,sd*(h0-4.5),0,null,0,U,U,1.3,sd*(h1-4.5),na,nb);}}
+    if(pc.verge&&d<3000){for(const sd of[-1,1]){roadStrip(a,b,9,1.7,'#8d8670',2.5,sd*(h0+3.6),0,gtex(T.gravel),64/40,U,U,9,sd*(h1+3.6),na,nb);if(near){const e0=two?r.width*.32:h0-4.5,e1=two?r.width*.32:h1-4.5;roadStrip(a,b,1.3,2.9,'rgba(232,230,220,.85)',8.5,sd*e0,0,null,0,U,U,1.3,sd*e1,na,nb);}}}
     if(near&&pc.wear&&!tap)roadStrip(a,b,r.width*.2,2.95,'rgba(27,32,34,.20)',8,r.width*.18,0,null,0,U,U,r.width*.2,r.width*.18,na,nb);
     if(d<(pc.major?3600:2400))for(const run of pc.markRuns){
       const ra=L(run.t0),rb=L(run.t1),qa=N(run.t0),qb=N(run.t1),lw=r.width*.22;
       if(pc.major){
-        roadStrip(ra,rb,1.5,3.1,'#e2c66f',9,-1.5,0,null,0,U,U,1.5,-1.5,qa,qb);roadStrip(ra,rb,1.5,3.1,'#e2c66f',9,1.5,0,null,0,U,U,1.5,1.5,qa,qb);
+        if(r.pass)centreLine(pc,S(run.t0),S(run.t1),L,N);
+        else{roadStrip(ra,rb,1.5,3.1,'#e2c66f',9,-1.5,0,null,0,U,U,1.5,-1.5,qa,qb);roadStrip(ra,rb,1.5,3.1,'#e2c66f',9,1.5,0,null,0,U,U,1.5,1.5,qa,qb);}
         // lane lines stop where the road starts to narrow: the lanes merge
-        if(r.width>100&&!tap){roadStrip(ra,rb,1.1,3.1,'rgba(231,235,223,.72)',9,-lw,0,null,0,U,U,1.1,-lw,qa,qb);roadStrip(ra,rb,1.1,3.1,'rgba(231,235,223,.72)',9,lw,0,null,0,U,U,1.1,lw,qa,qb);}
+        if(r.width>100&&!tap&&!two){roadStrip(ra,rb,1.1,3.1,'rgba(231,235,223,.72)',9,-lw,0,null,0,U,U,1.1,-lw,qa,qb);roadStrip(ra,rb,1.1,3.1,'rgba(231,235,223,.72)',9,lw,0,null,0,U,U,1.1,lw,qa,qb);}
       }else if(pc.dash){
         const t0=Math.max(run.t0,.2),t1=Math.min(run.t1,.65);
         if(t1>t0)roadStrip(L(t0),L(t1),1.45,3.1,'rgba(232,225,195,.78)',9);
       }
     }
+  }
+}
+// Centre line of a two-lane road with passing zones (US style): double solid where nobody may
+// pass, solid beside dashed where one direction may (the line nearest your lane is yours; traffic
+// heading +s keeps to the +n side), a single dashed line where both may. Dashes 3 m, gaps 9 m.
+const YELLOW='#e2c66f',DASH=30,DASH_GAP=120;
+function centreLine(pc,sa,sb,L,N){
+  const {p,m}=pc.road.pass,cuts=[sa,sb];
+  for(const z of p.concat(m))for(const c of z)if(c>sa&&c<sb)cuts.push(c);
+  cuts.sort((x,y)=>x-y);
+  const inZ=(zs,s)=>{for(const z of zs){if(s<z[0])return false;if(s<=z[1])return true;}return false;};
+  const T=s=>(s-pc.s0)/(pc.s1-pc.s0);
+  const line=(s0,s1,lat)=>{const t0=T(s0),t1=T(s1);if(t1-t0<1e-4)return;roadStrip(L(t0),L(t1),1.5,3.1,YELLOW,9,lat,0,null,0,undefined,undefined,1.5,lat,N(t0),N(t1));};
+  const dashes=(s0,s1,lat)=>{for(let k=Math.floor(s0/DASH_GAP)*DASH_GAP;k<s1;k+=DASH_GAP){const a=Math.max(s0,k),b=Math.min(s1,k+DASH);if(b>a)line(a,b,lat);}};
+  for(let i=0;i+1<cuts.length;i++){
+    const s0=cuts[i],s1=cuts[i+1];if(s1-s0<.01)continue;
+    const mid=(s0+s1)/2,pp=inZ(p,mid),mm=inZ(m,mid);
+    if(pp&&mm)dashes(s0,s1,0);
+    else{(pp?dashes:line)(s0,s1,1.5);(mm?dashes:line)(s0,s1,-1.5);}
   }
 }
 // ---- buildings --------------------------------------------------------------

@@ -1,4 +1,4 @@
-# Port Meridian v15.1
+# Port Meridian v15.2
 
 A procedurally generated, GTA III–style world in the browser, playable solo or with friends. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world, on the server and in every browser.
 
@@ -21,7 +21,7 @@ Coming from 12.x, that's all. From an older version, see [Upgrading](#upgrading)
   - **Towns** (32%): two or three blocks of shops and houses, a town hall and a mechanic.
   - **Airfields** (14%): a small settlement beside its own airport.
   - **Villages**: a crossroads with houses, often a green, sometimes a garage.
-- **Roads.** Every place connects to its four neighbours. Roads touching a city are highways ("HWY 42"), the rest country routes ("ROUTE 318"); out of town they have verges instead of pavements. Houses, yards and lots set back from the street are reached by gravel drives and branching dirt tracks.
+- **Roads.** Every place connects to its four neighbours. Roads touching a city are highways ("HWY 42"), the rest country routes ("ROUTE 318"); out of town they have verges instead of pavements, and the highways narrow from four lanes to two with paved shoulders. Two-lane roads in the country have US-style passing zones in the centre line (double solid, solid beside broken for one direction, single broken for both), closing before bends, crests and junctions. Houses, yards and lots set back from the street are reached by gravel drives and branching dirt tracks.
 - **Countryside.** Fields, woods, rolling hills, farmsteads (a house with a fenced garden, a barn, often silos, a farmyard of hay bales, and sometimes a livestock pen, an orchard or greenhouses), billboards and the odd gas station, diner or motel along the highways, and now and then a stunt ramp on a verge.
 - **Real scale.** One unit is 10 cm and everything is life-sized: 1.75 m people, 1.8–2.55 m wide vehicles, 10 × 12 m houses, built-up downtown blocks, 6–14 m trees, an 11 m-wingspan plane.
 - **Built around you.** The world is generated in pieces (each place, each highway, 400 m countryside squares) a few milliseconds per frame as you move, and dropped when nobody is near. Each piece is a pure function of the seed, so it comes out the same whichever order it's built in.
@@ -117,7 +117,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v15.1` | Local image tags |
+| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v15.2` | Local image tags |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | Containers are `<prefix>-server` and `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Client and server ports (host mode listens on them directly) |
@@ -151,7 +151,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 ## Upgrading
 
-- **From 15.0:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `18` and generator `16`: road surfaces and some kerbside props moved, so client and server must both be 15.1 (older tabs are asked to reload). Buildings, ramps and race routes are unchanged, so every record, ghost, profile and garage carries over; nothing to clear.
+- **From 15.0 or 15.1:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `18` and generator `16`. From 15.0, road surfaces and some kerbside props moved, so client and server must both be 15.1 or later (older tabs are asked to reload); 15.1 and 15.2 differ only in road markings. Buildings, ramps and race routes are unchanged, so every record, ghost, profile and garage carries over; nothing to clear.
 - **From 12.x, 13.x or 14.0:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `17` and generator `15`: the world changed, so client and server must both be 15.0; older tabs are asked to reload. Profiles, garages, cash and stats carry over. Race routes changed once in 15.0 (they now have their own random stream, so ramps and parcels can't move them again) and have new ids, so old race records and ghosts simply stop matching; stunt ramps have moved too, so an old jump record can show up under a different ramp. To clear the old race and jump records and ghosts (use your container name if you changed `PM_CONTAINER_PREFIX`):
   ```sh
   docker exec port-meridian-server node --no-warnings -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('/data/port-meridian.sqlite');console.log(db.prepare(\"DELETE FROM scores WHERE board LIKE 'jump:%' OR board LIKE 'race:%'\").run().changes,'records and',db.prepare('DELETE FROM ghosts').run().changes,'ghosts cleared')"

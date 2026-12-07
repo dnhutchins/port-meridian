@@ -1,5 +1,12 @@
 # Changelog
 
+## v15.2 — Passing zones
+
+- **Passing zones in the double yellow.** Two-lane roads outside towns now mark where you may pass, the way US roads do: a double solid line where nobody may, a solid line beside a broken one where only one direction may (the line nearest your lane is the one that counts), and a single broken yellow line where both may. Broken lines are 3 m dashes with 9 m gaps.
+- Zones follow the road: passing closes for about 110 m before a bend or a crest you can't see past, near junctions and through towns. Some stretches are marked no-passing anyway, for both directions or just one, so zones open and close on one side at a time as well as both.
+- **Highways are two-lane outside towns.** Traffic only ever used one lane each way, and the drawn lane lines ran right under it. Out in the country the highways now have two wide lanes with paved shoulders and white edge lines (and passing zones); through towns they keep four lanes and a solid double yellow.
+- Markings only: the world, records and protocol are unchanged from 15.1.
+
 ## v15.1 — Smoother roads
 
 Where roads meet end to end, or a road bends, the surfaces now join up properly.

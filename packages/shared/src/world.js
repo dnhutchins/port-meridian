@@ -432,9 +432,53 @@ function onOtherAsphalt(x,y,ri,tx=0,ty=0,collinear=false){
 // before running into another road's asphalt (0, 5, 10, 15 or the full 22), then merge equal
 // neighbours into runs. Markings get their own runs. drawRoads renders the runs.
 const SLICE=10,WALK_STEPS=[5,10,15,22];
+// Two-lane major roads get passing zones in the double yellow, US style: each direction may pass
+// unless a bend, a crest or a junction is within sight ahead (or the stretch is simply marked
+// no-passing), so a zone can open for both directions or for one only. r.pass = {p,m}: the
+// stretches where traffic heading +s (p, line on the +n side) or -s (m, the other line) may pass.
+export const PASS_TUNE={step:20,sight:1100,bend:.32,bendWin:240,crest:2.2,crestWin:220,junction:650,after:200,minZone:420,minGap:160};
+function passZones(r){
+  const T=PASS_TUNE,N=Math.floor(r.len/T.step)+1;if(r.len<T.minZone*2)return null;
+  const P=[],ang=[],z=[];
+  for(let i=0;i<N;i++){const q=sampleRoad(r,Math.min(r.len,i*T.step));P.push(q);ang.push(Math.atan2(q.ty,q.tx));z.push(terrainHeight(q.x,q.y));}
+  // hazard[i]: something there you can't see past (bends, crests) or that traffic turns at (junctions)
+  const hz=new Uint8Array(N),bw=Math.round(T.bendWin/2/T.step),cw=Math.round(T.crestWin/T.step);
+  for(let i=0;i<N;i++){
+    const a=ang[Math.max(0,i-bw)],b=ang[Math.min(N-1,i+bw)];let d=b-a;while(d>Math.PI)d-=2*Math.PI;while(d<-Math.PI)d+=2*Math.PI;
+    if(Math.abs(d)>T.bend)hz[i]=1;
+    if(i>=cw&&i<N-cw&&z[i-cw]+z[i+cw]-2*z[i]<-T.crest)hz[i]=1;
+  }
+  // through towns the centre line stays solid (and the highways are four lanes there)
+  const town=new Uint8Array(N);for(let i=0;i<N;i++)town[i]=settlementsNear({x:P[i].x,y:P[i].y,w:0,h:0},200).length?1:0;
+  const blocks=[];   // junctions and road ends: no passing on the approach and just after
+  for(const j of r.junctions)blocks.push(j.s);blocks.push(0,r.len);
+  // some stretches are marked no-passing anyway, for both directions (driveways, a school) or
+  // for one (a climbing lane's other side, a blind entrance on one side)
+  const rq=rngFactory(seedOf(Math.round(r.pts[0].x*7+r.pts[0].y*13+r.len),0x9a55)),PB=1300;
+  const policy=[];for(let s=0;s<r.len;s+=PB){const u=rq();policy.push(u<.15?3:u<.27?1:u<.39?2:0);}   // bit 1: +s side closed, bit 2: -s side
+  const zones=dir=>{
+    const ok=new Uint8Array(N),ahead=Math.round(T.sight/T.step);
+    for(let i=0;i<N;i++){
+      let clear=!(policy[Math.floor(i*T.step/PB)]&(dir>0?1:2));
+      for(let k=1;clear&&k<=ahead;k++){const q=i+dir*k;if(q<0||q>=N)break;if(hz[q])clear=false;}
+      if(hz[i]||town[i])clear=false;
+      const s=i*T.step;
+      for(const b of blocks){const d=(b-s)*dir;if(d>-T.after&&d<T.junction){clear=false;break;}}
+      ok[i]=clear?1:0;
+    }
+    // runs, then drop zones too short to use and fill gaps too short to matter
+    let runs=[];for(let i=0;i<N;){if(!ok[i]){i++;continue;}let k=i;while(k+1<N&&ok[k+1])k++;runs.push([i*T.step,Math.min(r.len,k*T.step)]);i=k+1;}
+    runs=runs.filter(q=>q[1]-q[0]>=T.minZone);
+    const out=[];for(const q of runs){const l=out[out.length-1];if(l&&q[0]-l[1]<T.minGap)l[1]=q[1];else out.push(q.slice());}
+    return out.map(q=>[Math.round(q[0]),Math.round(q[1])]);
+  };
+  const p=zones(1),m=zones(-1);
+  return p.length||m.length?{p,m}:null;
+}
 function* buildRoadPieces(){
   for(const r of roadPaths){
     if(r.foreign)continue;
+    r.pass=r.kind==='highway'||(r.kind!=='local'&&r.width<=100)?passZones(r):null;
     let idx=0;const rural=r.kind==='highway'||r.kind==='country';
     for(let i=0;i<r.pts.length-1;i++){
       const A=r.pts[i],B=r.pts[i+1],dx=B.x-A.x,dy=B.y-A.y,len=Math.hypot(dx,dy);if(len<2)continue;
