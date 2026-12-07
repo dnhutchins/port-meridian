@@ -1,8 +1,8 @@
-# Port Meridian v11.0 — Shared City
+# Port Meridian v11.1 — Shared City
 
 A procedurally generated, GTA III–style waterfront city in the browser, playable solo or with friends in the same seed.
 
-v9 is a drop-in replacement for the v8.6 bare-Docker package. It uses the same `.env.docker`, the same `scripts/build-docker.sh` → `scripts/run-docker.sh` flow, the same ports (client `8080`, server `8000`), and the same `/ws/<room>` and `/health` URLs.
+v11.1 is a drop-in replacement for the v8.6 bare-Docker package. It uses the same `.env.docker`-based build/run flow, ports (client `8080`, server `8000`), and `/ws/<room>` and `/health` URLs. The Python server has since been replaced by the shared Node simulation. Protocol version remains `8` in v11.1.
 
 ```bash
 # in a fresh folder with this package extracted
@@ -16,9 +16,9 @@ If you're upgrading, read "Upgrading from v8.6" below first; it's short. Coming 
 
 ---
 
-## What changed, in one screen
+## What changed since v8.6
 
-| Area | v8.6 | v9.0 |
+| Area | v8.6 | v11.1 |
 |---|---|---|
 | Server | Python/FastAPI, physics written twice | **Node**: same generator, physics and game rules as the browser (`packages/shared`) |
 | World | First client uploaded a 248 KB manifest; the server trusted it | **Server builds the city from the seed** (~100 ms) and sends a fingerprint for the client to check |
@@ -33,6 +33,15 @@ If you're upgrading, read "Upgrading from v8.6" below first; it's short. Coming 
 Measured here: 24 bot players in one city averaged 1,825 bytes per snapshot (219 kbit/s each) at about 2 ms per server tick. Prediction error during online play averaged under 2 world units (about 15 cm).
 
 ---
+
+## v11.1 release notes
+
+47 automated test cases cover the shared simulation, client behavior, server interactions and storage backends.
+
+- v11.0.1 hardening: fixed weather forecast timeline growth; radio playback now starts directly from the Start interaction and exposes `LOADING`, `ON AIR`, `BLOCKED` and `ERROR` states with a retry control; soundtrack builds require all 18 local files by default.
+- v11.1: AI traffic moderates cruise speed in wet conditions and accelerates/brakes more gently, making storms affect the behavior of the city as well as player handling.
+- Host-network deployments now bind the Node server and client Nginx to `127.0.0.1` by default. Your host reverse proxy should continue to use `http://127.0.0.1:8080` for the client and `http://127.0.0.1:8000` for `/ws/` and server endpoints. Bridge mode binds inside containers to `0.0.0.0` by default.
+- Image tags default to `v11.1`. The WebSocket protocol stays at version `8`; no client/server protocol migration is required.
 
 ## Playing
 
@@ -198,15 +207,15 @@ Crimes raise **heat**, and heat becomes **wanted stars** (up to five). Crimes on
 ## Upgrading from v8.6
 
 1. **Extract into a fresh folder** rather than over the old one. The Python server (`apps/server/port_meridian_server`, `packages/shared/python`) no longer exists, and stale files would only confuse.
-2. **Copy your `.env.docker`.** Every v8.6 setting keeps its meaning. If your file still says `PM_SERVER_IMAGE=port-meridian-server:v8.6`, the images are simply rebuilt under that tag. Change the tags to `v9.0` if you'd like them to match.
+2. **Copy your `.env.docker`.** Every v8.6 setting keeps its meaning. If your file still says `PM_SERVER_IMAGE=port-meridian-server:v8.6`, the images are simply rebuilt under that tag. Change the tags to `v11.1` if you'd like them to match.
 3. **Optional new settings** (with defaults): `PM_DATA_VOLUME=port-meridian-data`, `PM_MAX_ROOMS=8`, `PM_MAX_PLAYERS=24`, `PM_ROOM_IDLE_SECONDS=90`. See `.env.docker.example`.
-4. **Music.** Copy your already-downloaded tracks into `apps/client/public/music/` to skip re-downloading. The build now always writes `/music/index.json`, so the radio only requests local files that exist. Missing tracks go straight to the OpenGameArt URL, with no 404 storm.
+4. **Music.** Copy your already-downloaded tracks into `apps/client/public/music/` to skip re-downloading. By default, the build now fails unless all 18 local tracks are present. Set `PM_REQUIRE_LOCAL_SOUNDTRACK=0` only if you explicitly want remote OpenGameArt fallbacks.
 5. `./scripts/build-docker.sh && ./scripts/run-docker.sh`.
 
 What else to check:
 
 - **Data volume.** The server now writes to the named Docker volume `port-meridian-data`, mounted at `/data`. `stop-docker.sh` keeps it. To back it up: `docker run --rm -v port-meridian-data:/d -v "$PWD":/b alpine tar czf /b/pm-data.tgz -C /d .`
-- **Protocol.** It is now `4`. Old cached clients get a clear "Protocol mismatch — reload" message.
+- **Protocol.** It is now `8`. Old cached clients get a clear "Protocol mismatch — reload" message.
 - **`ALLOWED_ORIGINS`.** Set it to your real origin, e.g. `https://david.virginia.dev`. The run script warns if it's `*`.
 - **Reverse proxy.** The game needs `/ws/` (WebSocket upgrade) forwarded to `:8000`, exactly as before. Optionally also forward `GET /scores` so online leaderboards show on the pause and start screens. Without it they fall back to the browser's local records.
 
@@ -232,12 +241,14 @@ The scripts are unchanged in shape: `build-docker.sh`, `run-docker.sh`, `status-
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v9.0` | Local image tags |
+| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v11.1` | Local image tags |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Fixed in host mode |
 | `ALLOWED_ORIGINS` | `*` (warns) | Comma-separated browser origins allowed to connect |
 | `VITE_GAME_SERVER_URL` | auto | Baked into the client, e.g. `wss://game.example.edu` |
 | `PM_FETCH_SOUNDTRACK` | `1` | Download CC0 tracks before building |
+| `PM_REQUIRE_LOCAL_SOUNDTRACK` | `1` | Require all 18 local tracks (set `0` to allow remote fallbacks) |
+| `PM_SERVER_LISTEN_ADDRESS` / `PM_CLIENT_LISTEN_ADDRESS` | loopback in host mode | Service bind addresses; bridge mode defaults to `0.0.0.0` |
 | `PM_DATA_VOLUME` | `port-meridian-data` | Named volume for SQLite |
 | `PM_MAX_ROOMS` | `8` | Concurrent cities (seeds) per server |
 | `PM_MAX_PLAYERS` | `24` | Players per city |
@@ -308,6 +319,11 @@ The tests cover:
   - Poses are deterministic and come to rest, and props respawn.
   - Online, a knock reaches nearby players and late joiners.
 - Pedestrians only start crossing on their road's red.
+- Weather: seeded forecast repeatability, lightning determinism, wet-road grip and bounded forecast-timeline growth.
+- Rain-aware traffic: AI cruise speed, acceleration and braking respond to road wetness.
+- Police helicopter behavior and deterministic city-density variants.
+- Client radio: station queues, crossfades, synchronous play attempts, autoplay retry and remote fallback deck replacement.
+- Profile persistence across close/reopen in both SQLite and forced JSON storage modes.
 - Roadblocks at four stars, a bust at the roadblock, and clean-up.
 - Urban fill:
   - Deterministic, with a separate `fill` hash.
@@ -330,7 +346,7 @@ The tests cover:
 - **Weather.**
   - Wet-road gloss and puddles are GPU-only; the software renderer gets the darker sky, fog, rain and grip changes.
   - Rain falls through roofs and bridges; you'll see it under a parking deck.
-  - Traffic AI doesn't slow down in the rain.
+  - Traffic AI slows and brakes more cautiously on wet roads, but still uses its existing lane-following behavior.
 - **Helicopter.** It ignores tall towers' exact shape and simply flies high enough to clear the roof below it. Its searchlight isn't blocked by buildings, only by a roof directly over you.
 - **Crossings.** Pedestrians only cross at junction crossings, or now and then mid-block on minor roads. There are no walk/don't-walk lights.
 

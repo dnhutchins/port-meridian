@@ -1,4 +1,4 @@
-export const GAME_VERSION = '11.0';
+export const GAME_VERSION = '11.1';
 export const PROTOCOL_VERSION = 8;
 export const GENERATOR_VERSION = 10;
 export const WORLD_BOUNDS = Object.freeze({ width: 14080, height: 11440 });

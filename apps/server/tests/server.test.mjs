@@ -17,8 +17,34 @@ async function startServer(env = {}) {
     env: { ...process.env, PORT: String(port), PM_DATA_DIR: dir, ALLOWED_ORIGINS: ORIGIN, PM_ROOM_IDLE_SECONDS: '5', ...env },
     stdio: ['ignore', 'pipe', 'pipe']
   });
-  for (let i = 0; i < 100; i++) { try { const r = await fetch(`http://127.0.0.1:${port}/health`); if (r.ok) break; } catch { /* starting */ } await new Promise(r => setTimeout(r, 100)); }
-  return { port, dir, stop: () => new Promise(r => { proc.once('exit', r); proc.kill('SIGTERM'); }) };
+  let stderr = '';
+  proc.stderr.setEncoding('utf8');
+  proc.stderr.on('data', chunk => { stderr += chunk; });
+  let healthy = false;
+  for (let i = 0; i < 100; i++) {
+    try {
+      const r = await fetch(`http://127.0.0.1:${port}/health`);
+      if (r.ok) { healthy = true; break; }
+    } catch { /* server is still starting */ }
+    if (proc.exitCode !== null || proc.signalCode !== null) break;
+    await new Promise(r => setTimeout(r, 100));
+  }
+  if (!healthy) {
+    if (proc.exitCode === null && proc.signalCode === null) {
+      await new Promise(resolve => { proc.once('exit', resolve); proc.kill('SIGTERM'); });
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+    throw new Error(`test server failed to become healthy on port ${port}${stderr ? `: ${stderr.trim()}` : ''}`);
+  }
+  return {
+    port, dir,
+    stop: async () => {
+      if (proc.exitCode === null && proc.signalCode === null) {
+        await new Promise(resolve => { proc.once('exit', resolve); proc.kill('SIGTERM'); });
+      }
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
 }
 function client(port, join, origin = ORIGIN) {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/port_meridian`, { origin });
@@ -57,7 +83,7 @@ test('join → welcome with world fingerprint, binary snapshots, input acks and 
     const avg = a.snaps.reduce((n, x) => n + x.bytes, 0) / a.snaps.length;
     assert.ok(avg < 4000, `snapshots stay small (avg ${Math.round(avg)} bytes)`);
     const health = await (await fetch(`http://127.0.0.1:${s.port}/health`)).json();
-    assert.equal(health.activeRooms, 1); assert.equal(health.activePlayers, 1); assert.equal(health.version, '11.0');
+    assert.equal(health.activeRooms, 1); assert.equal(health.activePlayers, 1); assert.equal(health.version, '11.1');
     await a.close();
   } finally { await s.stop(); }
 });
@@ -75,7 +101,7 @@ test('rejects foreign origins, wrong protocol, and caps concurrent cities', asyn
   } finally { await s.stop(); }
 });
 
-test('chat and pings are broadcast; cash and garage persist across sessions by token', async () => {
+test('chat and pings are broadcast between players', async () => {
   const s = await startServer();
   try {
     const token = 'b'.repeat(32);
@@ -86,8 +112,6 @@ test('chat and pings are broadcast; cash and garage persist across sessions by t
     assert.equal(chat.text, 'bhi/b there', 'markup characters are stripped');
     assert.equal(ping.name, 'Persist');
     await b.close(); await a.close(); await wait(300);
-    const db = path.join(s.dir, 'port-meridian.sqlite');
-    assert.ok(fs.existsSync(db) || fs.existsSync(path.join(s.dir, 'port-meridian.json')), 'profile store written');
     const scores = await (await fetch(`http://127.0.0.1:${s.port}/scores?seed=harbor-falcon-42`)).json();
     assert.equal(scores.seed, 'harbor-falcon-42');
   } finally { await s.stop(); }

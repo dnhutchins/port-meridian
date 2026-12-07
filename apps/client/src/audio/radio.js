@@ -90,6 +90,7 @@ export function createRadioController({
   let muted = false;
   let volume = clamp(initialVolume, 0, 1);
   let transition = null;
+  let pendingDeck = null;
   let failedTracks = 0;
   const deckTokens = [0, 0];
   const deckTrack = [null, null];
@@ -101,7 +102,7 @@ export function createRadioController({
 
   function station() { return RADIO_STATIONS[stationIndex]; }
   function emitTrack(track) { currentTrack = track; onTrackChange({ station: station(), stationIndex, track }); }
-  function status(message) { onStatus(message); }
+  function status(message, detail) { onStatus(message, detail); }
   function audibleVolume() { return muted ? 0 : volume; }
 
   function makeQueue() {
@@ -160,7 +161,9 @@ export function createRadioController({
       if (playing && failedTracks < station().tracks.length) advance(0.7);
       else if (failedTracks >= station().tracks.length) {
         playing = false;
-        status('Radio unavailable · check local music files or network access.');
+        pendingDeck = null;
+        currentDeck = null;
+        status('ERROR', 'Radio unavailable · check local music files or network access.');
       }
       return false;
     }
@@ -169,8 +172,24 @@ export function createRadioController({
       if (deckTokens[deckIndex] !== token) return;
       const hasFallback = setDeckSource(deckIndex, track, token, sourceIndex + 1);
       if (hasFallback && playing) {
-        const result = deck.play();
-        result?.catch?.(() => status('Click the game to enable radio playback.'));
+        // setDeckSource may replace a Web-Audio-routed deck with an unrouted
+        // element for cross-origin playback. Always play the current deck.
+        const fallbackDeck = decks[deckIndex];
+        const from = currentDeck === deckIndex ? null : currentDeck;
+        Promise.resolve(fallbackDeck.play()).then(() => {
+          if (deckTokens[deckIndex] !== token || !playing) return;
+          pendingDeck = null;
+          const fromVolume = from === null ? 0 : decks[from].volume;
+          currentDeck = deckIndex;
+          failedTracks = 0;
+          transition = { from, to: deckIndex, startedAt: now(), duration: Math.max(0.15, fadeSeconds), fromVolume };
+          status('ON AIR');
+          update();
+        }).catch(error => {
+          pendingDeck = deckIndex;
+          const blocked = error?.name === 'NotAllowedError';
+          status(blocked ? 'BLOCKED' : 'ERROR', error?.message || 'Audio playback failed.');
+        });
       }
     };
     if (deck.__routed && !sameOrigin(urls[sourceIndex])) {
@@ -182,10 +201,38 @@ export function createRadioController({
     return true;
   }
 
+  function attemptPlay(deckIndex, from, duration) {
+    const deck = decks[deckIndex], token = deckTokens[deckIndex];
+    status('LOADING');
+    let result;
+    try { result = deck.play(); }
+    catch (error) {
+      pendingDeck = deckIndex;
+      const blocked = error?.name === 'NotAllowedError';
+      status(blocked ? 'BLOCKED' : 'ERROR', error?.message || 'Audio playback failed.');
+      return;
+    }
+    Promise.resolve(result).then(() => {
+      if (deckTokens[deckIndex] !== token || !playing) return;
+      pendingDeck = null;
+      const fromVolume = from === null ? 0 : decks[from].volume;
+      currentDeck = deckIndex;
+      failedTracks = 0;
+      transition = { from, to: deckIndex, startedAt: now(), duration: Math.max(0.15, duration), fromVolume };
+      status('ON AIR');
+      update();
+    }).catch(error => {
+      if (deckTokens[deckIndex] !== token) return;
+      pendingDeck = deckIndex;
+      const blocked = error?.name === 'NotAllowedError';
+      status(blocked ? 'BLOCKED' : 'ERROR', error?.message || 'Audio playback failed.');
+    });
+  }
+
   function beginTrack(track, duration = fadeSeconds) {
     if (!decks.length) {
       emitTrack(track);
-      status('Audio playback is unavailable in this browser.');
+      status('ERROR', 'Audio playback is unavailable in this browser.');
       return;
     }
 
@@ -197,7 +244,8 @@ export function createRadioController({
     decks[to].volume = 0;
     const token = ++deckTokens[to];
     deckTrack[to] = track;
-    setDeckSource(to, track, token);
+    pendingDeck = to;
+    if (!setDeckSource(to, track, token)) return;
     const deck = decks[to];
     emitTrack(track);
 
@@ -208,19 +256,11 @@ export function createRadioController({
 
     if (!playing) {
       currentDeck = to;
+      pendingDeck = null;
       return;
     }
 
-    const result = deck.play();
-    result?.then?.(() => {
-      if (deckTokens[to] !== token) return;
-      const fromVolume = from === null ? 0 : decks[from].volume;
-      currentDeck = to;
-      failedTracks = 0;
-      transition = { from, to, startedAt: now(), duration: Math.max(0.15, duration), fromVolume };
-      status('ON AIR');
-      update();
-    }).catch?.(() => status('Click the game to enable radio playback.'));
+    attemptPlay(to, from, duration);
   }
 
   function advance(duration = fadeSeconds) {
@@ -256,15 +296,16 @@ export function createRadioController({
 
   function start() {
     if (!decks.length) {
-      status('Audio playback is unavailable in this browser.');
+      status('ERROR', 'Audio playback is unavailable in this browser.');
       return false;
     }
     playing = true;
-    if (currentDeck === null || !deckTrack[currentDeck]) {
+    if (pendingDeck !== null && deckTrack[pendingDeck]) {
+      attemptPlay(pendingDeck, currentDeck, 1.0);
+    } else if (currentDeck === null || !deckTrack[currentDeck]) {
       beginTrack(nextTrack(), 1.0);
     } else {
-      const result = decks[currentDeck].play();
-      result?.catch?.(() => status('Click the game to enable radio playback.'));
+      attemptPlay(currentDeck, null, 1.0);
       update();
     }
     return true;

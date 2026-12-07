@@ -3,11 +3,14 @@ set -Eeuo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MUSIC_DIR="${ROOT_DIR}/apps/client/public/music"
+PM_REQUIRE_LOCAL_SOUNDTRACK="${PM_REQUIRE_LOCAL_SOUNDTRACK:-1}"
 mkdir -p "$MUSIC_DIR"
 
 if ! command -v curl >/dev/null 2>&1; then
-  echo "WARNING: curl is not installed; skipping soundtrack download." >&2
-  echo "The browser can still try the original OpenGameArt CC0 URLs at playback time." >&2
+  echo "ERROR: curl is not installed; soundtrack assets cannot be fetched." >&2
+  if [[ "$PM_REQUIRE_LOCAL_SOUNDTRACK" == "1" ]]; then exit 1; fi
+  echo "Continuing with remote playback fallbacks by request (PM_REQUIRE_LOCAL_SOUNDTRACK=0)." >&2
+  "$ROOT_DIR/scripts/music-index.sh"
   exit 0
 fi
 
@@ -27,7 +30,7 @@ fetch_track() {
     echo "  fetching: $filename"
     if curl --fail --location --silent --show-error \
         --connect-timeout 12 --max-time 240 --retry 1 \
-        --user-agent 'PortMeridian/9.0 soundtrack asset fetcher' \
+        --user-agent 'PortMeridian/11.1 soundtrack asset fetcher' \
         --output "$tmp" "$url"; then
       local size
       size="$(wc -c < "$tmp" | tr -d ' ')"
@@ -104,8 +107,11 @@ fetch_track 'which-brand-of-mustard.ogg' \
 echo
 echo "Soundtrack fetch complete: ${ok}/18 local files available; ${failed} not fetched."
 if [[ "$failed" -gt 0 ]]; then
-  echo "The radio will fall back to the original OpenGameArt CC0 file URLs at playback time."
+  echo "The radio can fall back to the original OpenGameArt CC0 file URLs at playback time."
 fi
 "$ROOT_DIR/scripts/music-index.sh"
-# Missing files are non-fatal because the client has remote source fallbacks.
+if [[ "$PM_REQUIRE_LOCAL_SOUNDTRACK" == "1" && "$ok" -lt 18 ]]; then
+  echo "ERROR: soundtrack incomplete ($ok/18). Build stopped; fix the failed downloads or explicitly set PM_REQUIRE_LOCAL_SOUNDTRACK=0." >&2
+  exit 1
+fi
 exit 0

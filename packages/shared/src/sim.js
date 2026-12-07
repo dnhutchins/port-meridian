@@ -251,6 +251,10 @@ export function createSim(opts = {}) {
   let sirens = [];
   function updateTraffic(dt) {
     sirens = vehicles.filter(v => v.pursuit && Math.abs(v.speed) > 60);
+    const wet = clamp(weather?.wet ?? 0, 0, 1);
+    const cruiseFactor = 1 - .14 * wet;
+    const acceleration = 110 * (1 - .10 * wet);
+    const braking = 420 * (1 - .22 * wet);
     for (const v of vehicles) {
       const ai = v.ai; if (!ai) continue;
       if (ai.stun > 0) {
@@ -280,10 +284,13 @@ export function createSim(opts = {}) {
       for (const P of players.values()) if (!P.vehicle && !P.riding && Math.abs(P.x - v.x) < look + 40 && Math.abs(P.y - v.y) < look + 40) probe(P.x, P.y, 15, sp.length * .5 + 6, true);
       for (const p of peds) { if (p.hidden) continue; const dx = p.x - v.x, dy = p.y - v.y; if (dx * dx + dy * dy > (look + 40) ** 2) continue; probe(p.x, p.y, sp.width * .5 + 5, sp.length * .5 + 5, false); }
       let target = ai.cruise; if (gap < look) target = ai.cruise * clamp((gap - 10) / look, 0, 1);
+      // Drivers leave more room and travel more slowly on wet roads. Reduced
+      // deceleration also lengthens their stopping distance, matching the player physics.
+      target *= cruiseFactor;
       // pull over and slow for sirens
       let yieldLat = 0;
       for (const sv of sirens) { const dx = sv.x - v.x, dy = sv.y - v.y; if (dx * dx + dy * dy < 240 * 240) { target = Math.min(target, ai.cruise * .3); yieldLat = 1; break; } }
-      ai.speed += target > ai.speed ? Math.min(target - ai.speed, 110 * dt) : Math.max(target - ai.speed, -420 * dt);
+      ai.speed += target > ai.speed ? Math.min(target - ai.speed, acceleration * dt) : Math.max(target - ai.speed, -braking * dt);
       if (target < 4 && ai.speed < 6) {
         ai.wait += atSignal ? 0 : dt;
         if (byPlayer && ai.wait > 1.2 && ai.honk <= 0) { emit({ near: { x: v.x, y: v.y, r: 700 } }, { t: 'fx', k: 'horn', x: v.x, y: v.y, soft: true }); ai.honk = 3 + rnd() * 2; }

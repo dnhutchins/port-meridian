@@ -12,8 +12,8 @@ set -a
 source "$CONFIG_FILE"
 set +a
 
-PM_SERVER_IMAGE="${PM_SERVER_IMAGE:-port-meridian-server:v9.0}"
-PM_CLIENT_IMAGE="${PM_CLIENT_IMAGE:-port-meridian-client:v9.0}"
+PM_SERVER_IMAGE="${PM_SERVER_IMAGE:-port-meridian-server:v11.1}"
+PM_CLIENT_IMAGE="${PM_CLIENT_IMAGE:-port-meridian-client:v11.1}"
 PM_DOCKER_NETWORK_MODE="${PM_DOCKER_NETWORK_MODE:-host}"
 PM_DOCKER_NETWORK="${PM_DOCKER_NETWORK:-port-meridian-net}"
 PM_CLIENT_PORT="${PM_CLIENT_PORT:-8080}"
@@ -55,6 +55,10 @@ case "$PM_DOCKER_NETWORK_MODE" in
       echo "Set PM_SERVER_PORT=8000 and PM_CLIENT_PORT=8080 in .env.docker." >&2
       exit 1
     fi
+    # Host Nginx can reach these loopback listeners; external clients should
+    # enter through the TLS reverse proxy, not the raw application ports.
+    PM_SERVER_LISTEN_ADDRESS="${PM_SERVER_LISTEN_ADDRESS:-127.0.0.1}"
+    PM_CLIENT_LISTEN_ADDRESS="${PM_CLIENT_LISTEN_ADDRESS:-127.0.0.1}"
     ;;
   bridge)
     if ! docker network inspect "$PM_DOCKER_NETWORK" >/dev/null 2>&1; then
@@ -67,6 +71,8 @@ case "$PM_DOCKER_NETWORK_MODE" in
     fi
     SERVER_ARGS+=(--network "$PM_DOCKER_NETWORK" --publish "$PM_BIND_ADDRESS:$PM_SERVER_PORT:8000")
     CLIENT_ARGS+=(--network "$PM_DOCKER_NETWORK" --publish "$PM_BIND_ADDRESS:$PM_CLIENT_PORT:8080")
+    PM_SERVER_LISTEN_ADDRESS="${PM_SERVER_LISTEN_ADDRESS:-0.0.0.0}"
+    PM_CLIENT_LISTEN_ADDRESS="${PM_CLIENT_LISTEN_ADDRESS:-0.0.0.0}"
     ;;
   *)
     echo "Unsupported PM_DOCKER_NETWORK_MODE='$PM_DOCKER_NETWORK_MODE'. Use host or bridge." >&2
@@ -80,6 +86,7 @@ docker rm --force port-meridian-client port-meridian-server >/dev/null 2>&1 || t
 echo "Starting Node game server (data volume: $PM_DATA_VOLUME)..."
 docker run "${SERVER_ARGS[@]}" \
   --env "ALLOWED_ORIGINS=$ALLOWED_ORIGINS" \
+  --env "PM_LISTEN_ADDRESS=$PM_SERVER_LISTEN_ADDRESS" \
   --env "PM_MAX_ROOMS=$PM_MAX_ROOMS" \
   --env "PM_MAX_PLAYERS=$PM_MAX_PLAYERS" \
   --env "PM_ROOM_IDLE_SECONDS=$PM_ROOM_IDLE_SECONDS" \
@@ -93,6 +100,7 @@ docker run "${SERVER_ARGS[@]}" \
 
 echo "Starting browser client..."
 docker run "${CLIENT_ARGS[@]}" \
+  --env "PM_CLIENT_LISTEN_ADDRESS=$PM_CLIENT_LISTEN_ADDRESS" \
   --health-cmd "wget -q -O - http://127.0.0.1:8080/health-client >/dev/null 2>&1 || exit 1" \
   --health-interval 20s --health-timeout 5s --health-retries 3 --health-start-period 10s \
   "$PM_CLIENT_IMAGE" >/dev/null
@@ -102,4 +110,6 @@ echo "Port Meridian containers started."
 echo "Client: http://<server-host>:$PM_CLIENT_PORT"
 echo "Game server health: http://<server-host>:$PM_SERVER_PORT/health"
 echo "Network mode: $PM_DOCKER_NETWORK_MODE"
+echo "Server listen address: $PM_SERVER_LISTEN_ADDRESS"
+echo "Client listen address: $PM_CLIENT_LISTEN_ADDRESS"
 echo "Check status: scripts/status-docker.sh"

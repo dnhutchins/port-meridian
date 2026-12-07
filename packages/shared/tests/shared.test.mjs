@@ -351,8 +351,34 @@ test('on foot: brisker walk, proper run, and a stride that lengthens with speed'
 });
 
 // ---------------------------------------------------------------- v11
-import { weatherAt, fixedWeather, lightningAt, flashLevel, WEATHER_KINDS } from '../src/weather.js';
+import { weatherAt, fixedWeather, lightningAt, flashLevel, WEATHER_KINDS, weatherTimelineSize } from '../src/weather.js';
 import { setWetness, getWetness } from '../src/physics.js';
+
+test('weather: repeated lookups do not keep extending the forecast timeline', () => {
+  const sn = hashSeed('weather-growth-regression');
+  weatherAt(sn, 120);
+  const size = weatherTimelineSize(sn);
+  for (let i = 0; i < 2000; i++) weatherAt(sn, 120);
+  assert.equal(weatherTimelineSize(sn), size, 'same-time render and simulation queries do not append forecast spells');
+  const later = weatherAt(sn, 500);
+  assert.ok(later.next in WEATHER_KINDS, 'the next forecast remains available');
+  assert.ok(weatherTimelineSize(sn) >= size, 'advancing time can extend the forecast when needed');
+});
+
+test('v11.1: AI traffic eases off and brakes more gently on wet roads', () => {
+  const averageTrafficSpeed = kind => {
+    W.buildWorld('harbor-falcon-42', { render: false });
+    const sim = createSim({ offline: true, random: W.rngFactory(4242) });
+    sim.setWeather(kind);
+    for (let i = 0; i < 180; i++) sim.tick(1 / 30);
+    const speeds = W.vehicles.filter(v => v.ai).map(v => v.ai.speed).filter(Number.isFinite);
+    assert.ok(speeds.length > 20, 'the test city contains active AI traffic');
+    return speeds.reduce((sum, speed) => sum + speed, 0) / speeds.length;
+  };
+  const clear = averageTrafficSpeed('clear');
+  const storm = averageTrafficSpeed('storm');
+  assert.ok(storm < clear * .92, `storm traffic should average at least 8% slower (clear ${clear.toFixed(1)}, storm ${storm.toFixed(1)})`);
+});
 
 test('weather: a deterministic, seeded cycle every client agrees on, starting clear', () => {
   const sn = hashSeed('harbor-falcon-42');

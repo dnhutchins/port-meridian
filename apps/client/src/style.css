@@ -33,7 +33,7 @@
   .radio{display:flex;align-items:center;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
   .radioicon{width:28px;height:28px;flex:0 0 28px;border-radius:8px;background:rgba(100,228,232,.12);color:var(--cyan);display:grid;place-items:center;font-size:14px}
   .radiotext{min-width:0;flex:1}.station{font-size:11px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.track{font-size:9px;color:#c1cfdb;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.track.genre{font-size:8px;color:#8196aa}
-  .radio-buttons{display:flex;gap:3px;flex:0 0 auto}
+  .radio-buttons{display:flex;gap:3px;flex:0 0 auto}.radiobutton[hidden]{display:none}.radio-status{opacity:.75}.radio-status[data-state="ON AIR"]{color:#78e0ae;opacity:1}.radio-status[data-state=BLOCKED],.radio-status[data-state=ERROR]{color:#ff9c7d;opacity:1}
   .radiobutton{pointer-events:auto;border:1px solid var(--line);background:rgba(255,255,255,.07);color:#dce8f1;border-radius:7px;width:24px;height:25px;cursor:pointer;font-size:12px;padding:0}
   .radiobutton:hover{background:rgba(255,255,255,.15)}
   .radio-volume{display:flex;align-items:center;gap:7px;margin-top:7px;color:#8296aa;font-size:8px;letter-spacing:.12em}

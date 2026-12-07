@@ -3060,7 +3060,11 @@ const radioPlayer = createRadioController({
     $('radioMute').textContent = muted ? '♪' : 'M';
     $('radioMute').setAttribute('aria-label', muted ? 'Unmute radio' : 'Mute radio');
   },
-  onStatus: message => { if (message && message !== 'ON AIR') $('stationTrack').title = message; },
+  onStatus: (message, detail) => {
+    const statusEl = $('radioStatus'), retry = $('radioRetry');
+    if (statusEl) { statusEl.textContent = message || 'RADIO STANDBY'; statusEl.dataset.state = message || 'IDLE'; statusEl.title = detail || ''; }
+    if (retry) retry.hidden = !['BLOCKED', 'ERROR'].includes(message);
+  },
   fadeSeconds: 3.2, initialVolume: .58
 });
 // Only ask for local files the build actually shipped (scripts/fetch-soundtrack.sh writes the index).
@@ -3087,7 +3091,9 @@ function updateAudio(dt) {
 }
 function startRadio() {
   if (sfx.init()) { sfx.resume(); radioPlayer.attachAudioGraph(sfx.ctx, sfx.output); }
-  musicIndex.finally(() => radioPlayer.start());
+  // Start HTMLAudioElement.play() in the same user-activation turn. The local
+  // music index is advisory and can finish loading independently.
+  radioPlayer.start();
 }
 function setStation(index) {
   const wasPlaying = radioPlayer.getState().playing;
@@ -3102,6 +3108,7 @@ function toggleMute() {
   $('radioMute').textContent = muted ? '♪' : 'M'; $('radioMute').setAttribute('aria-label', muted ? 'Unmute radio' : 'Mute radio');
 }
 $('radioMute').addEventListener('click', toggleMute);
+$('radioRetry').addEventListener('click', startRadio);
 $('radioVolume').addEventListener('input', e => { const value = radioPlayer.setVolume(Number(e.target.value)); $('radioVolumeValue').textContent = `${Math.round(value * 100)}%`; });
 $('nextStation').addEventListener('click', () => setStation(stationIndex + 1));
 $('prevStation').addEventListener('click', () => setStation(stationIndex - 1));

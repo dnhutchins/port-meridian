@@ -1,4 +1,4 @@
-# Port Meridian v9 — Node authoritative game server.
+# Port Meridian v11.1 — Node authoritative game server.
 # Shares packages/shared (city generator, physics, game simulation) with the browser.
 FROM node:22-alpine
 

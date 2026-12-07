@@ -1,5 +1,5 @@
 server {
-  listen 8080;
+  listen ${PM_CLIENT_LISTEN_ADDRESS}:8080;
   server_name _;
   root /usr/share/nginx/html;
   index index.html;
