@@ -11,7 +11,7 @@ layout(location=0) in vec2 aPos; layout(location=1) in float aD; layout(location
 layout(location=3) in vec4 aCol; layout(location=4) in vec4 aEx; layout(location=5) in float aBias; layout(location=6) in vec4 aMat;
 uniform vec2 uScreen; uniform float uBiasOn; uniform vec2 uYaw; uniform vec2 uProj;
 out vec2 vUV; out vec4 vCol; flat out vec4 vEx; flat out float vMat; out float vD; out vec3 vP;
-const float N=4.0, F=40000.0;
+const float N=4.0, F=70000.0;
 void main(){
   float d=max(aD,0.5);
   float db=max(d-aBias*uBiasOn, 1.0);
@@ -27,7 +27,7 @@ precision highp float; precision mediump sampler2DArray;
 uniform sampler2DArray uTex; uniform sampler2DArray uMatTex;
 uniform vec3 uLight; uniform vec3 uFog; uniform vec2 uFogRange; uniform vec3 uWarm; uniform int uGlow;
 uniform vec3 uSun; uniform vec2 uAmbDif; uniform vec3 uSky; uniform vec3 uHor; uniform vec3 uSunCol; uniform vec2 uCamXY; uniform float uTime; uniform float uDetail;
-uniform int uGrassL; uniform int uDirtL; uniform int uAnti; uniform vec2 uWet;
+uniform int uGrassL; uniform int uDirtL; uniform int uAnti; uniform vec2 uWet; uniform float uFogLin;
 in vec2 vUV; in vec4 vCol; flat in vec4 vEx; flat in float vMat; in float vD; in vec3 vP;
 out vec4 outColor;
 float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
@@ -35,7 +35,7 @@ float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(h2(
 void main(){
   vec3 c=vCol.rgb*2.0; float a=vCol.a; float emit=vEx.z;
   int mode=int(vEx.y*255.0+0.5), mat=int(vMat+0.5);
-  float fog=clamp((vD-uFogRange.x)/(uFogRange.y-uFogRange.x),0.0,1.0); fog=fog*(2.0-fog);
+  float fog=clamp((vD-uFogRange.x)/(uFogRange.y-uFogRange.x),0.0,1.0); fog=mix(fog*(2.0-fog),fog,uFogLin);   // high up: an even haze, so the far horizon reads
   if(uGlow==1){
     vec3 L=max(uLight,vec3(0.08));
     vec3 k=(vec3(1.0)-L)*emit/L*vec3(1.0,0.9,0.72);
@@ -151,7 +151,7 @@ export function createGLBackend(textureList) {
   gl.linkProgram(prog);
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { console.warn('WebGL link error', gl.getProgramInfoLog(prog)); return null; }
   gl.useProgram(prog);
-  const U = {}; for (const n of ['uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uAnti', 'uWet']) U[n] = gl.getUniformLocation(prog, n);
+  const U = {}; for (const n of ['uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uAnti', 'uWet', 'uFogLin']) U[n] = gl.getUniformLocation(prog, n);
   gl.uniform1i(U.uGrassL, -1); gl.uniform1i(U.uDirtL, 0); gl.uniform1i(U.uAnti, 0);
   gl.uniform1i(gl.getUniformLocation(prog, 'uTex'), 0); gl.uniform1i(gl.getUniformLocation(prog, 'uMatTex'), 1);
 
@@ -272,7 +272,7 @@ export function createGLBackend(textureList) {
     gl.uniform3f(U.uSun, f.sun[0], f.sun[1], f.sun[2]); gl.uniform2f(U.uAmbDif, f.amb, f.dif);
     gl.uniform3f(U.uSky, env.top[0] / 255, env.top[1] / 255, env.top[2] / 255); gl.uniform3f(U.uHor, env.hor[0] / 255, env.hor[1] / 255, env.hor[2] / 255);
     gl.uniform3f(U.uSunCol, f.sunCol[0], f.sunCol[1], f.sunCol[2]); gl.uniform1f(U.uTime, f.time % 1000); gl.uniform1f(U.uDetail, detail);
-    gl.uniform2f(U.uWet, env.wet || 0, env.rain || 0);
+    gl.uniform2f(U.uWet, env.wet || 0, env.rain || 0); gl.uniform1f(U.uFogLin, env.fogLin || 0);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE);
     for (let li = 0; li < 2; li++) {
       const [op, tr, gw, sd] = lists[li];

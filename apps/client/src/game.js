@@ -1042,6 +1042,93 @@ function terrainCell(x,y,s){
   const mx=x+s*.5,my=y+s*.5,h=(a.z+b.z+d.z+e.z)*.25;
   terrainTri(a,b,e,terrainColor(h,mx,my));terrainTri(a,e,d,terrainColor(h+4,mx+50,my+30));
 }
+// ===========================================================================
+// FAR LAYER. Past DRAW_FAR the detailed world stops; what's beyond is drawn cheaply, and only as
+// far as the haze lets you see. The haze lifts as you climb: on the ground it ends about 1 km
+// out as before, from about 150 m up you see 4-5 km, enough for the next town on the horizon.
+// ===========================================================================
+const FAR_MAX=62000;let farReach=DRAW_FAR,farK=0,farOff=false;   // farOff: __pm.far=false, for comparing
+function setFarReach(c){
+  const agl=Math.max(0,(c.z??0)-terrainHeight(c.x,c.y));
+  farK=farOff?0:smooth01((agl-90)/1400);
+  const w=wx,clear=(1-.83*w.fog)*(1-.22*w.rain)*(1-.25*w.storm);
+  env.fogEnd+=(Math.max(env.fogEnd,FAR_MAX*1.3*clear)-env.fogEnd)*farK;
+  env.fogStart+=(Math.max(env.fogStart,3000*clear)-env.fogStart)*farK;
+  env.fogLin=farK;
+  farReach=Math.min(FAR_MAX,env.fogEnd);
+}
+function inFrustumFar(x,y,rad,maxD){
+  const c=activeCamera,dx=x-c.x,dy=y-c.y,d=dx*c.cos+dy*c.sin;
+  if(d<-rad||d>maxD+rad)return false;
+  return Math.abs(-dx*c.sin+dy*c.cos)<Math.max(0,d)*frustumK+rad+60;
+}
+// Terrain out to the haze in three rings of coarser cells on a fixed grid (so it doesn't swim),
+// overlapping the detailed terrain a little and sitting a hair below it.
+const FAR_RINGS=[[700,DRAW_FAR-500,17000],[1400,16000,29000],[2800,27500,45000],[4200,43000,FAR_MAX]],farH=new Map();
+function farHeight(x,y){const k=x*1e-3*100003+y*1e-3;let h=farH.get(k);if(h===undefined){if(farH.size>120000)farH.clear();h=terrainHeight(x,y)-4;farH.set(k,h);}return h;}
+function drawFarTerrain(c){
+  if(farReach<DRAW_FAR+300)return;
+  for(const[S,r0,r1]of FAR_RINGS){
+    if(r0>farReach)break;
+    const R=Math.min(r1,farReach+S),x0=Math.floor((c.x-R)/S)*S,y0=Math.floor((c.y-R)/S)*S;
+    for(let x=x0;x<c.x+R;x+=S)for(let y=y0;y<c.y+R;y+=S){
+      const mx=x+S/2,my=y+S/2,d=Math.hypot(mx-c.x,my-c.y);
+      if(d<r0||d>R||!inFrustumFar(mx,my,S,R))continue;
+      const a={x,y,z:farHeight(x,y)},b={x:x+S,y,z:farHeight(x+S,y)},dd={x,y:y+S,z:farHeight(x,y+S)},e={x:x+S,y:y+S,z:farHeight(x+S,y+S)},h=(a.z+b.z+dd.z+e.z)*.25;
+      terrainTri(a,b,e,terrainColor(h,mx,my));terrainTri(a,e,dd,terrainColor(h+4,mx+50,my+30));
+    }
+  }
+}
+// Highways and country roads as plain strips, so you can follow them to the next town.
+function drawFarRoads(c){
+  if(farReach<DRAW_FAR+300)return;
+  const R=farReach,col=rgbaColor('#4b4f52'),mul=shadeN(0,0,1);
+  for(const H of W.highwaysNear({x:c.x-R,y:c.y-R,w:2*R,h:2*R},0)){
+    const P=H.pts,n=P.length,hw=H.width*.5;
+    let k=0;while(k<n-1){
+      const a=P[k],d=Math.hypot(a.x-c.x,a.y-c.y),step=Math.max(1,Math.min(24,Math.floor(d/1400)));
+      const j=Math.min(n-1,k+step),b=P[j];k=j;
+      const mx=(a.x+b.x)/2,my=(a.y+b.y)/2,dm=Math.hypot(mx-c.x,my-c.y);
+      if(dm<DRAW_FAR-400||dm>R||!inFrustumFar(mx,my,Math.hypot(b.x-a.x,b.y-a.y),R))continue;
+      const l=Math.hypot(b.x-a.x,b.y-a.y)||1,nx=-(b.y-a.y)/l*hw,ny=(b.x-a.x)/l*hw,za=farHeight(a.x,a.y)+7,zb=farHeight(b.x,b.y)+7;
+      worldPolyT([{x:a.x+nx,y:a.y+ny,z:za},{x:b.x+nx,y:b.y+ny,z:zb},{x:b.x-nx,y:b.y-ny,z:zb},{x:a.x-nx,y:a.y-ny,z:za}],col,mul,null,3);
+    }
+  }
+}
+// Towns and cities that aren't loaded: a skyline stand-in built from their street grid, towers
+// downtown, low blocks round the edge. It's cached per place; the real town replaces it when
+// it loads (about 1 km out).
+const SKYLINE=new Map(),SKY_COLS=['#b9b2a6','#a39a8c','#8e9aa3','#c7c1b5','#9c8a78','#7d8a93','#b0a99b','#6f7c86'];
+function skylineOf(S){
+  let L=SKYLINE.get(S.key);if(L)return L;
+  const r=rngFactory(((S.num%4294967296)^0x5c71e)>>>0),xs=S.roadXs,ys=S.roadYs,out=[];
+  const big=S.kind==='city',town=S.kind==='town',R=Math.max(xs[xs.length-1]-xs[0],ys[ys.length-1]-ys[0])*.5||600;
+  for(let i=0;i+1<xs.length;i++)for(let j=0;j+1<ys.length;j++){
+    const bx=xs[i]+48,by=ys[j]+48,bw=xs[i+1]-xs[i]-96,bh=ys[j+1]-ys[j]-96;if(bw<40||bh<40)continue;
+    if(!big&&!town&&r()<.45)continue;
+    const cx=bx+bw/2,cy=by+bh/2,q=Math.hypot(cx-S.cx,cy-S.cy)/R,n=big?(q<.6?2:1+(r()<.5?1:0)):1;
+    for(let k=0;k<n;k++){
+      const sw=bw*(n>1?.44:.8)*(.75+r()*.25),sh=bh*(.55+r()*.4),ox=n>1?(k?bw*.27:-bw*.27):0;
+      const H=big?(q<.55?140+r()*720*Math.exp(-q*q*3.2):45+r()*95):town?40+r()*(q<.5?150:70):28+r()*40;
+      const x=cx+ox-sw/2,y=cy-sh/2,z0=terrainHeight(cx+ox,cy)-6,col=SKY_COLS[(r()*SKY_COLS.length)|0];
+      out.push({x,y,w:sw,h:sh,z0,z1:z0+6+H,col,top:shade(col,.78)});
+    }
+  }
+  L={S,boxes:out,rad:R+400};SKYLINE.set(S.key,L);if(SKYLINE.size>200)SKYLINE.delete(SKYLINE.keys().next().value);
+  return L;
+}
+function drawFarTowns(c){
+  if(farReach<DRAW_FAR+300)return;
+  const R=farReach,nk=smooth01((env.night-.3)/.4);   // after dark the towns glow with lit windows
+  emitLevel=Math.round(70*nk);
+  for(const S of W.settlementsNear({x:c.x-R,y:c.y-R,w:2*R,h:2*R},0)){
+    if(W.unitOf(S.key))continue;   // loaded: its real buildings are drawn instead
+    const L=skylineOf(S),d=Math.hypot(S.cx-c.x,S.cy-c.y);
+    if(d-L.rad>R||!inFrustumFar(S.cx,S.cy,L.rad,R))continue;
+    for(const b of L.boxes){const bx=b.x+b.w/2,by=b.y+b.h/2;if(!inFrustumFar(bx,by,Math.max(b.w,b.h),R))continue;worldBox({x:bx,y:by},0,b.w,b.h,b.z0,b.z1,nk>0?mixHex(b.col,'#9a5e22',.75*nk):b.col,nk>0?shade(b.top,1-.7*nk):b.top);}
+  }
+  emitLevel=0;
+}
 function drawTerrain(c){
   const FINE=140,COARSE=280;
   const x0=Math.floor((c.x-DRAW_FAR)/COARSE)*COARSE,x1=c.x+DRAW_FAR;
@@ -2670,7 +2757,8 @@ function drawObjects(c) {
   const night = env.night > .3, dist2 = (x, y) => (x - c.x) ** 2 + (y - c.y) ** 2;
   for (const b of buildings) {
     const x = b.x + b.w / 2, y = b.y + b.h / 2, rad = Math.max(b.w, b.h), d2 = dist2(x, y);
-    if (!inFrustum(x, y, rad) || d2 > (DRAW_FAR + rad) ** 2) continue;
+    if (d2 > (DRAW_FAR + rad) ** 2) { if (farReach > DRAW_FAR && (b.top - b.base > 55 || b.w * b.h > 9000) && d2 < farReach * farReach && inFrustumFar(x, y, rad, farReach)) { emitLevel = night ? 90 : 0; drawFarBlock(b); emitLevel = 0; } continue; }
+    if (!inFrustum(x, y, rad)) continue;
     // distance detail: small parcel buildings drop out, models and then houses become plain blocks
     if (b.part && (d2 > 2400 * 2400 || (d2 > 1500 * 1500 && b.w * b.h < 1600))) continue;
     if (b.model && b.model !== 'church' && b.model !== 'steeple' && d2 > 1000 * 1000) { drawFarBlock(b); continue; }
@@ -2786,6 +2874,8 @@ function drawSunMoon(c){
 // Distant ranges ring the city on every side except the sea to the east.
 function drawMountains(c){
   const layers=[{D:11000,k:1,col:mix3(env.hor,env.top,.22),seed:0},{D:7000,k:.75,col:mix3(env.fog,mix3(env.top,[40,52,58],.5),.38),seed:2.3}];
+  if(farK>.98)return;   // high up the real horizon takes over from the painted one
+  ctx.globalAlpha=1-farK;
   for(const Ly of layers){
     ctx.fillStyle=rgbStr(Ly.col);ctx.beginPath();ctx.moveTo(0,frameHorizon+2);
     for(let x=0;x<=cw+8;x+=8){
@@ -2796,6 +2886,7 @@ function drawMountains(c){
     }
     ctx.lineTo(cw,frameHorizon+2);ctx.closePath();ctx.fill();
   }
+  ctx.globalAlpha=1;
 }
 function drawSky(c){
   const sky=ctx.createLinearGradient(0,frameHorizon-ch*.75,0,frameHorizon);
@@ -3168,16 +3259,16 @@ function setupRenderer() {
 function render(dt) {
   env = applyWeather(environment());
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const c = cameraState(); activeCamera = c;
+  const c = cameraState(); activeCamera = c; setFarReach(c);
   frameFocal = Math.min(cw, ch) * 1.08 * fovScale; frameHorizon = ch * .405 + c.pitch * frameFocal; frustumK = (cw * .5 / frameFocal) * 1.12 + .08;
   ensureDepthFrame(); setupFrameLighting();
   const rolled = Math.abs(c.roll) > .002;
   if (rolled) { ctx.save(); ctx.translate(cw / 2, ch / 2); ctx.rotate(c.roll * .8); const sc = 1 + Math.abs(c.roll) * .9; ctx.scale(sc, sc); ctx.translate(-cw / 2, -ch / 2); }
   drawSky(c);
   if (GLR) GLR.setLayer(0);
-  drawTerrain(c); drawSurfaces(c); drawRoads(c); drawStreetGround(c); drawSkids(c); drawBuildingShadows(c);
+  drawFarTerrain(c); drawTerrain(c); drawFarRoads(c); drawSurfaces(c); drawRoads(c); drawStreetGround(c); drawSkids(c); drawBuildingShadows(c);
   if (GLR) GLR.setLayer(1);
-  drawObjects(c);
+  drawFarTowns(c); drawObjects(c);
   drawTranslucent(c);
   finishDepthFrame(env);
   drawClouds();
@@ -4026,5 +4117,5 @@ setStation(0);
 requestAnimationFrame(frame);
 // Exposed for automated play-tests and debugging in the console.
 let stepDt = 1 / 30;
-window.__pm = { setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR ? GLR.triangles : 0; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, ghost, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
+window.__pm = { setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR ? GLR.triangles : 0; }, set far(v) { farOff = !v; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, ghost, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
 })();

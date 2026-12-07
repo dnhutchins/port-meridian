@@ -2152,7 +2152,7 @@ export function layouts(){return LAYOUTS;}
 export {
   rgbaColor,shade,buildings,trees,lamps,roadPaths,roadPieces,RUNWAYS,RACES,
   randomSeedName,terrainHeight,districtFor,sampleRoad,halfAt,rectClearOfRoads,onOtherRoad,nearestRoadSample,
-  AIR,WINGS,AIR_SPEC,ALT_MAX,hitBuilding,surfaceOffset,surfZ,MECHANICS,RAMPS,rampHeight,rampAt,physGround,groundZ,BGRID,bgrid,roofAt,playerGround,
+  AIR,WINGS,AIR_SPEC,ALT_MAX,highwaysNear,hitBuilding,surfaceOffset,surfZ,MECHANICS,RAMPS,rampHeight,rampAt,physGround,groundZ,BGRID,bgrid,roofAt,playerGround,
   deckUV,deckXY,deckLevels,deckSurface,deckBlocked,solidAt,DECK_FH,DECK_T,DECK_WALL,DECK_CORE,DECK_SLAB,DECK_STEP,
   districtAt,townAt,regionName,TYPES,PAINT,addVehicle,vehCircles,findRoute,PROPS,propsNear,areaKind,LOTS,
   SIGNALS,signalState,routePoints,settlement,highway,settlementsNear,roadSpotNear,layoutAt,areasAt,LANES,onLane

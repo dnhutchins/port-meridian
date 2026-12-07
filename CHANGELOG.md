@@ -1,5 +1,18 @@
 # Changelog
 
+## v15.6 — Far horizon
+
+Flying, the world used to end in a fog wall about 1 km out with a ragged terrain edge and painted mountains behind it. Now you can see the next town.
+
+- **A far layer past the detailed world** (which still stops at about 900 m), drawn cheaply:
+  - **terrain** out to about 6 km, in rings of coarser cells on a fixed grid so it doesn't swim as you move;
+  - **highways and country roads** as strips, so you can follow one to the next town;
+  - the **bigger buildings** of towns that are loaded, as plain blocks;
+  - and for towns and cities further out, a **skyline** built from their street grid: towers downtown, low blocks toward the edge, scattered houses for a village. The real town replaces it when it loads, about 1 km out. At night the far towns glow amber.
+- **The haze lifts as you climb.** On the ground nothing changes: it closes in at about 1 km and the painted hills stay. From about 9 m up the haze thins and spreads into an even veil, and from about 150 m up it reaches the far layer's 6 km. Fog, rain and storms still pull it in.
+- Cost: about 2,000 extra triangles a frame when you're up high (on the order of 10,000–13,000 in total), nothing at street level.
+- Client only: works with a 15.5 server.
+
 ## v15.5 — Back in town
 
 - **You start at the airport.** The story is that you've just got back: you're standing by your red sports coupe in the Port Meridian airport car park, facing it, with nothing else parked within reach, so E gets you straight into your own car. The welcome message says so. (A seed whose airport has no car park still starts you downtown as before.)
