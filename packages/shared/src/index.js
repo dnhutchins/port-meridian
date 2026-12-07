@@ -1,4 +1,5 @@
-export const PROTOCOL_VERSION = 3;
+export const GAME_VERSION = '9.0.0';
+export const PROTOCOL_VERSION = 4;
 export const GENERATOR_VERSION = 8;
 export const WORLD_BOUNDS = Object.freeze({ width: 14080, height: 11440 });
 export const CITY_LAYOUT_SCALE = 2.2; // 2.2× each dimension = 4.84× world area.
@@ -8,6 +9,13 @@ export const VEHICLE_SPEED_LIMITS = Object.freeze({
   truck: 205, bus: 190, tow: 240, plane: 520
 });
 export const DEFAULT_CITY_SEED = 'port-meridian-8';
+export const SIMULATION_HZ = 30;
+export const SNAPSHOT_HZ = 15;
+export const MAX_PLAYERS_PER_ROOM = 24;
+export const INTEREST_NEAR = 3500;   // 350 m: every snapshot
+export const INTEREST_FAR = 6500;    // 650 m: every third snapshot (vehicles draw to 700 m)
+export const INTEREST_PEDS = 2600;   // 260 m
+export function dailySeed(date = new Date()) { return `daily-${date.toISOString().slice(0, 10)}`; }
 
 export function normalizeCitySeed(value) {
   const seed = String(value ?? DEFAULT_CITY_SEED).trim().toLowerCase().slice(0, 40);

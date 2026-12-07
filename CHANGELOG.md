@@ -1,5 +1,69 @@
 # Changelog
 
+## v9.0 — Shared City
+
+### Netcode and server
+- Replaced the Python server with a Node server. It shares `packages/shared` (generator, physics and game simulation) with the browser, so every rule is written once.
+- The server builds the city from the seed itself; clients no longer upload a 248 KB manifest. The welcome message carries a world fingerprint, which the client checks against its own city.
+- One room per (room path, seed), each in its own worker thread. `PM_MAX_ROOMS` caps the number of rooms and `PM_MAX_PLAYERS` caps players per city. Idle rooms shut down after `PM_ROOM_IDLE_SECONDS`.
+- Binary, interest-managed snapshots: 17-byte vehicles, 8-byte peds and 12-byte players, encoded once per tick. Within 350 m, every snapshot; within 650 m, every third. About 1.8 KB per snapshot, or about 0.22 Mbit/s per player (was about 12 Mbit/s).
+- Client-side prediction with the identical physics:
+  - Input commands carry their own `dt` and sequence number, and the server acknowledges the last one processed.
+  - The client replays unacknowledged commands after each correction and smooths visible error.
+  - A teleport counter forces clean snaps.
+- Commands are sent on a 30 Hz timer and cover real time in slices of at most 50 ms. Slow devices no longer brake-lock.
+- The server's time budget rejects speed hacks; an idle player coasts, then rolls to a stop.
+- Hardening:
+  - Origin check and flood guard.
+  - 64 KB payload cap and sanitised chat and names.
+  - Clear protocol-mismatch error (protocol 4).
+  - Warning when `ALLOWED_ORIGINS` is `*`.
+- `/health` reports per-room average snapshot bytes, kbit/s per player and tick time. New `/scores?seed=` endpoint.
+
+### Gameplay (solo and online)
+- Courier jobs, tow trucks, mechanics and stunt bonuses now work online.
+- 🏁 Named race routes per seed, with lobby, grid, countdown, checkpoints, results, rewards and leaderboards.
+- 🛹 Named stunt jumps, with per-ramp distance records.
+- 🚨 Getaway: three road-routed AI interceptors with a heat meter; players can join as pursuers.
+- 💥 Demolition derby in the industrial yard, with AI rammers filling the grid.
+- 🚕 Taxi fares with pickup, meter and tips.
+- 🔧 Garage:
+  - Buy the car you're in, respray it (10 colours) or swap wheels (4 styles).
+  - Deliver an owned car to the kerb.
+- Social:
+  - Chat (Enter), with emotes and speech bubbles.
+  - Pings (Q) on the radar and in 3D.
+  - Other players shown on the radar.
+  - Join and leave notices.
+- The clock skip is a majority vote online, with a 60 s cooldown.
+- Abandoned cars quietly rejoin traffic away from players, so streets no longer empty out.
+- 📅 Daily seed (`daily-YYYY-MM-DD`).
+- Persistence:
+  - Server: SQLite in a Docker volume stores cash, garage and stats per player token, plus leaderboards per seed.
+  - Solo: the same data is kept in `localStorage`.
+
+### Feel and presentation
+- WebGL2 rasterizer backend:
+  - Same models, textures, fog and night lighting; textures are mipmapped with anisotropic filtering.
+  - Software fallback (pause menu or `?renderer=software`), adaptive resolution.
+- Per-vehicle-type engine sounds, four positional traffic engines, tyre squeal, skid marks, sirens, race cues.
+- Speed lines, camera kick, slow motion at the apex of big jumps (solo), letterboxing.
+- The radio is muffled when you're outside a car. Only same-origin tracks are routed through Web Audio, so remote fallbacks never go silent.
+- New HUD elements:
+  - Activities menu (J), chat panel, big-text cues.
+  - Objective bar driven by real state (no debug copy).
+  - Records board, expanded pause stats, key reference.
+- Layout fixes:
+  - The start card fits 1280×720.
+  - The corner hint no longer overlaps the radar.
+  - The radar footer truncates long seeds.
+
+### Deployment
+- Same `.env.docker`, scripts, ports and URLs. New optional settings: `PM_DATA_VOLUME`, `PM_MAX_ROOMS`, `PM_MAX_PLAYERS`, `PM_ROOM_IDLE_SECONDS`.
+- `scripts/music-index.sh` writes `/music/index.json` on every build. Nginx gains gzip and immutable caching for hashed assets.
+- Health checks use `wget` (no Python in the image).
+- Tests: shared (9), client (10), server (3).
+
 ## v8.6 — CC0 radio soundtrack
 
 - Replaced procedurally generated radio notes with three curated music stations containing six tracks each.

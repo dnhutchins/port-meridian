@@ -1,0 +1,937 @@
+// Port Meridian — shared game simulation.
+// One implementation of traffic, pedestrians, tow trucks, mechanics, courier jobs
+// and every activity (races, stunt jumps, getaways, derby, taxi, garage). The Node
+// room workers run it authoritatively; offline play runs the same code in the tab.
+import * as W from './world.js';
+import {
+  stepPlayer, collidePair, pushFootOutOfVehicles, applyCrash, initVehicleZ, updateAttitude,
+  WORLD_TO_METERS, CMD_MAX_DT, NEUTRAL_CMD
+} from './physics.js';
+import { sanitizePlayerName } from './index.js';
+
+const { TYPES, vehicles, peds, roadPaths, MECHANICS, RAMPS, RACES, clamp, dist, angleWrap, inRect, sampleRoad,
+  nearestRoadSample, randomRoadPoint, findRoute, hitBuilding, riverShoreX, airport, yard, WORLD } = W;
+
+export const CLOCK_START = 14 * 60 + 32;
+export const CLOCK_RATE = 0.75;               // in-game minutes per real second (~32 min day)
+export const TYPE_PRICE = { compact: 900, sport: 2600, pickup: 1300, van: 1200, truck: 1800, bus: 2200, tow: 1600 };
+export const PAINT_SHOP = ['#e0e4e0', '#2f3a40', '#d16b58', '#c0392b', '#e3a63a', '#3d6e5a', '#2f6f8f', '#7b4f9a', '#e36a50', '#f2d14b'];
+export const WHEEL_STYLES = ['STEEL', 'CHROME', 'BLACK', 'GOLD'];
+export const EMOTES = ['👋', '🔥', '😂', '🏁', '👍', '😱'];
+export const GARAGE_LIMIT = 6;
+const ROAD_TYPES = new Set(['compact', 'sport', 'pickup', 'van', 'truck', 'bus', 'tow']);
+const TAXI_TYPES = new Set(['compact', 'sport', 'pickup', 'van']);
+const RACE_REWARD = [600, 350, 200];
+
+export function createPlayerState({ id, name = 'Driver', color = '#55d7d6', profile = null } = {}) {
+  return {
+    id, name: sanitizePlayerName(name), color, x: W.SPAWN.x, y: W.SPAWN.y, a: W.SPAWN.a, vx: 0, vy: 0,
+    vehicle: null, riding: false, frozen: false, tp: 0,
+    cash: Math.max(0, Math.floor(profile?.cash || 0)),
+    stats: { jobs: 0, crashes: 0, stunts: 0, tows: 0, races: 0, fares: 0, escapes: 0, derbies: 0, ...(profile?.stats || {}) },
+    garage: Array.isArray(profile?.garage) ? profile.garage.slice(0, GARAGE_LIMIT) : [],
+    job: { state: 'idle', timer: 4, target: null, time: 0, reward: 0, district: '' },
+    tow: null, repairT: 0, lastVehicle: null, taxi: null, act: null, ownedCarId: null,
+    cmds: [], ack: 0, budget: .25, idle: 0, deadT: 0, pingT: 0, chatT: 0, deliverT: 0, dirty: true
+  };
+}
+
+export function createSim(opts = {}) {
+  const emit = opts.emit || (() => {});
+  const offline = !!opts.offline;
+  const rnd = opts.random || Math.random;
+  const records = opts.records || new Map();        // board → {name, value}
+  const players = new Map();
+  const bots = [];
+  const acts = new Map();
+  let nextActId = 1, botSeq = 1;
+  let clock = CLOCK_START, elapsed = 0, vote = null, voteCooldown = 0, respawnT = 0;
+
+  const toast = (P, text) => emit(P.id, { t: 'toast', text });
+  const chime = (P, good = true) => emit(P.id, { t: 'fx', k: 'chime', good });
+  const broadcast = msg => emit('*', msg);
+  const notice = text => broadcast({ t: 'toast', text });
+  const posOf = P => P.vehicle || (P.riding && P.tow ? P.tow.truck : P);
+  const spawnMsg = v => ({ t: 'spawn', v: vehicleInfo(v) });
+
+  // ---------------------------------------------------------------- vehicles
+  function vehicleInfo(v) { return { id: v.id, type: v.type, color: v.color, wheel: v.wheel | 0, flags: (v.service ? 1 : 0) | (v.pursuit ? 2 : 0) | (v.owner ? 4 : 0) }; }
+  function spawnVehicle(type, x, y, a, color, extra = {}) {
+    const v = W.addVehicle(type, x, y, a, color);
+    Object.assign(v, extra);
+    initVehicleZ(v);
+    broadcast(spawnMsg(v));
+    return v;
+  }
+  function despawnVehicle(v) {
+    const i = vehicles.indexOf(v); if (i < 0) return;
+    if (v.driver) { const P = players.get(v.driver); if (P && P.vehicle === v) { P.vehicle = null; P.tp++; } }
+    vehicles.splice(i, 1); W.vehicleById.delete(v.id);
+    broadcast({ t: 'despawn', id: v.id });
+  }
+  const isFree = v => !v.driver && !v.towed && !v.service && !v.bot;
+  function nearestVehicle(P) {
+    let best = null, bd = 60;
+    for (const v of vehicles) {
+      if (v.alt > 10 || v.towed || v.service || v.bot || v.driver) continue;
+      if (Math.abs(v.x - P.x) > 200 || Math.abs(v.y - P.y) > 200) continue;
+      for (const c of W.vehCircles(v)) { const d = Math.hypot(P.x - c.x, P.y - c.y) - c.r; if (d < bd) { bd = d; best = v; } }
+    }
+    return best;
+  }
+  function scarePeds(from, rad) { for (const p of peds) if (Math.abs(p.x - from.x) < rad && Math.abs(p.y - from.y) < rad && Math.hypot(p.x - from.x, p.y - from.y) < rad) p.panic = 2.5 + rnd(); }
+  function roadSpotNear(x, y, minD, maxD, tries = 300) {
+    for (let i = 0; i < tries; i++) {
+      const { r, s } = randomRoadPoint(rnd); if (s < 40 || s > r.len - 40) continue;
+      const p = sampleRoad(r, s), d = Math.hypot(p.x - x, p.y - y);
+      if (d < minD || d > maxD || inRect(p.x, p.y, airport, 40) || p.x > riverShoreX(p.y) - 80) continue;
+      return { r, s, p };
+    }
+    return null;
+  }
+  function farFromPlayers(x, y, d) { for (const P of players.values()) { const q = posOf(P); if (Math.abs(q.x - x) < d && Math.abs(q.y - y) < d) return false; } return true; }
+
+  // ---------------------------------------------------------------- players
+  function addPlayer(o) {
+    const P = createPlayerState(o);
+    const k = players.size, car = W.vehicleById.get(W.SPAWN.carId);
+    P.x = W.SPAWN.x - Math.cos(W.SPAWN.a) * 34 * k; P.y = W.SPAWN.y - Math.sin(W.SPAWN.a) * 34 * k;
+    if (hitBuilding(P.x, P.y, 10, 9)) { P.x = W.SPAWN.x; P.y = W.SPAWN.y; }
+    if (offline && car && !car.driver) P.lastVehicle = car;
+    players.set(P.id, P);
+    if (!offline) ensureCarNear(P);
+    return P;
+  }
+  // Late joiners shouldn't arrive on an empty kerb because someone drove the spawn car away.
+  function ensureCarNear(P) {
+    for (const v of vehicles) if (!v.driver && !v.ai && !v.towed && !v.service && !v.bot && v.type !== 'plane' && v.damage < .6 && Math.hypot(v.x - P.x, v.y - P.y) < 220) return;
+    const near = nearestRoadSample(P.x, P.y, 600); if (!near) return;
+    const r = roadPaths[near.ri];
+    for (const ds of [50, -50, 110, -110, 170]) {
+      const p = sampleRoad(r, clamp(near.s + ds, 20, r.len - 20)), side = ((P.x - p.x) * -p.ty + (P.y - p.y) * p.tx) >= 0 ? 1 : -1, off = (r.half - 1) * side;
+      const x = p.x - p.ty * off, y = p.y + p.tx * off;
+      if (hitBuilding(x, y, 26, 14) || vehicles.some(o => Math.hypot(o.x - x, o.y - y) < 70)) continue;
+      spawnVehicle(['compact', 'sport', 'pickup'][Math.floor(rnd() * 3)], x, y, Math.atan2(p.ty, p.tx) + (side > 0 ? 0 : Math.PI), W.PAINT[Math.floor(rnd() * W.PAINT.length)], { transient: true });
+      return;
+    }
+  }
+  function removePlayer(id) {
+    const P = players.get(id); if (!P) return;
+    if (P.tow) cancelTow(P, null);
+    if (P.taxi) endTaxi(P, null);
+    leaveAct(P, true);
+    if (P.vehicle) { P.vehicle.driver = null; P.vehicle.occupied = false; P.vehicle = null; }
+    players.delete(id);
+    if (vote) { vote.yes.delete(id); checkVote(); }
+  }
+  function hooksFor(P) {
+    return {
+      crash: (v, power) => {
+        P.stats.crashes++;
+        if (power > 90) scarePeds(v, 160);
+        if (offline) emit(P.id, { t: 'fx', k: 'crash', p: power, id: v.id });
+      },
+      blocked: v => { if (offline) emit(P.id, { t: 'fx', k: 'blocked', plane: v.type === 'plane' }); },
+      dead: () => { if (offline && elapsed - P.deadT > 4) { P.deadT = elapsed; emit(P.id, { t: 'fx', k: 'dead' }); } },
+      land: (v, info) => { if (offline) emit(P.id, { t: 'fx', k: 'land', ...info, id: v.id }); onLanding(P, v, info); }
+    };
+  }
+  const botHooks = { crash: () => {}, blocked: () => {}, dead: () => {}, land: () => {} };
+
+  // Commands arrive from the network (or the local tab) with their own dt.
+  function queueCmds(id, cmds) {
+    const P = players.get(id); if (!P || !Array.isArray(cmds)) return;
+    for (const raw of cmds.slice(0, 40)) {
+      if (!raw || typeof raw !== 'object') continue;
+      const q = raw.q | 0; if (q <= P.ack || (P.cmds.length && q <= P.cmds[P.cmds.length - 1].q)) continue;
+      const num = (v, lo, hi, d = 0) => { const n = +v; return Number.isFinite(n) ? clamp(n, lo, hi) : d; };
+      P.cmds.push({ q, dt: num(raw.dt, .001, CMD_MAX_DT, 1 / 30), f: num(raw.f, -1, 1), s: num(raw.s, -1, 1), h: num(raw.h, -10, 10, P.a), run: !!raw.run, hb: !!raw.hb, dn: !!raw.dn });
+    }
+    let total = 0; for (const c of P.cmds) total += c.dt;
+    while (total > 1 && P.cmds.length) { const c = P.cmds.shift(); total -= c.dt; P.ack = c.q; }
+  }
+  function processPlayer(P, dt) {
+    const hooks = hooksFor(P);
+    if (offline) { for (const c of P.cmds) { stepPlayer(P, c, c.dt, hooks); P.ack = c.q; } P.cmds.length = 0; return; }
+    P.budget = Math.min(P.budget + dt, .35);
+    let ran = false;
+    while (P.cmds.length && P.budget >= P.cmds[0].dt * .5) {
+      const c = P.cmds.shift(); P.budget -= c.dt; stepPlayer(P, c, c.dt, hooks); P.ack = c.q; P.lastCmd = c; ran = true;
+    }
+    if (ran) { P.idle = 0; return; }
+    P.idle += dt;
+    // No input for a while (tab hidden, connection hiccup): coast, then roll to a stop.
+    if (P.idle > .3) stepPlayer(P, P.idle > 1.5 ? { ...NEUTRAL_CMD, h: P.a, hb: true } : { ...NEUTRAL_CMD, h: P.a }, dt, hooks);
+  }
+
+  // ---------------------------------------------------------------- interact (E)
+  function interact(id) {
+    const P = players.get(id); if (!P) return;
+    if (P.riding) {
+      const t = P.tow?.truck;
+      if (t && Math.abs(t.speed) > 20) { toast(P, 'Wait for the truck to stop.'); return; }
+      P.riding = false;
+      if (t) { P.x = t.x + Math.cos(t.a + Math.PI / 2) * 30; P.y = t.y + Math.sin(t.a + Math.PI / 2) * 30; P.a = t.a; }
+      P.tp++; toast(P, 'You hop out of the tow truck.'); return;
+    }
+    if (!P.vehicle && P.tow && dist(P, P.tow.truck) < 60) {
+      if (P.tow.phase === 'enroute') { toast(P, 'Let the driver hook up your car first.'); return; }
+      if (P.tow.phase === 'hook' || P.tow.phase === 'towing') { P.riding = true; P.tp++; toast(P, 'You climb into the passenger seat.'); return; }
+    }
+    if (P.vehicle) {
+      const v = P.vehicle;
+      if (P.frozen) { toast(P, 'Hold tight — the race is about to start.'); return; }
+      if (v.type === 'plane' && v.alt > 12) { toast(P, 'Land the aircraft before exiting.'); return; }
+      if (v.air) { toast(P, 'Wait until you land.'); return; }
+      if (v.onRoof) { toast(P, "You can't get out up here — drive off the edge."); return; }
+      if (Math.abs(v.speed) > 38) { toast(P, 'Slow down before getting out.'); return; }
+      const s = TYPES[v.type], out = s.width * .5 + 16;
+      let spot = null;
+      for (const side of [-1, 1]) { const x = v.x + Math.cos(v.a + Math.PI / 2) * out * side, y = v.y + Math.sin(v.a + Math.PI / 2) * out * side; if (!hitBuilding(x, y, 10, 9) && x < riverShoreX(y) - 34) { spot = { x, y }; break; } }
+      if (!spot) spot = { x: v.x - Math.cos(v.a) * (s.length * .5 + 16), y: v.y - Math.sin(v.a) * (s.length * .5 + 16) };
+      P.x = clamp(spot.x, 30, WORLD.w - 30); P.y = clamp(spot.y, 30, WORLD.h - 30); P.vx = P.vy = 0; P.tp++;
+      v.occupied = false; v.driver = null; v.speed = 0; v.throttle = 0; v.idleT = 0; P.vehicle = null; P.lastVehicle = v;
+      toast(P, v.damage >= 1 ? 'Back on foot. Press C to call a tow.' : 'Back on foot.');
+      return;
+    }
+    const v = nearestVehicle(P);
+    if (!v) { toast(P, 'No vehicle nearby.'); return; }
+    if (!v.ai && Math.abs(v.speed) > 25) { toast(P, 'Wait for the vehicle to stop.'); return; }
+    const jacked = !!v.ai;
+    if (jacked) { v.ai = null; scarePeds(v, 160); }
+    if (v.z === undefined) initVehicleZ(v);
+    P.vehicle = v; P.lastVehicle = v; v.occupied = true; v.driver = P.id; v.steer = 0; v.throttle = 0; v.speed = 0; v.vx = v.vy = 0; v.idleT = 0;
+    P.x = v.x; P.y = v.y; P.tp++;
+    if (v.type === 'plane') toast(P, 'Aircraft ready. Build speed down the runway, then hold SPACE to climb.');
+    else if (v.owner === P.id) toast(P, `Your ${TYPES[v.type].label}.`);
+    else toast(P, jacked ? `You jacked a ${TYPES[v.type].label}. The driver runs off.` : `You got into a ${TYPES[v.type].label}.`);
+  }
+  function horn(id) {
+    const P = players.get(id); if (!P || !P.vehicle || P.vehicle.type === 'plane') return;
+    scarePeds(P.vehicle, 220);
+    emit({ near: { x: P.vehicle.x, y: P.vehicle.y, r: 900 }, except: offline ? null : id }, { t: 'fx', k: 'horn', x: P.vehicle.x, y: P.vehicle.y });
+  }
+
+  // ---------------------------------------------------------------- traffic & peds
+  function updateTraffic(dt) {
+    for (const v of vehicles) {
+      const ai = v.ai; if (!ai) continue;
+      if (ai.stun > 0) {
+        ai.stun -= dt; v.x += v.vx * dt; v.y += v.vy * dt; const f = Math.exp(-dt * 3); v.vx *= f; v.vy *= f;
+        if (hitBuilding(v.x, v.y, TYPES[v.type].length * .4, TYPES[v.type].width * .45)) { v.x -= v.vx * dt; v.y -= v.vy * dt; v.vx = v.vy = 0; }
+        if (ai.stun <= 0) { const ns = nearestRoadSample(v.x, v.y, 220, ai.ri) || nearestRoadSample(v.x, v.y, 320); if (ns) { ai.ri = ns.ri; ai.s = ns.s; ai.speed = 0; } else v.ai = null; }
+        continue;
+      }
+      const sp = TYPES[v.type], hx = Math.cos(v.a), hy = Math.sin(v.a), look = 55 + ai.speed * .75;
+      let gap = Infinity, byPlayer = false;
+      const probe = (ox, oy, lat, len, isPlayer) => {
+        const dx = ox - v.x, dy = oy - v.y, f = dx * hx + dy * hy; if (f <= 0 || f > look + len) return;
+        if (Math.abs(-dx * hy + dy * hx) > lat) return; const g = f - len; if (g < gap) { gap = g; byPlayer = isPlayer; }
+      };
+      for (const o of vehicles) {
+        if (o === v || o.alt > 20) continue; const dx = o.x - v.x, dy = o.y - v.y; if (dx * dx + dy * dy > (look + 90) ** 2) continue;
+        const os = TYPES[o.type]; probe(o.x, o.y, (sp.width + os.width) * .45, (sp.length + os.length) * .5, !!o.driver && !o.bot);
+      }
+      for (const P of players.values()) if (!P.vehicle && !P.riding && Math.abs(P.x - v.x) < look + 40 && Math.abs(P.y - v.y) < look + 40) probe(P.x, P.y, 15, sp.length * .5 + 6, true);
+      for (const p of peds) { if (p.hidden) continue; const dx = p.x - v.x, dy = p.y - v.y; if (dx * dx + dy * dy > (look + 40) ** 2) continue; probe(p.x, p.y, sp.width * .5 + 5, sp.length * .5 + 5, false); }
+      let target = ai.cruise; if (gap < look) target = ai.cruise * clamp((gap - 10) / look, 0, 1);
+      ai.speed += target > ai.speed ? Math.min(target - ai.speed, 110 * dt) : Math.max(target - ai.speed, -420 * dt);
+      if (target < 4 && ai.speed < 6) {
+        ai.wait += dt;
+        if (byPlayer && ai.wait > 1.2 && ai.honk <= 0) { emit({ near: { x: v.x, y: v.y, r: 700 } }, { t: 'fx', k: 'horn', x: v.x, y: v.y, soft: true }); ai.honk = 3 + rnd() * 2; }
+        if (ai.wait > 7) { ai.dir *= -1; ai.wait = 0; }
+      } else ai.wait = Math.max(0, ai.wait - dt);
+      ai.honk -= dt; ai.cool -= dt;
+      let r = roadPaths[ai.ri]; const prev = ai.s; ai.s += ai.dir * ai.speed * dt;
+      let switched = false;
+      if (ai.cool <= 0) for (const j of r.junctions) {
+        if (!((j.s - prev) * (j.s - ai.s) <= 0 && j.s !== prev)) continue;
+        if (j.end || rnd() < .3) { const nr = roadPaths[j.to]; ai.ri = j.to; ai.s = j.ts; ai.dir = j.ts < 25 ? 1 : (j.ts > nr.len - 25 ? -1 : (rnd() < .5 ? 1 : -1)); ai.cool = 1.2; switched = true; }
+        break;
+      }
+      r = roadPaths[ai.ri];
+      if (!switched && (ai.s < 0 || ai.s > r.len)) { ai.s = clamp(ai.s, 0, r.len); ai.dir *= -1; }
+      const p = sampleRoad(r, ai.s), latT = r.width * .2 * ai.dir;
+      ai.lat = switched ? latT : ai.lat + (latT - ai.lat) * (1 - Math.exp(-dt * 2.2));
+      const tx = p.x - p.ty * ai.lat, ty = p.y + p.tx * ai.lat, k = 1 - Math.exp(-dt * 7), ox = v.x, oy = v.y;
+      v.x += (tx - v.x) * k; v.y += (ty - v.y) * k;
+      const idt = 1 / Math.max(dt, 1e-4); v.vx = (v.x - ox) * idt; v.vy = (v.y - oy) * idt;
+      const mv = Math.hypot(v.vx, v.vy), desired = mv > 4 ? Math.atan2(v.vy, v.vx) : Math.atan2(p.ty * ai.dir, p.tx * ai.dir);
+      v.a = angleWrap(v.a + angleWrap(desired - v.a) * (1 - Math.exp(-dt * (mv > 4 ? 10 : 3))));
+      v.speed = ai.speed;
+    }
+  }
+  function updatePeds(dt) {
+    const fast = [];
+    for (const v of vehicles) if (v.driver && v.type !== 'plane' && Math.abs(v.speed) > 35) fast.push(v);
+    for (const p of peds) {
+      if (p.hidden) continue;
+      for (const v of fast) { const dx = p.x - v.x, dy = p.y - v.y; if (dx * dx + dy * dy < 80 * 80) p.panic = 3; }
+      if (p.panic > 0) p.panic -= dt;
+      if (p.fare && p.panic <= 0) { p.phase += dt * 2; continue; }   // waiting for a cab
+      const sp = p.panic > 0 ? 52 : p.speed;
+      let r = roadPaths[p.ri]; p.s += p.dir * sp * dt;
+      if (p.s < 0 || p.s > r.len) {
+        const endS = p.s < 0 ? 0 : r.len, j = r.junctions.find(j => j.end && j.s === endS && j.gap < 40);
+        if (j) { const nr = roadPaths[j.to]; p.ri = j.to; p.s = j.ts; p.dir = j.ts < 20 ? 1 : (j.ts > nr.len - 20 ? -1 : (rnd() < .5 ? 1 : -1)); }
+        else { p.s = endS; p.dir *= -1; }
+        r = roadPaths[p.ri];
+      }
+      const q = sampleRoad(r, p.s), offT = r.half + (p.panic > 0 ? 19 : 14);
+      p.off += (offT - p.off) * (1 - Math.exp(-dt * 3));
+      p.x = q.x - q.ty * p.side * p.off; p.y = q.y + q.tx * p.side * p.off; p.a = Math.atan2(q.ty * p.dir, q.tx * p.dir); p.phase += dt * sp * .42;
+    }
+  }
+  function updateLooseVehicles(dt) {
+    for (const v of vehicles) {
+      if (v.driver || v.ai || v.towed || v.service) continue;
+      v.idleT = (v.idleT || 0) + dt;
+      if (Math.abs(v.vx) + Math.abs(v.vy) < .5) { v.vx = v.vy = 0; v.speed = 0; continue; }
+      const s = TYPES[v.type], nx = v.x + v.vx * dt, ny = v.y + v.vy * dt;
+      if (hitBuilding(nx, ny, s.length * .42, s.width * .45)) { v.vx *= -.2; v.vy *= -.2; }
+      else { v.y = clamp(ny, 20, WORLD.h - 20); v.x = clamp(nx, 20, riverShoreX(v.y) - 42); }
+      const f = Math.exp(-dt * 2.6); v.vx *= f; v.vy *= f;
+    }
+  }
+  // Abandoned cars quietly rejoin traffic once nobody is around to see it happen.
+  function replenishTraffic() {
+    for (const v of vehicles) {
+      if (v.driver || v.ai || v.towed || v.service || v.bot || v.type === 'plane') continue;
+      if (v.transient && (v.idleT || 0) > 20 && farFromPlayers(v.x, v.y, 2000)) { despawnVehicle(v); return; }
+      if (!v.home || v.owner || (v.idleT || 0) < 30 || !farFromPlayers(v.x, v.y, 1800)) continue;
+      const spot = roadSpotNear(v.x, v.y, 0, 1e9); if (!spot || !farFromPlayers(spot.p.x, spot.p.y, 2400)) continue;
+      const { r, s, p } = spot, dir = rnd() < .5 ? 1 : -1, lat = r.width * .2 * dir;
+      Object.assign(v, { x: p.x - p.ty * lat, y: p.y + p.tx * lat, a: Math.atan2(p.ty * dir, p.tx * dir), speed: 0, vx: 0, vy: 0, damage: 0, z: undefined, air: false, idleT: 0 });
+      if (v.type !== 'bus' && v.type !== 'truck') v.color = W.PAINT[Math.floor(rnd() * W.PAINT.length)];
+      const spec = TYPES[v.type];
+      v.ai = { ri: r.index, s, dir, lat, speed: 0, cruise: spec.cruise * (.85 + rnd() * .3), wait: 0, stun: 0, cool: 0, honk: 0 };
+      v.reset = (v.reset || 0) + 1;
+      broadcast({ t: 'restyle', id: v.id, color: v.color, wheel: v.wheel | 0 });
+      return;
+    }
+  }
+  function resolveCollisions() {
+    const driven = [];
+    for (const v of vehicles) if (v.driver && !v.towed && !(v.type === 'plane' && v.alt > 20)) driven.push(v);
+    driven.forEach((v, i) => { v._di = i; });
+    for (const a of driven) {
+      for (const o of vehicles) {
+        if (o === a || o.alt > 20 || o.towed) continue;
+        if (o._di !== undefined && o.driver && o._di < a._di) continue;
+        if (Math.abs(o.x - a.x) > 140 || Math.abs(o.y - a.y) > 140) continue;
+        if (Math.abs(vehBase(a) - vehBase(o)) > 14) continue;
+        const rel = collidePair(a, o);
+        if (o.ai && rel > 0) o.ai.stun = 2.2;
+        if (rel > 45) {
+          const PA = players.get(a.driver), PB = o.driver ? players.get(o.driver) : null;
+          // Interceptors bump and box in rather than wreck you outright.
+          const soft = a.pursuit || o.pursuit ? .3 : 1;
+          applyCrash(a, rel * soft, PA ? hooksFor(PA) : botHooks);
+          if (PB || o.bot) applyCrash(o, rel * .8 * soft, PB ? hooksFor(PB) : botHooks); else o.damage += rel / 1400;
+          if (!offline) emit({ near: { x: a.x, y: a.y, r: 1200 } }, { t: 'fx', k: 'impact', x: (a.x + o.x) / 2, y: (a.y + o.y) / 2, p: rel });
+          if (a.derby || o.derby) { a.lastHitBy = o.driver; o.lastHitBy = a.driver; }
+        }
+      }
+    }
+    for (const v of driven) delete v._di;
+    for (const P of players.values()) if (!P.vehicle && !P.riding) pushFootOutOfVehicles(P, vehicles);
+  }
+  const vehBase = v => v.type === 'plane' ? (v.alt || 0) : (v.z ?? 0);
+
+  // ---------------------------------------------------------------- stunts & records
+  function onLanding(P, v, info) {
+    if (info.airT <= .85 || v.damage >= 1) return;
+    const d = Math.round(info.dist * WORLD_TO_METERS), h = Math.round(info.height * WORLD_TO_METERS);
+    const bonus = Math.round((info.airT * 60 + d * 3 + h * 8) / 10) * 10;
+    P.cash += bonus; P.stats.stunts++; P.dirty = true;
+    const ramp = info.ramp >= 0 ? RAMPS[info.ramp] : null;
+    emit(P.id, { t: 'stunt', airT: +info.airT.toFixed(2), d, h, bonus, ramp: ramp ? ramp.name : null });
+    if (ramp && d >= 8) submitScore(P, `jump:${ramp.index}`, d, 'max', `${ramp.name}`, `${d} m`);
+  }
+  function submitScore(P, board, value, better, label, pretty) {
+    const best = records.get(board), improved = !best || (better === 'max' ? value > best.value : value < best.value);
+    opts.onScore?.({ board, value, better, name: P.name, playerId: P.id });
+    if (improved) {
+      records.set(board, { name: P.name, value });
+      if (best) broadcast({ t: 'record', text: `NEW RECORD · ${label} · ${P.name} ${pretty}`, board });
+      else emit(P.id, { t: 'record', text: `FIRST RECORD · ${label} · ${pretty}`, board });
+    }
+  }
+
+  // ---------------------------------------------------------------- mechanics & garage
+  const repairCost = v => Math.max(40, Math.round(v.damage * 260 / 10) * 10);
+  function repairAt(P, m, v) {
+    const cost = repairCost(v), paid = Math.min(P.cash, cost); P.cash -= paid; v.damage = 0; P.dirty = true;
+    return paid < cost ? `${m.name} fixed it for the $${paid} you had.` : `${m.name} fixed your ${TYPES[v.type].label} — $${paid}.`;
+  }
+  const mechanicFor = v => MECHANICS.find(m => inRect(v.x, v.y, m.pad, 4));
+  function updateMechanics(P, dt) {
+    const v = P.vehicle;
+    const m = v && v.type !== 'plane' && !v.towed && !(P.act && P.act.kind === 'derby') ? mechanicFor(v) : null;
+    if (!m || v.damage < .02 || Math.abs(v.speed) > 25) { P.repairT = 0; return; }
+    P.repairT += dt;
+    if (P.repairT > 1.8) { toast(P, repairAt(P, m, v)); chime(P); P.repairT = 0; }
+  }
+  function garageAction(P, a) {
+    const v = P.vehicle;
+    if (a.op === 'deliver') {
+      const g = P.garage[a.i | 0]; if (!g) return toast(P, 'No car in that garage slot.');
+      if (P.vehicle) return toast(P, 'Step out of this vehicle first.');
+      if (elapsed < P.deliverT) return toast(P, `Delivery driver is busy — ${Math.ceil(P.deliverT - elapsed)} s.`);
+      const near = nearestRoadSample(P.x, P.y, 900); if (!near) return toast(P, 'No road nearby for the delivery.');
+      const r = roadPaths[near.ri], p = sampleRoad(r, near.s), side = ((P.x - p.x) * -p.ty + (P.y - p.y) * p.tx) >= 0 ? 1 : -1, off = (r.half - 12) * side;
+      const old = P.ownedCarId != null ? W.vehicleById.get(P.ownedCarId) : null;
+      if (old && !old.driver && !old.towed) despawnVehicle(old);
+      const car = spawnVehicle(g.type, p.x - p.ty * off, p.y + p.tx * off, Math.atan2(p.ty, p.tx), g.color, { owner: P.id, wheel: g.wheel | 0 });
+      P.ownedCarId = car.id; P.deliverT = elapsed + 20; P.lastVehicle = car;
+      toast(P, `Your ${TYPES[g.type].label} is at the kerb.`); chime(P); return;
+    }
+    const m = v ? mechanicFor(v) : null;
+    if (!v || !m) return toast(P, 'Drive onto a mechanic’s pad (green wrench on the radar) to use the garage.');
+    if (v.type === 'plane' || !ROAD_TYPES.has(v.type)) return toast(P, 'The garage can’t work on that.');
+    if (a.op === 'buy') {
+      if (v.owner === P.id) return toast(P, 'You already own this one.');
+      if (P.garage.length >= GARAGE_LIMIT) return toast(P, `Garage full (${GARAGE_LIMIT} cars).`);
+      const price = TYPE_PRICE[v.type] || 1500; if (P.cash < price) return toast(P, `You need $${price} to buy this ${TYPES[v.type].label}.`);
+      P.cash -= price; P.garage.push({ type: v.type, color: v.color, wheel: v.wheel | 0 }); v.owner = P.id; v.home = false; P.ownedCarId = v.id; P.dirty = true;
+      broadcast({ t: 'restyle', id: v.id, color: v.color, wheel: v.wheel | 0, owned: true });
+      toast(P, `Bought: ${TYPES[v.type].label} for $${price}. It's in your garage.`); chime(P); return;
+    }
+    if (a.op === 'paint' || a.op === 'wheels') {
+      const cost = a.op === 'paint' ? 120 : 80; if (P.cash < cost) return toast(P, `That costs $${cost}.`);
+      P.cash -= cost; P.dirty = true;
+      if (a.op === 'paint') v.color = PAINT_SHOP[clamp(a.c | 0, 0, PAINT_SHOP.length - 1)];
+      else v.wheel = ((v.wheel | 0) + 1) % WHEEL_STYLES.length;
+      if (v.owner === P.id) { const g = P.garage.find(g => g.type === v.type && v.id === P.ownedCarId) || P.garage[P.garage.length - 1]; if (g) { g.color = v.color; g.wheel = v.wheel | 0; } }
+      broadcast({ t: 'restyle', id: v.id, color: v.color, wheel: v.wheel | 0 });
+      toast(P, a.op === 'paint' ? `Fresh paint — $${cost}.` : `${WHEEL_STYLES[v.wheel]} wheels fitted — $${cost}.`); chime(P);
+    }
+  }
+
+  // ---------------------------------------------------------------- tow service
+  function callTow(id) {
+    const P = players.get(id); if (!P) return;
+    if (P.tow) { cancelTow(P, 'Tow cancelled.'); return; }
+    if (P.act && P.act.kind === 'derby' && P.act.phase === 'running') { toast(P, 'No tows inside the derby.'); return; }
+    const v = P.vehicle || (P.lastVehicle && dist(P, P.lastVehicle) < 150 && !P.lastVehicle.driver ? P.lastVehicle : null);
+    if (!v || v.type === 'plane') { toast(P, 'Stand by — or sit in — the car you want towed, then press C.'); return; }
+    if (v.air) { toast(P, 'Land first!'); return; }
+    if (v.damage < .05) { toast(P, "Your car's fine — no tow needed."); return; }
+    const near = nearestRoadSample(v.x, v.y, 900);
+    if (!near || !MECHANICS.length) { toast(P, 'No tow truck can reach you here.'); return; }
+    let spawn = null;
+    // Prefer a truck 70–140 m out; widen the search rather than giving up on sparse road networks.
+    for (const [lo, hi, maxCost, tries] of [[700, 1400, 3500, 120], [400, 2600, 6000, 160]]) {
+      for (let i = 0; i < tries && !spawn; i++) {
+        const { r, s } = randomRoadPoint(rnd), p = sampleRoad(r, s), d = Math.hypot(p.x - v.x, p.y - v.y);
+        if (d < lo || d > hi || inRect(p.x, p.y, airport, 40)) continue;
+        const route = findRoute(r.index, s, near.ri, near.s); if (route && route.cost < maxCost) spawn = { r, s, p, route };
+      }
+      if (spawn) break;
+    }
+    if (!spawn) { toast(P, 'All tow trucks are busy — try again in a moment.'); return; }
+    const { r, s, p, route } = spawn, dir = Math.sign(route.segs[0].s1 - route.segs[0].s0) || 1, lat = r.width * .2 * dir;
+    const truck = spawnVehicle('tow', p.x - p.ty * lat, p.y + p.tx * lat, Math.atan2(p.ty * dir, p.tx * dir), null, { service: true, transient: true });
+    truck.driver = null;
+    P.tow = { truck, car: v, phase: 'enroute', route: route.segs, k: 0, ri: r.index, s, lat, speed: 0, t: 0, stuck: 0, reqX: v.x, reqY: v.y, mech: null };
+    broadcast({ t: 'restyle', id: truck.id, color: truck.color, wheel: 0, service: true });
+    toast(P, `Meridian Recovery is on the way — about ${Math.round(route.cost * WORLD_TO_METERS)} m out.`); chime(P);
+  }
+  function cancelTow(P, msg) {
+    const tow = P.tow; if (!tow) return;
+    const { truck, car } = tow;
+    if (car.towed) { car.towed = false; car.z = undefined; }
+    truck.service = false; giveTruckToTraffic(truck);
+    broadcast({ t: 'restyle', id: truck.id, color: truck.color, wheel: 0, service: false });
+    if (P.riding) { P.riding = false; P.x = truck.x - Math.sin(truck.a) * 24; P.y = truck.y + Math.cos(truck.a) * 24; P.tp++; }
+    P.tow = null; if (msg) toast(P, msg);
+  }
+  function giveTruckToTraffic(truck) {
+    const ns = nearestRoadSample(truck.x, truck.y, 300); if (!ns) return;
+    truck.ai = { ri: ns.ri, s: ns.s, dir: rnd() < .5 ? 1 : -1, lat: 0, speed: 0, cruise: TYPES.tow.cruise, wait: 0, stun: 0, cool: 1, honk: 0 };
+  }
+  const hookPose = (truck, car) => { const back = TYPES.tow.length / 2 + TYPES[car.type].length / 2 + 2; return { x: truck.x - Math.cos(truck.a) * back, y: truck.y - Math.sin(truck.a) * back, a: truck.a }; };
+  function towDrive(P, dt) {
+    const tow = P.tow, v = tow.truck, segs = tow.route;
+    if (tow.k >= segs.length) { tow.speed = Math.max(0, tow.speed - 300 * dt); return tow.speed < 1; }
+    const seg = segs[tow.k]; if (tow.ri !== seg.ri) { tow.ri = seg.ri; tow.s = seg.s0; }
+    const dir = Math.sign(seg.s1 - tow.s) || 1;
+    let remain = Math.abs(seg.s1 - tow.s); for (let i = tow.k + 1; i < segs.length; i++) remain += Math.abs(segs[i].s1 - segs[i].s0);
+    let target = Math.min(TYPES.tow.cruise, (remain + 8) * 1.3);
+    const hx = Math.cos(v.a), hy = Math.sin(v.a), look = 50 + tow.speed * .7, sp = TYPES.tow;
+    let gap = Infinity;
+    const probe = (ox, oy, lat, len) => { const dx = ox - v.x, dy = oy - v.y, f = dx * hx + dy * hy; if (f <= 0 || f > look + len) return; if (Math.abs(-dx * hy + dy * hx) > lat) return; gap = Math.min(gap, f - len); };
+    if (tow.stuck < 6) {
+      for (const o of vehicles) { if (o === v || o === tow.car || o.alt > 20) continue; if (Math.abs(o.x - v.x) > look + 90 || Math.abs(o.y - v.y) > look + 90) continue; const os = TYPES[o.type]; probe(o.x, o.y, (sp.width + os.width) * .45, (sp.length + os.length) * .5); }
+      for (const Q of players.values()) if (!Q.vehicle && !Q.riding) probe(Q.x, Q.y, 15, sp.length * .5 + 6);
+      for (const p of peds) if (!p.hidden && Math.abs(p.x - v.x) < look + 40 && Math.abs(p.y - v.y) < look + 40) probe(p.x, p.y, sp.width * .5 + 5, sp.length * .5 + 5);
+    }
+    if (gap < look) target = Math.min(target, TYPES.tow.cruise * clamp((gap - 10) / look, 0, 1));
+    tow.stuck = target < 3 ? tow.stuck + dt : Math.max(0, tow.stuck - dt * 2); if (tow.stuck > 9) tow.stuck = 0;
+    tow.speed += target > tow.speed ? Math.min(target - tow.speed, 110 * dt) : Math.max(target - tow.speed, -420 * dt);
+    const step = Math.min(Math.abs(seg.s1 - tow.s), tow.speed * dt); tow.s += dir * step;
+    if (Math.abs(seg.s1 - tow.s) < .5) { tow.k++; if (tow.k < segs.length) { tow.ri = segs[tow.k].ri; tow.s = segs[tow.k].s0; } }
+    const rr = roadPaths[tow.ri], p = sampleRoad(rr, tow.s), d2 = tow.k < segs.length ? Math.sign(segs[tow.k].s1 - tow.s) || dir : dir;
+    tow.lat += (rr.width * .2 * d2 - tow.lat) * (1 - Math.exp(-dt * 2.2));
+    const tx = p.x - p.ty * tow.lat, ty = p.y + p.tx * tow.lat, k = 1 - Math.exp(-dt * 6), ox = v.x, oy = v.y;
+    v.x += (tx - v.x) * k; v.y += (ty - v.y) * k;
+    const idt = 1 / Math.max(dt, 1e-4); v.vx = (v.x - ox) * idt; v.vy = (v.y - oy) * idt; v.speed = tow.speed;
+    const mv = Math.hypot(v.vx, v.vy); if (mv > 4) v.a = angleWrap(v.a + angleWrap(Math.atan2(v.vy, v.vx) - v.a) * (1 - Math.exp(-dt * 10)));
+    return false;
+  }
+  function poseCar(car, x, y, a, lift) {
+    car.x = x; car.y = y; car.a = a; car.pitch = .14 * lift; car.roll = 0;
+    car.z = W.physGround(car.x, car.y) + TYPES[car.type].length * .5 * Math.sin(car.pitch); car.surf = W.surfaceOffset(car.x, car.y);
+  }
+  function updateTow(P, dt) {
+    const tow = P.tow; if (!tow) return;
+    const { truck, car } = tow; tow.t += dt;
+    if (truck.driver) { cancelTow(P, 'Someone took the tow truck — service cancelled.'); return; }
+    if (car.driver && car.driver !== P.id) { cancelTow(P, 'Someone drove off in your car — tow cancelled.'); return; }
+    if (tow.phase === 'enroute') {
+      if (Math.hypot(car.x - tow.reqX, car.y - tow.reqY) > 220) { cancelTow(P, 'You drove off — tow cancelled.'); return; }
+      if (towDrive(P, dt)) {
+        tow.phase = 'hook'; tow.t = 0; tow.from = { x: car.x, y: car.y, a: car.a };
+        if (P.vehicle === car) {
+          P.vehicle = null; car.occupied = false; car.driver = null;
+          P.x = car.x + Math.cos(car.a + Math.PI / 2) * (TYPES[car.type].width * .5 + 16); P.y = car.y + Math.sin(car.a + Math.PI / 2) * (TYPES[car.type].width * .5 + 16); P.a = car.a; P.tp++;
+        }
+        toast(P, 'The driver is hooking up your car. Press E by the cab to ride along.');
+      }
+    } else if (tow.phase === 'hook') {
+      const T = clamp(tow.t / 2.6, 0, 1), e = T * T * (3 - 2 * T), h = hookPose(truck, car);
+      car.towed = true; car.vx = car.vy = 0; car.speed = 0;
+      poseCar(car, tow.from.x + (h.x - tow.from.x) * e, tow.from.y + (h.y - tow.from.y) * e, tow.from.a + angleWrap(h.a - tow.from.a) * e, e);
+      if (T >= 1) {
+        let best = null;
+        for (const m of MECHANICS) { const r = findRoute(tow.ri, tow.s, m.ri, m.s); if (r && (!best || r.cost < best.r.cost)) best = { m, r }; }
+        if (!best) { cancelTow(P, 'The driver could not find a route — sorry!'); return; }
+        tow.mech = best.m; tow.route = best.r.segs; tow.k = 0; tow.phase = 'towing'; tow.speed = 0;
+        toast(P, `Towing to ${best.m.name}.`);
+      }
+    } else if (tow.phase === 'towing') {
+      const arrived = towDrive(P, dt), h = hookPose(truck, car); poseCar(car, h.x, h.y, h.a, 1); car.vx = truck.vx; car.vy = truck.vy;
+      if (arrived) { tow.phase = 'drop'; tow.t = 0; tow.from = { x: car.x, y: car.y, a: car.a }; }
+    } else if (tow.phase === 'drop') {
+      const m = tow.mech, T = clamp(tow.t / 2.4, 0, 1), e = T * T * (3 - 2 * T);
+      poseCar(car, tow.from.x + (m.cx - tow.from.x) * e, tow.from.y + (m.cy - tow.from.y) * e, tow.from.a + angleWrap(m.heading - tow.from.a) * e, 1 - e);
+      if (T >= 1) {
+        car.towed = false; car.z = undefined; car.vx = car.vy = 0; P.stats.tows++;
+        if (P.riding) { P.riding = false; P.x = m.cx - Math.cos(m.heading) * 48 + Math.sin(m.heading) * 30; P.y = m.cy - Math.sin(m.heading) * 48 - Math.cos(m.heading) * 30; P.a = Math.atan2(m.cy - P.y, m.cx - P.x); P.vx = P.vy = 0; P.tp++; }
+        toast(P, repairAt(P, m, car) + ' It is waiting on the pad.'); chime(P);
+        truck.service = false; giveTruckToTraffic(truck); P.tow = null;
+        broadcast({ t: 'restyle', id: truck.id, color: truck.color, wheel: 0, service: false });
+      }
+    }
+    if (P.riding && P.tow) { P.x = truck.x; P.y = truck.y; }
+  }
+
+  // ---------------------------------------------------------------- courier jobs
+  function updateJob(P, dt) {
+    const job = P.job, roadVeh = P.vehicle && P.vehicle.type !== 'plane';
+    if (job.state === 'idle') {
+      if (roadVeh && !P.act && !P.taxi) { job.timer -= dt; if (job.timer <= 0) startJob(P); } else job.timer = Math.max(job.timer, 2.5);
+      return;
+    }
+    if (P.act || P.taxi) { Object.assign(job, { state: 'idle', timer: 8, target: null }); return; }
+    job.time -= dt;
+    const t = posOf(P), d = dist(t, job.target);
+    if (d < 75 && (!P.vehicle || Math.abs(P.vehicle.speed) < 110)) {
+      const bonus = Math.max(0, Math.round(job.time * 4)); P.cash += job.reward + bonus; P.stats.jobs++; P.dirty = true;
+      toast(P, `Delivered! +$${job.reward}${bonus ? ` · $${bonus} time bonus` : ''}`); chime(P);
+      Object.assign(job, { state: 'idle', timer: 5, target: null });
+    } else if (job.time <= 0) {
+      toast(P, 'Out of time — the client found another courier.'); chime(P, false);
+      Object.assign(job, { state: 'idle', timer: 6, target: null });
+    }
+  }
+  function startJob(P) {
+    const t = posOf(P);
+    for (let i = 0; i < 80; i++) {
+      const { r, s } = randomRoadPoint(rnd), p = sampleRoad(r, s), off = r.half - 8, x = p.x - p.ty * off, y = p.y + p.tx * off, d = Math.hypot(x - t.x, y - t.y);
+      if (d < 1100 || d > 3300 || inRect(x, y, airport, 40) || x > riverShoreX(y) - 60) continue;
+      Object.assign(P.job, { state: 'active', target: { x, y }, district: W.districtAt(x, y), time: Math.round(d / 105 + 24), reward: Math.round((120 + d * .12) / 10) * 10 });
+      toast(P, `Courier job: get the package to ${P.job.district} — $${P.job.reward}`); chime(P); return;
+    }
+    P.job.timer = 2;
+  }
+
+  // ---------------------------------------------------------------- taxi
+  function startTaxi(P) {
+    const v = P.vehicle;
+    if (!v || !TAXI_TYPES.has(v.type)) return toast(P, 'You need a car (not a bus, truck or plane) to run fares.');
+    if (P.act) return toast(P, 'Finish your current activity first.');
+    P.taxi = { phase: 'find', t: 1, pedId: -1 };
+    toast(P, 'TAXI · You’re on duty. A fare will flag you down.'); chime(P);
+  }
+  function endTaxi(P, msg) {
+    const tx = P.taxi; if (!tx) return;
+    const p = peds[tx.pedId];
+    if (p && p.fare === P.id) { p.fare = null; if (p.hidden) { const q = posOf(P), ns = nearestRoadSample(q.x, q.y, 400); if (ns) { p.ri = ns.ri; p.s = ns.s; } p.hidden = false; } }
+    P.taxi = null; if (msg) toast(P, msg);
+  }
+  function updateTaxi(P, dt) {
+    const tx = P.taxi; if (!tx) return;
+    const v = P.vehicle;
+    if (!v) { tx.away = (tx.away || 0) + dt; if (tx.away > 6) endTaxi(P, 'You left the cab — off duty.'); return; }
+    tx.away = 0; tx.t -= dt;
+    if (tx.phase === 'find') {
+      if (tx.t > 0) return;
+      let best = null, bd = 1300;
+      peds.forEach((p, i) => { if (p.hidden || p.fare || p.panic > 0) return; const d = Math.hypot(p.x - v.x, p.y - v.y); if (d > 260 && d < bd) { bd = d; best = i; } });
+      if (best === null) { tx.t = 2; return; }
+      const p = peds[best]; p.fare = P.id; Object.assign(tx, { phase: 'pickup', pedId: best, t: 60 });
+      toast(P, `TAXI · A fare is waving at you ${Math.round(bd * WORLD_TO_METERS)} m away.`); chime(P);
+      return;
+    }
+    const p = peds[tx.pedId]; if (!p) { endTaxi(P, null); return; }
+    if (tx.phase === 'pickup') {
+      if (tx.t <= 0) { p.fare = null; Object.assign(tx, { phase: 'find', t: 3 }); toast(P, 'TAXI · The fare got bored and walked off.'); return; }
+      if (Math.hypot(p.x - v.x, p.y - v.y) < 75 && Math.abs(v.speed) < 35) {
+        p.hidden = true;
+        const spot = roadSpotNear(v.x, v.y, 3000, 11000); if (!spot) { endTaxi(P, 'TAXI · Nowhere to go — off duty.'); return; }
+        const off = spot.r.half - 10, dx = spot.p.x - spot.p.ty * off, dy = spot.p.y + spot.p.tx * off, d = Math.hypot(dx - v.x, dy - v.y);
+        Object.assign(tx, { phase: 'ride', dest: { x: dx, y: dy }, ri: spot.r.index, s: spot.s, time: Math.round(d / 95 + 25), t: Math.round(d / 95 + 25), fare: Math.round((80 + d * .09) / 5) * 5, district: W.districtAt(dx, dy) });
+        toast(P, `TAXI · “${W.districtAt(dx, dy)}, please.” $${tx.fare}`); chime(P);
+      }
+    } else if (tx.phase === 'ride') {
+      if (Math.hypot(tx.dest.x - v.x, tx.dest.y - v.y) < 110 && Math.abs(v.speed) < 45) {
+        const tip = Math.max(0, Math.round(tx.t * 3)); P.cash += tx.fare + tip; P.stats.fares++; P.dirty = true;
+        p.ri = tx.ri; p.s = tx.s; p.hidden = false; p.fare = null;
+        toast(P, `TAXI · Fare paid $${tx.fare}${tip ? ` + $${tip} tip` : ''}.`); chime(P);
+        Object.assign(tx, { phase: 'find', t: 4, pedId: -1 });
+      } else if (tx.t <= 0) {
+        const ns = nearestRoadSample(v.x, v.y, 400); if (ns) { p.ri = ns.ri; p.s = ns.s; }
+        p.hidden = false; p.fare = null; p.panic = 2;
+        toast(P, 'TAXI · Too slow! The passenger storms out without paying.'); chime(P, false);
+        Object.assign(tx, { phase: 'find', t: 4, pedId: -1 });
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- AI drivers (getaway / derby)
+  function spawnBot(mode, act, x, y, a, type, color) {
+    const v = spawnVehicle(type, x, y, a, color, { bot: true, pursuit: mode === 'pursuit', transient: true });
+    const B = { id: `bot:${botSeq++}`, isBot: true, mode, act, vehicle: v, x, y, a, vx: 0, vy: 0, path: [], pi: 0, pathT: 0, stuckT: 0, revT: 0, riding: false, frozen: false };
+    v.driver = B.id; v.occupied = true;
+    bots.push(B); return B;
+  }
+  function removeBot(B) { const i = bots.indexOf(B); if (i >= 0) bots.splice(i, 1); B.vehicle.driver = null; despawnVehicle(B.vehicle); }
+  function botTarget(B) {
+    const act = acts.get(B.act); if (!act) return null;
+    if (B.mode === 'pursuit') { const R = players.get(act.runner); return R ? posOf(R) : null; }
+    let best = null, bd = Infinity;
+    for (const v of vehicles) { if (v === B.vehicle || !v.derby || v.damage >= 1) continue; const d = Math.hypot(v.x - B.vehicle.x, v.y - B.vehicle.y); if (d < bd) { bd = d; best = v; } }
+    return best;
+  }
+  function botCmd(B, dt) {
+    const v = B.vehicle, T = botTarget(B);
+    if (!T || v.damage >= 1) return { ...NEUTRAL_CMD, hb: true };
+    let tx = T.x + (T.vx || 0) * .35, ty = T.y + (T.vy || 0) * .35;
+    const dT = Math.hypot(T.x - v.x, T.y - v.y);
+    if (B.mode === 'pursuit' && dT > 650) {
+      B.pathT -= dt;
+      if (B.pathT <= 0 || !B.path.length) {
+        B.pathT = 1.6;
+        const a = nearestRoadSample(v.x, v.y, 600), b = nearestRoadSample(T.x, T.y, 600), route = a && b ? findRoute(a.ri, a.s, b.ri, b.s) : null;
+        B.path = route ? W.routePoints(route, 60) : []; B.pi = 0;
+      }
+      while (B.pi < B.path.length - 1 && Math.hypot(B.path[B.pi].x - v.x, B.path[B.pi].y - v.y) < 150) B.pi++;
+      if (B.path.length) { tx = B.path[B.pi].x; ty = B.path[B.pi].y; }
+    }
+    const err = angleWrap(Math.atan2(ty - v.y, tx - v.x) - v.a);
+    let f = Math.abs(err) < 1.4 ? 1 : .35, s = clamp(err * 2.3, -1, 1), hb = Math.abs(err) > 1.05 && Math.abs(v.speed) > 160;
+    if (B.mode === 'pursuit' && dT < 120) f = .55;
+    if (Math.abs(v.speed) < 14 && f > .3) { B.stuckT += dt; if (B.stuckT > 1.1) { B.revT = 1.1; B.stuckT = 0; } } else B.stuckT = Math.max(0, B.stuckT - dt);
+    if (B.revT > 0) { B.revT -= dt; f = -1; s = -Math.sign(err) || 1; hb = false; }
+    return { f, s, h: v.a, run: false, hb, dn: false };
+  }
+  function updateBots(dt) {
+    for (const B of bots.slice()) {
+      if (!acts.has(B.act)) { removeBot(B); continue; }
+      stepPlayer(B, botCmd(B, dt), dt, botHooks);
+    }
+  }
+
+  // ---------------------------------------------------------------- activities
+  function actFor(kind) { for (const a of acts.values()) if (a.kind === kind && a.phase !== 'done') return a; return null; }
+  function leaveAct(P, silent) {
+    const a = P.act; if (!a) return;
+    P.act = null; P.frozen = false;
+    if (a.members) a.members.delete(P.id);
+    if (a.kind === 'getaway') { a.chasers?.delete(P.id); if (a.runner === P.id && a.phase !== 'done') finishGetaway(a, false, `${P.name} abandoned the getaway.`); }
+    if (a.kind === 'derby' && P.vehicle) P.vehicle.derby = false;
+    if (!silent) toast(P, 'You left the activity.');
+  }
+  function memberVehicle(id) { const P = players.get(id); return P && P.vehicle ? P.vehicle : null; }
+  function startActivity(id, a) {
+    const P = players.get(id); if (!P) return;
+    const kind = a.kind;
+    if (kind === 'leave') { if (P.taxi) endTaxi(P, 'TAXI · Off duty.'); else leaveAct(P); return; }
+    if (kind === 'taxi') { if (P.taxi) endTaxi(P, 'TAXI · Off duty.'); else startTaxi(P); return; }
+    if (P.act && P.act.phase !== 'done') return toast(P, 'You are already in an activity — choose LEAVE first.');
+    if (P.taxi) endTaxi(P, null);
+    const v = P.vehicle, roadVeh = v && ROAD_TYPES.has(v.type);
+    if (kind === 'race') {
+      if (!roadVeh) return toast(P, 'Races need a road vehicle.');
+      let best = null, bd = 700; for (const r of RACES) { const d = Math.hypot(r.x - v.x, r.y - v.y); if (d < bd) { bd = d; best = r; } }
+      const open = [...acts.values()].find(x => x.kind === 'race' && x.phase === 'lobby' && (!best || x.race === best.id) && Math.hypot(x.x - v.x, x.y - v.y) < 1100);
+      if (open) { joinRace(open, P); return; }
+      if (!best) return toast(P, 'Drive to a checkered flag (shown on your radar) to start a race.');
+      if ([...acts.values()].some(x => x.kind === 'race' && x.race === best.id && x.phase !== 'done')) return toast(P, `${best.name} is already running.`);
+      const act = { id: nextActId++, kind: 'race', race: best.id, name: best.name, x: best.x, y: best.y, host: P.id, phase: 'lobby', t: offline || players.size === 1 ? 3 : 15, members: new Map(), results: [] };
+      acts.set(act.id, act); joinRace(act, P);
+      if (!offline) notice(`🏁 ${P.name} opened ${best.name} — drive to the flag and press J to join (${act.t}s).`);
+      return;
+    }
+    if (kind === 'getaway') {
+      const open = actFor('getaway');
+      if (open) {
+        if (!roadVeh) return toast(P, 'Get a car to join the chase.');
+        open.chasers.add(P.id); P.act = open; toast(P, `GETAWAY · You’re a pursuer. Catch ${players.get(open.runner)?.name || 'the runner'}!`); chime(P); return;
+      }
+      if (!roadVeh) return toast(P, 'A getaway needs a road vehicle.');
+      const act = { id: nextActId++, kind: 'getaway', runner: P.id, phase: 'running', t: 150, heat: 0, farT: 0, chasers: new Set(), x: v.x, y: v.y };
+      acts.set(act.id, act); P.act = act;
+      for (let i = 0; i < 3; i++) {
+        const spot = roadSpotNear(v.x, v.y, 1100 + i * 250, 2300 + i * 250); if (!spot) continue;
+        const { r, p } = spot, lat = r.width * .2;
+        spawnBot('pursuit', act.id, p.x - p.ty * lat, p.y + p.tx * lat, Math.atan2(p.ty, p.tx), i === 0 ? 'sport' : 'compact', '#1d2a44');
+      }
+      toast(P, 'GETAWAY · Interceptors are coming. Survive 2:30 or lose them!'); chime(P);
+      if (!offline) notice(`🚨 ${P.name} is on the run! Press J → GETAWAY to join the pursuit.`);
+      return;
+    }
+    if (kind === 'derby') {
+      const open = actFor('derby');
+      if (open && open.phase === 'lobby') { open.members.set(P.id, { out: 0, alive: true }); P.act = open; toast(P, 'DERBY · You’re in. Get your car into the yard!'); return; }
+      if (open) return toast(P, 'A derby is already running in the yard.');
+      const act = { id: nextActId++, kind: 'derby', phase: 'lobby', t: offline || players.size === 1 ? 6 : 20, members: new Map(), x: yard.x + yard.w / 2, y: yard.y + yard.h / 2 };
+      act.members.set(P.id, { out: 0, alive: true }); acts.set(act.id, act); P.act = act;
+      toast(P, `DERBY · Drive into the ${W.districtFor(act.x, act.y).name} yard (marked on radar). Starts in ${act.t}s.`); chime(P);
+      if (!offline) notice(`💥 ${P.name} called a demolition derby at the yard! Press J → DERBY to join.`);
+      return;
+    }
+  }
+  function joinRace(act, P) {
+    if (act.phase !== 'lobby') return toast(P, 'That race has already started.');
+    if (!P.vehicle || !ROAD_TYPES.has(P.vehicle.type)) return toast(P, 'Races need a road vehicle.');
+    if (act.members.size >= 8) return toast(P, 'The grid is full.');
+    act.members.set(P.id, { cp: 0, done: false, time: 0 }); P.act = act;
+    toast(P, `🏁 ${act.name} · ${act.members.size} on the grid · starts in ${Math.ceil(act.t)}s`); chime(P);
+  }
+  function gridRace(act) {
+    const R = RACES[act.race]; let k = 0;
+    for (const id of act.members.keys()) {
+      const P = players.get(id), v = P?.vehicle; if (!v) { act.members.delete(id); continue; }
+      const row = Math.floor(k / 2), col = k % 2 ? 1 : -1, back = 40 + row * 70, ca = Math.cos(R.a), sa = Math.sin(R.a), side = col * 22;
+      Object.assign(v, { x: R.x - ca * back - sa * side, y: R.y - sa * back + ca * side, a: R.a, speed: 0, vx: 0, vy: 0, z: undefined, air: false, steer: 0, throttle: 0 });
+      initVehicleZ(v); P.x = v.x; P.y = v.y; P.frozen = true; P.tp++; k++;
+    }
+  }
+  function updateRace(act, dt) {
+    const R = RACES[act.race];
+    act.t -= dt;
+    if (act.phase === 'lobby') {
+      if (!act.members.size) { act.phase = 'done'; act.t = 0; return; }
+      if (act.t <= 0) { act.phase = 'countdown'; act.t = 3; gridRace(act); for (const id of act.members.keys()) emit(id, { t: 'fx', k: 'countdown' }); }
+    } else if (act.phase === 'countdown') {
+      if (act.t <= 0) {
+        act.phase = 'running'; act.t = 300; act.start = elapsed;
+        for (const id of act.members.keys()) { const P = players.get(id); if (P) { P.frozen = false; emit(id, { t: 'fx', k: 'go' }); } }
+      }
+    } else if (act.phase === 'running') {
+      let left = 0;
+      for (const [id, m] of act.members) {
+        if (m.done) continue;
+        const P = players.get(id), v = P?.vehicle; if (!P) { act.members.delete(id); continue; }
+        left++;
+        if (!v) continue;
+        const cp = R.checkpoints[m.cp];
+        if (Math.hypot(cp.x - v.x, cp.y - v.y) < 230) {
+          m.cp++;
+          if (m.cp >= R.checkpoints.length) {
+            m.done = true; m.time = elapsed - act.start; left--;
+            const place = act.results.length; act.results.push({ id, name: P.name, time: m.time });
+            const reward = act.members.size > 1 ? (RACE_REWARD[place] || 100) : 250;
+            P.cash += reward; P.stats.races++; P.dirty = true;
+            emit(id, { t: 'fx', k: 'finish', place: place + 1, time: m.time });
+            toast(P, `🏁 ${ordinal(place + 1)} · ${fmtTime(m.time)} · +$${reward}`); chime(P);
+            submitScore(P, `race:${R.id}`, +m.time.toFixed(2), 'min', R.name, fmtTime(m.time));
+          } else { emit(id, { t: 'fx', k: 'checkpoint', n: m.cp, of: R.checkpoints.length }); }
+        }
+      }
+      if (left <= 0 || act.t <= 0) {
+        act.phase = 'done'; act.t = 8;
+        const text = act.results.map((r, i) => `${i + 1}. ${r.name} ${fmtTime(r.time)}`).join('  ') || 'Nobody finished.';
+        for (const id of act.members.keys()) { const P = players.get(id); if (P) toast(P, `🏁 ${act.name} · ${text}`); }
+      }
+    } else if (act.phase === 'done' && act.t <= 0) closeAct(act);
+  }
+  function finishGetaway(act, escaped, text) {
+    act.phase = 'done'; act.t = 5;
+    const R = players.get(act.runner);
+    if (R) {
+      if (escaped) { R.cash += 800; R.stats.escapes++; R.dirty = true; emit(R.id, { t: 'fx', k: 'finish', place: 1 }); chime(R); }
+      else chime(R, false);
+      toast(R, text);
+    }
+    for (const id of act.chasers) { const C = players.get(id); if (!C) continue; if (!escaped) { C.cash += 300; C.dirty = true; } toast(C, text); }
+  }
+  function updateGetaway(act, dt) {
+    act.t -= dt;
+    if (act.phase === 'done') { if (act.t <= 0) closeAct(act); return; }
+    const R = players.get(act.runner); if (!R) { finishGetaway(act, false, 'The runner vanished.'); return; }
+    const rv = posOf(R), rs = R.vehicle ? Math.abs(R.vehicle.speed) : 0;
+    const chasers = bots.filter(b => b.act === act.id).map(b => b.vehicle);
+    for (const id of act.chasers) { const v = memberVehicle(id); if (v) chasers.push(v); }
+    let nearest = Infinity; for (const c of chasers) nearest = Math.min(nearest, Math.hypot(c.x - rv.x, c.y - rv.y));
+    if (nearest < 120) act.heat = Math.min(1, act.heat + dt * (rs < 90 ? .42 : .14));
+    else if (nearest > 320) act.heat = Math.max(0, act.heat - dt * .18);
+    act.farT = nearest > 3000 ? act.farT + dt : 0;
+    act.x = rv.x; act.y = rv.y;
+    if (act.heat >= 1) finishGetaway(act, false, `🚨 BUSTED · ${R.name} was caught.`);
+    else if (act.t <= 0) finishGetaway(act, true, `GETAWAY · ${R.name} got away clean! +$800`);
+    else if (act.farT > 10) finishGetaway(act, true, `GETAWAY · ${R.name} lost the tail! +$800`);
+  }
+  function updateDerby(act, dt) {
+    act.t -= dt;
+    if (act.phase === 'lobby') {
+      if (act.t > 0) return;
+      for (const [id] of act.members) { const v = memberVehicle(id); if (!v || !inRect(v.x, v.y, yard, 40)) { const P = players.get(id); if (P) { P.act = null; toast(P, 'DERBY · You weren’t in the yard — you’re out.'); } act.members.delete(id); } }
+      if (!act.members.size) { act.phase = 'done'; act.t = 0; return; }
+      const need = Math.max(0, 4 - act.members.size);
+      for (let i = 0; i < need; i++) {
+        const x = yard.x + 180 + rnd() * (yard.w - 360), y = yard.y + 180 + rnd() * (yard.h - 360);
+        const B = spawnBot('ram', act.id, x, y, rnd() * 6.28, ['pickup', 'compact', 'van'][i % 3], ['#8a4b5c', '#d3b66e', '#5c8490'][i % 3]);
+        B.vehicle.derby = true;
+      }
+      for (const [id] of act.members) { const v = memberVehicle(id); if (v) { v.derby = true; v.damage = Math.min(v.damage, .2); } }
+      act.phase = 'running'; act.t = 120;
+      for (const [id] of act.members) { emit(id, { t: 'fx', k: 'go' }); const P = players.get(id); if (P) toast(P, 'DERBY · Last car running wins. Stay in the yard!'); }
+      return;
+    }
+    if (act.phase === 'running') {
+      const alive = [];
+      for (const [id, m] of act.members) {
+        if (!m.alive) continue;
+        const P = players.get(id), v = memberVehicle(id);
+        if (!P || !v || v.damage >= 1) { m.alive = false; if (P) { toast(P, 'DERBY · Wrecked! You’re out.'); P.act = null; if (v) v.derby = false; } continue; }
+        m.out = inRect(v.x, v.y, yard, 30) ? 0 : m.out + dt;
+        if (m.out > 5) { m.alive = false; P.act = null; v.derby = false; toast(P, 'DERBY · You left the yard — disqualified.'); continue; }
+        alive.push({ id, v, P });
+      }
+      const botAlive = bots.filter(b => b.act === act.id && b.vehicle.damage < 1);
+      for (const b of bots) if (b.act === act.id && b.vehicle.damage >= 1) b.vehicle.derby = false;
+      const total = alive.length + botAlive.length;
+      act.alive = total;
+      if (total <= 1 || act.t <= 0 || !alive.length) {
+        const ranked = alive.sort((a, b) => a.v.damage - b.v.damage);
+        const winner = total <= 1 ? (alive[0] || null) : (botAlive.length && (!ranked[0] || botAlive.some(b => b.vehicle.damage < ranked[0].v.damage)) ? null : ranked[0]);
+        act.phase = 'done'; act.t = 5;
+        for (const [id] of act.members) {
+          const P = players.get(id); if (!P) continue;
+          if (winner && winner.id === id) { P.cash += 500; P.stats.derbies++; P.dirty = true; emit(id, { t: 'fx', k: 'finish', place: 1 }); toast(P, 'DERBY · LAST ONE STANDING! +$500'); chime(P); }
+          else toast(P, winner ? `DERBY · ${winner.P.name} wins the derby.` : 'DERBY · The machines win this one.');
+          P.act = null; if (P.vehicle) P.vehicle.derby = false;
+        }
+      }
+      return;
+    }
+    if (act.phase === 'done' && act.t <= 0) closeAct(act);
+  }
+  function closeAct(act) {
+    acts.delete(act.id);
+    for (const P of players.values()) if (P.act === act) { P.act = null; P.frozen = false; }
+    for (const B of bots.slice()) if (B.act === act.id) removeBot(B);
+    for (const v of vehicles) if (v.derby) v.derby = false;
+  }
+  function updateActivities(dt) {
+    for (const act of [...acts.values()]) {
+      if (act.kind === 'race') updateRace(act, dt);
+      else if (act.kind === 'getaway') updateGetaway(act, dt);
+      else if (act.kind === 'derby') updateDerby(act, dt);
+    }
+  }
+  const fmtTime = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
+  const ordinal = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th');
+
+  // ---------------------------------------------------------------- social
+  function chat(id, text) {
+    const P = players.get(id); if (!P || elapsed < P.chatT) return;
+    const clean = String(text ?? '').replace(/[<>\u0000-\u001f\u007f]/g, '').trim().slice(0, 120); if (!clean) return;
+    P.chatT = elapsed + .8;
+    broadcast({ t: 'chat', from: P.id, name: P.name, color: P.color, text: clean });
+  }
+  function emote(id, e) {
+    const P = players.get(id); if (!P || elapsed < P.chatT) return;
+    P.chatT = elapsed + .6; broadcast({ t: 'emote', from: P.id, e: clamp(e | 0, 0, EMOTES.length - 1) });
+  }
+  function ping(id, x, y) {
+    const P = players.get(id); if (!P || elapsed < P.pingT || !Number.isFinite(+x) || !Number.isFinite(+y)) return;
+    P.pingT = elapsed + 1.5;
+    broadcast({ t: 'ping', from: P.id, name: P.name, color: P.color, x: clamp(+x, 0, WORLD.w), y: clamp(+y, 0, WORLD.h), label: W.districtAt(+x, +y) });
+  }
+  function voteHour(id) {
+    const P = players.get(id); if (!P) return;
+    if (offline || players.size <= 1) { clock += 60; emit(P.id, { t: 'toast', text: 'Time skipped one hour.' }); return; }
+    if (elapsed < voteCooldown) return toast(P, `The clock was just changed — wait ${Math.ceil(voteCooldown - elapsed)} s.`);
+    if (!vote) { vote = { yes: new Set([id]), t: 20, by: P.name }; notice(`🕐 ${P.name} wants to skip an hour — press T to agree.`); }
+    else vote.yes.add(id);
+    checkVote();
+  }
+  function checkVote() {
+    if (!vote) return;
+    const need = Math.ceil(players.size / 2);
+    if (vote.yes.size >= need) { clock += 60; vote = null; voteCooldown = elapsed + 60; notice('🕐 The city clock jumps forward an hour.'); }
+  }
+
+  // ---------------------------------------------------------------- tick
+  function tick(dt) {
+    elapsed += dt; clock += dt * CLOCK_RATE;
+    if (vote) { vote.t -= dt; if (vote.t <= 0) { vote = null; notice('🕐 Not enough votes — the clock stays put.'); } }
+    for (const P of players.values()) processPlayer(P, dt);
+    updateBots(dt);
+    updateTraffic(dt); updatePeds(dt); updateLooseVehicles(dt);
+    for (const v of vehicles) if (!v.driver && !v.towed && v.type !== 'plane') updateAttitude(v, dt, false);
+    resolveCollisions();
+    for (const P of players.values()) { updateTow(P, dt); updateMechanics(P, dt); updateJob(P, dt); updateTaxi(P, dt); }
+    updateActivities(dt);
+    respawnT -= dt; if (respawnT <= 0) { respawnT = 2; replenishTraffic(); }
+  }
+
+  // ---------------------------------------------------------------- views
+  function statusFor(id) {
+    const P = players.get(id); if (!P) return null;
+    const v = P.vehicle, m = v && v.type !== 'plane' ? mechanicFor(v) : null, tow = P.tow, act = P.act, tx = P.taxi;
+    const st = { cash: P.cash, stats: P.stats, riding: P.riding, frozen: P.frozen, garage: P.garage, owned: P.ownedCarId, vid: v ? v.id : null };
+    if (P.job.state === 'active') st.job = { x: P.job.target.x, y: P.job.target.y, district: P.job.district, time: Math.max(0, Math.ceil(P.job.time)), reward: P.job.reward };
+    if (tow) st.tow = { phase: tow.phase, truck: tow.truck.id, car: tow.car.id, mech: tow.mech ? tow.mech.name : null, mx: tow.mech?.cx, my: tow.mech?.cy };
+    if (m) st.mech = { name: m.name, cost: v.damage >= .02 ? repairCost(v) : 0, price: TYPE_PRICE[v.type] || 0, owned: v.owner === P.id, wheel: v.wheel | 0, canGarage: ROAD_TYPES.has(v.type) };
+    if (tx) { const p = peds[tx.pedId]; st.taxi = { phase: tx.phase, t: Math.max(0, Math.ceil(tx.t)), fare: tx.fare || 0, x: tx.phase === 'ride' ? tx.dest.x : p?.x, y: tx.phase === 'ride' ? tx.dest.y : p?.y, district: tx.district || '' }; }
+    if (act) {
+      const a = { id: act.id, kind: act.kind, phase: act.phase, t: Math.max(0, Math.ceil(act.t)), name: act.name || '' };
+      if (act.kind === 'race') {
+        const R = RACES[act.race], mm = act.members.get(P.id);
+        Object.assign(a, { race: act.race, cp: mm ? mm.cp : 0, of: R.checkpoints.length, n: act.members.size, elapsed: act.start ? +(elapsed - act.start).toFixed(2) : 0, done: !!mm?.done, best: records.get(`race:${R.id}`) || null });
+      } else if (act.kind === 'getaway') Object.assign(a, { role: act.runner === P.id ? 'runner' : 'chaser', heat: +act.heat.toFixed(2), rx: act.x, ry: act.y, runner: act.runner });
+      else if (act.kind === 'derby') Object.assign(a, { alive: act.alive ?? act.members.size, n: act.members.size });
+      st.act = a;
+    }
+    if (vote) st.vote = { yes: vote.yes.size, need: Math.ceil(players.size / 2), t: Math.ceil(vote.t), by: vote.by };
+    return st;
+  }
+  function publicActs() {
+    return [...acts.values()].filter(a => a.phase !== 'done').map(a => ({ id: a.id, kind: a.kind, name: a.name || '', phase: a.phase, t: Math.ceil(a.t), x: Math.round(a.x), y: Math.round(a.y), n: a.members ? a.members.size : (a.chasers ? a.chasers.size + 1 : 1), race: a.race ?? -1 }));
+  }
+  function catalog() { return vehicles.map(vehicleInfo); }
+
+  return {
+    players, bots, acts, records,
+    get clock() { return ((clock % 1440) + 1440) % 1440; }, set clock(v) { clock = v; },
+    get elapsed() { return elapsed; },
+    addPlayer, removePlayer, queueCmds, tick, interact, horn, callTow,
+    activity: startActivity, garage: (id, a) => { const P = players.get(id); if (P) garageAction(P, a || {}); },
+    chat, emote, ping, voteHour, statusFor, publicActs, catalog, vehicleInfo, repairCost, mechanicFor
+  };
+}

@@ -13,8 +13,8 @@ set -a
 source "$CONFIG_FILE"
 set +a
 
-PM_SERVER_IMAGE="${PM_SERVER_IMAGE:-port-meridian-server:v8.6}"
-PM_CLIENT_IMAGE="${PM_CLIENT_IMAGE:-port-meridian-client:v8.6}"
+PM_SERVER_IMAGE="${PM_SERVER_IMAGE:-port-meridian-server:v9.0}"
+PM_CLIENT_IMAGE="${PM_CLIENT_IMAGE:-port-meridian-client:v9.0}"
 PM_BUILD_NETWORK="${PM_BUILD_NETWORK-}"
 PM_FETCH_SOUNDTRACK="${PM_FETCH_SOUNDTRACK:-1}"
 
@@ -25,12 +25,14 @@ if [[ "$PM_FETCH_SOUNDTRACK" != "0" ]]; then
 else
   echo "Skipping soundtrack download (PM_FETCH_SOUNDTRACK=0)."
 fi
+# Always (re)write /music/index.json so the radio only requests files that exist.
+"$ROOT_DIR/scripts/music-index.sh"
 BUILD_NETWORK_ARGS=()
 if [[ -n "$PM_BUILD_NETWORK" ]]; then
   BUILD_NETWORK_ARGS=(--network "$PM_BUILD_NETWORK")
 fi
 
-echo "Building Python simulation server image: $PM_SERVER_IMAGE"
+echo "Building Node game server image: $PM_SERVER_IMAGE"
 docker build "${BUILD_NETWORK_ARGS[@]}" -f Dockerfile.server -t "$PM_SERVER_IMAGE" .
 
 echo "Building browser client image: $PM_CLIENT_IMAGE"

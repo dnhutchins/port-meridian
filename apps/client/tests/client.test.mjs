@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const source = readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
+function fn(name) {
+  const m = new RegExp(`function ${name}\\(`).exec(source); assert.ok(m, `Expected ${name}() to exist`);
+  const next = source.slice(m.index + 10).search(/\nfunction |\n(const|let) [A-Za-z_]+ ?=/);
+  return source.slice(m.index, next < 0 ? undefined : m.index + 10 + next);
+}
+
+test('mouse look on foot moves the local camera yaw, never the body heading', () => {
+  const body = fn('applyLook');
+  assert.match(body, /footLookYaw\s*=\s*angleWrap\(footLookYaw\s*\+\s*mx\s*\*\s*\.0024\)/);
+  assert.doesNotMatch(body, /me\.a\s*=/);
+});
+test('commands carry the camera heading on foot and are produced from the shared physics step', () => {
+  assert.match(fn('readInput'), /h:\s*currentVehicle\s*\?\s*currentVehicle\.a\s*:\s*footLookYaw/);
+  assert.match(fn('stepOnline'), /stepPlayer\(me,\s*c,\s*c\.dt,\s*predHooks\)/);
+  assert.match(fn('stepOnline'), /net\.queueCmd\(c\)/);
+});
+test('reconciliation restores the server state, drops acknowledged commands and replays the rest', () => {
+  const r = fn('reconcileSelf');
+  assert.match(r, /pendingCmds\[0\]\.q\s*<=\s*s\.ack/);
+  assert.match(r, /restoreVehicleState\(v,\s*S\.vehicle\)/);
+  assert.match(r, /for \(const c of pendingCmds\) stepPlayer\(me,\s*c,\s*c\.dt,\s*silentHooks\)/);
+  assert.doesNotMatch(r.replace(/else if \(prev\)[^\n]*\n/, ''), /footLookYaw\s*=/, 'look is only re-derived when leaving a vehicle');
+});
+test('commands are pumped on a timer, not the render loop (slow devices never starve the server)', () => {
+  const net = readFileSync(new URL('../src/net.js', import.meta.url), 'utf8');
+  assert.match(net, /setInterval\(pump,\s*1000 \/ 30\)/);
+  assert.match(fn('makeCmds'), /Math\.min\(rem,\s*CMD_MAX_DT\)/);
+});
+test('third-person camera boom and first-person toggle are preserved', () => {
+  assert.match(source, /cameraMode = 'third'/);
+  const pose = fn('desiredCameraPose');
+  assert.match(pose, /desiredX=focus\.x-fx\*distance/); assert.match(pose, /cameraBuildingAt\(x,y,rayZ\)/);
+  assert.match(fn('setCameraMode'), /cameraMode==='third'\?'first':'third'/);
+  assert.match(source, /case 'KeyV': setCameraMode\(\)/);
+  assert.match(fn('drawObjects'), /cameraMode === 'first' && v === currentVehicle/);
+});
+test('GPU renderer is wired in with a software fallback', () => {
+  assert.match(fn('rasterTriangle'), /if\(GLR\)\{GLR\.tri\(/);
+  assert.match(fn('setupRenderer'), /createGLBackend/);
+  assert.match(fn('render'), /GLR\.setLayer\(1\)/);
+});
+test('no debug copy in the objective bar and no client-supplied world manifest', () => {
+  assert.doesNotMatch(source, /Python simulation/);
+  assert.doesNotMatch(source, /manifest:/);
+});

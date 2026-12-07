@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>PORT MERIDIAN — v8.6 Radio Edition · Python-Authoritative Simulation</title>
+<title>PORT MERIDIAN — v9 Shared City</title>
 <link rel="stylesheet" href="/src/style.css">
 </head>
 <body>
@@ -21,28 +21,16 @@
     <canvas id="minimap" width="368" height="290"></canvas>
     <div class="mapfoot"><span id="mapSeed">PORT MERIDIAN</span><span id="mapCoords">—</span></div>
   </div>
-  <div class="objective panel" id="objective"><b>FREE ROAM</b>&nbsp;&nbsp; Find a ride — couriers wanted.</div>
-  <div class="cornerhint">CLICK / DRAG&nbsp; LOOK<br>E&nbsp; ENTER · JACK · C&nbsp; TOW<br>H&nbsp; HORN · R&nbsp; RADIO<br>T&nbsp; SKIP HOUR · G&nbsp; TEXTURES<br>V&nbsp; CAMERA · F&nbsp; FULLSCREEN</div>
-  <div class="bottomleft panel">
-    <div class="eyebrow">FIELD CONTROLS</div>
-    <div class="keys">
-      <div class="keyrow"><kbd>W</kbd><kbd>S</kbd><span>Drive / walk</span></div>
-      <div class="keyrow"><kbd>A</kbd><kbd>D</kbd><span>Steer / strafe</span></div>
-      <div class="keyrow"><kbd>MOUSE</kbd><span>Look around</span></div>
-      <div class="keyrow"><kbd>E</kbd><span>Enter / jack / exit</span></div>
-      <div class="keyrow"><kbd>SHIFT</kbd><span>Run / brake</span></div>
-      <div class="keyrow"><kbd>SPACE</kbd><span id="spaceHint">Handbrake / climb</span></div>
-      <div class="keyrow"><kbd>X</kbd><span>Descend (plane)</span></div>
-      <div class="keyrow"><kbd>H</kbd><span>Horn</span></div>
-      <div class="keyrow"><kbd>R</kbd><span>Next station</span></div>
-      <div class="keyrow"><kbd>M</kbd><span>Mute radio</span></div>
-      <div class="keyrow"><kbd>T</kbd><span>Skip one hour</span></div>
-      <div class="keyrow"><kbd>G</kbd><span>Ground textures</span></div>
-      <div class="keyrow"><kbd>V</kbd><span>Toggle camera</span></div>
-      <div class="keyrow"><kbd>C</kbd><span>Call / cancel tow</span></div>
-      <div class="keyrow"><kbd>ESC</kbd><span>Pause</span></div>
-    </div>
+  <div class="objective panel" id="objective"><b>FREE ROAM</b>&nbsp;&nbsp; Grab a car (E) · J opens activities</div>
+  <div class="cornerhint">E ENTER · J ACTIVITIES · C TOW<br>Q PING · ENTER CHAT · T CLOCK<br>V CAMERA · R RADIO · ESC MENU</div>
+  <div class="bigtext" id="bigText"></div>
+
+  <div class="bottomleft panel" id="chatPanel">
+    <div class="eyebrow">CITY CHAT <span class="chathint">ENTER to talk · Q to ping</span></div>
+    <div class="chatlog" id="chatLog"><div class="sys">Welcome. Press J for races, getaways, derby, taxi and your garage.</div></div>
+    <div class="chatinput"><input id="chatInput" maxlength="120" placeholder="Say something… (/1–/6 for emotes)" autocomplete="off" spellcheck="false"><div class="emotes" id="emoteRow"></div></div>
   </div>
+
   <div class="bottomright panel">
     <div class="vehrow">
       <div><div class="vehname" id="vehName">ON FOOT</div><div class="vehsub" id="vehSub">PEDESTRIAN · EXPLORE</div></div>
@@ -68,48 +56,63 @@
       <output id="radioVolumeValue">58%</output>
     </div>
   </div>
+
+  <div class="actmenu panel hidden" id="actMenu">
+    <div class="actmenu-head"><span id="actMenuTitle">ACTIVITIES</span><button class="radiobutton" id="actMenuClose" aria-label="Close">×</button></div>
+    <div id="actMenuBody"></div>
+    <div class="actmenu-foot">Number keys or click · J / ESC to close</div>
+  </div>
+
   <div class="touch" id="touch">
     <div class="stick" id="stick"><div class="knob" id="knob"></div></div>
-    <div class="tbtns"><button class="tbtn" data-k="KeyE">ENTER</button><button class="tbtn" data-k="Space">BRAKE</button><button class="tbtn" data-k="KeyH">HORN</button><button class="tbtn" data-k="KeyR">RADIO</button><button class="tbtn" data-k="KeyC">TOW</button><button class="tbtn" data-k="KeyV">VIEW</button></div>
+    <div class="tbtns"><button class="tbtn" data-k="KeyE">ENTER</button><button class="tbtn" data-k="Space">BRAKE</button><button class="tbtn" data-k="KeyJ">ACTS</button><button class="tbtn" data-k="KeyH">HORN</button><button class="tbtn" data-k="KeyC">TOW</button><button class="tbtn" data-k="KeyQ">PING</button><button class="tbtn" data-k="KeyV">VIEW</button><button class="tbtn" data-k="KeyR">RADIO</button></div>
     <button class="tbtn tpause" data-k="Escape">II</button>
   </div>
   <div class="toast" id="toast">Welcome to Port Meridian.</div>
+
   <div class="overlay" id="startOverlay">
     <div class="intro">
-      <div class="intro-kicker">WELCOME TO THE COAST</div>
-      <h1>PORT<br>MERIDIAN.</h1>
-      <p>A procedurally generated waterfront city with a third-person follow camera. Toggle first-person view whenever you want. Walk the sidewalks, take any car off the street, run courier jobs against the clock, or lift off from the airfield in a small plane.</p>
+      <div class="intro-kicker">WELCOME TO THE COAST <span class="version" id="versionTag"></span></div>
+      <h1>PORT MERIDIAN.</h1>
+      <p>A procedurally generated waterfront city. Jack any car, chase records off the ramps, race named routes, run from interceptors, smash up the derby yard or drive a cab, alone or with friends in the same seed.</p>
       <div class="featuregrid">
-        <div class="feature"><b>01 / OPEN CITY</b>Hills, a river bluff, a downtown grid and winding districts.</div>
-        <div class="feature"><b>02 / GET AROUND</b>Jack any car, truck or bus — or take the plane up.</div>
-        <div class="feature"><b>03 / LIVING STREETS</b>Traffic, pedestrians, day and night, courier jobs.</div>
-        <div class="feature"><b>04 / THE AIRWAVES</b>Three CC0 music stations with real tracks and local playback.</div>
+        <div class="feature"><b>🏁 RACES & JUMPS</b>Named routes and stunt ramps with records per city.</div>
+        <div class="feature"><b>🚨 GETAWAY · 💥 DERBY</b>Outrun interceptors, or be the last car running.</div>
+        <div class="feature"><b>🚕 TAXI · 🔧 GARAGE</b>Earn fares, buy cars, paint them, swap wheels.</div>
+        <div class="feature"><b>🌐 SHARED CITY</b>Same seed, same streets, with chat, pings and radar.</div>
       </div>
-      <div class="seedrow"><label for="seedInput">CITY SEED</label><input id="seedInput" spellcheck="false" autocomplete="off" maxlength="40" aria-label="City seed"><button class="smallbtn" id="seedRandom" title="Roll a new city">🎲 NEW</button></div>
-      <div class="seedhint">Every seed builds a different city — same seed, same streets. Share yours from the pause menu.</div>
-
+      <div class="seedrow"><label for="seedInput">CITY SEED</label><input id="seedInput" spellcheck="false" autocomplete="off" maxlength="40" aria-label="City seed"><button class="smallbtn" id="seedRandom" title="Roll a new city">🎲</button><button class="smallbtn" id="seedDaily" title="Today's city — the same for everyone">📅 DAILY<span class="dailybadge" id="dailyBadge">●</span></button></div>
+      <div class="startboard" id="startBoard"></div>
       <div class="netpanel">
-        <div class="netpanel-title">MULTIPLAYER TEST</div>
         <div class="netfields">
+          <input id="playerName" aria-label="Player name" maxlength="20" value="Driver" placeholder="Your name">
           <input id="serverUrl" aria-label="Game server URL" spellcheck="false" autocomplete="off" placeholder="http://localhost:8000">
-          <input id="playerName" aria-label="Player name" maxlength="20" value="Driver" placeholder="Player name">
         </div>
         <div class="netactions">
-          <button class="smallbtn" id="connectButton" type="button">CONNECT TO CITY</button>
-          <span id="netStatus">Offline · local simulation</span>
+          <button class="start" id="startButton">PLAY SOLO&nbsp; →</button>
+          <button class="start alt" id="connectButton" type="button">PLAY ONLINE</button>
         </div>
-        <div class="netroom" id="roomCode">Python simulation · 30 Hz world tick · connect another browser to join the same city.</div>
+        <div class="netstatus"><span id="netStatus">Offline · this tab hosts the city</span> · <span class="netroom" id="roomCode">Same seed + same server = same city for everyone.</span></div>
       </div>
-      <button class="start" id="startButton">ENTER THE CITY&nbsp; →</button>
-      <div class="footnote">ON A PHONE OR TABLET: LEFT STICK TO MOVE · DRAG TO LOOK · BUTTONS ON THE RIGHT<br>WASD MOVE / MOUSE LOOK (CLICK OR DRAG) / V CAMERA / E ENTER · JACK / H HORN / R RADIO / T SKIP HOUR / ESC PAUSE</div>
+      <div class="footnote">WASD DRIVE · MOUSE LOOK · E ENTER/JACK · J ACTIVITIES · C TOW · Q PING · ENTER CHAT · V CAMERA · ESC MENU<br>PHONE/TABLET: LEFT STICK TO MOVE · DRAG TO LOOK · BUTTONS ON THE RIGHT</div>
     </div>
   </div>
+
   <div class="overlay hidden" id="pauseOverlay">
-    <div class="pausecard"><div class="intro-kicker">PORT MERIDIAN</div><h2>PAUSED</h2><p>The city can wait. Your radio can't.</p>
-      <div class="seedshare">CITY SEED <b id="pauseSeed"></b></div>
+    <div class="pausecard"><div class="intro-kicker">PORT MERIDIAN</div><h2>PAUSED</h2><p id="pauseNote">The city can wait. Your radio can't.</p>
+      <div class="seedshare">CITY SEED <b id="pauseSeed"></b> · CASH <b id="statCash">$0</b></div>
       <input class="sharelink" id="shareLink" readonly aria-label="Share link" onclick="this.select()">
-      <div class="pausestats"><div>CASH<b id="statCash">$0</b></div><div>JOBS<b id="statJobs">0</b></div><div>CRASHES<b id="statCrashes">0</b></div><div>STUNTS<b id="statStunts">0</b></div><div>TOWS<b id="statTows">0</b></div></div>
-      <div class="pausebtns"><button class="smallbtn" id="resumeButton">BACK TO THE CITY</button><button class="smallbtn" id="copySeed">COPY SHARE LINK</button><button class="smallbtn" id="newCity">NEW CITY…</button></div></div>
+      <div class="pausestats" id="pauseStats"></div>
+      <div class="leaderboard" id="leaderboard"></div>
+      <div class="pausebtns"><button class="smallbtn" id="resumeButton">BACK TO THE CITY</button><button class="smallbtn" id="copySeed">COPY SHARE LINK</button><button class="smallbtn" id="newCity">NEW CITY…</button></div>
+      <div class="pausekeys">
+        <span><kbd>WASD</kbd> drive / walk</span><span><kbd>SHIFT</kbd> run / brake</span><span><kbd>SPACE</kbd> handbrake / climb</span><span><kbd>X</kbd> descend</span>
+        <span><kbd>E</kbd> enter / jack</span><span><kbd>J</kbd> activities</span><span><kbd>C</kbd> tow</span><span><kbd>H</kbd> horn</span>
+        <span><kbd>Q</kbd> ping</span><span><kbd>ENTER</kbd> chat</span><span><kbd>T</kbd> skip hour (vote)</span><span><kbd>V</kbd> camera</span>
+        <span><kbd>R</kbd>/<kbd>1-3</kbd> radio</span><span><kbd>M</kbd> mute</span><span><kbd>G</kbd> ground textures</span><span><kbd>F</kbd> fullscreen</span>
+      </div>
+      <div class="renderrow">RENDERER <b id="rendererName">—</b> <button class="smallbtn" id="rendererToggle">SWITCH</button></div>
+    </div>
   </div>
 </div>
 

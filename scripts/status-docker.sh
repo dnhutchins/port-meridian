@@ -15,9 +15,9 @@ echo "=== Port Meridian containers ==="
 docker ps --all --filter 'name=^/port-meridian-' --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
 
 echo
-echo "=== Python health ==="
+echo "=== Game server health ==="
 if command -v curl >/dev/null 2>&1; then
-  curl --max-time 3 -fsS "http://127.0.0.1:${PM_SERVER_PORT}/health" || echo "Python health endpoint not reachable."
+  curl --max-time 3 -fsS "http://127.0.0.1:${PM_SERVER_PORT}/health" || echo "Game server health endpoint not reachable."
 else
   python3 - "$PM_SERVER_PORT" <<'PY'
 import sys, urllib.request
@@ -25,7 +25,7 @@ port = sys.argv[1]
 try:
     print(urllib.request.urlopen(f'http://127.0.0.1:{port}/health', timeout=3).read().decode())
 except Exception as exc:
-    print(f'Python health endpoint not reachable: {exc}')
+    print(f'Game server health endpoint not reachable: {exc}')
 PY
 fi
 

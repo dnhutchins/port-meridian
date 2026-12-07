@@ -1,19 +1,22 @@
-FROM python:3.12-slim
+# Port Meridian v9 — Node authoritative game server.
+# Shares packages/shared (city generator, physics, game simulation) with the browser.
+FROM node:22-alpine
 
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
+ENV NODE_ENV=production \
     PORT=8000 \
-    ALLOWED_ORIGINS=*
+    PM_DATA_DIR=/data
 
 WORKDIR /app
-COPY apps/server/requirements.txt /app/requirements.txt
-RUN pip install --no-cache-dir -r /app/requirements.txt \
-    && useradd --create-home --uid 10001 appuser
+COPY apps/server/package.json apps/server/package-lock.json /app/apps/server/
+RUN cd /app/apps/server && npm ci --omit=dev --no-audit --no-fund
 
-COPY apps/server/port_meridian_server /app/apps/server/port_meridian_server
-COPY packages/shared/python/port_meridian_shared /app/packages/shared/python/port_meridian_shared
-RUN chown -R appuser:appuser /app
-USER appuser
+COPY packages/shared/src /app/packages/shared/src
+COPY apps/server/src /app/apps/server/src
+RUN mkdir -p /data && chown -R node:node /data /app
 
+USER node
+VOLUME ["/data"]
 EXPOSE 8000
-CMD ["uvicorn", "port_meridian_server.main:app", "--app-dir", "apps/server", "--host", "0.0.0.0", "--port", "8000"]
+HEALTHCHECK --interval=15s --timeout=4s --start-period=10s --retries=5 \
+  CMD wget -q -O - http://127.0.0.1:8000/health >/dev/null 2>&1 || exit 1
+CMD ["node", "--no-warnings", "apps/server/src/main.js"]

@@ -27,7 +27,7 @@ fetch_track() {
     echo "  fetching: $filename"
     if curl --fail --location --silent --show-error \
         --connect-timeout 12 --max-time 240 --retry 1 \
-        --user-agent 'PortMeridian/8.6 soundtrack asset fetcher' \
+        --user-agent 'PortMeridian/9.0 soundtrack asset fetcher' \
         --output "$tmp" "$url"; then
       local size
       size="$(wc -c < "$tmp" | tr -d ' ')"
@@ -106,5 +106,6 @@ echo "Soundtrack fetch complete: ${ok}/18 local files available; ${failed} not f
 if [[ "$failed" -gt 0 ]]; then
   echo "The radio will fall back to the original OpenGameArt CC0 file URLs at playback time."
 fi
+"$ROOT_DIR/scripts/music-index.sh"
 # Missing files are non-fatal because the client has remote source fallbacks.
 exit 0

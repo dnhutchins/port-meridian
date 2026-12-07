@@ -1,13 +1,15 @@
 import { defineConfig } from 'vite';
 import { fileURLToPath, URL } from 'node:url';
 
+const shared = fileURLToPath(new URL('../../packages/shared/src/', import.meta.url));
 export default defineConfig({
   resolve: {
-    alias: {
-      '@port-meridian/shared': fileURLToPath(new URL('../../packages/shared/src/index.js', import.meta.url))
-    }
+    alias: [
+      { find: /^@port-meridian\/shared$/, replacement: shared + 'index.js' },
+      { find: /^@port-meridian\/shared\/(.+)$/, replacement: shared + '$1.js' }
+    ]
   },
-  server: { host: '0.0.0.0', port: 5173, strictPort: true },
+  server: { host: '0.0.0.0', port: 5173, strictPort: true, fs: { allow: ['../..'] } },
   preview: { host: '0.0.0.0', port: 4173 },
-  build: { target: 'es2022', sourcemap: true }
+  build: { target: 'es2022', sourcemap: true, chunkSizeWarningLimit: 900 }
 });

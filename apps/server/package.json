@@ -1,0 +1,16 @@
+{
+  "name": "port-meridian-server",
+  "version": "0.9.0",
+  "private": true,
+  "type": "module",
+  "description": "Node authoritative simulation server for Port Meridian multiplayer (shares generator + physics with the browser).",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "node --no-warnings src/main.js",
+    "test": "node --no-warnings --test tests/*.test.mjs"
+  },
+  "engines": { "node": ">=22.13" },
+  "dependencies": {
+    "ws": "8.18.3"
+  }
+}

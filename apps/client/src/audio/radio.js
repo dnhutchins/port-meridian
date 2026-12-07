@@ -93,6 +93,11 @@ export function createRadioController({
   let failedTracks = 0;
   const deckTokens = [0, 0];
   const deckTrack = [null, null];
+  // v9: which /music files actually exist (from /music/index.json). null = unknown → try local first.
+  let localFiles = null;
+  // v9: optional Web Audio routing so the radio can be muffled when you step out of the car.
+  let graph = null;
+  const sameOrigin = url => typeof url === 'string' && url.startsWith('/');
 
   function station() { return RADIO_STATIONS[stationIndex]; }
   function emitTrack(track) { currentTrack = track; onTrackChange({ station: station(), stationIndex, track }); }
@@ -129,9 +134,23 @@ export function createRadioController({
     transition = null;
   }
 
+  function sourcesFor(track) {
+    return localFiles && !localFiles.has(track.file) ? [...track.fallbackUrls] : [track.src, ...track.fallbackUrls];
+  }
+  // A media element routed through Web Audio plays silence for cross-origin audio without
+  // CORS headers, so remote fallbacks always get a fresh, unrouted element.
+  function replaceDeck(i) {
+    const old = decks[i]; try { old.pause(); } catch { /* ignore */ }
+    const d = new AudioClass(); d.preload = 'auto'; d.volume = 0; decks[i] = d; return d;
+  }
+  function route(i) {
+    const deck = decks[i];
+    if (!graph || deck.__routed || !graph.ctx.createMediaElementSource) return;
+    try { const node = graph.ctx.createMediaElementSource(deck); node.connect(graph.input); deck.__routed = true; } catch { /* ignore */ }
+  }
   function setDeckSource(deckIndex, track, token, sourceIndex = 0) {
-    const deck = decks[deckIndex];
-    const urls = [track.src, ...track.fallbackUrls];
+    let deck = decks[deckIndex];
+    const urls = sourcesFor(track);
     if (sourceIndex >= urls.length) {
       deck.pause();
       deck.volume = 0;
@@ -154,8 +173,12 @@ export function createRadioController({
         result?.catch?.(() => status('Click the game to enable radio playback.'));
       }
     };
+    if (deck.__routed && !sameOrigin(urls[sourceIndex])) {
+      const onerror = deck.onerror; deck.onerror = null; deck = replaceDeck(deckIndex); deck.onerror = onerror;
+    }
     deck.src = urls[sourceIndex];
     deck.load?.();
+    if (sameOrigin(urls[sourceIndex])) route(deckIndex);
     return true;
   }
 
@@ -169,13 +192,13 @@ export function createRadioController({
     collapseTransition();
     const from = currentDeck;
     const to = from === null ? 0 : 1 - from;
-    const deck = decks[to];
-    deck.pause();
-    deck.currentTime = 0;
-    deck.volume = 0;
+    decks[to].pause();
+    decks[to].currentTime = 0;
+    decks[to].volume = 0;
     const token = ++deckTokens[to];
     deckTrack[to] = track;
     setDeckSource(to, track, token);
+    const deck = decks[to];
     emitTrack(track);
 
     deck.onended = () => {
@@ -272,10 +295,27 @@ export function createRadioController({
   function setMuted(value) { muted = !!value; update(); return muted; }
   function setVolume(value) { volume = clamp(Number(value) || 0, 0, 1); update(); return volume; }
 
+  function setLocalIndex(files) { localFiles = files ? new Set(files) : null; }
+  function attachAudioGraph(ctx, destination) {
+    if (graph || !ctx) return;
+    const input = ctx.createGain(), filter = ctx.createBiquadFilter(), out = ctx.createGain();
+    filter.type = 'lowpass'; filter.frequency.value = 20000; filter.Q.value = .7;
+    input.connect(filter); filter.connect(out); out.connect(destination || ctx.destination);
+    graph = { ctx, input, filter, out };
+    decks.forEach((d, i) => { if (sameOrigin(d.src) || !d.src) route(i); });
+  }
+  // 0 = in the car (full range), 1 = on foot / outside (muffled, quieter).
+  function setMuffle(amount) {
+    if (!graph) return;
+    const m = clamp(amount, 0, 1), t = graph.ctx.currentTime;
+    graph.filter.frequency.setTargetAtTime(20000 * Math.pow(0.03, m), t, .12);
+    graph.out.gain.setTargetAtTime(1 - .45 * m, t, .12);
+  }
+
   makeQueue();
   return {
     start, stop, update, setStation, nextStation, previousStation,
-    toggleMute, setMuted, setVolume,
+    toggleMute, setMuted, setVolume, setLocalIndex, attachAudioGraph, setMuffle,
     getState: () => ({ stationIndex, station: station(), track: currentTrack, volume, muted, playing })
   };
 }

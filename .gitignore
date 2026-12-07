@@ -11,3 +11,5 @@ node_modules/
 # Downloaded CC0 music is included in Docker builds, not source-control history.
 apps/client/public/music/*
 !apps/client/public/music/.gitkeep
+data/
+apps/client/package-lock.json

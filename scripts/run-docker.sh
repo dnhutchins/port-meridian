@@ -12,14 +12,21 @@ set -a
 source "$CONFIG_FILE"
 set +a
 
-PM_SERVER_IMAGE="${PM_SERVER_IMAGE:-port-meridian-server:v8.6}"
-PM_CLIENT_IMAGE="${PM_CLIENT_IMAGE:-port-meridian-client:v8.6}"
+PM_SERVER_IMAGE="${PM_SERVER_IMAGE:-port-meridian-server:v9.0}"
+PM_CLIENT_IMAGE="${PM_CLIENT_IMAGE:-port-meridian-client:v9.0}"
 PM_DOCKER_NETWORK_MODE="${PM_DOCKER_NETWORK_MODE:-host}"
 PM_DOCKER_NETWORK="${PM_DOCKER_NETWORK:-port-meridian-net}"
 PM_CLIENT_PORT="${PM_CLIENT_PORT:-8080}"
 PM_SERVER_PORT="${PM_SERVER_PORT:-8000}"
 PM_BIND_ADDRESS="${PM_BIND_ADDRESS:-0.0.0.0}"
 ALLOWED_ORIGINS="${ALLOWED_ORIGINS:-*}"
+PM_DATA_VOLUME="${PM_DATA_VOLUME:-port-meridian-data}"
+PM_MAX_ROOMS="${PM_MAX_ROOMS:-8}"
+PM_MAX_PLAYERS="${PM_MAX_PLAYERS:-24}"
+PM_ROOM_IDLE_SECONDS="${PM_ROOM_IDLE_SECONDS:-90}"
+if [[ "$ALLOWED_ORIGINS" == "*" ]]; then
+  echo "WARNING: ALLOWED_ORIGINS is '*' — any website can open game connections. Set it to your client origin in .env.docker." >&2
+fi
 
 if ! docker info >/dev/null 2>&1; then
   echo "Cannot contact the Docker daemon. Check that Docker is running and your user can access it." >&2
@@ -68,10 +75,15 @@ esac
 # Replace prior containers created by this deployment script.
 docker rm --force port-meridian-client port-meridian-server >/dev/null 2>&1 || true
 
-echo "Starting Python simulation server..."
+echo "Starting Node game server (data volume: $PM_DATA_VOLUME)..."
 docker run "${SERVER_ARGS[@]}" \
   --env "ALLOWED_ORIGINS=$ALLOWED_ORIGINS" \
-  --health-cmd "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)\"" \
+  --env "PM_MAX_ROOMS=$PM_MAX_ROOMS" \
+  --env "PM_MAX_PLAYERS=$PM_MAX_PLAYERS" \
+  --env "PM_ROOM_IDLE_SECONDS=$PM_ROOM_IDLE_SECONDS" \
+  --env "PM_DATA_DIR=/data" \
+  --volume "$PM_DATA_VOLUME:/data" \
+  --health-cmd "wget -q -O - http://127.0.0.1:8000/health >/dev/null 2>&1 || exit 1" \
   --health-interval 15s --health-timeout 4s --health-retries 5 --health-start-period 15s \
   "$PM_SERVER_IMAGE" >/dev/null
 
@@ -84,6 +96,6 @@ docker run "${CLIENT_ARGS[@]}" \
 echo
 echo "Port Meridian containers started."
 echo "Client: http://<server-host>:$PM_CLIENT_PORT"
-echo "Python health: http://<server-host>:$PM_SERVER_PORT/health"
+echo "Game server health: http://<server-host>:$PM_SERVER_PORT/health"
 echo "Network mode: $PM_DOCKER_NETWORK_MODE"
 echo "Check status: scripts/status-docker.sh"
