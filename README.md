@@ -1,4 +1,4 @@
-# Port Meridian v12.1.1 — Endless World
+# Port Meridian v12.1.2 — Endless World
 
 A procedurally generated, GTA III–style world in the browser, playable solo or with friends in the same seed. From v12, a seed is no longer one city: it is an endless land of cities, towns, villages and airfields, joined by highways and country roads through farmland and woods. Everything is built on the fly around each player, and the same seed always builds the same world.
 
@@ -25,6 +25,7 @@ If you're upgrading, read "Upgrading from v8.6" below first; it's short. Coming 
   - **Villages**: a crossroads with houses, often a village green, sometimes a garage.
   - You always start in **Port Meridian**; every other place has its own name ("IRONFIELD", "ASHBY GREEN").
 - **Highways and country roads.** Every place connects to its four neighbours. Roads leave by the main streets, then wander through the hills. Roads touching a city are wide highways ("HWY 42"), the rest are country routes ("ROUTE 318"). Out of town they have gravel verges and edge lines instead of pavements, and traffic runs faster on them.
+- **Dirt tracks (v12.1.2).** Houses, yards and lots set back from the street are reached by gravel drives and branching dirt tracks that lead back to a road.
 - **Countryside.** Farm fields (wheat, corn, hay, ploughed), farmsteads with a house, barn, pickup and the odd junk yard, woods and rolling terrain, and now and then a stunt ramp on a verge.
 - **Built around you.** The world is generated in pieces (each place, each highway and 400 m countryside squares) and the pieces are built a few milliseconds per frame as you move, then dropped when nobody is near. Every piece is a pure function of the seed, so it is identical whichever order it's built in, on the server and in every browser.
 - **Living streets that follow you.** Traffic and pedestrians appear out of sight around each player (busier in cities, sparse in the country) and are dropped when far away. Parked cars are part of the generated world; once one is driven off, it never reappears in its spot.
@@ -232,7 +233,7 @@ What else to check:
 
 **Replacing v11.** Extract into a fresh folder, copy your `.env.docker` and music across, change the image tags to `v12.0` if you like, then `./scripts/build-docker.sh && ./scripts/run-docker.sh`.
 
-- **Protocol** is now `12` (12.0 was `9`, 12.0.1 was `10`, 12.1 was `11`). A tab still running an older version gets the "reload" message.
+- **Protocol** is now `13` (12.0 was `9`, 12.0.1 `10`, 12.1 `11`, 12.1.1 `12`). A tab still running an older version gets the "reload" message.
 - **Every seed is a new world.** Seeds now build the endless world, so a v11 city is not inside its v12 seed. Cash, garages and stats carry over. Race and ramp records are keyed differently, so v12 boards start empty while v11 rows stay in the database.
 - `PM_WEATHER` and `PM_FILL_DENSITY` work as before; density applies to every city and town.
 

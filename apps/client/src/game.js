@@ -1053,6 +1053,7 @@ function drawSurfaces(c){
     if(Math.hypot(nx-c.x,ny-c.y)>DRAW_FAR)continue;
     surfaceRect(...s);
   }
+  drawLanes(c);
   drawLots(c);
   for(const m of MECHANICS){
     const p=m.pad;if(Math.hypot(m.cx-c.x,m.cy-c.y)>DRAW_FAR||!inFrustum(m.cx,m.cy,80))continue;
@@ -1598,6 +1599,26 @@ function lotDrive(L){
   return L.drive={a:{x:ex-ux*3,y:ey-uy*3},b:{x:ns.x-ux*(r.half-2),y:ns.y-uy*(r.half-2)}};
 }
 const FIELD_COL={wheat:['#c2ad66','#a8934f'],corn:['#7c8c40','#5c6c2e'],furrow:['#7a6248','#5c4834'],hay:['#a9a45e','#c4bb72'],green:['#6f8f4a','#5a7a3c']};
+// v12.1.2 dirt tracks and gravel drives (W.LANES), laid on the terrain in short pieces
+const LANE_COL={lane:'#8d7a58',drive:'#a49d8c'},RUT_COL='#6f6146';
+function drawLanes(c){
+  const far=GLR?2200:1400,near=GLR?650:420,tx=gtex(T.gravel);
+  for(const L of W.LANES){
+    if(!L.bb){const xs=L.pts.map(p=>p.x),ys=L.pts.map(p=>p.y);L.bb={x:Math.min(...xs),y:Math.min(...ys),X:Math.max(...xs),Y:Math.max(...ys)};}
+    const b=L.bb,nx=clamp(c.x,b.x,b.X),ny=clamp(c.y,b.y,b.Y),d=Math.hypot(nx-c.x,ny-c.y);if(d>far)continue;
+    if(!inFrustum((b.x+b.X)/2,(b.y+b.Y)/2,Math.hypot(b.X-b.x,b.Y-b.y)/2+L.wid))continue;
+    for(let i=1;i<L.pts.length;i++){
+      const A=L.pts[i-1],B=L.pts[i],len=Math.hypot(B.x-A.x,B.y-A.y);if(len<1)continue;
+      const ux=(B.x-A.x)/len,uy=(B.y-A.y)/len,n=Math.max(1,Math.ceil(len/45)),ext=L.wid*.4;   // overlap a little at bends
+      for(let k=0;k<n;k++){
+        const t0=k/n,t1=(k+1)/n,a={x:A.x+(B.x-A.x)*t0-(k===0?ux*ext:0),y:A.y+(B.y-A.y)*t0-(k===0?uy*ext:0)},e={x:A.x+(B.x-A.x)*t1+(k===n-1?ux*ext:0),y:A.y+(B.y-A.y)*t1+(k===n-1?uy*ext:0)};
+        const mx=(a.x+e.x)/2,my=(a.y+e.y)/2;if(!inFrustum(mx,my,40))continue;
+        roadStrip(a,e,L.wid,.5,LANE_COL[L.kind]||LANE_COL.lane,1.2,0,0,tx,64/22);
+        if(L.kind==='lane'&&Math.hypot(mx-c.x,my-c.y)<near)for(const s of[-1,1])roadStrip(a,e,4,.6,RUT_COL,1.6,s*L.wid*.24);   // wheel ruts
+      }
+    }
+  }
+}
 function drawLots(c){
   for(const L of W.LOTS){
     if(L.k==='deckramp'||L.k==='yard'||L.k==='apron')continue;
@@ -2555,6 +2576,7 @@ function renderMapTile(tx, ty) {
   const roads = roadPaths.filter(r => { if (!r) return false; if (!r.bb) { const xs = r.pts.map(p => p.x), ys = r.pts.map(p => p.y); r.bb = { x: Math.min(...xs) - 70, y: Math.min(...ys) - 70 }; r.bb.w = Math.max(...xs) + 70 - r.bb.x; r.bb.h = Math.max(...ys) + 70 - r.bb.y; } return hit(r.bb.x, r.bb.y, r.bb.w, r.bb.h); });
   for (const r of roads) { g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.strokeStyle = r.kind === 'highway' ? '#4a4f52' : '#3f474a'; g.lineWidth = r.width; g.stroke(); }
   for (const r of roads) { g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.strokeStyle = r.kind === 'highway' ? 'rgba(240,200,110,.55)' : 'rgba(225,221,196,.35)'; g.lineWidth = r.kind === 'highway' ? 9 : 5; g.stroke(); }
+  g.strokeStyle = 'rgba(176,148,100,.9)'; for (const L of W.LANES) { if (!L.pts.some(p => hit(p.x - 300, p.y - 300, 600, 600))) continue; g.beginPath(); L.pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.lineWidth = L.wid * 1.4; g.stroke(); }
   for (const L of W.LOTS) if (LOT_MAP[L.k] && hit(L.x, L.y, L.w, L.h)) { g.fillStyle = LOT_MAP[L.k]; g.fillRect(L.x, L.y, L.w, L.h); }
   for (const b of buildings) if (hit(b.x, b.y, b.w, b.h)) { g.fillStyle = b.deck ? '#5b6266' : b.mall ? 'rgba(60,52,44,.85)' : b.barn ? 'rgba(110,52,40,.85)' : 'rgba(30,43,47,.72)'; g.fillRect(b.x, b.y, b.w, b.h); }
   for (const m of MECHANICS) if (hit(m.cx - 60, m.cy - 60, 120, 120)) { g.fillStyle = '#2f9e62'; g.fillRect(m.cx - 55, m.cy - 55, 110, 110); g.fillStyle = '#fff'; g.fillRect(m.cx - 36, m.cy - 10, 72, 20); g.fillRect(m.cx - 10, m.cy - 36, 20, 72); }
@@ -2768,7 +2790,7 @@ const FLOWER_COLS=['#f2d43a','#f4f1ea','#b48ad8','#e8574a','#f29a3a','#e98ab8'];
 function clutterOK(x,y){
   if(W.hitBuilding(x,y,2,2)||W.onOtherRoad(x,y,-1,24))return false;
   let bad=false;W.areasAt(x,y,a=>{if(a.k!=='park'&&a.k!=='yard')bad=true;});if(bad)return false;
-  if(W.rampHeight(x,y)>0)return false;
+  if(W.rampHeight(x,y)>0||W.onLane(x,y,2))return false;
   for(const L of cellLots)if(inRect(x,y,L,2)&&L.k!=='yard'&&L.k!=='vacant')return false;
   return true;
 }

@@ -576,3 +576,33 @@ test('the plane banks into its turns: the wing on the inside of the turn drops',
     assert.equal(Math.sign(rz), -turned, `steer ${s}: the inside wing is the low one`);
   }
 });
+
+test('dirt tracks: houses and lots set back from the street are joined to a road', () => {
+  W.buildWorld('harbor-falcon-42', { render: false }); W.ensureAround([{ x: 0, y: 0 }], 14000);   // with the highways out of town
+  const u = W.unitOf('S:0:0'), L = u.layout;
+  assert.ok(u.lanes.length > 300 && u.lanes.some(l => l.kind === 'drive') && u.lanes.some(l => l.kind === 'lane'), `${u.lanes.length} tracks and drives`);
+  // every track ends on a road or on another track
+  let ends = 0;
+  for (const l of u.lanes) {
+    const e = l.pts[l.pts.length - 1], ns = W.nearestRoadSample(e.x, e.y, 200);
+    const onRoad = ns && Math.hypot(ns.x - e.x, ns.y - e.y) < W.roadPaths[ns.ri].half + 6;
+    const onTrack = u.lanes.some(o => o !== l && o.pts.some((p, i) => i && segD(e, o.pts[i - 1], p) < o.wid / 2 + 3));
+    if (onRoad || onTrack) ends++;
+  }
+  assert.ok(ends / u.lanes.length > .99, `tracks lead somewhere (${ends}/${u.lanes.length})`);
+  // and no track runs through a building other than its own
+  let through = 0;
+  for (const l of u.lanes) for (let i = 1; i < l.pts.length; i++) { const a = l.pts[i - 1], b = l.pts[i], n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 20);
+    for (let k = 2; k < n - 1; k++) { const x = a.x + (b.x - a.x) * k / n, y = a.y + (b.y - a.y) * k / n; if (W.hitBuilding(x, y, 2, 2) && !W.hitBuilding(l.pts[0].x, l.pts[0].y, 14, 14)) through++; } }
+  assert.equal(through, 0, 'tracks go round buildings');
+  // almost every house set back more than ~4 m has one at its door
+  let need = 0, served = 0;
+  for (const b of u.buildings) { if (!b.house || W.inRect(b.x + b.w / 2, b.y + b.h / 2, L.dtBox, 0)) continue;
+    const ns = W.nearestRoadSample(b.x + b.w / 2, b.y + b.h / 2, 3000); if (!ns) continue; const dx = Math.max(b.x - ns.x, 0, ns.x - (b.x + b.w)), dy = Math.max(b.y - ns.y, 0, ns.y - (b.y + b.h));
+    if (Math.hypot(dx, dy) - W.roadPaths[ns.ri].half < 40) continue; need++;
+    let ok = false; for (let t = 0; t <= 1 && !ok; t += .1) for (const [x, y] of [[b.x + b.w * t, b.y - 12], [b.x + b.w * t, b.y + b.h + 12], [b.x - 12, b.y + b.h * t], [b.x + b.w + 12, b.y + b.h * t]]) if (W.onLane(x, y, 4)) ok = true;
+    if (ok) served++; }
+  assert.ok(need > 50 && served / need > .95, `houses away from the street have a way in (${served}/${need})`);
+  assert.ok(!W.trees.some(t => W.onLane(t.x, t.y, 0)), 'no trees on the tracks');
+});
+function segD(p, a, b) { const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L2)); return Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t); }

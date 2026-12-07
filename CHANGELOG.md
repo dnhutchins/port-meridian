@@ -1,5 +1,14 @@
 # Changelog
 
+## v12.1.2 — Dirt tracks
+
+- **Every house, yard and lot set back from the street now has a way in.** Short ones get a gravel drive; longer ones a dirt track. A track heads for the nearest road edge or, when it's cheaper, joins an existing track, so the houses out on the edge of town hang off little branching networks that lead back to a main road. Farmhouses get a drive, and their barns a track.
+- Tracks go round buildings, lots, fields, ramps and parks, and dog-leg when something is in the way; long straight runs get a gentle bend. In Port Meridian every house more than about 4 m back from the street is served.
+- **Drawing.** Tracks are dirt with two darker wheel ruts; drives are pale gravel. Both follow the terrain and show on the radar as tan lines. No trees, grass tufts or street furniture sit on them.
+- They are ground, not roads: you can drive on them like any open ground, and traffic stays on the streets.
+- Generation: building the starting city takes about 0.9 s instead of 0.5 s, spread over frames (no step over ~35 ms).
+- Protocol `13` (street furniture shifted off the new tracks, so older tabs are asked to reload). A new test checks tracks lead to a road or another track, avoid buildings, and serve the set-back houses (52 tests).
+
 ## v12.1.1 — Banking the right way
 
 - **The plane banks into its turns.** Its roll had the wrong sign: turning right raised the right wing. Now the wing on the inside of the turn drops, and the first-person view tilts with it. The police helicopter had the same mistake and is fixed too.
