@@ -1,0 +1,13 @@
+[
+ {"name":"S0_standin_night","cam":[-12000,2500,3800,3.14159,-0.1],"hour":23,"weather":"clear","steps":2},
+ {"name":"A_far_day","cam":[-12000,2500,3800,3.14159,-0.1],"hour":13,"weather":"clear","steps":3,"waitFar":true},
+ {"name":"B_far_dusk","cam":[-12000,2500,3800,3.14159,-0.1],"hour":20.3,"weather":"clear","steps":3},
+ {"name":"C_far_night","cam":[-12000,2500,3800,3.14159,-0.1],"hour":23,"weather":"clear","steps":3},
+ {"name":"H_far_fog","cam":[-12000,2500,3800,3.14159,-0.1],"hour":13,"weather":"fog","steps":3},
+ {"name":"D_pending_night","cam":[-14200,2500,3800,3.14159,-0.1],"hour":23,"weather":"clear","steps":3},
+ {"name":"E_band_night","cam":[9000,-6000,2500,2.55,-0.13],"hour":23,"weather":"clear","steps":3,"waitFar":true},
+ {"name":"F_band_day","cam":[9000,-6000,2500,2.55,-0.13],"hour":13,"weather":"clear","steps":3},
+ {"name":"I_high_night","cam":[2000,-2000,9000,2.6,-0.22],"hour":22,"weather":"clear","steps":3,"waitFar":true},
+ {"name":"S_street_day","cam":[-2600,-3400,null,0.5,-0.05],"hour":13,"weather":"clear","steps":3},
+ {"name":"S_street_night","cam":[-2600,-3400,null,0.5,-0.05],"hour":22,"weather":"clear","steps":3}
+]

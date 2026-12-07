@@ -1,4 +1,4 @@
-# Port Meridian v15.6
+# Port Meridian v15.7
 
 A procedurally generated, GTA III–style world in the browser, playable solo or with friends. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world, on the server and in every browser.
 
@@ -36,7 +36,8 @@ Coming from 12.x, that's all. From an older version, see [Upgrading](#upgrading)
 - **City fill.** In the gaps: corner stores, banks, shopping centres, car parks with real (jackable) parked cars, scrap yards, vacant lots and small plazas. The pause menu's **CITY DENSITY** (or `PM_FILL_DENSITY` online) thins out the fill and the parcels for slower devices (streets keep plain buildings).
 - **Multi-storey car parks.** Most downtowns have one to three: a gate off the street, then one long lap per floor (a flat lane past the parked cars, a hairpin, a ramp up along the back, another hairpin) up to an open roof deck, three or four floors in all. The parked cars are real and the walls and core are solid, so it's a good place to practise drifting the hairpins. You can walk up too.
 - **Street life.** Traffic and pedestrians appear out of sight around each player and are dropped far away. Pedestrians use the zebra crossings and wait for their red. Lamp posts, signals, meters, hydrants, bins, benches, shelters and crates can all be knocked over (hydrants burst, shelters shatter, bins spill), and every player sees the same knocks. Litter blows along the gutters in the wind.
-- **Far horizon.** Past about 900 m the detailed world gives way to a cheap far layer: coarse terrain out to about 6 km, the highways and country roads as strips, the bigger loaded buildings as plain blocks, and a skyline for every town and city beyond that (towers downtown, lit amber at night). On the ground the haze still closes in at about 1 km; climb and it lifts, and from about 150 m up you can see the next towns on the horizon.
+- **Far horizon.** Past about 900 m the detailed world gives way to a cheap far layer: coarse terrain out to about 6 km, the highways and country roads as strips, and every town and city in view drawn from its real layout: its buildings as blocks with the same windows as up close (a gable for a house, a setback for a tall tower), its streets, and after dark its lit windows, its street lamps as points of light and red lights on the towers. Towns you haven't been near are built in the background (a worker thread) a second or so each; until then a stand-in from the street grid fills in. On the ground the haze still closes in at about 1 km; climb and it lifts, and from about 150 m up you can see the next towns on the horizon.
+- **No popping.** Going from far to near, detail fades on rather than switching: the far blocks hand over to the detailed buildings around 800–880 m, houses and roadside buildings to their blocks further in, and trees, lamps, ramps and cars fade out at the end of their range. A town that has just finished loading fades its detail on over about a second and a half. (The software renderer switches instead.)
 - **Airport car parks.** Where a downtown street runs out toward a city's airport, it carries on as the airport drive into a car park on the airport grounds, half full.
 - **Aviation.** Airports keep a mix: a light aircraft lined up on the runway and more on the apron, business jets at a city's airport (now and then at a field), and helicopters on two helipads past the hangars.
   - **Planes and jets** have a throttle lever: W pushes it up, S pulls it back, and it stays where you leave it, so you can throttle up and cruise. Hold Space to climb once you're fast enough (about 40 km/h for the Skyhopper, 90 km/h for the Swift jet), X to descend; level flight holds its height, and below stall speed you sink. On the ground with the lever closed, S brakes and then taxis backwards. The jet is fast (about 410 km/h) and climbs to 380 m, but needs room to turn.
@@ -125,7 +126,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v15.6` | Local image tags |
+| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v15.7` | Local image tags |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | Containers are `<prefix>-server` and `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Client and server ports (host mode listens on them directly) |
@@ -159,7 +160,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 ## Upgrading
 
-- **From 15.x:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `21` and generator `19`: client and server must both be 15.5 or later (older tabs are asked to reload; 15.5 and 15.6 work together, 15.6 only changes drawing). From 15.2 or older, the land was reshaped in 15.3. Profiles, garages, cash, stats, race records and ghosts carry over (race routes are the same). Some stunt ramps moved, because hillier downtowns fit fewer multi-storey car parks, so an old jump record can show up under a different ramp. To clear just the jump records (use your container name if you changed `PM_CONTAINER_PREFIX`):
+- **From 15.x:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `21` and generator `19`: client and server must both be 15.5 or later (older tabs are asked to reload; 15.5, 15.6 and 15.7 work together, 15.6 and 15.7 only change drawing). From 15.2 or older, the land was reshaped in 15.3. Profiles, garages, cash, stats, race records and ghosts carry over (race routes are the same). Some stunt ramps moved, because hillier downtowns fit fewer multi-storey car parks, so an old jump record can show up under a different ramp. To clear just the jump records (use your container name if you changed `PM_CONTAINER_PREFIX`):
   ```sh
   docker exec port-meridian-server node --no-warnings -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('/data/port-meridian.sqlite');console.log(db.prepare(\"DELETE FROM scores WHERE board LIKE 'jump:%'\").run().changes,'jump records cleared')"
   ```
@@ -190,6 +191,7 @@ apps/server/src/
 apps/client/src/
   game.js         renderer, camera, HUD, prediction and reconciliation, offline host
   gl-renderer.js  WebGL2 backend for the triangle pipeline; textures.js procedural materials
+  far-worker.js   builds far-off towns in the background for the far layer (far-data.js: what it keeps)
   net.js          WebSocket client + 30 Hz command pump
   audio/          procedural sound effects and the radio
 ```
@@ -197,7 +199,7 @@ apps/client/src/
 - **One world, built everywhere.** The server and every browser run the same generator, physics and simulation code (`packages/shared`). The server builds the starting city, then streams pieces in around each player; browsers do the same around their camera and check the starting city's fingerprint against the server's.
 - **Netcode.** The client turns input into commands (`{seq, dt ≤ 50 ms, throttle, steer, heading, brake, handbrake, descend}`), applies them to its own car at once and sends them on a 30 Hz timer. The server runs the same step per command, no faster than real time. Each snapshot carries the last command it processed and your full state; the client restores it, replays what's unacknowledged and smooths the difference. A teleport counter forces a clean snap for respawns, race grids and tow rides.
 - **Snapshots.** Each is relative to an origin near you, so precision is 2.5 cm however far you drive. You get vehicles within 350 m every snapshot and 650 m every third, pedestrians within 260 m, and every player. Parked cars nobody has touched aren't sent: every client already knows where they are.
-- **Renderer.** Scene code culls and projects polygons on the CPU; triangles go to WebGL2 (or a software rasterizer with `?renderer=software`). Textures are procedural; night, windows, wet roads and fog are done in the shader.
+- **Renderer.** Scene code culls and projects polygons on the CPU; triangles go to WebGL2 (or a software rasterizer with `?renderer=software`). Textures are procedural; night, windows, wet roads and fog are done in the shader, and so is the far facade (the facade textures' window grid drawn without a texture, filtered for distance). Levels of detail cross-fade with a screen door: each triangle carries a slice of an 8×8 Bayer pattern, and two versions of a building with complementary slices share the pixels between them.
 
 ## Development
 
@@ -219,7 +221,7 @@ The tests cover generator determinism (the starting city, and every piece whatev
 - **Car parks.** Traffic and police don't drive into them, so a car park is somewhere to lie low. Big vehicles (buses, trucks) don't fit through the gate.
 - **Scenery.** Fences, hedges and walls break only for vehicles (on foot you still pass through them); the gas-station canopy posts, crane masts, pools, washing lines, flower beds, wrecks and ground clutter are scenery. Sheds, garages, containers, pump islands, tanks, silos and the other small buildings are solid. Traffic AI never hits props or fences, and doesn't slow down in the rain.
 - **Neighbourhood life** (people in gardens, at playgrounds and courts, outside diners) is drawn by each browser on its own: other players see the same people in the same places, but not where they ran to. They never get hit (they always get out of the way), and they stay indoors at night and in the rain.
-- **Rendering.** Wet-road gloss and puddles are GPU-only. Rain falls inside car parks. Litter isn't shared between players.
+- **Rendering.** Wet-road gloss and puddles are GPU-only, and so are the far facade's windows and the detail fades. Far towns show their buildings as blocks (no roof furniture, spires or crowns). Rain falls inside car parks. Litter isn't shared between players.
 - **Police** don't shoot or use spike strips; the helicopter never lands, and its searchlight is only blocked by a roof directly over you. Wanted levels don't persist across sessions. Getaway interceptors can get stuck on very sparse road networks (they reverse out).
 - **Online:** slow motion becomes a camera kick (the shared clock can't slow down for one player); the player token is a bearer secret in `localStorage` (no accounts); rooms live in memory in one process, so don't load-balance replicas without sticky routing by seed. If a browser's `Math.sin` differs from V8's in the last bit (possible in Safari), the fingerprint check warns and server corrections cover the difference.
 - **Gamepads** are tested with the standard layout (Xbox and PlayStation pads in Chrome, Edge and Firefox).

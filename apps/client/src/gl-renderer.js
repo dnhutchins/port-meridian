@@ -6,11 +6,15 @@
 // reflections, and world-space macro variation that hides texture tiling.
 // Materials: 0 default (gloss from material map) · 1 glass · 2 car paint · 3 water ·
 // 4 metal · 255 shadow decal (stencilled so overlapping shadows darken only once).
+// Texture mode 4 is the far facade: no texture, the window grid of the facade textures drawn
+// procedurally (same bays, floors and lit windows), filtered for distance. aMat.zw is a
+// screen-door range: the polygon shows only where the 8×8 Bayer threshold falls in [z,w), so two
+// levels of detail can cross-fade with opaque geometry (no sorting, no double-blended seams).
 const VS = `#version 300 es
 layout(location=0) in vec2 aPos; layout(location=1) in float aD; layout(location=2) in vec2 aUV;
 layout(location=3) in vec4 aCol; layout(location=4) in vec4 aEx; layout(location=5) in float aBias; layout(location=6) in vec4 aMat;
 uniform vec2 uScreen; uniform float uBiasOn; uniform vec2 uYaw; uniform vec2 uProj;
-out vec2 vUV; out vec4 vCol; flat out vec4 vEx; flat out float vMat; out float vD; out vec3 vP;
+out vec2 vUV; out vec4 vCol; flat out vec4 vEx; flat out vec4 vMat; out float vD; out vec3 vP;
 const float N=4.0, F=70000.0;
 void main(){
   float d=max(aD,0.5);
@@ -20,21 +24,36 @@ void main(){
   gl_Position=vec4(ndc*d, zn*d, d);
   float r=(aPos.x-uScreen.x*0.5)*aD/uProj.x, z=(uProj.y-aPos.y)*aD/uProj.x;
   vP=vec3(aD*uYaw.x-r*uYaw.y, aD*uYaw.y+r*uYaw.x, z);
-  vUV=aUV; vCol=aCol; vEx=aEx; vD=aD; vMat=aMat.x*255.0;
+  vUV=aUV; vCol=aCol; vEx=aEx; vD=aD; vMat=aMat*255.0;
 }`;
 const FS = `#version 300 es
-precision highp float; precision mediump sampler2DArray;
+precision highp float; precision highp int; precision mediump sampler2DArray;   // highp int: the window hashes need 32 bits (mediump ints can be 16-bit on Apple/mobile GPUs)
 uniform sampler2DArray uTex; uniform sampler2DArray uMatTex;
 uniform vec3 uLight; uniform vec3 uFog; uniform vec2 uFogRange; uniform vec3 uWarm; uniform int uGlow;
 uniform vec3 uSun; uniform vec2 uAmbDif; uniform vec3 uSky; uniform vec3 uHor; uniform vec3 uSunCol; uniform vec2 uCamXY; uniform float uTime; uniform float uDetail;
-uniform int uGrassL; uniform int uDirtL; uniform int uAnti; uniform vec2 uWet; uniform float uFogLin;
-in vec2 vUV; in vec4 vCol; flat in vec4 vEx; flat in float vMat; in float vD; in vec3 vP;
+uniform int uGrassL; uniform int uDirtL; uniform int uAnti; uniform vec2 uWet; uniform float uFogLin; uniform ivec3 uFacL;
+in vec2 vUV; in vec4 vCol; flat in vec4 vEx; flat in vec4 vMat; in float vD; in vec3 vP;
 out vec4 outColor;
 float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y);}
+// textures.js hash(a,b,c), bit for bit, so far windows light up where the near ones do
+float hi3(highp int a,highp int b,highp int c){highp uint h=uint(a)*374761393u+uint(b)*668265263u+uint(c)*1442695041u;h=(h^(h>>13u))*1274126177u;h^=h>>16u;return float(h)*(1.0/4294967296.0);}
+// share of [x-w/2,x+w/2] covered by the pulse [a,b) repeating every 1: a box-filtered window edge
+float pulse(float x,float w,float a,float b){w=max(w,1e-3);float x0=x-0.5*w,x1=x+0.5*w;
+  return ((floor(x1)-floor(x0))*(b-a)+clamp(fract(x1),a,b)-clamp(fract(x0),a,b))/w;}
+// far facade, lit or not for a group of windows at level L (2^L bays by 2^(L-1) floors); some
+// wings and floors of a building are busier than others
+float litG(ivec2 ci,int L,int sty,float pm){ivec2 g=ivec2(ci.x>>L,ci.y>>max(L-1,0));
+  float p=clamp(pm*(0.15+1.25*hi3(g.x>>2,g.y>>1,97+sty)),0.0,1.0);return step(hi3(g.x,g.y,53+L*7+sty),p);}
+// The facade textures repeat their lit windows every 4×4; a few lit windows are switched off
+// per window across the whole wall (near texture and far facade alike) so the pattern doesn't show.
+float winOn(ivec2 ci){return step(hi3(ci.x,ci.y,191),0.7);}   // off for the top 30%: a broken hash (≈0) leaves windows lit, not dark
+float bayer2(vec2 a){a=floor(a);return fract(dot(a,vec2(0.5,a.y*0.75)));}
+float bayer8(vec2 a){return (bayer2(0.25*a)*0.25+bayer2(0.5*a))*0.25+bayer2(a);}
 void main(){
+  if(vMat.w>0.5){ float th=bayer8(gl_FragCoord.xy); if(th<vMat.z*(1.0/255.0) || th>=vMat.w*(1.0/255.0)) discard; }
   vec3 c=vCol.rgb*2.0; float a=vCol.a; float emit=vEx.z;
-  int mode=int(vEx.y*255.0+0.5), mat=int(vMat+0.5);
+  int mode=int(vEx.y*255.0+0.5), mat=int(vMat.x+0.5);
   float fog=clamp((vD-uFogRange.x)/(uFogRange.y-uFogRange.x),0.0,1.0); fog=mix(fog*(2.0-fog),fog,uFogLin);   // high up: an even haze, so the far horizon reads
   if(uGlow==1){
     vec3 L=max(uLight,vec3(0.08));
@@ -46,7 +65,39 @@ void main(){
   vec3 Nf=dot(cr,cr)>1e-24?normalize(cr):vec3(0.0,0.0,1.0);
   if(dot(Nf,vP)>0.0) Nf=-Nf;
   vec3 N=Nf; float gloss=0.04, cav=1.0, wetK=1.0;
-  if(mode>0){
+  if(mode==4){
+    // uv are the facade textures' own coordinates (tiles of 4 floors; 4 bays, a tower 8 columns)
+    int sty=int(vMat.y+0.5);
+    vec2 g=vUV*vec2(sty==2?8.0:4.0,4.0), w=min(fwidth(g),vec2(64.0));
+    ivec2 ci=ivec2(floor(g));
+    float px=max(w.x,w.y);   // cells per pixel: past ~1 the windows are a texture of light, not windows
+    vec4 gl4, fr4; vec3 gc; float wallV, frameV, lit, pm;
+    if(sty==2){        // tower: mullions, spandrel panels, full-height glass; lit in pairs of columns
+      gl4=vec4(2.0/32.0,1.0,17.0/64.0,1.0); fr4=gl4; gc=vec3(0.35,0.44,0.54); wallV=0.78; frameV=1.16;
+      pm=0.5; lit=step(hi3(((ci.x&7)>>1),ci.y&3,21),0.5)*winOn(ci);
+    }else if(sty==3){  // shed: a band of high windows
+      gl4=vec4(7.0/64.0,57.0/64.0,41.0/64.0,54.0/64.0); fr4=vec4(6.0/64.0,58.0/64.0,40.0/64.0,55.0/64.0); gc=vec3(0.3,0.36,0.42); wallV=0.95; frameV=1.1;
+      pm=0.25; lit=step(hi3(ci.x&3,ci.y&3,31),0.25)*winOn(ci);
+    }else if(sty==4){  // car park deck: open floors, lit evenly
+      gl4=vec4(0.0,1.0,0.36,0.86); fr4=gl4; gc=vec3(0.2,0.21,0.23); wallV=0.92; frameV=0.92; pm=0.55; lit=0.55;
+    }else{             // brick and render: framed sash windows with sills
+      gl4=vec4(17.0/64.0,47.0/64.0,21.0/64.0,51.0/64.0); fr4=vec4(14.0/64.0,50.0/64.0,15.0/64.0,57.0/64.0); gc=vec3(0.28,0.34,0.45); wallV=0.92; frameV=1.18;
+      pm=0.42; lit=step(hi3(ci.x&3,ci.y&3,11),0.42)*winOn(ci);
+    }
+    float glass=pulse(g.x,w.x,gl4.x,gl4.y)*pulse(g.y,w.y,gl4.z,gl4.w);
+    float frame=max(0.0,pulse(g.x,w.x,fr4.x,fr4.y)*pulse(g.y,w.y,fr4.z,fr4.w)-glass);
+    c*=wallV*(1.0-glass-frame)+frameV*frame+gc*glass;
+    gloss=mix(0.05,sty==2?0.95:0.88,glass);
+    // Which windows are lit: up close exactly the texture's; as they shrink below a pixel, groups
+    // of windows light up or stay dark together, so a far tower is grains of light, not a glow.
+    float lv=clamp(log2(max(w.x*1.6,1e-3)),0.0,4.0); int L=int(lv); float lf=smoothstep(0.55,1.0,fract(lv));
+    if(sty!=4) lit=mix(L==0?lit:litG(ci,L,sty,pm),litG(ci,L+1,sty,pm),lf);
+    float tint=hi3(ci.x>>L,ci.y>>max(L-1,0),77);
+    vec3 wc=sty==2?mix(vec3(1.0,0.84,0.6),vec3(0.86,0.93,1.0),step(0.6,tint)):mix(uWarm,vec3(0.92,0.95,1.0),step(0.82,tint));
+    wc=mix(uWarm,wc,smoothstep(1.0,2.0,lv));   // the near facade's warm light until the windows are well under a pixel
+    float ev=min(0.92,glass*lit*(1.0+1.1*smoothstep(0.5,3.0,px)))*vEx.w;   // a lit group fills its pixel
+    if(ev>0.003){ c=mix(c,wc,ev); emit=max(emit,ev); }
+  }else if(mode>0){
     float lay=floor(vEx.x*255.0+0.5); int li=int(lay);
     vec3 uvl=vec3(vUV, lay);
     vec4 t=texture(uTex,uvl);
@@ -76,7 +127,9 @@ void main(){
     float mx=max(dot(Tg,Tg),dot(Bg,Bg));
     if(mx>1e-24){ float im=inversesqrt(mx); N=normalize(Tg*im*nm.x+Bg*im*nm.y+Nf*nm.z); if(dot(N,Nf)<0.2) N=Nf; }
     gloss=m.b; cav=mix(1.0,m.a,uDetail);
-    if(mode==3){ float ev=t.a*vEx.w; if(ev>0.003){ c=mix(c,uWarm,ev); emit=max(emit,ev); } }
+    if(mode==3){ float ev=t.a*vEx.w;
+      if(li==uFacL.x||li==uFacL.y||li==uFacL.z) ev*=winOn(ivec2(floor(vUV*vec2(li==uFacL.y?8.0:4.0,4.0))));
+      if(ev>0.003){ c=mix(c,uWarm,ev); emit=max(emit,ev); } }
   }
   vec2 wp=vP.xy+uCamXY;
   float refl=gloss*gloss*0.5;
@@ -124,7 +177,7 @@ void main(){
   vec3 H=normalize(uSun+V);
   float sp=pow(max(dot(N,H),0.0),mix(8.0,180.0,gloss))*gloss*(0.4+0.6*gloss)*smoothstep(-0.02,0.12,uSun.z)*dif*2.0;
   c+=sp*uSunCol*0.9;
-  c=mix(c,uFog,fog);
+  c=mix(c,uFog,fog*(1.0-0.45*uFogLin*min(emit,1.0)));   // up high, lights carry through the haze
   float l=dot(c,vec3(0.299,0.587,0.114)); c=mix(vec3(l),c,0.92); c=c*(1.04-0.04*c);
   outColor=vec4(c*a,a);
 }`;
@@ -151,8 +204,8 @@ export function createGLBackend(textureList) {
   gl.linkProgram(prog);
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { console.warn('WebGL link error', gl.getProgramInfoLog(prog)); return null; }
   gl.useProgram(prog);
-  const U = {}; for (const n of ['uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uAnti', 'uWet', 'uFogLin']) U[n] = gl.getUniformLocation(prog, n);
-  gl.uniform1i(U.uGrassL, -1); gl.uniform1i(U.uDirtL, 0); gl.uniform1i(U.uAnti, 0);
+  const U = {}; for (const n of ['uFacL', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uAnti', 'uWet', 'uFogLin']) U[n] = gl.getUniformLocation(prog, n);
+  gl.uniform1i(U.uGrassL, -1); gl.uniform1i(U.uDirtL, 0); gl.uniform1i(U.uAnti, 0); gl.uniform3i(U.uFacL, -1, -1, -1);
   gl.uniform1i(gl.getUniformLocation(prog, 'uTex'), 0); gl.uniform1i(gl.getUniformLocation(prog, 'uMatTex'), 1);
 
   // ---- materials → two RGBA8 texture arrays (colour/mask and normal/gloss/cavity)
@@ -208,23 +261,24 @@ export function createGLBackend(textureList) {
   let frameId = 0;
   let layer = 0, W = 1, H = 1, tris = 0, detail = 1;
 
-  function put(L, p, r, g, b, a, li, mode, emit, nightE, bias, mat) {
+  function put(L, p, r, g, b, a, li, mode, emit, nightE, bias, mat, sty, d0, d1) {
     const o = L.n * FLOATS, f = L.f32, u = L.u8, ob = L.n * STRIDE;
     f[o] = p.x; f[o + 1] = p.y; f[o + 2] = p.d;
     if (mode) { f[o + 3] = (p.tu - TEX_BIAS) / 64; f[o + 4] = (p.tv - TEX_BIAS) / 64; } else { f[o + 3] = 0; f[o + 4] = 0; }
     u[ob + 20] = r; u[ob + 21] = g; u[ob + 22] = b; u[ob + 23] = a;
     u[ob + 24] = li; u[ob + 25] = mode; u[ob + 26] = emit; u[ob + 27] = nightE;
-    f[o + 7] = bias; u[ob + 32] = mat;
+    f[o + 7] = bias; u[ob + 32] = mat; u[ob + 33] = sty; u[ob + 34] = d0; u[ob + 35] = d1;
     L.n++;
   }
   const c8 = v => v <= 0 ? 0 : v >= 510 ? 255 : (v * .5) | 0;
-  function tri(A, B, C, R, G, Bc, alpha, t, bias, emit, nightE, mat = 0) {
+  // d0/d1: screen-door range in 0..255 (d1 = 0: no screen door)
+  function tri(A, B, C, R, G, Bc, alpha, t, bias, emit, nightE, mat = 0, d0 = 0, d1 = 0) {
     const shadow = mat === 255, glow = !shadow && alpha < .985 && !t && emit > 0, opaque = !shadow && (alpha >= .985 || !!t);
     const L = lists[layer][shadow ? 3 : glow ? 2 : opaque ? 0 : 1];
     L.ensure(3);
     const r = c8(R), g = c8(G), b = c8(Bc), a = opaque ? 255 : Math.max(0, Math.min(255, Math.round(alpha * 255)));
-    const li = t ? t.glIndex : 0, mode = t ? (t.cutout ? 2 : t.mips[0].e ? 3 : 1) : 0, ne = Math.max(0, Math.min(255, Math.round(nightE * 255))), em = Math.max(0, Math.min(255, emit | 0));
-    put(L, A, r, g, b, a, li, mode, em, ne, bias, mat); put(L, B, r, g, b, a, li, mode, em, ne, bias, mat); put(L, C, r, g, b, a, li, mode, em, ne, bias, mat);
+    const li = t ? t.glIndex : 0, mode = t ? (t.proc ? 4 : t.cutout ? 2 : t.mips[0].e ? 3 : 1) : 0, sty = t && t.proc ? t.sty : 0, ne = Math.max(0, Math.min(255, Math.round(nightE * 255))), em = Math.max(0, Math.min(255, emit | 0));
+    put(L, A, r, g, b, a, li, mode, em, ne, bias, mat, sty, d0, d1); put(L, B, r, g, b, a, li, mode, em, ne, bias, mat, sty, d0, d1); put(L, C, r, g, b, a, li, mode, em, ne, bias, mat, sty, d0, d1);
     tris++;
   }
   function line(A, B, R, G, Bc, alpha, width, bias, emit) {
@@ -298,6 +352,8 @@ export function createGLBackend(textureList) {
   }
   return {
     setGroundLayers(grass, dirt, anti) { gl.useProgram(prog); gl.uniform1i(U.uGrassL, grass); gl.uniform1i(U.uDirtL, dirt); gl.uniform1i(U.uAnti, anti); },
+    // texture layers of the brick, tower and shed facades (their lit windows get winOn)
+    setFacadeLayers(brick, tower, shed) { gl.useProgram(prog); gl.uniform3i(U.uFacL, brick, tower, shed); },
     canvas, tri, line, begin, end,
     setLayer(l) { layer = l ? 1 : 0; },
     set detail(v) { detail = v; }, get detail() { return detail; },

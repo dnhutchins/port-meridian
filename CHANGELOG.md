@@ -1,5 +1,22 @@
 # Changelog
 
+## v15.7 — City lights
+
+Flying, distant towns looked like cardboard: plain boxes, a dull amber at night. Coming in, the stand-in vanished seconds before the real town turned up, and buildings snapped from blank blocks to windows. Now a far town looks like itself, lit at night, and detail fades on.
+
+- **Real distant towns.** Every town in view is drawn from its real layout: the same buildings you'd find there (a gable for a house, the setback on a tall tower), its streets, and a red light on each tower. Towns you haven't been near are built in the background by a worker thread, nearest first, about a second each; a stand-in from the street grid fills in until then and the real town fades over it. Towns you've been to keep their far version after you leave.
+- **City lights.** Far buildings wear the same windows as up close, drawn on the GPU without a texture: the same bays, floors and lit windows, so nothing changes when the detail arrives. As windows shrink below a pixel they light up or stay dark in groups, so a far tower is grains of warm and cool light, not a glow. Street lamps become points of light (where the real lamps stand) out to the horizon, and lights carry through the haze a little better once you're up high.
+- **Fades instead of pops** (a screen door: two versions share the pixels, no transparency sorting):
+  - far blocks ↔ detailed buildings over about 800–880 m;
+  - houses ↔ their blocks over about 270–320 m, and roadside buildings (diners, gas stations …) over about 85–100 m;
+  - small parcel buildings, trees, lamps, ramps and cars fade out at the end of their range, and cars fade into their distance blocks;
+  - a town that has just finished loading fades its detail on over about 1.5 s, while its far version fades out.
+- **Fixed:** a town's stand-in disappeared as soon as the town *started* loading, so for a few seconds there was nothing there. It now stays until the town is ready and then hands over.
+- **Facade windows no longer repeat.** The facade textures repeat their lit windows every 4 × 4 windows, which showed as diagonal stripes on towers at night; about 30% of lit windows are now switched off at random per window, up close and far away alike.
+- Cost, up high: the far layer draws about 10,000–13,000 triangles (was 2,000–3,000) and takes a few milliseconds of script a frame; the worker runs on its own thread and only once you climb. On the ground nothing changes. `__pm.farInfo` shows the records, the towns still waiting and the far layer's cost per frame.
+- Client only: works with a 15.5 or 15.6 server. Protocol 21, generator 19 as before.
+- **Fix (re-released 15.7):** on some GPUs (Apple/Metal and many mobile ones) no window ever lit up, near or far: the shader's window hashes need 32-bit integers and it didn't ask for them. It does now, and if a GPU still gets the hash wrong, windows stay lit rather than going dark.
+
 ## v15.6 — Far horizon
 
 Flying, the world used to end in a fog wall about 1 km out with a ragged terrain edge and painted mountains behind it. Now you can see the next town.
