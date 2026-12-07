@@ -1,5 +1,12 @@
 # Changelog
 
+## v12.1.1 — Banking the right way
+
+- **The plane banks into its turns.** Its roll had the wrong sign: turning right raised the right wing. Now the wing on the inside of the turn drops, and the first-person view tilts with it. The police helicopter had the same mistake and is fixed too.
+- **The plane's ceiling is 250 m** (was 90 m), so it can fly over the new towers (the tallest are about 170 m). Below that, a tower is still something to fly around.
+- Protocol `12`: the banking and ceiling are part of the shared physics, so older tabs are asked to reload.
+- A new test flies the plane both ways and checks the inside wing is the low one (51 tests).
+
 ## v12.1 — Real scale
 
 Roads, city blocks and car lengths were already life-sized, but buildings, trees and the airport were left over from the smaller pre-v8 city, people were oversized and cars too wide. Everything is now scaled to the roads (1 unit = 10 cm).

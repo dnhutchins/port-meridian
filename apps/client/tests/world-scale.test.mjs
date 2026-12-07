@@ -4,7 +4,7 @@ import { CITY_LAYOUT_SCALE, GENERATOR_VERSION, WORLD_TO_METERS, GAME_VERSION, PR
 import * as W from '../../../packages/shared/src/world.js';
 
 test('v12: the endless-world generator, with towns on a 3 km lattice', () => {
-  assert.equal(GENERATOR_VERSION, 12); assert.equal(GAME_VERSION, '12.1'); assert.equal(PROTOCOL_VERSION, 11);
+  assert.equal(GENERATOR_VERSION, 12); assert.equal(GAME_VERSION, '12.1.1'); assert.equal(PROTOCOL_VERSION, 12);
   assert.equal(CITY_LAYOUT_SCALE, 2.2, 'city blocks keep the v8 scale');
   assert.equal(W.SET_CELL * WORLD_TO_METERS, 3000, 'a settlement every ~3 km');
   assert.ok(W.WORLD_LIMIT * WORLD_TO_METERS >= 300000, 'the world runs for hundreds of kilometres each way');

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../src/world.js';
-import { stepPlayer, captureVehicleState, restoreVehicleState, initVehicleZ, CMD_MAX_DT } from '../src/physics.js';
+import { stepPlayer, captureVehicleState, restoreVehicleState, initVehicleZ, vehAxes, CMD_MAX_DT } from '../src/physics.js';
 import { createSim, createPlayerState } from '../src/sim.js';
 import { writeVehicle, writePed, writeSelf, writeHeader, writePlayer, selfBytes, decodeSnapshot, snapshotOrigin, HEADER, VEH_REC, PED_REC, PLY_REC } from '../src/protocol.js';
 import { dailySeed, normalizeCitySeed, hashSeed } from '../src/index.js';
@@ -562,4 +562,17 @@ test('streaming sim: traffic and pedestrians follow a player across the map', ()
   for (const p of W.peds) assert.ok(W.roadPaths[p.ri], 'pedestrians walk only on loaded roads');
   assert.ok(W.unitOf('S:0:0'), 'the server keeps the spawn city');
   sim.dispose && sim.dispose();
+});
+
+test('the plane banks into its turns: the wing on the inside of the turn drops', () => {
+  W.buildWorld('harbor-falcon-42', { render: false });
+  for (const s of [1, -1]) {
+    const pl = W.addVehicle('plane', 15000, 15000, 0), P = createPlayerState({ id: 1 }); P.vehicle = pl; Object.assign(pl, { speed: 400, alt: 1500 });   // out over the country, well clear of towers
+    const a0 = pl.a;
+    for (let i = 0; i < 60; i++) stepPlayer(P, { f: 1, s, h: 0, run: false, hb: true, dn: false }, 1 / 30, {});
+    const turned = Math.sign(Math.atan2(Math.sin(pl.a - a0), Math.cos(pl.a - a0)));   // + means toward the body's right-hand axis
+    const rz = vehAxes(pl).r[2];                                                        // > 0: right-hand wing up
+    assert.ok(turned !== 0 && Math.abs(rz) > .1, 'it turns and banks');
+    assert.equal(Math.sign(rz), -turned, `steer ${s}: the inside wing is the low one`);
+  }
 });

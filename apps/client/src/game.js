@@ -602,7 +602,7 @@ function updateHeliViews(dt) {
     h.a += angleWrap(e.a - h.a) * k; h.sx += (e.sx - h.sx) * Math.min(1, dt * 10); h.sy += (e.sy - h.sy) * Math.min(1, dt * 10);
     h.vx = e.vx; h.vy = e.vy; h.seen = e.s ? 1 : 0; h.rot += dt * 17;
     const fwd = h.vx * Math.cos(h.a) + h.vy * Math.sin(h.a), turn = dt > 0 ? angleWrap(h.a - a0) / dt : 0;
-    h.pitch += (-clamp(fwd / 300, -.6, 1) * .2 - h.pitch) * Math.min(1, dt * 3); h.roll += (clamp(turn * .5, -.3, .3) - h.roll) * Math.min(1, dt * 3);
+    h.pitch += (-clamp(fwd / 300, -.6, 1) * .2 - h.pitch) * Math.min(1, dt * 3); h.roll += (clamp(-turn * .5, -.3, .3) - h.roll) * Math.min(1, dt * 3);   // bank into the turn
   }
   for (const id of heliViews.keys()) if (!ids.has(id)) heliViews.delete(id);
   // rotor noise from the nearest, and downwash on loose litter

@@ -8,7 +8,7 @@ import {
 } from './world.js';
 
 export const STUNT_G = 185;          // gravity in world units/s² (arcade-floaty, ~1.9 g)
-export const PLANE_CEILING = 900;    // 90 m
+export const PLANE_CEILING = 2500;   // 250 m: clear of the tallest towers (~170 m)
 export const WORLD_TO_METERS = 0.1;
 export const KMH_PER_WORLD_SPEED = WORLD_TO_METERS * 3.6;
 export const CMD_MAX_DT = 1 / 20;    // longer frames are split into several commands
@@ -107,7 +107,8 @@ export function stepVehicle(v, cmd, dt, hooks) {
     if (v.alt > 0 && v.speed < 90) v.alt = Math.max(0, v.alt - 30 * dt);
     const climb = cmd.hb && v.speed > 110 ? .16 : (cmd.dn && v.alt > 0 ? -.13 : 0);
     v.pitch = ease(v.pitch || 0, v.alt > 2 ? climb : 0, 3);
-    v.roll = ease(v.roll || 0, v.alt > 4 ? v.steer * .42 * Math.min(1, Math.abs(v.speed) / 250) : 0, 3);
+    // bank into the turn: steering toward the right-hand wing (+steer turns that way) drops that wing
+    v.roll = ease(v.roll || 0, v.alt > 4 ? -v.steer * .42 * Math.min(1, Math.abs(v.speed) / 250) : 0, 3);
   } else if (!v.air) {
     if (v.damage >= 1) { v.throttle = 0; if (forward !== 0) hooks?.dead?.(v); }
     if (v.throttle > .015) v.speed = clamp(v.speed + s.acc * v.throttle * dt * (.6 + .4 * cond), -70, maxSp);
