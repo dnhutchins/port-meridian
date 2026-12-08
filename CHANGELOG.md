@@ -1,5 +1,18 @@
 # Changelog
 
+## v16.8 — Less blocky: shape from depth, bevelled corners
+
+The first step from flat, box-built shading toward a GTA3-to-GTA4 look. Every face used to be lit as one flat plane and every corner met on a hard edge.
+
+- **Ambient occlusion.** The finishing pass rebuilds each pixel's position from the depth buffer and takes twelve samples in the hemisphere over its surface. Creases, the undersides of awnings, cornices and ledges, and the foot of every wall where it meets the ground darken softly. It is limited to the near range (fading out by about 250 m), weaker at night, and rotated in a 4×4 pattern that the blur averages away (no grain).
+- **Edge shading.** From the same depth, how the surface bends two pixels either side: convex edges catch a little light and concave ones darken, so box corners, kerbs and ledges read as slightly rounded instead of razor-cut. Silhouettes (depth jumps) are left alone.
+- **Its own pass and a depth-aware blur.** Both go into a shading target first, then get a 4×4 blur that only mixes pixels at similar depth, so nothing bleeds across a silhouette. The first version showed last frame's shading as a ghost image: the target was still bound for reading while being drawn into, which WebGL refuses. Fixed by unbinding it first.
+- **Bevelled building corners.** Within the near range each building's four vertical corners are chamfered (2–5.5 units, 3% of the shorter side): the walls stop short and an angled face in the wall colour closes the gap, with its foundation, and the brick blocks' ledges between floors wrap around it, meeting the wall ledges exactly.
+- **LOOK** now cycles FULL (shading + smoothing + haze), SMOOTH EDGES (smoothing only, the cheap setting), SHARP.
+- **Cost:** on the 2-core emulated GPU used for testing, FULL costs about 17% more frame time than SMOOTH EDGES at street level; on a real GPU about 40 depth reads per pixel, around a millisecond at 1080p. The bevels add one or two faces per visible near building.
+- Debug hooks for the screenshot harness: `__pm.postDebug` (2 shows the shading factor, 3 depth bands).
+- Client-only: protocol 25 and generator 23 are unchanged.
+
 ## v16.7 — Soft edges and distant haze
 
 A cheap finishing pass for the GPU renderer, to take the hard edge off the polygons and let distance read as distance.

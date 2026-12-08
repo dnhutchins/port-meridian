@@ -217,11 +217,51 @@ void main(){ vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2)); vT=p; 
 const POST_FS = `#version 300 es
 precision highp float;
 uniform sampler2D uCol; uniform highp sampler2D uDep;
-uniform vec2 uPx; uniform vec4 uAtm; uniform float uTime; uniform int uAA;
+uniform vec2 uPx; uniform vec4 uAtm; uniform float uTime; uniform int uAA; uniform vec2 uScr; uniform vec2 uPrj; uniform vec4 uFx; uniform int uMode; uniform sampler2D uSh;
 in vec2 vT; out vec4 o;
 const float N=4.0, F=70000.0;
 float lin(vec2 uv){ float z=texture(uDep,uv).r*2.0-1.0; return 2.0*F*N/((F+N)-z*(F-N)); }
 float farK(float d){ return smoothstep(uAtm.y,uAtm.z,d); }
+// camera-space position (right, forward, up) of the surface under uv, in world units, and back
+vec3 posAt(vec2 uv){ float d=lin(uv); vec2 s=vec2(uv.x*uScr.x,(1.0-uv.y)*uScr.y); return vec3((s.x-0.5*uScr.x)*d/uPrj.x, d, (uPrj.y-s.y)*d/uPrj.x); }
+vec2 uvOf(vec3 p){ vec2 s=vec2(0.5*uScr.x+p.x*uPrj.x/p.y, uPrj.y-p.z*uPrj.x/p.y); return vec2(s.x/uScr.x, 1.0-s.y/uScr.y); }
+// Shape from depth, near range only (fades out by uFx.w): ambient occlusion in creases and where
+// things meet the ground, and edge shading, where a convex edge catches a little light and a
+// concave one darkens, so box corners read as slightly rounded rather than razor-cut.
+// Returns the multiplier for the colour.
+float shape(vec2 uv){
+  vec3 P=posAt(uv); float fade=1.0-smoothstep(uFx.w*0.6,uFx.w,P.y); if(fade<=0.0) return 1.0;
+  vec2 dx=vec2(uPx.x,0.0), dy=vec2(0.0,uPx.y);
+  vec3 L=posAt(uv-dx), R=posAt(uv+dx), D=posAt(uv-dy), U=posAt(uv+dy);
+  vec3 ex=abs(R.y-P.y)<abs(P.y-L.y)?R-P:P-L, ey=abs(U.y-P.y)<abs(P.y-D.y)?U-P:P-D;   // the smoother side: no normals across a silhouette
+  vec3 Nn=normalize(cross(ex,ey)); if(dot(Nn,P)>0.0) Nn=-Nn;   // facing the camera
+  float m=1.0;
+  // edge shading: how the surface two pixels either side bends away from (convex) or toward (concave) its plane
+  if(uFx.z>0.0){
+    vec2 dx2=dx*2.0, dy2=dy*2.0; vec3 L2=posAt(uv-dx2), R2=posAt(uv+dx2), D2=posAt(uv-dy2), U2=posAt(uv+dy2);
+    float fp=2.0*P.y/uPrj.x;   // two pixels' footprint at this distance
+    float cx=dot(0.5*(L2+R2)-P,Nn), cy=dot(0.5*(D2+U2)-P,Nn);
+    float jx=abs(R2.y-L2.y)>P.y*0.06?0.0:1.0, jy=abs(U2.y-D2.y)>P.y*0.06?0.0:1.0;   // a silhouette, not an edge: leave it
+    float c=(cx*jx+cy*jy)/fp;
+    m*=1.0+uFx.z*(0.4*smoothstep(0.08,0.6,-c)-0.45*smoothstep(0.08,0.6,c));
+  }
+  // ambient occlusion: twelve samples in the hemisphere over the surface, turned per pixel
+  if(uFx.x>0.0){
+    vec3 T=normalize(abs(Nn.z)<0.9?cross(Nn,vec3(0,0,1)):cross(Nn,vec3(1,0,0))), B=cross(Nn,T);
+    ivec2 q=ivec2(gl_FragCoord.xy)&3; int b4=((q.x^q.y)&1)*8+(q.y&1)*4+((q.x^q.y)&2)+((q.y>>1)&1);   // 4×4 Bayer: the blur pass averages the sixteen turns away
+    float ang=6.2831853*(float(b4)+0.5)/16.0;
+    float rad=uFx.y, occ=0.0;
+    for(int i=0;i<12;i++){
+      float fi=float(i)+0.5, h=fi/12.0, th=fi*2.3999632+ang, rr=rad*(0.2+0.8*h*h), up=sqrt(1.0-h)*0.9+0.1;
+      vec3 S=P+(T*cos(th)*sqrt(1.0-up*up)+B*sin(th)*sqrt(1.0-up*up)+Nn*up)*rr;
+      if(S.y<1.0) continue;
+      float sd=lin(uvOf(S)), dz=S.y-sd;
+      occ+=smoothstep(rad*0.04,rad*0.12,dz)*(1.0-smoothstep(rad*1.5,rad*3.0,dz));   // something in front of the sample, but not far in front
+    }
+    m*=1.0-uFx.x*occ/12.0;
+  }
+  return mix(1.0,m,fade);
+}
 float luma(vec3 c){ return dot(c,vec3(0.299,0.587,0.114)); }
 vec4 fxaa(vec2 uv){
   vec4 M=texture(uCol,uv);
@@ -237,7 +277,20 @@ vec4 fxaa(vec2 uv){
   float lB=luma(B.rgb);
   return (lB<lMin||lB>lMax)?A:B;
 }
+// the shape factor, blurred 4×4 where the depth agrees (so it never bleeds across a silhouette)
+float shapeBlur(vec2 uv){
+  float d0=lin(uv), acc=0.0, ws=0.0;
+  for(int j=-2;j<2;j++)for(int i=-2;i<2;i++){
+    vec2 t=uv+(vec2(float(i),float(j))+0.5)*uPx;   // between texels: four values per fetch
+    float w=exp(-abs(lin(t)-d0)/(d0*0.015+0.5));
+    acc+=texture(uSh,t).r*w; ws+=w;
+  }
+  return acc/max(ws,1e-4);
+}
 void main(){
+  if(uMode==1){ o=vec4(shape(vT)*0.5,0.0,0.0,1.0); return; }   // pass 1: shape factor (0..2 stored as 0..1)
+  if(uMode==2){ o=vec4(vec3(shapeBlur(vT)),1.0); return; }   // debug: the shape factor (0.5 = untouched)
+  if(uMode==3){ float d=lin(vT); o=vec4(fract(d/100.0),fract(d/1000.0),d>20000.0?1.0:0.0,1.0); return; }   // debug: depth bands
   vec2 uv=vT; float a=0.0;
   if(uAtm.x>0.0||uAtm.w>0.0) a=farK(lin(uv));
   if(uAtm.w>0.0&&a>0.0){   // heat shimmer: rows sway side to side, slowly, more toward the horizon
@@ -246,6 +299,7 @@ void main(){
     uv+=s*(uAtm.w*a*a)*uPx;
   }
   vec4 c=uAA==1?fxaa(uv):texture(uCol,uv);
+  if(uFx.x>0.0||uFx.z>0.0) c.rgb*=2.0*shapeBlur(uv);
   if(uAtm.x>0.0&&a>0.002){
     float r=uAtm.x*a, ang=6.2831853*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));
     vec4 acc=c*2.5; float ws=2.5;   // the pixel itself keeps most of its weight: a touch, not a smear
@@ -311,15 +365,16 @@ export function createGLBackend(textureList) {
   try {
     const pp = gl.createProgram(); gl.attachShader(pp, sh(gl.VERTEX_SHADER, POST_VS)); gl.attachShader(pp, sh(gl.FRAGMENT_SHADER, POST_FS)); gl.linkProgram(pp);
     if (!gl.getProgramParameter(pp, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pp));
-    const PU = {}; for (const n of ['uCol', 'uDep', 'uPx', 'uAtm', 'uTime', 'uAA']) PU[n] = gl.getUniformLocation(pp, n);
-    gl.useProgram(pp); gl.uniform1i(PU.uCol, 2); gl.uniform1i(PU.uDep, 3); gl.useProgram(prog);
+    const PU = {}; for (const n of ['uCol', 'uDep', 'uPx', 'uAtm', 'uTime', 'uAA', 'uScr', 'uPrj', 'uFx', 'uMode', 'uSh']) PU[n] = gl.getUniformLocation(pp, n);
+    gl.useProgram(pp); gl.uniform1i(PU.uCol, 2); gl.uniform1i(PU.uDep, 3); gl.uniform1i(PU.uSh, 4); gl.useProgram(prog);
     post = { prog: pp, U: PU, vao: gl.createVertexArray() };
   } catch (e) { console.warn('[gl] post pass unavailable', e); }
-  const RT = { w: 0, h: 0, ok: false, samples: 0, ms: null, rbs: [], rs: null, col: null, dep: null };
+  const RT = { w: 0, h: 0, ok: false, samples: 0, ms: null, rbs: [], rs: null, col: null, dep: null, sh: null, shf: null };
   function freeTargets() {
     if (RT.ms) gl.deleteFramebuffer(RT.ms); for (const r of RT.rbs) gl.deleteRenderbuffer(r);
     if (RT.rs) gl.deleteFramebuffer(RT.rs); if (RT.col) gl.deleteTexture(RT.col); if (RT.dep) gl.deleteTexture(RT.dep);
-    Object.assign(RT, { ok: false, ms: null, rbs: [], rs: null, col: null, dep: null });
+    if (RT.shf) gl.deleteFramebuffer(RT.shf); if (RT.sh) gl.deleteTexture(RT.sh);
+    Object.assign(RT, { ok: false, ms: null, rbs: [], rs: null, col: null, dep: null, sh: null, shf: null });
   }
   function targets(w, h) {
     if (RT.w === w && RT.h === h) return RT.ok;
@@ -342,6 +397,11 @@ export function createGLBackend(textureList) {
           gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, fmt, w, h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, att, gl.RENDERBUFFER, rb);
         }
         ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+      }
+      if (ok) {   // the shape factor's own target (ambient occlusion and edge shading, before the blur)
+        RT.sh = tex(gl.R8, gl.RED, gl.UNSIGNED_BYTE, gl.LINEAR); RT.shf = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, RT.shf);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, RT.sh, 0);
+        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) { gl.deleteFramebuffer(RT.shf); gl.deleteTexture(RT.sh); RT.shf = RT.sh = null; }
       }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       if (ok) { RT.ok = true; RT.samples = samples; console.info(`[gl] post targets ${w}×${h}, ${samples ? samples + '× MSAA' : 'no MSAA'}`); return true; }
@@ -483,7 +543,17 @@ export function createGLBackend(textureList) {
       gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, RT.col); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, RT.dep);
       gl.uniform2f(post.U.uPx, 1 / w, 1 / h); gl.uniform1i(post.U.uAA, P.aa ? 1 : 0); gl.uniform1f(post.U.uTime, f.time % 1000);
       gl.uniform4f(post.U.uAtm, (P.blur || 0) * ps, P.near ?? 3500, P.far ?? 22000, (P.shim || 0) * ps);
-      gl.bindVertexArray(post.vao); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.bindVertexArray(null);
+      gl.uniform2f(post.U.uScr, W, H); gl.uniform2f(post.U.uPrj, f.focal, f.horizon);
+      const shapeOn = !!RT.shf && ((P.ao || 0) > 0 || (P.edge || 0) > 0);
+      gl.uniform4f(post.U.uFx, shapeOn ? P.ao || 0 : 0, P.aoR || 40, shapeOn ? P.edge || 0 : 0, P.shapeFar || 2500);
+      gl.bindVertexArray(post.vao);
+      if (shapeOn) {   // pass 1: the shape factor into RT.sh
+        gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, null);   // not bound while drawn into: WebGL would refuse the draw (feedback loop) and keep last frame's
+        gl.bindFramebuffer(gl.FRAMEBUFFER, RT.shf); gl.uniform1i(post.U.uMode, 1); gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, RT.sh);
+      }
+      gl.uniform1i(post.U.uMode, P.debug || 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3); gl.bindVertexArray(null);
       gl.useProgram(prog); gl.activeTexture(gl.TEXTURE0);
     }
     return canvas;

@@ -1873,7 +1873,27 @@ const UNIT_SIGNS=['#b0453a','#2f6f8f','#d9a441','#3f7a52','#7b4f9a','#c96f3a','#
 function facadeSection(b,c,night,near,sec,lowest){
   const{x,y,w,h,z0,z1}=sec,{base}=b,col=rgbaColor(b.color);
   const ftex=FACADE[b.kind]||T.facadeBrick,floorH=b.kind==='tower'?38:29,fsu=64/BAY,fsv=64/(4*floorH),emitMul=clamp(b.litRatio*2,0,1);
-  const sides=[[0,-1,x,y,x+w,y,b.g00,b.g10],[0,1,x+w,y+h,x,y+h,b.g11,b.g01],[-1,0,x,y+h,x,y,b.g01,b.g00],[1,0,x+w,y,x+w,y+h,b.g10,b.g11]];
+  // near buildings get chamfered vertical corners: each wall stops k short of the corner and an
+  // angled face (in the wall colour, plain) closes the gap, so corners catch the light as a strip
+  // instead of meeting on a knife edge; ledges wrap round them
+  const k=near?clamp(Math.min(w,h)*.03,2,5.5):0;
+  const sides=[[0,-1,x+k,y,x+w-k,y,b.g00,b.g10],[0,1,x+w-k,y+h,x+k,y+h,b.g11,b.g01],[-1,0,x,y+h-k,x,y+k,b.g01,b.g00],[1,0,x+w,y+k,x+w,y+h-k,b.g10,b.g11]];
+  if(k){
+    const qcol=rgbaColor(shade(b.color,.95)),corners=[[x,y,-1,-1,b.g00],[x+w,y,1,-1,b.g10],[x+w,y+h,1,1,b.g11],[x,y+h,-1,1,b.g01]];
+    for(const[cx,cy,sx,sy,g]of corners){
+      const A={x:cx,y:cy-sy*k},B={x:cx-sx*k,y:cy},nx=sx*Math.SQRT1_2,ny=sy*Math.SQRT1_2;   // from the side wall's end to the front wall's start
+      if((c.x-A.x)*nx+(c.y-A.y)*ny<=0)continue;
+      const mul=shadeN(nx,ny,0);
+      if(lowest&&base-g>.4)worldPolyT([{...A,z:g,u:0,v:g},{...B,z:g,u:k,v:g},{...B,z:base,u:k,v:base},{...A,z:base,u:0,v:base}],col,mul*.72,T.concrete,0,64/60,64/60);
+      worldPolyT([{...A,z:z0,u:0,v:z0},{...B,z:z0,u:k*1.41,v:z0},{...B,z:z1,u:k*1.41,v:z1},{...A,z:z1,u:0,v:z1}],qcol,mul,T.concrete,0,64/60,64/60);
+      if(lowest&&b.kind==='block')for(let fl=1;fl<b.levels;fl++){   // the string courses, round the corner
+        // the walls' courses stand 1.1 out; the corner piece joins them where their outer lines meet its own
+        const z=base+fl*29-.6,PA=zz=>({x:A.x+sx*1.1,y:A.y+sy*.456,z:zz}),PB=zz=>({x:B.x+sx*.456,y:B.y+sy*1.1,z:zz});
+        fp([PA(z),PB(z),PB(z+1.8),PA(z+1.8)],b.cornice,mul*1.06,.4);
+        if(c.z>z+1.8)fp([{...A,z:z+1.8},{...B,z:z+1.8},PB(z+1.8),PA(z+1.8)],b.cornice,shadeN(0,0,1),.4);
+      }
+    }
+  }
   for(let si=0;si<4;si++){const sd=sides[si],[nx,ny,x0,y0,x1,y1,ga,gb]=sd;
     if((c.x-x0)*nx+(c.y-y0)*ny<=0)continue;
     const mul=shadeN(nx,ny,0),u0=nx===0?x0:y0,u1=nx===0?x1:y1;
@@ -1882,7 +1902,7 @@ function facadeSection(b,c,night,near,sec,lowest){
     if(!lowest)continue;
     if(near&&b.kind==='block'){
       // projecting string courses between floors break up the flat box silhouette
-      const wl=Math.hypot(x1-x0,y1-y0)||1,ex=(x1-x0)/wl*1.1,ey=(y1-y0)/wl*1.1,ox=nx*1.1,oy=ny*1.1;
+      const wl=Math.hypot(x1-x0,y1-y0)||1,ee=k?.46:1.1,ex=(x1-x0)/wl*ee,ey=(y1-y0)/wl*ee,ox=nx*1.1,oy=ny*1.1;   // (chamfered: meet the corner piece's course)
       for(let fl=1;fl<b.levels;fl++){
         const z=base+fl*29-.6,A={x:x0-ex+ox,y:y0-ey+oy},Bp={x:x1+ex+ox,y:y1+ey+oy};
         fp([{...A,z},{...Bp,z},{...Bp,z:z+1.8},{...A,z:z+1.8}],b.cornice,mul*1.06,.4);
@@ -3420,7 +3440,7 @@ function setupFrameLighting(){
   glFrame={cos:c.cos,sin:c.sin,focal:frameFocal,horizon:frameHorizon,x:c.x,y:c.y,sun:SL,amb:AMB,dif:DIF,time:elapsed,
     sunCol:mix3(up?[1.06+.1*du,1.0-.05*du,.9-.14*du]:[.86,.93,1.1],[.92,.96,1.02],1-shK),
     // finishing pass: the far softening in CSS pixels; heat shimmer only with the sun well up in clear air
-    post:{aa:postPref!=='off',blur:postPref==='on'?1.1*(1-.5*smooth01((env.night-.2)/.5)):0,near:4000,far:30000,
+    post:{aa:postPref!=='off',ao:postPref==='on'?.8*(1-.4*smooth01((env.night-.2)/.5)):0,aoR:55,edge:postPref==='on'?.5:0,shapeFar:2500,debug:postDebug,blur:postPref==='on'?1.1*(1-.5*smooth01((env.night-.2)/.5)):0,near:4000,far:30000,
       shim:postPref==='on'?.35*smooth01((env.sunDir[2]-.12)/.35)*(1-wx.fog)*(1-wx.rain)*(1-wx.storm):0}};
 }
 function skyPoint(dir,c){
@@ -3853,8 +3873,8 @@ function snapCamera() { const pose = desiredCameraPose(); camera.x = pose.x; cam
 let rendererPref = store.get('pm.renderer.v9', 'gpu');
 // the GPU renderer's finishing pass: 'on' smooth edges + atmospheric softening and heat shimmer,
 // 'aa' smooth edges only, 'off' neither
-const POST_ORDER = ['on', 'aa', 'off'], POST_NAME = { on: 'SOFT + HAZE', aa: 'SMOOTH EDGES', off: 'SHARP' };
-let postPref = store.get('pm.post.v16', 'on'); if (!POST_ORDER.includes(postPref)) postPref = 'on';
+const POST_ORDER = ['on', 'aa', 'off'], POST_NAME = { on: 'FULL', aa: 'SMOOTH EDGES', off: 'SHARP' };
+let postPref = store.get('pm.post.v16', 'on'), postDebug = 0;   // postDebug: __pm.postDebug, 2 shape factor, 3 depth (harness only) if (!POST_ORDER.includes(postPref)) postPref = 'on';
 try { const q = new URLSearchParams(location.search).get('renderer'); if (q === 'software' || q === 'gpu') rendererPref = q; } catch { /* ignore */ }
 let GLR = null, glScale = 1, scaleLock = false;   // scaleLock: __pm.scaleLock, holds the render scale for comparisons
 function setupRenderer() {
@@ -4570,7 +4590,7 @@ $('densityToggle').addEventListener('click', () => {
 });
 $('postToggle').addEventListener('click', () => {
   postPref = POST_ORDER[(POST_ORDER.indexOf(postPref) + 1) % POST_ORDER.length]; store.set('pm.post.v16', postPref); refreshSettingsUI();
-  toast({ on: 'Look: smooth edges, distant haze and heat shimmer.', aa: 'Look: smooth edges, no distance softening.', off: 'Look: sharp, unfiltered.' }[postPref] + (GLR ? '' : ' (GPU renderer only)'));
+  toast({ on: 'Look: shaded creases and edges, smooth edges, distant haze.', aa: 'Look: smooth edges, no distance softening.', off: 'Look: sharp, unfiltered.' }[postPref] + (GLR ? '' : ' (GPU renderer only)'));
 });
 $('rendererToggle').addEventListener('click', () => { rendererPref = GLR ? 'software' : 'gpu'; store.set('pm.renderer.v9', rendererPref); setupRenderer(); toast(`Renderer: ${GLR ? 'GPU (WebGL2)' : 'software'}`); });
 const KEYMAP = { ArrowUp: 'KeyW', ArrowDown: 'KeyS', ArrowLeft: 'KeyA', ArrowRight: 'KeyD', ShiftRight: 'ShiftLeft', ControlRight: 'ControlLeft' };
@@ -4770,5 +4790,5 @@ setStation(0);
 requestAnimationFrame(frame);
 // Exposed for automated play-tests and debugging in the console.
 let stepDt = 1 / 30;
-window.__pm = { set skipPresent(v) { skipPresent = !!v; }, set post(v) { postPref = v; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR ? GLR.postInfo : 'software'; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR ? GLR.triangles : 0; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, ghost, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
+window.__pm = { set skipPresent(v) { skipPresent = !!v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR ? GLR.postInfo : 'software'; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR ? GLR.triangles : 0; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, ghost, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
 })();

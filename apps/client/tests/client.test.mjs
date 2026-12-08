@@ -71,7 +71,7 @@ test('weather, helicopter, shadows and density are wired into the client', () =>
   for (const id of ['weatherTag', 'weatherToggle', 'densityToggle']) assert.match(html, new RegExp(`id="${id}"`));
 });
 
-test('finishing pass: smoothed edges, distance softening that spares near edges and lights, a LOOK setting', () => {
+test('finishing pass: smoothed edges, shape from depth, distance softening that spares near edges and lights, a LOOK setting', () => {
   const gl = readFileSync(new URL('../src/gl-renderer.js', import.meta.url), 'utf8'), html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   // the post shader reads distance back from depth: it must invert the vertex shader's projection
   const N = 4, F = 70000;
@@ -90,6 +90,24 @@ test('finishing pass: smoothed edges, distance softening that spares near edges 
   assert.match(gl, /if\(lMax-lMin<max\(0\.035,lMax\*0\.11\)\) return M;/, 'FXAA leaves flat areas alone');
   assert.match(source, /blur:postPref==='on'\?1\.1\*\(1-\.5\*smooth01\(\(env\.night-\.2\)\/\.5\)\):0,near:4000,far:30000/, 'about a pixel from 400 m to 3 km, half at night');
   assert.match(source, /shim:postPref==='on'\?\.35\*smooth01\(\(env\.sunDir\[2\]-\.12\)\/\.35\)\*\(1-wx\.fog\)\*\(1-wx\.rain\)\*\(1-wx\.storm\):0/, 'heat shimmer only in sun and clear air');
+  // shape from depth: ambient occlusion and edge shading in their own pass, blurred where depth agrees
+  assert.match(gl, /if\(uMode==1\)\{ o=vec4\(shape\(vT\)\*0\.5,0\.0,0\.0,1\.0\); return; \}/);
+  assert.match(gl, /float w=exp\(-abs\(lin\(t\)-d0\)\/\(d0\*0\.015\+0\.5\)\);/, 'the blur never crosses a silhouette');
+  assert.match(gl, /gl\.activeTexture\(gl\.TEXTURE4\); gl\.bindTexture\(gl\.TEXTURE_2D, null\);[^\n]*\n\s*gl\.bindFramebuffer\(gl\.FRAMEBUFFER, RT\.shf\)/, 'the shape target is unbound before it is drawn into (no feedback loop)');
+  const bayer = new Set(); for (let x = 0; x < 4; x++) for (let y = 0; y < 4; y++) bayer.add(((x ^ y) & 1) * 8 + (y & 1) * 4 + ((x ^ y) & 2) + ((y >> 1) & 1));
+  assert.equal(bayer.size, 16, 'the 4×4 turn pattern covers all sixteen turns, so the 4×4 blur cancels it');
+  assert.match(source, /ao:postPref==='on'\?\.8\*\(1-\.4\*smooth01\(\(env\.night-\.2\)\/\.5\)\):0,aoR:55,edge:postPref==='on'\?\.5:0,shapeFar:2500/);
   assert.match(html, /LOOK <b id="postName">/); assert.match(source, /store\.get\('pm\.post\.v16', 'on'\)/);
   assert.match(source, /const POST_ORDER = \['on', 'aa', 'off'\]/);
+});
+
+test('near buildings have chamfered corners, and the ledges wrap round them', () => {
+  const f = fn('facadeSection');
+  assert.match(f, /const k=near\?clamp\(Math\.min\(w,h\)\*\.03,2,5\.5\):0;/);
+  assert.match(f, /\[0,-1,x\+k,y,x\+w-k,y,b\.g00,b\.g10\]/, 'walls stop k short of the corners');
+  // the corner pieces' courses meet the walls' courses (1.1 out, ends extended .456) on their outer lines
+  const o = 1.1, e = o * (Math.SQRT2 - 1);
+  assert.ok(Math.abs(e - .456) < .001);
+  assert.match(f, /PA=zz=>\(\{x:A\.x\+sx\*1\.1,y:A\.y\+sy\*\.456,z:zz\}\),PB=zz=>\(\{x:B\.x\+sx\*\.456,y:B\.y\+sy\*1\.1,z:zz\}\)/);
+  assert.match(f, /ee=k\?\.46:1\.1/);
 });
