@@ -17,7 +17,8 @@ test('a far record carries a town\'s real buildings, lamps and streets, and surv
   W.buildWorld('harbor-falcon-42', { render: false });
   const u = W.unitOf('S:0:0'), d = farTownData(W, u);
   assert.equal(d.key, 'S:0:0');
-  assert.equal(d.buildings.length, u.buildings.length);
+  assert.equal(d.buildings.length, u.buildings.filter(b => b.kind !== 'pier').length, 'every building but the viaduct piers (drawRail draws those far)');
+  assert.ok(u.buildings.some(b => b.kind === 'pier') && !d.buildings.some(b => b.kind === 'pier'), 'the station’s piers stay out of the far record');
   assert.equal(d.lamps.length, u.lamps.length * 4);
   const b = d.buildings.find(q => q.kind === 'tower');
   for (const k of ['x', 'y', 'w', 'h', 'base', 'top', 'litRatio', 'fou', 'fov', 'levels', 'H']) assert.ok(Number.isFinite(b[k]), `tower ${k}`);

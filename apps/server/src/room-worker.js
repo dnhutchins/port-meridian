@@ -164,6 +164,7 @@ parentPort.on('message', msg => {
       case 'tow': sim.callTow(pid); break;
       case 'act': if (typeof d.kind === 'string') sim.activity(pid, { kind: d.kind }); break;
       case 'garage': sim.garage(pid, { op: String(d.op || ''), i: d.i | 0, c: d.c | 0 }); break;
+      case 'rail': sim.rail(pid, { op: String(d.op || ''), to: String(d.to || '').slice(0, 40) }); break;
       case 'chat': sim.chat(pid, d.text); break;
       case 'emote': sim.emote(pid, d.e); break;
       case 'ping': sim.ping(pid, d.x, d.y); break;

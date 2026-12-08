@@ -1,4 +1,4 @@
-# Port Meridian v16.9
+# Port Meridian v17.0
 
 A procedurally generated, GTA III–style world in the browser, playable solo or with friends. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world, on the server and in every browser.
 
@@ -54,6 +54,7 @@ Coming from 12.x, that's all. From an older version, see [Upgrading](#upgrading)
   - **Helicopters** lift off with Space, fly forward and back on W/S, turn on the spot with A/D, come down with X, and hover wherever you leave them. They can land anywhere.
   - Aircraft keep their height above sea level, so hills rise to meet you; fly into one fast and it hurts.
   - **Bail out:** hold E for a moment in the air. A parachute opens (you come down at about 4.5 m/s, steering with WASD) and the aircraft flies on without you until it comes down and is wrecked.
+- **High-speed rail.** Every metro core has an express station in a strip between its downtown and its international airport: a 220 m elevated deck with island platforms under a long canopy, and a glass ticket hall beneath with its doors facing the airport drive. Lines link each station to its nearest neighbouring metros (up to 45 km, at most four lines a station), named by their towns (SIGNAL – MERIDIAN EXPRESS). They run on viaducts 11 m up, on piers every 32 m, with overhead wires, bends of about 2.5 km radius and grades of 4% or less, through hills rather than over them, flying over each other where they cross. Six-car trains in each line's colour leave each end every 4 minutes and run at up to **360 km/h** on a timetable every player shares. You can see them cross the country from far off. They're on the radar too: lines in their colours, stations as white bars, trains as moving dashes.
 - **Roofs.** Aircraft can land on a roof and take off again, and you can step out of a car or an aircraft onto a roof and walk about up there.
 
 ## Playing
@@ -103,6 +104,7 @@ Coming from 12.x, that's all. From an older version, see [Upgrading](#upgrading)
 - **⛽ Gas stations.** Stop under the canopy for a second and a half: a quick patch-up takes off up to 35% damage for a few dollars (a mechanic does the rest).
 - **🍔 Diner drive-thru.** Stop by a diner's door and you're handed an order: get it to someone's drive (marked like a courier job) before it goes cold. The faster, the bigger the tip.
 - **💰 Hold-ups.** On foot at the door of a gas station shop, corner store, strip mall or diner, press E to empty the till: $120–380 and two stars (the alarm always reports it). Each shop needs about 5 minutes to refill.
+- **🚄 Trains.** At a station's door the prompt lists where its trains go; **E** opens the departures board (destination, line, next train, distance, journey time; **$30**). With a ticket you wait on the platform beside your train (J: cancel for a refund, or skip the ride). The camera rides behind the train at up to 360 km/h (the mouse looks around), and you step out at the next metro's station door. A ride takes about 3½–5 minutes.
 - **Courier jobs, towing and repairs.**
 
 ### The law
@@ -136,7 +138,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v16.9` | Local image tags |
+| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v17.0` | Local image tags |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | Containers are `<prefix>-server` and `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Client and server ports (host mode listens on them directly) |
@@ -170,6 +172,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 ## Upgrading
 
+- **From 16.9 to 17.0:** extract into a fresh folder, copy `.env.docker` (and music), build, run, and restart the server with the client (protocol `27`, generator `25`: the rail network reshapes the land around stations and along the lines, so a 16.9 tab is asked to reload). Port Meridian's airport has moved and buildings have been cleared from the rail corridors, so clear race and jump records and ghosts (same one-liner as below; profiles, garages, cash and stats carry over).
 - **From 16.8 to 16.9:** extract into a fresh folder, copy `.env.docker` (and music), build, run, and restart the server with the client (protocol `26`, generator `24`: the countryside is laid out anew, so a 16.8 tab is asked to reload). New roads pass through towns' rural margins and the land between, so clear race and jump records and ghosts (same one-liner as below; profiles, garages, cash and stats carry over).
 - **From 16.7 to 16.8:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `25` and generator `23` are unchanged, so records, ghosts and a 16.6/16.7 server carry over. If you had chosen a LOOK setting it's kept; the default is now called FULL.
 - **From 16.6 to 16.7:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: the world, protocol (`25`) and generator (`23`) are unchanged, so records, ghosts and a running 16.6 server all carry over (a 16.7 page can join a 16.6 server).
@@ -253,4 +256,5 @@ The tests cover generator determinism (the starting city, and every piece whatev
 - **Rendering.** Wet-road gloss and puddles are GPU-only, and so are the far facade's windows and the detail fades. Far towns show their buildings as blocks (no roof furniture, spires or crowns). Rain falls inside car parks. Litter isn't shared between players.
 - **Police** don't shoot or use spike strips; the helicopter never lands, and its searchlight is only blocked by a roof directly over you. Wanted levels don't persist across sessions. Getaway interceptors can get stuck on very sparse road networks (they reverse out).
 - **Online:** slow motion becomes a camera kick (the shared clock can't slow down for one player); the player token is a bearer secret in `localStorage` (no accounts); rooms live in memory in one process, so don't load-balance replicas without sticky routing by seed. If a browser's `Math.sin` differs from V8's in the last bit (possible in Safari), the fingerprint check warns and server corrections cover the difference.
+- **Trains.** The viaduct deck isn't solid: you can't land a plane on it or drive along it, and a car passes under or through it. While riding you can only watch (no getting off mid-line, no first-person seat). Only metro cores have stations, so smaller towns aren't on the network yet.
 - **Gamepads** are tested with the standard layout (Xbox and PlayStation pads in Chrome, Edge and Firefox).

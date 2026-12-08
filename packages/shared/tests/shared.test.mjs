@@ -381,7 +381,7 @@ import { FOOT_RUN, FOOT_WALK, strideRate } from '../src/physics.js';
 
 test('urban fill: shops, banks, malls, parking, yards — clear of roads, buildings and each other', () => {
   W.buildWorld('harbor-falcon-42', { render: false });
-  const fill = W.buildings.filter(b => b.fill), core = W.buildings.filter(b => !b.fill);
+  const fill = W.buildings.filter(b => b.fill && b.kind !== 'pier'), core = W.buildings.filter(b => !b.fill);   // (viaduct piers: rail.test)
   const n = k => fill.filter(b => b[k]).length;
   assert.equal(n('mall'), 2, 'two shopping centres'); assert.ok(n('store') > 25, 'corner stores'); assert.ok(n('bank') >= 3 && n('bank') <= 12, 'a few banks');
   assert.ok(W.buildings.filter(b => b.deck).length >= 2, 'drive-in car parks downtown'); assert.ok(n('house') > 40, 'houses');
@@ -1068,7 +1068,7 @@ test('town footprints: organic edges inside the box, metro seams left whole, not
     W.streamWorld([{ x: S.cx, y: S.cy }], { load: 10, keep: 1e9, budget: Infinity });
     const u = W.unitOf(S.key), out = r => W.townInset(S, r.x + r.w / 2, r.y + r.h / 2) < 0;
     assert.equal(u.lots.filter(out).length, 0, `${S.key}: no lots outside the footprint`);
-    assert.ok(u.buildings.filter(b => !b.mech && !b.hall && out(b)).length <= 2, `${S.key}: buildings keep inside it`);
+    assert.ok(u.buildings.filter(b => !b.mech && !b.hall && b.kind !== 'pier' && out(b)).length <= 2, `${S.key}: buildings keep inside it`);   // (piers carry the express lines through)
   }
 });
 

@@ -293,9 +293,68 @@ export function createSim(opts = {}) {
     if (P.idle > .3) stepPlayer(P, P.idle > 1.5 ? { ...NEUTRAL_CMD, h: P.a, hb: true } : { ...NEUTRAL_CMD, h: P.a }, dt, hooks);
   }
 
+  // ---------------------------------------------------------------- trains
+  // A ticket is bought at a station's door (on foot, not wanted); you wait on the platform for the
+  // next departure toward that station, ride in the third car (the train's place is the timetable's,
+  // a pure function of the shared clock), and step out of the other station's door. While riding
+  // you're P.riding (frozen, hidden, prediction off) with the details in P.rail.
+  const RAIL_FARE = 30, mmss = t => { t = Math.max(0, Math.round(t)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+  const railLineOf = R => { const a = W.stationByKey(R.from), b = W.stationByKey(R.to); return a && b ? W.railLine(a, b) : null; };
+  function railSpot(L, fromA) {   // on the island platform beside the track the train stands on (+45 at A, -45 at B)
+    const p = W.railPoint(L, fromA ? L.sA + 200 : L.sB - 200, fromA ? W.RAIL.slot / 2 : -W.RAIL.slot / 2);
+    return { x: p.x, y: p.y, z: p.z + 12, a: Math.atan2(p.ty, p.tx) };
+  }
+  function railAction(id, a) {
+    const P = players.get(id); if (!P || P.isBot) return;
+    if (a.op === 'go') {
+      if (P.rail) return toast(P, 'You already have a ticket.');
+      if (P.vehicle || P.riding || P.act || P.taxi) return toast(P, 'Get out on foot at the station entrance first.');
+      const d = W.stationDoorNear(P.x, P.y, 140); if (!d) return toast(P, 'Tickets are sold at the station entrance.');
+      if (P.wanted.level) return toast(P, 'The ticket office won’t serve you with the police on your tail.');
+      const st = d.st, to = W.stationByKey(String(a.to));
+      if (!to || !W.stationLinks(st).some(o => o.key === to.key)) return toast(P, 'No direct train there from here.');
+      if (P.cash < RAIL_FARE) return toast(P, `A ticket is $${RAIL_FARE}.`);
+      const L = W.railLine(st, to), dep = W.railNextDeparture(L, st, elapsed, 10);
+      P.cash -= RAIL_FARE;
+      P.rail = { line: L.key, name: L.name, from: st.key, to: to.key, toName: to.name, j: dep.j, fromA: dep.fromA, dep: dep.dep, arr: dep.arr, phase: 'wait' };
+      const q = railSpot(L, dep.fromA); P.riding = true; P.vx = P.vy = 0; P.x = q.x; P.y = q.y; P.a = q.a; P.tp++; P.z = q.z; P.vz = 0;
+      toast(P, `Ticket to ${to.name}, $${RAIL_FARE}. The ${L.name} leaves in ${mmss(dep.dep - elapsed)}. J: ride menu.`);
+    } else if (a.op === 'cancel') {
+      const R = P.rail; if (!R || R.phase !== 'wait') return;
+      P.cash += RAIL_FARE; P.rail = null; P.riding = false;
+      const d = W.stationDoorOf(R.from); if (d) { P.x = d.door.x + Math.cos(d.door.a) * 30; P.y = d.door.y + Math.sin(d.door.a) * 30; P.a = d.door.a; }
+      hop(P); toast(P, 'Ticket refunded.');
+    } else if (a.op === 'skip') {
+      const R = P.rail; if (!R || R.phase === 'arrive') return;
+      R.phase = 'arrive'; const L = railLineOf(R); if (L) { const q = railSpot(L, !R.fromA); P.x = q.x; P.y = q.y; P.a = q.a; P.tp++; P.z = q.z; }
+      toast(P, `You doze off… and wake as the train pulls into ${R.toName}.`);
+    }
+  }
+  function updateRail(P) {
+    const R = P.rail; if (!R) return;
+    const L = railLineOf(R); if (!L) { P.rail = null; P.riding = false; hop(P); return; }
+    if (R.phase === 'wait' && elapsed >= R.dep) { R.phase = 'ride'; toast(P, `Departing for ${R.toName}.`); }
+    if (R.phase === 'ride') {
+      const run = W.railRun(L, R.j, R.fromA, elapsed);
+      if (!run) R.phase = 'arrive';
+      else {   // the third car of six
+        const p = W.railPoint(L, run.s + run.dir * W.RAIL.carLen * .5, run.off);
+        P.x = p.x; P.y = p.y; P.z = p.z + 12; P.a = Math.atan2(p.ty * run.dir, p.tx * run.dir);
+      }
+    }
+    if (R.phase === 'arrive') {   // out through the station door once the town there is loaded
+      const d = W.stationDoorOf(R.to);
+      if (!d) { const q = railSpot(L, !R.fromA); P.x = q.x; P.y = q.y; P.z = q.z; return; }
+      P.rail = null; P.riding = false;
+      P.x = d.door.x + Math.cos(d.door.a) * 30; P.y = d.door.y + Math.sin(d.door.a) * 30; P.a = d.door.a; hop(P);
+      toast(P, `Welcome to ${R.toName}.`);
+    }
+  }
+
   // ---------------------------------------------------------------- interact (E)
   function interact(id) {
     const P = players.get(id); if (!P) return;
+    if (P.rail) { toast(P, P.rail.phase === 'wait' ? 'Waiting for the train. J: ride menu (cancel for a refund).' : 'You’re on the train. J: ride menu.'); return; }
     if (P.riding) {
       const t = P.tow?.truck;
       if (t && Math.abs(t.speed) > 20) { toast(P, 'Wait for the truck to stop.'); return; }
@@ -1432,7 +1491,7 @@ export function createSim(opts = {}) {
     elapsed += dt; clock += dt * CLOCK_RATE;
     weather = currentWeather(); setWetness(weather.wet);
     if (vote) { vote.t -= dt; if (vote.t <= 0) { vote = null; notice('🕐 Not enough votes — the clock stays put.'); } }
-    for (const P of players.values()) processPlayer(P, dt);
+    for (const P of players.values()) { processPlayer(P, dt); if (P.rail) updateRail(P); }
     updateBots(dt);
     wakeDormant();
     updateTraffic(dt); updatePeds(dt); updateLooseVehicles(dt);
@@ -1458,6 +1517,11 @@ export function createSim(opts = {}) {
     const P = players.get(id); if (!P) return null;
     const v = P.vehicle, m = v && !W.AIR.has(v.type) ? mechanicFor(v) : null, tow = P.tow, act = P.act, tx = P.taxi;
     const st = { cash: P.cash, stats: P.stats, riding: P.riding, frozen: P.frozen, garage: P.garage, owned: P.ownedCarId, vid: v ? v.id : null };
+    if (P.rail) st.rail = { ...P.rail, fare: RAIL_FARE };
+    else if (!v && !P.riding) {   // at a station's door: where you can go, and when the next train leaves
+      const d = W.stationDoorNear(P.x, P.y, 140);
+      if (d) st.station = { key: d.st.key, name: d.st.name, fare: RAIL_FARE, to: W.stationLinks(d.st).map(o => { const L = W.railLine(d.st, o), n = W.railNextDeparture(L, d.st, elapsed, 10); return { key: o.key, name: o.name, line: L.name, col: L.col, dep: n.dep, ride: n.arr - n.dep, km: Math.round(L.len / 10000) }; }) };
+    }
     if (P.job.state === 'active') st.job = { x: P.job.target.x, y: P.job.target.y, district: P.job.district, time: Math.max(0, Math.ceil(P.job.time)), reward: P.job.reward, kind: P.job.kind || 'courier' };
     if (v && v.sale && v.owner !== P.id) st.sale = { price: v.sale, label: TYPES[v.type].label };
     if (tow) st.tow = { phase: tow.phase, truck: tow.truck.id, car: tow.car.id, mech: tow.mech ? tow.mech.name : null, mx: tow.mech?.cx, my: tow.mech?.cy };
@@ -1488,12 +1552,13 @@ export function createSim(opts = {}) {
     populate,
     knockedList: () => [...knocked.values()], broken, brokenList: () => [...broken.values()],
     get clock() { return ((clock % 1440) + 1440) % 1440; }, set clock(v) { clock = v; },
-    get elapsed() { return elapsed; },
+    get elapsed() { return elapsed; }, set elapsed(v) { elapsed = +v || 0; },   // (setting it: the screenshot harness, offline)
     get weather() { return weather; },
     get weatherFix() { return weatherFix; },
     setWeather(kind) { weatherFix = WEATHER_KINDS[kind] ? kind : null; weather = currentWeather(); setWetness(weather.wet); },
     addPlayer, removePlayer, queueCmds, tick, interact, bail, horn, callTow,
     activity: startActivity, garage: (id, a) => { const P = players.get(id); if (P) garageAction(P, a || {}); },
+    rail: (id, a) => railAction(id, a || {}),
     chat, emote, ping, voteHour, statusFor, publicActs, catalog, vehicleInfo, repairCost, mechanicFor
   };
 }
