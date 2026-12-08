@@ -1,5 +1,11 @@
 # Changelog
 
+## v16.4 — A horizon the sun can set behind
+
+- From the air the sun set behind a line in the haze above the land. The sky ended at eye level (the horizon of an endless plane) but the drawn land stops at its far edge (about 6 km up high), which from any height sits lower on screen, and the strip in between was painted in the sky's own horizon colour, so it read as sky.
+- That strip is now painted as distant land fading into haze, starting from the land's colour at its edge (the lowest edge across the view, smoothed in flight) and a shade darker than the sky. The horizon stays at eye level, dipped slightly for height as on the real Earth (about 1° at 800 m), so the sun sets on time, behind land, a little later the higher you are.
+- The band is strongest at dusk and night, faint in daytime haze, and not there at all when the land's edge is lost in fog. Stars, clouds, lightning and the painted distant ranges keep to the new horizon.
+
 ## v16.3 — Distant lights as points
 
 - Street lights in the far distance used to be drawn "fewer but bigger": as they were thinned out with distance, the ones left were enlarged to make up for it, up to squares of five or six pixels at the horizon that seemed to shrink as you flew closer. Now every far lamp keeps its own size with a floor of one rendered pixel (at any resolution scale), so far off it's a single point of light and it only grows as you come in.

@@ -1,4 +1,4 @@
-# Port Meridian v16.3
+# Port Meridian v16.4
 
 A procedurally generated, GTA III–style world in the browser, playable solo or with friends. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world, on the server and in every browser.
 
@@ -131,7 +131,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v16.3` | Local image tags |
+| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v16.4` | Local image tags |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | Containers are `<prefix>-server` and `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Client and server ports (host mode listens on them directly) |
@@ -165,6 +165,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 ## Upgrading
 
+- **From 16.3 to 16.4:** extract into a fresh folder, copy `.env.docker` (and music), build, run. A sky tweak only (protocol `23`, generator `21` unchanged; versions mix fine). Nothing to clear.
 - **From 16.2 to 16.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. A visual tweak only (protocol `23`, generator `21` unchanged; 16.2 and 16.3 mix fine). Nothing to clear.
 - **From 16.1 to 16.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. A performance release: the world is generated exactly as in 16.1 (protocol `23` and generator `21` are unchanged, so 16.1 and 16.2 clients and servers work together). Nothing to clear.
 - **From 16.0 to 16.1:** extract into a fresh folder, copy `.env.docker` (and music), build, run, and restart the server with the client (protocol `23`, generator `21`: the terrain now has lakes and rivers cut into it, so a 16.0 tab is asked to reload). Towns, their ramps and race routes are unchanged; a few countryside ramps (about 1 in 14) moved or were replaced, because farm layouts now follow the climate. Profiles, garages, cash, stats, race records and ghosts carry over. Optionally clear the jump records so no record points at a ramp that's gone:

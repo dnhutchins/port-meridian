@@ -591,7 +591,7 @@ function drawOvercast(c) {
   for (let i = 0; i < n; i++) {
     const p = skyPuffs[i], rel = angleWrap(p.az + drift - c.yaw), cr = Math.cos(rel); if (cr < .15) continue;
     const x = cw / 2 + Math.tan(rel) * frameFocal, y = frameHorizon - Math.tan(p.el) / cr * frameFocal, rw = p.w * frameFocal / cr, rh = rw * p.h * (.4 + p.el);
-    if (x + rw < 0 || x - rw > cw || y - rh > frameHorizon) continue;
+    if (x + rw < 0 || x - rw > cw || y - rh > skyLine) continue;
     const col = mix3(dark, lit, p.s), g = ctx.createRadialGradient(x, y, 0, x, y, rw);
     const al = (.22 + .35 * cl) * (1 - wx.fog * .6);
     g.addColorStop(0, `rgba(${col[0] | 0},${col[1] | 0},${col[2] | 0},${al.toFixed(3)})`); g.addColorStop(1, `rgba(${col[0] | 0},${col[1] | 0},${col[2] | 0},0)`);
@@ -602,7 +602,7 @@ function drawBolt(c) {
   const L = wxStrike; if (!L || L.age > .3 || L.dist < .08) return;
   const rel = angleWrap(L.az - c.yaw), cr = Math.cos(rel); if (cr < .2) return;
   const x0 = cw / 2 + Math.tan(rel) * frameFocal; if (x0 < -100 || x0 > cw + 100) return;
-  const r = rngFactory((L.t0 * 1000) | 0), y1 = frameHorizon - 4, y0 = Math.max(0, frameHorizon - frameFocal * (.55 - L.dist * .3));
+  const r = rngFactory((L.t0 * 1000) | 0), y1 = skyLine - 4, y0 = Math.max(0, frameHorizon - frameFocal * (.55 - L.dist * .3));
   const pts = [[x0, y0]]; let x = x0; for (let y = y0; y < y1;) { y += 8 + r() * 18; x += (r() - .5) * 26; pts.push([x, Math.min(y, y1)]); }
   const a = flashLevel(L.age);
   ctx.save(); ctx.lineJoin = 'round';
@@ -3434,36 +3434,62 @@ function drawMountains(c){
   if(farK>.98)return;   // high up the real horizon takes over from the painted one
   ctx.globalAlpha=1-farK;
   for(const Ly of layers){
-    ctx.fillStyle=rgbStr(Ly.col);ctx.beginPath();ctx.moveTo(0,frameHorizon+2);
+    ctx.fillStyle=rgbStr(Ly.col);ctx.beginPath();ctx.moveTo(0,skyLine+2);
     for(let x=0;x<=cw+8;x+=8){
       const az=c.yaw+Math.atan((x-cw/2)/frameFocal);
       let h=230+130*Math.sin(3*az+1+Ly.seed)+80*Math.sin(7*az+.4+Ly.seed)+40*Math.sin(17*az+2)+18*Math.sin(41*az+Ly.seed);
       h*=Ly.k*smooth01((Math.abs(angleWrap(az))-.35)/.9);
-      ctx.lineTo(x,frameHorizon-Math.max(0,h)*frameFocal/Ly.D);
+      ctx.lineTo(x,skyLine-Math.max(0,h)*frameFocal/Ly.D);
     }
-    ctx.lineTo(cw,frameHorizon+2);ctx.closePath();ctx.fill();
+    ctx.lineTo(cw,skyLine+2);ctx.closePath();ctx.fill();
   }
   ctx.globalAlpha=1;
 }
+// The horizon. Eye level is the horizon of an endless plane, dipped a little for height as on the
+// real (round) Earth; the drawn land, though, stops at its far edge (DRAW_FAR, or the far terrain's
+// reach), which from any height sits lower on screen. The strip between is painted as distant land
+// fading into haze, a shade darker than the sky, so the sun sets behind land at the true horizon and
+// not behind a line in the haze. landLine: the land's edge (lowest across the view, smoothed).
+let skyLine=0,landLine=0,skyEdgeZ=null,landEdgeK=0;
+function updateSkyLine(c){
+  const De=farReach>=DRAW_FAR+300?Math.min(FAR_MAX,farReach):DRAW_FAR,G=1000;
+  let z=Infinity;
+  for(let k=-3;k<=3;k++){const a=c.yaw+k*.25,x=Math.round((c.x+Math.cos(a)*De*.97)/G)*G,y=Math.round((c.y+Math.sin(a)*De*.97)/G)*G;z=Math.min(z,farHeight(x,y));}
+  skyEdgeZ=skyEdgeZ===null||Math.abs(z-skyEdgeZ)>2000?z:skyEdgeZ+(z-skyEdgeZ)*.08;
+  const h=Math.max(0,c.z-skyEdgeZ);
+  landLine=frameHorizon+Math.min(h*frameFocal/De,ch*.45);
+  skyLine=Math.min(landLine,frameHorizon+frameFocal*Math.sqrt(2*h*WORLD_TO_METERS/6.371e6));
+  landEdgeK=clamp((De-env.fogStart)/Math.max(1,env.fogEnd-env.fogStart),0,1);   // how far into the fog the land's edge is
+}
 function drawSky(c){
-  const sky=ctx.createLinearGradient(0,frameHorizon-ch*.75,0,frameHorizon);
+  updateSkyLine(c);
+  const sky=ctx.createLinearGradient(0,skyLine-ch*.75,0,skyLine);
   sky.addColorStop(0,rgbStr(env.top));sky.addColorStop(1,rgbStr(env.hor));
-  ctx.fillStyle=sky;ctx.fillRect(0,0,cw,Math.max(0,frameHorizon+2));
+  ctx.fillStyle=sky;ctx.fillRect(0,0,cw,Math.max(0,skyLine+2));
   if(env.starK>.35){
     const a=(env.starK-.35)/.65;
     for(const s of stars){
       const rel=angleWrap(s.az-c.yaw),cr=Math.cos(rel);if(cr<.2)continue;
       const x=cw/2+Math.tan(rel)*frameFocal,y=frameHorizon-Math.tan(s.el)/cr*frameFocal;
-      if(x<0||x>cw||y<0||y>frameHorizon-6)continue;
+      if(x<0||x>cw||y<0||y>skyLine-6)continue;
       ctx.fillStyle=`rgba(235,240,255,${(a*(.55+.45*Math.sin(elapsed*2+s.tw))).toFixed(3)})`;ctx.fillRect(x,y,s.s,s.s);
     }
   }
   if(env.sunVis>.03){ctx.save();ctx.globalAlpha=env.sunVis;drawSunMoon(c);ctx.restore();}
   drawOvercast(c); drawBolt(c);
   drawMountains(c);
-  const ground=ctx.createLinearGradient(0,frameHorizon,0,ch);
-  ground.addColorStop(0,rgbStr(env.fog));ground.addColorStop(1,rgbStr(env.ground));
-  ctx.fillStyle=ground;ctx.fillRect(0,frameHorizon,cw,ch-frameHorizon);
+  // distant land between the horizon and the drawn land's edge: its colour at the edge, hazier toward the horizon
+  // (strongest at dusk and night, faint in daytime haze, none where the land's edge is lost in fog)
+  const vis=1-landEdgeK**4,dark=1-env.day;
+  const edgeCol=mix3(env.fog,env.ground,vis*(.25+.35*dark)),farCol=mix3(env.fog,env.ground,vis*(.07+.2*dark));
+  if(landLine>skyLine+.5){
+    const top=skyLine-2,band=ctx.createLinearGradient(0,top,0,landLine);
+    band.addColorStop(0,rgbStr(env.fog));band.addColorStop(Math.min(.5,4/(landLine-top)),rgbStr(farCol));band.addColorStop(1,rgbStr(edgeCol));
+    ctx.fillStyle=band;ctx.fillRect(0,top,cw,landLine-top+1);
+  }
+  const ground=ctx.createLinearGradient(0,landLine,0,Math.max(ch,landLine+1));
+  ground.addColorStop(0,rgbStr(landLine>skyLine+.5?edgeCol:farCol));ground.addColorStop(1,rgbStr(env.ground));
+  ctx.fillStyle=ground;ctx.fillRect(0,landLine,cw,ch-landLine);
 }
 function drawClouds(){
   const t=mix3([60,70,95],[244,249,241],env.day);
