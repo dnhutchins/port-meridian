@@ -29,9 +29,9 @@ test('generator: the spawn city is deterministic, named, and render geometry nev
   assert.ok(W.TYPES.compact.width <= 19 && W.TYPES.bus.width <= 26, 'cars are real widths');
   const A = W.layouts().get('S:0:0').airport, rw = W.layouts().get('S:0:0').RUNWAYS[0];
   assert.ok(rw.w >= 6000, `a ${rw.w / 10} m runway`);
-  assert.ok(A.w > 0 && A.name === 'PORT MERIDIAN AIRPORT', 'the city has its airport');
+  assert.ok(A.w > 0 && A.name === 'PORT MERIDIAN INTERNATIONAL AIRPORT', 'the city has its airport');
   assert.ok(W.unitOf('S:0:0').parked.some(c => c.type === 'plane' && W.inRect(c.x, c.y, A, 0)), 'with a plane on the apron');
-  assert.equal(W.districtAt(A.x + A.w / 2, A.y + A.h / 2), 'PORT MERIDIAN AIRPORT', 'the HUD names it');
+  assert.equal(W.districtAt(A.x + A.w / 2, A.y + A.h / 2), 'PORT MERIDIAN INTERNATIONAL AIRPORT', 'the HUD names it');
   assert.ok(W.SPAWN.pk >= 0 && Number.isFinite(W.SPAWN.x), 'a spawn point with a car');
   assert.notEqual(W.buildWorld('another-seed-7').hash, a.hash);
 });
@@ -162,6 +162,8 @@ test('server mode: commands need real-time budget, clock skip needs a majority v
   sim.voteHour(2); assert.ok(Math.abs(sim.clock - c0 - 60) < 1, 'a majority skips the hour');
 });
 
+// a building that stands on its own (no other within 30 m): its edges drop to the ground
+const alone = b => !W.buildings.some(o => o !== b && o.x < b.x + b.w + 300 && o.x + o.w > b.x - 300 && o.y < b.y + b.h + 300 && o.y + o.h > b.y - 300);
 // ---------------------------------------------------------------- v10
 // Downtown traffic: a few AI cars on every grid street (streamed traffic starts further out).
 function gridTraffic(per) {
@@ -220,6 +222,8 @@ test('wanted: a witnessed carjacking earns a star, police respond, and a boxed-i
 
 test('wanted: jack a police car from its officer, run its siren, and it stays yours', () => {
   const { sim, P, run } = wantedSim(5);
+  // your coupe isn't part of this: park it round the corner, so an arriving unit can't shove it into reach
+  const coupe = sim.pkMap.get(W.SPAWN.pk); if (coupe) { coupe.x += 3000; coupe.y += 3000; }
   run({}, 30);
   P.wanted.heat = 30; P.wanted.level = 1; P.wanted.seen = true; P.wanted.lastSeen = { x: P.x, y: P.y };
   // wait on foot for a unit to pull up, and take its car the moment it's in reach
@@ -733,7 +737,7 @@ test('aviation: planes, jets and helicopters at the airport; throttle lever, hov
   const { sim, P, run } = wantedSim(3); W.ensureAround([{ x: 0, y: 0 }], 9000);
   const parked = W.unitOf('S:0:0').parked.filter(c => W.AIR.has(c.type)), kinds = new Set(parked.map(c => c.type));
   assert.ok(kinds.has('plane') && kinds.has('jet') && kinds.has('heli'), `the airport has ${[...kinds].join(', ')}`);
-  assert.ok(W.layoutAt(0, 0).airport.pads.length === 2, 'two helipads');
+  assert.ok(W.layoutAt(0, 0).airport.pads.length >= 1, 'helipads');
   const board = type => { if (P.vehicle) { P.vehicle.speed = 0; P.vehicle.alt = 0; sim.interact('local'); } const c = parked.find(q => q.type === type); P.x = c.x + 5; P.y = c.y; P.z = undefined; P.chute = false; run({}, 5); sim.interact('local'); assert.ok(P.vehicle && P.vehicle.type === type, `boarded the ${type}`); return P.vehicle; };
   // the jet: W moves the lever and it stays; the speed follows the lever without holding anything
   const jet = board('jet'), R = W.layoutAt(0, 0).RUNWAYS[0]; Object.assign(jet, { x: R.x + 1500, y: R.y + R.h / 2, a: 0 });
@@ -857,7 +861,7 @@ function segD(p, a, b) { const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy
 
 test('roofs are solid for the plane: land on one, taxi, take off again, or roll off the edge', () => {
   W.buildWorld('harbor-falcon-42', { render: false });
-  const b = W.buildings.filter(q => !q.fill && q.kind === 'block' && q.w > 250 && q.h > 180 && q.H < 300).sort((p, q) => q.w * q.h - p.w * p.h)[0];
+  const b = W.buildings.filter(q => !q.fill && q.kind === 'block' && q.w > 250 && q.h > 180 && q.H < 300 && alone(q)).sort((p, q) => q.w * q.h - p.w * p.h)[0];
   assert.ok(b, 'a big flat roof to land on');
   const cx = b.x + b.w / 2, cy = b.y + b.h / 2, roofAlt = b.top + 1.3 - W.groundZ(cx, cy);
   const pl = W.addVehicle('plane', cx - b.w / 2 + 60, cy, 0), P = createPlayerState({ id: 1 }); P.vehicle = pl;
@@ -887,7 +891,7 @@ test('people on roofs: get out of the plane up there, walk about, step off the e
   const P = sim.addPlayer({ id: 'local', name: 'T' }); let q = 0;
   const run = (c, n) => { for (let i = 0; i < n; i++) { sim.queueCmds('local', [{ q: ++q, dt: 1 / 30, f: 0, s: 0, h: 0, ...c }]); sim.tick(1 / 30); } };
   run({}, 2);
-  const b = W.buildings.filter(o => !o.fill && !o.deck && o.kind === 'block' && o.w > 250 && o.h > 180 && o.H > 80 && o.H < 300).sort((m, n) => n.w * n.h - m.w * m.h)[0];
+  const b = W.buildings.filter(o => !o.fill && !o.deck && o.kind === 'block' && o.w > 250 && o.h > 180 && o.H > 80 && o.H < 300 && alone(o)).sort((m, n) => n.w * n.h - m.w * m.h)[0];
   const pl = W.vehicles.find(v => v.type === 'plane'), cx = b.x + b.w / 2, cy = b.y + b.h / 2;
   Object.assign(pl, { x: cx, y: cy, a: 0, alt: b.top + 1.3 - W.groundZ(cx, cy), speed: 0, vx: 0, vy: 0 });
   P.vehicle = null; P.x = cx; P.y = cy; P.z = b.top + 1.3; sim.interact('local');
@@ -1066,4 +1070,35 @@ test('town footprints: organic edges inside the box, metro seams left whole, not
     assert.equal(u.lots.filter(out).length, 0, `${S.key}: no lots outside the footprint`);
     assert.ok(u.buildings.filter(b => !b.mech && !b.hall && out(b)).length <= 2, `${S.key}: buildings keep inside it`);
   }
+});
+
+test('airports by region: an international at each metro core, one regional per region, small fields elsewhere; runways clear', () => {
+  W.buildWorld('harbor-falcon-42', { render: false });
+  const S = W.settlement, regions = new Map();
+  for (let i = -9; i <= 10; i++) for (let j = -9; j <= 10; j++) {
+    const s = S(i, j), k = Math.floor((i + 1) / 4) + ':' + Math.floor((j + 1) / 4);
+    if (!regions.has(k)) regions.set(k, { intl: 0, regional: 0, field: 0, metro: false });
+    const R = regions.get(k); if (s.metro) R.metro = true; if (s.air) R[s.air.tier]++;
+    if (s.metro) assert.equal(s.air ? s.air.tier : null, s.metro.role === 'core' ? 'intl' : null, 'a metro: its core has the international airport, satellites none');
+    else if (s.kind === 'city' || s.kind === 'airfield') assert.ok(s.air && s.air.tier !== 'intl', 'every other city and airfield has a field or the regional');
+    else assert.equal(s.air, null, 'towns and villages have none');
+    if (!s.air) continue;
+    const A = s.air, L = A.runways.map(r => r.w);
+    if (A.tier === 'intl') assert.ok(A.runways.length === 2 && L.every(w => w >= 8400) && A.taxiways.length === 2 && A.bld.some(b => b.pier), 'two long runways, piers');
+    if (A.tier === 'regional') assert.ok(A.runways.length === 1 && L[0] >= 6000 && L[0] <= 6800, 'a 600–680 m jet runway');
+    if (A.tier === 'field') assert.ok(A.runways.length === 1 && L[0] >= 3400 && L[0] <= 5600 && A.runways[0].h <= 240, 'a short strip');
+    for (const q of A.spots) for (const r of A.runways) assert.ok(q.dy < r.y - 120 || q.dy > r.y + r.h + 120, 'nothing parked on a runway');
+  }
+  for (const [k, R] of [...regions].filter(([k]) => !/^-3:|:-3$|^3:|:3$/.test(k))) {   // whole regions only
+    assert.ok(R.metro ? R.intl === 1 && R.regional === 0 : R.regional <= 1, `region ${k}: ${JSON.stringify(R)}`);
+  }
+  assert.ok([...regions.values()].filter(R => !R.metro && R.regional === 1).length >= 4, 'regions have their regional airport');
+  // no two alike: layouts differ within a tier
+  const sig = A => JSON.stringify([A.W, A.H, A.bld.map(b => [b.kind, b.x, b.w])]), seen = new Map();
+  for (let i = -6; i <= 6; i++) for (let j = -6; j <= 6; j++) { const A = S(i, j).air; if (A) { const t = seen.get(A.tier) || new Set(); t.add(sig(A)); seen.set(A.tier, t); } }
+  for (const [t, set] of seen) assert.ok(set.size > 1 || t !== 'field', `${t}: ${set.size} layouts`);
+  // at the spawn: the old plane that sat on the runway is gone, the runways are clear
+  const A = W.layoutAt(0, 0).airport, u = W.unitOf('S:0:0');
+  assert.ok(u.parked.filter(c => W.AIR.has(c.type)).every(c => A.runways.every(r => !W.inRect(c.x, c.y, r, 60))), 'no aircraft on a runway');
+  assert.ok(u.parked.filter(c => c.type === 'jet' && W.inRect(c.x, c.y, A, 0)).length >= 6, 'airliners at the piers');
 });

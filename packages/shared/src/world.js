@@ -428,6 +428,132 @@ function metroAt(bi,bj){
 }
 function metroOf(i,j){const M=metroAt(Math.floor((i+1)/METRO_B),Math.floor((j+1)/METRO_B));return M&&M.cells.some(c=>c[0]===i&&c[1]===j)?M:null;}
 const inMetro=(M,i,j)=>!!M&&M.cells.some(c=>c[0]===i&&c[1]===j);
+// AIRPORTS: three sizes, by region. A region is one of the metros' 4×4 blocks of the lattice
+// (12 km across). A metro's core has the international airport: two staggered parallel runways,
+// each with its own taxiway, a long terminal with piers out across the apron, cargo sheds and a
+// tall tower. A region without a metro has one city with a regional airport and its jet runway.
+// Every other city, and every airfield, has a small field: a short strip with a part taxiway,
+// a club house and a row of hangars. Each airport is laid out from its own roll: runway length
+// (and stagger), which end the buildings start from, the order, number and sizes of the
+// buildings, a tower or none, the helipads, what's parked where. Coordinates are local as for
+// apR: x along the runway, y from the runway side toward the town.
+const REGION_HUB=new Map();
+// the same draw settlement() makes for its kind, without building the settlement
+function cityRoll(i,j){const r=rngFactory(seedOf(unitNum(0,i,j),11));for(let k=0;k<7;k++)r();return r()<.3;}
+function regionHub(bi,bj){
+  const k=hkey(bi,bj);if(REGION_HUB.has(k))return REGION_HUB.get(k);
+  let best=null,bh=-1;
+  if(!metroAt(bi,bj))for(let i=bi*METRO_B-1;i<bi*METRO_B+3;i++)for(let j=bj*METRO_B-1;j<bj*METRO_B+3;j++){
+    if(!cityRoll(i,j))continue;const h=hash3(i,j,0x4ab1);if(h>bh){bh=h;best=[i,j];}}
+  if(REGION_HUB.size>4000)REGION_HUB.clear();
+  REGION_HUB.set(k,best);return best;
+}
+function airportTier(S){
+  if(S.metro)return S.metro.role==='core'?'intl':null;
+  if(S.kind==='airfield')return'field';
+  if(S.kind!=='city')return null;
+  const h=regionHub(Math.floor((S.i+1)/METRO_B),Math.floor((S.j+1)/METRO_B));
+  return h&&h[0]===S.i&&h[1]===S.j?'regional':'field';
+}
+const AP_HANGAR=['#8f9a99','#9a948a','#a3a9a4','#8b8f86','#b0aa9a','#7f8c90'],AP_HOUSE=['#c9c2ad','#b8bfb6','#d2c7b1','#a9b4b8','#c4b49a'];
+function airportPlan(S){
+  const tier=airportTier(S);if(!tier)return null;
+  const r=rngFactory(seedOf(S.num,0xa1e7)),R=(a,b)=>a+r()*(b-a),I=(a,b)=>a+Math.floor(r()*(b-a+1)),rd=Math.round;
+  const P={tier,W:0,H:0,runways:[],taxiways:[],bld:[],pads:[],spots:[],ramps:[],masts:[],lot:null};
+  // a row of buildings, fronts on the line y0, from one end of [x0,x1] or the other; returns the
+  // x extent it took
+  const row=(items,y0,x0,x1,fromEnd,gap=[60,160])=>{
+    let x=x0;const placed=[];
+    for(const b of items){const g=b.gap??R(gap[0],gap[1]);x+=g;placed.push({...b,x,y:y0+(b.dy||0)});x+=b.w;}
+    if(fromEnd)for(const b of placed)b.x=x1-(b.x-x0)-b.w;
+    for(const b of placed){delete b.gap;delete b.dy;P.bld.push(b);}
+    return fromEnd?[x1-(x-x0),x1]:[x0,x];
+  };
+  const hangar=(w,h,H)=>({kind:'warehouse',w:rd(w),h:rd(h),H:rd(H),levels:1,roof:.5,color:pick(AP_HANGAR,r)});
+  const masts=(y,xs)=>{for(const x of xs)P.masts.push({dx:rd(x),dy:y});};
+  // aircraft along the apron: [type,count] pairs spread from x0 toward x1, noses toward the taxiway
+  const apron=(list,y,x0,x1)=>{
+    let x=x0;const dir=x1>x0?1:-1;
+    for(const[type,n]of list)for(let k=0;k<n;k++){const half=type==='jet'?100:75;x+=dir*(half+R(10,60));if((x1-x)*dir<half)return;P.spots.push({type,dx:rd(x),dy:y,a:'out'});x+=dir*half;}
+  };
+  if(tier==='field'){
+    // a short strip: 340–480 m (an airfield's own 440–560 m), 20–24 m wide; a taxiway along part of it
+    const big=S.kind==='airfield',L=rd(big?R(4400,5600):R(3400,4800)),rw=big?240:200;
+    P.W=L+600;P.runways.push({x:300,y:300,w:L,h:rw});
+    const ty=300+rw+220,tl=rd(L*R(.45,.85)),west=r()<.5,tx=west?420:300+L-120-tl;
+    P.taxiways.push({x:tx,y:ty,w:tl,h:110});
+    const y0=ty+110+340,items=[];
+    const house={kind:'block',w:rd(R(300,520)),h:rd(R(200,280)),levels:I(1,2),roof:.5,color:pick(AP_HOUSE,r)};
+    const tower=r()<(big?.7:.4)?{kind:'tower',w:70,h:70,levels:I(3,5),roof:.5,color:'#c0c7bd',dy:40,gap:40}:null;
+    const hangars=[];for(let k=I(1,big?4:3);k>0;k--)hangars.push(hangar(R(240,420),R(220,320),R(70,100)));
+    if(r()<.35)hangars.push({...hangar(R(700,1000),160,55)});   // a row of T-hangars
+    const mid=r()<.4&&hangars.length>1,front=mid?hangars.splice(0,Math.ceil(hangars.length/2)):[];
+    items.push(...front,house);if(tower)items.push(tower);items.push(...hangars);
+    const[a,b]=row(items,y0,west?380:300,P.W-300,!west);
+    if(r()<(big?.8:.45)){const px=west?b+160:a-160-180;if(px>200&&px+180<P.W-200)P.pads.push({x:rd(px),y:y0+40,w:180,h:180});}
+    masts(y0-40,[a+R(80,200),(a+b)/2,b-R(80,200)].slice(0,I(1,3)));
+    apron([['plane',I(1,3)],['jet',r()<(big?.35:.12)?1:0]],y0-170,west?a+40:b-40,west?P.W-200:200);
+    const deep=Math.max(...P.bld.map(q=>q.y+q.h),...P.pads.map(q=>q.y+q.h),y0+180);
+    P.lot={dy:deep+90,w:rd(R(420,640)),h:200};P.H=P.lot.dy+P.lot.h+20;
+  }else if(tier==='regional'){
+    // a 600–680 m jet runway with a full-length taxiway; terminal and tower, hangars, perhaps a
+    // cargo shed and a fire station, helipads past the row; two stunt ramps where there's room
+    const L=rd(R(6000,6800));P.W=L+600;
+    P.runways.push({x:300,y:350,w:L,h:300});P.taxiways.push({x:700,y:900,w:L-800,h:150});
+    const y0=1480,west=r()<.5;
+    const term=[{kind:'block',w:rd(R(900,1400)),h:rd(R(360,440)),levels:I(2,3),roof:.5,color:pick(['#b4b9b2','#c3c1b6','#a9b6bb','#bdb5a4'],r),front:0}];
+    const twr={kind:'tower',w:100,h:100,levels:I(6,8),roof:.5,color:'#c0c7bd',dy:rd(R(0,120)),gap:rd(R(80,200))};
+    if(r()<.5)term.push(twr);else term.unshift(twr);
+    const hangars=[];for(let k=I(2,4);k>0;k--)hangars.push(hangar(R(460,680),R(380,460),R(100,135)));
+    if(r()<.5)hangars.push(hangar(R(700,900),R(300,360),90));
+    if(r()<.4)hangars.splice(I(0,hangars.length),0,{kind:'block',w:260,h:200,levels:1,roof:.5,color:'#b5473c'});   // the fire station
+    const at=r(),items=at<.4?[...term,...hangars]:at<.75?[...hangars.slice(0,1),...term,...hangars.slice(1)]:[...hangars,...term];
+    const[a,b]=row(items,y0,400,P.W-300,!west);
+    const room=west?[b,P.W-300]:[300,a];
+    let free=room[1]-room[0];
+    if(free>700){P.pads.push({x:rd(west?room[0]+250:room[1]-430),y:1180,w:180,h:180});if(free>1000)P.pads.push({x:rd(west?room[0]+550:room[1]-730),y:1180,w:180,h:180});}
+    if(free>2200){const c=west?room[0]+1500:room[1]-1500;P.ramps.push({dx:rd(c-650),dy:1650,a:0},{dx:rd(c+650),dy:1550,a:Math.PI});}
+    for(let x=a+120;x<b;x+=rd(R(1100,1500)))P.masts.push({dx:rd(x),dy:1440});
+    apron([['plane',I(1,2)],['jet',I(1,3)]],1250,west?a+60:b-60,west?b:a);
+    P.lot={dy:1990,w:800,h:290};P.H=2300;
+  }else{
+    // international: two 840–920 m runways, staggered, the far one and the near one each with a
+    // taxiway on its town side; a terminal hall with two to four piers out across the apron
+    // (airliner stands down both sides of each), a tall tower, cargo and maintenance sheds at the
+    // far end of the hall, a GA apron for the small stuff, helipads and a big car park
+    const L=rd(R(8400,9200)),st=rd(R(500,1000)),eA=r()<.5;P.W=L+st+600;
+    const xA=eA?300+st:300,xB=eA?300:300+st;
+    P.runways.push({x:xA,y:300,w:L,h:340},{x:xB,y:1300,w:L,h:340});
+    P.taxiways.push({x:xA+400,y:880,w:L-800,h:160},{x:xB+400,y:1880,w:L-800,h:170});
+    const y0=3050,hw=rd(R(3600,4800)),hh=rd(R(560,700)),west=r()<.5;
+    const hx=rd(west?R(700,1400):P.W-R(700,1400)-hw);
+    // the hall: a taller centre block between two lower wings, all on one frontage
+    const hc=pick(['#9fb3bd','#a9b9c0','#b9c1c4','#93a7b2'],r),cw=rd(hw*R(.28,.4)),cx=rd(hx+(hw-cw)/2+hw*R(-.12,.12));
+    P.bld.push({kind:'block',x:hx,y:y0,w:cx-hx,h:rd(hh*R(.75,.9)),levels:I(2,3),roof:.5,color:hc,front:0},
+      {kind:'block',x:cx,y:y0,w:cw,h:hh,levels:I(4,5),roof:.5,color:shade(hc,1.06),front:0},
+      {kind:'block',x:cx+cw,y:y0,w:hx+hw-cx-cw,h:rd(hh*R(.75,.9)),levels:I(2,3),roof:.5,color:hc,front:0});
+    const np=I(2,4),pl=rd(R(600,760));
+    for(let k=0;k<np;k++){
+      const px=rd(hx+(k+.5)*hw/np-120);P.bld.push({kind:'block',x:px,y:y0-pl,w:240,h:pl,levels:1,roof:.5,color:'#b8c2c6',pier:true});
+      for(const side of[-1,1])for(let s=0;s<3;s++){const sy=y0-pl+110+s*220;if(sy>y0-90)break;
+        if(r()<.75)P.spots.push({type:'jet',dx:side<0?px-95:px+240+95,dy:sy,a:side<0?'e':'w'});}
+    }
+    // tower: beside the hall on the near side of the apron, or out in front at one end
+    const tx=west?hx+hw+rd(R(200,420)):hx-rd(R(200,420))-130;P.bld.push({kind:'tower',x:tx,y:y0+rd(R(-200,60)),w:130,h:130,levels:I(11,14),roof:.5,color:'#c7cdc6'});
+    // cargo and maintenance at the other end, a GA apron in front of them
+    const sheds=[];for(let k=I(2,3);k>0;k--)sheds.push(hangar(R(700,950),R(480,600),R(140,170)));
+    if(r()<.7)sheds.push(hangar(R(850,1000),R(620,720),R(180,210)));
+    const ca=west?tx+130+260:300,cb=west?P.W-300:tx-260;
+    const[a,b]=row(sheds,y0-80,ca,cb,!west,[120,220]);
+    apron([['plane',I(2,4)],['jet',I(1,3)]],y0-420,west?a+80:b-80,west?b:a);
+    P.pads.push({x:rd(west?tx-40:tx-40),y:y0+380,w:180,h:180});if(r()<.7)P.pads.push({x:rd(west?tx+180:tx-260),y:y0+380,w:180,h:180});
+    for(let k=0;k<=np;k++)P.masts.push({dx:rd(hx+k*hw/np+(k===0?-60:k===np?60:0)),dy:y0-pl-120});
+    for(let x=a+200;x<b;x+=900)P.masts.push({dx:rd(x),dy:y0-140});
+    const deep=Math.max(...P.bld.map(q=>q.y+q.h),...P.pads.map(q=>q.y+q.h));
+    P.lot={dy:deep+150,w:rd(R(1400,1900)),h:420};P.H=P.lot.dy+P.lot.h+20;
+  }
+  return P;
+}
 const SETTLE=new Map();
 function settlement(i,j){
   const key=hkey(i,j);let S=SETTLE.get(key);if(S)return S;
@@ -460,9 +586,10 @@ function settlement(i,j){
   S.streets=gridStreets(S);
   const mid=Math.floor(roadYs.length/2),midC=Math.floor(roadXs.length/2),row=S.streets.find(g=>g.row===mid),col=S.streets.find(g=>g.col===midC);
   S.gates={W:row.pts[0],E:row.pts[row.pts.length-1],N:col.pts[0],S:col.pts[col.pts.length-1],row:mid,col:midC};
-  if((kind==='city'&&!(M&&!mcore))||kind==='airfield'){   // every site settlementLayout may pick for the airport (a metro's is in its core)
-    const gy0=roadYs[0]-ext,gy1=roadYs[roadYs.length-1]+ext,ccx=(roadXs[0]+roadXs[roadXs.length-1])/2,P=150;
-    for(const c of[{x:ccx+1200,y:gy0-400-AIR_H},{x:ccx-1200-AIR_W,y:gy0-400-AIR_H},{x:ccx+1200,y:gy1+400},{x:ccx-1200-AIR_W,y:gy1+400}])S.pads.push({x:c.x-P,y:c.y-P,w:AIR_W+2*P,h:AIR_H+2*P});
+  S.air=airportPlan(S);
+  if(S.air){   // every site settlementLayout may pick for the airport (a metro's is in its core)
+    const A=S.air,gy0=roadYs[0]-ext,gy1=roadYs[roadYs.length-1]+ext,ccx=(roadXs[0]+roadXs[roadXs.length-1])/2,P=150;
+    for(const c of airportSites(A,gy0,gy1,ccx))S.pads.push({x:c.x-P,y:c.y-P,w:A.W+2*P,h:A.H+2*P});
   }
   if(SETTLE.size>4000)SETTLE.clear();
   SETTLE.set(key,S);return S;
@@ -626,7 +753,7 @@ function* buildRoadNetwork(S,rng){
   if(airport.lotGate){
     const a=airport.lotEnd,g=airport.lotGate,dir=airport.flip?1:-1,b={x:g.x,y:g.y+dir*40},n=Math.max(3,Math.ceil(Math.hypot(b.x-a.x,b.y-a.y)/40)),pts=[];
     for(let i=0;i<=n;i++){const t=i/n;pts.push({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t});}
-    roadPaths.push({pts,width:84,kind:'local',name:airport.name.replace(/ AIRPORT$/,'')+' AIRPORT DRIVE'});
+    roadPaths.push({pts,width:84,kind:'local',name:UNIT.S.name+(airport.tier==='field'?' AIRFIELD ROAD':' AIRPORT DRIVE')});
   }
   if(S.metro)yield* buildMetroGrid(S,rng);
   // Side streets branch off the arterials into each district.
@@ -1040,11 +1167,8 @@ function addBuilding(b){
 function buildCity(S){runGen(buildCityG(S));}
 function* buildCityG(S){
   const palettes=['#78858a','#8c9694','#9a8d7d','#6f8289','#a19a8c','#727c80','#8a887e','#67777a'];
-  if(airport.w>0){   // airfield terminal, control tower and hangar
-    addBuilding({...apR(400,1550,1000,400),color:'#b4b9b2',levels:2,roof:.5,kind:'block',front:airport.flip?1:0});
-    addBuilding({...apR(1520,1560,100,100),color:'#c0c7bd',levels:6,roof:.5,kind:'tower'});
-    addBuilding({...apR(1760,1480,640,460),color:'#8f9a99',levels:1,roof:.5,kind:'warehouse',H:120});
-    addBuilding({...apR(2520,1480,560,420),color:'#9a948a',levels:1,roof:.5,kind:'warehouse',H:110});
+  if(airport.w>0){   // the airport's own buildings, as its plan lays them out: terminal or club house, tower, hangars, sheds
+    for(const q of UNIT.S.air.bld){const{x,y,w,h,front,pier,hall,...o}=q;addBuilding({...apR(x,y,w,h),...o,...(front!==undefined?{front:airport.flip?front^1:front}:{})});}
     if(airport.lot)addParking(airport.lot,rand,{occ:.5,airport:true});
   }
   yield 'ap';
@@ -1345,7 +1469,7 @@ function addRamp(x,y,h,len,wid,height,o={}){
 }
 function placeRamps(S,rr){
   const cap=S.kind==='city'?10:S.kind==='town'?5:S.kind==='airfield'?3:2;
-  if(airport.w>0){const a=apR(4700,1650),b=apR(6000,1550);addRamp(a.x,a.y,0,110,44,40);addRamp(b.x,b.y,Math.PI,110,44,40);}
+  if(airport.w>0)for(const q of S.air.ramps){const p=apR(q.dx,q.dy);addRamp(p.x,p.y,q.a,110,44,40);}
   if(yard.w>0)for(let i=0;i<2;i++)addRamp(yard.x+250+rr()*(yard.w-500),yard.y+250+rr()*(yard.h-500),rr()*6.28,110+rr()*20,46,38+rr()*8);
   for(const p of parks)for(let t=0;t<6;t++)if(addRamp(p.x+120+rr()*(p.w-240),p.y+120+rr()*(p.h-240),rr()*6.28,100,40,30+rr()*12))break;
   for(let t=0;t<900&&RAMPS.filter(r=>!r.style).length<cap;t++){
@@ -1492,13 +1616,11 @@ function seedParked(S){
     }
   }
   if(airport.w>0){
-    const at=(dx,dy)=>apR(dx,dy),q=at(1000,500);parkCar('plane',q.x,q.y,0);   // lined up at the start of the runway
-    // on the apron between the taxiway and the hangars: light aircraft and (at a city's airport, or
-    // now and then at a field) business jets; helicopters on their pads past the hangars
-    const city=airport.name.endsWith(' AIRPORT'),jets=city?1+(rand()<.5?1:0):rand()<.45?1:0,planes=1+(rand()<.6?1:0);
-    let x=1900;const out=airport.flip?Math.PI/2:-Math.PI/2;   // noses toward the taxiway
-    for(let k=0;k<planes;k++){x+=75;const p=at(x,1250);parkCar('plane',p.x,p.y,out,pick(['#e2e7e8','#e9e2d1','#d9e1e6','#f0e6c8'],rand));x+=75;}
-    for(let k=0;k<jets;k++){x+=100;const p=at(x,1280);parkCar('jet',p.x,p.y,out,pick(['#eef0f0','#e8e4da','#dfe6ea','#2b343b'],rand));x+=100;}
+    // where the plan parks them: light aircraft and business jets on the apron, noses toward the
+    // taxiway, and (at an international airport) jets at the piers' stands; the runways are clear
+    const out=airport.flip?Math.PI/2:-Math.PI/2,head={out,in:-out,e:0,w:Math.PI};
+    for(const q of UNIT.S.air.spots){const p=apR(q.dx,q.dy);
+      parkCar(q.type,p.x,p.y,head[q.a],q.type==='jet'?pick(['#eef0f0','#e8e4da','#dfe6ea','#2b343b'],rand):pick(['#e2e7e8','#e9e2d1','#d9e1e6','#f0e6c8'],rand));}
     for(const[k,P]of airport.pads.entries()){if(k===0||rand()<.85)parkCar('heli',P.x+P.w/2,P.y+P.h/2,Math.PI/2,pick(['#c23b32','#2f5d8a','#e8c547','#eef0f0','#2f3a40','#3f7a52'],rand));}
   }
   const lot=S.spawn&&airport.lot&&LOTS.find(l=>l.airport);
@@ -2100,7 +2222,9 @@ function* buildPropsG(){
 // SETTLEMENT LAYOUT: downtown grid, civic plaza, parks, industrial yard,
 // airfield and the district hubs the arterials will join up.
 // ===========================================================================
-const AIR_W=7400,AIR_H=2300;
+// the four sites an airport may take: beside the town on its north or south side, east or west
+// of the street that leaves by the middle, clear of the highway; the terminal side faces the town
+function airportSites(A,gy0,gy1,ccx){return[{x:ccx+1200,y:gy0-400-A.H,flip:false},{x:ccx-1200-A.W,y:gy0-400-A.H,flip:false},{x:ccx+1200,y:gy1+400,flip:true},{x:ccx-1200-A.W,y:gy1+400,flip:true}];}
 // A rect in airport coordinates (x along the runway, y from the runway side toward the terminal).
 function apR(dx,dy,w=0,h=0){return{x:airport.x+dx,y:airport.flip?airport.y+airport.h-dy-h:airport.y+dy,w,h};}
 function settlementLayout(S,rng){
@@ -2122,19 +2246,23 @@ function settlementLayout(S,rng){
   const B=UNIT.box,inner={x:B.x+300,y:B.y+300,w:B.w-600,h:B.h-600},forbidden=[dtBox];
   const free=(r,pad)=>inRect(r.x,r.y,inner)&&inRect(r.x+r.w,r.y+r.h,inner)&&!forbidden.some(f=>rectsOverlap(r,f,pad))&&!parks.some(p=>rectsOverlap(r,p,pad))&&rectClearOfRoads(r.x,r.y,r.w,r.h,90);
   const placeRect=(w,h,pad)=>{for(let t=0;t<300;t++){const r={x:inner.x+rng()*(inner.w-w),y:inner.y+rng()*(inner.h-h),w,h};if(free(r,pad))return r;}return null;};
-  if(S.kind==='airfield'||(S.kind==='city'&&!(S.metro&&S.metro.role==='sat'))){   // every city has its airport on the edge of town (a metro: its core)
-    // a 680 m runway, beside the town on its north or south side, clear of the highway
-    // that leaves by the middle street; the terminal side faces the town.
-    const aw=AIR_W,ah=AIR_H,gy0=roadYs[0]-S.ext,gy1=roadYs[roadYs.length-1]+S.ext,ccx=(roadXs[0]+roadXs[roadXs.length-1])/2;
-    const cands=[{x:ccx+1200,y:gy0-400-ah,flip:false},{x:ccx-1200-aw,y:gy0-400-ah,flip:false},{x:ccx+1200,y:gy1+400,flip:true},{x:ccx-1200-aw,y:gy1+400,flip:true}],start=Math.floor(rng()*4);
-    for(let k=0;k<4;k++){const c=cands[(start+k)%4],r={x:c.x,y:c.y,w:aw,h:ah};if(free(r,60)){Object.assign(airport,r,{flip:c.flip});break;}}
-    if(airport.w>0){airport.name=S.kind==='city'?S.name+' AIRPORT':S.name;RUNWAYS.push(apR(300,350,6800,300),apR(700,900,6000,150));forbidden.push(airport);
-      airport.pads=[apR(3310,1180,180,180),apR(3610,1180,180,180)];   // helipads past the hangars
+  if(S.air){   // every city has its airport on the edge of town (a metro: its core), sized by its tier
+    const A=S.air,gy0=roadYs[0]-S.ext,gy1=roadYs[roadYs.length-1]+S.ext,ccx=(roadXs[0]+roadXs[roadXs.length-1])/2;
+    const cands=airportSites(A,gy0,gy1,ccx),start=Math.floor(rng()*4);
+    for(let k=0;k<4;k++){const c=cands[(start+k)%4],r={x:c.x,y:c.y,w:A.W,h:A.H};if(free(r,60)){Object.assign(airport,r,{flip:c.flip});break;}}
+    if(airport.w>0){
+      airport.tier=A.tier;
+      airport.name=A.tier==='intl'?S.name+' INTERNATIONAL AIRPORT':A.tier==='regional'?S.name+' AIRPORT':S.kind==='city'?S.name+' AIRFIELD':S.name;
+      airport.runways=A.runways.map(q=>apR(q.x,q.y,q.w,q.h));airport.taxiways=A.taxiways.map(q=>apR(q.x,q.y,q.w,q.h));
+      RUNWAYS.push(...airport.runways,...airport.taxiways);forbidden.push(airport);
+      airport.pads=A.pads.map(q=>apR(q.x,q.y,q.w,q.h));   // helipads
+      airport.masts=A.masts.map(q=>apR(q.dx,q.dy));         // apron floodlight masts
       // the car park: on the town-side strip of the airport, where one of the downtown streets
       // runs out toward it, so a short drive joins the two (airfields too far from the grid have none)
       const edgeY=airport.flip?airport.y:airport.y+airport.h,ends=S.streets.filter(g=>g.col!==undefined&&g.col!==S.gates.col).map(g=>airport.flip?g.pts[g.pts.length-1]:g.pts[0]);
-      let best=null;for(const e of ends){const cx=clamp(e.x,airport.x+500,airport.x+airport.w-500),d=Math.hypot(cx-e.x,edgeY-e.y);if(d<900&&(!best||d<best.d))best={d,e,cx};}
-      if(best){const lot=apR(0,1990,800,290);lot.x=best.cx-400;airport.lot=lot;airport.lotEnd=best.e;airport.lotGate={x:best.cx,y:edgeY};}
+      const LT=A.lot,lm=Math.max(500,LT.w/2+120);
+      let best=null;for(const e of ends){const cx=clamp(e.x,airport.x+lm,airport.x+airport.w-lm),d=Math.hypot(cx-e.x,edgeY-e.y);if(d<900&&(!best||d<best.d))best={d,e,cx};}
+      if(best){const lot=apR(0,LT.dy,LT.w,LT.h);lot.x=best.cx-LT.w/2;airport.lot=lot;airport.lotEnd=best.e;airport.lotGate={x:best.cx,y:edgeY};}
     }
   }
   if((S.kind==='city'&&rng()<.75)||(S.kind==='town'&&rng()<.3)){

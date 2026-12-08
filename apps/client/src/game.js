@@ -1482,7 +1482,7 @@ function drawFarTowns(c){
 // shows you white or red by your glide angle (day too), blue taxiway edges, green helipad rings,
 // floodlit aprons and a rotating white/green beacon on the control tower.
 function airportSurfaces(A){
-  const out=[[A.x,A.y,A.w,A.h,1.6,'#8e9696',1,'slabs',64/90]],R=A.runway,TW=A.taxiway;
+  const out=[[A.x,A.y,A.w,A.h,1.6,'#8e9696',1,'slabs',64/90]];
   for(const P of A.pads){   // helipad: concrete square, yellow border, white H
     const cx=P.x+P.w/2,cy=P.y+P.h/2;
     out.push([P.x,P.y,P.w,P.h,2.3,'#a8aba5',4,'concrete',64/40],
@@ -1490,11 +1490,15 @@ function airportSurfaces(A){
       [cx-34,cy-45,14,90,3.05,'#f0eddb',9],[cx+20,cy-45,14,90,3.05,'#f0eddb',9],[cx-20,cy-7,40,14,3.05,'#f0eddb',9]);
   }
   // runway: edge lines, centreline dashes, threshold bars at both ends; a taxiway with its yellow line
-  const cyR=R.y+R.h/2,n=Math.floor((R.w-900)/300),bars=[];
-  for(const x0 of[R.x+60,R.x+R.w-60-110])for(let k=0;k<8;k++){const off=(k-3.5)*(R.h-60)/8;bars.push([x0,cyR+off-8,110,14,3.1,'#f0eddb',9]);}
-  out.push([R.x,R.y,R.w,R.h,2.6,'#353e41',5,'asphalt',64/60],[TW.x,TW.y,TW.w,TW.h,2.6,'#465052',5,'asphalt',64/60],
-    [R.x+20,R.y+12,R.w-40,4,3.1,'#e0e2d8',9],[R.x+20,R.y+R.h-16,R.w-40,4,3.1,'#e0e2d8',9],...bars,
-    ...Array.from({length:n},(_,i)=>[R.x+450+i*300,cyR-4,150,8,3.1,'#f0eddb',9]),[TW.x+20,TW.y+TW.h/2-2,TW.w-40,4,3.1,'#d6b13c',9]);
+  // (a small field's strip has fewer threshold bars and shorter dashes)
+  for(const TW of A.taxiways)out.push([TW.x,TW.y,TW.w,TW.h,2.6,'#465052',5,'asphalt',64/60],[TW.x+20,TW.y+TW.h/2-2,TW.w-40,4,3.1,'#d6b13c',9]);
+  for(const R of A.runways){
+    const cyR=R.y+R.h/2,nb=R.h<260?6:8,dash=R.h<260?100:150,n=Math.floor((R.w-900)/300),bars=[];
+    for(const x0 of[R.x+60,R.x+R.w-60-110])for(let k=0;k<nb;k++){const off=(k-(nb-1)/2)*(R.h-60)/nb;bars.push([x0,cyR+off-8,110,14,3.1,'#f0eddb',9]);}
+    out.push([R.x,R.y,R.w,R.h,2.6,'#353e41',5,'asphalt',64/60],
+      [R.x+20,R.y+12,R.w-40,4,3.1,'#e0e2d8',9],[R.x+20,R.y+R.h-16,R.w-40,4,3.1,'#e0e2d8',9],...bars,
+      ...Array.from({length:n},(_,i)=>[R.x+450+i*300,cyR-4,dash,8,3.1,'#f0eddb',9]));
+  }
   return out;
 }
 // Light types: 0 edge, 1 threshold/end (a = end −1 west / +1 east), 2 centreline (a = s from the
@@ -1503,29 +1507,37 @@ function airportSurfaces(A){
 // 10 floodlight, 11 rotating beacon.
 const AP_SPAN=2400;   // approach lights reach 240 m out from each threshold
 function airportOf(A,items){
-  const R=A.runway,TW=A.taxiway,cy=R.y+R.h/2,L=[],posts=[],masts=[];
-  const add=(x,y,t,a=0,b=0,z)=>L.push({x,y,z:z??terrainHeight(x,y)+3,t,a,b});
-  const ne=Math.round(R.w/200);for(let i=0;i<=ne;i++){const x=R.x+R.w*i/ne;add(x,R.y+6,0);add(x,R.y+R.h-6,0);}
-  for(const e of[-1,1]){const tx=e<0?R.x:R.x+R.w;for(let k=0;k<=10;k++)add(tx,R.y+15+k*(R.h-30)/10,1,e);}
-  for(let s=100;s<R.w;s+=100)add(R.x+s,cy,2,s);
-  for(const e of[-1,1])for(let s=100;s<=900;s+=100){const x=e<0?R.x+s:R.x+R.w-s;for(const side of[-1,1])for(let j=0;j<3;j++)add(x,cy+side*(30+j*6),3);}
-  const papiSide=A.flip?1:-1,papiEdge=papiSide<0?R.y:R.y+R.h;   // away from the taxiway
-  for(const e of[-1,1]){
-    const tx=e<0?R.x:R.x+R.w,tz=terrainHeight(tx,cy);
-    for(let s=200;s<=AP_SPAN;s+=200){   // the approach lights stay level with the threshold, on posts
-      const x=tx+e*s,g=terrainHeight(x,cy),z=Math.max(tz,g,terrainHeight(x,cy-64),terrainHeight(x,cy+64))+5;   // level with the threshold, clear of the ground under the whole bar
-      for(let j=-2;j<=2;j++)add(x,cy+j*7,4,0,0,z);
-      if(s===1000)for(const j of[-6,-5,-4,-3,3,4,5,6])add(x,cy+j*10,4,0,0,z);
-      if(s<=600)for(const side of[-1,1])for(let j=0;j<3;j++)add(x,cy+side*(40+j*7),5,0,0,z);
-      if(s>=1200)add(x,cy,6,(AP_SPAN-s)/200,0,z+5);
-      posts.push({x,y:cy,g,z,w:s===1000?124:s<=600?110:32});
+  const L=[],posts=[],masts=[],field=A.tier==='field';
+  const add=(x,y,t,a=0,b=0,z,R)=>L.push({x,y,z:z??terrainHeight(x,y)+3,t,a,b,R});
+  // each runway: edge lights, threshold/end bars and PAPI; a jet runway also gets centreline and
+  // touchdown-zone lights and the approach light system (a small field's strip has none of those)
+  for(const R of A.runways){
+    const cy=R.y+R.h/2;
+    const ne=Math.round(R.w/200);for(let i=0;i<=ne;i++){const x=R.x+R.w*i/ne;add(x,R.y+6,0);add(x,R.y+R.h-6,0);}
+    for(const e of[-1,1]){const tx=e<0?R.x:R.x+R.w,nt=field?6:10;for(let k=0;k<=nt;k++)add(tx,R.y+15+k*(R.h-30)/nt,1,e,0,undefined,R);}
+    if(!field){
+      for(let s=100;s<R.w;s+=100)add(R.x+s,cy,2,s,0,undefined,R);
+      for(const e of[-1,1])for(let s=100;s<=900;s+=100){const x=e<0?R.x+s:R.x+R.w-s;for(const side of[-1,1])for(let j=0;j<3;j++)add(x,cy+side*(30+j*6),3);}
     }
-    for(let i=0;i<4;i++)add(tx-e*900,papiEdge+papiSide*(40+i*30),7,3.5-i/3,e,tz+6);
+    const papiSide=A.flip?1:-1,papiEdge=papiSide<0?R.y:R.y+R.h;   // away from the taxiway
+    for(const e of[-1,1]){
+      const tx=e<0?R.x:R.x+R.w,tz=terrainHeight(tx,cy);
+      if(!field)for(let s=200;s<=AP_SPAN;s+=200){   // the approach lights stay level with the threshold, on posts
+        const x=tx+e*s,g=terrainHeight(x,cy),z=Math.max(tz,g,terrainHeight(x,cy-64),terrainHeight(x,cy+64))+5;   // level with the threshold, clear of the ground under the whole bar
+        for(let j=-2;j<=2;j++)add(x,cy+j*7,4,0,0,z);
+        if(s===1000)for(const j of[-6,-5,-4,-3,3,4,5,6])add(x,cy+j*10,4,0,0,z);
+        if(s<=600)for(const side of[-1,1])for(let j=0;j<3;j++)add(x,cy+side*(40+j*7),5,0,0,z);
+        if(s>=1200)add(x,cy,6,(AP_SPAN-s)/200,0,z+5);
+        posts.push({x,y:cy,g,z,w:s===1000?124:s<=600?110:32});
+      }
+      const pd=field?Math.min(600,R.w*.15):900;
+      for(let i=0;i<4;i++)add(tx-e*pd,papiEdge+papiSide*(40+i*30),7,3.5-i/3,e,tz+6);
+    }
   }
-  const nt=Math.round(TW.w/200);for(let i=0;i<=nt;i++){const x=TW.x+TW.w*i/nt;add(x,TW.y+4,8);add(x,TW.y+TW.h-4,8);}
+  for(const TW of A.taxiways){const nt=Math.round(TW.w/200);for(let i=0;i<=nt;i++){const x=TW.x+TW.w*i/nt;add(x,TW.y+4,8);add(x,TW.y+TW.h-4,8);}}
   for(const P of A.pads)for(let k=0;k<12;k++){const a=k/12*Math.PI*2;add(P.x+P.w/2+Math.cos(a)*P.w*.47,P.y+P.h/2+Math.sin(a)*P.h*.47,9);}
-  for(const dx of[500,1700,3100,4600,6200]){   // apron floodlight masts along the back of the apron, clear of parked aircraft and the helipads
-    const x=A.x+dx,y=A.flip?A.y+A.h-1440:A.y+1440,g=terrainHeight(x,y);masts.push({x,y,g});add(x,y,10,0,0,g+252);
+  for(const M of A.masts){   // apron floodlight masts where the plan stood them, clear of parked aircraft and the helipads
+    const g=terrainHeight(M.x,M.y);masts.push({x:M.x,y:M.y,g});add(M.x,M.y,10,0,0,g+252);
   }
   const twr=items.find(f=>f.tower&&inRect(f.cx,f.cy,A,0));
   if(twr)add(twr.x+12,twr.y+12,11,0,0,twr.top+8);
@@ -1563,7 +1575,7 @@ function drawAirportGround(c){
 function drawAirportLights(c){
   const t=performance.now(),R=Math.max(farReach,DRAW_FAR),on=env.night>.25||wx.fog>.3||wx.storm>.3;
   for(const[ap,k]of AP_VIS){
-    const A=ap.A,Rw=A.runway,mid=Rw.x+Rw.w/2,fromW=c.x<mid;   // the end you're coming in to
+    const A=ap.A;
     // approach light posts and crossarms, floodlight masts (structures: seen by day too)
     for(const P of ap.posts){const d=Math.hypot(P.x-c.x,P.y-c.y);if(d>2600||!inFrustum(P.x,P.y,P.w))continue;
       worldBox(P,0,2.4,2.4,P.g,P.z-1,AP_COL.post);worldBox(P,0,2.2,P.w,P.z-1.6,P.z-.6,AP_COL.post);}
@@ -1577,8 +1589,8 @@ function drawAirportLights(c){
       let col,size=2.6,px=1.6;
       switch(ty){
         case 0:col=AP_COL.edge;break;
-        case 1:col=(c.x-(l.a<0?Rw.x:Rw.x+Rw.w))*l.a>0?AP_COL.green:AP_COL.red;size=3;break;
-        case 2:{const s=fromW?l.a:Rw.w-l.a,far=Rw.w-s;col=far<300?AP_COL.red:far<900&&(Math.round(s/100)&1)?AP_COL.red:AP_COL.white;size=2.2;px=1.3;break;}
+        case 1:{const Rw=l.R;col=(c.x-(l.a<0?Rw.x:Rw.x+Rw.w))*l.a>0?AP_COL.green:AP_COL.red;size=3;break;}
+        case 2:{const Rw=l.R,s=c.x<Rw.x+Rw.w/2?l.a:Rw.w-l.a,far=Rw.w-s;col=far<300?AP_COL.red:far<900&&(Math.round(s/100)&1)?AP_COL.red:AP_COL.white;size=2.2;px=1.3;break;}
         case 3:col=AP_COL.white;size=2;px=1.2;break;
         case 4:col=AP_COL.als;size=3.6;px=1.8;break;
         case 5:col=AP_COL.red;size=3;px=1.6;break;
@@ -3332,8 +3344,9 @@ function drawObjects(c) {
     // Third-person: your vehicle is world geometry. First-person: the cockpit overlay replaces it.
     if ((cameraMode === 'first' && v === currentVehicle) || (cameraMode === 'first' && v === tt)) continue;
     const d2 = dist2(v.x, v.y); if (!inFrustum(v.x, v.y, 150) || d2 > 7000 * 7000) continue;
-    // distance detail, faded: parked cars drop out first, everything else becomes a body-coloured block
-    const d = Math.sqrt(d2), out = (v.dormant ? 1 - smooth01((d - 2300) / 300) : 1) * (1 - smooth01((d - 6300) / 700)), kb = isAir(v.type) ? out : out * (1 - smooth01((d - 1750) / 150));
+    // distance detail, faded: parked cars drop out first (parked aircraft stay, so an airfield shows
+    // its planes from the air), everything else becomes a body-coloured block
+    const d = Math.sqrt(d2), out = (v.dormant && !isAir(v.type) ? 1 - smooth01((d - 2300) / 300) : 1) * (1 - smooth01((d - 6300) / 700)), kb = isAir(v.type) ? out : out * (1 - smooth01((d - 1750) / 150));
     if (kb < out && doorOpen(kb, out)) { const s = TYPES[v.type], z = (v.z ?? groundZ(v.x, v.y)) + (v.alt || 0); const hh = v.type === 'bus' || v.type === 'truck' ? 30 : v.type === 'van' ? 20 : 13; worldBox(v, v.a, s.length, s.width, z + 2, z + hh, v.color || '#888', shade(v.color || '#888', .7)); }
     if (doorOpen(0, kb)) drawVehicle(v, night, c, d2 < 1050 * 1050);
     doorClose();

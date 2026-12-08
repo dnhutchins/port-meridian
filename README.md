@@ -1,4 +1,4 @@
-# Port Meridian v16.5
+# Port Meridian v16.6
 
 A procedurally generated, GTA III–style world in the browser, playable solo or with friends. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world, on the server and in every browser.
 
@@ -17,9 +17,9 @@ Coming from 12.x, that's all. From an older version, see [Upgrading](#upgrading)
 ## The world
 
 - **No edges.** Places sit on a seeded lattice about 3 km apart, each shifted a little off the grid. You always start in **Port Meridian**, just back in town: standing by your red coupe in the airport car park.
-  - **Cities** (30%): a 4–6 block downtown of mid-rises and towers (up to about 170 m), City Hall on its plaza, parks, malls, multi-storey car parks, two mechanics, races and ramps, usually an industrial yard, and an airport on the edge of town with a 680 m runway and a plane.
+  - **Cities** (30%): a 4–6 block downtown of mid-rises and towers (up to about 170 m), City Hall on its plaza, parks, malls, multi-storey car parks, two mechanics, races and ramps, usually an industrial yard, and an airport on the edge of town: a small field with a short strip, or the region's regional airport (see Airports by region).
   - **Towns** (32%): two or three blocks of shops and houses, a town hall and a mechanic.
-  - **Airfields** (14%): a small settlement beside its own airport.
+  - **Airfields** (14%): a small settlement beside its own field, with a slightly longer strip than a city's.
   - **Villages**: a crossroads with houses, often a green, sometimes a garage.
 - **Roads.** Every place connects to its four neighbours. Roads touching a city are highways ("HWY 42"), the rest country routes ("ROUTE 318"); out of town they have verges instead of pavements, and the highways narrow from four lanes to two with paved shoulders. Two-lane roads in the country have US-style passing zones in the centre line (double solid, solid beside broken for one direction, single broken for both), closing before bends, crests and junctions. Houses, yards and lots set back from the street are reached by gravel drives and branching dirt tracks.
 - **Land.** The country changes every few kilometres between four kinds of land: flat plains, rolling country, hills and high hill country with steep slopes, ridges and knolls (Port Meridian sits in the hills). Region names follow the land (WILLOW FLATS, FOX CRAGS). Towns are eased toward their own level so streets stay drivable, keeping more of the slope out in the suburbs than downtown; airports always get a level field; highways and country roads are graded through the hills on cuttings and embankments.
@@ -45,7 +45,8 @@ Coming from 12.x, that's all. From an older version, see [Upgrading](#upgrading)
 - **Airports from the air.** An airport's pavement, runway, taxiway and helipads are drawn at every distance, so you can pick out the field from 5 km away instead of watching it build itself as you come in. After dark and in fog or storms the runway lights up the way a real one does: white edge lights; threshold bars that show green from the approach and red from the runway; a centreline that turns red/white and then red toward the far end; touchdown-zone bars; an approach light system on posts reaching 240 m out, with a crossbar, red side rows and sequenced flashers running in toward the runway; PAPI (four lights left of the runway that show white or red by your glide angle: two and two is on the slope, and they're lit by day too); blue taxiway edges; green helipad rings; floodlit aprons and a rotating white/green beacon on the control tower. Airfield lights carry through fog much further than anything else.
 - **No popping.** Going from far to near, detail fades on rather than switching: the far blocks hand over to the detailed buildings around 800–880 m, houses and roadside buildings to their blocks further in, and trees, lamps, ramps and cars fade out at the end of their range. A town that has just finished loading fades its detail on over about a second and a half. (The software renderer switches instead.)
 - **Airport car parks.** Where a downtown street runs out toward a city's airport, it carries on as the airport drive into a car park on the airport grounds, half full.
-- **Aviation.** Airports keep a mix: a light aircraft lined up on the runway and more on the apron, business jets at a city's airport (now and then at a field), and helicopters on two helipads past the hangars.
+- **Airports by region.** Every 12 km region has one jet airport. A metro's core has an **international airport**: two staggered parallel runways of 840–920 m, each with its own taxiway, a terminal hall with a taller centre block and two to four piers out across the apron (airliners parked down both sides), a tall control tower, cargo and maintenance sheds with a small-aircraft apron, helipads and a big car park. A region without a metro has one city with a **regional airport**: a 600–680 m runway with a full taxiway, terminal and tower, two to four hangars, sometimes a cargo shed or fire station, and helipads. Every other city and every airfield has a **small field**: a 340–560 m strip with a part taxiway, a club house, one to five hangars (sometimes a row of T-hangars), perhaps a small tower and a helipad. Each airport is laid out from its own roll (runway length, which end the buildings start from, their order, number and sizes), so no two look alike. Small fields have runway edge, threshold and PAPI lights only; the jet runways also have centreline, touchdown-zone and approach lights.
+- **Aviation.** Light aircraft and business jets park on the apron, noses to the taxiway, with airliners at an international's piers and helicopters on the helipads. The runways are kept clear: nothing is parked on them. Parked aircraft stay in view out to about 600 m, so from the air you can see an airfield's planes before you're overhead.
   - **Planes and jets** have a throttle lever: W pushes it up, S pulls it back, and it stays where you leave it, so you can throttle up and cruise. Hold Space to climb once you're fast enough (about 40 km/h for the Skyhopper, 90 km/h for the Swift jet), X to descend; level flight holds its height, and below stall speed you sink. On the ground with the lever closed, S brakes and then taxis backwards. The jet is fast (about 410 km/h) and climbs to 380 m, but needs room to turn.
   - **Helicopters** lift off with Space, fly forward and back on W/S, turn on the spot with A/D, come down with X, and hover wherever you leave them. They can land anywhere.
   - Aircraft keep their height above sea level, so hills rise to meet you; fly into one fast and it hurts.
@@ -132,7 +133,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v16.5` | Local image tags |
+| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v16.6` | Local image tags |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | Containers are `<prefix>-server` and `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Client and server ports (host mode listens on them directly) |
@@ -166,6 +167,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 ## Upgrading
 
+- **From 16.5 to 16.6:** extract into a fresh folder, copy `.env.docker` (and music), build, run, and restart the server with the client (protocol `25`, generator `23`: airports are laid out anew, so a 16.5 tab is asked to reload). Airport grounds changed size and town layouts shifted around them, so clear race and jump records and ghosts again (same one-liner as below; profiles, garages, cash and stats carry over).
 - **From 16.4 to 16.5:** extract into a fresh folder, copy `.env.docker` (and music), build, run, and restart the server with the client (protocol `24`, generator `22`: towns are laid out to new, organic edges, so a 16.4 tab is asked to reload). Town race routes and stunt ramps moved, so clear race and jump records and ghosts (profiles, garages, cash and stats carry over):
   ```sh
   docker exec port-meridian-server node --no-warnings -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('/data/port-meridian.sqlite');console.log(db.prepare(\"DELETE FROM scores WHERE board LIKE 'jump:%' OR board LIKE 'race:%'\").run().changes,'records and',db.prepare('DELETE FROM ghosts').run().changes,'ghosts cleared')"

@@ -1,5 +1,22 @@
 # Changelog
 
+## v16.6 — Airports by region
+
+The plane from the early versions was still parked at the start of every runway, in the way of anyone taking off or landing, and every airport was the same 740 × 230 m copy: one runway, a terminal, a tower and two hangars in the same places.
+
+- **The runway plane is gone.** Nothing is parked on any runway now; aircraft stand on the apron, at the piers or on the helipads.
+- **Three sizes, by region.** Each 4 × 4 block of the lattice (12 km, the metros' blocks) is a region with one jet airport:
+  - **International** at a metro's core: two staggered parallel 840–920 m runways, each with its taxiway; a terminal hall (a taller centre block between two wings) with two to four piers out across the apron and airliners parked down both sides of them; an 11–14 storey control tower; cargo and maintenance sheds with a small-aircraft apron in front; helipads; a big car park. About 1 km × 420 m.
+  - **Regional** at one city in each region without a metro: a 600–680 m jet runway and full taxiway, terminal and tower, two to four hangars, sometimes a cargo shed and a fire station, helipads, the apron stunt ramps where there's room.
+  - **Small fields** at every other city (named "… AIRFIELD") and every airfield settlement: a 340–480 m strip (an airfield's own 440–560 m), 20–24 m wide, with a taxiway along part of it, a club house, one to five hangars or a row of T-hangars, sometimes a small tower and a helipad, one to three light aircraft and now and then a business jet.
+- **No two alike.** Each airport rolls its own layout: runway length and stagger, which end the buildings start from, their order, number, sizes and colours, where the tower stands, how many helipads, what's parked where.
+- **Lighting to match.** Small fields have runway edge and threshold lights and PAPI only (no centreline, touchdown zone or approach lights); the jet runways keep the full set, on each runway at an international. Floodlight masts stand where each layout leaves room.
+- **Parked aircraft stay visible from the air** out to about 600 m (they used to drop out with parked cars at 250 m).
+- Port Meridian's airport is now **Port Meridian International**; you still start in its car park.
+- Test tidy-up: the street-lamp test now checks the overall share of lamps off their area's kind (8%) rather than holding every area to 80%, which a single street could tip by chance.
+- Test tidy-ups for the new layouts: the roof-landing tests pick a free-standing building (the biggest flat roof is now a terminal section joined to its wings), and the police-jacking test parks your coupe out of the way (arriving units now come up that street and could shove it into reach).
+- **Protocol 25, generator 23:** client and server must both be 16.6. Airport grounds changed size, and town layouts shifted around them: clear race and jump records and ghosts (README → Upgrading).
+
 ## v16.5 — Organic town edges
 
 From the air, towns read as rectangles: their streets, houses and the land they're levelled to all ran out to the edges of each town's box and stopped on a ruled line.

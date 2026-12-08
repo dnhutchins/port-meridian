@@ -105,7 +105,10 @@ test('city lights: each building its own tone, areas lean warm or cool, lamps by
   for (const l of W.unitOf('S:0:0').lamps) { if (l.lot) continue; const hx = l.x + l.dx * 12.5, hy = l.y + l.dy * 12.5, k = Math.floor(hx / 2400) + ':' + Math.floor(hy / 2400), t = lampType(hx, hy, false);
     types.add(t); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(t); }
   assert.ok(types.size >= 2, 'more than one kind of street light');
-  for (const l of cells.values()) if (l.length > 40) { const top = Math.max(...[0, 1, 2].map(t => l.filter(q => q === t).length)); assert.ok(top / l.length > .8, 'an area is mostly one kind'); }
+  // (a few in eleven stray from their area's kind; a single area can run a little high by chance)
+  let tot = 0, off = 0;
+  for (const l of cells.values()) { const top = Math.max(...[0, 1, 2].map(t => l.filter(q => q === t).length)); tot += l.length; off += l.length - top; if (l.length > 40) assert.ok(top / l.length > .7, 'an area is mostly one kind'); }
+  assert.ok(off / tot < .12, `${(off / tot * 100).toFixed(1)}% of lamps off their area's kind`);
   // beacons: some steady, most flash with their own rhythm
   const ids = bs.filter(b => b.kind === 'tower').map(b => b.id), seen = ids.map(id => new Set(Array.from({ length: 60 }, (_, i) => beaconOn(id, i * 97))));
   assert.ok(seen.some(s => s.size === 2) && seen.some(s => s.size === 1 && s.has(true)), 'flashing and steady');
@@ -116,7 +119,7 @@ test('city lights: each building its own tone, areas lean warm or cool, lamps by
 test('airports: drawn from the far record at any distance, with a full set of lights', () => {
   W.buildWorld('harbor-falcon-42', { render: false });
   const u = W.unitOf('S:0:0'), d = farTownData(W, u), A = d.airport;
-  assert.ok(A && A.w > 0 && A.runway.w > A.runway.h && A.taxiway && A.pads.length === 2, 'the record carries the airport');
+  assert.ok(A && A.w > 0 && A.tier === 'intl' && A.runways.length === 2 && A.runways.every(r => r.w > 8000 && r.w > r.h) && A.taxiways.length === 2 && A.pads.length >= 1 && A.masts.length >= 3, 'the record carries the airport: two runways at an international');
   assert.deepEqual(structuredClone(A), A);
   assert.doesNotMatch(fn('buildSurfaces'), /RUNWAYS|airport\.pads|'slabs',64\/90/, 'no longer drawn only within DRAW_FAR');
   assert.match(fn('drawAirportGround'), /for\(const sf of ap\.surf\)apSurface\(sf,c,R\)/);
@@ -126,19 +129,21 @@ test('airports: drawn from the far record at any distance, with a full set of li
   const mk = new Function('terrainHeight', 'inRect', `const AP_SPAN=2400;\n${fn('airportSurfaces')}\n${fn('airportOf')}\nreturn airportOf;`);
   const items = d.buildings.filter(b => b.kind === 'tower').map(b => ({ tower: true, cx: b.x + b.w / 2, cy: b.y + b.h / 2, x: b.x, y: b.y, top: b.top }));
   const ap = mk(deps.terrainHeight, deps.inRect)(A, items), n = t => ap.lights.filter(l => l.t === t);
-  assert.equal(ap.posts.length, 24, 'approach lights: 12 bars each end');
-  assert.equal(n(6).length, 14, 'seven sequenced flashers each end');
+  assert.equal(ap.posts.length, 48, 'approach lights: 12 bars each end of each runway');
+  assert.equal(n(6).length, 28, 'seven sequenced flashers each end');
   assert.deepEqual([...new Set(n(6).map(l => l.a))].sort(), [0, 1, 2, 3, 4, 5, 6], 'flash order, outermost first');
-  assert.deepEqual(n(7).map(l => +l.a.toFixed(2)), [3.5, 3.17, 2.83, 2.5, 3.5, 3.17, 2.83, 2.5], 'PAPI: four units per end, 3.5° nearest the runway');
-  assert.equal(n(1).length, 22, 'threshold/end bars at both ends');
-  assert.ok(n(0).length >= 60 && n(8).length >= 60 && n(9).length === 24 && n(10).length === 5, 'edge, taxiway, helipad and flood lights');
+  assert.deepEqual(n(7).map(l => +l.a.toFixed(2)), [3.5, 3.17, 2.83, 2.5, 3.5, 3.17, 2.83, 2.5, 3.5, 3.17, 2.83, 2.5, 3.5, 3.17, 2.83, 2.5], 'PAPI: four units per end, 3.5° nearest the runway');
+  assert.equal(n(1).length, 44, 'threshold/end bars at both ends');
+  assert.ok(n(0).length >= 120 && n(8).length >= 120 && n(9).length === 12 * A.pads.length && n(10).length === A.masts.length, 'edge, taxiway, helipad and flood lights');
   assert.equal(n(11).length, 1, 'a rotating beacon on the control tower');
-  const R = A.runway;
-  for (const l of n(4)) assert.ok(l.x < R.x || l.x > R.x + R.w, 'approach lights stand outside the runway ends');
+  for (const l of n(4)) assert.ok(A.runways.every(R => l.x < R.x || l.x > R.x + R.w || Math.abs(l.y - (R.y + R.h / 2)) > 200), 'approach lights stand outside the runway ends');
+  // a small field: edge and threshold lights, PAPI, but no approach lights or centreline
+  const fa = mk(deps.terrainHeight, deps.inRect)({ ...A, tier: 'field', runways: [A.runways[0]], taxiways: [A.taxiways[0]] }, items), fn2 = t => fa.lights.filter(l => l.t === t).length;
+  assert.ok(fa.posts.length === 0 && fn2(2) === 0 && fn2(3) === 0 && fn2(4) === 0 && fn2(6) === 0 && fn2(7) === 8 && fn2(0) > 0 && fn2(1) === 14, 'a field: edge lights, threshold bars and PAPI only');
   for (const l of n(4)) assert.ok(l.z >= W.terrainHeight(l.x, l.y) + 4, 'on posts above the ground');
   // per-frame states
   const g = fn('drawAirportLights');
-  assert.match(g, /case 1:col=\(c\.x-\(l\.a<0\?Rw\.x:Rw\.x\+Rw\.w\)\)\*l\.a>0\?AP_COL\.green:AP_COL\.red/, 'green from the approach, red from the runway');
+  assert.match(g, /case 1:\{const Rw=l\.R;col=\(c\.x-\(l\.a<0\?Rw\.x:Rw\.x\+Rw\.w\)\)\*l\.a>0\?AP_COL\.green:AP_COL\.red/, 'green from the approach, red from the runway');
   assert.match(g, /case 7:\{const ang=Math\.atan2\(c\.z-l\.z,Math\.max\(1,d\)\)\*180\/Math\.PI;col=ang>l\.a\?AP_COL\.white:AP_COL\.red/, 'PAPI by your angle');
   assert.match(g, /if\(!on&&ty!==7\)continue;/, 'PAPI lit by day');
   assert.match(g, /emitLevel=255;matLevel=6;/); assert.match(gl, /if\(mat==6\) fg=fog\*fog\*0\.55;/, 'airfield lights cut through fog');

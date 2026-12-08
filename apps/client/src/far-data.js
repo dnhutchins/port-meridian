@@ -30,8 +30,10 @@ export function farTownData(W, u) {
     roads.push({ w: r.width, pts });
   }
   // the airport (flat pad, runway, taxiway, helipads): drawn from here at every distance
-  const A = u.layout && u.layout.airport, R = (u.layout && u.layout.RUNWAYS) || [];
+  // (one runway or two, each with its taxiway; the tier decides how much of the lighting it has)
+  const A = u.layout && u.layout.airport;
   const rect = q => ({ x: q.x, y: q.y, w: q.w, h: q.h });
-  const airport = A && A.w > 0 && R.length >= 2 ? { ...rect(A), flip: !!A.flip, pads: (A.pads || []).map(rect), runway: rect(R[0]), taxiway: rect(R[1]) } : null;
+  const airport = A && A.w > 0 && A.runways && A.runways.length ? { ...rect(A), flip: !!A.flip, tier: A.tier || 'regional', pads: (A.pads || []).map(rect),
+    runways: A.runways.map(rect), taxiways: (A.taxiways || []).map(rect), masts: (A.masts || []).map(p => ({ x: p.x, y: p.y })) } : null;
   return { key: u.key, buildings, lamps, roads, airport };
 }
