@@ -153,7 +153,7 @@ function lakeAt(ci,cj,k){
   const m=moistureAt(C.x,C.y),odds=k===0?(m<.22?.6:m<.42?.35:m<.7?.62:.92):(m<.22?.3:m<.42?.15:m<.7?.4:.8);
   if(r()<odds){
     const Rs=k?2600:5000,step=k?325:400,box={x:C.x-Rs-9000,y:C.y-Rs-9000,w:2*Rs+18000,h:2*Rs+18000};
-    const sets=settlementsNear(box,0),hws=highwaysNear(box,0);
+    const sets=settlementsNear(box,0),hws=trunksNear(box,0);
     const dry=(x,y,pad)=>sets.some(S=>rectDist(S.box,x,y)<pad)||nearRoadLine(hws,x,y,pad);
     let P=null,zP=Infinity;
     for(let gx=-Rs;gx<=Rs;gx+=step)for(let gy=-Rs;gy<=Rs;gy+=step){
@@ -182,11 +182,21 @@ const lakeCorner=v=>Math.floor(v/SET_CELL-.5);
 // all at once inside whichever generation step (or frame) first touches the terrain nearby: the
 // rivers the terrain in B can meet (from lakes within 2.2 km of it), and first the lakes those
 // rivers look for (1.8 km further).
-function* waterPrefetch(B){
+function* waterPrefetch(B,wide=false){
   const A={x:B.x-40300,y:B.y-40300,w:B.w+80600,h:B.h+80600};
   for(let ci=lakeCorner(A.x)-1;ci<=lakeCorner(A.x+A.w)+1;ci++)for(let cj=lakeCorner(A.y)-1;cj<=lakeCorner(A.y+A.h)+1;cj++)for(let k=0;k<5;k++)
     if(!LAKES.has(ci+','+cj+','+k)){lakeAt(ci,cj,k);yield;}
   for(const L of lakesNear({x:B.x-22300,y:B.y-22300,w:B.w+44600,h:B.h+44600}))if(!L.dry&&!RIVERS.has(L.key)){riverOf(L);yield;}
+  // then the country lanes and wind farms of the squares B's generation will read (lanes look for
+  // the lakes); ahead of the player (wide) also the grading of those roads and the highways'
+  const e=wide?2:1;
+  for(let i=Math.floor(B.x/SET_CELL)-e;i<=Math.floor((B.x+B.w)/SET_CELL)+e;i++)for(let j=Math.floor(B.y/SET_CELL)-e;j<=Math.floor((B.y+B.h)/SET_CELL)+e;j++){
+    for(const k of[0,1])if(!LANE_SK.has(hkey(i,j)*2+k)){lane(i,j,k);yield;}
+    if(!WINDS.has(hkey(i,j))){windFarm(i,j);yield;}
+    if(!wide)continue;
+    for(const k of[0,1]){const L=LANE_SK.get(hkey(i,j)*2+k);if(L&&!L.prof){roadGrade(L);yield;}}
+    for(const d of[0,1]){const H=highway(i,j,d);if(!H.prof){roadGrade(H);yield;}}
+  }
 }
 export function lakesNear(box,pad=0){
   const out=[];
@@ -360,14 +370,15 @@ function roadGrade(H){
   if(H.prof)return H;
   const pts=H.pts,n=pts.length,z=new Float64Array(n);
   for(let k=0;k<n;k++)z[k]=landHeight(pts[k].x,pts[k].y);
-  const ends=[z[0],z[n-1]];
+  const ends=H.lane?[gradeAt(H.ends[0],pts[0].x,pts[0].y),gradeAt(H.ends[1],pts[n-1].x,pts[n-1].y)]:[z[0],z[n-1]];   // a lane's ends sit level with the highways it joins
   for(const W of[22,14,8]){   // three box passes ≈ a gaussian over ±1 km
     const c=new Float64Array(n+1);for(let k=0;k<n;k++)c[k+1]=c[k]+z[k];
     for(let k=0;k<n;k++){const a=Math.max(0,k-W),b=Math.min(n-1,k+W);z[k]=(c[b+1]-c[a])/(b-a+1);}
   }
   // pin both ends to the towns' streets over the first and last 900 units
   let cum=0;for(let k=1;k<n;k++)cum+=Math.hypot(pts[k].x-pts[k-1].x,pts[k].y-pts[k-1].y);
-  let s=0;for(let k=0;k<n;k++){if(k)s+=Math.hypot(pts[k].x-pts[k-1].x,pts[k].y-pts[k-1].y);const wa=1-smooth01(s/900),wb=1-smooth01((cum-s)/900);z[k]+=(ends[0]-z[k])*wa+(ends[1]-z[k])*wb;}
+  const pin=H.lane?2200:900;   // a lane eases off a highway's embankment over 220 m
+  let s=0;for(let k=0;k<n;k++){if(k)s+=Math.hypot(pts[k].x-pts[k-1].x,pts[k].y-pts[k-1].y);const wa=1-smooth01(s/pin),wb=1-smooth01((cum-s)/pin);z[k]+=(ends[0]-z[k])*wa+(ends[1]-z[k])*wb;}
   // each cell keeps the range of point indices that could be nearest within reach of it
   // (one range: a road passes a cell once), packed as lo*65536+hi
   const grid=new Map(),R=H.width/2+HW_FLAT+HW_FMAX+HW_CELL;
@@ -643,10 +654,165 @@ function settlementsNear(box,pad=0){
   for(let i=i0;i<=i1;i++)for(let j=j0;j<=j1;j++){const S=settlement(i,j);if(rectsOverlap(S.box,box,pad))out.push(S);}
   return out;
 }
-function highwaysNear(box,pad=0){
+// trunk highways and country roads between settlements only (the lakes are placed against these)
+function trunksNear(box,pad=0){
   const out=[],i0=Math.round(box.x/SET_CELL)-2,i1=Math.round((box.x+box.w)/SET_CELL)+1,j0=Math.round(box.y/SET_CELL)-2,j1=Math.round((box.y+box.h)/SET_CELL)+1;
   for(let i=i0;i<=i1;i++)for(let j=j0;j<=j1;j++)for(const d of[0,1]){const H=highway(i,j,d);if(rectsOverlap(H.box,box,pad))out.push(H);}
   return out;
+}
+// every graded road near a box: the country lanes first, then the trunks (so where a lane tees
+// into a highway, the highway's own bed is graded last and keeps its level)
+function highwaysNear(box,pad=0,known=false){return[...lanesNear(box,pad,known),...trunksNear(box,pad)];}
+// BYWAYS: country lanes across the farmland between the highways. Each square of the lattice
+// (bounded by the four highways that join its corner settlements) gets none, one or two lanes,
+// each teeing off one side's highway and wandering across to the opposite side's. Two in one
+// square run the same way and keep well apart, so lanes never cross one another or a highway
+// except where they join it; they keep clear of towns and lakes (rivers they cross on an
+// embankment, as the highways do), and are graded into the land like the highways, each end
+// level with the highway it joins. A lane is its own unit, like a highway.
+const LANE_SK=new Map(),BYWAY_W=64;
+const LANE_SUFFIX=['LANE','ROAD','LANE','PIKE','ROAD','LANE','RUN','TRAIL','ROAD','LANE'];
+// a polyline resampled to ~45-unit steps along a Catmull-Rom spline through its points
+function splineRoad(raw){
+  const pts=[];
+  for(let k=0;k<raw.length-1;k++){
+    const p0=raw[Math.max(0,k-1)],p1=raw[k],p2=raw[k+1],p3=raw[Math.min(raw.length-1,k+2)],seg=Math.hypot(p2.x-p1.x,p2.y-p1.y),n=Math.max(1,Math.round(seg/45));
+    for(let m=0;m<n;m++){const t=m/n,t2=t*t,t3=t2*t;pts.push({
+      x:.5*(2*p1.x+(-p0.x+p2.x)*t+(2*p0.x-5*p1.x+4*p2.x-p3.x)*t2+(-p0.x+3*p1.x-3*p2.x+p3.x)*t3),
+      y:.5*(2*p1.y+(-p0.y+p2.y)*t+(2*p0.y-5*p1.y+4*p2.y-p3.y)*t2+(-p0.y+3*p1.y-3*p2.y+p3.y)*t3)});}
+  }
+  const e=raw[raw.length-1];pts.push({x:e.x,y:e.y});return pts;
+}
+// the point a fraction t along a highway, with its index and the unit tangent there
+function alongRoad(H,t){
+  const P=H.pts;let tot=0;for(let k=1;k<P.length;k++)tot+=Math.hypot(P[k].x-P[k-1].x,P[k].y-P[k-1].y);
+  let s=0,goal=tot*t;
+  for(let k=1;k<P.length;k++){const d=Math.hypot(P[k].x-P[k-1].x,P[k].y-P[k-1].y);if(s+d>=goal){const f=(goal-s)/(d||1);return{x:P[k-1].x+(P[k].x-P[k-1].x)*f,y:P[k-1].y+(P[k].y-P[k-1].y)*f,tx:(P[k].x-P[k-1].x)/(d||1),ty:(P[k].y-P[k-1].y)/(d||1),k};}s+=d;}
+  const n=P.length-1;return{x:P[n].x,y:P[n].y,tx:1,ty:0,k:n};
+}
+function lane(i,j,k){
+  const key=hkey(i,j)*2+k;if(LANE_SK.has(key))return LANE_SK.get(key);
+  let L=null;
+  const fr=rngFactory(seedOf(unitNum(8,i,j*2),0x1a2e));fr();fr();
+  const roll=fr(),ns=fr()<.5,cx=(i+.5)*SET_CELL,cy=(j+.5)*SET_CELL,moist=moistureAt(cx,cy);
+  const n=roll<(moist<.22?.55:.28)?0:roll<.8?1:2;
+  if(k<n){
+    const r=rngFactory(seedOf(unitNum(8,i,j*2+k),0x1a2f+k));r();r();
+    // the two highways it joins (top and bottom for a north–south lane, left and right for east–west)
+    // and the two it runs between (and must keep away from)
+    const HA=ns?highway(i,j,0):highway(i,j,1),HB=ns?highway(i,j+1,0):highway(i+1,j,1),side=ns?[highway(i,j,1),highway(i+1,j,1)]:[highway(i,j,0),highway(i,j+1,0)];
+    const span=n===2?(k?[.55,.85]:[.15,.45]):[.15,.85];
+    const sets=settlementsNear({x:i*SET_CELL-SET_CELL,y:j*SET_CELL-SET_CELL,w:3*SET_CELL,h:3*SET_CELL},0);
+    // clear of the towns: outside each box, or in its rural margin at least 40 m (+pad) outside the
+    // built-up footprint and off the airport's candidate sites (the town keeps lanes clear there)
+    const clearOfTowns=(p,pad=300)=>sets.every(S=>rectDist(S.box,p.x,p.y)>pad||(townInset(S,p.x,p.y)<-400-pad&&!S.pads.some(P=>inRect(p.x,p.y,P,150))&&!(S.metro&&inRect(p.x,p.y,S.box,-1500))));
+    const lakes=lakesNear({x:i*SET_CELL-6000,y:j*SET_CELL-6000,w:SET_CELL+12000,h:SET_CELL+12000},200);   // its own square and a margin
+    const lake=p=>lakes.some(Q=>Math.hypot(Q.x-p.x,Q.y-p.y)<Q.R+60&&landHeight(p.x,p.y)<Q.L+2);   // lakes and playas; rivers it crosses on an embankment
+    const nm=(pick(NAME_A,r)+' '+pick(LANE_SUFFIX,r)).toUpperCase();
+    // each end: a few tries along the open stretch of its highway, clear of the towns at either end
+    const endOn=H=>{for(let t=0;t<8;t++){const P=alongRoad(H,span[0]+r()*(span[1]-span[0]));if(clearOfTowns(P))return P;}return null;};
+    for(let attempt=0;attempt<6&&!L;attempt++){   // other ends, other bends, round a town or a lake
+    const amp0=(r()-.5)*.3,amp1=(r()-.5)*.1,PA=endOn(HA),PB=endOn(HB);if(!PA||!PB)continue;
+    {
+      // into the square, square off each highway
+      const inA=ns?(PB.y>PA.y?1:-1):(PB.x>PA.x?1:-1),nA={x:-PA.ty,y:PA.tx},nB={x:-PB.ty,y:PB.tx};
+      const sgn=(nv,dir)=>((ns?nv.y:nv.x)*dir>0?1:-1);const dA=sgn(nA,inA),dB=sgn(nB,-inA);
+      const uA={x:nA.x*dA,y:nA.y*dA},uB={x:nB.x*dB,y:nB.y*dB},lead=500;
+      const Q0={x:PA.x+uA.x*lead,y:PA.y+uA.y*lead},Q3={x:PB.x+uB.x*lead,y:PB.y+uB.y*lead},D=Math.hypot(Q3.x-Q0.x,Q3.y-Q0.y),px=-(Q3.y-Q0.y)/D,py=(Q3.x-Q0.x)/D;
+      for(const damp of[1,.5,0]){
+        const c1={x:Q0.x+uA.x*D*.3,y:Q0.y+uA.y*D*.3},c2={x:Q3.x+uB.x*D*.3,y:Q3.y+uB.y*D*.3},raw=[{x:PA.x,y:PA.y},{x:PA.x+uA.x*200,y:PA.y+uA.y*200}];
+        for(let m=0,N=Math.max(8,Math.round(D/320));m<=N;m++){
+          const t=m/N,u=1-t,o=(amp0*Math.sin(Math.PI*t)+amp1*Math.sin(3*Math.PI*t))*D*damp;
+          raw.push({x:u*u*u*Q0.x+3*u*u*t*c1.x+3*u*t*t*c2.x+t*t*t*Q3.x+px*o,y:u*u*u*Q0.y+3*u*u*t*c1.y+3*u*t*t*c2.y+t*t*t*Q3.y+py*o});
+        }
+        raw.push({x:PB.x+uB.x*200,y:PB.y+uB.y*200},{x:PB.x,y:PB.y});
+        const pts=splineRoad(raw);let ok=true;
+        const other=k===1?lane(i,j,0):null;
+        for(let q=0;q<pts.length&&ok;q+=4){   // every 18 m, the cheap tests first
+          const p=pts[q],end=Math.min(q,pts.length-1-q)*45;   // how far from the nearer end
+          if(nearRoadLine(side,p.x,p.y,900)||(end>600&&nearRoadLine([HA,HB],p.x,p.y,500))||(other&&nearRoadLine([other],p.x,p.y,1200)))ok=false;   // meets the highways only at its ends
+          else if(!clearOfTowns(p,0)||lake(p))ok=false;
+        }
+        if(!ok)continue;
+        const xs=pts.map(p=>p.x),ys=pts.map(p=>p.y),bx=Math.min(...xs)-200,by=Math.min(...ys)-200;
+        L={i,j,k,lane:true,num:unitNum(8,i,j*2+k),key:'L:'+i+':'+j+':'+k,pts,width:BYWAY_W,kind:'country',name:nm,ends:[HA,HB],
+          box:{x:bx,y:by,w:Math.max(...xs)+200-bx,h:Math.max(...ys)+200-by}};
+        break;
+      }
+    }
+    }
+  }
+  if(LANE_SK.size>8000){LANE_SK.clear();hwCells.clear();}
+  LANE_SK.set(key,L);return L;
+}
+// (known: only lanes already worked out, never computing one: for the streaming list, which the
+// prefetch keeps ahead of)
+export function lanesNear(box,pad=0,known=false){
+  const out=[],i0=Math.floor(box.x/SET_CELL)-1,i1=Math.floor((box.x+box.w)/SET_CELL)+1,j0=Math.floor(box.y/SET_CELL)-1,j1=Math.floor((box.y+box.h)/SET_CELL)+1;
+  for(let i=i0;i<=i1;i++)for(let j=j0;j<=j1;j++)for(const k of[0,1]){
+    if(known&&!LANE_SK.has(hkey(i,j)*2+k))continue;
+    const L=lane(i,j,k);if(L&&rectsOverlap(L.box,box,pad))out.push(L);
+  }
+  return out;
+}
+// WIND FARMS: now and then the open country in a square of the lattice (never one touching a
+// metro) carries a wind farm: one or two staggered rows of turbines (80 m to the hub, 45 m
+// blades) across the wind, clear of towns, roads and water. A pure function of the lattice like the
+// roads, so the client draws distant ones from here; a chunk adds the towers as buildings.
+const WINDS=new Map(),TURBINE={hub:800,blade:450,base:42};   // (world units: 80 m to the hub, 45 m blades, a 4.2 m tower)
+function windFarm(i,j){
+  const key=hkey(i,j);if(WINDS.has(key))return WINDS.get(key);
+  let F=null;
+  const r=rngFactory(seedOf(unitNum(8,i,j*2+1),0x3d1d));r();r();
+  const corners=[[i,j],[i+1,j],[i,j+1],[i+1,j+1]];
+  if(r()<.16&&!corners.some(([a,b])=>metroOf(a,b))){
+    const sets=corners.map(([a,b])=>settlement(a,b)),cx=sets.reduce((t,S)=>t+S.cx,0)/4,cy=sets.reduce((t,S)=>t+S.cy,0)/4;
+    const roads=highwaysNear({x:cx-9000,y:cy-9000,w:18000,h:18000},0),wind=r()*Math.PI,ax=Math.cos(wind+Math.PI/2),ay=Math.sin(wind+Math.PI/2);   // rows run across the wind
+    const rows=r()<.5?2:1,n=4+Math.floor(r()*5),sp=2600+r()*700,ox=(r()-.5)*3000,oy=(r()-.5)*3000,T=[];
+    for(let row=0;row<rows;row++)for(let q=0;q<n;q++){
+      const along=(q-(n-1)/2)*sp+(row?sp/2:0),across=(row-(rows-1)/2)*3200;
+      const x=cx+ox+ax*along+Math.cos(wind)*across,y=cy+oy+ay*along+Math.sin(wind)*across;
+      if(sets.some(S=>rectDist(S.box,x,y)<400||(inRect(x,y,S.box,0)&&townInset(S,x,y)>-1200))||nearRoadLine(roads,x,y,350)||waterAt(x,y,120))continue;
+      T.push({x,y,id:T.length,ph:r()*6.283});
+    }
+    if(T.length>=3){const xs=T.map(t=>t.x),ys=T.map(t=>t.y),R=TURBINE.blade+50;F={key:'W:'+i+':'+j,turbines:T,wind,box:{x:Math.min(...xs)-R,y:Math.min(...ys)-R,w:Math.max(...xs)-Math.min(...xs)+2*R,h:Math.max(...ys)-Math.min(...ys)+2*R}};}
+  }
+  if(WINDS.size>8000)WINDS.clear();
+  WINDS.set(key,F);return F;
+}
+export function windFarmsNear(box,pad=0){
+  const out=[],i0=Math.floor(box.x/SET_CELL)-1,i1=Math.floor((box.x+box.w)/SET_CELL)+1,j0=Math.floor(box.y/SET_CELL)-1,j1=Math.floor((box.y+box.h)/SET_CELL)+1;
+  for(let i=i0;i<=i1;i++)for(let j=j0;j<=j1;j++){const F=windFarm(i,j);if(F&&rectsOverlap(F.box,box,pad))out.push(F);}
+  return out;
+}
+export {TURBINE};
+// Utility poles beside a lane (always), a country route (most) or a highway (some): one every
+// 44–50 m on a side fixed per road, from the road's own line alone (towns, water and other roads'
+// junction mouths are known to every unit), so the pole a wire runs to across a chunk border is
+// the same one the next chunk puts there. null where a pole would stand in the way.
+export function polesOf(H){
+  if(H.poles!==undefined)return H.poles;
+  const hr=rngFactory(seedOf(H.num,0x9013)),prob=H.lane?1:H.kind==='country'?.7:.4;
+  if(hr()>prob)return H.poles=null;
+  const side=hr()<.5?1:-1,span=440+Math.floor(hr()*60),off=H.width/2+24,pts=H.pts,out=[];
+  const near=highwaysNear(H.box,0).filter(o=>o!==H&&o.key!==H.key),sets=settlementsNear(H.box,0);
+  let s=0,next=span*hr();
+  for(let k=1;k<pts.length;k++){
+    const a=pts[k-1],b=pts[k],L=Math.hypot(b.x-a.x,b.y-a.y)||1,tx=(b.x-a.x)/L,ty=(b.y-a.y)/L;
+    while(next<=s+L){
+      const f=(next-s)/L,x=a.x+(b.x-a.x)*f-ty*side*off,y=a.y+(b.y-a.y)*f+tx*side*off;
+      const ok=sets.every(S=>!inRect(x,y,S.box,150)||(!S.metro&&townInset(S,x,y)<-600&&!S.pads.some(P=>inRect(x,y,P,100))))&&!waterAt(x,y,10)&&!nearRoadLine(near,x,y,40);   // (in a town's rural margin too, well outside the built-up edge)
+      out.push(ok?{x,y,a:Math.atan2(ty,tx)}:null);next+=span;
+    }
+    s+=L;
+  }
+  return H.poles=out;
+}
+// the graded height of a highway at its point nearest (x,y): where a lane's end sits
+function gradeAt(H,x,y){
+  roadGrade(H);const P=H.pts;let best=Infinity,bk=0;
+  for(let k=0;k<P.length;k++){const d=(P[k].x-x)**2+(P[k].y-y)**2;if(d<best){best=d;bk=k;}}
+  return H.prof[bk];
 }
 // Pieces of a polyline that run inside a (padded) box, as separate runs.
 function clipRuns(pts,box,pad){
@@ -2290,6 +2456,7 @@ function* genSettlement(u){
   const S=u.S;rand=rngFactory(seedOf(u.num,1));const lr=rngFactory(seedOf(u.num,2));
   // the highways out of town belong to their own units: known here, kept clear, built along
   for(const H of highwaysOf(S))for(const run of clipRuns(H.pts,S.box,300))roadPaths.push({pts:run,width:H.width,kind:H.kind,foreign:true,name:H.name});
+  for(const H of lanesNear(S.box,300))for(const run of clipRuns(H.pts,S.box,300))roadPaths.push({pts:run,width:H.width,kind:H.kind,foreign:true,name:H.name});   // and the country lanes through its rural margin
   indexRoads();
   settlementLayout(S,lr);
   yield 'layout';
@@ -2339,12 +2506,41 @@ function* genSettlement(u){
 }
 function* genHighway(u){
   const H=u.H;rand=rngFactory(seedOf(u.num,1));
-  roadPaths.push({pts:H.pts,width:H.width,kind:H.kind,name:H.name});
+  roadPaths.push({pts:H.pts,width:H.width,kind:H.kind,name:H.name,...(H.lane?{lane:true}:{})});
   const ends=[H.pts[0],H.pts[H.pts.length-1]],near=p=>ends.some(e=>Math.hypot(p.x-e.x,p.y-e.y)<400);
-  for(const S of[H.A,H.B])for(const g of S.streets)if(near(g.pts[0])||near(g.pts[g.pts.length-1]))roadPaths.push({pts:g.pts,width:g.width,kind:g.kind,grid:true,foreign:true});
+  if(H.lane){   // a lane: the highways it tees into, where it meets them
+    for(const[e,T]of[[ends[0],H.ends[0]],[ends[1],H.ends[1]]])for(const run of clipRuns(T.pts,{x:e.x-600,y:e.y-600,w:1200,h:1200},0))roadPaths.push({pts:run,width:T.width,kind:T.kind,foreign:true,name:T.name});
+  }else{
+    for(const S of[H.A,H.B])for(const g of S.streets)if(near(g.pts[0])||near(g.pts[g.pts.length-1]))roadPaths.push({pts:g.pts,width:g.width,kind:g.kind,grid:true,foreign:true});
+    // the lanes that tee into it, their first stretch
+    for(const L of lanesNear(H.box,0))L.ends.forEach((T,e)=>{if(T.key!==H.key)return;const P=e?L.pts.slice(-14).reverse():L.pts.slice(0,14);roadPaths.push({pts:e?P.reverse():P,width:L.width,kind:L.kind,foreign:true,name:L.name});});
+  }
   yield* prepareRoadsG();
   if(RENDER)yield* buildRoadPieces();
   finalize(u);
+}
+// wind turbines standing in a chunk: a slim tower each (the rotor is drawn, not solid)
+function placeTurbines(B){
+  for(const F of windFarmsNear(B,0))for(const t of F.turbines){
+    if(!inRect(t.x,t.y,B,0))continue;
+    const R0=TURBINE.base;fillBuilding({x:t.x-R0/2,y:t.y-R0/2,w:R0,h:R0},{model:'turbine',H:TURBINE.hub+16,color:'#e9ebe8',levels:1,shop:false,noProps:true,yaw:F.wind,ph:t.ph,turbine:true});
+  }
+}
+// utility poles along the lanes and country routes (and some highways) standing in a chunk, wires
+// strung pole to pole (see polesOf)
+function placePoles(B){
+  for(const H of highwaysNear(B,600)){
+    const P=polesOf(H);if(!P)continue;
+    let run=null;
+    for(let q=0;q<P.length;q++){
+      const p=P[q];if(!p||!inRect(p.x,p.y,B,0)||overlapsBuilding(p.x-4,p.y-4,8,8,2)){run=null;continue;}
+      const nx=P[q+1];
+      if(!run||run.items.length>=6){run={k:'verge',x:p.x,y:p.y,w:0,h:0,items:[],seed:q};LOTS.push(run);}
+      run.items.push({t:'pole',x:p.x,y:p.y,a:p.a,x1:nx?nx.x:undefined,y1:nx?nx.y:undefined,tall:H.kind==='highway'});
+      const x0=Math.min(run.x,p.x-4),y0=Math.min(run.y,p.y-4);run.w=Math.max(run.x+run.w,p.x+4)-x0;run.h=Math.max(run.y+run.h,p.y+4)-y0;run.x=x0;run.y=y0;
+      for(let i=trees.length-1;i>=0;i--)if(Math.hypot(trees[i].x-p.x,trees[i].y-p.y)<trees[i].r+6)trees.splice(i,1);
+    }
+  }
 }
 // Countryside: fields, farmsteads by the road, woods and the odd stunt ramp on a verge.
 function* genChunk(u){
@@ -2352,11 +2548,37 @@ function* genChunk(u){
   for(const H of highwaysNear(B,300))for(const run of clipRuns(H.pts,B,300))roadPaths.push({pts:run,width:H.width,kind:H.kind,foreign:true,name:H.name});
   indexRoads();
   const sets=settlementsNear(B,400),inTown=(x,y,pad)=>sets.some(S=>inRect(x,y,S.box,pad));
-  if(sets.some(S=>inRect(B.x,B.y,S.box)&&inRect(B.x+B.w,B.y+B.h,S.box))){finalize(u);return;}   // wholly inside a town: the town owns it
+  if(sets.some(S=>inRect(B.x,B.y,S.box)&&inRect(B.x+B.w,B.y+B.h,S.box))){placeTurbines(B);buildBuildingGrid();placePoles(B);finalize(u);return;}   // wholly inside a town: the town owns it (but the turbines and the poles along a lane in its rural margin are ours)
   const s=SEED_NUM|0,cx=B.x+B.w/2,cy=B.y+B.h/2,moist=moistureAt(cx,cy),farm=vnz(cx/15000,cy/15000,s^0x44)*(moist<.22?.3:moist<.42?.8:1);
   // land, not water: fields, farms, trees and ramps keep off lakes, playas and rivers
   const wet=(x,y,pad)=>!!waterAt(x,y,pad),wetR=(R,pad)=>wet(R.x+R.w/2,R.y+R.h/2,Math.max(R.w,R.h)/2+pad);
   const farmFree=R=>!xOutside(R.x,R.y,R.w,R.h)&&!inTown(R.x+R.w/2,R.y+R.h/2,Math.max(R.w,R.h)/2+40)&&!wetR(R,30)&&!overlapsBuilding(R.x,R.y,R.w,R.h,16)&&rectClearOfRoads(R.x,R.y,R.w,R.h,22)&&!LOTS.some(l=>rectsOverlap(l,R,14));
+  // hamlets where a country lane tees into a highway (a little under half of them): a few houses
+  // along both roads near the corner, and perhaps a chapel, a gas station or a diner on it
+  for(const L of lanesNear(B,0))L.ends.forEach((T,e)=>{
+    const P=e?L.pts[L.pts.length-1]:L.pts[0];
+    if(!inRect(P.x,P.y,B,0)||inTown(P.x,P.y,900))return;
+    const hr=rngFactory(seedOf(L.num,0x4a3e+e));if(hr()>.45)return;
+    const api=parcelApi(hr,'country');api.free=farmFree;
+    const runs=roadPaths.filter(r=>r.foreign&&(r.name===L.name||r.name===T.name));
+    const nearS=r=>{let best=Infinity,bs=0;for(let q=0;q<=r.len;q+=20){const p=sampleRoad(r,q),d=Math.hypot(p.x-P.x,p.y-P.y);if(d<best){best=d;bs=q;}}return best<120?bs:null;};
+    let corner=hr()<.7;
+    for(const r of runs){
+      const s0=nearS(r);if(s0===null)continue;
+      for(const dir of r.name===L.name?[s0<r.len/2?1:-1]:[1,-1])for(const side of[1,-1]){
+        for(let d=220+hr()*80,n=0;d<1000&&n<3;d+=200+hr()*90){
+          const sq=s0+dir*d;if(sq<40||sq>r.len-40)break;
+          const p=sampleRoad(r,sq),nx=-p.ty*side,ny=p.tx*side,front=frontFrom(nx,ny);
+          const type=corner&&d<520&&r.name===T.name?pick(['church','gas','diner','church'],hr):'home';
+          const {F,D}=parcelSize(type,hr),R=siteRect(p.x+nx*(r.half+26+D/2),p.y+ny*(r.half+26+D/2),front,F,D);
+          if(!farmFree(R)||!inRect(R.x+R.w/2,R.y+R.h/2,B,-Math.max(F,D)/2))continue;
+          if(hr()<(type==='home'?.72:1)&&PARCELS[type].build(api,site(R,front),{})){n++;if(type!=='home')corner=false;}
+        }
+      }
+    }
+  });
+  yield;
+  placeTurbines(B);
   // fields
   const nF=farm>.42?2+Math.floor(rand()*5):farm>.3?Math.floor(rand()*2):0;
   for(let t=0,made=0;t<nF*8&&made<nF;t++){
@@ -2437,6 +2659,7 @@ function* genChunk(u){
     if(addRamp(x,y,Math.atan2(p.ty,p.tx)+(rand()<.5?0:Math.PI),len,wid,height))break;
   }
   for(let i=trees.length-1;i>=0;i--)if(RAMPS.some(r=>inRampRect(r,trees[i].x,trees[i].y,22)!==null))trees.splice(i,1);
+  placePoles(B);
   const rng=rngFactory(seedOf(u.num,0x7a11ce)),used=new Set();for(const r of RAMPS)r.name=genName(rng,used,JUMP_WORDS);
   buildBuildingGrid();
   finalize(u);
@@ -2478,7 +2701,7 @@ function wantedUnits(foci,R){
   for(const f of foci){
     const box={x:f.x-R,y:f.y-R,w:2*R,h:2*R};
     for(const S of settlementsNear(box))if(rectDist(S.box,f.x,f.y)<R&&!out.has(S.key))out.set(S.key,{key:S.key,num:S.num,box:S.box,S,spawn:S.spawn,kind:'settlement'});
-    for(const H of highwaysNear(box))if(rectDist(H.box,f.x,f.y)<R&&!out.has(H.key))out.set(H.key,{key:H.key,num:H.num,box:H.box,H,kind:'highway'});
+    for(const H of highwaysNear(box,0,true))if(rectDist(H.box,f.x,f.y)<R&&!out.has(H.key))out.set(H.key,{key:H.key,num:H.num,box:H.box,H,kind:'highway'});
     for(let cx=Math.floor((f.x-R)/CHUNK);cx<=Math.floor((f.x+R)/CHUNK);cx++)for(let cy=Math.floor((f.y-R)/CHUNK);cy<=Math.floor((f.y+R)/CHUNK);cy++){
       const k='C:'+cx+':'+cy;if(out.has(k))continue;const u=chunkUnit(cx,cy);if(rectDist(u.box,f.x,f.y)<R)out.set(k,u);
     }
@@ -2624,7 +2847,7 @@ export function streamWorld(foci,{load=12000,keep=15000,budget=6,ahead=0}={}){
   }
   if(ahead&&foci.length){
     const f=foci[0],k=Math.floor(f.x/SET_CELL)+','+Math.floor(f.y/SET_CELL)+','+ahead;
-    if(k!==aheadKey){aheadKey=k;aheadGen=waterPrefetch({x:f.x-ahead,y:f.y-ahead,w:2*ahead,h:2*ahead});}
+    if(k!==aheadKey){aheadKey=k;aheadGen=waterPrefetch({x:f.x-ahead,y:f.y-ahead,w:2*ahead,h:2*ahead},true);}
     while(aheadGen&&now()-t0<budget)if(aheadGen.next().done)aheadGen=null;
   }
   return{pending:0,steps,nearest:Infinity};

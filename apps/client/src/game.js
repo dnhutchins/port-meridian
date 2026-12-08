@@ -1234,6 +1234,15 @@ function drawFarRoads(c){
     }
   }
 }
+// Wind farms past the streamed world (and past DRAW_FAR in it), drawn from the skeleton.
+function drawFarTurbines(c){
+  if(farReach<DRAW_FAR+300)return;
+  const R=farReach,night=env.night>.3;
+  for(const F of W.windFarmsNear({x:c.x-R,y:c.y-R,w:2*R,h:2*R},0))for(const q of F.turbines){
+    const d=Math.hypot(q.x-c.x,q.y-c.y);if(d<=DRAW_FAR||d>R||!inFrustumFar(q.x,q.y,W.TURBINE.blade,R))continue;
+    drawTurbine(q.x,q.y,farHeight(q.x,q.y)+4,F.wind,q.ph,c,night,false,d);
+  }
+}
 // ---- far towns -----------------------------------------------------------------------------
 // Every town in view past the streamed world is drawn from a FAR RECORD: its real buildings as
 // blocks wearing the far facade (the same window grid and lit windows as up close), its street
@@ -2449,6 +2458,11 @@ function drawLots(c){
       const col=FIELD_COL[L.crop]||FIELD_COL.green;
       surfaceRect(L.x,L.y,L.w,L.h,.45,col[0],1.2,L.crop==='green'||L.crop==='hay'?'grass':'gravel',64/50);
       if(d<1500){if(L.rows)for(let y=L.y+12;y<L.y+L.h-8;y+=26)surfaceRect(L.x+8,y,L.w-16,8,.85,col[1],2);else for(let x=L.x+12;x<L.x+L.w-8;x+=26)surfaceRect(x,L.y+8,8,L.h-16,.85,col[1],2);}
+      // round bales left out on a cut hay field (and on some harvested wheat), in loose rows
+      if(d<750&&(L.crop==='hay'||(L.crop==='wheat'&&hash3(L.seed,3,11)<.35))){
+        const n=4+Math.floor(hash3(L.seed,1,11)*10),a=L.rows?0:Math.PI/2;
+        for(let k=0;k<n;k++){const bx=L.x+20+hash3(L.seed,k,12)*(L.w-40),by=L.y+20+hash3(L.seed,k,13)*(L.h-40);drawItem({t:'bale',x:bx,y:by,a:a+(hash3(L.seed,k,14)-.5)*.6,round:true},L,c,false,d);}
+      }
       continue;
     }
     const dr=DRIVE_IN.has(L.k)&&lotDrive(L);
@@ -2579,8 +2593,31 @@ function bSide(b,s){
 // a flat panel on a side, from a0 to a1 along it, z0..z1
 function sidePanel(sd,a0,a1,z0,z1,col,o=.5,bias=1){fp([sd.P(a0,z0,o),sd.P(a1,z0,o),sd.P(a1,z1,o),sd.P(a0,z1,o)],col,sd.mul,bias);}
 const cxy=b=>({x:b.x+b.w/2,y:b.y+b.h/2});
+// Wind turbine: a tapered white tower, the nacelle into the wind, three blades turning (about
+// 15 rpm, each turbine at its own phase) and at night a red light on top, blinking with the farm.
+// Near (inside DRAW_FAR) in full; past that drawFarTurbines draws the same turbine lighter.
+function drawTurbine(x,y,g,yaw,ph,c,night,near,d){
+  const T=W.TURBINE,hub=g+T.hub,t=performance.now()/1000,px=d*1.1/frameFocal;   // one pixel, in world units, at this distance
+  const sx=-Math.sin(yaw),sy=Math.cos(yaw),fx=Math.cos(yaw),fy=Math.sin(yaw);
+  if(near){
+    prismW({x,y,z:g-2},{x,y,z:hub-14},T.base/2,T.base*.29,12,[1,0,0],'#e6e8e5');
+    worldBox({x:x-fx*12,y:y-fy*12},yaw,100,36,hub-16,hub+18,'#e1e3e0');   // the nacelle
+  }else{   // a tapered strip facing the camera
+    const rx=-c.sin,ry=c.cos,w0=Math.max(T.base/2,px),w1=Math.max(T.base*.29,px*.8);
+    worldPolyT([{x:x-rx*w0,y:y-ry*w0,z:g},{x:x+rx*w0,y:y+ry*w0,z:g},{x:x+rx*w1,y:y+ry*w1,z:hub},{x:x-rx*w1,y:y-ry*w1,z:hub}],'#dfe2df',shadeN(rx,ry,0)*.95+.05,null,0);
+  }
+  const H={x:x+fx*44,y:y+fy*44,z:hub},th=t*1.6+ph,bw=Math.max(1,px/5);   // blade chord scale: true size near, at least a pixel or so far off
+  for(let k=0;k<3;k++){
+    const a=th+k*2.0944,dx=Math.cos(a),dz=Math.sin(a),ux=-Math.sin(a),uz=Math.cos(a),L=T.blade;   // along the blade, and across it, in the rotor plane
+    const P=(along,across)=>({x:H.x+sx*(dx*along+ux*across),y:H.y+sy*(dx*along+ux*across),z:H.z+dz*along+uz*across});
+    worldPolyT([P(14,-9*bw),P(L*.22,-15*bw),P(L,-3.5*bw),P(L,1.5*bw),P(L*.22,8*bw),P(14,7*bw)],'#eef0ed',shadeN(fx,fy,.3),null,0);
+  }
+  if(near)prismW({x:H.x-fx*6,y:H.y-fy*6,z:hub},{x:H.x+fx*14,y:H.y+fy*14,z:hub},13,4,10,[0,0,1],'#e9ebe8');   // the spinner
+  if(night&&Math.sin(t*2.6+Math.floor(x/9000)*1.7)>.2)farLight(x-fx*12,y-fy*12,hub+20,near?6:8,'#ff2a18',c,1.8);
+}
 function drawModel(b,c,night,near){
   const{x,y,w,h,base,top}=b,C=cxy(b),m=b.model;
+  if(m==='turbine'){drawTurbine(C.x,C.y,base,b.yaw,b.ph,c,night,true,Math.hypot(C.x-c.x,C.y-c.y));return;}
   if(m==='shed'||m==='garage'||m==='kennelHouse'){
     worldBox(C,0,w,h,base,top,b.color,null,m==='shed'?T.bark:null,64/30);
     pitchedRoof(b,{ridgeH:Math.min(w,h)*.36,roofCol:m==='shed'?'#4a4f55':ROOF_COLS[Math.floor(hash3(b.id,2,71)*ROOF_COLS.length)]},c);
@@ -2740,6 +2777,22 @@ function drawItem(it,L,c,night,d){
     case'plot':{const cc=CROP_COLS[it.crop%CROP_COLS.length];surfaceRect(it.x,it.y,it.w,it.h,.5,'#6a5238',2.5,'gravel',64/24);if(d<900){const n=Math.floor((it.rows?it.h:it.w)/8);for(let i=0;i<n;i++){const f=(i+.5)/n;if(it.rows)surfaceRect(it.x+3,it.y+it.h*f-1.8,it.w-6,3.6,.9,cc[i%2],3);else surfaceRect(it.x+it.w*f-1.8,it.y+3,3.6,it.h-6,.9,cc[i%2],3);}}break;}
     case'bale':if(it.round)prismW({...at(it,it.a,-5.5),z:g+6},{...at(it,it.a,5.5),z:g+6},6,6,10,[0,0,1],'#c8b066',null,0,true);else worldBox(it,it.a,12,6,g,g+5,'#d0b870');break;
     case'trough':worldBox(it,it.a,20,6,g,g+5,'#8a8e90','#5a7a8a');break;
+    case'pole':{   // a wooden utility pole, its crossarm across the road and three wires sagging to the next pole
+      const H=it.tall?118:96,pd=Math.hypot(it.x-c.x,it.y-c.y),px=pd*1.1/frameFocal;
+      if(pd>2400)break;
+      worldBox(it,it.a,Math.max(2.6,px),Math.max(2.6,px),g-1,g+H,'#6b5a46');
+      if(pd<1600)worldBox(it,it.a+Math.PI/2,24,Math.max(1.6,px),g+H-8,g+H-5.6,'#5e4f3e');
+      if(it.x1===undefined||pd>1100)break;
+      const g1=groundZ(it.x1,it.y1),ux=-Math.sin(it.a),uy=Math.cos(it.a),wl=Math.hypot(it.x1-it.x,it.y1-it.y),sag=wl*.018,th=Math.max(.35,px*.8);
+      for(const o of[-10,0,10]){
+        const A={x:it.x+ux*o,y:it.y+uy*o,z:g+H-5},B={x:it.x1+ux*o,y:it.y1+uy*o,z:g1+H-5},n=pd<400?8:4;
+        // a ribbon turned to face the camera: across the wire and the line of sight
+        const vx=(A.x+B.x)/2-c.x,vy=(A.y+B.y)/2-c.y,vz=(A.z+B.z)/2-c.z,wx=B.x-A.x,wy=B.y-A.y,wz=B.z-A.z;
+        let nx=wy*vz-wz*vy,ny=wz*vx-wx*vz,nz=wx*vy-wy*vx;const nl=Math.hypot(nx,ny,nz)||1;nx*=th/nl;ny*=th/nl;nz*=th/nl;
+        const Q=t=>({x:A.x+wx*t,y:A.y+wy*t,z:A.z+wz*t-4*sag*t*(1-t)});
+        for(let k=0;k<n;k++){const a=Q(k/n),b2=Q((k+1)/n);fp([{x:a.x-nx,y:a.y-ny,z:a.z-nz},{x:b2.x-nx,y:b2.y-ny,z:b2.z-nz},{x:b2.x+nx,y:b2.y+ny,z:b2.z+nz},{x:a.x+nx,y:a.y+ny,z:a.z+nz}],'#2b2d2e',.8);}
+      }
+      break;}
     case'billboard':{for(const s of[-18,18])worldBox(at(it,it.a+Math.PI/2,s),0,2,2,g,g+30,'#6a6e70');const m=it;worldBox(m,it.a+Math.PI/2,64,2,g+30,g+54,'#e8e6e0');
       const fr=at(m,it.a,1.2);emitLevel=night?120:0;worldBox(fr,it.a+Math.PI/2,60,.4,g+32,g+52,it.col);worldBox(at(fr,it.a,.3,(hash3(it.seed,1,1)-.5)*30),it.a+Math.PI/2,18,.4,g+36,g+48,'#f4f4ee');emitLevel=0;break;}
   }
@@ -3325,6 +3378,7 @@ function drawObjects(c) {
   for (const b of visible('buildings', buildings, Math.max(DRAW_FAR, farReach), posBox)) {
     const x = b.x + b.w / 2, y = b.y + b.h / 2, rad = Math.max(b.w, b.h), d2 = dist2(x, y), u = b._u, town = !!(u && u.S), uf = unitFade(u, tNow);
     const bigFar = b.top - b.base > 55 || b.w * b.h > 9000;
+    if (b.turbine) { if (d2 <= DRAW_FAR * DRAW_FAR && inFrustum(x, y, W.TURBINE.blade)) drawModel(b, c, night, true); continue; }   // past DRAW_FAR: drawFarTurbines
     if (d2 > (DRAW_FAR + rad) ** 2) {
       // a town's blocks out here are drawn by drawFarTowns from its far record; country buildings here
       if (!town && farReach > DRAW_FAR && bigFar && d2 < farReach * farReach && inFrustumFar(x, y, rad, farReach) && doorOpen(0, uf)) { drawFarBlock(b); doorClose(); }
@@ -3899,7 +3953,7 @@ function render(dt) {
   drawFarTerrain(c); drawTerrain(c); drawFarRoads(c); drawWater(c); drawSurfaces(c); drawAirportGround(c); drawRoads(c); drawStreetGround(c); drawSkids(c); drawBuildingShadows(c);
   if (GLR) GLR.setLayer(1);
   let rt1 = performance.now(); perfParts.ground = rt1 - rt; rt = rt1;
-  { const t0 = performance.now(); drawFarTowns(c); farMs += (performance.now() - t0 - farMs) * .1; } drawAirportLights(c);
+  { const t0 = performance.now(); drawFarTowns(c); drawFarTurbines(c); farMs += (performance.now() - t0 - farMs) * .1; } drawAirportLights(c);
   rt1 = performance.now(); perfParts.far = rt1 - rt; rt = rt1;
   drawObjects(c);
   drawTranslucent(c);

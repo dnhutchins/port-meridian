@@ -162,8 +162,8 @@ test('server mode: commands need real-time budget, clock skip needs a majority v
   sim.voteHour(2); assert.ok(Math.abs(sim.clock - c0 - 60) < 1, 'a majority skips the hour');
 });
 
-// a building that stands on its own (no other within 30 m): its edges drop to the ground
-const alone = b => !W.buildings.some(o => o !== b && o.x < b.x + b.w + 300 && o.x + o.w > b.x - 300 && o.y < b.y + b.h + 300 && o.y + o.h > b.y - 300);
+// a building that stands on its own (no other within 20 m): its edges drop to the ground
+const alone = b => !W.buildings.some(o => o !== b && o.x < b.x + b.w + 200 && o.x + o.w > b.x - 200 && o.y < b.y + b.h + 200 && o.y + o.h > b.y - 200);
 // ---------------------------------------------------------------- v10
 // Downtown traffic: a few AI cars on every grid street (streamed traffic starts further out).
 function gridTraffic(per) {
@@ -1101,4 +1101,39 @@ test('airports by region: an international at each metro core, one regional per 
   const A = W.layoutAt(0, 0).airport, u = W.unitOf('S:0:0');
   assert.ok(u.parked.filter(c => W.AIR.has(c.type)).every(c => A.runways.every(r => !W.inRect(c.x, c.y, r, 60))), 'no aircraft on a runway');
   assert.ok(u.parked.filter(c => c.type === 'jet' && W.inRect(c.x, c.y, A, 0)).length >= 6, 'airliners at the piers');
+});
+
+test('countryside: lanes tee into highways at both ends, flush, never crossing; poles, hamlets, wind farms', () => {
+  W.buildWorld('harbor-falcon-42', { render: false });
+  const box = { x: -60000, y: -60000, w: 120000, h: 120000 }, lanes = W.lanesNear(box, 0);
+  assert.ok(lanes.length >= 8, `${lanes.length} lanes in 12 km square`);
+  assert.equal(new Set(lanes.map(l => l.key)).size, lanes.length);
+  for (const L of lanes) {
+    assert.ok(L.lane && L.kind === 'country' && L.width === 64 && /^[A-Z ]+$/.test(L.name), L.key);
+    // both ends lie on the highways they join
+    for (const [e, T] of [[L.pts[0], L.ends[0]], [L.pts[L.pts.length - 1], L.ends[1]]])
+      assert.ok(T.pts.some(p => Math.hypot(p.x - e.x, p.y - e.y) < 60), `${L.key} ends on ${T.name}`);
+    // no two lanes come near each other (so they never cross)
+    for (const O of lanes) if (O !== L) assert.ok(L.pts.every((p, k) => k % 4 || O.pts.every((q, m) => m % 4 || Math.hypot(p.x - q.x, p.y - q.y) > 300)), `${L.key} clear of ${O.key}`);
+  }
+  // skeleton: deterministic, and the graded road joins flush (ends at the highway's own height)
+  const L0 = lanes[0];
+  W.ensureAround([L0.pts[0]], 900);
+  const t = W.terrainHeight, a = L0.pts[0], b = L0.pts[3];
+  assert.ok(Math.abs(t(a.x, a.y) - t(b.x, b.y)) < 3, 'no step where the lane leaves the highway');
+  const r = W.roadPaths.find(q => q && q.unit && q.unit.key === L0.key);
+  assert.ok(r && r.junctions.some(j => j.end && j.s === 0) && W.roadPaths[r.junctions.find(j => j.s === 0).to].name === L0.ends[0].name, 'a junction with the highway');
+  // utility poles beside it, about 45 m apart, wires to the next pole
+  W.ensureAround([L0.pts[L0.pts.length >> 1]], 2500);
+  const poles = W.LOTS.filter(l => l.k === 'verge').flatMap(l => l.items.filter(i => i.t === 'pole'));
+  assert.ok(poles.length > 10, `${poles.length} poles`);
+  for (const p of poles) if (p.x1 !== undefined) { const s = Math.hypot(p.x1 - p.x, p.y1 - p.y); assert.ok(s > 400 && s < 520, `span ${s}`); }
+  // wind farms: a few turbines each, standing clear of every road, and built as towers where streamed
+  const farms = W.windFarmsNear({ x: -150000, y: -150000, w: 300000, h: 300000 }, 0);
+  assert.ok(farms.length >= 5 && farms.every(f => f.turbines.length >= 3));
+  const F = farms[0], q = F.turbines[0];
+  for (const T of F.turbines) assert.ok(W.highwaysNear({ x: T.x - 400, y: T.y - 400, w: 800, h: 800 }, 0).every(H => H.pts.every(p => Math.hypot(p.x - T.x, p.y - T.y) > 300)), 'turbines clear of roads');
+  W.ensureAround([q], 500);
+  const tw = W.buildings.find(b => b.turbine && Math.hypot(b.x + b.w / 2 - q.x, b.y + b.h / 2 - q.y) < 5);
+  assert.ok(tw && tw.top - tw.base > 800 && tw.w === W.TURBINE.base, 'a solid tower, 80 m to the hub, 4.2 m across');
 });

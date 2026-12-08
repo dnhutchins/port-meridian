@@ -1,5 +1,20 @@
 # Changelog
 
+## v16.9 — The countryside: lanes, hamlets, poles and wind farms
+
+The cities had all the attention; between them there were only the lattice highways, fields and the odd farm. Now there's a web of country lanes, hamlets where they meet the highways, power lines along the roads and wind farms on the open ground.
+
+- **Country lanes.** Each square of the settlement lattice (bounded by the four highways that join its corner towns) gets none, one or two lanes (fewer in dry country): a 6.4 m two-lane road from a point on one side's highway, across the farmland on a gentle S-curve, to the opposite side's. Both ends are T-junctions with the highway. Two lanes in a square run the same way and keep 120 m apart, so lanes never cross each other or a highway except where they join it. They keep 40 m outside a town's built-up footprint and off its airport sites (they may pass through a box's rural margin, where the town keeps them clear and its outskirts streets can join them), round lakes and playas, and across rivers on an embankment. About three squares in four have one in the area around Port Meridian.
+- **Graded like the highways.** A lane has its own smoothed height profile with the land graded to it; its ends are pinned to the highway's own graded height and ease off over 220 m, so junctions are flush (no step) and grades stay under about 8% even in the hills. Lanes are graded before the highways, so a highway's bed keeps exactly its level across a lane's mouth.
+- **Lanes are skeleton roads**, like the highways: pure functions of the seed and lattice, each its own streamed unit, named (FERRY ROAD, LANTERN LANE, CHAPEL RUN…), on the minimap and drawn far off as strips. Traffic is sparse on them: most spawn spots on a lane are passed over.
+- **Hamlets.** Where a lane tees into a highway, a little under half the time, a few houses line both roads near the corner, and often a chapel (with its steeple), a gas station or a diner stands on it.
+- **Utility poles.** Wooden poles (9.6 m; 11.8 m beside highways) every 44–50 m on one side of every lane, most country routes and some highways, a crossarm across the road and three wires sagging to the next pole. They're placed from the road's own line (towns, water and junction mouths are known to every unit), so a wire crossing a chunk border meets the same pole on the other side. Wires turn to face the camera and stay about a pixel wide far off.
+- **Wind farms.** About one lattice square in six away from the metros has one: one or two staggered rows of 3–9 turbines across the wind, clear of towns, roads and water. Each is an 80 m tapered tower (solid: mind it in a plane), a nacelle into the wind, three 45 m blades turning at about 15 rpm, and at night a red light on top blinking with the farm. Inside 880 m they're drawn in full; past that from the skeleton, so you see them on the horizon from several kilometres away.
+- **Hay bales.** Round bales lie in loose rows on cut hay fields and on about a third of the wheat.
+- **Streaming.** Lanes, wind farms and road grading are worked out ahead of need inside the streaming budget (alongside the water), each lane check is cheap (lakes tested directly, every 18 m, cheap tests first), and the streaming list only counts lanes already worked out, so a new square never stalls a frame. Long generation slices stay in line with 16.8 (a few of 30–40 ms in a 40 km flight, none over 50 ms outside the first load).
+- Tests: a countryside test (lanes tee into highways at both ends, flush, never near each other; poles 40–52 m apart; wind farms clear of roads with solid 80 m towers). The roof-landing tests now pick a roof with 20 m clear around it (the world no longer has one with 30 m near the spawn).
+- **Protocol 26, generator 24:** client and server must both be 16.9. Clear race and jump records and ghosts (README → Upgrading).
+
 ## v16.8 — Less blocky: shape from depth, bevelled corners
 
 The first step from flat, box-built shading toward a GTA3-to-GTA4 look. Every face used to be lit as one flat plane and every corner met on a hard edge.

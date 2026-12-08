@@ -128,7 +128,7 @@ export function createSim(opts = {}) {
       const hidden = (r, p) => warm ? !vehicles.some(o => Math.abs(o.x - p.x) < 90 && Math.abs(o.y - p.y) < 90) : hiddenFar(r, p);
       const hiddenFar = (r, p) => { const dx = p.x - q.x, dy = p.y - q.y, d = Math.hypot(dx, dy); return (d > 3300 || dx * hx + dy * hy < 0) && !vehicles.some(o => Math.abs(o.x - p.x) < 90 && Math.abs(o.y - p.y) < 90); };
       for (let k = 0; k < (warm ? want : 3) && cars < want; k++) {
-        const spot = W.roadSpotNear(q.x, q.y, warm ? 250 : 2300, 3800, rnd, 30, hidden); if (!spot) break;
+        const spot = W.roadSpotNear(q.x, q.y, warm ? 250 : 2300, 3800, rnd, 30, (r, p) => hidden(r, p) && !(r.lane && rnd() < .7)); if (!spot) break;   // country lanes stay quiet
         const { r, s, p } = spot, rk = r.kind === 'highway' || r.kind === 'country' ? 'country' : (kind === 'city' ? 'city' : 'town');
         const type = TRAFFIC_MIX[rk][Math.floor(rnd() * TRAFFIC_MIX[rk].length)], dir = rnd() < .5 ? 1 : -1, lat = r.width * .2 * dir, spec = TYPES[type];
         spawnVehicle(type, p.x - p.ty * lat, p.y + p.tx * lat, Math.atan2(p.ty * dir, p.tx * dir), type === 'bus' || type === 'truck' ? null : W.PAINT[Math.floor(rnd() * W.PAINT.length)],

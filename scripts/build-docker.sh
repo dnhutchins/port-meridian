@@ -13,8 +13,8 @@ set -a
 source "$CONFIG_FILE"
 set +a
 
-PM_SERVER_IMAGE="${PM_SERVER_IMAGE:-port-meridian-server:v16.8}"
-PM_CLIENT_IMAGE="${PM_CLIENT_IMAGE:-port-meridian-client:v16.8}"
+PM_SERVER_IMAGE="${PM_SERVER_IMAGE:-port-meridian-server:v16.9}"
+PM_CLIENT_IMAGE="${PM_CLIENT_IMAGE:-port-meridian-client:v16.9}"
 PM_BUILD_NETWORK="${PM_BUILD_NETWORK-}"
 PM_FETCH_SOUNDTRACK="${PM_FETCH_SOUNDTRACK:-1}"
 
