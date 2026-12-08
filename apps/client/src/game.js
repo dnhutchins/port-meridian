@@ -1427,13 +1427,14 @@ function drawFarRecord(L,c,R,lo,hi,ready,uf,lights){
     if(!lights)continue;
     // street lamps after dark (the real ones are drawn out to 4200, fading from 3600)
     emitLevel=255;
-    const Lp=L.lamps;
+    const Lp=L.lamps,lampPx=GLR?Math.max(1.1,1.15/glScale):1.1;   // at least one rendered pixel, whatever the resolution scale
     for(const i of T.lamps){
       const x=Lp[i],y=Lp[i+1],d=Math.hypot(x-c.x,y-c.y);if(d>R||d<300)continue;
-      const thin=d>6000?Math.pow(6000/d,1.25):1;if(thin<1&&hash3(i,L.items.length,5)>thin)continue;   // far out, fewer but bigger
+      const thin=d>6000?Math.pow(6000/d,.95):1;if(thin<1&&hash3(i,L.items.length,5)>thin)continue;   // far out, fewer
       let k=share;if(ready)k*=uf*smooth01((d-3600)/600)+(1-uf);
       if(k<.05||!inFrustumFar(x,y,20,R))continue;
-      farLight(x,y,Lp[i+2],8*Math.sqrt(k/thin),LAMP_RGB[L.lampT[i>>2]],c,1.7/Math.sqrt(thin));
+      // a lamp's own size, never less than about a pixel: a point of light far off that only grows as you come in
+      farLight(x,y,Lp[i+2],8*Math.sqrt(k),LAMP_RGB[L.lampT[i>>2]],c,lampPx);
     }
     emitLevel=0;
   }

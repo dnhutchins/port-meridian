@@ -1,5 +1,11 @@
 # Changelog
 
+## v16.3 — Distant lights as points
+
+- Street lights in the far distance used to be drawn "fewer but bigger": as they were thinned out with distance, the ones left were enlarged to make up for it, up to squares of five or six pixels at the horizon that seemed to shrink as you flew closer. Now every far lamp keeps its own size with a floor of one rendered pixel (at any resolution scale), so far off it's a single point of light and it only grows as you come in.
+- Far lamps are thinned out a little less with distance (they're small now), so a distant town reads as a carpet of points rather than a scatter of blocks.
+- Aircraft warning lights, tower crowns and airport lights are unchanged.
+
 ## v16.2 — Smoother around the metros
 
 A performance pass. Around the big cities, solo play had two kinds of lag: frames that were simply heavy, and stalls of up to half a second whenever a metro cell was being built. The world itself is unchanged: everything generated (buildings, lots, props, road pieces, junctions, lanes, ramps, races, parked cars) was checked to be identical to 16.1.
