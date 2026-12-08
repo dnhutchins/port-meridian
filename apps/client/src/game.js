@@ -3418,7 +3418,10 @@ function setupFrameLighting(){
   {const sd=env.sunDir,k=1/Math.max(sd[2],.2);shadowDir={x:-sd[0]*k,y:-sd[1]*k,k:smooth01((sd[2]-.05)/.14)*shK};}
   const c=activeCamera,up=env.sunDir[2]>-.02,du=env.dusk;
   glFrame={cos:c.cos,sin:c.sin,focal:frameFocal,horizon:frameHorizon,x:c.x,y:c.y,sun:SL,amb:AMB,dif:DIF,time:elapsed,
-    sunCol:mix3(up?[1.06+.1*du,1.0-.05*du,.9-.14*du]:[.86,.93,1.1],[.92,.96,1.02],1-shK)};
+    sunCol:mix3(up?[1.06+.1*du,1.0-.05*du,.9-.14*du]:[.86,.93,1.1],[.92,.96,1.02],1-shK),
+    // finishing pass: the far softening in CSS pixels; heat shimmer only with the sun well up in clear air
+    post:{aa:postPref!=='off',blur:postPref==='on'?1.1*(1-.5*smooth01((env.night-.2)/.5)):0,near:4000,far:30000,
+      shim:postPref==='on'?.35*smooth01((env.sunDir[2]-.12)/.35)*(1-wx.fog)*(1-wx.rain)*(1-wx.storm):0}};
 }
 function skyPoint(dir,c){
   const r=-dir[0]*c.sin+dir[1]*c.cos,d=dir[0]*c.cos+dir[1]*c.sin;if(d<=.05)return null;
@@ -3848,8 +3851,12 @@ function snapCamera() { const pose = desiredCameraPose(); camera.x = pose.x; cam
 // FRAME
 // ===========================================================================
 let rendererPref = store.get('pm.renderer.v9', 'gpu');
+// the GPU renderer's finishing pass: 'on' smooth edges + atmospheric softening and heat shimmer,
+// 'aa' smooth edges only, 'off' neither
+const POST_ORDER = ['on', 'aa', 'off'], POST_NAME = { on: 'SOFT + HAZE', aa: 'SMOOTH EDGES', off: 'SHARP' };
+let postPref = store.get('pm.post.v16', 'on'); if (!POST_ORDER.includes(postPref)) postPref = 'on';
 try { const q = new URLSearchParams(location.search).get('renderer'); if (q === 'software' || q === 'gpu') rendererPref = q; } catch { /* ignore */ }
-let GLR = null, glScale = 1;
+let GLR = null, glScale = 1, scaleLock = false;   // scaleLock: __pm.scaleLock, holds the render scale for comparisons
 function setupRenderer() {
   GLR = null;
   if (rendererPref === 'gpu') { try { GLR = createGLBackend(Object.values(T)); } catch (e) { console.warn('WebGL renderer unavailable', e); GLR = null; } }
@@ -4544,6 +4551,7 @@ $('resumeButton').addEventListener('click', () => { setPaused(false); requestLoc
 const DENSITY_ORDER = ['full', 'medium', 'light', 'off'];
 function refreshSettingsUI() {
   $('weatherName').textContent = mode === 'online' ? (netWeatherFix ? netWeatherFix.toUpperCase() + ' · SERVER' : 'LIVE · SERVER') : wxPref.toUpperCase();
+  $('postName').textContent = POST_NAME[postPref];
   $('densityName').textContent = (mode === 'online' ? W.worldFingerprint().density : densityPref).toUpperCase() + (mode === 'online' ? ' · SERVER' : '');
 }
 $('weatherToggle').addEventListener('click', () => {
@@ -4559,6 +4567,10 @@ $('densityToggle').addEventListener('click', () => {
   newOfflineSession(W.worldSeed());
   if (me.vehicle === null && densityPref !== 'full') { me.x = keep.x; me.y = keep.y; me.a = keep.a; snapCamera(); }
   refreshSettingsUI(); toast(`City density: ${densityPref.toUpperCase()} — rebuilt ${W.worldSeed()}.`);
+});
+$('postToggle').addEventListener('click', () => {
+  postPref = POST_ORDER[(POST_ORDER.indexOf(postPref) + 1) % POST_ORDER.length]; store.set('pm.post.v16', postPref); refreshSettingsUI();
+  toast({ on: 'Look: smooth edges, distant haze and heat shimmer.', aa: 'Look: smooth edges, no distance softening.', off: 'Look: sharp, unfiltered.' }[postPref] + (GLR ? '' : ' (GPU renderer only)'));
 });
 $('rendererToggle').addEventListener('click', () => { rendererPref = GLR ? 'software' : 'gpu'; store.set('pm.renderer.v9', rendererPref); setupRenderer(); toast(`Renderer: ${GLR ? 'GPU (WebGL2)' : 'software'}`); });
 const KEYMAP = { ArrowUp: 'KeyW', ArrowDown: 'KeyS', ArrowLeft: 'KeyA', ArrowRight: 'KeyD', ShiftRight: 'ShiftLeft', ControlRight: 'ControlLeft' };
@@ -4628,7 +4640,7 @@ function adaptQuality(ms, dt) {
   // Tree detail is the first thing to give back on slow machines.
   if (stepMode) treeLod = 1;
   else if (perfEMA > 24) treeLod = Math.max(.45, treeLod - .1); else if (perfEMA < 14) treeLod = Math.min(1, treeLod + .05);
-  if (GLR) { if (perfEMA > 22 && glScale > .55) glScale = Math.max(.55, glScale - .1); else if (perfEMA < 11 && glScale < dpr) glScale = Math.min(dpr, glScale + .1); return; }
+  if (GLR) { if (scaleLock) return; if (perfEMA > 22 && glScale > .55) glScale = Math.max(.55, glScale - .1); else if (perfEMA < 11 && glScale < dpr) glScale = Math.min(dpr, glScale + .1); return; }
   if (perfEMA > 24 && depthScale > .5) depthScale = Math.max(.5, depthScale - .06);
   else if (perfEMA < 12 && depthScale < .9) depthScale = Math.min(.9, depthScale + .04);
 }
@@ -4758,5 +4770,5 @@ setStation(0);
 requestAnimationFrame(frame);
 // Exposed for automated play-tests and debugging in the console.
 let stepDt = 1 / 30;
-window.__pm = { set skipPresent(v) { skipPresent = !!v; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR ? GLR.triangles : 0; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, ghost, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
+window.__pm = { set skipPresent(v) { skipPresent = !!v; }, set post(v) { postPref = v; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR ? GLR.postInfo : 'software'; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR ? GLR.triangles : 0; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, ghost, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
 })();

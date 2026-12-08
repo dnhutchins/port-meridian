@@ -1,5 +1,17 @@
 # Changelog
 
+## v16.7 — Soft edges and distant haze
+
+A cheap finishing pass for the GPU renderer, to take the hard edge off the polygons and let distance read as distance.
+
+- **The scene renders offscreen** into a 4× multisampled target (the canvas had multisampling before; now the frame's colour and depth are resolved into textures), and one full-screen pass finishes it.
+- **Smoother edges.** FXAA runs on top of the multisampling: it smooths what MSAA can't reach (the cut-out edges of trees and fences, fine window lines, shading edges) and the stair-steps left when the dynamic render scale drops in heavy scenes. Flat areas and single bright pixels are left alone.
+- **Atmospheric softening.** Past about 400 m each pixel is softened by a small gaussian that grows to about a pixel by 3 km. It mixes only with samples that are themselves far, so near edges stay crisp and never smear into the skyline behind; the pixel keeps most of its own weight (a touch, not a smear). Anything brighter than its surroundings (street lamps, lit windows, beacons) keeps its sharpness, and at night the softening is halved, so the lights carry the view and the dark gaps pick up only a faint glow. As a bonus, it dissolves the dithered checks where the far blocks cross-fade.
+- **Heat shimmer.** On a sunny day in clear air (none in fog, rain, storms or at night), distant rows sway sideways by a fraction of a pixel, slowly, more toward the horizon.
+- **LOOK setting** on the start menu: SOFT + HAZE (default), SMOOTH EDGES, SHARP. Saved per browser.
+- **Cost:** one full-screen pass of about a dozen texture reads (more only on distant pixels), well under a millisecond on a real GPU. If a driver can't build the multisampled target the pass runs without MSAA, and if it can't build any target the scene draws straight to the canvas as before.
+- Client-only: the world, protocol 25 and generator 23 are unchanged.
+
 ## v16.6 — Airports by region
 
 The plane from the early versions was still parked at the start of every runway, in the way of anyone taking off or landing, and every airport was the same 740 × 230 m copy: one runway, a terminal, a tower and two hangars in the same places.

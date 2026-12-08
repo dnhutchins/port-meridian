@@ -201,6 +201,65 @@ void main(){
   outColor=vec4(c*a,a);
 }`;
 
+// Post pass. The scene renders into an offscreen 4× multisampled target; its colour and depth are
+// resolved into textures and one full-screen pass finishes the frame:
+//  · FXAA on top of the multisampling: it smooths what MSAA can't (cut-out edges of trees and
+//    fences, fine window lines, shading edges) and steps that a lowered render scale leaves.
+//  · Atmosphere: past about 400 m each pixel is softened by a small gaussian (to ~1.1 px at 3 km
+//    and beyond) that mixes only with samples that are themselves far, so a near building never
+//    smears into the skyline behind it; a pixel much brighter than its surroundings (a distant
+//    lamp, a lit window) keeps its sharpness. On a bright day a slow heat shimmer, under a pixel,
+//    rises toward the horizon.
+// Premultiplied colour and alpha are filtered together, so silhouettes against the sky soften too.
+const POST_VS = `#version 300 es
+out vec2 vT;
+void main(){ vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2)); vT=p; gl_Position=vec4(p*2.0-1.0,0.0,1.0); }`;
+const POST_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uCol; uniform highp sampler2D uDep;
+uniform vec2 uPx; uniform vec4 uAtm; uniform float uTime; uniform int uAA;
+in vec2 vT; out vec4 o;
+const float N=4.0, F=70000.0;
+float lin(vec2 uv){ float z=texture(uDep,uv).r*2.0-1.0; return 2.0*F*N/((F+N)-z*(F-N)); }
+float farK(float d){ return smoothstep(uAtm.y,uAtm.z,d); }
+float luma(vec3 c){ return dot(c,vec3(0.299,0.587,0.114)); }
+vec4 fxaa(vec2 uv){
+  vec4 M=texture(uCol,uv);
+  float lNW=luma(texture(uCol,uv+vec2(-1.0,-1.0)*uPx).rgb), lNE=luma(texture(uCol,uv+vec2(1.0,-1.0)*uPx).rgb);
+  float lSW=luma(texture(uCol,uv+vec2(-1.0,1.0)*uPx).rgb), lSE=luma(texture(uCol,uv+vec2(1.0,1.0)*uPx).rgb), lM=luma(M.rgb);
+  float lMin=min(lM,min(min(lNW,lNE),min(lSW,lSE))), lMax=max(lM,max(max(lNW,lNE),max(lSW,lSE)));
+  if(lMax-lMin<max(0.035,lMax*0.11)) return M;   // no edge worth smoothing
+  vec2 dir=vec2(-((lNW+lNE)-(lSW+lSE)),(lNW+lSW)-(lNE+lSE));
+  float red=max((lNW+lNE+lSW+lSE)*0.03125,1.0/128.0);
+  dir=clamp(dir/(min(abs(dir.x),abs(dir.y))+red),vec2(-6.0),vec2(6.0))*uPx;
+  vec4 A=0.5*(texture(uCol,uv-dir*(1.0/6.0))+texture(uCol,uv+dir*(1.0/6.0)));
+  vec4 B=0.5*A+0.25*(texture(uCol,uv-dir*0.5)+texture(uCol,uv+dir*0.5));
+  float lB=luma(B.rgb);
+  return (lB<lMin||lB>lMax)?A:B;
+}
+void main(){
+  vec2 uv=vT; float a=0.0;
+  if(uAtm.x>0.0||uAtm.w>0.0) a=farK(lin(uv));
+  if(uAtm.w>0.0&&a>0.0){   // heat shimmer: rows sway side to side, slowly, more toward the horizon
+    vec2 q=uv/uPx;
+    vec2 s=vec2(sin(q.y*0.21+uTime*2.1+sin(q.x*0.043+uTime*0.6)*2.5), 0.5*sin(q.x*0.17-uTime*1.7+sin(q.y*0.051-uTime*0.4)*2.5));
+    uv+=s*(uAtm.w*a*a)*uPx;
+  }
+  vec4 c=uAA==1?fxaa(uv):texture(uCol,uv);
+  if(uAtm.x>0.0&&a>0.002){
+    float r=uAtm.x*a, ang=6.2831853*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));
+    vec4 acc=c*2.5; float ws=2.5;   // the pixel itself keeps most of its weight: a touch, not a smear
+    for(int i=0;i<8;i++){
+      float fi=float(i)+0.5, rr=sqrt(fi/8.0)*r, th=fi*2.3999632+ang;
+      vec2 off=vec2(cos(th),sin(th))*rr*uPx;
+      float w=farK(lin(uv+off))*exp(-2.0*rr*rr/(r*r+1e-4));
+      acc+=texture(uCol,uv+off)*w; ws+=w;
+    }
+    vec4 b=acc/ws;
+    c=mix(b,c,smoothstep(0.015,0.08,luma(c.rgb)-luma(b.rgb)));   // anything brighter than its surroundings (lamps, lit windows) stays sharp
+  }
+  o=c;
+}`;
 const STRIDE = 36, FLOATS = 9, TEX_BIAS = 1048576;
 class VList {
   constructor(cap = 4096) { this.n = 0; this.alloc(cap); }
@@ -214,7 +273,7 @@ class VList {
 
 export function createGLBackend(textureList) {
   const canvas = document.createElement('canvas');
-  const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: true, depth: true, stencil: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
+  const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: true, stencil: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
   if (!gl) return null;
   const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
   const prog = gl.createProgram();
@@ -245,6 +304,51 @@ export function createGLBackend(textureList) {
     return tex;
   };
   const colorTex = makeArray(0, colorData), matTex = makeArray(1, matData);
+
+  // ---- post pass: program and render targets (see POST_FS). Without it (a driver that can't build
+  // the targets) the scene draws straight to the canvas as before, unsmoothed.
+  let post = null;
+  try {
+    const pp = gl.createProgram(); gl.attachShader(pp, sh(gl.VERTEX_SHADER, POST_VS)); gl.attachShader(pp, sh(gl.FRAGMENT_SHADER, POST_FS)); gl.linkProgram(pp);
+    if (!gl.getProgramParameter(pp, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pp));
+    const PU = {}; for (const n of ['uCol', 'uDep', 'uPx', 'uAtm', 'uTime', 'uAA']) PU[n] = gl.getUniformLocation(pp, n);
+    gl.useProgram(pp); gl.uniform1i(PU.uCol, 2); gl.uniform1i(PU.uDep, 3); gl.useProgram(prog);
+    post = { prog: pp, U: PU, vao: gl.createVertexArray() };
+  } catch (e) { console.warn('[gl] post pass unavailable', e); }
+  const RT = { w: 0, h: 0, ok: false, samples: 0, ms: null, rbs: [], rs: null, col: null, dep: null };
+  function freeTargets() {
+    if (RT.ms) gl.deleteFramebuffer(RT.ms); for (const r of RT.rbs) gl.deleteRenderbuffer(r);
+    if (RT.rs) gl.deleteFramebuffer(RT.rs); if (RT.col) gl.deleteTexture(RT.col); if (RT.dep) gl.deleteTexture(RT.dep);
+    Object.assign(RT, { ok: false, ms: null, rbs: [], rs: null, col: null, dep: null });
+  }
+  function targets(w, h) {
+    if (RT.w === w && RT.h === h) return RT.ok;
+    freeTargets(); RT.w = w; RT.h = h;
+    const max = gl.getParameter(gl.MAX_SAMPLES) || 0;
+    for (const samples of [Math.min(4, max), 0]) {
+      const tex = (fmt, f, t, filt) => { const x = gl.createTexture(); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, x);
+        gl.texImage2D(gl.TEXTURE_2D, 0, fmt, w, h, 0, f, t, null);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filt); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filt);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return x; };
+      RT.col = tex(gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.LINEAR); RT.dep = tex(gl.DEPTH24_STENCIL8, gl.DEPTH_STENCIL, gl.UNSIGNED_INT_24_8, gl.NEAREST);
+      RT.rs = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, RT.rs);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, RT.col, 0);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.TEXTURE_2D, RT.dep, 0);
+      let ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+      if (ok && samples) {
+        RT.ms = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, RT.ms);
+        for (const [fmt, att] of [[gl.RGBA8, gl.COLOR_ATTACHMENT0], [gl.DEPTH24_STENCIL8, gl.DEPTH_STENCIL_ATTACHMENT]]) {
+          const rb = gl.createRenderbuffer(); RT.rbs.push(rb); gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
+          gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, fmt, w, h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, att, gl.RENDERBUFFER, rb);
+        }
+        ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      if (ok) { RT.ok = true; RT.samples = samples; console.info(`[gl] post targets ${w}×${h}, ${samples ? samples + '× MSAA' : 'no MSAA'}`); return true; }
+      freeTargets(); RT.w = w; RT.h = h;
+    }
+    console.warn('[gl] post targets unavailable: drawing straight to the canvas'); return false;
+  }
 
   // ---- geometry
   // every list owns a persistent, grow-only GPU buffer + VAO. Each frame the
@@ -332,6 +436,8 @@ export function createGLBackend(textureList) {
   }
   // env: day/night colours from the game; f: camera + lighting for this frame
   function end(env, f) {
+    const P = f.post || { aa: true, blur: 0, shim: 0 }, usePost = !!post && targets(canvas.width, canvas.height);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, usePost ? (RT.ms || RT.rs) : null);
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clearColor(0, 0, 0, 0); gl.clearDepth(1); gl.clearStencil(0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
     gl.useProgram(prog);
@@ -368,6 +474,18 @@ export function createGLBackend(textureList) {
       }
     }
     gl.depthMask(true);
+    if (usePost) {
+      const w = canvas.width, h = canvas.height, ps = w / W;
+      if (RT.ms) { gl.bindFramebuffer(gl.READ_FRAMEBUFFER, RT.ms); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, RT.rs); gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST); }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h);
+      gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.STENCIL_TEST);
+      gl.useProgram(post.prog);
+      gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, RT.col); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, RT.dep);
+      gl.uniform2f(post.U.uPx, 1 / w, 1 / h); gl.uniform1i(post.U.uAA, P.aa ? 1 : 0); gl.uniform1f(post.U.uTime, f.time % 1000);
+      gl.uniform4f(post.U.uAtm, (P.blur || 0) * ps, P.near ?? 3500, P.far ?? 22000, (P.shim || 0) * ps);
+      gl.bindVertexArray(post.vao); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.bindVertexArray(null);
+      gl.useProgram(prog); gl.activeTexture(gl.TEXTURE0);
+    }
     return canvas;
   }
   return {
@@ -378,6 +496,7 @@ export function createGLBackend(textureList) {
     setLayer(l) { layer = l ? 1 : 0; },
     set detail(v) { detail = v; }, get detail() { return detail; },
     get triangles() { return tris; },
+    get postInfo() { return post ? (RT.ok ? `${RT.samples}x` : 'none') : 'off'; },
     renderer: (() => { const d = gl.getExtension('WEBGL_debug_renderer_info'); return d ? gl.getParameter(d.UNMASKED_RENDERER_WEBGL) : 'WebGL2'; })()
   };
 }

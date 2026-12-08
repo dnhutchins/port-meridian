@@ -70,3 +70,26 @@ test('weather, helicopter, shadows and density are wired into the client', () =>
   assert.match(game, /buildClientWorld\(w\.seed, w\.density \|\| 'full'\)/, 'online, the server decides the density');
   for (const id of ['weatherTag', 'weatherToggle', 'densityToggle']) assert.match(html, new RegExp(`id="${id}"`));
 });
+
+test('finishing pass: smoothed edges, distance softening that spares near edges and lights, a LOOK setting', () => {
+  const gl = readFileSync(new URL('../src/gl-renderer.js', import.meta.url), 'utf8'), html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  // the post shader reads distance back from depth: it must invert the vertex shader's projection
+  const N = 4, F = 70000;
+  for (const d of [10, 400, 4000, 30000, 69000]) {
+    const zn = (F + N) / (F - N) - 2 * F * N / ((F - N) * d), z = (zn + 1) / 2, back = 2 * F * N / ((F + N) - (z * 2 - 1) * (F - N));
+    assert.ok(Math.abs(back - d) / d < 1e-9, `distance ${d} comes back as ${back}`);
+  }
+  assert.equal(gl.match(/const float N=4\.0, F=70000\.0;/g).length, 2, 'both shaders share the projection');
+  assert.match(gl, /antialias: false/, 'MSAA lives in the offscreen target, not the canvas');
+  assert.match(gl, /renderbufferStorageMultisample\(gl\.RENDERBUFFER, samples, fmt, w, h\)/);
+  assert.match(gl, /for \(const samples of \[Math\.min\(4, max\), 0\]\)/, 'falls back to no MSAA, then to drawing straight to the canvas');
+  assert.match(gl, /gl\.bindFramebuffer\(gl\.FRAMEBUFFER, usePost \? \(RT\.ms \|\| RT\.rs\) : null\)/);
+  assert.match(gl, /float w=farK\(lin\(uv\+off\)\)\*exp/, 'far pixels mix only with far samples: no near edge smears into the skyline');
+  assert.match(gl, /vec4 acc=c\*2\.5; float ws=2\.5;/, 'a touch: the pixel keeps most of its weight');
+  assert.match(gl, /c=mix\(b,c,smoothstep\(0\.015,0\.08,luma\(c\.rgb\)-luma\(b\.rgb\)\)\)/, 'lamps and lit windows stay sharp');
+  assert.match(gl, /if\(lMax-lMin<max\(0\.035,lMax\*0\.11\)\) return M;/, 'FXAA leaves flat areas alone');
+  assert.match(source, /blur:postPref==='on'\?1\.1\*\(1-\.5\*smooth01\(\(env\.night-\.2\)\/\.5\)\):0,near:4000,far:30000/, 'about a pixel from 400 m to 3 km, half at night');
+  assert.match(source, /shim:postPref==='on'\?\.35\*smooth01\(\(env\.sunDir\[2\]-\.12\)\/\.35\)\*\(1-wx\.fog\)\*\(1-wx\.rain\)\*\(1-wx\.storm\):0/, 'heat shimmer only in sun and clear air');
+  assert.match(html, /LOOK <b id="postName">/); assert.match(source, /store\.get\('pm\.post\.v16', 'on'\)/);
+  assert.match(source, /const POST_ORDER = \['on', 'aa', 'off'\]/);
+});

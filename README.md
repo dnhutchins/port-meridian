@@ -1,4 +1,4 @@
-# Port Meridian v16.6
+# Port Meridian v16.7
 
 A procedurally generated, GTA III–style world in the browser, playable solo or with friends. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world, on the server and in every browser.
 
@@ -42,6 +42,7 @@ Coming from 12.x, that's all. From an older version, see [Upgrading](#upgrading)
 - **Water and climate.** The land drifts between four climates every few kilometres: **desert** (sandy ground, few trees, scant farms), **dry** (straw-coloured grass), **temperate** (Port Meridian's) and **wetland** (deep green, woods, lots of water). Natural hollows hold **lakes and ponds**, filled to just below where they'd spill; in the desert they're dry pale **playas**. **Rivers** run out of a lake's spill point downhill, often to the next lake down, widening as they go and cutting their own bed; highways cross them on embankments. Water shows on the map and from the air, ripples up close, and goes dark at night. Cars slow hard driving into water deeper than about 40 cm. No towns are built on water, and fields, trees and ramps stay on dry land.
 - **Metros.** Now and then two or three neighbouring towns have grown into one metro area, like a real conurbation: a big downtown in the core, smaller downtowns in the other cells, an arterial grid of avenues every 240 m running right across it, residential streets in every block, shopping centres, and the space between filled with city. The ground reads as town, and at night it's a carpet of lights. Port Meridian is always one: Port Meridian with East Meridian and South Meridian, an L of three 3 km cells, with the airport on the edge of downtown. Elsewhere about one cell in thirty is part of a metro (one metro every 25–30 km or so).
 - **City lights.** Every building has its own tone of light (incandescent, warm or soft white, neutral, cool white, daylight LED, office fluorescent), one tone through an office tower, window by window in flats and houses; each part of town leans warm or cool. Street lights change by area between orange sodium, white LED and warm LED (with the odd mismatched replacement), car-park lamps are white, and the pools they throw take their colour. Towers carry red aircraft lights, most flashing in their own rhythm, the tallest on their roof corners too, and some crowns are lit in a colour. Near and far look the same.
+- **Soft edges and distant haze (GPU renderer).** Each frame is finished in one cheap full-screen pass. Edges are smoothed (4× multisampling plus FXAA, which also catches tree and fence cut-outs and fine window lines). Past about 400 m the view softens a little more with distance, up to about a pixel from 3 km out, as through real air. It only mixes distant pixels with each other, so a near building never smears into the skyline, and lamps and lit windows keep their sharpness (the softening is halved at night). On a sunny, clear day a faint heat shimmer rises toward the horizon. The start menu's **LOOK** setting cycles SOFT + HAZE (default), SMOOTH EDGES (no distance softening) and SHARP (neither).
 - **Airports from the air.** An airport's pavement, runway, taxiway and helipads are drawn at every distance, so you can pick out the field from 5 km away instead of watching it build itself as you come in. After dark and in fog or storms the runway lights up the way a real one does: white edge lights; threshold bars that show green from the approach and red from the runway; a centreline that turns red/white and then red toward the far end; touchdown-zone bars; an approach light system on posts reaching 240 m out, with a crossbar, red side rows and sequenced flashers running in toward the runway; PAPI (four lights left of the runway that show white or red by your glide angle: two and two is on the slope, and they're lit by day too); blue taxiway edges; green helipad rings; floodlit aprons and a rotating white/green beacon on the control tower. Airfield lights carry through fog much further than anything else.
 - **No popping.** Going from far to near, detail fades on rather than switching: the far blocks hand over to the detailed buildings around 800–880 m, houses and roadside buildings to their blocks further in, and trees, lamps, ramps and cars fade out at the end of their range. A town that has just finished loading fades its detail on over about a second and a half. (The software renderer switches instead.)
 - **Airport car parks.** Where a downtown street runs out toward a city's airport, it carries on as the airport drive into a car park on the airport grounds, half full.
@@ -73,7 +74,7 @@ Coming from 12.x, that's all. From an older version, see [Upgrading](#upgrading)
 | T | skip an hour (online: majority vote) | V | first / third person |
 | R, 1–3 | radio station | M | mute radio |
 | G | ground textures | F | fullscreen |
-| Esc | pause / menu (records, stats, renderer, weather, density) | F3 | performance readout (also `?perf` in the URL) |
+| Esc | pause / menu (records, stats, renderer, look, weather, density) | F3 | performance readout (also `?perf` in the URL) |
 
 **Gamepad** (the browser's standard mapping; plug in and press a button):
 
@@ -133,7 +134,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v16.6` | Local image tags |
+| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v16.7` | Local image tags |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | Containers are `<prefix>-server` and `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Client and server ports (host mode listens on them directly) |
@@ -167,6 +168,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 ## Upgrading
 
+- **From 16.6 to 16.7:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: the world, protocol (`25`) and generator (`23`) are unchanged, so records, ghosts and a running 16.6 server all carry over (a 16.7 page can join a 16.6 server).
 - **From 16.5 to 16.6:** extract into a fresh folder, copy `.env.docker` (and music), build, run, and restart the server with the client (protocol `25`, generator `23`: airports are laid out anew, so a 16.5 tab is asked to reload). Airport grounds changed size and town layouts shifted around them, so clear race and jump records and ghosts again (same one-liner as below; profiles, garages, cash and stats carry over).
 - **From 16.4 to 16.5:** extract into a fresh folder, copy `.env.docker` (and music), build, run, and restart the server with the client (protocol `24`, generator `22`: towns are laid out to new, organic edges, so a 16.4 tab is asked to reload). Town race routes and stunt ramps moved, so clear race and jump records and ghosts (profiles, garages, cash and stats carry over):
   ```sh
