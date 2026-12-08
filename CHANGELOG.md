@@ -1,5 +1,16 @@
 # Changelog
 
+## v16.5 — Organic town edges
+
+From the air, towns read as rectangles: their streets, houses and the land they're levelled to all ran out to the edges of each town's box and stopped on a ruled line.
+
+- **Each town has a footprint inside its box.** The outer sides waver inward (by 6–18% of the town's size, with straight stretches here and there and the odd side straight all along) and the corners are rounded. Sides one metro cell shares with the next stay whole, and no side reaches the town centre or the airport sites.
+- **Houses and lots** keep inside it and thin out raggedly over the last 40 m, in clumps, so the edge of the built-up area is soft rather than drawn.
+- **Side streets** may run a little past the edge (25 m), no further. A metro's avenues stop at the edge, and its shopping-centre blocks stay inside. Main roads and the downtown grid are unchanged, so every town still meets its highways.
+- **The plateau** a town is levelled to, and the metro's built-up ground tint (now fading over 250 m), follow the footprint too.
+- Towns have about 20% fewer outer-suburb buildings (the cut-in edges were mostly suburbs); downtowns, airports and the metro seams are untouched.
+- **Protocol 24, generator 22:** client and server must both be 16.5. Town race routes and stunt ramps moved: clear race and jump records and ghosts (README → Upgrading).
+
 ## v16.4 — A horizon the sun can set behind
 
 - From the air the sun set behind a line in the haze above the land. The sky ended at eye level (the horizon of an endless plane) but the drawn land stops at its far edge (about 6 km up high), which from any height sits lower on screen, and the strip in between was painted in the sky's own horizon colour, so it read as sky.

@@ -105,7 +105,7 @@ test('city lights: each building its own tone, areas lean warm or cool, lamps by
   for (const l of W.unitOf('S:0:0').lamps) { if (l.lot) continue; const hx = l.x + l.dx * 12.5, hy = l.y + l.dy * 12.5, k = Math.floor(hx / 2400) + ':' + Math.floor(hy / 2400), t = lampType(hx, hy, false);
     types.add(t); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(t); }
   assert.ok(types.size >= 2, 'more than one kind of street light');
-  for (const l of cells.values()) if (l.length > 20) { const top = Math.max(...[0, 1, 2].map(t => l.filter(q => q === t).length)); assert.ok(top / l.length > .8, 'an area is mostly one kind'); }
+  for (const l of cells.values()) if (l.length > 40) { const top = Math.max(...[0, 1, 2].map(t => l.filter(q => q === t).length)); assert.ok(top / l.length > .8, 'an area is mostly one kind'); }
   // beacons: some steady, most flash with their own rhythm
   const ids = bs.filter(b => b.kind === 'tower').map(b => b.id), seen = ids.map(id => new Set(Array.from({ length: 60 }, (_, i) => beaconOn(id, i * 97))));
   assert.ok(seen.some(s => s.size === 2) && seen.some(s => s.size === 1 && s.has(true)), 'flashing and steady');

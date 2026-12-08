@@ -1128,9 +1128,8 @@ function urbanK(x,y){
   const ix=Math.floor(x/1000),iy=Math.floor(y/1000),key=ix*131072+iy;let k=URB_K.get(key);if(k!==undefined)return k;
   const cx=(ix+.5)*1000,cy=(iy+.5)*1000,S=W.settlement(Math.round(cx/W.SET_CELL),Math.round(cy/W.SET_CELL));k=0;
   if(S.metro&&inRect(cx,cy,S.box,0)){
-    const M=S.metro,edge=(dx,dy,dist)=>M.cells.some(q=>q[0]===S.i+dx&&q[1]===S.j+dy)?99999:dist;   // shared edges don't fade
-    const e=Math.min(edge(-1,0,cx-S.box.x),edge(1,0,S.box.x+S.box.w-cx),edge(0,-1,cy-S.box.y),edge(0,1,S.box.y+S.box.h-cy));
-    k=smooth01(e/1500)*(.65+.35*vnoise(cx*.00045,cy*.00045,23));
+    const e=W.townInset(S,cx,cy);   // the metro's own footprint (shared edges don't fade)
+    if(e>0)k=smooth01(e/2500)*(.65+.35*vnoise(cx*.00045,cy*.00045,23));
   }
   if(URB_K.size>60000)URB_K.clear();
   URB_K.set(key,k);return k;

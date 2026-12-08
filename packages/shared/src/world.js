@@ -287,6 +287,52 @@ export function waterAt(x,y,pad=0){
   for(const R of riversAt(x,y)){if(!inRect(x,y,R.box,pad))continue;const q=riverDist(R,x,y);if(q&&q.d<q.w/2+pad)return{z:q.wl,kind:'river',river:R};}
   return null;
 }
+// ---- Town footprints ----
+// A town fills its box only toward the middle: each outer side wavers inward (long straight
+// stretches here and there, some sides straight all along) and the corners are rounded, so from
+// the air the built-up area looks grown rather than cut out. Sides a metro cell shares with its
+// neighbours stay whole, and no side cuts into the core. townInset(S,x,y): distance inside that
+// edge, negative outside it (world units). The plateau a town sits on, where its parcels and side
+// streets go, and the client's metro ground tint all follow it.
+const TOWN_FP=new Map();
+function n1(t,s){const i=Math.floor(t),f=t-i,u=f*f*(3-2*f);return hash3(i,s,0x5eed)*(1-u)+hash3(i+1,s,0x5eed)*u;}
+function townShape(S){
+  let F=TOWN_FP.get(S.key);if(F)return F;
+  const B=S.box,C=S.core||B,M=S.metro,h=k=>hash3(S.i*7919+k,S.j*104729-k,0x70e5);
+  const shared=(dx,dy)=>!!M&&M.cells.some(q=>q[0]===S.i+dx&&q[1]===S.j+dy);
+  const side=(k,dx,dy,depth,room)=>{
+    if(shared(dx,dy))return null;
+    const amp=h(k)<.12?0:Math.min((.06+.12*h(k+10))*depth,Math.max(0,room-300)),fq=(1.2+2*h(k+20))/(dx?B.h:B.w),ph=h(k+30)*97,sd=Math.floor(h(k+40)*1e6);
+    return t=>{if(!amp)return 0;const n=n1(t*fq+ph,sd)*.65+n1(t*fq*2.3+ph*1.7,sd+1)*.35;const v=clamp((n-.36)/.5,0,1);return amp*v*v*(3-2*v);};
+  };
+  // room: how far a side may come in. A town keeps its core; a metro cell's core is nearly all of
+  // it, so there the outer sides may come in up to 30% of the cell, short of its airport sites.
+  const room=M?(k,depth)=>{let r=.3*depth;for(const P of S.pads)r=Math.min(r,k==='L'?P.x-B.x:k==='R'?B.x+B.w-P.x-P.w:k==='T'?P.y-B.y:B.y+B.h-P.y-P.h);return Math.max(0,r);}
+    :(k)=>k==='L'?C.x-B.x:k==='R'?B.x+B.w-C.x-C.w:k==='T'?C.y-B.y:B.y+B.h-C.y-C.h;
+  F={L:side(1,-1,0,B.w,room('L',B.w)),R:side(2,1,0,B.w,room('R',B.w)),T:side(3,0,-1,B.h,room('T',B.h)),B:side(4,0,1,B.h,room('B',B.h))};
+  const rc=k=>(.12+.3*h(k))*Math.min(B.w,B.h)*.5;
+  F.rLT=F.L&&F.T?rc(5):0;F.rRT=F.R&&F.T?rc(6):0;F.rLB=F.L&&F.B?rc(7):0;F.rRB=F.R&&F.B?rc(8):0;
+  if(TOWN_FP.size>4000)TOWN_FP.clear();
+  TOWN_FP.set(S.key,F);return F;
+}
+export function townInset(S,x,y){
+  const F=townShape(S),B=S.box;
+  const dl=F.L?x-B.x-F.L(y):Infinity,dr=F.R?B.x+B.w-x-F.R(y):Infinity,dt=F.T?y-B.y-F.T(x):Infinity,db=F.B?B.y+B.h-y-F.B(x):Infinity;
+  let d=Math.min(dl,dr,dt,db);
+  const corner=(a,b,r)=>{if(r>0&&a<r&&b<r){const q=r-Math.hypot(r-a,r-b);if(q<d)d=q;}};
+  corner(dl,dt,F.rLT);corner(dr,dt,F.rRT);corner(dl,db,F.rLB);corner(dr,db,F.rRB);
+  return d;
+}
+// A parcel at the edge of the built-up area: past the footprint never; in the last EDGE_FEATHER
+// inside it, more and more often the closer to the edge (in clumps), so houses thin out raggedly.
+const EDGE_FEATHER=400;
+function outsideTownEdge(x,y,w,h){
+  const S=UNIT.S;if(!S||!S.box)return false;
+  const cx=x+w/2,cy=y+h/2,d=townInset(S,cx,cy)-Math.max(w,h)*.5;
+  if(d>=EDGE_FEATHER)return false;if(d<=0)return true;
+  const k=d/EDGE_FEATHER,keep=.25+.75*k*k*(3-2*k);
+  return hash3(Math.floor(cx/260),Math.floor(cy/260),0xfea7)>=keep;
+}
 const FLAT_FADE=2600,PAD_FADE=1400;
 // Land before the roads are graded in: raw terrain, eased toward each settlement's own level.
 function landHeight(x,y){
@@ -295,11 +341,13 @@ function landHeight(x,y){
   for(let i=i0-1;i<=i0+1;i++)for(let j=j0-1;j<=j0+1;j++){
     // the centre keeps S.relief of the hills, the outskirts (suburbs, airport room) S.outer: most of
     // it on gentle land, about half in hill country so the ring roads stay drivable
-    const S=settlement(i,j),d=rectDist(S.core,x,y),e=rectDist(S.box,x,y);
+    const S=settlement(i,j),d=rectDist(S.core,x,y);let e=rectDist(S.box,x,y);
     if(e<FLAT_FADE){
+      e=Math.max(0,-townInset(S,x,y));   // the plateau follows the town's footprint
+      if(e<FLAT_FADE){
       const rel=d<=0?S.relief:S.relief+(S.outer-S.relief)*smooth01(d/FLAT_FADE),w=1-smooth01(e/FLAT_FADE);
       z+=(S.base+(z-S.base)*rel-z)*w;
-    }
+    }}
     // the airport (whichever of its candidate sites it takes) needs a level field
     for(const P of S.pads){const e=rectDist(P,x,y);if(e<PAD_FADE){const w=1-smooth01(e/PAD_FADE);z+=(S.base+(z-S.base)*.04-z)*w;}}
   }
@@ -493,10 +541,11 @@ function cubicPath(a,b,c,d,steps=50){
 }
 // near a highway or country road that belongs to another unit?
 const nearForeign=(x,y,pad)=>forSamplesNear(x,y,64+pad,s=>{const R=roadPaths[s.ri];return !!(R&&R.foreign)&&Math.hypot(s.x-x,s.y-y)<s.half+pad;});
-function roadPathOK(pts){
-  const B=UNIT.box;
+function roadPathOK(pts,local=false){
+  const B=UNIT.box,S=local?UNIT.S:null;
   for(const p of pts){
     if(!inRect(p.x,p.y,B,-120))return false;
+    if(S&&S.box&&townInset(S,p.x,p.y)<-250)return false;   // local streets reach a little past the built-up edge, no further
     if(inRect(p.x,p.y,airport,70)||inRect(p.x,p.y,dtBox,-5))return false;
     if(nearForeign(p.x,p.y,46))return false;
     if(UNIT.keep&&UNIT.keep.some(R=>inRect(p.x,p.y,R)))return false;
@@ -533,7 +582,7 @@ function tryRoad(a,b,rng,width,kind,maxCrowd=1){
   for(let k=0;k<12;k++){
     const bend=k<8?.3:.06*(11-k),o1=(rng()*2-1)*bend*len,o2=(rng()*2-1)*bend*len;
     const pts=cubicPath(a,{x:a.x+dx/3+nx*o1,y:a.y+dy/3+ny*o1},{x:a.x+dx*2/3+nx*o2,y:a.y+dy*2/3+ny*o2},b,Math.max(8,Math.round(len/45)));
-    if(roadPathOK(pts)&&(maxCrowd>=1||crowding(pts,150)<=maxCrowd)){roadPaths.push({pts,width,kind});return true;}
+    if(roadPathOK(pts,kind==='local')&&(maxCrowd>=1||crowding(pts,150)<=maxCrowd)){roadPaths.push({pts,width,kind});return true;}
   }
   return false;
 }
@@ -601,14 +650,14 @@ function* buildMetroGrid(S,rng){
   const lim={x:B.x+(inMetro(M,S.i-1,S.j)?0:500),y:B.y+(inMetro(M,S.i,S.j-1)?0:500)};
   lim.w=B.x+B.w-(inMetro(M,S.i+1,S.j)?0:500)-lim.x;lim.h=B.y+B.h-(inMetro(M,S.i,S.j+1)?0:500)-lim.y;
   const hw=roadPaths.filter(r=>r.foreign);
-  const bad=(x,y,tx,ty)=>!inRect(x,y,lim)||inRect(x,y,dtBox,70)||inRect(x,y,airport,160)||inRect(x,y,yard,40)||inRect(x,y,civic,40)||parks.some(p=>inRect(x,y,p,40))||
+  const bad=(x,y,tx,ty)=>!inRect(x,y,lim)||townInset(S,x,y)<-250||inRect(x,y,dtBox,70)||inRect(x,y,airport,160)||inRect(x,y,yard,40)||inRect(x,y,civic,40)||parks.some(p=>inRect(x,y,p,40))||
     forSamplesNear(x,y,150,o=>{const R=roadPaths[o.ri];return !!R&&R.foreign&&Math.abs(o.tx*tx+o.ty*ty)>.7&&Math.hypot(o.x-x,o.y-y)<R.width*.5+90;});
   const G=METRO_GRID,made=[];
   // three superblocks kept open (no side streets into them) for shopping centres
   const blocks=[];
   for(let kx=Math.ceil(lim.x/G);(kx+1)*G<=lim.x+lim.w;kx++)for(let ky=Math.ceil(lim.y/G);(ky+1)*G<=lim.y+lim.h;ky++){
     const R={x:kx*G+150,y:ky*G+150,w:G-300,h:G-300};
-    if(rectsOverlap(R,dtBox,200)||rectsOverlap(R,airport,200)||rectsOverlap(R,yard,100)||rectsOverlap(R,civic,100)||parks.some(p=>rectsOverlap(R,p,100)))continue;
+    if(townInset(S,R.x+R.w/2,R.y+R.h/2)<1500||rectsOverlap(R,dtBox,200)||rectsOverlap(R,airport,200)||rectsOverlap(R,yard,100)||rectsOverlap(R,civic,100)||parks.some(p=>rectsOverlap(R,p,100)))continue;
     blocks.push({R,k:rng()});
   }
   blocks.sort((a,b)=>a.k-b.k);UNIT.keep=blocks.slice(0,3).map(b=>b.R);rng();
@@ -954,7 +1003,7 @@ function randomRoadPoint(r=rand){
 // ===========================================================================
 function overlapsReserved(x,y,w,h){
   const hit=r=>x<r.x+r.w&&x+w>r.x&&y<r.y+r.h&&y+h>r.y;
-  return hit(airport)||parks.some(hit)||hit(civic)||(!!UNIT.keep&&UNIT.keep.some(hit));
+  return hit(airport)||parks.some(hit)||hit(civic)||(!!UNIT.keep&&UNIT.keep.some(hit))||outsideTownEdge(x,y,w,h);
 }
 function overlapsBuilding(x,y,w,h,pad=22){
   if(bgrid.size){

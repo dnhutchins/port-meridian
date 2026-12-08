@@ -126,8 +126,10 @@ test('taxi fare, tow to the nearest mechanic, garage purchase and respray', () =
   put(P, t.x, t.y); run({}, 3); assert.ok(sim.statusFor('local').cash > 0, 'fare paid'); assert.equal(sim.statusFor('local').stats.fares, 1);
   sim.activity('local', { kind: 'taxi' });
   put(P, home.x, home.y);   // break down back in town, so the tow stays near (the drop-off can be kilometres out)
-  P.vehicle.damage = 1.2; sim.callTow('local'); for (let k = 0; k < 18 && !sim.statusFor('local').stats.tows; k++) run({}, 30 * 10);
-  assert.equal(sim.statusFor('local').stats.tows, 1, 'tow delivered the car'); assert.ok(sim.pkMap.get(W.SPAWN.pk).damage < .01, 'and it was repaired');
+  // follow the car (as riding along would): left behind more than 560 m off, a repaired car is tidied away
+  const towed = P.vehicle; towed.damage = 1.2; sim.callTow('local');
+  for (let k = 0; k < 18 && !sim.statusFor('local').stats.tows; k++) { run({}, 30 * 10); if (!P.vehicle) { P.x = towed.x + 40; P.y = towed.y; } }
+  assert.equal(sim.statusFor('local').stats.tows, 1, 'tow delivered the car'); assert.ok(towed.damage < .01 && sim.pkMap.get(W.SPAWN.pk) === towed, 'and it was repaired');
   const m = W.MECHANICS[0]; P.x = m.cx; P.y = m.cy; P.vehicle = null; const car = sim.pkMap.get(W.SPAWN.pk);
   Object.assign(car, { x: m.cx, y: m.cy, z: undefined }); P.x = car.x + 15; sim.interact('local'); P.cash = 5000;
   sim.garage('local', { op: 'buy' }); sim.garage('local', { op: 'paint', c: 3 }); sim.garage('local', { op: 'wheels' });
@@ -1048,4 +1050,20 @@ test('performance: parked cars stop sampling the ground once settled; far-off tr
   parked.forEach((v, i) => { if (!v.speed && !v.air) assert.deepEqual([v.z, v.pitch, v.roll], snap[i], 'a settled parked car stays exactly put'); });
   const far = W.vehicles.filter(v => v.ai && Math.hypot(v.x - P.x, v.y - P.y) > 5000);
   for (const v of far) assert.ok(Number.isFinite(v.pitch) && Number.isFinite(v.roll) && Number.isFinite(v.z), 'far traffic keeps a finite attitude');
+});
+
+test('town footprints: organic edges inside the box, metro seams left whole, nothing built outside', () => {
+  W.buildWorld('harbor-falcon-42', { render: false });
+  for (const [i, j] of [[-1, 0], [-1, -1], [2, 0], [1, 0]]) {
+    const S = W.settlement(i, j), B = S.box;
+    assert.ok(W.townInset(S, S.cx, S.cy) > 0, 'the middle is in town');
+    let inside = 0, n = 0;
+    for (let a = 0; a < 900; a++) { const x = B.x + (a % 30 + .5) / 30 * B.w, y = B.y + (Math.floor(a / 30) + .5) / 30 * B.h; n++; if (W.townInset(S, x, y) > 0) inside++; }
+    assert.ok(inside / n > .7 && inside / n < .995, `${S.key}: the footprint cuts in, but not too far (${Math.round(inside / n * 100)}%)`);
+    if (S.metro) for (const q of S.metro.cells) if (q[0] === i - 1 && q[1] === j) assert.ok(W.townInset(S, B.x + 5, S.cy) > 0, 'a side shared with the next metro cell stays whole');
+    W.streamWorld([{ x: S.cx, y: S.cy }], { load: 10, keep: 1e9, budget: Infinity });
+    const u = W.unitOf(S.key), out = r => W.townInset(S, r.x + r.w / 2, r.y + r.h / 2) < 0;
+    assert.equal(u.lots.filter(out).length, 0, `${S.key}: no lots outside the footprint`);
+    assert.ok(u.buildings.filter(b => !b.mech && !b.hall && out(b)).length <= 2, `${S.key}: buildings keep inside it`);
+  }
 });
