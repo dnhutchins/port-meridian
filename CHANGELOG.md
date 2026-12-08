@@ -1,5 +1,30 @@
 # Changelog
 
+## v16.2 — Smoother around the metros
+
+A performance pass. Around the big cities, solo play had two kinds of lag: frames that were simply heavy, and stalls of up to half a second whenever a metro cell was being built. The world itself is unchanged: everything generated (buildings, lots, props, road pieces, junctions, lanes, ramps, races, parked cars) was checked to be identical to 16.1.
+
+- **No more generation stalls.** World generation now pauses every few milliseconds (it used to run single steps of up to 0.6 s while building a metro cell), so streaming keeps to its per-frame budget. The worst generation step went from 596 ms to about 45 ms in the sandbox.
+  - Fixed scans that grew with the square of a city's size: props were checked against every lamp and parked car of the unit, scattered trees against every lot, and pavement widths against all nearby road samples once per test point. A metro cell now builds in about 3.7 s of CPU instead of 4.3 s.
+  - Lakes and rivers (16.1) are worked out ahead of need inside the streaming budget, instead of inside whichever step first touched the terrain nearby (that cost up to 0.2 s at once).
+  - Units dropping out of range are removed together in one pass, and the ground-surface cache now forgets only the area a unit covered (it used to forget everything, so the simulation's ground queries all missed after every load).
+  - Laying out street litter for a newly loaded metro cell (0.2–0.4 s at once) now happens in the background, and litter works out its height only when first seen. Minimap tiles keep showing while the world changes under them and redraw one every few frames.
+  - The client gives generation whatever is left of a 60 fps frame (5–10 ms), and 12 ms when the ground right where you are is still missing, so cities still fill in promptly when flying in fast.
+- **Lighter frames.**
+  - Roads, terrain cells and building shadows don't change, so they're now built once and replayed (refreshed gradually as the sun moves), instead of re-sampling the terrain for every corner each frame.
+  - Drawing reuses its projected points instead of allocating new ones for every vertex (much less garbage collection).
+  - The index of what's in view follows units as they load, instead of being rebuilt from scratch (100k+ items in a metro) each time any unit loads.
+  - Simulation: parked cars stop re-sampling the ground once they've settled, and traffic more than 400 m from every player updates its pitch and roll every fourth tick (its height still follows the ground every tick). The sim tick is about half 16.1's: 2.4 ms against 5.3 ms downtown, measured side by side.
+- **Measured in the sandbox** (headless Chrome on 2 cores, software GPU, so absolute numbers are several times a real machine's): per-frame CPU without GPU waits, 16.1 → 16.2.
+  - Standing downtown: median 49 → 30 ms, 95th percentile 84 → 52 ms.
+  - Driving through the metro: median 48 → 35 ms, 95th percentile 76 → 56 ms.
+  - Flying low: median 55 → 44 ms, worst frame 732 → 217 ms.
+  - Flying high at night: median 43 → 38 ms, worst frame 211 → 98 ms.
+  - Pictures are unchanged: a pixel comparison of five views against 16.1 differs only where random traffic and pedestrians stand.
+- **F3 performance readout** (or `?perf` in the URL): fps and frame time, and where the time goes (simulation, world generation, drawing the ground, far towns and objects, and waiting on the GPU). If the GPU wait dominates on your machine, the resolution is the thing to lower.
+- `dev-tools/perf.mjs`, `frames.py` and `world-sig.mjs`: the frame-time harness and the world-identity check used for this release.
+- Protocol 23 and generator 21 are unchanged: 16.1 and 16.2 clients and servers work together, and nothing needs clearing.
+
 ## v16.1 — Lakes, rivers and climate
 
 The terrain had plenty of hollows that looked like they ought to hold water. Now they do, and the country around them is wetter or drier by region.

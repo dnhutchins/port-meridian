@@ -1,4 +1,4 @@
-# Port Meridian v16.1
+# Port Meridian v16.2
 
 A procedurally generated, GTA III–style world in the browser, playable solo or with friends. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world, on the server and in every browser.
 
@@ -37,6 +37,7 @@ Coming from 12.x, that's all. From an older version, see [Upgrading](#upgrading)
 - **Multi-storey car parks.** Most downtowns have one to three: a gate off the street, then one long lap per floor (a flat lane past the parked cars, a hairpin, a ramp up along the back, another hairpin) up to an open roof deck, three or four floors in all. The parked cars are real and the walls and core are solid, so it's a good place to practise drifting the hairpins. You can walk up too.
 - **Street life.** Traffic and pedestrians appear out of sight around each player and are dropped far away. Pedestrians use the zebra crossings and wait for their red. Lamp posts, signals, meters, hydrants, bins, benches, shelters and crates can all be knocked over (hydrants burst, shelters shatter, bins spill), and every player sees the same knocks. Litter blows along the gutters in the wind.
 - **Far horizon.** Past about 900 m the detailed world gives way to a cheap far layer: coarse terrain out to about 6 km, the highways and country roads as strips, and every town and city in view drawn from its real layout: its buildings as blocks with the same windows as up close (a gable for a house, a setback for a tall tower), its streets, and after dark its lit windows, its street lamps as points of light and red lights on the towers. Towns you haven't been near are built in the background (a worker thread) a second or so each; until then a stand-in from the street grid fills in. On the ground the haze still closes in at about 1 km; climb and it lifts, and from about 150 m up you can see the next towns on the horizon.
+- **Smooth around big cities.** The world is generated a few milliseconds per frame without long stalls (even a metro cell, about four seconds of work, never holds a frame for long), static ground is drawn from cached geometry, and the simulation leaves settled parked cars alone. Press **F3** for a readout of where each frame's time goes (fps, simulation, world generation, drawing, waiting on the GPU).
 - **Water and climate.** The land drifts between four climates every few kilometres: **desert** (sandy ground, few trees, scant farms), **dry** (straw-coloured grass), **temperate** (Port Meridian's) and **wetland** (deep green, woods, lots of water). Natural hollows hold **lakes and ponds**, filled to just below where they'd spill; in the desert they're dry pale **playas**. **Rivers** run out of a lake's spill point downhill, often to the next lake down, widening as they go and cutting their own bed; highways cross them on embankments. Water shows on the map and from the air, ripples up close, and goes dark at night. Cars slow hard driving into water deeper than about 40 cm. No towns are built on water, and fields, trees and ramps stay on dry land.
 - **Metros.** Now and then two or three neighbouring towns have grown into one metro area, like a real conurbation: a big downtown in the core, smaller downtowns in the other cells, an arterial grid of avenues every 240 m running right across it, residential streets in every block, shopping centres, and the space between filled with city. The ground reads as town, and at night it's a carpet of lights. Port Meridian is always one: Port Meridian with East Meridian and South Meridian, an L of three 3 km cells, with the airport on the edge of downtown. Elsewhere about one cell in thirty is part of a metro (one metro every 25–30 km or so).
 - **City lights.** Every building has its own tone of light (incandescent, warm or soft white, neutral, cool white, daylight LED, office fluorescent), one tone through an office tower, window by window in flats and houses; each part of town leans warm or cool. Street lights change by area between orange sodium, white LED and warm LED (with the odd mismatched replacement), car-park lamps are white, and the pools they throw take their colour. Towers carry red aircraft lights, most flashing in their own rhythm, the tallest on their roof corners too, and some crowns are lit in a colour. Near and far look the same.
@@ -70,7 +71,7 @@ Coming from 12.x, that's all. From an older version, see [Upgrading](#upgrading)
 | T | skip an hour (online: majority vote) | V | first / third person |
 | R, 1–3 | radio station | M | mute radio |
 | G | ground textures | F | fullscreen |
-| Esc | pause / menu (records, stats, renderer, weather, density) | | |
+| Esc | pause / menu (records, stats, renderer, weather, density) | F3 | performance readout (also `?perf` in the URL) |
 
 **Gamepad** (the browser's standard mapping; plug in and press a button):
 
@@ -130,7 +131,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v16.1` | Local image tags |
+| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v16.2` | Local image tags |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | Containers are `<prefix>-server` and `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Client and server ports (host mode listens on them directly) |
@@ -164,6 +165,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 ## Upgrading
 
+- **From 16.1 to 16.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. A performance release: the world is generated exactly as in 16.1 (protocol `23` and generator `21` are unchanged, so 16.1 and 16.2 clients and servers work together). Nothing to clear.
 - **From 16.0 to 16.1:** extract into a fresh folder, copy `.env.docker` (and music), build, run, and restart the server with the client (protocol `23`, generator `21`: the terrain now has lakes and rivers cut into it, so a 16.0 tab is asked to reload). Towns, their ramps and race routes are unchanged; a few countryside ramps (about 1 in 14) moved or were replaced, because farm layouts now follow the climate. Profiles, garages, cash, stats, race records and ghosts carry over. Optionally clear the jump records so no record points at a ramp that's gone:
   ```sh
   docker exec port-meridian-server node --no-warnings -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('/data/port-meridian.sqlite');console.log(db.prepare(\"DELETE FROM scores WHERE board LIKE 'jump:%'\").run().changes,'jump records cleared')"

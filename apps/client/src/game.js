@@ -777,12 +777,25 @@ function doorClose(){dith0=dith1=0;}
 // trees, lamps), rebuilt when a unit loads or unloads: a frame visits only the cells in reach and
 // in view, not every one of a metro's hundred thousand road pieces.
 let worldVer=0;const VIS=new Map(),VCELL=1600;
+// The index follows the world unit by unit (visUnit: a unit's own items in or out); it is only
+// rebuilt whole after a reset or if the list changed some other way (its length no longer matches).
+const VIS_FIELD={pieces:'pieces',buildings:'buildings',trees:'trees',lamps:'lamps',lots:'lots'};
+const visKey=p=>(Math.floor(p[0]/VCELL)+32768)*65536+Math.floor(p[1]/VCELL)+32768;
+function visPut(G,it){const k=visKey(G.pos(it));let C=G.map.get(k);if(!C){C={cx:(Math.floor(k/65536)-32768+.5)*VCELL,cy:(k%65536-32768+.5)*VCELL,items:[]};G.map.set(k,C);G.cells.push(C);}C.items.push(it);G.n++;}
+function visUnit(kind,u){
+  for(const[name,G]of VIS){
+    const items=u[VIS_FIELD[name]];if(!items||!items.length)continue;
+    if(kind==='load'){for(const it of items)visPut(G,it);continue;}
+    const touched=new Set();for(const it of items){const C=G.map.get(visKey(G.pos(it)));if(C)touched.add(C);}
+    let empty=false;
+    for(const C of touched){let j=0;for(const it of C.items)if(it._u!==u)C.items[j++]=it;G.n-=C.items.length-j;C.items.length=j;if(!j)empty=true;}
+    if(empty){G.cells=G.cells.filter(C=>C.items.length>0);for(const[k,C]of G.map)if(!C.items.length)G.map.delete(k);}
+  }
+}
 function visible(name,list,R,pos){
   let G=VIS.get(name);
   if(!G||G.ver!==worldVer||G.list!==list||G.n!==list.length){
-    const cells=new Map();
-    for(const it of list){const p=pos(it),k=(Math.floor(p[0]/VCELL)+32768)*65536+Math.floor(p[1]/VCELL)+32768;let a=cells.get(k);if(!a)cells.set(k,a=[]);a.push(it);}
-    G={ver:worldVer,list,n:list.length,cells:[...cells].map(([k,items])=>({cx:(Math.floor(k/65536)-32768+.5)*VCELL,cy:(k%65536-32768+.5)*VCELL,items}))};VIS.set(name,G);
+    G={ver:worldVer,list,n:0,pos,map:new Map(),cells:[]};for(const it of list)visPut(G,it);VIS.set(name,G);
   }
   const c=activeCamera,out=[];
   for(const C of G.cells){if(Math.hypot(C.cx-c.x,C.cy-c.y)>R+VCELL||!inFrustumFar(C.cx,C.cy,VCELL*.75+600,R+VCELL))continue;for(const it of C.items)out.push(it);}
@@ -793,6 +806,7 @@ const FADE_MS=1400;   // a town that has just finished loading fades its detail 
 const unitFade=(u,t)=>u&&u.loadedAt!==undefined?smooth01((t-u.loadedAt)/FADE_MS):1;
 // share of the screen door the detailed world keeps as it nears DRAW_FAR (the far layer has the rest)
 const farBand=d=>1-smooth01((d-(DRAW_FAR-900))/800);
+let skipPresent=false;   // __pm.skipPresent: profiling only (draw everything, don't show it)
 let depthCanvas=null,depthCtx=null,depthImage=null,depthPixels=null,depthValues=null,emitBuf=null,depthW=0,depthH=0,depthScale=.8;
 let pixWorld=1,texNightEmit=0,highQuality=true,curLodK=1,SL=[0,0,1],AMB=.6,DIF=.45,deferredTrans=[];
 const camera={x:0,y:0,z:40};
@@ -849,7 +863,7 @@ const FOGN=256,fogCurve=new Int32Array(FOGN+1),mulR=new Int32Array(256),mulG=new
 for(let k=0;k<=FOGN;k++){const f=k/FOGN;fogCurve[k]=(f*(2-f)*256)|0;}
 // Post pass: night darkening (except where the emissive buffer says "lit"), then distance fog.
 function finishDepthFrame(e){
-  if(GLR){const g=GLR.end(e,glFrame);ctx.drawImage(g,0,0,cw,ch);return;}
+  if(GLR){const g=GLR.end(e,glFrame);if(!skipPresent)ctx.drawImage(g,0,0,cw,ch);return;}
   const px=depthPixels,dv=depthValues,eb=emitBuf,n=depthW*depthH;
   const lr=e.light[0],lg=e.light[1],lb=e.light[2],fr=e.fog[0]|0,fg=e.fog[1]|0,fb=e.fog[2]|0,fs=e.fogStart,fsc=FOGN/(e.fogEnd-e.fogStart);
   const lit=lr>=.999&&lg>=.999&&lb>=.999;
@@ -941,35 +955,60 @@ function rasterDepthLine(a,b,color,width,depthBias){
     else for(let oy=-ir;oy<=ir;oy++)for(let ox=-ir;ox<=ir;ox++)blendDepthPixel(x+ox,y+oy,z,rgba,tol);
   }
 }
-function clipNear(poly){
-  const out=[];
-  for(let i=0;i<poly.length;i++){
-    const a=poly[i],b=poly[(i+1)%poly.length],ai=a.d>PROJECTION_NEAR,bi=b.d>PROJECTION_NEAR;
-    if(ai)out.push(a);
+// Polygon pipeline scratch. Camera-space and screen-space points are reused from these pools
+// rather than allocated per vertex (a frame projects 100k+ vertices; allocating them was a large
+// share of the frame and of the garbage collector's work). Nothing keeps a projected point past
+// the call that made it: rasterTriangle copies them out at once.
+const PJ_A=[],PJ_B=[],PJ_S=[];let pjS=PJ_A,pjQ=PJ_S;
+function pjGrow(arr,n){while(arr.length<n)arr.push({r:0,d:0,z:0,x:0,y:0,tu:0,tv:0});}
+// world points → camera space, clipped at the near plane: the vertex count (0: all behind), points in pjS
+function camPoly(points,tex,su,sv,ou,ov){
+  const c=activeCamera,n=points.length,cs=c.cos,sn=c.sin,cx=c.x,cy=c.y;
+  if(PJ_A.length<n)pjGrow(PJ_A,n);
+  let front=0;
+  for(let i=0;i<n;i++){
+    const p=points[i],dx=p.x-cx,dy=p.y-cy,d=dx*cs+dy*sn,o=PJ_A[i];
+    o.r=-dx*sn+dy*cs;o.d=d;o.z=p.z;
+    if(tex){o.tu=(p.u??p.x)*su+ou+TEX_BIAS;o.tv=(p.v??p.y)*sv+ov+TEX_BIAS;}
+    if(d>PROJECTION_NEAR)front++;
+  }
+  if(!front)return 0;
+  if(front===n){pjS=PJ_A;return n;}
+  if(PJ_B.length<2*n)pjGrow(PJ_B,2*n);
+  let m=0;
+  for(let i=0;i<n;i++){
+    const a=PJ_A[i],b=PJ_A[i+1<n?i+1:0],ai=a.d>PROJECTION_NEAR,bi=b.d>PROJECTION_NEAR;
+    if(ai){const o=PJ_B[m++];o.r=a.r;o.d=a.d;o.z=a.z;if(tex){o.tu=a.tu;o.tv=a.tv;}}
     if(ai!==bi){
-      const t=(PROJECTION_NEAR-a.d)/(b.d-a.d),p={r:a.r+(b.r-a.r)*t,d:PROJECTION_NEAR,z:a.z+(b.z-a.z)*t};
-      if(a.tu!==undefined){p.tu=a.tu+(b.tu-a.tu)*t;p.tv=a.tv+(b.tv-a.tv)*t;}
-      out.push(p);
+      const t=(PROJECTION_NEAR-a.d)/(b.d-a.d),o=PJ_B[m++];o.r=a.r+(b.r-a.r)*t;o.d=PROJECTION_NEAR;o.z=a.z+(b.z-a.z)*t;
+      if(tex){o.tu=a.tu+(b.tu-a.tu)*t;o.tv=a.tv+(b.tv-a.tv)*t;}
     }
   }
-  return out;
+  pjS=PJ_B;return m;
 }
-function projectPoly(points){
-  const n=points.length;if(n<3)return null;
-  const c=activeCamera,q=new Array(n);let minx=Infinity,maxx=-Infinity,miny=Infinity,maxy=-Infinity;
+// camera space → screen: the vertex count (0: off screen), points in pjQ
+function screenPoly(src,n,tex){
+  if(n<3)return 0;
+  const cz=activeCamera.z,hw=cw*.5,F=frameFocal,Hz=frameHorizon;
+  if(PJ_S.length<n)pjGrow(PJ_S,n);
+  let minx=Infinity,maxx=-Infinity,miny=Infinity,maxy=-Infinity;
   for(let i=0;i<n;i++){
-    const p=points[i],x=cw*.5+p.r*frameFocal/p.d,y=frameHorizon-(p.z-c.z)*frameFocal/p.d;
-    if(!Number.isFinite(x)||!Number.isFinite(y))return null;
-    q[i]={x,y,d:p.d,tu:p.tu,tv:p.tv};if(x<minx)minx=x;if(x>maxx)maxx=x;if(y<miny)miny=y;if(y>maxy)maxy=y;
+    const p=src[i],x=hw+p.r*F/p.d,y=Hz-(p.z-cz)*F/p.d;
+    if(!Number.isFinite(x)||!Number.isFinite(y))return 0;
+    const q=PJ_S[i];q.x=x;q.y=y;q.d=p.d;if(tex){q.tu=p.tu;q.tv=p.tv;}
+    if(x<minx)minx=x;if(x>maxx)maxx=x;if(y<miny)miny=y;if(y>maxy)maxy=y;
   }
-  if(maxx<0||minx>cw||maxy<0||miny>ch)return null;
+  if(maxx<0||minx>cw||maxy<0||miny>ch)return 0;
   // guard band: a polygon clipped at the near plane can have corners projected
   // 10⁵+ px off-screen. That is correct maths, but GPUs only clip robustly inside a few
   // thousand px; beyond it some drivers fire one-frame slivers off the polygon. Clip to a
   // one-screen margin here (1/d, u/d, v/d interpolate linearly in screen space).
   const gx=cw,gy=ch;
-  if(minx<-gx||maxx>cw+gx||miny<-gy||maxy>ch+gy)return clipGuard(q,-gx,cw+gx,-gy,ch+gy);
-  return q;
+  if(minx<-gx||maxx>cw+gx||miny<-gy||maxy>ch+gy){
+    const arr=new Array(n);for(let i=0;i<n;i++){const q=PJ_S[i];arr[i]={x:q.x,y:q.y,d:q.d,tu:tex?q.tu:undefined,tv:tex?q.tv:undefined};}
+    const r=clipGuard(arr,-gx,cw+gx,-gy,ch+gy);if(!r)return 0;pjQ=r;return r.length;
+  }
+  pjQ=PJ_S;return n;
 }
 function clipGuard(poly,x0,x1,y0,y1){
   const tex=poly[0].tu!==undefined;
@@ -989,32 +1028,38 @@ function clipGuard(poly,x0,x1,y0,y1){
   }
   return poly.length>=3?poly:null;
 }
-function toCamera(points,tex,su,sv,ou,ov){
-  const c=activeCamera,n=points.length,cp=new Array(n);let anyFront=false;
-  for(let i=0;i<n;i++){
-    const p=points[i],dx=p.x-c.x,dy=p.y-c.y,d=dx*c.cos+dy*c.sin;if(d>PROJECTION_NEAR)anyFront=true;
-    const o={r:-dx*c.sin+dy*c.cos,d,z:p.z};
-    if(tex){o.tu=(p.u??p.x)*su+ou+TEX_BIAS;o.tv=(p.v??p.y)*sv+ov+TEX_BIAS;}
-    cp[i]=o;
-  }
-  return anyFront?clipNear(cp):null;
-}
+// Static geometry recorder: while REC is set, polygons are appended to it (10 slots each, the
+// arguments of worldPolyT) instead of drawn, to be replayed on later frames with recReplay.
+let REC=null;
 function worldPoly(points,color,stroke=null,lw=1,depthBias=0){
-  const cp=toCamera(points,null);if(!cp)return;
-  const q=projectPoly(cp);if(!q)return;
-  const rgba=rgbaColor(color);
-  for(let i=1;i<q.length-1;i++)rasterTriangle(q[0],q[i],q[i+1],rgba,1,null,depthBias,1);
-  if(stroke)for(let i=0;i<q.length;i++)rasterDepthLine(q[i],q[(i+1)%q.length],stroke,lw,depthBias+.15);
+  if(REC&&!stroke){REC.push(points,color,1,null,depthBias,1,1,0,0,1);return;}
+  const n0=camPoly(points,null);if(!n0)return;
+  const n=screenPoly(pjS,n0,false);if(!n)return;
+  const q=pjQ,rgba=rgbaColor(color);
+  for(let i=1;i<n-1;i++)rasterTriangle(q[0],q[i],q[i+1],rgba,1,null,depthBias,1);
+  if(stroke)for(let i=0;i<n;i++)rasterDepthLine(q[i],q[(i+1)%n],stroke,lw,depthBias+.15);
 }
 // Shaded (and optionally textured) polygon. u/v come from p.u/p.v, or world x/y.
 function worldPolyT(points,color,mul,tex,depthBias=0,su=1,sv=1,ou=0,ov=0,emitMul=1){
+  if(REC){REC.push(points,color,mul,tex,depthBias,su,sv,ou,ov,emitMul);return;}
   if(tex&&tex.proc&&!GLR)tex=null;   // the procedural far facade is GPU-only
-  const cp=toCamera(points,tex,su,sv,ou,ov);if(!cp)return;
-  const q=projectPoly(cp);if(!q)return;
-  const rgba=typeof color==='string'?rgbaColor(color):color;
+  const n0=camPoly(points,tex,su,sv,ou,ov);if(!n0)return;
+  const n=screenPoly(pjS,n0,!!tex);if(!n)return;
+  const q=pjQ,rgba=typeof color==='string'?rgbaColor(color):color;
   if(tex)curLodK=pixWorld*Math.max(Math.abs(su),Math.abs(sv))*1.5;
-  for(let i=1;i<q.length-1;i++)rasterTriangle(q[0],q[i],q[i+1],rgba,mul,tex,depthBias,emitMul);
+  for(let i=1;i<n-1;i++)rasterTriangle(q[0],q[i],q[i+1],rgba,mul,tex,depthBias,emitMul);
 }
+// Record what draw() draws (a list for recReplay); nothing is drawn.
+function recDraw(draw){const prev=REC,L=REC=[];try{draw();}finally{REC=prev;}return L;}
+function recReplay(L,color){
+  if(color===undefined)for(let i=0;i<L.length;i+=10)worldPolyT(L[i],L[i+1],L[i+2],L[i+3],L[i+4],L[i+5],L[i+6],L[i+7],L[i+8],L[i+9]);
+  else for(let i=0;i<L.length;i+=10)worldPolyT(L[i],color,L[i+2],L[i+3],L[i+4],L[i+5],L[i+6],L[i+7],L[i+8],L[i+9]);
+}
+// Recorded geometry bakes in the sun shading (shadeN). lightVer changes when the lighting has moved
+// enough to see (or ground textures are toggled); stale recordings are then re-recorded a few per
+// frame (REC_BUDGET), so a change never costs a spike.
+let lightVer=0,lightKey='',recBudget=0;const REC_BUDGET=120;
+function recStale(rc){return rc.lv!==lightVer&&recBudget-->0;}
 const fp=(pts,col,mul=1,bias=0)=>worldPolyT(pts,col,mul,null,bias);
 function inFrustum(x,y,rad){
   const c=activeCamera,dx=x-c.x,dy=y-c.y,d=dx*c.cos+dy*c.sin;
@@ -1210,13 +1255,16 @@ function farItemOf(b){
     // tall towers step in at about two thirds of their height, as buildingStyle's setback does
     sb:b.kind==='tower'&&b.levels>=9&&b.H?{zs:b.base+Math.round(b.H*.68/38)*38,ins:Math.min(b.w,b.h)*.13}:null,id:b.id,tone:lightToneOf(b)};
 }
+const FW_Q=[{x:0,y:0,z:0,u:0,v:0},{x:0,y:0,z:0,u:0,v:0},{x:0,y:0,z:0,u:0,v:0},{x:0,y:0,z:0,u:0,v:0}];
+const fwSet=(o,x,y,z,u,v)=>{o.x=x;o.y=y;o.z=z;o.u=u;o.v=v;};
 function farWalls(f,c,x,y,w,h,z0,z1){
-  const tex=FAR_TEX[f.sty],su=64/BAY,base=f.base;
+  const tex=FAR_TEX[f.sty],su=64/BAY,base=f.base,Q=FW_Q;
   for(let i=0;i<4;i++){
     const nx=i<2?0:i===2?-1:1,ny=i===0?-1:i===1?1:0,x0=i===1||i===3?x+w:x,y0=i===1||i===2?y+h:y,x1=i===0||i===3?x+w:x,y1=i===0?y:i===2?y:y+h;
     if((c.x-x0)*nx+(c.y-y0)*ny<=0)continue;
     const u0=nx===0?x0:y0,u1=nx===0?x1:y1;
-    toneLevel=f.tone;worldPolyT([{x:x0,y:y0,z:z0,u:u0,v:z0-base},{x:x1,y:y1,z:z0,u:u1,v:z0-base},{x:x1,y:y1,z:z1,u:u1,v:z1-base},{x:x0,y:y0,z:z1,u:u0,v:z1-base}],f.col,shadeN(nx,ny,0),tex,0,su,f.fsv,f.fou,f.fov,f.em);toneLevel=0;
+    fwSet(Q[0],x0,y0,z0,u0,z0-base);fwSet(Q[1],x1,y1,z0,u1,z0-base);fwSet(Q[2],x1,y1,z1,u1,z1-base);fwSet(Q[3],x0,y0,z1,u0,z1-base);
+    toneLevel=f.tone;worldPolyT(REC?Q.map(o=>({...o})):Q,f.col,shadeN(nx,ny,0),tex,0,su,f.fsv,f.fou,f.fov,f.em);toneLevel=0;
   }
 }
 // One far block: four walls in the far facade, a flat roof or, for a house, a gable. `tiny`
@@ -1587,15 +1635,25 @@ function drawWater(c){
   }
   matLevel=0;
 }
+// Terrain cells are static too: recorded once (per lighting version) and replayed, the
+// recordings of cells left behind swept out every few seconds.
+const TERR_REC=new Map();let terrSweep=0;
+function terrainCellRec(x,y,s){
+  const k=(Math.round(x/70)+1048576)*4194304+(Math.round(y/70)+1048576)*2+(s>140?1:0);
+  let rc=TERR_REC.get(k);
+  if(!rc||recStale(rc)){rc={lv:lightVer,L:recDraw(()=>terrainCell(x,y,s)),f:0};TERR_REC.set(k,rc);}
+  rc.f=frameNo;recReplay(rc.L);
+}
 function drawTerrain(c){
   const FINE=140,COARSE=280;
+  if(++terrSweep>240){terrSweep=0;for(const[k,rc]of TERR_REC)if(frameNo-rc.f>200)TERR_REC.delete(k);}
   const x0=Math.floor((c.x-DRAW_FAR)/COARSE)*COARSE,x1=c.x+DRAW_FAR;
   const y0=Math.floor((c.y-DRAW_FAR)/COARSE)*COARSE,y1=c.y+DRAW_FAR;
   for(let x=x0;x<x1;x+=COARSE)for(let y=y0;y<y1;y+=COARSE){
     const mx=x+COARSE/2,my=y+COARSE/2;if(!inFrustum(mx,my,COARSE))continue;
     const dd=Math.hypot(mx-c.x,my-c.y);if(dd>DRAW_FAR+200)continue;
-    if(dd<1500){for(let i=0;i<2;i++)for(let j=0;j<2;j++)terrainCell(x+i*FINE,y+j*FINE,FINE);}
-    else terrainCell(x,y,COARSE);
+    if(dd<1500){for(let i=0;i<2;i++)for(let j=0;j<2;j++)terrainCellRec(x+i*FINE,y+j*FINE,FINE);}
+    else terrainCellRec(x,y,COARSE);
   }
 }
 function surfaceRect(x,y,w,h,offset,color,bias,tex,dens){
@@ -1696,11 +1754,22 @@ function drawJoint(pc,near,far){
   }
   if(pc.miter)worldPolyT(pc.miter.map(q=>Z(q,4)),SIDEWALK,mul,slab,2.5,SLAB_D,SLAB_D);
 }
+// Road pieces are static: each is recorded once per detail band (the distances below at which
+// pavements, kerbs, verges and markings come and go) and replayed after that.
+const ROAD_REC=new WeakMap();
 function drawRoads(c){
   for(const pc of visible('pieces',roadPieces,DRAW_FAR,posPiece)){
     if(!inFrustum(pc.mx,pc.my,80))continue;
     const d=Math.hypot(pc.mx-c.x,pc.my-c.y);if(d>DRAW_FAR)continue;
-    if(pc.joint){drawJoint(pc,d<1600,d>3800);continue;}
+    const band=d<1600?0:d<2400?1:d<3000?2:d<3600?3:d<3800?4:5;
+    let rc=ROAD_REC.get(pc);
+    if(!rc||rc.band!==band||recStale(rc)){rc={band,lv:lightVer,L:recDraw(()=>drawRoadPiece(pc,d))};ROAD_REC.set(pc,rc);}
+    recReplay(rc.L);
+  }
+}
+function drawRoadPiece(pc,d){
+  {
+    if(pc.joint){drawJoint(pc,d<1600,d>3800);return;}
     const r=pc.road,a=pc.a,b=pc.b,near=d<1600,asph=gtex(T.asphalt),slab=gtex(T.slabs);
     // half-width at t along the piece: constant except where a wide road narrows into a narrow one
     const h0=pc.h0??r.half,h1=pc.h1??r.half,H=t=>h0+(h1-h0)*t,tap=h0!==h1||h0<r.half-.5,U=undefined;
@@ -2849,18 +2918,26 @@ function groundFill(poly,off,color,bias,step=110){
     }
   }
 }
+const SHADOW_REC=new WeakMap();
 function drawBuildingShadows(c){
   const s=env.sunDir;if(s[2]<.05)return;
   const strength=smooth01((s[2]-.05)/.14)*.36*(env.shadowK??1);if(strength<.02)return;
   const color=`rgba(14,22,34,${strength.toFixed(3)})`;
+  // a building's shadow, laid over the ground, is recorded and kept until the sun has moved it
+  // (by 1/400 of the building's height); then re-laid, a few buildings a frame
+  const kx=Math.round(shadowDir.x*400),ky=Math.round(shadowDir.y*400);let budget=40;
   matLevel=255;
   for(const b of visible('buildings',buildings,3900,posBox)){
     const cx=b.x+b.w/2,cy=b.y+b.h/2;if(Math.abs(cx-c.x)>2700||Math.abs(cy-c.y)>2700)continue;
     const st=buildingStyle(b),gmin=Math.min(b.g00,b.g10,b.g11,b.g01),Hh=b.top+(st.pitched?st.ridgeH*.55:0)-gmin;
     const ox=shadowDir.x*Hh,oy=shadowDir.y*Hh,len=Math.hypot(ox,oy);
     if(!inFrustum(cx+ox/2,cy+oy/2,Math.max(b.w,b.h)*.75+len/2))continue;
-    const q=[{x:b.x,y:b.y},{x:b.x+b.w,y:b.y},{x:b.x+b.w,y:b.y+b.h},{x:b.x,y:b.y+b.h}];
-    groundFill(hull2(q.concat(q.map(p=>({x:p.x+ox,y:p.y+oy})))),.35,color,9.6);
+    let sh=SHADOW_REC.get(b);
+    if(!sh||((sh.kx!==kx||sh.ky!==ky)&&budget-->0)){
+      const q=[{x:b.x,y:b.y},{x:b.x+b.w,y:b.y},{x:b.x+b.w,y:b.y+b.h},{x:b.x,y:b.y+b.h}];
+      sh={kx,ky,L:recDraw(()=>groundFill(hull2(q.concat(q.map(p=>({x:p.x+ox,y:p.y+oy})))),.35,color,9.6))};SHADOW_REC.set(b,sh);
+    }
+    recReplay(sh.L,color);
   }
   matLevel=0;
 }
@@ -2970,7 +3047,7 @@ function updateAmbient(dt){
   }
 }
 function onClientUnit(kind,u){
-  worldVer++;   // the spatial index (visible) rebuilds
+  visUnit(kind,u);   // the spatial index (visible) takes the unit's items in or out
   if(kind==='load'){
     if(u.S&&!FAR_REC.has(u.key))keepFarRecord(farRecord(farTownData(W,u),performance.now()));
     addStreetDetail(u);addLitterFor(u);addAmbientFor(u);
@@ -2983,10 +3060,18 @@ function onClientUnit(kind,u){
 }
 W.onUnits(onClientUnit);
 const streamInfo={pending:0,steps:0};
+// World generation gets what's left of a 60 fps frame after the last frame's drawing and simulation
+// (5-10 ms), and 12 ms when a unit right where you are is still missing.
+function streamBudget(){
+  const r=perfRing[(perfI+PERF_N-1)%PERF_N],other=(r.all||0)-(r.stream||0);
+  let b=clamp(14-other,5,10);if((streamInfo.nearest??Infinity)<1500)b=Math.max(b,12);
+  return b;
+}
 function streamClient(budget){
   const q=viewVeh()||me,foci=[{x:q.x,y:q.y}];
   if(activeCamera&&Math.hypot(activeCamera.x-q.x,activeCamera.y-q.y)>2000)foci.push({x:activeCamera.x,y:activeCamera.y});
-  Object.assign(streamInfo,W.streamWorld(foci,{load:10500,keep:13500,budget}));
+  // ahead: lakes and rivers worked out in spare time as far as the far terrain reaches (it samples the carved land)
+  Object.assign(streamInfo,W.streamWorld(foci,{load:10500,keep:13500,budget,ahead:farReach>20000?62000:20000}));
 }
 let signalProps=[];
 const unitRng=(u,salt)=>rngFactory(((u.num%4294967296)^salt)>>>0);
@@ -3002,7 +3087,7 @@ function addStreetDetail(u){
 }
 function dropUnitItems(arr,u){let j=0;for(const it of arr)if(it._u!==u)arr[j++]=it;arr.length=j;}
 function removeStreetDetail(u){for(const k in STREET)dropUnitItems(STREET[k],u);dropUnitItems(signalProps,u);}
-function clearStreetDetail(){for(const k in STREET)STREET[k].length=0;signalProps.length=0;litterGrid.clear();grimeGrid.clear();litterCount=0;clutterCache.clear();}
+function clearStreetDetail(){LITTER_Q.length=0;for(const k in STREET)STREET[k].length=0;signalProps.length=0;litterGrid.clear();grimeGrid.clear();litterCount=0;clutterCache.clear();}
 function drawStreetGround(c){
   const d2=(x,y)=>(x-c.x)**2+(y-c.y)**2;
   for(const k of STREET.crossings){
@@ -3313,6 +3398,7 @@ function setupFrameLighting(){
   if(s[2]>-.02){SL=s;AMB=.6;DIF=.5*smooth01(s[2]/.18);}
   else{SL=[-s[0],-s[1],-s[2]];AMB=.72;DIF=.2;}
   const shK=env.shadowK??1;DIF*=.3+.7*shK;AMB+=(1-shK)*.14;
+  {const k=`${Math.round(AMB*200)},${Math.round(DIF*200)},${Math.round(SL[0]*100)},${Math.round(SL[1]*100)},${Math.round(SL[2]*100)},${highQuality}`;if(k!==lightKey){lightKey=k;lightVer++;}recBudget=REC_BUDGET;}
   pixWorld=cw/(frameFocal*depthW);
   texNightEmit=smooth01((env.night-.3)/.4);
   deferredTrans=[];
@@ -3630,16 +3716,18 @@ function drawCountdown(dt) {
 // ---- radar ------------------------------------------------------------------
 // Radar: the world is drawn in 2 km tiles on demand (and redrawn when towns stream in or out).
 const MAP_SCALE = .25, MTILE = 2048, mapTiles = new Map();
-function mapTilesDirty(box) { for (const [k, t] of mapTiles) if (t.x < box.x + box.w + 200 && t.x + MTILE > box.x - 200 && t.y < box.y + box.h + 200 && t.y + MTILE > box.y - 200) mapTiles.delete(k); }
+let mapRedrawAt = 0;
+function mapTilesDirty(box) { for (const [k, t] of mapTiles) if (t.x < box.x + box.w + 200 && t.x + MTILE > box.x - 200 && t.y < box.y + box.h + 200 && t.y + MTILE > box.y - 200) t.stale = true; }
 const LOT_MAP = { parking: '#4a5255', plaza: '#a3a99b', scrap: '#8c8670', vacant: '#94866a', yard: '#8f8e6c', garden: '#7a9a58', drive: '#9a9890', forecourt: '#3f4649', court: '#4a6a8a', playground: '#8a6a4a', allotment: '#6a7a48', pitch: '#6f9a4a', cemetery: '#6a8a5a', containers: '#8a8676', storage: '#4f5558', depot: '#8a8c86', site: '#8a7556', lumber: '#8f8a7c', tankfarm: '#8f8a7c', trailers: '#958c78', green: '#74a050', orchard: '#6f8f48', pen: '#6f5a40', farmyard: '#9a8f78' };
 const FIELD_MAP = { wheat: '#b9a865', corn: '#7f8f47', furrow: '#7b6650', hay: '#a8a466', green: '#6f9152' };
 function renderMapTile(tx, ty) {
   const x0 = tx * MTILE, y0 = ty * MTILE, cv = document.createElement('canvas'); cv.width = cv.height = MTILE * MAP_SCALE;
   const g = cv.getContext('2d'), hit = (x, y, w, h) => x < x0 + MTILE && x + w > x0 && y < y0 + MTILE && y + h > y0;
   g.setTransform(MAP_SCALE, 0, 0, MAP_SCALE, -x0 * MAP_SCALE, -y0 * MAP_SCALE);
-  for (let x = x0; x < x0 + MTILE; x += 64) for (let y = y0; y < y0 + MTILE; y += 64) { const k = clamp(terrainHeight(x + 32, y + 32) / 300, 0, 1), wa = W.waterAt(x + 32, y + 32); g.fillStyle = wa ? (wa.kind === 'playa' ? '#d6cbb0' : '#5d8ea3') : `rgb(${100 + k * 55 | 0},${128 + k * 32 | 0},${96 + k * 18 | 0})`; g.fillRect(x, y, 65, 65); }
+  const tileRivers = W.riversNear({ x: x0, y: y0, w: MTILE, h: MTILE }, 200), wet = tileRivers.length > 0 || W.lakesNear({ x: x0, y: y0, w: MTILE, h: MTILE }, 0).length > 0;
+  for (let x = x0; x < x0 + MTILE; x += 64) for (let y = y0; y < y0 + MTILE; y += 64) { const k = clamp(terrainHeight(x + 32, y + 32) / 300, 0, 1), wa = wet ? W.waterAt(x + 32, y + 32) : null; g.fillStyle = wa ? (wa.kind === 'playa' ? '#d6cbb0' : '#5d8ea3') : `rgb(${100 + k * 55 | 0},${128 + k * 32 | 0},${96 + k * 18 | 0})`; g.fillRect(x, y, 65, 65); }
   g.strokeStyle = '#5d8ea3'; g.lineJoin = g.lineCap = 'round';
-  for (const Rv of W.riversNear({ x: x0, y: y0, w: MTILE, h: MTILE }, 200)) { for (let i = 0; i < Rv.pts.length - 1; i++) { g.lineWidth = Math.max(40, Rv.w[i]); g.beginPath(); g.moveTo(Rv.pts[i].x, Rv.pts[i].y); g.lineTo(Rv.pts[i + 1].x, Rv.pts[i + 1].y); g.stroke(); } }
+  for (const Rv of tileRivers) { for (let i = 0; i < Rv.pts.length - 1; i++) { g.lineWidth = Math.max(40, Rv.w[i]); g.beginPath(); g.moveTo(Rv.pts[i].x, Rv.pts[i].y); g.lineTo(Rv.pts[i + 1].x, Rv.pts[i + 1].y); g.stroke(); } }
   for (const L of W.LOTS) if (L.k === 'field' && hit(L.x, L.y, L.w, L.h)) { g.fillStyle = FIELD_MAP[L.crop] || '#6f9152'; g.fillRect(L.x, L.y, L.w, L.h); }
   for (const L of W.layouts().values()) {
     g.fillStyle = 'rgba(128,175,117,.95)'; for (const p of L.parks) if (hit(p.x, p.y, p.w, p.h)) g.fillRect(p.x, p.y, p.w, p.h);
@@ -3664,6 +3752,8 @@ function drawMapTiles(t, R) {
   for (let tx = Math.floor((t.x - R) / MTILE); tx <= Math.floor((t.x + R) / MTILE); tx++) for (let ty = Math.floor((t.y - R) / MTILE); ty <= Math.floor((t.y + R) / MTILE); ty++) {
     const k = W.hkey(tx, ty); let T0 = mapTiles.get(k);
     if (!T0) { if (made++ > 0) continue; T0 = renderMapTile(tx, ty); mapTiles.set(k, T0); }
+    // a tile the world changed under keeps showing until it's redrawn, one every 10 frames at most
+    else if (T0.stale && !made && frameNo - mapRedrawAt > 10) { made++; mapRedrawAt = frameNo; T0 = renderMapTile(tx, ty); mapTiles.set(k, T0); }
     T0.used = frameNo; mctx.drawImage(T0.cv, T0.x, T0.y, MTILE, MTILE);
   }
   if (mapTiles.size > 30) for (const [k, T0] of mapTiles) if (frameNo - T0.used > 120) mapTiles.delete(k);
@@ -3739,11 +3829,17 @@ function render(dt) {
   if (rolled) { ctx.save(); ctx.translate(cw / 2, ch / 2); ctx.rotate(c.roll * .8); const sc = 1 + Math.abs(c.roll) * .9; ctx.scale(sc, sc); ctx.translate(-cw / 2, -ch / 2); }
   drawSky(c);
   if (GLR) GLR.setLayer(0);
+  let rt = performance.now();
   drawFarTerrain(c); drawTerrain(c); drawFarRoads(c); drawWater(c); drawSurfaces(c); drawAirportGround(c); drawRoads(c); drawStreetGround(c); drawSkids(c); drawBuildingShadows(c);
   if (GLR) GLR.setLayer(1);
-  { const t0 = performance.now(); drawFarTowns(c); farMs += (performance.now() - t0 - farMs) * .1; } drawAirportLights(c); drawObjects(c);
+  let rt1 = performance.now(); perfParts.ground = rt1 - rt; rt = rt1;
+  { const t0 = performance.now(); drawFarTowns(c); farMs += (performance.now() - t0 - farMs) * .1; } drawAirportLights(c);
+  rt1 = performance.now(); perfParts.far = rt1 - rt; rt = rt1;
+  drawObjects(c);
   drawTranslucent(c);
+  rt1 = performance.now(); perfParts.objects = rt1 - rt; rt = rt1;
   finishDepthFrame(env);
+  rt1 = performance.now(); perfParts.finish = rt1 - rt;
   drawClouds();
   drawRain(c);
   if (rolled) ctx.restore();
@@ -3946,15 +4042,22 @@ let LIT_U=null;
 function addLitter(x,y,kind,a,rr){
   const sz=LITTER_SIZE[kind],cs=LITTER_COL[kind],k=W.hkey(Math.floor(x/LCELL),Math.floor(y/LCELL));
   let l=litterGrid.get(k);if(!l)litterGrid.set(k,l=[]);if(LIT_U)LIT_U.litterKeys.add(k);
-  const sc=.7+rr()*.5;l.push({x,y,z:groundZ(x,y)+.18,a,w:sz[0]*sc,h:sz[1]*sc,c:rgbaColor(cs[Math.floor(rr()*cs.length)]),kind,leaf:kind==='leaf',_u:LIT_U});litterCount++;
+  const sc=.7+rr()*.5;l.push({x,y,z:undefined,a,w:sz[0]*sc,h:sz[1]*sc,c:rgbaColor(cs[Math.floor(rr()*cs.length)]),kind,leaf:kind==='leaf',_u:LIT_U});litterCount++;
 }
-function removeLitterFor(u){for(const k of u.litterKeys||[])for(const G of[litterGrid,grimeGrid]){const l=G.get(k);if(!l)continue;const n=l.length;dropUnitItems(l,u);if(G===litterGrid)litterCount-=n-l.length;if(!l.length)G.delete(k);}}
+function removeLitterFor(u){{const i=LITTER_Q.findIndex(J=>J.u===u);if(i>=0)LITTER_Q.splice(i,1);}for(const k of u.litterKeys||[])for(const G of[litterGrid,grimeGrid]){const l=G.get(k);if(!l)continue;const n=l.length;dropUnitItems(l,u);if(G===litterGrid)litterCount-=n-l.length;if(!l.length)G.delete(k);}}
 // Litter for one unit: the kerbs of its roads, its parks, leaves under its (town) trees.
-function addLitterFor(u){
-  LIT_U=u;u.litterKeys=new Set();
+// Litter is laid out in the background, a road at a time, a couple of milliseconds a frame (a metro
+// cell's kerbs took a fifth of a second in one go as it loaded); same random sequence, same litter.
+const LITTER_Q=[];
+function addLitterFor(u){u.litterKeys=new Set();LITTER_Q.push({u,g:litterGen(u)});}
+function pumpLitter(ms){
+  const t0=performance.now();
+  while(LITTER_Q.length&&performance.now()-t0<ms){const J=LITTER_Q[0];LIT_U=J.u;let r;try{r=J.g.next();}finally{LIT_U=null;}if(r.done)LITTER_Q.shift();}
+}
+function* litterGen(u){
   const rr=unitRng(u,0x7a11e7),roads=u.roads,layout=u.layout;
   // grime: a dirty band along each kerb, darker in busy and industrial areas
-  for(const r of roads){if(r.kind==='highway'||r.kind==='country')continue;for(const side of[-1,1])for(let s0=0;s0<r.len-20;s0+=36){
+  for(const r of roads){yield;if(r.kind==='highway'||r.kind==='country')continue;for(const side of[-1,1])for(let s0=0;s0<r.len-20;s0+=36){
     if(r.junctions.some(j=>Math.abs(j.s-s0-18)<(roadPaths[j.to]?.half||30)+20))continue;
     const a=sampleRoad(r,s0),b=sampleRoad(r,Math.min(r.len,s0+37)),gh=W.halfAt(r,s0+18),al=(GRIME[W.areaKind(a.x-a.ty*side*gh,a.y+a.tx*side*gh)]??.1)*(.75+rr()*.5);
     if(al<.01)continue;
@@ -3962,6 +4065,7 @@ function addLitterFor(u){
     l.push({a:{x:a.x,y:a.y},b:{x:b.x,y:b.y},lat:side*(gh+4.6),w:3.4+rr()*1.8,col:`rgba(34,30,24,${al.toFixed(3)})`,col2:`rgba(30,27,22,${(al*.45).toFixed(3)})`,_u:u});
   }}
   for(const r of roads){
+    yield;
     const rural=r.kind==='highway'||r.kind==='country';
     for(const side of[-1,1]){
       for(let s0=10+rr()*20;s0<r.len-10;){
@@ -3978,7 +4082,6 @@ function addLitterFor(u){
   }
   for(const pk of layout.parks){const n=Math.floor(pk.w*pk.h/2600);for(let i=0;i<n;i++){const x=pk.x+rr()*pk.w,y=pk.y+rr()*pk.h;if(W.hitBuilding(x,y,2,2))continue;addLitter(x,y,pickMix(AREA_LITTER.park[1],rr()),rr()*6.28,rr);}}
   for(const t of u.trees){if(t.wild||t.hedge||rr()<.25)continue;const n=4+Math.floor(rr()*10);for(let i=0;i<n;i++){const a=rr()*6.28,d=3+rr()*16;addLitter(t.x+Math.cos(a)*d,t.y+Math.sin(a)*d,'leaf',rr()*6.28,rr);}}
-  LIT_U=null;
 }
 function litterQuad(it,x,y,z,a,tilt=0){
   const ca=Math.cos(a),sa=Math.sin(a),w=it.w/2,h=it.h/2,tz=Math.sin(tilt)*h;
@@ -3992,6 +4095,7 @@ function drawLitter(c){
     if(!inFrustum((gx+.5)*LCELL,(gy+.5)*LCELL,LCELL*.75))continue;
     const gl=grimeGrid.get(W.hkey(gx,gy));if(gl)for(const g of gl){if((g.a.x-c.x)**2+(g.a.y-c.y)**2>620*620)continue;roadStrip(g.a,g.b,g.w,4.06,g.col,8.6,g.lat);roadStrip(g.a,g.b,g.w*2.2,4.05,g.col2,8.5,g.lat+Math.sign(g.lat)*g.w*.9);}
     for(const it of l){const d2=(it.x-c.x)**2+(it.y-c.y)**2;if(d2>R*R||(it.w<1.3&&d2>220*220))continue;
+      if(it.z===undefined)it.z=groundZ(it.x,it.y)+.18;   // worked out on first sight, not when the unit loads
       if((it.kind==='can'||it.kind==='bottle')&&d2<140*140){const ca=Math.cos(it.a)*it.h*.5,sa=Math.sin(it.a)*it.h*.5,r=it.w*.5;prismW({x:it.x-ca,y:it.y-sa,z:it.z+r},{x:it.x+ca,y:it.y+sa,z:it.z+r},r,it.kind==='bottle'?r*.5:r,6,[0,0,1],it.c,null,0,true);continue;}
       const q=litterQuad(it,it.x,it.y,it.z,it.a);if(!it.leaf&&it.kind!=='card'&&d2<260*260){q[0].z+=it.w*.22;q[2].z+=it.w*.18;}   // crumpled
       fp(q,it.c,1,9.2);}
@@ -4419,7 +4523,7 @@ $('densityToggle').addEventListener('click', () => {
 });
 $('rendererToggle').addEventListener('click', () => { rendererPref = GLR ? 'software' : 'gpu'; store.set('pm.renderer.v9', rendererPref); setupRenderer(); toast(`Renderer: ${GLR ? 'GPU (WebGL2)' : 'software'}`); });
 const KEYMAP = { ArrowUp: 'KeyW', ArrowDown: 'KeyS', ArrowLeft: 'KeyA', ArrowRight: 'KeyD', ShiftRight: 'ShiftLeft', ControlRight: 'ControlLeft' };
-const PREVENT = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab']);
+const PREVENT = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'F3']);
 const ONE_SHOT = new Set(['KeyC', 'KeyG', 'KeyE', 'KeyR', 'KeyM', 'Escape', 'KeyF', 'KeyH', 'KeyT', 'KeyV', 'KeyJ', 'KeyQ', 'Enter', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit0']);
 // E in the air: a tap says how to get out, holding it for BAIL_HOLD seconds bails out.
 const BAIL_HOLD = .7; let eHold = null;
@@ -4444,6 +4548,7 @@ function pressKey(code, repeat = false, raw = code) {
     case 'KeyF': toggleFullscreen(); break;
     case 'KeyV': setCameraMode(); break;
     case 'KeyH': if (currentVehicle && !isAir(currentVehicle.type)) { if (!currentVehicle.police) sfx.honk(); sendAction({ t: 'horn' }); } break;   // a police car: siren on/off
+    case 'F3': if (!repeat) perfShow = !perfShow; break;
     case 'KeyG': highQuality = !highQuality; toast(highQuality ? 'Ground textures on.' : 'Ground textures off — faster on slow machines.'); break;
     case 'KeyC': sendAction({ t: 'tow' }); break;
     case 'KeyT': sendAction({ t: 'vote' }); break;
@@ -4513,7 +4618,10 @@ function frame(ts) {
   const dt = Math.min(mode === 'online' ? .25 : .1, raw);
   if (paused && mode === 'offline') { updateAudio(dt); return; }
   frameNo++;
-  streamClient(gameStarted ? 5 : 12);
+  const pt0 = performance.now();
+  streamClient(gameStarted ? streamBudget() : 12);
+  pumpLitter(2);
+  const pt1 = performance.now();
   pollGamepad(dt); updateEHold();
   if (gameStarted) {
     elapsed += dt;
@@ -4526,6 +4634,7 @@ function frame(ts) {
     if (mode === 'offline' && sim) { sim.tick(Math.min(dt, .05)); status = sim.statusFor('local'); }
     me.a = angleWrap(me.a + dt * .06); if (!footLookTouched) footLookYaw = me.a;
   }
+  const pt2 = performance.now();
   syncRefs();
   if (mode === 'online') updateRemoteVehicles(dt);
   const decay = Math.exp(-dt * 10); predOffset.x *= decay; predOffset.y *= decay;
@@ -4535,9 +4644,29 @@ function frame(ts) {
   if (gameStarted) updateHUD(dt);
   applyPredOffset(1);
   updateCamera(dt);
-  const t0 = performance.now(); render(dt); adaptQuality(performance.now() - t0, dt);
+  const t0 = performance.now(); render(dt); const t1 = performance.now(); adaptQuality(t1 - t0, dt);
   applyPredOffset(-1);
   updateAudio(dt);
+  perfFrame(raw, pt1 - pt0, pt2 - pt1, t1 - t0, performance.now() - pt0);
+}
+// Frame timing: the last 240 frames (stream / sim / render / whole frame, and render's parts), for
+// the F3 readout and __pm.perf. Costs a few performance.now() calls a frame.
+const PERF_N = 240, perfRing = Array.from({ length: PERF_N }, () => ({})), perfParts = { ground: 0, far: 0, objects: 0, finish: 0 };
+let perfI = 0, perfShow = /[?&]perf\b/.test(location.search), perfEl = null, perfTxtT = 0;
+function perfFrame(raw, stream, simMs, rend, all) {
+  const r = perfRing[perfI++ % PERF_N];
+  r.raw = raw * 1000; r.stream = stream; r.sim = simMs; r.render = rend; r.all = all; r.units = streamInfo.steps || 0;
+  r.ground = perfParts.ground; r.far = perfParts.far; r.objects = perfParts.objects; r.finish = perfParts.finish; r.tris = GLR ? GLR.triangles : 0;
+  if (!perfShow) { if (perfEl) perfEl.style.display = 'none'; return; }
+  if (!perfEl) { perfEl = document.createElement('div'); perfEl.style.cssText = 'position:fixed;left:18px;top:148px;z-index:50;font:11px/1.35 ui-monospace,monospace;color:#dfe;background:rgba(0,0,0,.55);padding:5px 7px;border-radius:4px;pointer-events:none;white-space:pre'; document.body.appendChild(perfEl); }
+  perfEl.style.display = '';
+  if ((perfTxtT -= raw) > 0) return; perfTxtT = .25;
+  const n = Math.min(perfI, PERF_N), avg = k => { let t = 0; for (let i = 0; i < n; i++) t += perfRing[i][k] || 0; return t / n; }, mx = k => { let m = 0; for (let i = 0; i < n; i++) m = Math.max(m, perfRing[i][k] || 0); return m; };
+  const f = v => v.toFixed(1).padStart(5);
+  perfEl.textContent = `${(1000 / Math.max(1, avg('raw'))).toFixed(0)} fps   frame ${f(avg('raw'))} ms (worst ${mx('raw').toFixed(0)})\n` +
+    `cpu   ${f(avg('all'))}  worst ${f(mx('all'))}\nsim   ${f(avg('sim'))}  stream ${f(avg('stream'))} (worst ${mx('stream').toFixed(0)})\n` +
+    `draw  ${f(avg('render'))}  ground ${f(avg('ground'))}  far ${f(avg('far'))}  objects ${f(avg('objects'))}  gpu-sync ${f(avg('finish'))}\n` +
+    `${(r.tris / 1000).toFixed(1)}k tris  scale ${glScale.toFixed(2)}  ${(W.unitStats ? '' : '')}F3 hides this`;
 }
 
 // ===========================================================================
@@ -4590,5 +4719,5 @@ setStation(0);
 requestAnimationFrame(frame);
 // Exposed for automated play-tests and debugging in the console.
 let stepDt = 1 / 30;
-window.__pm = { setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR ? GLR.triangles : 0; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, ghost, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
+window.__pm = { set skipPresent(v) { skipPresent = !!v; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR ? GLR.triangles : 0; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, ghost, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
 })();

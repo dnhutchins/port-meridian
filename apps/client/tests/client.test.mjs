@@ -47,7 +47,7 @@ test('GPU renderer is wired in with a software fallback', () => {
 test('renderer hardening: guard-band clipping and persistent GPU buffers', () => {
   const game = source;
   const gl = readFileSync(new URL('../src/gl-renderer.js', import.meta.url), 'utf8');
-  assert.match(game, /return clipGuard\(q,-gx,cw\+gx,-gy,ch\+gy\)/, 'projected polygons are clipped to a one-screen guard band');
+  assert.match(game, /clipGuard\(arr,-gx,cw\+gx,-gy,ch\+gy\)/, 'projected polygons are clipped to a one-screen guard band');
   assert.match(game, /p\.tu=d\*\(a\.tu\*ia\+\(b\.tu\*ib-a\.tu\*ia\)\*t\)/, 'texture coordinates are interpolated perspective-correctly at the guard band');
   assert.match(gl, /gl\.bufferSubData\(gl\.ARRAY_BUFFER, 0, L\.u8, 0, bytes\)/, 'vertex lists are written into persistent buffers');
   assert.doesNotMatch(gl, /bufferData\(gl\.ARRAY_BUFFER, L\.u8\.subarray/, 'no per-draw buffer re-creation');

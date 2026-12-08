@@ -1427,6 +1427,7 @@ export function createSim(opts = {}) {
   // ---------------------------------------------------------------- tick
   let weather = weatherAt(W.seedNumber(), 0), weatherFix = null;
   const currentWeather = () => weatherFix ? fixedWeather(weatherFix) : weatherAt(W.seedNumber(), elapsed);
+  let tiltTick = 0;
   function tick(dt) {
     elapsed += dt; clock += dt * CLOCK_RATE;
     weather = currentWeather(); setWetness(weather.wet);
@@ -1435,7 +1436,13 @@ export function createSim(opts = {}) {
     updateBots(dt);
     wakeDormant();
     updateTraffic(dt); updatePeds(dt); updateLooseVehicles(dt);
-    for (const v of vehicles) if (!v.driver && !v.towed && !W.AIR.has(v.type)) updateAttitude(v, dt, false);
+    // traffic more than 400 m from every player tilts every fourth tick (staggered); its height still follows the ground each tick
+    tiltTick = (tiltTick + 1) & 3;
+    for (let i = 0; i < vehicles.length; i++) {
+      const v = vehicles[i]; if (v.driver || v.towed || W.AIR.has(v.type)) continue;
+      let near = false; for (const P of players.values()) { const dx = v.x - P.x, dy = v.y - P.y; if (dx * dx + dy * dy < 16e6) { near = true; break; } }
+      updateAttitude(v, dt, false, near ? dt : ((i & 3) === tiltTick ? dt * 4 : 0));
+    }
     resolveCollisions();
     hitPeds();
     updateRoadblocks(dt); updateHelis(dt);

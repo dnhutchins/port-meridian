@@ -1010,3 +1010,42 @@ test('water: lakes sit in real hollows, rivers run downhill out of towns, chunks
   assert.equal(W.RAMPS.filter(inWater).length, 0, 'no ramps in water');
   assert.ok(wet.L - W.terrainHeight(wet.x, wet.y) > 4, 'deep enough to wade');
 });
+
+test('performance: generation is the same however it is sliced, and units unloaded together leave nothing behind', () => {
+  const sig = () => {
+    const u = W.unitOf('S:1:0');
+    return [u.buildings.map(b => [b.x, b.y, b.w, b.h, b.top].map(v => v.toFixed(2)).join(',')).join('|'), u.props.map(p => p.id + p.k).join('|'),
+      u.pieces.length, u.lots.length, u.lamps.length, u.trees.length, u.roads.map(r => r.junctions.length).join(',')].join('#');
+  };
+  const S = W.settlement(1, 0);
+  W.buildWorld('harbor-falcon-42');
+  W.streamWorld([{ x: S.cx, y: S.cy }], { load: 10, keep: 1e9, budget: Infinity });
+  const whole = sig();
+  W.buildWorld('harbor-falcon-42');
+  let frames = 0, worst = 0;
+  for (; frames < 5000; frames++) { const t = performance.now(); const r = W.streamWorld([{ x: S.cx, y: S.cy }], { load: 10, keep: 1e9, budget: 2 }); worst = Math.max(worst, performance.now() - t); if (!r.pending) break; }
+  assert.equal(sig(), whole, 'a metro cell built 2 ms at a time is the one built in one go');
+  assert.ok(frames > 100, `sliced over many frames (${frames})`);
+  // fly off: the metro and everything around it goes in one batch
+  const before = W.unitStats();
+  W.streamWorld([{ x: S.cx + 90000, y: S.cy }], { load: 10, keep: 20000, budget: 0 });
+  const gone = u => u && u.state === 'gone';
+  for (const list of [W.buildings, W.trees, W.lamps, W.roadPieces, W.LOTS, W.PROPS, W.LANES]) assert.ok(!list.some(it => gone(it._u)), 'no items of unloaded units are left');
+  const live = new Set(W.roadPaths.map((r, i) => r ? i : -1));
+  for (const r of W.roadPaths) if (r) for (const j of r.junctions) assert.ok(live.has(j.to), 'no junction leads to a dropped road');
+  assert.ok(W.unitStats().buildings < before.buildings);
+});
+
+test('performance: parked cars stop sampling the ground once settled; far-off traffic still tilts', () => {
+  W.buildWorld('harbor-falcon-42', { render: false });
+  const sim = createSim({ offline: true, emit: () => {}, random: W.rngFactory(77) });
+  const P = sim.addPlayer({ id: 'local', name: 'T' }); let q = 0;
+  for (let i = 0; i < 150; i++) { sim.queueCmds('local', [{ q: ++q, dt: 1 / 30 }]); sim.tick(1 / 30); }
+  const parked = W.vehicles.filter(v => !v.ai && !v.driver && !W.AIR.has(v.type) && !v.speed);
+  assert.ok(parked.length > 20);
+  const snap = parked.map(v => [v.z, v.pitch, v.roll]);
+  for (let i = 0; i < 60; i++) { sim.queueCmds('local', [{ q: ++q, dt: 1 / 30 }]); sim.tick(1 / 30); }
+  parked.forEach((v, i) => { if (!v.speed && !v.air) assert.deepEqual([v.z, v.pitch, v.roll], snap[i], 'a settled parked car stays exactly put'); });
+  const far = W.vehicles.filter(v => v.ai && Math.hypot(v.x - P.x, v.y - P.y) > 5000);
+  for (const v of far) assert.ok(Number.isFinite(v.pitch) && Number.isFinite(v.roll) && Number.isFinite(v.z), 'far traffic keeps a finite attitude');
+});

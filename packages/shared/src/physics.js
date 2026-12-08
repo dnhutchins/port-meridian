@@ -41,15 +41,26 @@ const LIM = WORLD_LIMIT - 1000;
 function rampIndexAt(x, y) { const r = rampAt(x, y, 24); return r ? r.id : -1; }
 
 // Pitch/roll from four ground samples under the wheels (springy suspension feel).
-export function updateAttitude(v, dt, driven) {
+// A parked car that hasn't moved has settled within a couple of seconds; after that its ground
+// samples would only repeat themselves, so they're skipped until it moves (hundreds of parked
+// cars in a metro sampled the ground under four wheels every tick).
+const SETTLED = new WeakMap(), SETTLE_TICKS = 75;
+// tiltDt: the step for pitch and roll (0: leave them this tick; the sim tilts far-off traffic every
+// fourth tick, with four ticks' worth of smoothing). Height always follows the ground.
+export function updateAttitude(v, dt, driven, tiltDt = dt) {
   if (AIR.has(v.type) || v.towed) return;
   if (v.z === undefined) initVehicleZ(v);
-  if (!driven) {   // parked: rest on whatever is under it (a roof it was left on, or the ground)
+  if (!driven) {
+    let st = SETTLED.get(v);
+    if (!st) SETTLED.set(v, st = { x: NaN, y: NaN, a: NaN, z: NaN, n: 0 });
+    if (st.x === v.x && st.y === v.y && st.a === v.a && st.z === v.z && !v.air && !v.speed) { if (++st.n > SETTLE_TICKS) return; }
+    else { st.x = v.x; st.y = v.y; st.a = v.a; st.n = 0; }   // parked: rest on whatever is under it (a roof it was left on, or the ground)
     const G = v.z === undefined ? { g: physGround(v.x, v.y), surf: surfaceOffset(v.x, v.y) } : playerGround(v.x, v.y, v.z);
     v.z = G.g; v.surf += (G.surf - v.surf) * (1 - Math.exp(-dt * 14));
+    st.z = v.z;
   }
-  if (v.air) return;
-  const k = 1 - Math.exp(-dt * 9);
+  if (v.air || !tiltDt) return;
+  const k = 1 - Math.exp(-tiltDt * 9);
   const s = TYPES[v.type], lf = s.length * .36, lw = s.width * .45, ca = Math.cos(v.a), sa = Math.sin(v.a);
   const gs = driven ? (x, y) => { const G = playerGround(x, y, v.z); return G.g + G.surf; } : groundZ;
   const zF = gs(v.x + ca * lf, v.y + sa * lf), zB = gs(v.x - ca * lf, v.y - sa * lf), zR = gs(v.x - sa * lw, v.y + ca * lw), zL = gs(v.x + sa * lw, v.y - ca * lw);

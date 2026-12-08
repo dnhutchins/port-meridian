@@ -177,6 +177,17 @@ function lakeAt(ci,cj,k){
   LAKES.set(key,lake);return lake;
 }
 const lakeCorner=v=>Math.floor(v/SET_CELL-.5);
+// Water ahead of need. lakeAt and riverOf are pure, cached functions of the seed, so they can be
+// worked out before anything asks, a candidate at a time inside the streaming budget, rather than
+// all at once inside whichever generation step (or frame) first touches the terrain nearby: the
+// rivers the terrain in B can meet (from lakes within 2.2 km of it), and first the lakes those
+// rivers look for (1.8 km further).
+function* waterPrefetch(B){
+  const A={x:B.x-40300,y:B.y-40300,w:B.w+80600,h:B.h+80600};
+  for(let ci=lakeCorner(A.x)-1;ci<=lakeCorner(A.x+A.w)+1;ci++)for(let cj=lakeCorner(A.y)-1;cj<=lakeCorner(A.y+A.h)+1;cj++)for(let k=0;k<5;k++)
+    if(!LAKES.has(ci+','+cj+','+k)){lakeAt(ci,cj,k);yield;}
+  for(const L of lakesNear({x:B.x-22300,y:B.y-22300,w:B.w+44600,h:B.h+44600}))if(!L.dry&&!RIVERS.has(L.key)){riverOf(L);yield;}
+}
 export function lakesNear(box,pad=0){
   const out=[];
   for(let ci=lakeCorner(box.x)-1;ci<=lakeCorner(box.x+box.w)+1;ci++)for(let cj=lakeCorner(box.y)-1;cj<=lakeCorner(box.y+box.h)+1;cj++)for(let k=0;k<5;k++){
@@ -658,14 +669,19 @@ function hashRoad(r,ri){
 }
 // samples only (no junctions): enough for clearance checks
 function indexRoads(){roadHash.clear();roadPaths.forEach((r,ri)=>{measureRoad(r,ri);hashRoad(r,ri);});}
-function prepareRoads(){
-  indexRoads();
-  for(const list of roadHash.values())for(const a of list){
+function prepareRoads(){runGen(prepareRoadsG());}
+function* prepareRoadsG(){
+  roadHash.clear();   // indexRoads, a road at a time
+  for(let ri=0;ri<roadPaths.length;ri++){if(sliceDue())yield 'index';measureRoad(roadPaths[ri],ri);hashRoad(roadPaths[ri],ri);}
+  for(const list of roadHash.values()){
+    if(sliceDue())yield 'prepare';
+    for(const a of list){
     forSamplesNear(a.x,a.y,11,o=>{
       if(o.ri===a.ri||Math.hypot(o.x-a.x,o.y-a.y)>=11)return;
       const r=roadPaths[a.ri];
       if(!r.junctions.some(j=>j.to===o.ri&&Math.abs(j.s-a.s)<120))r.junctions.push({s:a.s,to:o.ri,ts:o.s,end:false,gap:0});
     });
+    }
   }
   for(const r of roadPaths)for(const endS of [0,r.len]){
     const p=sampleRoad(r,endS);let best=null,bd=95;
@@ -746,6 +762,23 @@ function onOtherAsphalt(x,y,ri,tx=0,ty=0,collinear=false){
     return true;
   });
 }
+// onOtherAsphalt for many points close together: asphaltCands gathers the other roads' samples
+// around them once (rad must reach 90 past every point), and onAsphaltIn tests a point against
+// them exactly as onOtherAsphalt would, keeping to the hash cells it would have scanned.
+const ASPH_C=[];
+function asphaltCands(x,y,rad,ri){ASPH_C.length=0;forSamplesNear(x,y,rad,o=>{if(o.ri!==ri)ASPH_C.push(o);});return ASPH_C;}
+function onAsphaltIn(C,x,y,tx=0,ty=0,collinear=false){
+  const c0=Math.floor((x-90)/HASH),c1=Math.floor((x+90)/HASH),r0=Math.floor((y-90)/HASH),r1=Math.floor((y+90)/HASH);
+  for(let i=0;i<C.length;i++){
+    const o=C[i],gx=Math.floor(o.x/HASH),gy=Math.floor(o.y/HASH);if(gx<c0||gx>c1||gy<r0||gy>r1)continue;
+    const dx=x-o.x,dy=y-o.y,lat=Math.abs(-o.ty*dx+o.tx*dy),along=Math.abs(o.tx*dx+o.ty*dy);
+    if(along>SAMPLE_STEP*.55)continue;
+    const R=roadPaths[o.ri],oh=R&&R.tapers?halfAt(R,o.s):o.half;if(lat>=oh-.5)continue;
+    if(collinear&&Math.abs(o.tx*tx+o.ty*ty)>.97&&lat<4)continue;
+    return true;
+  }
+  return false;
+}
 // Road pieces are cut into ~10-unit slices. For each side we keep how much sidewalk fits
 // before running into another road's asphalt (0, 5, 10, 15 or the full 22), then merge equal
 // neighbours into runs. Markings get their own runs. drawRoads renders the runs.
@@ -814,15 +847,17 @@ function* buildRoadPieces(){
         const kerbed=!rural||settlementsNear({x:mx,y:my,w:0,h:0}).length>0;
         for(let k=0;k<m;k++){
           const t=(k+.5)/m,px=a.x+(b.x-a.x)*t,py=a.y+(b.y-a.y)*t,hk=halfAt(r,sa+len*(j+t)/n);
-          [-1,1].forEach((sd,si)=>{
-            let w=0;
+          // other roads' samples around this slice, gathered once for all its tests below
+          const C=asphaltCands(px,py,90+hk+22,r.index);
+          for(let si=0;si<2;si++){
+            const sd=si?1:-1;let w=0;
             if(kerbed){
-              for(const W of WALK_STEPS){const lat=hk+Math.min(W,21);if(onOtherAsphalt(px+nx*sd*lat,py+ny*sd*lat,r.index))break;w=W;}
-              if(w&&onOtherAsphalt(px+nx*sd*(hk-3),py+ny*sd*(hk-3),r.index))w=0;   // our kerb line would sit on their road
+              for(const W of WALK_STEPS){const lat=hk+Math.min(W,21);if(onAsphaltIn(C,px+nx*sd*lat,py+ny*sd*lat))break;w=W;}
+              if(w&&onAsphaltIn(C,px+nx*sd*(hk-3),py+ny*sd*(hk-3)))w=0;   // our kerb line would sit on their road
             }
             walks[si].push(w);
-          });
-          marks.push(!onOtherAsphalt(px,py,r.index,tx,ty,true));
+          }
+          marks.push(!onAsphaltIn(C,px,py,tx,ty,true));
         }
         const runs=arr=>{const out=[];let st=0;for(let k=1;k<=arr.length;k++)if(k===arr.length||arr[k]!==arr[st]){if(arr[st])out.push({t0:st/m,t1:k/m,w:arr[st]===true?1:arr[st]});st=k;}return out;};
         const side=walks.map(runs),markRuns=runs(marks);
@@ -830,10 +865,10 @@ function* buildRoadPieces(){
         roadPieces.push({road:r,a,b,mx,my,s0,s1,h0:halfAt(r,s0),h1:halfAt(r,s1),na:j===0?nIn:nc,nb:j===n-1?nOut:nc,side,walk:side.map(x=>x.length>0),major:r.kind!=='local',verge:!kerbed,markRuns,mark:markRuns.length>0,dash:idx%2===0,wear:idx%11===4&&r.width>88});
         idx++;
       }
-      if(i%40===39)yield 'pieces';
+      if(sliceDue())yield 'pieces';
     }
   }
-  buildJoints();
+  yield* buildJointsG();
 }
 // Two roads that meet end to end leave square ends, a wedge at a bend and a gap where they
 // don't quite touch. A joint fills it: an asphalt patch, a rounded outer kerb with its
@@ -852,7 +887,14 @@ function hull(P){
   for(let i=p.length-1;i>=0;i--){const q=p[i];while(up.length>=2&&cr(up[up.length-2],up[up.length-1],q)<=0)up.pop();up.push(q);}
   return lo.slice(0,-1).concat(up.slice(0,-1));
 }
-function buildJoints(){
+// Time slicing for unit generation: stepUnit notes when a step starts, and the long loops yield
+// once SLICE_MS has gone (only pausing: nothing is computed differently, so a unit is the same
+// however it's sliced). A plain call of a sliced builder runs it straight through (runGen).
+let sliceT0=0;const SLICE_MS=4;
+const sliceDue=()=>now()-sliceT0>SLICE_MS;
+function runGen(g){let r;do r=g.next();while(!r.done);return r.value;}
+function buildJoints(){runGen(buildJointsG());}
+function* buildJointsG(){
   const ends=new Map();
   for(const pc of roadPieces){if(pc.joint)continue;const r=pc.road;let e=ends.get(r);if(!e)ends.set(r,e=[null,null]);if(pc.s0<.01)e[0]=pc;if(pc.s1>r.len-.01)e[1]=pc;}
   const kerbed=(r,end,p)=>{const pc=ends.get(r)?.[end];if(pc)return !pc.verge;return !(r.kind==='highway'||r.kind==='country')||settlementsNear({x:p.x,y:p.y,w:0,h:0}).length>0;};
@@ -860,6 +902,7 @@ function buildJoints(){
   const done=new Set(),P2=(x,y)=>({x:Math.round(x*10)/10,y:Math.round(y*10)/10});
   for(const r of roadPaths){
     if(r.foreign)continue;
+    if(sliceDue())yield 'joints';
     for(const j of r.junctions){
       const J=endJoin(r,j);if(!J||J.dot<-.2)continue;
       const o=J.o,P=J.p,Q=J.q;if(Math.hypot(P.x-Q.x,P.y-Q.y)>40)continue;
@@ -945,7 +988,8 @@ function addBuilding(b){
   }
   buildings.push(b);gridBuilding(bgrid,b);   // always: the grid answers overlapsBuilding exactly as a scan of every building would, without the scan
 }
-function buildCity(S){
+function buildCity(S){runGen(buildCityG(S));}
+function* buildCityG(S){
   const palettes=['#78858a','#8c9694','#9a8d7d','#6f8289','#a19a8c','#727c80','#8a887e','#67777a'];
   if(airport.w>0){   // airfield terminal, control tower and hangar
     addBuilding({...apR(400,1550,1000,400),color:'#b4b9b2',levels:2,roof:.5,kind:'block',front:airport.flip?1:0});
@@ -954,6 +998,7 @@ function buildCity(S){
     addBuilding({...apR(2520,1480,560,420),color:'#9a948a',levels:1,roof:.5,kind:'warehouse',H:110});
     if(airport.lot)addParking(airport.lot,rand,{occ:.5,airport:true});
   }
+  yield 'ap';
   // Downtown blocks: buildings line all four sides of each block,
   // shoulder to shoulder at the back of the pavement, leaving a courtyard behind them
   // for car parks and decks. Towers take corner lots toward the middle of a city.
@@ -977,6 +1022,7 @@ function buildCity(S){
     return false;
   };
   for(let ix=0;ix<roadXs.length-1;ix++)for(let iy=0;iy<roadYs.length-1;iy++){
+    if(sliceDue())yield 'city';
     const X0=roadXs[ix],X1=roadXs[ix+1],Y0=roadYs[iy],Y1=roadYs[iy+1];
     const nY=ext(x=>rowY(iy,x),X0+60,X1-60,true)+rowH(iy)+BACK,sY=ext(x=>rowY(iy+1,x),X0+60,X1-60,false)-rowH(iy+1)-BACK;
     const wX=ext(y=>colX(ix,y),Y0+60,Y1-60,true)+colH()+BACK,eX=ext(y=>colX(ix+1,y),Y0+60,Y1-60,false)-colH()-BACK;
@@ -1051,10 +1097,19 @@ const ORGANIC_PARCELS={
 // Lots in a grid that grows with LOTS (rebuilt if lots were taken back): parcels and plain
 // buildings check against it, so a building never lands on a playground or a patio.
 let lotGrid=null,lotN=0,lotRef=null,lotLast=null;const LOT_CELL=400;
-function lotsOverlap(R,pad){
+function lotGridSync(){
   if(lotRef!==LOTS||lotN>LOTS.length||(lotN&&LOTS[lotN-1]!==lotLast)){lotGrid=new Map();lotN=0;lotRef=LOTS;}
   for(;lotN<LOTS.length;lotN++){const l=LOTS[lotN];for(let gx=Math.floor(l.x/LOT_CELL);gx<=Math.floor((l.x+l.w)/LOT_CELL);gx++)for(let gy=Math.floor(l.y/LOT_CELL);gy<=Math.floor((l.y+l.h)/LOT_CELL);gy++){const k=hkey(gx,gy);let a=lotGrid.get(k);if(!a)lotGrid.set(k,a=[]);a.push(l);}}
   lotLast=LOTS[lotN-1];
+}
+// any lot with (x,y) inside it, grown by r: LOTS.some(l=>inRect(x,y,l,r)) through the lot grid
+function lotAt(x,y,r){
+  lotGridSync();
+  for(let gx=Math.floor((x-r)/LOT_CELL);gx<=Math.floor((x+r)/LOT_CELL);gx++)for(let gy=Math.floor((y-r)/LOT_CELL);gy<=Math.floor((y+r)/LOT_CELL);gy++){const a=lotGrid.get(hkey(gx,gy));if(a)for(const l of a)if(inRect(x,y,l,r))return true;}
+  return false;
+}
+function lotsOverlap(R,pad){
+  lotGridSync();
   for(let gx=Math.floor((R.x-pad)/LOT_CELL);gx<=Math.floor((R.x+R.w+pad)/LOT_CELL);gx++)for(let gy=Math.floor((R.y-pad)/LOT_CELL);gy<=Math.floor((R.y+R.h+pad)/LOT_CELL);gy++){const a=lotGrid.get(hkey(gx,gy));if(a)for(const l of a)if(overlapRect(R,l,pad))return true;}
   return false;
 }
@@ -1128,7 +1183,7 @@ function* addOrganicDistricts(){
   // the edge of town: scattered trees in the open ground between streets
   for(let t=0,n=Math.round(B.w*B.h/260000);t<n;t++){
     const x=B.x+60+rand()*(B.w-120),y=B.y+60+rand()*(B.h-120),r=8+rand()*8;
-    if(inRect(x,y,dtBox,120)||inRect(x,y,airport,40)||overlapsReserved(x-r,y-r,2*r,2*r)||LOTS.some(l=>inRect(x,y,l,r)))continue;
+    if(inRect(x,y,dtBox,120)||inRect(x,y,airport,40)||overlapsReserved(x-r,y-r,2*r,2*r)||lotAt(x,y,r))continue;
     if(!overlapsBuilding(x-14,y-14,28,28,6)&&rectClearOfRoads(x-r,y-r,2*r,2*r,10))trees.push({x,y,r});
   }
 }
@@ -1175,9 +1230,20 @@ function surfaceOffsetRaw(x,y){
   let off=0;areasAt(x,y,a=>{if(a.off>off)off=a.off;});
   return off;
 }
+// The surface cache is kept in 200 m cells, so a unit coming or going clears only the cells its
+// roads and areas can reach (it used to clear everything, and the sim's ground queries all missed).
+const SURF_CELL=2000;
+function surfDirty(u){
+  let x0=u.box.x,y0=u.box.y,x1=u.box.x+u.box.w,y1=u.box.y+u.box.h;
+  for(const r of u.roads||[])for(const p of r.pts){if(p.x<x0)x0=p.x;if(p.x>x1)x1=p.x;if(p.y<y0)y0=p.y;if(p.y>y1)y1=p.y;}
+  const pad=90+2*HASH;
+  for(let gx=Math.floor((x0-pad)/SURF_CELL);gx<=Math.floor((x1+pad)/SURF_CELL);gx++)for(let gy=Math.floor((y0-pad)/SURF_CELL);gy<=Math.floor((y1+pad)/SURF_CELL);gy++)surfCache.delete(hkey(gx,gy));
+}
 function surfaceOffset(x,y){
-  const k=Math.round(x*.5)*16777216+Math.round(y*.5);let v=surfCache.get(k);if(v!==undefined)return v;
-  v=surfaceOffsetRaw(x,y);if(surfCache.size>300000)surfCache.clear();surfCache.set(k,v);return v;
+  const ck=hkey(Math.floor(x/SURF_CELL),Math.floor(y/SURF_CELL));let c=surfCache.get(ck);
+  if(!c){if(surfCache.size>150)surfCache.clear();surfCache.set(ck,c=new Map());}
+  const k=Math.round(x*.5)*16777216+Math.round(y*.5);let v=c.get(k);if(v!==undefined)return v;
+  v=surfaceOffsetRaw(x,y);if(c.size>40000)c.clear();c.set(k,v);return v;
 }
 const surfZ=(x,y)=>terrainHeight(x,y)+surfaceOffset(x,y);
 // ---- mechanics: a garage set back from a straight stretch of road, repair pad in front
@@ -1635,7 +1701,7 @@ function pickFill(kind,fr){const t=FILL_MIX[kind]||FILL_MIX.residential;let r=fr
 function parcelSize(type,fr){const S=PARCELS[type].size;return{F:S[0]+fr()*(S[1]-S[0]),D:S[2]+fr()*(S[3]-S[2])};}
 function sizeFor(type,fr){const S=FILL_SIZE[type];return{w:S[0]+fr()*(S[1]-S[0]),h:S[2]+fr()*(S[3]-S[2])};}
 function* buildFill(S){
-  for(const b of buildings)if(b.front===undefined)b.front=frontSide(b.x,b.y,b.w,b.h);
+  for(const b of buildings){if(sliceDue())yield 'front';if(b.front===undefined)b.front=frontSide(b.x,b.y,b.w,b.h);}
   if(FILL_KEEP<=0)return;
   const fr=rngFactory(seedOf(UNIT.num,0x6f11a5)),B=UNIT.box,mallCap=S.kind==='city'?2:S.kind==='town'&&fr()<.35?1:0;
   // 1) shopping centres: the biggest open sites outside downtown get a big box behind a big car park
@@ -1643,10 +1709,12 @@ function* buildFill(S){
   UNIT.keep=null;
   let malls=0;const sites=[];
   if(mallCap)for(let gx=B.x+300;gx<B.x+B.w-300;gx+=210){for(let gy=B.y+300;gy<B.y+B.h-300;gy+=210){
+    if(sliceDue())yield 'sites';
     const ak=areaKind(gx,gy);if(ak==='downtown'||ak==='park'||ak==='airport'||ak==='industrial')continue;
     if(overlapsBuilding(gx-500,gy-500,1000,1000,0))continue;
+    if(forSamplesNear(gx,gy,560,s=>Math.hypot(s.x-gx,s.y-gy)<560))continue;   // a road within 560: the nearest one is too (cheaper than finding it)
     const ns=nearestRoadSample(gx,gy,1100);if(!ns||Math.hypot(ns.x-gx,ns.y-gy)<560)continue;sites.push({x:gx,y:gy,ns,k:fr()});
-  }if(gx%2100<210)yield 'sites';}
+  }}
   sites.sort((a,b)=>a.k-b.k);
   for(const S of sites){
     if(malls>=Math.min(mallCap,FILL_KEEP>=1?2:FILL_KEEP>=.5?1:0))break;
@@ -1793,6 +1861,7 @@ function* buildLanes(S){
     T.push({R,kind,gap,doors,self:{...self,R}});
   };
   for(const b of buildings){
+    if(sliceDue())yield 'lanes';
     if(b.deck||b.mall||b.mech||b.hall||b.tower||b.part||inRect(b.x+b.w/2,b.y+b.h/2,dtBox,0)||inRect(b.x+b.w/2,b.y+b.h/2,airport,0))continue;
     if(b.driveLot){consider(b.driveLot,'house',{lot:b.driveLot});continue;}   // a house with its own drive: the drive needs the way in
     consider(b,b.house||b.farm?'house':'bld',{b});
@@ -1816,7 +1885,7 @@ function* buildLanes(S){
   };
   let n=0;
   for(const t of T){
-    if(++n%30===0)yield 'lanes';
+    if(sliceDue())yield 'lanes';
     let path=null,road0=false;
     for(const P of t.doors){
       if(blocked(P.x,P.y,t.self))continue;
@@ -1867,9 +1936,20 @@ const AREA_PROPS={   // [kind, weight] picked at each kerb slot; leftover weight
   airport:[['cone',.1]],
   country:[['bin',.03]]
 };
+// "Is any point of arr within d (a box, |dx|<d and |dy|<d) of (x,y)?" through a grid kept per array
+// (rebuilt when its length changes) rather than a scan of the whole list: props were checked against
+// every lamp and parked car of a unit, thousands of each in a metro.
+const PT_IDX=new WeakMap(),PT_CELL=64;
+function anyPointNear(arr,x,y,d){
+  let I=PT_IDX.get(arr);
+  if(!I||I.n!==arr.length){const g=new Map();for(const p of arr){const k=hkey(Math.floor(p.x/PT_CELL),Math.floor(p.y/PT_CELL));let l=g.get(k);if(!l)g.set(k,l=[]);l.push(p);}I={n:arr.length,g};PT_IDX.set(arr,I);}
+  const g0=Math.floor((x-d)/PT_CELL),g1=Math.floor((x+d)/PT_CELL),h0=Math.floor((y-d)/PT_CELL),h1=Math.floor((y+d)/PT_CELL);
+  for(let gx=g0;gx<=g1;gx++)for(let gy=h0;gy<=h1;gy++){const l=I.g.get(hkey(gx,gy));if(l)for(const p of l)if(Math.abs(p.x-x)<d&&Math.abs(p.y-y)<d)return true;}
+  return false;
+}
 function propSpotOK(x,y,ri,d){
   return !(!inRect(x,y,UNIT.box,-20)||onOtherRoad(x,y,ri,10)||overlapsBuilding(x-8,y-8,16,16,4)||inRect(x,y,airport,20)||
-    lamps.some(l=>Math.abs(l.x-x)<14&&Math.abs(l.y-y)<14)||onLane(x,y,10)||RAMPS.some(r=>inRampRect(r,x,y,24)!==null)||MECHANICS.some(m=>inRect(x,y,m.pad,14))||!propFree(x,y,d));
+    anyPointNear(lamps,x,y,14)||onLane(x,y,10)||RAMPS.some(r=>inRampRect(r,x,y,24)!==null)||MECHANICS.some(m=>inRect(x,y,m.pad,14))||!propFree(x,y,d));
 }
 function buildCrossings(){
   for(const r of roadPaths){
@@ -1882,8 +1962,10 @@ function buildCrossings(){
     r.crossings.sort((a,b)=>a.s-b.s);
   }
 }
-function buildProps(){
+function buildProps(){runGen(buildPropsG());}
+function* buildPropsG(){
   lamps.forEach((l,i)=>{const p=addProp('lamp',l.x,l.y,Math.atan2(l.dy,l.dx),{li:i});if(p)l.pid=p.id;});
+  yield 'props';
   for(const S of SIGNALS){
     const r=roadPaths[S.roads[0]],o=roadPaths[S.roads[1]],P=sampleRoad(r,S.s[0]),Q=sampleRoad(o,S.s[1]);
     for(const sx of[-1,1])for(const sy of[-1,1]){
@@ -1905,6 +1987,7 @@ function buildProps(){
   }
   // kerbside furniture by area
   for(const r of roadPaths){
+    if(sliceDue())yield 'props';
     for(let s0=40+rr()*60;s0<r.len-40;s0+=55+rr()*85){
       if(r.junctions.some(j=>Math.abs(j.s-s0)<(roadPaths[j.to]?.half||30)+22))continue;
       const p=sampleRoad(r,s0),side=rr()<.5?1:-1,lat=halfAt(r,s0)+15+rr()*4,x=p.x-p.ty*side*lat,y=p.y+p.tx*side*lat;
@@ -1940,10 +2023,11 @@ function buildProps(){
     }
   }
   // junk in yards and scrap yards, trolleys in car parks, benches on plazas
-  const lotSpot=(x,y,d)=>!overlapsBuilding(x-6,y-6,12,12,2)&&propFree(x,y,d)&&!PARKED.some(v=>Math.abs(v.x-x)<30&&Math.abs(v.y-y)<30);
+  const lotSpot=(x,y,d)=>!overlapsBuilding(x-6,y-6,12,12,2)&&propFree(x,y,d)&&!anyPointNear(PARKED,x,y,30);
   const JUNK={yard:[['tires',.25],['appliance',.2],['pallet',.15],['barrel',.12],['bags',.14],['bin',.08],['crate',.06]],
     scrap:[['tires',.45],['barrel',.2],['pallet',.15],['appliance',.12],['crate',.08]],vacant:[['tires',.3],['bags',.25],['appliance',.2],['pallet',.15],['cone',.1]]};
   for(const L of LOTS){
+    if(sliceDue())yield 'props';
     if(L.props)for(const q of L.props)if(q.own||lotSpot(q.x,q.y,5))addProp(q.k,q.x,q.y,q.a,q.k==='bench'?{nx:-Math.sin(q.a),ny:Math.cos(q.a)}:q.umb?{umb:1}:{});
     if(L.junk){for(let i=0,n=3+Math.floor(rr()*5);i<n;i++){const x=L.x+8+rr()*(L.w-16),y=L.y+8+rr()*(L.h-16);if(L.wrecks.some(w=>Math.hypot(w.x-x,w.y-y)<26)||!lotSpot(x,y,6))continue;let roll=rr(),k='tires';for(const[t,w]of JUNK.yard){if(roll<w){k=t;break;}roll-=w;}addProp(k,x,y,rr()*6.28,{});}continue;}
     if(JUNK[L.k]){
@@ -2034,25 +2118,45 @@ function* genSettlement(u){
   yield 'layout';
   yield* buildRoadNetwork(S,lr);
   yield 'network';
-  prepareRoads();
+  yield* prepareRoadsG();
   yield 'prepare';
   pruneDisconnected();
   yield 'prune';
-  buildBuildingGrid();buildCity(S);
+  buildBuildingGrid();
+  yield 'bgrid1';
+  yield* buildCityG(S);
   yield 'city';
   yield* addOrganicDistricts();
+  yield 'organic-end';
   placeLamps();
   yield 'lamps';
   if(RENDER)yield* buildRoadPieces();
-  placeMechanics(S,rngFactory(seedOf(u.num,0x9090)));placeRamps(S,rngFactory(seedOf(u.num,0x4242)));buildBuildingGrid();
+  yield 'pieces-end';
+  placeMechanics(S,rngFactory(seedOf(u.num,0x9090)));
+  yield 'mech';
+  placeRamps(S,rngFactory(seedOf(u.num,0x4242)));
+  yield 'ramps';
+  buildBuildingGrid();
+  yield 'bgrid2';
   seedParked(S);
   yield 'parked';
-  yield* buildFill(S);buildBuildingGrid();pruneCanopies();
+  yield* buildFill(S);
+  yield 'fill-end';
+  buildBuildingGrid();
+  yield 'bgrid3';
+  pruneCanopies();
   yield 'fill';
   yield* buildLanes(S);
-  buildRoadGraph();nameFeatures(S);
+  yield 'lanes-end';
+  buildRoadGraph();
+  yield 'graph';
+  nameFeatures(S);
   yield 'races';
-  buildSignals();buildCrossings();buildProps();
+  buildSignals();
+  yield 'signals';
+  buildCrossings();
+  yield 'crossings';
+  yield* buildPropsG();
   yield 'props';
   finalize(u);
 }
@@ -2061,7 +2165,7 @@ function* genHighway(u){
   roadPaths.push({pts:H.pts,width:H.width,kind:H.kind,name:H.name});
   const ends=[H.pts[0],H.pts[H.pts.length-1]],near=p=>ends.some(e=>Math.hypot(p.x-e.x,p.y-e.y)<400);
   for(const S of[H.A,H.B])for(const g of S.streets)if(near(g.pts[0])||near(g.pts[g.pts.length-1]))roadPaths.push({pts:g.pts,width:g.width,kind:g.kind,grid:true,foreign:true});
-  prepareRoads();
+  yield* prepareRoadsG();
   if(RENDER)yield* buildRoadPieces();
   finalize(u);
 }
@@ -2206,10 +2310,10 @@ function wantedUnits(foci,R){
 }
 function stepUnit(u){
   if(!u.gen){u.ctx=newCtx(u);setCtx(u.ctx);u.gen=(u.S?genSettlement:u.H?genHighway:genChunk)(u);u.ctx=getCtx();setCtx(GLOBAL);}
-  const G=getCtx();setCtx(u.ctx);let r;const t0=now();
+  const G=getCtx();setCtx(u.ctx);let r;const t0=now();sliceT0=t0;
   try{r=u.gen.next();}finally{u.ctx=getCtx();setCtx(G);}
-  const dt=now()-t0;if(dt>GEN_SLOW)genSlow.push({unit:u.key,kind:u.S?u.S.kind:u.H?'highway':'chunk',after:u.stage||'start',ms:Math.round(dt)});u.stage=r.value;if(genSlow.length>50)genSlow.shift();
-  if(r.done)commitUnit(u);
+  const dt=now()-t0;if(dt>GEN_SLOW)genSlow.push({unit:u.key,kind:u.S?u.S.kind:u.H?'highway':'chunk',after:u.stage||'start',ms:Math.round(dt)});u.stage=r.value;if(genSlow.length>500)genSlow.shift();
+  if(r.done){const c0=now();commitUnit(u);const dc=now()-c0;if(dc>GEN_SLOW)genSlow.push({unit:u.key,kind:u.S?u.S.kind:u.H?'highway':'chunk',after:'commit',ms:Math.round(dc)});}
 }
 const tag=(list,u,dst)=>{for(const it of list){it._u=u;dst.push(it);}};
 // ---------------------------------------------------------------- fences
@@ -2272,16 +2376,20 @@ function commitUnit(u){
   mergeGrid(C.PGRID,PGRID,u,u.cells.p);mergeGrid(C.AGRID,AGRID,u,u.cells.a);mergeGrid(C.RGRID,RGRID,u,u.cells.r);mergeGrid(C.LGRID,LGRID,u,u.cells.l);gridFences(u,C.LOTS);
   u.parked=C.PARKED;u.lanes=C.LANES;u.trees=C.trees;u.lamps=C.lamps;u.lots=C.LOTS;u.buildings=C.buildings;u.props=C.PROPS;u.pieces=C.roadPieces;u.ramps=C.RAMPS;u.races=C.RACES;u.mechanics=C.MECHANICS;
   if(u.S)LAYOUTS.set(u.key,u.layout);
-  surfCache.clear();roadGraph=null;u.ctx=null;u.gen=null;
+  surfDirty(u);roadGraph=null;u.ctx=null;u.gen=null;
   for(const fn of unitListeners.slice())fn('load',u);
 }
 function addJ(r,j){if(r.junctions.some(q=>q.to===j.to&&Math.abs(q.s-j.s)<120))return;r.junctions.push(j);r.junctions.sort((a,b)=>a.s-b.s);}
 function addEndJ(r,endS,o,gap){r.junctions=r.junctions.filter(j=>!(j.to===o.ri&&Math.abs(j.s-endS)<120));r.junctions.push({s:endS,to:o.ri,ts:o.s,end:true,gap});r.junctions.sort((a,b)=>a.s-b.s);}
 // Junctions between this unit's roads and roads already loaded (a highway meeting a town's gate).
 function linkUnit(u){
+  // the scans below only act on other units' samples: skip any whose hash cells hold none
+  const fc=new Map(),foreign=k=>{let v=fc.get(k);if(v===undefined){v=false;const a=roadHash.get(k);if(a)for(const o of a){const R=roadPaths[o.ri];if(R&&R.unit!==u){v=true;break;}}fc.set(k,v);}return v;};
+  const anyForeign=(x,y,rad)=>{const c0=Math.floor((x-rad)/HASH),c1=Math.floor((x+rad)/HASH),r0=Math.floor((y-rad)/HASH),r1=Math.floor((y+rad)/HASH);
+    for(let cx=c0;cx<=c1;cx++)for(let cy=r0;cy<=r1;cy++)if(foreign(hkey(cx,cy)))return true;return false;};
   for(const r of u.roads){
-    for(let s=0;s<=r.len;s+=SAMPLE_STEP){const p=sampleRoad(r,s);forSamplesNear(p.x,p.y,11,o=>{const R=roadPaths[o.ri];if(!R||R.unit===u||Math.hypot(o.x-p.x,o.y-p.y)>=11)return;addJ(r,{s,to:o.ri,ts:o.s,end:false,gap:0});addJ(R,{s:o.s,to:r.index,ts:s,end:false,gap:0});});}
-    for(const endS of[0,r.len]){const p=sampleRoad(r,endS);let best=null,bd=95;forSamplesNear(p.x,p.y,95,o=>{const R=roadPaths[o.ri];if(!R||R.unit===u)return;const d=Math.hypot(o.x-p.x,o.y-p.y);if(d<bd){bd=d;best=o;}});if(best)addEndJ(r,endS,best,bd);}
+    for(let s=0;s<=r.len;s+=SAMPLE_STEP){const p=sampleRoad(r,s);if(!anyForeign(p.x,p.y,11))continue;forSamplesNear(p.x,p.y,11,o=>{const R=roadPaths[o.ri];if(!R||R.unit===u||Math.hypot(o.x-p.x,o.y-p.y)>=11)return;addJ(r,{s,to:o.ri,ts:o.s,end:false,gap:0});addJ(R,{s:o.s,to:r.index,ts:s,end:false,gap:0});});}
+    for(const endS of[0,r.len]){const p=sampleRoad(r,endS);if(!anyForeign(p.x,p.y,95))continue;let best=null,bd=95;forSamplesNear(p.x,p.y,95,o=>{const R=roadPaths[o.ri];if(!R||R.unit===u)return;const d=Math.hypot(o.x-p.x,o.y-p.y);if(d<bd){bd=d;best=o;}});if(best)addEndJ(r,endS,best,bd);}
   }
   for(const R of roadPaths){
     if(!R||R.unit===u)continue;
@@ -2290,35 +2398,58 @@ function linkUnit(u){
   }
 }
 function filterInPlace(a,keep){let k=0;for(let i=0;i<a.length;i++)if(keep(a[i]))a[k++]=a[i];a.length=k;}
-function unloadUnit(u){
-  for(const fn of unitListeners.slice())fn('unload',u);
-  const slots=new Set(u.roads.map(r=>r.index));
-  for(const s of slots){roadPaths[s]=undefined;freeSlots.push(s);}
-  while(roadPaths.length&&roadPaths[roadPaths.length-1]===undefined){const s=roadPaths.length-1;roadPaths.length=s;const i=freeSlots.indexOf(s);if(i>=0)freeSlots.splice(i,1);}
+function unloadUnit(u){unloadUnits([u]);}
+// Units dropped together are taken out of the world's lists in one pass (each pass is over every
+// road piece, prop, building and tree loaded, and a dozen countryside squares often go at once).
+function unloadUnits(us){
+  if(!us.length)return;
+  for(const u of us)for(const fn of unitListeners.slice())fn('unload',u);
+  const dead=new Set(us),slots=new Set();
+  for(const u of us){   // road slots are freed unit by unit, in the same order as one at a time
+    const mine=new Set(u.roads.map(r=>r.index));
+    for(const s of mine){slots.add(s);roadPaths[s]=undefined;freeSlots.push(s);}
+    while(roadPaths.length&&roadPaths[roadPaths.length-1]===undefined){const s=roadPaths.length-1;roadPaths.length=s;const i=freeSlots.indexOf(s);if(i>=0)freeSlots.splice(i,1);}
+  }
   for(const r of roadPaths)if(r)r.junctions=r.junctions.filter(j=>!slots.has(j.to));
-  const mine=it=>it._u!==u;
+  const mine=it=>!dead.has(it._u);
   for(const a of[buildings,trees,lamps,roadPieces,LOTS,RAMPS,MECHANICS,RACES,SIGNALS,PROPS,LANES])filterInPlace(a,mine);
   const clean=(G,keys)=>{for(const k of new Set(keys)){const l=G.get(k);if(!l)continue;filterInPlace(l,mine);if(!l.length)G.delete(k);}};
-  clean(roadHash,u.cells.road);clean(bgrid,u.cells.b);clean(PGRID,u.cells.p);clean(AGRID,u.cells.a);clean(RGRID,u.cells.r);clean(LGRID,u.cells.l);clean(FGRID,u.cells.f);for(const L of u.lots||[])if(L.uid)fenceByKey.delete(L.uid);
-  for(const p of u.props)propById.delete(p.id);for(const r of u.ramps)rampById.delete(r.id);for(const R of u.races)raceById.delete(R.id);
-  for(const[id,S]of signalById)if(S._u===u)signalById.delete(id);
-  LAYOUTS.delete(u.key);u.state='gone';
-  surfCache.clear();roadGraph=null;
+  for(const u of us){
+    clean(roadHash,u.cells.road);clean(bgrid,u.cells.b);clean(PGRID,u.cells.p);clean(AGRID,u.cells.a);clean(RGRID,u.cells.r);clean(LGRID,u.cells.l);clean(FGRID,u.cells.f);for(const L of u.lots||[])if(L.uid)fenceByKey.delete(L.uid);
+    for(const p of u.props)propById.delete(p.id);for(const r of u.ramps)rampById.delete(r.id);for(const R of u.races)raceById.delete(R.id);
+  }
+  for(const[id,S]of signalById)if(dead.has(S._u))signalById.delete(id);
+  for(const u of us){LAYOUTS.delete(u.key);u.state='gone';surfDirty(u);}
+  roadGraph=null;
 }
 // Load what's needed around the focus points (nearest first) within a time budget,
 // and drop units nobody is near any more. Returns how much is still to do.
-export function streamWorld(foci,{load=12000,keep=15000,budget=6}={}){
-  const t0=now(),want=wantedUnits(foci,load);
+// ahead: also work out the water this far round the first focus with any time left (the client's
+// far terrain reaches 6 km); a unit's own water is always worked out before its first step.
+const WET=new WeakMap();let aheadKey='',aheadGen=null;
+export function streamWorld(foci,{load=12000,keep=15000,budget=6,ahead=0}={}){
+  const t0=now(),want=wantedUnits(foci,load),drop=[];
   for(const u of[...units.values()]){
     if(u.spawnPin)continue;
     let far=true;for(const f of foci)if(rectDist(u.box,f.x,f.y)<keep){far=false;break;}
-    if(far){if(u.state==='ready')unloadUnit(u);units.delete(u.key);}
+    if(far){if(u.state==='ready')drop.push(u);units.delete(u.key);}
   }
+  {const u0=now();unloadUnits(drop);const du=now()-u0;if(du>GEN_SLOW)genSlow.push({unit:drop.length+' units',kind:'unload',after:'-',ms:Math.round(du)});}
   for(const[k,d]of want)if(!units.has(k))units.set(k,{...d,state:'pending'});
   const dist0=u=>{let m=Infinity;for(const f of foci)m=Math.min(m,rectDist(u.box,f.x,f.y));return m;};
   const pend=[...units.values()].filter(u=>u.state!=='ready').sort((a,b)=>dist0(a)-dist0(b));
   let steps=0;
-  for(const u of pend){while(u.state!=='ready'){stepUnit(u);steps++;if(now()-t0>budget)return{pending:pend.filter(q=>q.state!=='ready').length,steps,nearest:dist0(u)};}}
+  const left=u=>({pending:pend.filter(q=>q.state!=='ready').length,steps,nearest:dist0(u)});
+  for(const u of pend){
+    let g=WET.get(u);if(g===undefined)WET.set(u,g=waterPrefetch(u.box));
+    while(g){steps++;if(g.next().done){WET.set(u,g=null);break;}if(now()-t0>budget)return left(u);}
+    while(u.state!=='ready'){stepUnit(u);steps++;if(now()-t0>budget)return left(u);}
+  }
+  if(ahead&&foci.length){
+    const f=foci[0],k=Math.floor(f.x/SET_CELL)+','+Math.floor(f.y/SET_CELL)+','+ahead;
+    if(k!==aheadKey){aheadKey=k;aheadGen=waterPrefetch({x:f.x-ahead,y:f.y-ahead,w:2*ahead,h:2*ahead});}
+    while(aheadGen&&now()-t0<budget)if(aheadGen.next().done)aheadGen=null;
+  }
   return{pending:0,steps,nearest:Infinity};
 }
 // Everything within `r` of the points, now (blocking). For spawning and teleports.
