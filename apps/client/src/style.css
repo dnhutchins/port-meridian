@@ -15,6 +15,7 @@
   .cashrow strong{color:var(--gold);font-weight:800;font-variant-numeric:tabular-nums}
   .mapbox{position:absolute;right:18px;top:18px;width:204px;padding:9px}
   .maphead{display:flex;justify-content:space-between;align-items:center;padding:1px 2px 7px;font-size:9px;letter-spacing:.18em;color:#a7b8ca;font-weight:800}
+  .maphead>span:first-child{flex:none;margin-right:8px}#mapDistrict{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
   #minimap{width:184px;height:145px;display:block;border-radius:7px;background:#263b36;border:1px solid rgba(255,255,255,.1)}
   .mapfoot{display:flex;justify-content:space-between;margin:7px 2px 0;font-size:9px;color:#899bad;letter-spacing:.08em}
   .bottomleft{position:absolute;left:18px;bottom:18px;padding:11px 13px;width:262px}

@@ -3076,7 +3076,7 @@ function settlementLayout(S,rng){
       const edgeY=airport.flip?airport.y:airport.y+airport.h,ends=S.streets.filter(g=>g.col!==undefined&&g.col!==S.gates.col).map(g=>airport.flip?g.pts[g.pts.length-1]:g.pts[0]);
       const LT=A.lot,lm=Math.max(500,LT.w/2+120),st=A.tier==='intl'?stationAt(Math.floor((S.i+1)/METRO_B),Math.floor((S.j+1)/METRO_B)):null;
       // (at a metro the drive crosses the station strip beside the station, and the car park is there)
-      const lo=st?Math.max(airport.x+lm,st.x-700):airport.x+lm,hi=st?Math.min(airport.x+airport.w-lm,st.x+700):airport.x+airport.w-lm,reach=st?900+STATION_GAP+600:900;
+      const lo=st?Math.max(airport.x+lm,st.x-700):airport.x+lm,hi=st?Math.min(airport.x+airport.w-lm,st.x+700):airport.x+airport.w-lm,reach=st?Infinity:900;   // (a metro's always has one: the drive runs from the nearest street end, however far)
       let best=null;for(const e of ends){const cx=clamp(e.x,lo,hi),d=Math.hypot(cx-e.x,edgeY-e.y);if(d<reach&&(!best||d<best.d))best={d,e,cx};}
       if(best){const lot=apR(0,LT.dy,LT.w,LT.h);lot.x=best.cx-LT.w/2;airport.lot=lot;airport.lotEnd=best.e;airport.lotGate={x:best.cx,y:edgeY};}
     }
@@ -3086,7 +3086,8 @@ function settlementLayout(S,rng){
   // its ends, clear of the airport drive and (at a metro) the station strip.
   const zoneAir=airport.w>0&&hash3(S.i,S.j,0x2d0e)<(S.kind==='city'?1:S.kind==='village'?.6:.9);   // (a city's always)
   const edgeY=airport.flip?airport.y:airport.y+airport.h,toTown=airport.flip?-1:1;
-  const keepOff=r=>(airport.lotEnd&&rectsOverlap(r,{x:Math.min(airport.lotEnd.x,airport.lotGate.x)-260,y:Math.min(airport.lotEnd.y,airport.lotGate.y)-60,w:Math.abs(airport.lotEnd.x-airport.lotGate.x)+520,h:Math.abs(airport.lotEnd.y-airport.lotGate.y)+120},0))||(!!UNIT.stations&&UNIT.stations.some(st=>rectsOverlap(stationRect(st,250),r,0)));
+  const driveN=airport.lotEnd?Math.ceil(Math.hypot(airport.lotGate.x-airport.lotEnd.x,airport.lotGate.y-airport.lotEnd.y)/60):0,onDrive=r=>{for(let k=0;k<=driveN;k++){const t=k/driveN;if(inRect(airport.lotEnd.x+(airport.lotGate.x-airport.lotEnd.x)*t,airport.lotEnd.y+(airport.lotGate.y-airport.lotEnd.y)*t,r,200))return true;}return false;};   // (the drive's own line, not its box: it may run aslant)
+  const keepOff=r=>(airport.lotEnd&&onDrive(r))||(!!UNIT.stations&&UNIT.stations.some(st=>rectsOverlap(stationRect(st,250),r,0)));
   if((S.kind==='city'&&rng()<.75)||(S.kind==='town'&&rng()<.3)||(zoneAir&&S.kind!=='village')){
     const big=S.kind==='city',yw=(big?1000:560)*Sc,yh=(big?760:440)*Sc;let r=null;
     if(zoneAir){
@@ -3587,7 +3588,10 @@ export function buildWorld(seed,options={}){
   FILL_DENSITY=FILL_DENSITIES[options.fill]!==undefined?options.fill:'full';FILL_KEEP=FILL_DENSITIES[FILL_DENSITY];
   WORLD_SEED=normalizeCitySeed(seed||randomSeedName());SEED_NUM=hashSeed(WORLD_SEED);
   setCtx(GLOBAL);
-  units.clear();LAYOUTS.clear();freeSlots.length=0;SETTLE.clear();HWAYS.clear();terrainHeightCache.clear();hwCells.clear();
+  units.clear();LAYOUTS.clear();freeSlots.length=0;
+  // every cache of the skeleton is a function of the seed: a new city starts them all afresh (kept,
+  // a city rebuilt in the same page stood on the last one's stations, lakes and lines)
+  for(const m of[SETTLE,HWAYS,terrainHeightCache,hwCells,LAKES,RIVERS,RIVER_CELLS,TOWN_FP,METROS,REGION_HUB,LANE_SK,WINDS,STATIONS,RAILNB,RAILLINES,RAILPATHS,railCells,STNGEOM,STNCELLS])m.clear();
   for(const a of[buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,PROPS,SIGNALS,parks,RUNWAYS,LANES,vehicles,peds])a.length=0;
   for(const m of[roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,FGRID,fenceByKey,surfCache,vehicleById,propById,rampById,raceById,signalById])m.clear();
   roadGraph=null;nextVehicleId=1;Object.assign(SPAWN,{x:0,y:0,a:0,pk:-1});
