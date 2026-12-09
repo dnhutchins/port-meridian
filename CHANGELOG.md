@@ -1,5 +1,15 @@
 # Changelog
 
+## v17.5 — Faster on foot, a proper player figure
+
+- **Speed.** Walking is now the old run, a brisk 6.2 m/s jog (was 3 m/s). Running (hold Shift) is a real sprint at 11.5 m/s (was 6.2). The sprint has its own longer stride, about 5.2 m per cycle at full speed against 3.8 m at the walk, so the legs open up rather than just pedalling faster.
+- **The player figure.** Players are now drawn as people rather than pedestrians, at GTA III-era detail and with an original look:
+  - **Clothes:** an open zip jacket in your player colour (others see you in your colour, as before) with a ribbed hem, turned-up collar and cuffs, a white tee showing in the opening, a belt with a buckle, jeans with hems over tan work boots with dark soles.
+  - **Shape:** rounded shoulders, mitten hands with thumbs, a proper neck.
+  - **Head:** a skull and jaw with a shadow of stubble, ears, a short crop with a hairline, and a face (eyes, brows, nose, mouth) that shows from the front.
+- **The gait** runs from the jog to a full sprint: the body leans in more the faster you go, the knees drive higher, the arms pump harder with the elbows bent further, the shoulders counter-turn against the hips, and the boots tip up on the swing. Other players get the same figure close up; further off they keep the simpler model, as pedestrians do.
+- **Protocol 32:** foot speeds are part of the shared physics that client prediction and server must agree on, so client and server must both be 17.5. The world generator is unchanged (no need to clear records).
+
 ## v17.4 — Walk-in stations
 
 The express stations are now places you walk through, in the style of an elevated BART station: in through the hall, a ticket from a machine, up the escalator, wait on the platform, and step aboard when your train is in.

@@ -75,11 +75,14 @@ const playerToken = (() => { let t = store.get('pm.token.v9', null); if (!/^[a-f
 // ===========================================================================
 // LOCAL AVATAR (third-person figure for the player on foot)
 // ===========================================================================
-const localAvatar = { x: 0, y: 0, a: 0, phase: 0, panic: 0, speed: 0, ri: 2718,
+let avatarPose = null;
+const localAvatar = { x: 0, y: 0, a: 0, phase: 0, panic: 0, speed: 0, ri: 2718, hero: true,
   shirt: '#397d88', pants: '#27333d', skin: '#c99a76', hair: '#29231f', shoe: '#24282b', sleeve: true, longHair: false, scale: 1.02, build: 1.02 };
 function updateLocalAvatar(dt) {
   localAvatar.x = me.x + predOffset.x; localAvatar.y = me.y + predOffset.y; localAvatar.a = me.a; localAvatar.z = me.z;
+  { const info = roster.get(myPid); if (info && info.color) localAvatar.shirt = info.color; }   // your jacket: your colour, as others see it
   localAvatar.speed = Math.hypot(me.vx, me.vy); localAvatar.phase += dt * strideRate(localAvatar.speed); localAvatar.panic = 0;
+  if (avatarPose) { localAvatar.speed = avatarPose.speed; localAvatar.phase = avatarPose.phase; }   // (the screenshot harness)
 }
 
 // ===========================================================================
@@ -224,7 +227,7 @@ function onSnapshot(s) {
     let p = remotePlayers.get(r.id);
     if (!p) {
       const info = roster.get(r.id) || { name: 'Driver', color: '#55d7d6' };
-      p = { id: r.id, name: info.name, x: r.x, y: r.y, a: r.a, tx: r.x, ty: r.y, ta: r.a, phase: 0, panic: 0, speed: 0,
+      p = { id: r.id, name: info.name, x: r.x, y: r.y, a: r.a, tx: r.x, ty: r.y, ta: r.a, phase: 0, panic: 0, speed: 0, hero: true,
         shirt: info.color, pants: '#202c35', skin: ['#c99a76', '#8d5f3f', '#e7c28a', '#6b4430'][r.id % 4], hair: '#29231f', shoe: '#24282b', sleeve: true, longHair: r.id % 3 === 0, scale: 1.02, build: 1, ri: r.id * 97 };
       remotePlayers.set(r.id, p);
     }
@@ -3311,6 +3314,7 @@ function drawEntrance(b,c,night){
 const SHOES=['#1f2326','#e8e4da','#5a3b28','#2c3e57'];
 const UMBRELLAS=['#1d2a3a','#2b2b2e','#8a1f2a','#1f5a8a','#c9a227','#2f6b3f','#6a3d8a','#d8d4cc'];
 function drawPed(p,lod){
+  if(lod===2&&p.hero&&!(p.down>0)){drawHero(p);return;}
   if(p.scale===undefined){
     const h=k=>hash3(p.ri*131+k,Math.round(p.phase*1000),Math.round(p.speed*100));
     p.scale=.92+h(1)*.16;p.build=.9+h(2)*.24;p.longHair=h(3)<.38;p.sleeve=h(4)<.55;p.shoe=SHOES[Math.floor(h(5)*4)];
@@ -3360,6 +3364,71 @@ function drawPed(p,lod){
       fp([{x:e.x-rt[0]*w,y:e.y-rt[1]*w,z:e.z-hh},{x:e.x+rt[0]*w,y:e.y+rt[1]*w,z:e.z-hh},{x:e.x+rt[0]*w,y:e.y+rt[1]*w,z:e.z+hh},{x:e.x-rt[0]*w,y:e.y-rt[1]*w,z:e.z+hh}],'#2a2420',1,.6);
     }
     prismW(L(.2+1.2,0,18.05+bob),L(.2+1.7,0,17.75+bob),.24,.1,6,[0,0,1],shade(p.skin,.88));
+  }
+}
+
+// ---- the players' figure (v17.5): more of a person than a pedestrian ------------------------
+// An open zip jacket in the player's colour over a white tee, a belt, jeans and work boots; short
+// hair, ears, brows, eyes, nose, mouth and a shadow of stubble; hands with thumbs. The gait runs
+// from a jog (walking now is a brisk 6 m/s) to a full sprint: longer stride, the body leaning
+// in, arms pumping with the elbows bent, the shoulders counter-turning against the hips.
+const HERO={tee:'#ebe8e1',jeans:'#2e4062',jeansDark:'#253552',boot:'#7d5634',sole:'#2a2522',belt:'#3a2a1e',buckle:'#b9b3a4',hair:'#3a2a1f'};
+function drawHero(p){
+  const base=p.z!==undefined?p.z:groundZ(p.x,p.y),ca=Math.cos(p.a),sa=Math.sin(p.a),sc=(p.scale||1.02),bw=(p.build||1.02);
+  const fw=[ca,sa,0],rt=[-sa,ca,0],VS=.86,WS=.7,n=10;
+  const spd=p.panic>0?58:(p.speed||0),jog=clamp((spd-14)/40,0,1),spr=clamp((spd-66)/45,0,1),run=jog+spr*.75;
+  const ph=p.phase||0,sw=Math.sin(ph)*(.3+.34*jog+.26*spr),bob=Math.abs(Math.cos(ph))*(.25+.7*jog+.5*spr),lean=jog*1.1+spr*2.4,twist=sw*.35;
+  const L=(lx,ly,lz)=>{const fx=lx+lean*Math.max(0,lz-9)/9;return{x:p.x+(ca*fx*VS-sa*ly*WS)*sc,y:p.y+(sa*fx*VS+ca*ly*WS)*sc,z:base+lz*VS*sc};};
+  const jacket=p.shirt||'#3a3d42',jk=shade(jacket,.82),lining='#b5452e';
+  // legs: jeans, a knee that bends more the faster you go, boots with a dark sole
+  for(const s of[-1,1]){
+    const a=s*sw,lift=Math.max(0,-s*Math.cos(ph)),b=a-(.15+(.5+.55*jog+.6*spr)*lift);
+    const hip=[-s*twist*.6,s*1.4*bw,9.4+bob],knee=[hip[0]+Math.sin(a)*4.4,hip[1],hip[2]-Math.cos(a)*4.4],ank=[knee[0]+Math.sin(b)*4.3,hip[1],knee[2]-Math.cos(b)*4.3];
+    prismW(L(...hip),L(...knee),1.45*bw*WS,1.12*WS,n,rt,HERO.jeans);
+    prismW(L(...knee),L(...ank),1.1*WS,.84*WS,n,rt,HERO.jeans);
+    prismW(L(ank[0],ank[1],ank[2]+.25),L(ank[0],ank[1],ank[2]+.95),.95*WS,.9*WS,8,rt,HERO.jeansDark);   // the hem over the boot
+    const toe=lift>.3&&jog>.2?.35*lift:0;   // a boot: heel to toe, flat on the ground or tipping up as it swings
+    prismW(L(ank[0]-.85,ank[1],ank[2]+.35),L(ank[0]+2.35,ank[1],ank[2]+.35+toe),.86*WS,.78*WS,6,[0,0,1],HERO.boot,null,0,true,.8);
+    prismW(L(ank[0]-.9,ank[1],ank[2]-.05),L(ank[0]+2.45,ank[1],ank[2]-.05+toe),.9*WS,.9*WS,6,[0,0,1],HERO.sole,null,0,true,.35);
+  }
+  // hips, belt, then the jacket: body, ribbed hem, collar turned up a little, the tee showing in the opening
+  prismW(L(0,0,8.7+bob),L(0,0,10.3+bob),2.4*bw*WS,2.5*bw*WS,n+2,rt,HERO.jeans,null,0,false,.62);
+  prismW(L(0,0,10.15+bob),L(0,0,10.65+bob),2.52*bw*WS,2.52*bw*WS,n+2,rt,HERO.belt,null,0,false,.62);
+  worldBox(L(1.3*bw,0,10.4+bob),p.a,.25,.8*WS,base+10.1*VS*sc,base+10.7*VS*sc,HERO.buckle);
+  prismW(L(0,0,10.3+bob),L(0,0,11.2+bob),2.62*bw*WS,2.62*bw*WS,n+2,rt,jk,null,0,false,.6);
+  prismW(L(0,0,11.1+bob),L(.12,0,15.3+bob),2.62*bw*WS,3.35*bw*WS,n+2,rt,jacket,null,0,true,.6);
+  for(const s of[-1,1])ellipsoidW(L(.05,s*3.15*bw,14.85+bob),fw,rt,1.05*WS*sc,1.25*WS*sc,1.05*VS*sc,8,4,jacket);   // shoulders
+  prismW(L(.12,0,15.1+bob),L(.05,0,16.25+bob),1.55*WS,1.35*WS,n,rt,jk,null,0,false,.8);   // the collar, turned up
+  { const front=(z)=>(2.62+.73*clamp((z-11.1)/4.2,0,1))*bw*WS*.6/(VS*sc)+.05;   // (the jacket's front surface, in the figure's units)   // the tee, and the jacket's open edges
+    const T=(y,z)=>L(front(z)+.12*(z-11)/4,y,z+bob),cam=activeCamera,facing=(cam.x-p.x)*ca+(cam.y-p.y)*sa>.25*Math.hypot(cam.x-p.x,cam.y-p.y);
+    if(facing){worldPolyT([T(-.85,11.4),T(.85,11.4),T(1.05,15.0),T(-1.05,15.0)],HERO.tee,shadeN(ca,sa,.15),null,.3);
+      for(const s of[-1,1])worldPolyT([T(s*.85,11.4),T(s*1.0,11.4),T(s*1.2,15.05),T(s*1.05,15.0)],jk,shadeN(ca,sa,.15),null,.4);} }
+  prismW(L(.12,0,15.7+bob),L(.2,0,16.95+bob),1.0*WS,.92*WS,n,rt,p.skin);   // neck
+  // arms: sleeves to the wrist with a ribbed cuff; the elbow bends more as you run; mitten hands with a thumb
+  for(const s of[-1,1]){
+    const a=-s*sw*(1.05+.35*spr),e=.35+.75*jog+.35*spr,sh=[.05+s*twist*.8,s*3.4*bw,14.85+bob];
+    const el=[sh[0]+Math.sin(a)*3.55,sh[1]+s*.35,sh[2]-Math.cos(a)*3.55],wr=[el[0]+Math.sin(a+e)*3.1,el[1]+s*.05,el[2]-Math.cos(a+e)*3.1];
+    prismW(L(...sh),L(...el),1.02*WS,.86*WS,n,rt,jacket);
+    prismW(L(...el),L(...wr),.84*WS,.7*WS,n,rt,jacket);
+    const cf=[wr[0]-Math.sin(a+e)*.5,wr[1],wr[2]+Math.cos(a+e)*.5];prismW(L(...cf),L(...wr),.74*WS,.72*WS,8,rt,jk);
+    const hd=L(wr[0]+Math.sin(a+e)*.75,wr[1],wr[2]-Math.cos(a+e)*.75);
+    ellipsoidW(hd,fw,rt,.46*sc,.3*sc,.72*sc,8,4,p.skin);
+    prismW(L(wr[0]+Math.sin(a+e)*.3+.35,wr[1]-s*.25,wr[2]-Math.cos(a+e)*.3),L(wr[0]+Math.sin(a+e)*.65+.6,wr[1]-s*.35,wr[2]-Math.cos(a+e)*.65),.14*sc,.12*sc,5,rt,shade(p.skin,.93));
+  }
+  // the head: skull and jaw, ears, short hair with a bit of a fringe; the face when it's toward you
+  const hb=bob*.85-.15,H=L(.25,0,18.2+hb);
+  ellipsoidW(H,fw,rt,1.18*sc,1.0*sc,1.36*sc,14,9,p.skin);
+  ellipsoidW(L(.62,0,17.45+hb),fw,rt,.88*sc,.82*sc,.62*sc,10,5,shade(p.skin,.9));   // jaw and chin (a shadow of stubble)
+  for(const s of[-1,1])ellipsoidW(L(.15,s*1.42,18.2+hb),fw,rt,.22*sc,.12*sc,.36*sc,6,3,shade(p.skin,.9));   // ears
+  const Hb={x:H.x-fw[0]*.1*sc,y:H.y-fw[1]*.1*sc,z:H.z+.16*sc};
+  ellipsoidW(Hb,fw,rt,1.28*sc,1.1*sc,1.44*sc,14,4,p.hair||HERO.hair,.36,Math.PI/2);   // the crop, the hairline well up the forehead
+  ellipsoidW(Hb,fw,rt,1.27*sc,1.09*sc,1.43*sc,10,3,p.hair||HERO.hair,-.5,.4,Math.PI*.58,Math.PI*1.42);   // round the back and over the ears
+  const c=activeCamera;
+  if((c.x-H.x)*fw[0]+(c.y-H.y)*fw[1]>.45*Math.hypot(c.x-H.x,c.y-H.y)){   // (only from the front: these are flat)
+    const F=(y,z,col,w,h,dx=1.38)=>{const e=L(.25+dx,y,z+hb),a=w*sc,b=h*sc;fp([{x:e.x-rt[0]*a,y:e.y-rt[1]*a,z:e.z-b},{x:e.x+rt[0]*a,y:e.y+rt[1]*a,z:e.z-b},{x:e.x+rt[0]*a,y:e.y+rt[1]*a,z:e.z+b},{x:e.x-rt[0]*a,y:e.y-rt[1]*a,z:e.z+b}],col,1,.12);};
+    for(const s of[-1,1]){F(s*.5,18.42,'#f1eee8',.2,.1,1.3);F(s*.5,18.42,'#3b2c22',.09,.09,1.34);F(s*.52,18.78,p.hair||HERO.hair,.26,.05,1.28);}   // eyes, brows
+    F(0,17.42,'#7a4a3e',.28,.045,1.42);   // mouth
+    prismW(L(.25+1.25,0,18.2+hb),L(.25+1.75,0,17.85+hb),.26,.12,6,[0,0,1],shade(p.skin,.9));   // nose
   }
 }
 function groundPoly(pts2,offset,color,bias){worldPoly(pts2.map(p=>({x:p.x,y:p.y,z:groundZ(p.x,p.y)+offset})),color,null,1,bias);}
@@ -5317,5 +5386,5 @@ setStation(0);
 requestAnimationFrame(frame);
 // Exposed for automated play-tests and debugging in the console.
 let stepDt = 1 / 30;
-window.__pm = { set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR ? GLR.postInfo : 'software'; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR ? GLR.triangles : 0; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, ghost, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
+window.__pm = { set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR ? GLR.postInfo : 'software'; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR ? GLR.triangles : 0; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, ghost, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
 })();

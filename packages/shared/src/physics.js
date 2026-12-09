@@ -206,10 +206,11 @@ export function stepVehicle(v, cmd, dt, hooks) {
 
 // One input command on foot. Movement is relative to the camera heading cmd.h.
 // On foot: 3 m/s walk, 6.2 m/s run (10 world units = 1 m).
-export const FOOT_WALK = 30, FOOT_RUN = 62, CHUTE_SINK = 45, CHUTE_STEER = 75;
+export const FOOT_WALK = 62, FOOT_RUN = 115,   // (v17.5: walking is a brisk jog, 6.2 m/s; running a sprint, 11.5 m/s)
+  CHUTE_SINK = 45, CHUTE_STEER = 75;
 // Animation phase per second for a given ground speed: stride lengthens as you speed up,
 // so a run is long bounding steps rather than a fast shuffle. One phase cycle = two steps.
-export const strideRate = sp => sp * 2 * Math.PI / (14 + 24 * Math.max(0, Math.min(1, (sp - 18) / 44)));
+export const strideRate = sp => sp * 2 * Math.PI / (14 + 24 * Math.max(0, Math.min(1, (sp - 18) / 44)) + 16 * Math.max(0, Math.min(1, (sp - 62) / 53)));   // (a sprint lengthens the stride)
 export function stepFoot(P, cmd, dt, hooks) {
   const forward = clamp(+cmd.f || 0, -1, 1), strafe = clamp(+cmd.s || 0, -1, 1), heading = Number.isFinite(cmd.h) ? cmd.h : P.a;
   P.a = angleWrap(heading);

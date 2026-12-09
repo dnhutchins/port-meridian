@@ -549,17 +549,17 @@ test('drive-up places: gas station patch-up, shop hold-ups, dealer test drives a
   assert.ok(W.RAMPS.some(r => r.style === 'container') && W.RAMPS.some(r => r.style === 'planks'), 'container and plank ramps in the yards');
 });
 
-test('on foot: brisker walk, proper run, and a stride that lengthens with speed', () => {
+test('on foot: a jog for a walk, a real sprint for a run, and a stride that lengthens with speed', () => {
   const { sim, P, run } = wantedSim(2);
   run({}, 3);
   run({ f: 1, h: P.a, run: true }, 30);
-  assert.ok(Math.hypot(P.vx, P.vy) > FOOT_RUN * .9 || Math.hypot(P.vx, P.vy) === 0, 'running reaches ~6 m/s (unless blocked)');
-  assert.equal(FOOT_WALK, 30); assert.equal(FOOT_RUN, 62);
+  assert.ok(Math.hypot(P.vx, P.vy) > FOOT_RUN * .9 || Math.hypot(P.vx, P.vy) === 0, 'running reaches ~11 m/s (unless blocked)');
+  assert.equal(FOOT_WALK, 62); assert.equal(FOOT_RUN, 115);   // (v17.5: the old run is the walk now)
   const steps = sp => strideRate(sp) / (2 * Math.PI) * 2;               // steps per second
   const len = sp => sp / steps(sp) / 10;                                 // metres per step
-  assert.ok(len(FOOT_RUN) > 1.3 && len(FOOT_RUN) < 2.2, `running step ≈ ${len(FOOT_RUN).toFixed(2)} m`);
-  assert.ok(len(FOOT_WALK) > .7 && len(FOOT_WALK) < 1.15, `walking step ≈ ${len(FOOT_WALK).toFixed(2)} m`);
-  assert.ok(steps(FOOT_RUN) < 4.2, `cadence ${steps(FOOT_RUN).toFixed(1)} steps/s, not a shuffle`);
+  assert.ok(len(FOOT_RUN) > 2.3 && len(FOOT_RUN) < 3.0, `sprinting step ≈ ${len(FOOT_RUN).toFixed(2)} m`);
+  assert.ok(len(FOOT_WALK) > 1.5 && len(FOOT_WALK) < 2.2, `jogging step ≈ ${len(FOOT_WALK).toFixed(2)} m`);
+  assert.ok(steps(FOOT_RUN) < 4.6 && steps(FOOT_RUN) > steps(FOOT_WALK), `sprint cadence ${steps(FOOT_RUN).toFixed(1)} steps/s, quicker than the jog's but not a shuffle`);
 });
 
 // ---------------------------------------------------------------- v11

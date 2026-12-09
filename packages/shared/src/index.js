@@ -1,5 +1,5 @@
-export const GAME_VERSION = '17.4';
-export const PROTOCOL_VERSION = 31;
+export const GAME_VERSION = '17.5';
+export const PROTOCOL_VERSION = 32;
 export const GENERATOR_VERSION = 29;
 export const CITY_LAYOUT_SCALE = 2.2; // town layouts are drawn up in 1/2.2 units and scaled by this
 export const WORLD_TO_METERS = 0.1;
