@@ -541,7 +541,7 @@ export function createSim(opts = {}) {
       const mv = Math.hypot(v.vx, v.vy), desired = mv > 4 ? Math.atan2(v.vy, v.vx) : Math.atan2(p.ty * ai.dir, p.tx * ai.dir);
       v.a = angleWrap(v.a + angleWrap(desired - v.a) * (1 - Math.exp(-dt * (mv > 4 ? 10 : 3))));
       v.speed = ai.speed;
-      if (r.ist) { const dz = W.istDeckZ(v.x, v.y); v.z = dz === null ? undefined : dz; } else if (r.ramp) v.z = undefined;   // up on a bridge
+      if (r.ist) { const dz = W.istDeckZ(v.x, v.y, r.dir); v.z = dz === null ? undefined : dz; } else if (r.ramp) v.z = undefined;   // up on a bridge
     }
   }
   function updatePeds(dt) {

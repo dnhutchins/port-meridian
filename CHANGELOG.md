@@ -1,5 +1,10 @@
 # Changelog
 
+## v19.1 — Under the flyover
+
+- Where two interstates cross, the east–west carriageways were drawn climbing up onto the north–south bridge and down again, instead of passing under it. Traffic on them was lifted onto the deck too. Each interstate's bridges now only raise that interstate's own carriageways: the lower road keeps its level under the flyover, for drawing and for traffic.
+- `interstates.test.mjs` checks it.
+
 ## v19.0 — Interstates
 
 A new tier of road above the highways: divided four-lane freeways that link the whole lattice of metros, cities, towns and airparks.
