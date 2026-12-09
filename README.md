@@ -1,4 +1,4 @@
-# Port Meridian v18.0
+# Port Meridian v18.1
 
 A procedurally generated, GTA III–style world in the browser, playable solo or with friends. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world, on the server and in every browser.
 
@@ -139,7 +139,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v18.0` | Local image tags |
+| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v18.1` | Local image tags |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | Containers are `<prefix>-server` and `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Client and server ports (host mode listens on them directly) |
@@ -173,6 +173,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 ## Upgrading
 
+- **From 18.0 to 18.1:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Only the client changed (signs): protocol and generator are the same (`34`, `31`), so an 18.0 server still accepts it and nothing needs clearing.
 - **From 17.8 to 18.0:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Only the client changed (vehicle cabins, drivers, getting in and out): protocol and generator are the same (`34`, `31`), so a 17.8 server still accepts it and nothing needs clearing; rebuild both images anyway to keep the tags together.
 - **From 17.7 to 17.8:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Only the client changed (buildings' looks): protocol and generator are the same (`34`, `31`), so a 17.7 server still accepts it and nothing needs clearing; rebuild both images anyway to keep the tags together.
 - **From 17.6 to 17.7:** extract into a fresh folder, copy `.env.docker` (and music), build, run, and restart the server with the client (protocol `34`, generator `31`: the land along the metro seams is smoothed, so a 17.6 tab is asked to reload). Clear race and jump records and ghosts (same one-liner as below; profiles, garages, cash and stats carry over).
