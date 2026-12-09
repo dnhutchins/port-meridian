@@ -803,7 +803,7 @@ export {TURBINE};
 // same trains without a byte on the wire. All of it a pure function of the seed, like the roads.
 // ===========================================================================
 export const STATION_GAP=1100;
-export const RAIL={clear:80,earth:180,bed:5,townPad:400,roadPad:250,fillMax:70,cutMax:150,bedHalf:110,slopeMax:900,bend:25000,deck:110,slot:200,track:45,plat:1100,carLen:255,cars:6,vmax:1000,acc:20,headway:240,dwellMin:45,half:70,lead:6000,span:320,max:450000};
+export const RAIL={clear:80,earth:180,bed:5,townPad:400,roadPad:250,fillMax:70,cutMax:150,bedHalf:110,slopeMax:900,bend:25000,deck:110,slot:200,track:30,plat:1100,carLen:255,cars:6,vmax:1000,acc:20,headway:240,dwellMin:45,half:70,lead:6000,span:320,max:450000};
 const STATIONS=new Map(),RAILNB=new Map(),RAILLINES=new Map();
 // the airport site of a metro's core: fixed from the skeleton (the station beside it must be known
 // before the town is built), the first of the four that is clear of the highways and in the box
@@ -1114,6 +1114,89 @@ export function railCorridorHit(lines,x,y,w,h,pad=0){
 // a station's own footprint (the platforms over the strip): kept clear of buildings like the line
 export function stationRect(st,pad=0){const w=stationWidth(st);return{x:st.x-RAIL.plat-pad,y:st.y-w/2-pad,w:2*(RAIL.plat+pad),h:w+2*pad};}
 
+// ---- walkable stations (v17.4) ----
+// A station is laid out from its skeleton alone (so you can walk it before its town is built):
+// in its own frame u runs along the tracks (u = x − st.x) and v across (v = y − st.y). Each line
+// has a slot; its trains stand on the track on the side they leave by, beside the island platform
+// there. Islands lie between the slots (the end ones run out to the deck's edge), 1.2 m above the
+// track; under the middle of the deck, the full width of it, is the ticket hall, with doors in its
+// long sides; on every island a well opens over the hall with an up escalator, stairs and a down
+// escalator. Ticket machines stand in the hall (by its west doors) and on every island;
+// benches and shelters line the islands.
+export const STN={plat:12,hallHalf:240,doorHalf:36,doors:[-160,192],well:{w:56,run:214,u0:-70,lane:17,speed:6},canopy:46,ceil:24};   // (doors clear of the wells, the machines by the west door)
+const STNGEOM=new Map();
+export function stationGeom(st){
+  let G=STNGEOM.get(st.key);if(G)return G;
+  const links=stationLinks(st),n=Math.max(1,links.length),w=stationWidth(st),slot=RAIL.slot,trk=RAIL.track,e=slot/2-(trk+20);
+  const zt=st.z,zp=st.z+STN.plat,P=RAIL.plat,hh=STN.hallHalf,W=STN.well;
+  const islands=[];
+  for(let k=0;k<=n;k++){const b=(k-n/2)*slot,lo=k===0?-w/2:b-e,hi=k===n?w/2:b+e;islands.push({k,lo,hi,c:(lo+hi)/2,lines:[]});}
+  const lines=links.map((o,i)=>{const c=(i-(n-1)/2)*slot,d=Math.sign(o.x-st.x)||1,k=i+(d>0?1:0);const q={key:o.key,name:o.name,c,tv:c+d*trk,k,d};islands[k].lines.push(q);return q;});
+  const wells=islands.map(I=>{const gb=terrainHeight(st.x+W.u0,st.y+I.c);return{k:I.k,c:I.c,u0:W.u0,u1:W.u0+W.run,gb};});
+  // ticket machines (u,v,facing): two by each hall door, one by each well's top on its island
+  const machines=[];
+  for(const mu of[-222,-104])for(const sv of[-1,1])machines.push({u:mu,v:sv*(w/2-22),a:sv>0?-Math.PI/2:Math.PI/2,k:-1});   // either side of the west doors (the wells fill the middle)
+  for(const I of islands)machines.push({u:W.u0+W.run+70,v:I.c+(I.hi-I.c)*.62,a:Math.PI,k:I.k});
+  // walls: {u0,v0,u1,v1,z0,z1} segments in the station frame
+  const walls=[],seg=(u0,v0,u1,v1,z0,z1)=>walls.push({u0,v0,u1,v1,z0,z1});
+  for(const I of islands){   // the platform's edges and ends (nobody walks onto the track)
+    seg(-P,I.lo,P,I.lo,zp-20,zp+60);seg(-P,I.hi,P,I.hi,zp-20,zp+60);seg(-P,I.lo,-P,I.hi,zp-20,zp+60);seg(P,I.lo,P,I.hi,zp-20,zp+60);
+  }
+  for(const Wl of wells){   // the well's sides all the way down, and a balustrade across its low end up top
+    const a=Wl.c-W.w/2,b=Wl.c+W.w/2;seg(Wl.u0,a,Wl.u1,a,Wl.gb-20,zp+60);seg(Wl.u0,b,Wl.u1,b,Wl.gb-20,zp+60);seg(Wl.u0,a,Wl.u0,b,zp-40,zp+60);
+  }
+  {const top=zt-STN.ceil,lo=-1e5;   // the hall's walls, with doors in its long sides
+    for(const sv of[-w/2,w/2]){let u=-hh;for(const du of STN.doors){seg(u,sv,du-STN.doorHalf,sv,lo,top);u=du+STN.doorHalf;}seg(u,sv,hh,sv,lo,top);}
+    seg(-hh,-w/2,-hh,w/2,lo,top);seg(hh,-w/2,hh,w/2,lo,top);}
+  G={st,w,n,zt,zp,islands,lines,wells,machines,walls,hall:{x:st.x-hh,y:st.y-w/2,w:2*hh,h:w},box:stationRect(st,0)};
+  if(STNGEOM.size>500)STNGEOM.clear();
+  STNGEOM.set(st.key,G);return G;
+}
+// the station a point is in (its deck's footprint), from the skeleton
+const STNCELL=6000,STNCELLS=new Map();
+function stationGeomAt(x,y){
+  const key=hkey(Math.floor(x/STNCELL),Math.floor(y/STNCELL));let l=STNCELLS.get(key);
+  if(!l){const bx=Math.floor(x/STNCELL)*STNCELL,by=Math.floor(y/STNCELL)*STNCELL;l=stationsNear({x:bx,y:by,w:STNCELL,h:STNCELL},0).filter(st=>rectsOverlap(stationRect(st,60),{x:bx,y:by,w:STNCELL,h:STNCELL},0));if(STNCELLS.size>2000)STNCELLS.clear();STNCELLS.set(key,l);}
+  for(const st of l){const R=stationRect(st,0);if(x>=R.x&&x<=R.x+R.w&&y>=R.y&&y<=R.y+R.h)return stationGeom(st);}
+  return null;
+}
+// what you stand on in a station at height z: the surfaces there, lowest first, and the one under
+// you (up to a step above, to climb the escalator); the ceiling over it; an escalator's pull
+function stationLevels(G,u,v,x,y){
+  const W=STN.well;
+  for(const Wl of G.wells)if(u>=Wl.u0&&u<=Wl.u1&&v>=Wl.c-W.w/2&&v<=Wl.c+W.w/2){
+    const f=(u-Wl.u0)/(Wl.u1-Wl.u0),g=Wl.gb+(G.zp-Wl.gb)*f,lane=v<Wl.c-W.w/2+W.lane?1:v>Wl.c+W.w/2-W.lane?-1:0;
+    return{L:[g],ceil:G.zp+STN.canopy,conv:lane?{x:lane*W.speed,y:0}:null,well:Wl,lane};
+  }
+  const ground=physGround(x,y),isl=G.islands.find(I=>v>=I.lo&&v<=I.hi);
+  return{L:[ground,isl?G.zp:G.zt],ceil:null,conv:null,island:isl||null};
+}
+export function stationSurface(x,y,z){
+  const G=stationGeomAt(x,y);if(!G)return null;
+  const u=x-G.st.x,v=y-G.st.y,S=stationLevels(G,u,v,x,y),L=S.L;
+  let i=0;if(z!==undefined)while(i+1<L.length&&L[i+1]<=z+DECK_STEP)i++;
+  const g=L[i];
+  return{G,g,level:S.well?'well':i===0?'ground':S.island?'platform':'track',ceil:S.ceil??(i===0?G.zt-STN.ceil:G.zp+STN.canopy),conv:S.conv,island:S.island,well:S.well,lane:S.lane,u,v};
+}
+// a station wall in the way of something of radius r whose floor is at z
+function stationBlocked(x,y,z,r){
+  const G=stationGeomAt(x,y)||stationGeomAt(x-r,y)||stationGeomAt(x+r,y)||stationGeomAt(x,y-r)||stationGeomAt(x,y+r);if(!G)return null;
+  const u=x-G.st.x,v=y-G.st.y;if(z===undefined)z=physGround(x,y);
+  for(const s of G.walls){
+    if(z<s.z0||z>=s.z1)continue;
+    const du=s.u1-s.u0,dv=s.v1-s.v0,L2=du*du+dv*dv||1,t=clamp(((u-s.u0)*du+(v-s.v0)*dv)/L2,0,1);
+    if(Math.hypot(s.u0+du*t-u,s.v0+dv*t-v)<r*.75)return G;   // (a little closer than to a building: rails and glass, not brick)
+  }
+  return null;
+}
+// the ticket machine within reach of someone at (x,y,z)
+export function ticketMachineNear(x,y,z,reach=24){
+  const G=stationGeomAt(x,y);if(!G)return null;
+  const S=stationSurface(x,y,z),lvl=S&&S.level==='platform'?'platform':'ground';
+  for(const m of G.machines){if((m.k>=0)!==(lvl==='platform'))continue;if(Math.hypot(G.st.x+m.u-x,G.st.y+m.v-y)<reach)return{G,st:G.st,m};}
+  return null;
+}
+
 // ---- the timetable ----
 // A trainset runs A→B, dwells, runs B→A, dwells, and goes again; departures from each end every
 // RAIL.headway seconds; dwells are set so a round trip is a whole number of headways (so a train
@@ -1189,21 +1272,12 @@ function railBuild(B,own){
   }
   for(const st of sts){
     if(!UNIT.S||st.S.key!==UNIT.S.key)continue;   // the station's own town builds it
-    // the hall, beside the airport drive where it crosses the strip
-    const g=airport.lotGate,e=airport.lotEnd,w=Math.min(stationWidth(st)-60,700),hl=520;
-    const dx=g&&e?g.x+(e.x-g.x)*((st.y-g.y)/((e.y-g.y)||1)):st.x;
-    let hall=null;
-    for(const off of[0,250,-250,500,-500,750,-750,1000,-1000,1300,-1300])for(const side of[1,-1]){
-      if(hall)break;
-      const hx=side>0?dx+42+60+off:dx-42-60-hl+off,R={x:hx,y:st.y-w/2,w:hl,h:w};
-      if(R.x<st.x-RAIL.plat||R.x+R.w>st.x+RAIL.plat||!rectClearOfRoads(R.x,R.y,R.w,R.h,14)||overlapsBuilding(R.x,R.y,R.w,R.h,6))continue;
-      hall={R,side};
-    }
-    if(hall){
-      const H=fillBuilding(hall.R,{kind:'block',model:'stationHall',H:RAIL.deck-34,levels:1,shop:false,noProps:true,color:'#d9dcd8',station:st.key});
-      const door={x:hall.side>0?hall.R.x-6:hall.R.x+hall.R.w+6,y:st.y,a:hall.side>0?Math.PI:0};
-      UNIT.station={key:st.key,name:st.name,door,hall:hall.R,building:H};
-    }
+    // the hall: under the middle of the deck, the full width of it (its walls are the station's)
+    const G=stationGeom(st),hall={R:G.hall};
+    const H=fillBuilding(hall.R,{kind:'block',model:'stationHall',H:RAIL.deck-STN.ceil,levels:1,shop:false,noProps:true,color:'#d9dcd8',station:st.key});
+    H.hollow=true;H.top=st.z-STN.ceil;H.H=H.top-H.base;
+    const town=st.airport.y+st.airport.h/2>st.y?-1:1,door={x:st.x+STN.doors[0],y:st.y+town*(G.w/2+8),a:town*Math.PI/2};
+    UNIT.station={key:st.key,name:st.name,door,hall:hall.R,building:H};
     // the platforms' piers, a row under each island, round the hall
     const links=stationLinks(st);
     for(let i=0;i<Math.max(1,links.length);i++){const y=st.y+(i-(links.length-1)/2)*RAIL.slot;for(let x=st.x-RAIL.plat+100;x<=st.x+RAIL.plat-100;x+=400)if(!hall||!inRect(x,y,hall.R,30))pier(x,y,st.z-16,0,st.key);}
@@ -2134,6 +2208,7 @@ export function shopDoor(b,x,y){const s=b.front??0,cl=(v,a,l)=>Math.max(a+6,Math
 export function shopAt(x,y,reach=16){let best=null,bd=reach;buildingsNear(x,y,120,b=>{if(!isShop(b))return;const d=shopDoor(b,x,y),dd=Math.hypot(d.x-x,d.y-y);if(dd<bd){bd=dd;best=b;}});return best;}
 function roofAt(x,y){const a=bgrid.get(hkey(Math.floor(x/BGRID),Math.floor(y/BGRID)));if(a)for(const b of a)if(x>b.x&&x<b.x+b.w&&y>b.y&&y<b.y+b.h)return b;return null;}
 function playerGround(x,y,z){
+  const T=stationSurface(x,y,z);if(T)return{g:T.g,surf:0,roof:null,ceil:T.ceil,conv:T.conv,station:T};
   const b=roofAt(x,y);
   if(b&&b.deck){const S=deckSurface(b,x,y,z);return{g:S.g,surf:0,roof:S.g>b.base+1?b:null,ceil:S.ceil};}
   if(b&&z>b.top-6)return{g:b.top+1.3,surf:0,roof:b};
@@ -2178,8 +2253,9 @@ function solidAt(x,y,hl,hw,z,margin=2,big=false){
   for(let gx=a0;gx<=a1;gx++)for(let gy=c0;gy<=c1;gy++){const l=bgrid.get(hkey(gx,gy));if(!l)continue;
     for(const b of l){if(x<b.x-r-5||x>b.x+b.w+r+5||y<b.y-r-5||y>b.y+b.h+r+5)continue;
       const cx=clamp(x,b.x,b.x+b.w),cy=clamp(y,b.y,b.y+b.h);if(Math.hypot(x-cx,y-cy)>=r)continue;
+      if(b.hollow)continue;   // (a station hall: its walls are the station's)
       if(b.deck?deckBlocked(b,x,y,z,r,big):z<b.top-margin)return b;}}
-  return null;
+  return stationBlocked(x,y,z,r);
 }
 
 const TYPES={

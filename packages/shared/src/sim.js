@@ -300,64 +300,93 @@ export function createSim(opts = {}) {
   // you're P.riding (frozen, hidden, prediction off) with the details in P.rail.
   const RAIL_FARE = 30, mmss = t => { t = Math.max(0, Math.round(t)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
   const railLineOf = R => { const a = W.stationByKey(R.from), b = W.stationByKey(R.to); return a && b ? W.railLine(a, b) : null; };
-  function railSpot(L, fromA) {   // on the island platform beside the track the train stands on (+45 at A, -45 at B)
-    const p = W.railPoint(L, fromA ? L.sA + 200 : L.sB - 200, fromA ? W.RAIL.slot / 2 : -W.RAIL.slot / 2);
-    return { x: p.x, y: p.y, z: p.z + 12, a: Math.atan2(p.ty, p.tx) };
+  // A line's entry in a station's layout: the island its trains stand at, and their track.
+  const stLine = (stKey, otherKey) => { const st = W.stationByKey(stKey); if (!st) return null; const G = W.stationGeom(st), l = G.lines.find(q => q.key === otherKey); return l ? { G, st, l, I: G.islands[l.k] } : null; };
+  // where a run's train stands at a station (its centre along the tracks), and whether it's in
+  function trainAt(L, R) {
+    const D = L.time.D, at = R.fromA ? L.sA : L.sB, p = W.railPoint(L, at);
+    return { x: p.x, standing: elapsed >= R.dep - D && elapsed < R.dep, arrives: R.dep - D };
+  }
+  // can P step aboard now: their train standing at their platform, and P on that island beside it
+  function canBoard(P, R, L) {
+    const E = stLine(R.from, R.to); if (!E || !L) return false;
+    const T = trainAt(L, R); if (!T.standing) return false;
+    const S = W.stationSurface(P.x, P.y, P.z); if (!S || S.level !== 'platform' || !S.island || S.island.k !== E.l.k) return false;
+    return Math.abs(P.x - T.x) < W.RAIL.cars * W.RAIL.carLen / 2 + 20;
+  }
+  function seatOnTrain(P, L, R, s, dir, off) {   // the third car of six
+    const p = W.railPoint(L, s + dir * W.RAIL.carLen * .5, off);
+    P.x = p.x; P.y = p.y; P.z = p.z + 12; P.a = Math.atan2(p.ty * dir, p.tx * dir);
   }
   function railAction(id, a) {
     const P = players.get(id); if (!P || P.isBot) return;
     if (a.op === 'go') {
       if (P.rail) return toast(P, 'You already have a ticket.');
-      if (P.vehicle || P.riding || P.act || P.taxi) return toast(P, 'Get out on foot at the station entrance first.');
-      const d = W.stationDoorNear(P.x, P.y, 140); if (!d) return toast(P, 'Tickets are sold at the station entrance.');
-      if (P.wanted.level) return toast(P, 'The ticket office won’t serve you with the police on your tail.');
-      const st = d.st, to = W.stationByKey(String(a.to));
+      if (P.vehicle || P.riding || P.act || P.taxi) return toast(P, 'Tickets are sold from the machines inside the station.');
+      const M = W.ticketMachineNear(P.x, P.y, P.z, 30); if (!M) return toast(P, 'Tickets are sold from the machines in the station hall and on the platforms.');
+      if (P.wanted.level) return toast(P, 'The machine won’t take your money with the police on your tail.');
+      const st = M.st, to = W.stationByKey(String(a.to));
       if (!to || !W.stationLinks(st).some(o => o.key === to.key)) return toast(P, 'No direct train there from here.');
       if (P.cash < RAIL_FARE) return toast(P, `A ticket is $${RAIL_FARE}.`);
-      const L = W.railLine(st, to), dep = W.railNextDeparture(L, st, elapsed, 10);
+      const L = W.railLine(st, to), dep = W.railNextDeparture(L, st, elapsed, 20), E = stLine(st.key, to.key);
       P.cash -= RAIL_FARE;
-      P.rail = { line: L.key, name: L.name, from: st.key, to: to.key, toName: to.name, j: dep.j, fromA: dep.fromA, dep: dep.dep, arr: dep.arr, phase: 'wait' };
-      const q = railSpot(L, dep.fromA); P.riding = true; P.vx = P.vy = 0; P.x = q.x; P.y = q.y; P.a = q.a; P.tp++; P.z = q.z; P.vz = 0;
-      toast(P, `Ticket to ${to.name}, $${RAIL_FARE}. The ${L.name} leaves in ${mmss(dep.dep - elapsed)}. J: ride menu.`);
+      P.rail = { line: L.key, name: L.name, from: st.key, to: to.key, toName: to.name, j: dep.j, fromA: dep.fromA, dep: dep.dep, arr: dep.arr, phase: 'ticket', plat: E.l.k + 1 };
+      toast(P, `Ticket to ${to.name}, $${RAIL_FARE}. Platform ${E.l.k + 1}: the ${L.name} leaves in ${mmss(dep.dep - elapsed)}. Press E by the train to board.`);
     } else if (a.op === 'cancel') {
-      const R = P.rail; if (!R || R.phase !== 'wait') return;
-      P.cash += RAIL_FARE; P.rail = null; P.riding = false;
-      const d = W.stationDoorOf(R.from); if (d) { P.x = d.door.x + Math.cos(d.door.a) * 30; P.y = d.door.y + Math.sin(d.door.a) * 30; P.a = d.door.a; }
-      hop(P); toast(P, 'Ticket refunded.');
+      const R = P.rail; if (!R || R.phase !== 'ticket') return;
+      P.cash += RAIL_FARE; P.rail = null; toast(P, 'Ticket refunded.');
     } else if (a.op === 'skip') {
       const R = P.rail; if (!R || R.phase === 'arrive') return;
-      R.phase = 'arrive'; const L = railLineOf(R); if (L) { const q = railSpot(L, !R.fromA); P.x = q.x; P.y = q.y; P.a = q.a; P.tp++; P.z = q.z; }
-      toast(P, `You doze off… and wake as the train pulls into ${R.toName}.`);
+      const was = R.phase; R.phase = 'arrive'; P.riding = true;
+      toast(P, was === 'ticket' ? `You ride the next train and doze off… waking as it pulls into ${R.toName}.` : `You doze off… and wake as the train pulls into ${R.toName}.`);
     }
+  }
+  function boardTrain(P) {
+    const R = P.rail, L = railLineOf(R); if (!R || !L) return false;
+    if (!canBoard(P, R, L)) return false;
+    R.phase = 'aboard'; P.riding = true; P.vx = P.vy = 0;
+    seatOnTrain(P, L, R, R.fromA ? L.sA : L.sB, R.fromA ? 1 : -1, R.fromA ? W.RAIL.track : -W.RAIL.track); P.tp++;
+    toast(P, `All aboard for ${R.toName}. Doors close in ${mmss(R.dep - elapsed)}.`);
+    return true;
   }
   function updateRail(P) {
     const R = P.rail; if (!R) return;
     const L = railLineOf(R); if (!L) { P.rail = null; P.riding = false; hop(P); return; }
-    if (R.phase === 'wait' && elapsed >= R.dep) { R.phase = 'ride'; toast(P, `Departing for ${R.toName}.`); }
+    if (R.phase === 'ticket' && elapsed >= R.dep) {   // missed it: the ticket's good for the next one
+      const st = W.stationByKey(R.from), n = W.railNextDeparture(L, st, elapsed, 0);
+      Object.assign(R, { j: n.j, dep: n.dep, arr: n.arr });
+      toast(P, `Your train left without you. The ticket's good for the next one: platform ${R.plat}, in ${mmss(n.dep - elapsed)}.`);
+    }
+    if (R.phase === 'aboard' && elapsed >= R.dep) { R.phase = 'ride'; toast(P, `Departing for ${R.toName}.`); }
     if (R.phase === 'ride') {
       const run = W.railRun(L, R.j, R.fromA, elapsed);
-      if (!run) R.phase = 'arrive';
-      else {   // the third car of six
-        const p = W.railPoint(L, run.s + run.dir * W.RAIL.carLen * .5, run.off);
-        P.x = p.x; P.y = p.y; P.z = p.z + 12; P.a = Math.atan2(p.ty * run.dir, p.tx * run.dir);
-      }
+      if (!run) R.phase = 'arrive'; else seatOnTrain(P, L, R, run.s, run.dir, run.off);
     }
-    if (R.phase === 'arrive') {   // out through the station door, or (its town not built yet, as in a
-      // solo browser that's still generating it) straight down beside the platforms, on the town side
-      // of the strip under the station, which is kept clear of roads and buildings
-      const d = W.stationDoorOf(R.to), st = W.stationByKey(R.to);
-      P.rail = null; P.riding = false;
-      if (d) { P.x = d.door.x + Math.cos(d.door.a) * 30; P.y = d.door.y + Math.sin(d.door.a) * 30; P.a = d.door.a; }
-      else if (st) { const side = st.airport.y + st.airport.h / 2 > st.y ? -1 : 1; P.x = st.x + W.RAIL.plat * .55; P.y = st.y + side * (W.stationWidth(st) / 2 + 60); P.a = side * Math.PI / 2; }
-      hop(P);
-      toast(P, `Welcome to ${R.toName}.`);
+    if (R.phase === 'arrive') {   // out onto the destination's platform, beside the third car (the
+      // station is laid out from its skeleton, so it's there even before its town is built)
+      const E = stLine(R.to, R.from);
+      P.rail = null; P.riding = false; hop(P);
+      if (E) {
+        const end = R.fromA ? L.sB : L.sA, dir = R.fromA ? 1 : -1, p = W.railPoint(L, end + dir * W.RAIL.carLen * .5), side = Math.sign(E.I.c - E.l.tv) || 1;
+        P.x = p.x; P.y = E.st.y + E.l.tv + side * 33; P.z = E.G.zp;   // (just in from the edge: the well runs down the middle of the island) P.a = side * Math.PI / 2;
+      }
+      toast(P, `Welcome to ${R.toName}. The escalators down to the street are in the middle of the platform.`);
     }
   }
 
   // ---------------------------------------------------------------- interact (E)
   function interact(id) {
     const P = players.get(id); if (!P) return;
-    if (P.rail) { toast(P, P.rail.phase === 'wait' ? 'Waiting for the train. J: ride menu (cancel for a refund).' : 'You’re on the train. J: ride menu.'); return; }
+    if (P.rail) {
+      const R = P.rail;
+      if (R.phase === 'ticket') {
+        if (boardTrain(P)) return;
+        const L = railLineOf(R), T = L && trainAt(L, R);
+        toast(P, T && T.standing ? `Your train is in at platform ${R.plat}: get on the platform beside it and press E.` : `Your train to ${R.toName} leaves from platform ${R.plat} in ${mmss(R.dep - elapsed)}${T && T.arrives > elapsed ? ` (it pulls in ${mmss(T.arrives - elapsed)} before)` : ''}. J: ride menu.`);
+        return;
+      }
+      toast(P, 'You’re on the train. J: ride menu.'); return;
+    }
     if (P.riding) {
       const t = P.tow?.truck;
       if (t && Math.abs(t.speed) > 20) { toast(P, 'Wait for the truck to stop.'); return; }
@@ -1520,10 +1549,15 @@ export function createSim(opts = {}) {
     const P = players.get(id); if (!P) return null;
     const v = P.vehicle, m = v && !W.AIR.has(v.type) ? mechanicFor(v) : null, tow = P.tow, act = P.act, tx = P.taxi;
     const st = { cash: P.cash, stats: P.stats, riding: P.riding, frozen: P.frozen, garage: P.garage, owned: P.ownedCarId, vid: v ? v.id : null };
-    if (P.rail) st.rail = { ...P.rail, fare: RAIL_FARE };
-    else if (!v && !P.riding) {   // at a station's door: where you can go, and when the next train leaves
-      const d = W.stationDoorNear(P.x, P.y, 140);
-      if (d) st.station = { key: d.st.key, name: d.st.name, fare: RAIL_FARE, to: W.stationLinks(d.st).map(o => { const L = W.railLine(d.st, o), n = W.railNextDeparture(L, d.st, elapsed, 10); return { key: o.key, name: o.name, line: L.name, col: L.col, dep: n.dep, ride: n.arr - n.dep, km: Math.round(L.len / 10000) }; }) };
+    if (P.rail) { st.rail = { ...P.rail, fare: RAIL_FARE }; if (P.rail.phase === 'ticket') { const L = railLineOf(P.rail); if (L) { const T = trainAt(L, P.rail); st.rail.standing = T.standing; st.rail.arrives = T.arrives; st.rail.board = canBoard(P, P.rail, L); } } }
+    if (!v && !P.riding) {
+      const M = !P.rail && W.ticketMachineNear(P.x, P.y, P.z, 30);   // at a ticket machine: where you can go, from which platform, and when
+      if (M) st.station = { key: M.st.key, name: M.st.name, fare: RAIL_FARE, machine: true, to: W.stationLinks(M.st).map(o => { const L = W.railLine(M.st, o), n = W.railNextDeparture(L, M.st, elapsed, 20), E = stLine(M.st.key, o.key); return { key: o.key, name: o.name, line: L.name, col: L.col, dep: n.dep, ride: n.arr - n.dep, km: Math.round(L.len / 10000), plat: E ? E.l.k + 1 : 0 }; }) };
+      const S = W.stationSurface(P.x, P.y, P.z);   // on a platform: its departures board
+      if (S && S.level === 'platform' && S.island) {
+        const st0 = S.G.st;
+        st.platform = { name: st0.name, plat: S.island.k + 1, next: S.island.lines.map(l => { const o = W.stationByKey(l.key), L = W.railLine(st0, o), n = W.railNextDeparture(L, st0, elapsed, 0), dep = n.dep; return { to: o.name, line: L.name, col: L.col, dep, in: elapsed >= dep - L.time.D }; }) };
+      }
     }
     if (P.job.state === 'active') st.job = { x: P.job.target.x, y: P.job.target.y, district: P.job.district, time: Math.max(0, Math.ceil(P.job.time)), reward: P.job.reward, kind: P.job.kind || 'courier' };
     if (v && v.sale && v.owner !== P.id) st.sale = { price: v.sale, label: TYPES[v.type].label };

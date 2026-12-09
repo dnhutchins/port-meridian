@@ -123,25 +123,54 @@ test('rail: the timetable runs trains both ways at high speed, and the station h
   for (const b of W.buildings) if (b.kind !== 'pier' && b.model !== 'stationHall' && !b.turbine && W.railCorridorHit(lines, b.x + b.w / 2, b.y + b.h / 2, 0, 0, 0)) assert.fail(`a building under the deck at ${b.x | 0},${b.y | 0}`);
 });
 
-test('rail: a ticket at the door takes you to the next metro', () => {
+test('station: walk in through the hall, ride the escalator up, along the platform; walls and edges hold', async () => {
+  const Ph = await import('../src/physics.js');
+  const st = W.stationAt(0, 0), G = W.stationGeom(st), town = st.airport.y + st.airport.h / 2 > st.y ? -1 : 1;
+  assert.ok(G.islands.length === G.n + 1 && G.islands.every(I => I.hi - I.lo >= 100), 'an island platform at least 10 m wide between each pair of slots');
+  for (const l of G.lines) { const I = G.islands[l.k]; assert.ok(Math.abs(l.tv) < G.w / 2 && (Math.abs(I.lo - l.tv) <= 21 || Math.abs(I.hi - l.tv) <= 21), `${l.name}: its train stands beside platform ${l.k + 1}`); }
+  const P = { x: st.x + W.STN.doors[0], y: st.y + town * (G.w / 2 + 80), a: 0, vx: 0, vy: 0, vz: 0 };
+  const go = (tx, ty, s = 40) => { for (let t = 0; t < s * 30; t++) { if (Math.hypot(tx - P.x, ty - P.y) < 5) return true; Ph.stepPlayer(P, { f: 1, s: 0, h: Math.atan2(ty - P.y, tx - P.x) }, 1 / 30); } return false; };
+  const I = G.islands[town < 0 ? 0 : G.n], Wl = G.wells[I.k], lane = Wl.c - W.STN.well.w / 2 + 8.5;
+  assert.ok(go(P.x, st.y + town * (G.w / 2 - 40)), 'in through the door');
+  assert.ok(go(st.x + Wl.u0 - 25, st.y + lane), 'across the hall to the escalator');
+  assert.ok(go(st.x + Wl.u1 + 25, st.y + lane, 60) && Math.abs(P.z - G.zp) < 1, `up to the platform (${Math.round(P.z)} vs ${Math.round(G.zp)})`);
+  const S = W.stationSurface(P.x, P.y, P.z); assert.equal(S.level, 'platform');
+  go(P.x + 300, st.y + (town < 0 ? I.hi : I.lo) - town * -300, 3);   // push at the edge over the tracks
+  assert.ok(Math.abs(P.z - G.zp) < 1 && W.stationSurface(P.x, P.y, P.z).island, 'the platform edge holds you back from the tracks');
+  P.x = st.x + Wl.u0 + 20; P.y = st.y + lane; P.z = Wl.gb + 2; const u0 = P.x; for (let i = 0; i < 150; i++) Ph.stepPlayer(P, { f: 0, s: 0, h: 0 }, 1 / 30);
+  assert.ok(P.x - u0 > 25 && P.z > Wl.gb + 15, 'standing still on the up escalator carries you up');
+  P.x = st.x + 150; P.y = st.y; P.z = undefined; go(st.x + 600, st.y, 4); assert.ok(P.x - st.x < W.STN.hallHalf, 'the hall’s end wall stops you');
+  assert.ok(W.ticketMachineNear(st.x + G.machines[0].u, st.y + G.machines[0].v - Math.sign(G.machines[0].v) * 12, undefined), 'a ticket machine in the hall');
+});
+
+test('station: buy at a machine, board your train at its platform, step out on the far platform', () => {
   const toasts = [], sim = createSim({ offline: true, emit: (to, m) => { if (m.t === 'toast') toasts.push(m.text); }, random: W.rngFactory(3) });
   const P = sim.addPlayer({ id: 'local', name: 'T' });
-  const st = W.stationAt(0, 0); W.ensureAround([{ x: st.x, y: st.y }], 2500);
-  const d = W.stationDoorOf(st.key).door; P.x = d.x + Math.cos(d.a) * 20; P.y = d.y + Math.sin(d.a) * 20; P.cash = 100;
+  const st = W.stationAt(0, 0), G = W.stationGeom(st), m = G.machines.find(q => q.k < 0);
+  P.x = st.x + m.u; P.y = st.y + m.v - Math.sign(m.v) * 12; P.cash = 100;
   let q = 0; const run = n => { for (let i = 0; i < n; i++) { sim.queueCmds('local', [{ q: ++q, dt: 1 / 30 }]); sim.tick(1 / 30); } };
   run(2);
-  assert.ok(sim.statusFor('local').station, 'the departures board shows at the door');
-  const to = W.stationLinks(st)[0];
+  const board = sim.statusFor('local').station;
+  assert.ok(board && board.to.every(o => o.plat >= 1), 'the machine shows each destination and its platform');
+  const to = W.stationLinks(st)[0], E = G.lines.find(l => l.key === to.key);
   sim.rail('local', { op: 'go', to: to.key });
-  assert.ok(P.rail && P.riding && P.cash === 70, 'a $30 ticket, on the platform');
-  sim.rail('local', { op: 'cancel' });
-  assert.ok(!P.rail && !P.riding && P.cash === 100, 'cancelled: refunded, back at the door');
+  assert.ok(P.rail && P.rail.phase === 'ticket' && !P.riding && P.cash === 70 && P.rail.plat === E.k + 1, 'a $30 ticket; still on your feet');
+  sim.rail('local', { op: 'cancel' }); assert.ok(!P.rail && P.cash === 100, 'cancelled: refunded');
   sim.rail('local', { op: 'go', to: to.key });
-  const arr = P.rail.arr;
-  W.ensureAround([{ x: to.x, y: to.y }], 2500);   // (the server streams the far town in as you ride)
-  for (let k = 0; k < 1200 && P.rail; k++) run(30);
-  assert.ok(!P.rail && !P.riding, 'arrived and off the train');
-  const dd = W.stationDoorOf(to.key).door;
-  assert.ok(Math.hypot(dd.x - P.x, dd.y - P.y) < 120, `at ${to.name}'s door`);
-  assert.ok(arr > 0 && toasts.some(t => /SIGNAL|QUARRY|Welcome/i.test(t)), 'welcomed at the far end');
+  const R = P.rail, L = W.railLine(st, to), T = (R.fromA ? W.railPoint(L, L.sA) : W.railPoint(L, L.sB));
+  // on the island beside the train, while it stands there
+  const I = G.islands[E.k]; P.x = T.x; P.y = st.y + E.tv + Math.sign(I.c - E.tv) * 33; P.z = G.zp; P.tp++;
+  sim.elapsed = R.dep - L.time.D - 30; run(1); sim.interact('local'); assert.equal(P.rail.phase, 'ticket', 'not yet: the train isn’t in');
+  sim.elapsed = R.dep - L.time.D + 5; run(1);
+  assert.ok(sim.statusFor('local').rail.board, 'the HUD says you can board');
+  sim.interact('local'); assert.ok(P.rail.phase === 'aboard' && P.riding, 'aboard');
+  sim.elapsed = R.dep + 2; run(1); assert.equal(P.rail.phase, 'ride');
+  sim.elapsed = R.arr + 1; run(2);
+  const Gd = W.stationGeom(to), S = W.stationSurface(P.x, P.y, P.z);
+  assert.ok(!P.rail && !P.riding && S && S.level === 'platform' && Math.abs(P.z - Gd.zp) < 1, `out on ${to.name}'s platform`);
+  // missing a train keeps the ticket for the next one
+  P.x = st.x + m.u; P.y = st.y + m.v - Math.sign(m.v) * 12; P.z = undefined; P.tp++; P.cash = 100; run(1);
+  sim.elapsed += 5000; run(1); sim.rail('local', { op: 'go', to: to.key }); const d0 = P.rail.dep;
+  sim.elapsed = d0 + 1; run(1);
+  assert.ok(P.rail && P.rail.phase === 'ticket' && P.rail.dep > d0 && toasts.some(t => /left without you/.test(t)), 'missed it: the ticket moves to the next train');
 });

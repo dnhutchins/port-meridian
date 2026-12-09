@@ -224,6 +224,8 @@ export function stepFoot(P, cmd, dt, hooks) {
   const wall = (x, y) => !!solidAt(x, y, 10, 9, z0, 6);
   if (!wall(nx, P.y) && under(nx, P.y) - z0 < 7) P.x = clamp(nx, -LIM, LIM); else P.vx = 0;
   if (!wall(P.x, ny) && under(P.x, ny) - z0 < 7) P.y = clamp(ny, -LIM, LIM); else P.vy = 0;
+  { const C = playerGround(P.x, P.y, z0).conv;   // an escalator carries you along
+    if (C) { const cx = P.x + C.x * dt, cy = P.y + C.y * dt; if (!wall(cx, cy) && Math.abs(under(cx, cy) - z0) < 7) { P.x = cx; P.y = cy; } } }
   const g = under(P.x, P.y);
   if (z0 > g + .5) {
     // under a parachute the fall settles to about 4.5 m/s and WASD steers the drift

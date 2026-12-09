@@ -1,4 +1,4 @@
-# Port Meridian v17.3
+# Port Meridian v17.4
 
 A procedurally generated, GTA III–style world in the browser, playable solo or with friends. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world, on the server and in every browser.
 
@@ -105,7 +105,7 @@ Coming from 12.x, that's all. From an older version, see [Upgrading](#upgrading)
 - **⛽ Gas stations.** Stop under the canopy for a second and a half: a quick patch-up takes off up to 35% damage for a few dollars (a mechanic does the rest).
 - **🍔 Diner drive-thru.** Stop by a diner's door and you're handed an order: get it to someone's drive (marked like a courier job) before it goes cold. The faster, the bigger the tip.
 - **💰 Hold-ups.** On foot at the door of a gas station shop, corner store, strip mall or diner, press E to empty the till: $120–380 and two stars (the alarm always reports it). Each shop needs about 5 minutes to refill.
-- **🚄 Trains.** At a station's door the prompt lists where its trains go; **E** opens the departures board (destination, line, next train, distance, journey time; **$30**). With a ticket you wait on the platform beside your train (J: cancel for a refund, or skip the ride). The camera rides behind the train at up to 360 km/h (the mouse looks around), and you step out at the next metro's station door. A ride takes about 3½–5 minutes.
+- **🚄 Trains.** Walk into a station's glass hall (its entrances are in the long sides, under the platforms) and press **E** at a ticket machine: each destination shows its **platform**, the line, next train, distance and journey time (**$30**). Ride the escalator or take the stairs up to the island platform, wait on the benches or in a windscreen shelter (the HUD shows that platform's departures), and when your train pulls in, stand beside it and press **E** to board. Miss it and the ticket moves to the next one. J: cancel for a refund, or skip the trip. The camera rides behind the train at up to 360 km/h, and you step out on the next metro's platform; escalators take you down to the street. A ride takes about 3½–5 minutes.
 - **Courier jobs, towing and repairs.**
 
 ### The law
@@ -139,7 +139,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v17.3` | Local image tags |
+| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v17.4` | Local image tags |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | Containers are `<prefix>-server` and `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Client and server ports (host mode listens on them directly) |
@@ -173,6 +173,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 ## Upgrading
 
+- **From 17.3 to 17.4:** extract into a fresh folder, copy `.env.docker` (and music), build, run, and restart the server with the client (protocol `31`, generator `29`: the stations are rebuilt and the ticket messages changed, so a 17.3 tab is asked to reload). Clear race and jump records and ghosts (same one-liner as below; profiles, garages, cash and stats carry over).
 - **From 17.2 to 17.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run, and restart the server with the client (protocol `30`, generator `28`: towns round their airports are laid out anew, so a 17.2 tab is asked to reload). Clear race and jump records and ghosts (same one-liner as below; profiles, garages, cash and stats carry over).
 - **From 17.1 to 17.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run, and restart the server with the client (protocol `29`, generator `27`: a few town airports moved off the lines, so a 17.1 tab is asked to reload). Clear race and jump records and ghosts (same one-liner as below; profiles, garages, cash and stats carry over).
 - **From 17.0 to 17.1:** extract into a fresh folder, copy `.env.docker` (and music), build, run, and restart the server with the client (protocol `28`, generator `26`: the land is graded to the at-grade track, so a 17.0 tab is asked to reload). Clear race and jump records and ghosts (same one-liner as below; profiles, garages, cash and stats carry over).
@@ -260,5 +261,5 @@ The tests cover generator determinism (the starting city, and every piece whatev
 - **Rendering.** Wet-road gloss and puddles are GPU-only, and so are the far facade's windows and the detail fades. Far towns show their buildings as blocks (no roof furniture, spires or crowns). Rain falls inside car parks. Litter isn't shared between players.
 - **Police** don't shoot or use spike strips; the helicopter never lands, and its searchlight is only blocked by a roof directly over you. Wanted levels don't persist across sessions. Getaway interceptors can get stuck on very sparse road networks (they reverse out).
 - **Online:** slow motion becomes a camera kick (the shared clock can't slow down for one player); the player token is a bearer secret in `localStorage` (no accounts); rooms live in memory in one process, so don't load-balance replicas without sticky routing by seed. If a browser's `Math.sin` differs from V8's in the last bit (possible in Safari), the fingerprint check warns and server corrections cover the difference.
-- **Trains.** The viaduct deck and the track bed aren't solid: you can't land a plane on the deck or drive along it, a car passes through it, and trains pass through anything on the track. Roads always go under the line on a bridge; there are no level crossings yet. While riding you can only watch (no getting off mid-line, no first-person seat). Only metro cores have stations, so smaller towns aren't on the network yet.
+- **Trains.** The viaduct deck and the track bed aren't solid: you can't land a plane on the deck or drive along it, a car passes through it, and trains pass through anything on the track. Roads always go under the line on a bridge; there are no level crossings yet. While riding you can only watch (no getting off mid-line, no walking through the train or first-person seat); fare gates are scenery (you can walk through them). Only metro cores have stations, so smaller towns aren't on the network yet.
 - **Gamepads** are tested with the standard layout (Xbox and PlayStation pads in Chrome, Edge and Firefox).

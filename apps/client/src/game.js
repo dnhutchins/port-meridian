@@ -1297,7 +1297,7 @@ function drawRail(c){
       if(sp.band===1){   // far: the deck as a strip with its sides on viaducts, the bed alone at grade, nothing in tunnels
         const mid=W.railPoint(L,(sp.s0+sp.s1)/2),d=Math.hypot(mid.x-c.x,mid.y-c.y),step=d>8000?1600:800;
         for(let s=sp.s0;s<sp.s1;s+=step){
-          const s1=Math.min(sp.s1,s+step),m=W.railModeAt(L,(s+s1)/2);if(m===2)continue;
+          const s1=Math.min(sp.s1,s+step),m=W.railModeAt(L,(s+s1)/2);if(m===2||s1<2*RAIL.plat||s>L.len-2*RAIL.plat)continue;
           if(m===1){railStrip(L,s,s1,0,RAIL.half,0,RAIL_DECK,shadeN(0,0,1),step);railWall(L,s,s1,RAIL.half,-24,0,RAIL_SIDE,step,1);railWall(L,s,s1,-RAIL.half,-24,0,RAIL_SIDE,step,-1);}
           else railStrip(L,s,s1,0,RAIL.half,0,RAIL_BALLAST,shadeN(0,0,1),step,null,2);
         }
@@ -1322,6 +1322,8 @@ function drawRail(c){
 // One piece of near track: on a viaduct the deck (top, beams, parapets, underside); at grade the
 // ballast bed on the graded ground; in a tunnel nothing. Then the tracks and the overhead line.
 function railPiece(L,s,s1,m,d){
+  if(s1<=2*RAIL.plat-2)return;if(s>=L.len-2*RAIL.plat+2)return;   // (in a station: drawStation lays its tracks)
+  s=Math.max(s,2*RAIL.plat);s1=Math.min(s1,L.len-2*RAIL.plat);
   if(m===2||s1-s<1)return;
   const fine=d<450,st=fine?100:200;
   if(m===1){
@@ -1354,29 +1356,100 @@ function drawPortal(L,s,into){
   worldPolyT([P(-o,0,-1.5),P(o,0,-1.5),P(o,70,-1.5),P(o*.7,88,-1.5),P(-o*.7,88,-1.5),P(-o,70,-1.5)],'#141618',mul,null,3);
   worldBox({x:p.x-p.tx*f*2,y:p.y-p.ty*f*2},a,6,2*hw+12,z+110,z+122,'#b3b5b0',null,T.concrete,64/40);
 }
-// A station: a deck over the strip with island platforms between the tracks, a long canopy on columns.
+// A station (BART-style, from W.stationGeom): the deck over the strip; island platforms 1.2 m
+// above the tracks with a dark granite edge and a yellow strip; a long canopy over each island on a
+// row of columns, lit underneath; benches and glass windscreen shelters; hanging departure signs;
+// ticket machines; and over the hall a well in every island with an up escalator, stairs and a
+// down escalator behind glass balustrades. The hall itself is drawModel 'stationHall'.
+const STN_FLOOR='#d6d2c8',STN_EDGE='#55575a',STN_YELLOW='#e8c63a',STN_CANOPY='#d9dcdc',STN_STEEL='#8d9497';
 function drawStation(st,c,night){
-  const w=W.stationWidth(st),x0=st.x-RAIL.plat,x1=st.x+RAIL.plat,y0=st.y-w/2,y1=st.y+w/2,z=st.z,d=Math.hypot(st.x-c.x,st.y-c.y);
-  if(!inFrustumFar(st.x,st.y,RAIL.plat+w,Math.max(DRAW_FAR,farReach)))return;
-  worldBox({x:st.x,y:st.y},0,2*RAIL.plat,w,z-24,z,RAIL_SIDE,RAIL_DECK,T.concrete,64/60);
-  const links=W.stationLinks(st),n=Math.max(1,links.length);
-  if(d<DRAW_FAR){
-    for(let i=0;i<=n;i++){   // islands between the slots (and at the outer edges), 1.2 m up
-      const y=st.y+(i-n/2)*RAIL.slot;worldBox({x:st.x,y},0,2*RAIL.plat-40,i===0||i===n?60:74,z,z+12,'#c9c6bd','#d8d4c9',T.concrete,64/30);
-      if(d<500)for(const e of[-1,1])if(!(i===0&&e<0)&&!(i===n&&e>0))flatRect(x0+20,y+e*(i===0||i===n?27:34)-1.5,2*RAIL.plat-40,3,z+12.15,'#e8d04a',2);   // the yellow edge lines
-    }
-    for(let i=0;i<n;i++){const y=st.y+(i-(n-1)/2)*RAIL.slot;for(const t of[-RAIL.track,RAIL.track]){flatRect(x0,y+t-16,2*RAIL.plat,32,z+1.2,RAIL_BALLAST,1);for(const r of[-7.2,7.2])flatRect(x0,y+t+r-.9,2*RAIL.plat,1.8,z+2.4,RAIL_STEEL,2);}}
-    // the canopy: a light roof on a row of columns down each island
-    for(let i=0;i<=n;i++){const y=st.y+(i-n/2)*RAIL.slot;for(let x=x0+150;x<x1;x+=400)worldBox({x,y},0,5,5,z+12,z+78,'#9ea6aa');}
+  const G=W.stationGeom(st),S=W.STN,P=RAIL.plat,X=u=>st.x+u,Y=v=>st.y+v,z=G.zt,zp=G.zp,d=Math.hypot(st.x-c.x,st.y-c.y),w=G.w;
+  if(!inFrustumFar(st.x,st.y,P+w,Math.max(DRAW_FAR,farReach)))return;
+  const box=(u0,v0,u1,v1,z0,z1,col,top,tex,dens)=>{if(u1-u0<.5||v1-v0<.5)return;worldBox({x:X((u0+u1)/2),y:Y((v0+v1)/2)},0,u1-u0,v1-v0,z0,z1,col,top,tex,dens);};
+  const Wl=S.well,uA=Wl.u0,uB=Wl.u0+Wl.run;
+  // the deck slab, open over the wells
+  box(-P,-w/2,uA,w/2,z-24,z,RAIL_SIDE,RAIL_DECK,T.concrete,64/60);box(uB,-w/2,P,w/2,z-24,z,RAIL_SIDE,RAIL_DECK,T.concrete,64/60);
+  {let v=-w/2;for(const q of G.wells){box(uA,v,uB,q.c-Wl.w/2,z-24,z,RAIL_SIDE,RAIL_DECK,T.concrete,64/60);v=q.c+Wl.w/2;}box(uA,v,uB,w/2,z-24,z,RAIL_SIDE,RAIL_DECK,T.concrete,64/60);}
+  const far=d>DRAW_FAR;
+  // the islands (cut round their wells), their edges
+  for(const I of G.islands){
+    const q=G.wells[I.k],a=q.c-Wl.w/2,b=q.c+Wl.w/2;
+    box(-P,I.lo,uA,I.hi,z,zp,'#bdb8ae',STN_FLOOR,T.concrete,64/30);box(uB,I.lo,P,I.hi,z,zp,'#bdb8ae',STN_FLOOR,T.concrete,64/30);
+    box(uA,I.lo,uB,a,z,zp,'#bdb8ae',STN_FLOOR,T.concrete,64/30);box(uA,b,uB,I.hi,z,zp,'#bdb8ae',STN_FLOOR,T.concrete,64/30);
+    if(!far&&d<2500)for(const[e,sg]of[[I.lo,1],[I.hi,-1]]){if((sg>0&&I.k===0)||(sg<0&&I.k===G.n))continue;
+      flatRect(st.x-P,Y(e+(sg>0?0:-8)),2*P,8,zp+.15,STN_EDGE,3);flatRect(st.x-P,Y(e+(sg>0?8:-14)),2*P,6,zp+.2,STN_YELLOW,4);}
   }
-  worldBox({x:st.x,y:st.y},0,2*RAIL.plat-60,w+40,z+78,z+84,'#d3d9db','#bcc6c9',T.metal,64/40);
-  // the fascia: a lit band round the canopy's edge after dark, and the platform lights under it
-  emitLevel=night?190:0;worldBox({x:st.x,y:st.y},0,2*RAIL.plat-56,w+44,z+79,z+82,night?'#fff0c8':'#9aa4a8');emitLevel=0;
-  if(night){emitLevel=180;worldPolyT([{x:x0+30,y:y0-10,z:z+77.5},{x:x0+30,y:y1+10,z:z+77.5},{x:x1-30,y:y1+10,z:z+77.5},{x:x1-30,y:y0-10,z:z+77.5}],'#fff1cf',1,null,0);emitLevel=0;
-    if(d<4000)for(let i=0;i<=n;i++){const y=st.y+(i-n/2)*RAIL.slot;for(let x=x0+350;x<x1;x+=400)farLight(x,y,z+74,5,'#ffe9b8',c,1.2,220);}}
+  // the tracks through the station: ballast and rails in every slot
+  if(!far)for(const l of G.lines)for(const tv of[l.c-RAIL.track,l.c+RAIL.track]){flatRect(st.x-P,Y(tv-15),2*P,30,z+1.2,RAIL_BALLAST,1);if(d<1500)for(const r of[-7.2,7.2])flatRect(st.x-P,Y(tv+r-.9),2*P,1.8,z+2.4,RAIL_STEEL,2);}
+  // canopies: one over each island, on a row of columns down its middle (round the well, a pair)
+  const cu0=-P*.82,cu1=P*.82,ch=zp+S.canopy;
+  for(const I of G.islands){
+    const q=G.wells[I.k],cw=(I.hi-I.lo)+36,cv=I.c;
+    // a shallow butterfly roof: low along the middle, up at the edges
+    const R=(u,v,dz)=>({x:X(u),y:Y(v),z:ch+dz});
+    worldPolyT([R(cu0,cv-cw/2,7),R(cu1,cv-cw/2,7),R(cu1,cv,0),R(cu0,cv,0)],STN_CANOPY,shadeN(0,.18,1),null,0);
+    worldPolyT([R(cu0,cv,0),R(cu1,cv,0),R(cu1,cv+cw/2,7),R(cu0,cv+cw/2,7)],STN_CANOPY,shadeN(0,-.18,1),null,0);
+    if(far)continue;
+    for(const sv of[-1,1])box(cu0,sv>0?cv+cw/2-2:cv-cw/2,cu1,sv>0?cv+cw/2:cv-cw/2+2,ch+3,ch+9,'#b9bebf');   // fascia
+    emitLevel=night?200:60;box(cu0+20,cv-2,cu1-20,cv+2,ch-1.5,ch-.5,'#fff7e0');emitLevel=0;   // the strip lights
+    for(let u=cu0+60;u<cu1;u+=130){
+      const inWell=u>uA-16&&u<uB+16,vs=inWell?[q.c-Wl.w/2-9,q.c+Wl.w/2+9]:[cv];
+      for(const v of vs){box(u-3,v-3,u+3,v+3,zp,ch,STN_STEEL);if(d<900)box(u-2,v-24,u+2,v+24,ch-6,ch-1,STN_STEEL);}
+    }
+  }
+  if(far||d>1400)return;
+  // the wells: escalators and stairs, glass balustrades round the opening up top
+  for(const q of G.wells){
+    const gb=q.gb,ramp=f=>gb+(zp-gb)*f,a=q.c-Wl.w/2,b=q.c+Wl.w/2,L0=Wl.lane;
+    const lane=(v0,v1,col,steps)=>{
+      worldPolyT([{x:X(uA),y:Y(v0),z:ramp(0)+.4},{x:X(uB),y:Y(v0),z:ramp(1)+.4},{x:X(uB),y:Y(v1),z:ramp(1)+.4},{x:X(uA),y:Y(v1),z:ramp(0)+.4}],col,shadeN(-.5,0,.87),null,2);
+      if(steps&&d<700)for(let i=1;i<steps;i++){const f=i/steps,u=uA+(uB-uA)*f;flatRect(X(u),Y(v0),1.2,v1-v0,ramp(f)+.6,shade(col,.7),3);}
+    };
+    lane(a,a+L0,'#4b4f53',24);lane(a+L0,b-L0,'#b8b4aa',40);lane(b-L0,b,'#4b4f53',24);
+    for(const v of[a,a+L0,b-L0,b]){   // balustrades: glass with a black handrail along the top
+      const g=[{x:X(uA),y:Y(v),z:ramp(0)},{x:X(uB),y:Y(v),z:ramp(1)},{x:X(uB),y:Y(v),z:ramp(1)+10},{x:X(uA),y:Y(v),z:ramp(0)+10}];
+      worldPolyT(g,[196,222,230,.35],1,null,1);
+      worldPolyT([{x:X(uA),y:Y(v),z:ramp(0)+10},{x:X(uB),y:Y(v),z:ramp(1)+10},{x:X(uB),y:Y(v),z:ramp(1)+11.2},{x:X(uA),y:Y(v),z:ramp(0)+11.2}],'#1d1f21',1,null,1);
+    }
+    for(const v of[a,b])worldPolyT([{x:X(uA),y:Y(v),z:gb},{x:X(uB),y:Y(v),z:zp},{x:X(uB),y:Y(v),z:gb}],'#c9c6bf',shadeN(0,v<q.c?-1:1,0),T.concrete,0,64/40,64/40);   // the well's sides down to the hall floor
+    // up top: glass round three sides of the opening
+    for(const v of[a,b])worldPolyT([{x:X(uA),y:Y(v),z:zp},{x:X(uB),y:Y(v),z:zp},{x:X(uB),y:Y(v),z:zp+11},{x:X(uA),y:Y(v),z:zp+11}],[196,222,230,.35],1,null,1);
+    worldPolyT([{x:X(uA),y:Y(a),z:zp},{x:X(uA),y:Y(b),z:zp},{x:X(uA),y:Y(b),z:zp+11},{x:X(uA),y:Y(a),z:zp+11}],[196,222,230,.35],1,null,1);
+  }
+  if(d>1000)return;
+  // waiting areas: benches between the columns, glass windscreen shelters with a bench inside
+  for(const I of G.islands){
+    const cv=I.c;
+    for(let u=cu0+125;u<cu1-60;u+=260){
+      if(u>uA-40&&u<uB+60)continue;
+      for(const sv of[-1,1]){box(u-24,cv+sv*3,u+24,cv+sv*8,zp,zp+4.5,'#6e5a44');box(u-24,cv+sv*7,u+24,cv+sv*8,zp+4.5,zp+9,'#6e5a44');}
+      box(u-22,cv-1,u-20,cv+1,zp,zp+4.5,'#3a3c3e');box(u+20,cv-1,u+22,cv+1,zp,zp+4.5,'#3a3c3e');
+    }
+    for(const su of[-P*.5,P*.5]){   // a shelter: a glass back and ends, a bench inside
+      const v0=cv-12,v1=cv+12;
+      worldPolyT([{x:X(su-36),y:Y(cv),z:zp},{x:X(su+36),y:Y(cv),z:zp},{x:X(su+36),y:Y(cv),z:zp+26},{x:X(su-36),y:Y(cv),z:zp+26}],[190,214,222,.38],1,null,1);
+      for(const e of[-36,36])worldPolyT([{x:X(su+e),y:Y(v0),z:zp},{x:X(su+e),y:Y(v1),z:zp},{x:X(su+e),y:Y(v1),z:zp+26},{x:X(su+e),y:Y(v0),z:zp+26}],[190,214,222,.38],1,null,1);
+      box(su-36,v0,su+36,v1,zp+26,zp+28,STN_STEEL);for(const e of[-36,36])box(su+e-1,v0,su+e+1,v1,zp,zp+26,STN_STEEL);
+      box(su-30,cv+1,su+30,cv+6,zp,zp+4.5,'#6e5a44');box(su-30,cv-6,su+30,cv-1,zp,zp+4.5,'#6e5a44');
+    }
+    for(const su of[-P*.32,P*.32]){   // a departures sign hung from the canopy, lit amber
+      box(su-26,cv-2,su+26,cv+2,ch-16,ch-6,'#151617');box(su-1,cv-1,su+1,cv+1,ch-6,ch,STN_STEEL);
+      emitLevel=220;for(const sv of[-1,1])worldPolyT([{x:X(su-23),y:Y(cv+sv*2.1),z:ch-14},{x:X(su+23),y:Y(cv+sv*2.1),z:ch-14},{x:X(su+23),y:Y(cv+sv*2.1),z:ch-8},{x:X(su-23),y:Y(cv+sv*2.1),z:ch-8}],'#ffb020',1,null,2);emitLevel=0;
+    }
+  }
+  // ticket machines: in the hall and on the islands, a lit screen on the front
+  for(const m of G.machines){
+    const zm=m.k>=0?zp:groundZ(X(m.u),Y(m.v)),fx=Math.cos(m.a),fy=Math.sin(m.a);
+    worldBox({x:X(m.u),y:Y(m.v)},m.a,7,9,zm,zm+17,'#2f4a63','#22384c');
+    emitLevel=night?220:140;worldPolyT([{x:X(m.u)+fx*3.6-fy*3,y:Y(m.v)+fy*3.6+fx*3,z:zm+10},{x:X(m.u)+fx*3.6+fy*3,y:Y(m.v)+fy*3.6-fx*3,z:zm+10},{x:X(m.u)+fx*3.6+fy*3,y:Y(m.v)+fy*3.6-fx*3,z:zm+15},{x:X(m.u)+fx*3.6-fy*3,y:Y(m.v)+fy*3.6+fx*3,z:zm+15}],'#7fd0f0',1,null,3);emitLevel=0;
+  }
+  if(night){   // under the canopy lights: the platform floor lit warm, the lamps themselves
+    emitLevel=75;for(const I of G.islands)for(const[v0,v1]of[[I.lo+(I.k===0?2:16),G.wells[I.k].c-Wl.w/2],[G.wells[I.k].c+Wl.w/2,I.hi-(I.k===G.n?2:16)]])worldPolyT([{x:X(cu0),y:Y(v0),z:zp+.3},{x:X(cu1),y:Y(v0),z:zp+.3},{x:X(cu1),y:Y(v1),z:zp+.3},{x:X(cu0),y:Y(v1),z:zp+.3}],'#e6dcc4',1,null,4);emitLevel=0;
+    for(const I of G.islands)for(let u=cu0+80;u<cu1;u+=260)farLight(X(u),Y(I.c),ch-2,5,'#fff2d0',c,1.1,230);
+  }
 }
 // The trains: six cars following the curve, a nose at both ends (they reverse at the termini).
-const TRAIN_PROF=[[-17,4],[17,4],[17,27],[13,37],[-13,37],[-17,27]];   // the body's cross-section (lateral, up)
+const TRAIN_PROF=[[-17,4],[17,4],[17,31],[13,43],[-13,43],[-17,31]];   // the body's cross-section (lateral, up)
 function drawTrains(c,lines,night,R){
   const t=sigTime();
   for(const L of lines)for(const tr of W.railTrains(L,t)){
@@ -1393,8 +1466,8 @@ function drawTrains(c,lines,night,R){
 }
 function drawFarCar(f,b,L,night){
   const ax=b.x-f.x,ay=b.y-f.y,l=Math.hypot(ax,ay)||1,nx=-ay/l*17,ny=ax/l*17;
-  worldPolyT([{x:f.x+nx,y:f.y+ny,z:f.z+37},{x:b.x+nx,y:b.y+ny,z:b.z+37},{x:b.x-nx,y:b.y-ny,z:b.z+37},{x:f.x-nx,y:f.y-ny,z:f.z+37}],'#eef0ee',shadeN(0,0,1),null,0);
-  for(const s of[1,-1])worldPolyT([{x:f.x+nx*s,y:f.y+ny*s,z:f.z+6},{x:b.x+nx*s,y:b.y+ny*s,z:b.z+6},{x:b.x+nx*s,y:b.y+ny*s,z:b.z+37},{x:f.x+nx*s,y:f.y+ny*s,z:f.z+37}],'#e8ebe8',shadeN(nx*s/17,ny*s/17,0),null,0);
+  worldPolyT([{x:f.x+nx,y:f.y+ny,z:f.z+43},{x:b.x+nx,y:b.y+ny,z:b.z+43},{x:b.x-nx,y:b.y-ny,z:b.z+43},{x:f.x-nx,y:f.y-ny,z:f.z+43}],'#eef0ee',shadeN(0,0,1),null,0);
+  for(const s of[1,-1])worldPolyT([{x:f.x+nx*s,y:f.y+ny*s,z:f.z+6},{x:b.x+nx*s,y:b.y+ny*s,z:b.z+6},{x:b.x+nx*s,y:b.y+ny*s,z:b.z+43},{x:f.x+nx*s,y:f.y+ny*s,z:f.z+43}],'#e8ebe8',shadeN(nx*s/17,ny*s/17,0),null,0);
   if(night){emitLevel=200;for(const s of[1,-1])worldPolyT([{x:f.x+nx*s*1.02,y:f.y+ny*s*1.02,z:f.z+22},{x:b.x+nx*s*1.02,y:b.y+ny*s*1.02,z:b.z+22},{x:b.x+nx*s*1.02,y:b.y+ny*s*1.02,z:b.z+29},{x:f.x+nx*s*1.02,y:f.y+ny*s*1.02,z:f.z+29}],'#ffe9b8',1,null,0);emitLevel=0;}
 }
 // One car from its front and back points: the body as the cross-section swept along it (the end
@@ -1405,7 +1478,7 @@ function drawCar(f,b,L,head,tail,night,moving,d){
   const P=(t,lat,up)=>({x:f.x+ax*t+nx*lat,y:f.y+ay*t+ny*lat,z:f.z+az*t+up});
   const nose=90/l,taper=t=>{let k=1;if(head&&t<nose)k=Math.pow(t/nose,.55);if(tail&&t>1-nose)k=Math.min(k,Math.pow((1-t)/nose,.55));return k;};
   const segs=head||tail?[0,nose*.25,nose*.5,nose*.75,nose,1-nose,1-nose*.75,1-nose*.5,1-nose*.25,1]:[0,1];
-  const ring=(t)=>{const k=taper(t),drop=(1-k)*14;return TRAIN_PROF.map(([lat,up])=>P(t,lat*Math.max(k,.06),Math.max(4,up-drop*(up>20?1:.2))*(k<.06?0:1)+(k<.06?18:0)));};
+  const ring=(t)=>{const k=taper(t),drop=(1-k)*16;return TRAIN_PROF.map(([lat,up])=>P(t,lat*Math.max(k,.06),Math.max(4,up-drop*(up>20?1:.2))*(k<.06?0:1)+(k<.06?18:0)));};
   const fi=shadeN(-ux,-uy,0);
   for(let i=0;i<segs.length-1;i++){
     if(!head&&!tail&&i>0)break;
@@ -1415,19 +1488,19 @@ function drawCar(f,b,L,head,tail,night,moving,d){
       const e2=(e+1)%TRAIN_PROF.length,[la,ua]=TRAIN_PROF[e],[lb,ub]=TRAIN_PROF[e2],mlat=(la+lb)/2,mup=(ua+ub)/2;
       if(e===0)continue;   // the floor
       const sn=Math.hypot(mlat,mup-20)||1,mul=shadeN(nx*mlat/sn,ny*mlat/sn,(mup-20)/sn);
-      worldPolyT([A[e],B[e],B[e2],A[e2]],mup>33?'#d9dcdc':'#f1f3f2',mul,null,0);
+      worldPolyT([A[e],B[e],B[e2],A[e2]],mup>38?'#d9dcdc':'#f1f3f2',mul,null,0);
     }
   }
   // stripe and windows down each side (along the straight body), lit at night
   const t0=head?nose:0,t1=tail?1-nose:1;
   for(const s of[1,-1]){
     const side=(z0,z1,col,lat=17.3)=>worldPolyT([P(t0,s*lat,z0),P(t1,s*lat,z0),P(t1,s*lat,z1),P(t0,s*lat,z1)],col,shadeN(nx*s,ny*s,0),null,0);
-    side(12,16,L.col);
-    if(d<1200){if(night){emitLevel=220;side(19,28,'#ffe8b6');emitLevel=0;}else side(19,28,'#2b3a46');}
+    side(14,18,L.col);
+    if(d<1200){if(night){emitLevel=220;side(21,31,'#ffe8b6');emitLevel=0;}else side(21,31,'#2b3a46');}
   }
   if(d<600){
     for(const t of[.12,.88])worldBox(P(t,0,0),Math.atan2(ay,ax),24,26,f.z+az*t-3,f.z+az*t+5,'#2f3335');   // bogies
-    if(!head&&!tail)worldBox(P(.5,0,0),Math.atan2(ay,ax),30,10,f.z+az*.5+37,f.z+az*.5+40,'#7d8285');   // roof equipment
+    if(!head&&!tail)worldBox(P(.5,0,0),Math.atan2(ay,ax),30,10,f.z+az*.5+43,f.z+az*.5+46,'#7d8285');   // roof equipment
   }
   // lights at the ends: white ahead, red behind (on a moving train)
   if(night||d<900){
@@ -2909,21 +2982,26 @@ function drawModel(b,c,night,near){
   if(m==='turbine'){drawTurbine(C.x,C.y,base,b.yaw,b.ph,c,night,true,Math.hypot(C.x-c.x,C.y-c.y));return;}
   if(m==='pier'){   // a viaduct pier: a column along the line and a cap under the deck
     const a=b.heading||0;worldBox(C,a,16,26,base-2,top-9,'#b4b6b1',null,T.concrete,64/40);worldBox(C,a,22,130,top-9,top,'#aaaca7','#a2a49f',T.concrete,64/40);return;}
-  if(m==='stationHall'){   // the ticket hall under the platforms: tinted glass in a frame of mullions, a white fascia with the red sign band, doors on the drive side
-    const d=Math.hypot(C.x-c.x,C.y-c.y),door=b._door||(b._door=(W.stationDoorOf(b.station)||{}).door||{x:x,y:C.y,a:Math.PI}),z1=top-12;
-    worldBox(C,0,w+2,h+2,base-2,base+4,'#8f918d',null,T.concrete,64/40);
-    if(night){emitLevel=150;worldBox(C,0,w,h,base+4,z1,'#ffe2a8');emitLevel=0;}else worldBox(C,0,w,h,base+4,z1,'#4d6672','#c9cfcf');
-    worldBox(C,0,w+3,h+3,z1,top,'#eceeec','#d4d8d8',T.concrete,64/40);
-    if(d<1400){   // mullions every 4.5 m round the glass, a transom at the door head
-      for(let px=x+45;px<x+w-20;px+=45)for(const py of[y,y+h])worldBox({x:px,y:py},0,2.4,2.4,base+4,z1,'#d8dcdc');
-      for(let py=y+45;py<y+h-20;py+=45)for(const px of[x,x+w])worldBox({x:px,y:py},0,2.4,2.4,base+4,z1,'#d8dcdc');
-      worldBox(C,0,w+1.4,h+1.4,base+30,base+32.5,'#d8dcdc');
+  if(m==='stationHall'){   // the hall under the deck: glass walls with doors in the long sides, lit ceiling panels, fare gates inside
+    const st=W.stationByKey(b.station);if(!st)return;
+    const G=W.stationGeom(st),S=W.STN,hh=S.hallHalf,w=G.w,X=u=>st.x+u,Y=v=>st.y+v,zt=top,d=Math.hypot(C.x-c.x,C.y-c.y);
+    const glass=(u0,v0,u1,v1)=>{const g0=groundZ(X(u0),Y(v0)),g1=groundZ(X(u1),Y(v1));worldPolyT([{x:X(u0),y:Y(v0),z:g0},{x:X(u1),y:Y(v1),z:g1},{x:X(u1),y:Y(v1),z:zt},{x:X(u0),y:Y(v0),z:zt}],night?[255,226,170,.55]:[120,150,165,.5],1,null,1);};
+    for(const sv of[-w/2,w/2]){let u=-hh;for(const du of S.doors){glass(u,sv,du-S.doorHalf,sv);u=du+S.doorHalf;}glass(u,sv,hh,sv);
+      for(const du of S.doors){for(const e of[-1,1])worldBox({x:X(du+e*S.doorHalf),y:Y(sv)},0,3,3,groundZ(X(du),Y(sv)),zt,'#3b3e40');worldBox({x:X(du),y:Y(sv)},0,2*S.doorHalf,3,zt-14,zt,'#3b3e40');
+        emitLevel=night?210:0;worldBox({x:X(du),y:Y(sv+Math.sign(sv)*1.5)},0,2*S.doorHalf-10,1,zt-12,zt-3,'#c8102e');emitLevel=0;}}
+    for(const su of[-hh,hh])glass(su,-w/2,su,w/2);
+    if(d<1400){   // mullions every 6 m, a transom
+      for(let u=-hh;u<=hh;u+=60)for(const sv of[-w/2,w/2])if(!S.doors.some(du=>Math.abs(u-du)<S.doorHalf+2))worldBox({x:X(u),y:Y(sv)},0,2,2,groundZ(X(u),Y(sv)),zt,'#c8ccce');
+      for(const sv of[-w/2,w/2])worldBox({x:X(0),y:Y(sv)},0,2*hh,2,zt-16,zt-14,'#c8ccce');
     }
-    // the entrance: a lit doorway and a short canopy over it, on the face toward the door
-    const ex=Math.cos(door.a),ey=Math.sin(door.a),fx=Math.abs(ex)>.5?(ex>0?x+w:x):door.x,fy=Math.abs(ex)>.5?door.y:(ey>0?y+h:y),ha=Math.abs(ex)>.5?Math.PI/2:0;
-    emitLevel=night?200:0;worldBox({x:fx+ex*1.5,y:fy+ey*1.5},ha,90,2,base+4,base+28,night?'#fff3d6':'#2c3a42');emitLevel=0;
-    worldBox({x:fx+ex*22,y:fy+ey*22},ha,130,44,base+34,base+37,'#e4e7e6','#cfd5d6',T.metal,64/30);
-    emitLevel=night?210:0;worldBox({x:fx+ex*1.8,y:fy+ey*1.8},ha,Math.min(Math.abs(ex)>.5?h:w,320)*.8,2,z1+2,top-2,'#c8102e');emitLevel=0;
+    if(d<1400){   // the floor: pale terrazzo following the ground, a darker band round the walls
+      for(let u=-hh;u<hh;u+=60)for(let v=-w/2;v<w/2;v+=65){const u1=Math.min(hh,u+60),v1=Math.min(w/2,v+65),q=(a,bq)=>({x:X(a),y:Y(bq),z:groundZ(X(a),Y(bq))+.8});
+        worldPolyT([q(u,v),q(u1,v),q(u1,v1),q(u,v1)],(Math.floor(u/60)+Math.floor(v/65))&1?'#d4cfc4':'#cbc5b9',shadeN(0,0,1),T.concrete,1,64/40,64/40);}
+    }
+    if(d<900){
+      emitLevel=night?230:110;for(let u=-hh+40;u<hh;u+=70)for(let v=-w/2+40;v<w/2-20;v+=80){if(G.wells.some(q=>u>S.well.u0-10&&u<S.well.u0+S.well.run+10&&Math.abs(v-q.c)<S.well.w/2+10))continue;worldPolyT([{x:X(u-12),y:Y(v-6),z:zt-.4},{x:X(u-12),y:Y(v+6),z:zt-.4},{x:X(u+12),y:Y(v+6),z:zt-.4},{x:X(u+12),y:Y(v-6),z:zt-.4}],'#fffaf0',1,null,3);}emitLevel=0;
+      for(let v=-w/2+30;v<w/2-20;v+=24)worldBox({x:X(-88),y:Y(v)},0,14,3,groundZ(X(-88),Y(v)),groundZ(X(-88),Y(v))+10,'#9aa3a8','#5a6266');   // fare gates, between the machines and the escalators
+    }
     return;}
   if(m==='shed'||m==='garage'||m==='kennelHouse'){
     worldBox(C,0,w,h,base,top,b.color,null,m==='shed'?T.bark:null,64/30);
@@ -3975,6 +4053,7 @@ function cameraBuildingAt(x,y,z){
   const bucket=bgrid.get(hkey(Math.floor(x/BGRID),Math.floor(y/BGRID)));
   if(!bucket)return false;
   for(const b of bucket)if(x>b.x-5&&x<b.x+b.w+5&&y>b.y-5&&y<b.y+b.h+5&&z<b.top+7){
+    if(b.hollow)continue;   // a station hall: you're meant to be inside it
     if(!b.deck)return true;
     // a car park is open between its floors: only the walls, core and slabs stop the camera
     if(W.deckBlocked(b,x,y,z,3,true))return true;
@@ -3987,7 +4066,7 @@ function cameraBuildingAt(x,y,z){
 function railNow(){
   const R=status.rail;if(!R)return null;
   const a=W.stationByKey(R.from),b=W.stationByKey(R.to);if(!a||!b)return null;
-  const L=W.railLine(a,b),t=sigTime(),run=R.phase==='ride'?W.railRun(L,R.j,R.fromA,t):null;
+  const L=W.railLine(a,b),t=sigTime(),run=R.phase==='ride'?W.railRun(L,R.j,R.fromA,t):R.phase==='aboard'?{s:R.fromA?L.sA:L.sB,dir:R.fromA?1:-1,off:R.fromA?W.RAIL.track:-W.RAIL.track,v:0}:null;
   if(!run)return{R,L,run:null,t};
   const p=W.railPoint(L,run.s+run.dir*W.RAIL.carLen*.5,run.off);
   return{R,L,run,t,focus:{x:p.x,y:p.y,z:p.z+30},a:Math.atan2(p.ty*run.dir,p.tx*run.dir)};
@@ -4024,6 +4103,8 @@ function desiredCameraPose(){
   const db=W.roofAt(focus.x,focus.y);
   if(db&&db.deck){const S=W.deckSurface(db,focus.x,focus.y,focus.z-10);
     if(S.ceil<Infinity){height=clamp(S.ceil-focus.z-6,4,height);distance=Math.min(distance,v?100:80);shoulder*=.5;}}
+  else{const S=W.stationSurface(focus.x,focus.y,focus.z-10);   // in a station hall or under a platform canopy: below the ceiling
+    if(S&&S.ceil&&(S.level==='ground'?inRect(focus.x,focus.y,S.G.hall,40):true)){height=clamp(S.ceil-focus.z-6,4,height);distance=Math.min(distance,v?110:90);}}
 
   const fx=Math.cos(heading),fy=Math.sin(heading),rx=-fy,ry=fx;
   const desiredX=focus.x-fx*distance+rx*shoulder;
@@ -4350,9 +4431,12 @@ function nearestFlag() { let best = null, bd = Infinity; const q = viewVeh() || 
 function objectiveHTML() {
   const s = status, q = viewVeh() || me, m = (x, y) => Math.round(Math.hypot(x - q.x, y - q.y) * WORLD_TO_METERS);
   if (s.rail) { const R = s.rail, t = sigTime(), rc = railNow();
-    if (R.phase === 'wait') return `<b>${esc(R.name)}</b>&nbsp;&nbsp; To ${esc(R.toName)} · departs in ${mmss(R.dep - t)} · J: ride menu`;
+    if (R.phase === 'ticket') return R.board ? `<b>PLATFORM ${R.plat}</b>&nbsp;&nbsp; Your train to ${esc(R.toName)} is here · <b>E: board</b> · leaves in ${mmss(R.dep - t)}`
+      : `<b>TICKET · ${esc(R.toName)}</b>&nbsp;&nbsp; Platform ${R.plat} · ${R.standing ? `train in, leaves in ${mmss(R.dep - t)}` : `train in ${mmss(Math.max(0, R.arrives - t))}, leaves in ${mmss(R.dep - t)}`} · J: ticket menu`;
+    if (R.phase === 'aboard') return `<b>${esc(R.name)}</b>&nbsp;&nbsp; To ${esc(R.toName)} · doors close in ${mmss(R.dep - t)} · J: skip`;
     return `<b>${esc(R.name)}</b>&nbsp;&nbsp; To ${esc(R.toName)} · ${rc && rc.run ? Math.round(rc.run.v * KMH_PER_WORLD_SPEED) : 0} km/h · arrives in ${mmss(R.arr - t)} · J: skip`; }
-  if (s.station && !currentVehicle) return `<b>${esc(s.station.name)} STATION</b>&nbsp;&nbsp; E: trains to ${s.station.to.map(o => esc(o.name)).join(', ') || '—'}`;
+  if (s.station && !currentVehicle) return `<b>TICKET MACHINE · ${esc(s.station.name)}</b>&nbsp;&nbsp; E: buy a ticket to ${s.station.to.map(o => esc(o.name)).join(', ') || '—'}`;
+  if (s.platform && !currentVehicle) { const t = sigTime(); return `<b>PLATFORM ${s.platform.plat}</b>&nbsp;&nbsp; ${s.platform.next.map(o => `<i class="sw" style="background:${esc(o.col)}"></i> ${esc(o.to)} ${o.in ? 'in now, leaves ' + mmss(o.dep - t) : mmss(o.dep - t)}`).join(' · ') || 'No trains from this platform'}${s.rail ? '' : ' · tickets from the machine'}`; }
   if (s.vote) return `<b>CLOCK VOTE</b>&nbsp;&nbsp; ${esc(s.vote.by)} wants to skip an hour · ${s.vote.yes}/${s.vote.need} · T to agree · ${s.vote.t}s`;
   if (s.wanted && s.wanted.level && !(s.act && s.act.kind !== 'getaway')) {
     const w = s.wanted, st = '★'.repeat(w.level);
@@ -4401,11 +4485,11 @@ function objectiveHTML() {
 function updateHUD(dt) {
   const t = viewVeh() || me, district = districtAt(t.x, t.y);
   setText('districtName', district); setText('mapDistrict', district); { const q = viewVeh() || me; setText('townName', W.townAt(q.x, q.y)); } setText('clock', clockString()); setText('weatherTag', weatherTag()); setText('cash', `$${(status.cash || 0).toLocaleString()}`);
-  const v = viewVeh(), rn = !v && status.rail ? railNow() : null, speed = v ? Math.round(Math.abs(v.speed) * KMH_PER_WORLD_SPEED) : rn ? Math.round((rn.run ? Math.abs(rn.run.v) : 0) * KMH_PER_WORLD_SPEED) : Math.round(Math.hypot(me.vx, me.vy) * KMH_PER_WORLD_SPEED);
+  const v = viewVeh(), rn = !v && status.rail && status.rail.phase !== 'ticket' ? railNow() : null, speed = v ? Math.round(Math.abs(v.speed) * KMH_PER_WORLD_SPEED) : rn ? Math.round((rn.run ? Math.abs(rn.run.v) : 0) * KMH_PER_WORLD_SPEED) : Math.round(Math.hypot(me.vx, me.vy) * KMH_PER_WORLD_SPEED);
   setHTML('speedReadout', `${speed}<small>KM/H</small>`);
   const max = v ? TYPES[v.type].max * KMH_PER_WORLD_SPEED : rn ? W.RAIL.vmax * KMH_PER_WORLD_SPEED : 20;
   $('speedMeter').style.width = `${clamp(speed / max * 100, 0, 100).toFixed(1)}%`;
-  if (!v && status.rail) { const R = status.rail; setText('vehName', R.phase === 'wait' ? 'ON THE PLATFORM' : 'HIGH-SPEED TRAIN'); setText('vehSub', `${R.name} · TO ${R.toName}`); }
+  if (!v && status.rail && status.rail.phase !== 'ticket') { const R = status.rail; setText('vehName', R.phase === 'aboard' ? 'ON THE TRAIN' : 'HIGH-SPEED TRAIN'); setText('vehSub', `${R.name} · TO ${R.toName}`); }
   else if (riding && v) { setText('vehName', 'RIDING ALONG'); setText('vehSub', 'MERIDIAN RECOVERY · E TO HOP OUT'); }
   else if (!v && me.chute) { setText('vehName', 'PARACHUTE'); setText('vehSub', `${Math.max(0, Math.round(((me.z ?? 0) - groundZ(me.x, me.y)) * WORLD_TO_METERS))}M · WASD TO STEER`); }
   else if (v) {
@@ -4763,15 +4847,15 @@ function menuItems() {
   const s = status, v = currentVehicle, items = [];
   if (menuOpen === 'rail') {   // the departures board at a station's door
     const st = s.station, now = sigTime();
-    if (!st) { items.push({ key: '–', label: 'NO STATION HERE', sub: 'Tickets are sold at a station’s entrance', run: null }); }
-    else st.to.forEach((o, i) => items.push({ key: String(i + 1), label: `TO ${o.name}`, sub: `<i class="sw" style="background:${esc(o.col)}"></i> ${esc(o.line)} · leaves in ${mmss(o.dep - now)} · ${o.km} km, ${mmss(o.ride)} · $${st.fare}`, run: () => { sendAction({ t: 'rail', op: 'go', to: o.key }); closeMenu(); } }));
+    if (!st) { items.push({ key: '–', label: 'NO MACHINE HERE', sub: 'Ticket machines are in the station hall and on the platforms', run: null }); }
+    else st.to.forEach((o, i) => items.push({ key: String(i + 1), label: `TO ${o.name} · PLATFORM ${o.plat}`, sub: `<i class="sw" style="background:${esc(o.col)}"></i> ${esc(o.line)} · leaves in ${mmss(o.dep - now)} · ${o.km} km, ${mmss(o.ride)} · $${st.fare}`, run: () => { sendAction({ t: 'rail', op: 'go', to: o.key }); closeMenu(); } }));
     items.push({ key: 'Esc', label: 'CLOSE', run: () => closeMenu() });
     return items;
   }
   if (s.rail) {
     const R = s.rail;
-    if (R.phase === 'wait') items.push({ key: '0', label: 'CANCEL TICKET', sub: `Refund $${R.fare} and leave the platform`, run: () => sendAction({ t: 'rail', op: 'cancel' }) });
-    items.push({ key: 'S', label: 'SKIP THE RIDE', sub: `Arrive at ${esc(R.toName)} now`, run: () => sendAction({ t: 'rail', op: 'skip' }) });
+    if (R.phase === 'ticket') items.push({ key: '0', label: 'CANCEL TICKET', sub: `Refund $${R.fare}`, run: () => sendAction({ t: 'rail', op: 'cancel' }) });
+    items.push({ key: 'S', label: R.phase === 'ticket' ? 'SKIP THE TRIP' : 'SKIP THE RIDE', sub: `Arrive on the platform at ${esc(R.toName)} now`, run: () => sendAction({ t: 'rail', op: 'skip' }) });
   }
   if (menuOpen === 'garage') {
     const g = s.garage || [];
@@ -4800,7 +4884,7 @@ function renderMenu() {
   const items = menuItems();
   let k = 0; const sel = pad.on ? menuSel : -1;
   setHTML('actMenuBody', items.map(it => `<button class="menuitem${it.run ? '' : ' off'}${it.run && k++ === sel ? ' sel' : ''}" data-k="${esc(it.key)}"><kbd>${esc(it.key)}</kbd><span><b>${esc(it.label)}</b>${it.sub ? `<small>${it.sub}</small>` : ''}</span></button>`).join(''));
-  setText('actMenuTitle', menuOpen === 'garage' ? 'GARAGE' : menuOpen === 'rail' ? `TRAINS · ${status.station ? status.station.name : ''}` : 'ACTIVITIES');
+  setText('actMenuTitle', menuOpen === 'garage' ? 'GARAGE' : menuOpen === 'rail' ? `TICKETS · ${status.station ? status.station.name : ''}` : 'ACTIVITIES');
 }
 function openMenu(which) { menuOpen = which; $('actMenu').classList.remove('hidden'); textCache.delete('h:actMenuBody'); renderMenu(); if (document.pointerLockElement) document.exitPointerLock?.(); }
 function closeMenu() { menuOpen = null; $('actMenu').classList.add('hidden'); }

@@ -1,5 +1,19 @@
 # Changelog
 
+## v17.4 — Walk-in stations
+
+The express stations are now places you walk through, in the style of an elevated BART station: in through the hall, a ticket from a machine, up the escalator, wait on the platform, and step aboard when your train is in.
+
+- **The hall.** Under the middle of the platforms, the full width of the station: glass walls on mullions, two entrances in each long side (lit red bands over the doors), a pale terrazzo floor, lit ceiling panels, a row of fare gates, and ticket machines by the west doors. It's open inside now: you walk in and the camera follows you.
+- **Escalators and stairs.** Each island has a well over the hall with an up escalator, stairs and a down escalator side by side, behind glass balustrades with black handrails. The escalators carry you along at 0.6 m/s if you just stand on them (walking up them is quicker). Glass rails go round the opening up top.
+- **Spacious island platforms.** 10–11 m wide, 1.2 m above the tracks, with a dark granite edge and a yellow strip, on a 220 m deck. A long butterfly canopy over each island stands on a row of columns down its middle (a pair where the well opens), with strip lights underneath and lit lamps after dark. The waiting areas have back-to-back benches between the columns and two glass windscreen shelters with benches on each island. Hanging departure signs glow amber, and every island has its own ticket machine. The platform edges and ends hold you back from the tracks.
+- **Tickets from the machines.** At any ticket machine, in the hall or on a platform, **E** opens the ticket menu: each destination with its **platform number**, the line, next departure, distance, journey time and fare. Buying no longer moves you anywhere: you walk to your platform. On a platform the HUD shows that platform's departures ("in now, leaves 1:16"). With a ticket it shows your platform and when your train pulls in and leaves.
+- **Boarding.** Your train pulls in at least 45 s before it leaves. Stand on its platform beside it and **E** boards you, with the doors closing at departure. Miss it and your ticket moves to the next train from the same platform. The J menu cancels a ticket for a refund, or skips the trip (or, once aboard, the rest of the ride).
+- **Arriving.** You step out onto the destination's platform beside your car, then take the escalator down and walk out through the hall. The station layout comes from the line network alone, so its platforms, escalators and hall walls are there to walk even before the town around it has been generated, as in a solo game.
+- **Taller trains.** The cars stand about 15% taller, so at the platform they're the right size next to a person. Track centres are now 6 m apart (were 9 m), which leaves a 30 cm gap between train and platform edge.
+- Tests: two new rail tests. One walks a person in through the doors, across the hall, up the escalator and along the platform: the edge holds, standing on the escalator carries you up, and the hall's end wall stops you. The other buys a ticket at a machine (which shows platforms), cancels and rebuys, can't board before the train is in, boards when it is, rides, steps out on the far platform at platform height, and checks that a missed train rolls the ticket over.
+- **Protocol 31, generator 29:** the stations are rebuilt and the ticket messages changed, so client and server must both be 17.4. Clear race and jump records and ghosts (README → Upgrading).
+
 ## v17.3 — Industry round the airports
 
 Towns now have zoning around their airports: the land round the field is almost always industrial, and that's where the new heavy industry stands.
