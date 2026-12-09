@@ -65,6 +65,7 @@ let publicActs = [];
 const pings = [], chatLog = [], bubbles = new Map();
 let serverTimeOffset = null, serverClock = null, offlineProfileT = 0;
 let currentVehicle = null, riding = false;
+const boardPrev = { v: null, foot: null };   // (v18) what you were in last frame, and where you last stood
 const syncRefs = () => { currentVehicle = me.vehicle; riding = !!me.riding; };
 const towTruck = () => status.tow ? vehicleById.get(status.tow.truck) : null;
 const viewVeh = () => currentVehicle || (riding ? towTruck() : null);
@@ -231,6 +232,8 @@ function onSnapshot(s) {
         shirt: info.color, pants: '#202c35', skin: ['#c99a76', '#8d5f3f', '#e7c28a', '#6b4430'][r.id % 4], hair: '#29231f', shoe: '#24282b', sleeve: true, longHair: r.id % 3 === 0, scale: 1.02, build: 1, ri: r.id * 97 };
       remotePlayers.set(r.id, p);
     }
+    { const was = p.vehicleId ?? null, is = r.vehicleId ?? null;   // (v18) getting in or out: the door and the figure are animated
+      if (p.seen !== undefined && was !== is) { if (is !== null && was === null) boardAnim(p, 'in', vehicleById.get(is), { x: p.x, y: p.y }); else if (was !== null && is === null) boardAnim(p, 'out', vehicleById.get(was)); } }
     p.tx = r.x; p.ty = r.y; p.ta = r.a; p.tz = r.z; p.vehicleId = r.vehicleId; p.riding = r.riding; p.chute = r.chute; p.speed = r.speed; p.seen = now;
   }
   for (const [id, p] of remotePlayers) if (now - p.seen > 3) remotePlayers.delete(id);
@@ -2501,7 +2504,7 @@ function drawLamp(l,c,night){
 const GLASS=[36,60,72,1],GLASS_LIT=[250,226,170,1],TIRE=[26,30,32,1],TRIM=[30,34,36,1],PLATE=[232,228,208,1];
 const PROFILES={
   compact:{belt:11,pts:[[-.5,8.5],[-.48,10.2],[-.42,10.8],[-.30,11],[-.18,15],[.08,15.5],[.24,11],[.46,10],[.5,8.5]],glass:[3,5],side:[4],lz:[5.5,7.8,5.6,7.6],mirror:.2,axles:[-.31,.31],wheel:3.4},
-  sport:{belt:10,pts:[[-.5,7.5],[-.48,9],[-.38,10],[-.16,13.5],[.02,13.5],[.22,10],[.46,8.6],[.5,7.2]],glass:[2,4],side:[3],lz:[4.8,6.6,5,6.8],mirror:.18,axles:[-.32,.32],wheel:3.4,taper:.78},
+  sport:{belt:9.4,gb:.3,gt:.8,pts:[[-.5,7.5],[-.48,9],[-.38,9.4],[-.16,13.5],[.02,13.5],[.22,9.4],[.46,8.6],[.5,7.2]],glass:[2,4],side:[3],lz:[4.8,6.6,5,6.8],mirror:.18,axles:[-.32,.32],wheel:3.4,taper:.78},
   pickup:{belt:11.5,pts:[[-.5,11.5],[-.1,11.5],[-.1,18],[.05,18.5],[.18,11.5],[.46,11],[.5,10]],glass:[1,3],side:[2],bed:[0],lz:[6,9,7,10],mirror:.15,axles:[-.32,.3],wheel:4},
   van:{belt:13,pts:[[-.5,24],[-.45,25.5],[.06,25.5],[.18,25.5],[.30,17],[.48,13],[.5,11]],glass:[3],side:[2],lz:[6.5,9.5,7,10],mirror:.27,axles:[-.3,.31],wheel:3.8,taper:.92},
   bus:{belt:15,bottom:3,taper:1,pts:[[-.5,33],[-.48,34.5],[.47,34.5],[.5,32]],glass:[],side:[1],frontGlass:true,gb:2.5,gt:4,litGlass:true,lz:[6,10,7,11],mirror:.49,axles:[-.3,.3],wheel:5},
@@ -2529,38 +2532,86 @@ function localBox(F,lx,ly,len,wid,z0,z1,color,topColor=null,tex=null,dens=0){
   if(clz>z1)worldPolyT([at(x0,y0,z1),at(x1,y0,z1),at(x1,y1,z1),at(x0,y1,z1)],tcol,wn(0,0,1),null,0);
   else if(clz<z0)worldPolyT([at(x0,y0,z0),at(x1,y0,z0),at(x1,y1,z0),at(x0,y1,z0)],col,wn(0,0,-1)*.6+.2,null,0);
 }
-function drawProfileBody(v,P,L,W,F,body,night){
+// ---- cabins (v18) -----------------------------------------------------------------------
+// Each road vehicle's cabin, worked out once from its profile: where the glasshouse runs, the
+// driver's door (front edge hinged), the seat (low in the coupe, high in the cabs) and the wheel.
+// Left-hand drive: the driver sits on the left (local y < 0).
+const CAB_INT='#34373a',CAB_SEAT=['#3b3633','#2d3135','#5a4636','#45403a','#3a3f47'],CAB_TRIM='#1e2123';
+const CAB={},GLASS_T=[62,84,98,.68],GLASS_LIT_T=[250,226,170,.82];
+function cabinOf(type){
+  if(CAB[type]!==undefined)return CAB[type];
+  const P=PROFILES[type],sp=TYPES[type];if(!P||!sp||isAir(type)){CAB[type]=null;return null;}
+  const L=sp.length,W=sp.width,belt=P.belt,bot=P.bottom??2,pts=P.pts;
+  // the cabin runs from the foot of the back glass to the foot of the windscreen: every segment that rises above the belt
+  let cx0=Infinity,cx1=-Infinity,roof=0;for(let i=0;i<pts.length-1;i++){if(Math.max(pts[i][1],pts[i+1][1])>belt+.01){cx0=Math.min(cx0,pts[i][0]*L);cx1=Math.max(cx1,pts[i+1][0]*L);}}for(const[,z]of pts)roof=Math.max(roof,z);
+  const zAt=x=>{for(let i=0;i<pts.length-1;i++){const x0=pts[i][0]*L,x1=pts[i+1][0]*L;if(x>=x0&&x<=x1)return pts[i][1]+(pts[i+1][1]-pts[i][1])*(x-x0)/((x1-x0)||1);}return x<pts[0][0]*L?pts[0][1]:pts[pts.length-1][1];};
+  // the driver's door: between the front wheel arch and the B-pillar (a coupe's runs further back); a cab's under its glass
+  const fs=P.axles[1]*L-P.wheel-2.2,rs=P.axles[0]*L+P.wheel+2.2,mid=(fs+rs)/2;
+  let d0=type==='sport'?rs+(fs-rs)*.28:type==='compact'?mid-(fs-mid)*.3:mid,d1=fs;   // (a four-door's front door is the longer: the B-pillar sits behind the middle)
+  if(type==='truck'||type==='tow'){d0=cx0+2;d1=d0+10.5;}
+  if(type==='bus'){d0=L*.36;d1=L*.47;}   // a folding door, kerb side at the front (drawn shut)
+  const seatZ=clamp(roof-10.6,bot+1.4,belt-2),floor=Math.min(bot+1.4,seatZ-2.2);   // (headroom for the tallest build)
+  const hipX=type==='bus'?L*.4:type==='truck'||type==='tow'?d0+(d1-d0)*.42:d0+(d1-d0)*.38;
+  const drvY=type==='bus'?-W*.3:-W*.23,hipZ=seatZ+1.1;
+  const shin=clamp(Math.acos(clamp(((hipZ-floor)/.877-1.2)/4.3,0,1)),.3,1.45);   // shins steeper where the seat is higher
+  return CAB[type]={L,W,belt,bot,roof,cx0,cx1,zAt,d0,d1,door:type!=='bus',seatZ,floor,hipX,hipZ,drvY,shin,
+    wheelX:hipX+4.7,wheelZ:hipZ+3.1,rear:type==='compact'||type==='sport'?{x:hipX-(type==='sport'?7.5:9.5)}:null,
+    dash:cx1-(type==='van'||type==='bus'?3:4.5)};
+}
+// pieces of [x0,x1] outside [e0,e1]
+const xMinus=(x0,x1,e0,e1)=>e1<=x0||e0>=x1?[[x0,x1]]:[...(e0>x0?[[x0,e0]]:[]),...(e1<x1?[[e1,x1]]:[])];
+function drawProfileBody(v,P,L,W,F,body,night,cab=null){
   const hw=W/2,hn=hw*(P.taper||.8),belt=P.belt,bot=P.bottom??2,{at,clx,cly,clz,wn}=F;
   const cL=P.chamfer??1.4,cU=Math.min(1.1,hn*.12);   // bevel on body and roof edges
   const mR=wn(0,1,0),mL=wn(0,-1,0),mUp=wn(0,0,1),lit=night&&P.litGlass;
-  const glass=(pts,mul)=>{if(lit)emitLevel=200;const m=matLevel;matLevel=1;fp(pts,lit?GLASS_LIT:GLASS,mul,.5);matLevel=m;emitLevel=0;};
+  const see=!!cab&&cab.inside;   // see-through glass with the cabin behind it (near road vehicles)
+  const glass=(pts,mul)=>{if(lit)emitLevel=200;const m=matLevel;matLevel=1;fp(pts,see?(lit?GLASS_LIT_T:GLASS_T):(lit?GLASS_LIT:GLASS),mul,.5);matLevel=m;emitLevel=0;};
+  const ds=cab&&cab.ang>0?-1:0,dx0=cab?cab.d0:0,dx1=cab?cab.d1:0;   // the open door's side (the driver's, left) and its span
   const pts=P.pts,n=pts.length;
   for(let i=0;i<n-1;i++){
     const x0=pts[i][0]*L,z0=pts[i][1],x1=pts[i+1][0]*L,z1=pts[i+1][1];
     const cabin=Math.max(z0,z1)>belt+.01,bed=P.bed&&P.bed.includes(i),flat=Math.abs(x1-x0)>.01;
+    const lerpZ=(za,zb,x)=>za+(zb-za)*(x-x0)/((x1-x0)||1);
     for(const s of[-1,1]){
-      const m=s>0?mR:mL,out=s*cly>hw;
+      const m=s>0?mR:mL,out=s*cly>hw,cut=s===ds;   // (an open door leaves its opening)
       if(flat&&(out||bed)){
         const t0=cabin?Math.min(z0,belt):(bed?z0:z0-cL),t1=cabin?Math.min(z1,belt):(bed?z1:z1-cL);
-        fp([at(x0,s*hw,bot),at(x1,s*hw,bot),at(x1,s*hw,t1),at(x0,s*hw,t0)],body,out?m:m*.6);
+        for(const[a,b]of cut?xMinus(x0,x1,dx0,dx1):[[x0,x1]])fp([at(a,s*hw,bot),at(b,s*hw,bot),at(b,s*hw,lerpZ(t0,t1,b)),at(a,s*hw,lerpZ(t0,t1,a))],body,out?m:m*.6);
+        if(cut&&dx1>x0&&dx0<x1){const a=Math.max(x0,dx0),b=Math.min(x1,dx1);fp([at(a,s*hw,bot),at(b,s*hw,bot),at(b,s*hw,bot+1.5),at(a,s*hw,bot+1.5)],body,m);}   // the sill
       }
       if(flat&&!cabin&&!bed&&(s*cly-hw)+(clz-Math.max(z0,z1)+cL)>0)
         fp([at(x0,s*hw,z0-cL),at(x1,s*hw,z1-cL),at(x1,s*(hw-cL),z1),at(x0,s*(hw-cL),z0)],body,wn(0,s*.7,.7));
       if(cabin&&flat){
-        const u0=Math.max(belt,z0-cU),u1=Math.max(belt,z1-cU);
-        if(s*cly>hn){
-          fp([at(x0,s*hn,belt),at(x1,s*hn,belt),at(x1,s*hn,u1),at(x0,s*hn,u0)],body,m);
-          if(P.side.includes(i)){const g0=belt+(P.gb??.6),g1=Math.min(z0,z1)-Math.max(P.gt??1.2,cU+.3),yy=s*(hn+.15);if(g1>g0)glass([at(x0+.8,yy,g0),at(x1-.8,yy,g0),at(x1-.8,yy,g1),at(x0+.8,yy,g1)],m*1.05);}
-        }
+        const u0=Math.max(belt,z0-cU),u1=Math.max(belt,z1-cU),win=P.side.includes(i);
+        const g0=belt+(P.gb??.6),g1=Math.min(z0,z1)-Math.max(P.gt??1.2,cU+.3),gx0=x0+.8,gx1=x1-.8,hasG=win&&g1>g0;
+        const near=s*cly>hn,yy=s*hn,yi=s*(hn-.3);
+        // the glasshouse side as a frame round its window: sill rail, roof rail, the pillars at each end
+        const frame=(y,col,mul)=>{for(const[a,b]of cut?xMinus(x0,x1,dx0,dx1):[[x0,x1]]){
+          if(!hasG){fp([at(a,y,belt),at(b,y,belt),at(b,y,lerpZ(u0,u1,b)),at(a,y,lerpZ(u0,u1,a))],col,mul);continue;}
+          fp([at(a,y,belt),at(b,y,belt),at(b,y,g0),at(a,y,g0)],col,mul);
+          fp([at(a,y,g1),at(b,y,g1),at(b,y,lerpZ(u0,u1,b)),at(a,y,lerpZ(u0,u1,a))],col,mul);
+          if(a<gx0)fp([at(a,y,g0),at(Math.min(b,gx0),y,g0),at(Math.min(b,gx0),y,g1),at(a,y,g1)],col,mul);
+          if(b>gx1)fp([at(Math.max(a,gx1),y,g0),at(b,y,g0),at(b,y,g1),at(Math.max(a,gx1),y,g1)],col,mul);
+          const ga=Math.max(a,gx0),gb=Math.min(b,gx1);if(gb>ga)glass([at(ga,s*(hn+.05),g0),at(gb,s*(hn+.05),g0),at(gb,s*(hn+.05),g1),at(ga,s*(hn+.05),g1)],mul*1.05);
+        }};
+        if(near)frame(yy,body,m);
+        else if(see&&s*cly<-hn)frame(yi,CAB_INT,m*.7);   // the far side, seen from inside through the near glass
         if((s*cly-hn)+(clz-Math.max(z0,z1)+cU)>0)fp([at(x0,s*hn,u0),at(x1,s*hn,u1),at(x1,s*(hn-cU),z1),at(x0,s*(hn-cU),z0)],body,wn(0,s*.7,.7));
-        if(hn<hw&&clz>belt)fp([at(x0,s*hn,belt),at(x1,s*hn,belt),at(x1,s*hw,belt),at(x0,s*hw,belt)],body,mUp);
+        if(hn<hw&&clz>belt)for(const[a,b]of cut?xMinus(x0,x1,dx0,dx1):[[x0,x1]])fp([at(a,s*hn,belt),at(b,s*hn,belt),at(b,s*hw,belt),at(a,s*hw,belt)],body,mUp);
       }
     }
     if(bed){fp([at(x0,-hw+1,7.5),at(x1,-hw+1,7.5),at(x1,hw-1,7.5),at(x0,hw-1,7.5)],TRIM,mUp);continue;}
     const tx=x1-x0,tz=z1-z0,tl=Math.hypot(tx,tz)||1,nxl=-tz/tl,nzl=tx/tl;
     if(nxl*(clx-x0)+nzl*(clz-z0)>0){
       const wd=cabin?hn-cU:hw-cL,quad=[at(x0,-wd,z0),at(x1,-wd,z1),at(x1,wd,z1),at(x0,wd,z0)];
-      if(P.glass.includes(i))glass(quad,wn(nxl,0,nzl)*1.1);else fp(quad,body,wn(nxl,0,nzl));
+      if(P.glass.includes(i)){
+        if(see){   // windscreen or back light in its frame: the pillars either side, see-through between
+          const pw=1.7;fp([at(x0,-wd,z0),at(x1,-wd,z1),at(x1,-wd+pw,z1),at(x0,-wd+pw,z0)],body,wn(nxl,0,nzl));fp([at(x0,wd-pw,z0),at(x1,wd-pw,z1),at(x1,wd,z1),at(x0,wd,z0)],body,wn(nxl,0,nzl));
+          glass([at(x0,-wd+pw,z0),at(x1,-wd+pw,z1),at(x1,wd-pw,z1),at(x0,wd-pw,z0)],wn(nxl,0,nzl)*1.1);
+        }else glass(quad,wn(nxl,0,nzl)*1.1);
+      }else fp(quad,body,wn(nxl,0,nzl));
+    }else if(see&&cabin&&!P.glass.includes(i)&&Math.abs(nzl)>.6){   // the headliner, seen up through a window
+      const wd=hn-cU;fp([at(x0,-wd,z0-.6),at(x1,-wd,z1-.6),at(x1,wd,z1-.6),at(x0,wd,z0-.6)],'#9c9a94',.7);
     }
   }
   // End caps follow the bevelled outline (split at the belt line where the glasshouse narrows).
@@ -2573,8 +2624,104 @@ function drawProfileBody(v,P,L,W,F,body,night){
   const xr=pts[0][0]*L,zr=pts[0][1],xf=pts[n-1][0]*L,zf=pts[n-1][1];
   if(clx<xr)cap(xr,zr,wn(-1,0,0),false);
   if(clx>xf)cap(xf,zf,wn(1,0,0),!!P.frontGlass);
+  if(see)drawCabin(v,P,F,cab,body,hn,night);
+  if(cab&&cab.ang>0)drawOpenDoor(P,F,cab,body,hw,hn,cU);
   return Object.assign(F,{mR,mL});
 }
+// The inside: floor, door cards, the dash, seats (and a rear bench), the steering wheel.
+function drawCabin(v,P,F,c,body,hn,night){
+  const{at,clz}=F,iw=hn-.6,trim=c.W/2-1.1,sc=CAB_SEAT[(v.id>>>0)%CAB_SEAT.length];
+  fp([at(c.cx0,-iw,c.floor),at(c.cx1,-iw,c.floor),at(c.cx1,iw,c.floor),at(c.cx0,iw,c.floor)],'#26292b',F.wn(0,0,1)*.8);
+  for(const s of[-1,1])fp([at(c.cx0,s*trim,c.floor),at(c.cx1,s*trim,c.floor),at(c.cx1,s*trim,c.belt),at(c.cx0,s*trim,c.belt)],CAB_INT,F.wn(0,-s,0)*.8);
+  localBox(F,c.dash,0,5,iw*2,c.belt-4.2,c.belt+.5,'#2a2d30','#222527');
+  const seat=(x,y,w,back)=>{localBox(F,x,y,5.2,w,c.seatZ-1.4,c.seatZ+.6,sc,shade(sc,1.1));if(back){localBox(F,x-3.1,y,1.6,w*.92,c.seatZ+.6,c.seatZ+8,sc);localBox(F,x-3.2,y,1.3,w*.55,c.seatZ+8.4,c.seatZ+10.4,sc);}};
+  if(c.L<70){seat(c.hipX,c.drvY,5.2,true);seat(c.hipX,-c.drvY,5.2,true);}else seat(c.hipX,c.drvY,5.6,true);
+  if(c.rear)localBox(F,c.rear.x,0,4.6,iw*1.8,c.seatZ-1,c.seatZ+.8,sc),localBox(F,c.rear.x-2.8,0,1.6,iw*1.8,c.seatZ+.8,c.seatZ+7.5,sc);
+  // the wheel: a ring on a tilted column, rim toward the driver
+  const C={x:c.wheelX,y:c.drvY,z:c.wheelZ},R=1.85,ex=.38,ez=.92,ring=[];
+  for(let k=0;k<=9;k++){const t=k/9*Math.PI*2;ring.push(at(C.x+Math.sin(t)*R*ex,C.y+Math.cos(t)*R,C.z+Math.sin(t)*R*ez));}
+  for(let k=0;k<9;k++)prismW(ring[k],ring[k+1],.32,.32,4,F.f,CAB_TRIM);
+  prismW(at(C.x,C.y,C.z),at(C.x+3.4,C.y,C.z-1.5),.45,.45,6,F.r,CAB_TRIM);
+  prismW(at(C.x-.4,C.y-R*.9,C.z),at(C.x-.4,C.y+R*.9,C.z),.18,.18,4,F.f,CAB_TRIM);
+}
+// The driver's door swung out on its front hinge by cab.ang: outer skin and window frame, the
+// glass, and the trim panel inside.
+function drawOpenDoor(P,F,c,body,hw,hn,cU){
+  const s=-1,ang=c.ang,ca=Math.cos(ang),sa=Math.sin(ang),hx=c.d1,hy=s*hw;
+  const R=(x,y,z)=>{const rx=x-hx,ry=y-hy;return F.at(hx+rx*ca+s*ry*sa,hy+(-s*rx*sa)+ry*ca,z);};   // (rotate about the hinge, the rear edge swinging out)
+  const bot=c.bot+1.5,belt=c.belt,g0=belt+(P.gb??.6),x0=c.d0,x1=c.d1,top=x=>Math.max(belt+1,Math.min(c.zAt(x),c.roof)-Math.max(P.gt??1.2,cU+.3));
+  const mOut=F.wn(sa,s*ca,0),mIn=F.wn(-sa,-s*ca,0);   // the outward normal (0,s) turned with the door
+  for(const[y,col,m]of[[hy,body,mOut],[hy-s*1.1,CAB_INT,mIn]]){
+    fp([R(x0,y,bot),R(x1,y,bot),R(x1,y,belt),R(x0,y,belt)],col,m);
+    const yu=y-s*(hw-hn),n=4,xs=[];for(let k=0;k<=n;k++)xs.push(x0+(x1-x0)*k/n);
+    for(let k=0;k<n;k++){const a=xs[k],b=xs[k+1];fp([R(a,yu,belt),R(b,yu,belt),R(b,yu,g0),R(a,yu,g0)],col,m);
+      fp([R(a,yu,top(a)),R(b,yu,top(b)),R(b,yu,top(b)+1.2),R(a,yu,top(a)+1.2)],col,m);}
+    fp([R(x0,yu,g0),R(x0+.9,yu,g0),R(x0+.9,yu,top(x0)+1.2),R(x0,yu,top(x0)+1.2)],col,m);
+  }
+  const yu=hy-s*(hw-hn)-s*.5,n=4;
+  for(let k=0;k<n;k++){const a=x0+.9+(x1-x0-.9)*k/n,b=x0+.9+(x1-x0-.9)*(k+1)/n;const m0=matLevel;matLevel=1;fp([R(a,yu,g0),R(b,yu,g0),R(b,yu,top(b)),R(a,yu,top(a))],GLASS_T,mOut,.5);matLevel=m0;}
+  fp([R(x0+1.5,hy+s*.2,belt-3.2),R(x0+4,hy+s*.2,belt-3.2),R(x0+4,hy+s*.2,belt-2.4),R(x0+1.5,hy+s*.2,belt-2.4)],CAB_TRIM,mOut,.8);   // the handle
+}
+// ---- who's at the wheel, and getting in and out (v18) -----------------------------------------
+// Everyone in a road vehicle sits in it, seen through the glass: you, other players, and a driver
+// for the traffic. Getting in, you walk to the driver's door, it swings open, you drop into the
+// seat and it shuts; getting out is the same backwards. All of it is drawn here: the sim still
+// puts you in (or out) at once, so nothing about driving waits on it.
+const BOARD=new Map(),BOARD_T={in:1.15,out:1.0};
+let boardClock=0;const nowS=()=>boardClock;   // (game time: advanced by the frame loop, so a stepped frame steps it too)
+const NPC_JACKETS=['#e8e4da','#8fb3d0','#b23b3b','#e0c060','#4f7f5a','#f3f1ea','#6c7fa8','#c47a3a','#3a3f47','#9a5a8a','#d8c8a8','#5a8a9a'],NPC_SKIN=['#c99a76','#8d5f3f','#e7c28a','#6b4430','#d9a982'],NPC_HAIR=['#29231f','#4a3424','#1c1c1e','#7a6a58','#b9b2a6'];
+function npcLook(v){
+  if(v._npc)return v._npc;const h=k=>hash3(v.id|0,k,557);
+  return v._npc={hero:true,shirt:v.police||v.pursuit?'#1f2b44':NPC_JACKETS[Math.floor(h(1)*NPC_JACKETS.length)],skin:NPC_SKIN[Math.floor(h(2)*NPC_SKIN.length)],hair:NPC_HAIR[Math.floor(h(3)*NPC_HAIR.length)],scale:.97+h(4)*.08,build:.95+h(5)*.12,ri:(v.id|0)*31};
+}
+// a traffic car has its driver; a parked one, or one somebody has just left, doesn't
+function npcDriven(v){
+  if(isAir(v.type)||v.towed||v.left)return false;
+  if(v.ai)return true;
+  if(v.dormant)return false;
+  if(Math.abs(v.speed||0)>3)v.moved=true;
+  return !!v.moved||!!v.occupied;
+}
+function carFrame(v){const fresh=v.z!==undefined||isAir(v.type);return vehicleFrame(fresh?v:{x:v.x,y:v.y,a:v.a},fresh?vehBaseRaw(v):groundZ(v.x,v.y));}
+// a figure posed at local (lx,ly) of the car, standing (sit 0) or seated (sit 1), facing a
+function poseFigure(look,F,c,lx,ly,sit,a,speed=0,phase=0){
+  const sc=look.scale||1.02,hip=9.4*.86*sc,P0=F.at(lx,ly,0),Ps=F.at(lx,ly,c.hipZ);
+  return{shirt:look.shirt,skin:look.skin,hair:look.hair,scale:look.scale,build:look.build,ri:look.ri,x:P0.x+(Ps.x-P0.x)*sit,y:P0.y+(Ps.y-P0.y)*sit,z:P0.z+(Ps.z-hip-P0.z)*sit,a,sit,shin:c.shin,speed,phase,panic:0,down:0,hero:true};
+}
+const ease=t=>t<=0?0:t>=1?1:t*t*(3-2*t);
+function boardAnim(who,kind,v,from){
+  const c=v&&cabinOf(v.type);if(!c||!c.door)return;
+  if(kind==='out')v.left=true;else v.left=false;
+  BOARD.set(who,{kind,v,t0:nowS(),from});
+}
+function doorAngleOf(v){
+  let ang=0;
+  for(const B of BOARD.values()){if(B.v!==v)continue;const t=nowS()-B.t0,open=1.15;
+    const k=B.kind==='in'?ease((t-.12)/.3)*(1-ease((t-.78)/.32)):ease(t/.25)*(1-ease((t-.62)/.33));ang=Math.max(ang,open*k);}
+  return ang;
+}
+// the figure partway in or out: walking to (or from) the door, then lowering into (or rising out of) the seat
+function drawBoarding(who,B,c0){
+  const t=nowS()-B.t0,v=B.v,c=cabinOf(v.type),T=BOARD_T[B.kind];
+  if(t>T||!c){BOARD.delete(who);return;}
+  const F=carFrame(v),dl=c.d0+(c.d1-c.d0)*.35,doorL={x:dl,y:-(c.W/2+7)},seatL={x:c.hipX,y:c.drvY},ca=Math.cos(v.a),sa=Math.sin(v.a);
+  const toLocal=(x,y)=>{const dx=x-v.x,dy=y-v.y;return{x:dx*F.f[0]+dy*F.f[1],y:dx*F.r[0]+dy*F.r[1]};};
+  const look=who.hero?who:npcLook(v);
+  let lx,ly,sit,a,speed=0,ph=0;
+  if(B.kind==='in'){
+    const from=B.from?toLocal(B.from.x,B.from.y):doorL,w=ease(t/.4),k=ease((t-.4)/.45);
+    if(t<.4){lx=from.x+(doorL.x-from.x)*w;ly=from.y+(doorL.y-from.y)*w;sit=0;speed=Math.hypot(doorL.x-from.x,doorL.y-from.y)>4?48:0;ph=t*strideRate(48);
+      const fx=doorL.x-from.x,fy=doorL.y-from.y;a=Math.hypot(fx,fy)>2?Math.atan2(fx*F.f[1]+fy*F.r[1],fx*F.f[0]+fy*F.r[0]):v.a;}
+    else{lx=doorL.x+(seatL.x-doorL.x)*k;ly=doorL.y+(seatL.y-doorL.y)*k;sit=k;a=v.a;}
+  }else{
+    const k=ease((t-.12)/.42),w=ease((t-.55)/.4),to=toLocal(who.x,who.y);
+    if(t<.55){lx=seatL.x+(doorL.x-seatL.x)*k;ly=seatL.y+(doorL.y-seatL.y)*k;sit=1-k;a=v.a;}
+    else{lx=doorL.x+(to.x-doorL.x)*w;ly=doorL.y+(to.y-doorL.y)*w;sit=0;const fx=to.x-doorL.x,fy=to.y-doorL.y;speed=Math.hypot(fx,fy)>4?48:0;ph=t*strideRate(48);
+      a=Math.hypot(fx,fy)>2?Math.atan2(fx*F.f[1]+fy*F.r[1],fx*F.f[0]+fy*F.r[0]):(who.a??v.a);}
+  }
+  drawHero(poseFigure(look,F,c,lx,ly,sit,a,speed,ph));
+}
+const boardingOf=(who,kind)=>{const B=BOARD.get(who);return B&&(!kind||B.kind===kind)?B:null;};
 function vehicleLights(at,xf,xr,W,f0,f1,r0,r1,night){
   emitLevel=night?255:0;
   for(const s of[-1,1])fp([at(xf,s*W*.38,f0),at(xf,s*W*.18,f0),at(xf,s*W*.18,f1),at(xf,s*W*.38,f1)],night?'#fff4d0':'#e9e1bb',1,.8);
@@ -2693,7 +2840,10 @@ function drawVehicleBody(v,night,c,near){
   if(v.type==='tow'){drawTowTruck(v,F,L,W,night);return;}
   const P=PROFILES[v.type],body=rgbaColor(v.damage>.6?shade(v.color,.7):v.color),truck=v.type==='truck';
   if(truck){localBox(F,0,0,L*.98,W*.7,3,6.5,'#22282a');localBox(F,-L*.17,0,L*.66,W*.96,6.5,40,'#a9b4b2','#bcc5c2',T.metal,64/24);}
-  const B=drawProfileBody(v,P,L,W*(truck?.94:1),F,body,night),at=F.at;
+  const cab0=cabinOf(v.type),reach=v.dormant&&!v.occupied&&v!==currentVehicle?320:600,close=cab0&&(v.x-c.x)**2+(v.y-c.y)**2<reach*reach,   // (a parked car's inside only up close)
+       cab=close?{...cab0,inside:true,ang:cab0.door?doorAngleOf(v):0}:null;
+  const B=drawProfileBody(v,P,L,W*(truck?.94:1),F,body,night,cab),at=F.at;
+  if(close)drawDriver(v,F,cab0);
   localBox(F,L/2-1.2,0,3.2,W+.8,2.5,5.8,'#2a2f31');
   if(!truck)localBox(F,-L/2+1.2,0,3.2,W+.8,2.5,5.8,'#2a2f31');
   if(B.clx>L/2)fp([at(L/2+.45,-W*.14,P.lz[0]),at(L/2+.45,W*.14,P.lz[0]),at(L/2+.45,W*.14,P.lz[1]),at(L/2+.45,-W*.14,P.lz[1])],TRIM,1,.6);
@@ -2707,14 +2857,30 @@ function drawVehicleBody(v,night,c,near){
     const hw=W/2,s=F.cly>0?1:-1,y=s*(hw+.07),bot=P.bottom??2,arch=shade(v.color,.32),seam=shade(v.color,.5);
     if(s*F.cly>hw){
       for(const ax of P.axles){const cx=ax*L,R=P.wheel+1.5,pts=[];for(let k=0;k<=8;k++){const t=k/8*Math.PI;pts.push(at(cx+Math.cos(t)*R,y,P.wheel+Math.sin(t)*R));}fp(pts,arch,1,.6);}
-      const front=P.axles[1]*L-P.wheel-2.2,rear=P.axles[0]*L+P.wheel+2.2,mid=(front+rear)/2,dz=P.belt-.4;
-      for(const sx of v.type==='van'||v.type==='pickup'?[front,mid]:[front,mid,rear])fp([at(sx-.2,y+s*.02,bot+1.2),at(sx+.2,y+s*.02,bot+1.2),at(sx+.2,y+s*.02,dz),at(sx-.2,y+s*.02,dz)],seam,1,.7);
-      matLevel=4;fp([at(-L*.42,y+s*.03,P.belt-2.6),at(L*.42,y+s*.03,P.belt-2.6),at(L*.42,y+s*.03,P.belt-2.1),at(-L*.42,y+s*.03,P.belt-2.1)],'#c9d0d3',F.wn(0,s,0),.8);matLevel=2;
+      const front=P.axles[1]*L-P.wheel-2.2,rear=P.axles[0]*L+P.wheel+2.2,mid=(front+rear)/2,dz=P.belt-.4,open=cab&&cab.ang>0&&s<0;
+      if(!open){   // (with the driver's door open these would hang in the doorway)
+        const cuts=v.type==='van'||v.type==='pickup'?[front,mid]:[front,cab0?cab0.d0:mid,...(v.type==='compact'?[rear]:[])];
+        for(const sx of cuts)fp([at(sx-.2,y+s*.02,bot+1.2),at(sx+.2,y+s*.02,bot+1.2),at(sx+.2,y+s*.02,dz),at(sx-.2,y+s*.02,dz)],seam,1,.7);
+        matLevel=4;fp([at(-L*.42,y+s*.03,P.belt-2.6),at(L*.42,y+s*.03,P.belt-2.6),at(L*.42,y+s*.03,P.belt-2.1),at(-L*.42,y+s*.03,P.belt-2.1)],'#c9d0d3',F.wn(0,s,0),.8);
+        // a door handle near the rear edge of each door
+        for(const hx of(v.type==='compact'?[cuts[1]+2.4,cuts[2]+2.4]:[cuts[1]+2.4]))fp([at(hx,y+s*.05,P.belt-1.6),at(hx+2.6,y+s*.05,P.belt-1.6),at(hx+2.6,y+s*.05,P.belt-.9),at(hx,y+s*.05,P.belt-.9)],'#2a2f31',F.wn(0,s,0),.9);
+        matLevel=2;
+      }
     }
   }
   for(const lx of P.axles)for(const s of[-1,1])drawWheel(F,lx*L,s,W/2,P.wheel,4);
   if(v.pursuit||v.police)drawLightBar(F,L,W,P.pts.reduce((m,p)=>Math.max(m,p[1]),0)+.2,true,v.pursuit);
 }
+// who sits at this wheel: you, another player, or the traffic's driver (not while getting in)
+function drawDriver(v,F,c){
+  let who=null;
+  if(currentVehicle===v){if(cameraMode==='first')return;who=localAvatar;}
+  else for(const p of remotePlayers.values())if(p.vehicleId===v.id){who=p;break;}
+  if(who){if(boardingOf(who,'in'))return;}
+  else if(!npcDriven(v))return;
+  SEATED.push(poseFigure(who||npcLook(v),F,c,c.hipX,c.drvY,1,v.a));   // (drawn with the people, after the vehicles)
+}
+const SEATED=[];
 // ---- stunt ramps ------------------------------------------------------------------
 function drawRamp(r,c){
   const b=r.corners.map(p=>({x:p.x,y:p.y,z:surfZ(p.x,p.y)})),t1={...b[1],z:b[1].z+r.height},t2={...b[2],z:b[2].z+r.height};
@@ -3491,12 +3657,13 @@ function drawHero(p){
   const base=p.z!==undefined?p.z:groundZ(p.x,p.y),ca=Math.cos(p.a),sa=Math.sin(p.a),sc=(p.scale||1.02),bw=(p.build||1.02);
   const fw=[ca,sa,0],rt=[-sa,ca,0],VS=.86,WS=.7,n=10;
   const spd=p.panic>0?58:(p.speed||0),jog=clamp((spd-14)/40,0,1),spr=clamp((spd-66)/45,0,1),run=jog+spr*.75;
-  const ph=p.phase||0,sw=Math.sin(ph)*(.3+.34*jog+.26*spr),bob=Math.abs(Math.cos(ph))*(.25+.7*jog+.5*spr),lean=jog*1.1+spr*2.4,twist=sw*.35;
+  // (v18) p.sit blends the figure into a seated pose: thighs forward, shins to the floor (p.shin), leaning back, hands out to the wheel
+  const sit=clamp(p.sit||0,0,1),ns=1-sit,ph=p.phase||0,sw=Math.sin(ph)*(.3+.34*jog+.26*spr)*ns,bob=Math.abs(Math.cos(ph))*(.25+.7*jog+.5*spr)*ns,lean=(jog*1.1+spr*2.4)*ns-1.3*sit,twist=sw*.35;
   const L=(lx,ly,lz)=>{const fx=lx+lean*Math.max(0,lz-9)/9;return{x:p.x+(ca*fx*VS-sa*ly*WS)*sc,y:p.y+(sa*fx*VS+ca*ly*WS)*sc,z:base+lz*VS*sc};};
   const jacket=p.shirt||'#3a3d42',jk=shade(jacket,.82),lining='#b5452e';
   // legs: jeans, a knee that bends more the faster you go, boots with a dark sole
   for(const s of[-1,1]){
-    const a=s*sw,lift=Math.max(0,-s*Math.cos(ph)),b=a-(.15+(.5+.55*jog+.6*spr)*lift);
+    const a0=s*sw,lift=Math.max(0,-s*Math.cos(ph))*ns,b0=a0-(.15+(.5+.55*jog+.6*spr)*lift),a=a0*ns+1.48*sit,b=b0*ns+(p.shin??.4)*sit;
     const hip=[-s*twist*.6,s*1.4*bw,9.4+bob],knee=[hip[0]+Math.sin(a)*4.4,hip[1],hip[2]-Math.cos(a)*4.4],ank=[knee[0]+Math.sin(b)*4.3,hip[1],knee[2]-Math.cos(b)*4.3];
     prismW(L(...hip),L(...knee),1.45*bw*WS,1.12*WS,n,rt,HERO.jeans);
     prismW(L(...knee),L(...ank),1.1*WS,.84*WS,n,rt,HERO.jeans);
@@ -3520,7 +3687,7 @@ function drawHero(p){
   prismW(L(.12,0,15.7+bob),L(.2,0,16.95+bob),1.0*WS,.92*WS,n,rt,p.skin);   // neck
   // arms: sleeves to the wrist with a ribbed cuff; the elbow bends more as you run; mitten hands with a thumb
   for(const s of[-1,1]){
-    const a=-s*sw*(1.05+.35*spr),e=.35+.75*jog+.35*spr,sh=[.05+s*twist*.8,s*3.4*bw,14.85+bob];
+    const a=-s*sw*(1.05+.35*spr)*ns+(p.reach??1.05)*sit,e=(.35+.75*jog+.35*spr)*ns+.45*sit,sh=[.05+s*twist*.8,s*3.4*bw,14.85+bob];
     const el=[sh[0]+Math.sin(a)*3.55,sh[1]+s*.35,sh[2]-Math.cos(a)*3.55],wr=[el[0]+Math.sin(a+e)*3.1,el[1]+s*.05,el[2]-Math.cos(a+e)*3.1];
     prismW(L(...sh),L(...el),1.02*WS,.86*WS,n,rt,jacket);
     prismW(L(...el),L(...wr),.84*WS,.7*WS,n,rt,jacket);
@@ -4016,10 +4183,15 @@ function drawObjects(c) {
   for (const h of heliViews.values()) if (inFrustum(h.x, h.y, 80) && dist2(h.x, h.y) < 9000 * 9000) drawHeli(h, night);
   for (const p of peds) { if (p.hidden) continue; const d2 = dist2(p.x, p.y); if (inFrustum(p.x, p.y, 20) && d2 < 3000 * 3000) drawPed(p, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
   for (const p of ambient) { if (p.hidden) continue; const d2 = dist2(p.x, p.y); if (d2 < 1200 * 1200 && inFrustum(p.x, p.y, 20)) drawPed(p, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
-  if (cameraMode === 'third' && !currentVehicle && !riding && inFrustum(localAvatar.x, localAvatar.y, 28)) drawPed(localAvatar, 2);
+  // (v18) you getting in or out: watch for the change, and draw that figure in place of the walking one
+  if (currentVehicle !== boardPrev.v) { if (currentVehicle && !boardPrev.v) boardAnim(localAvatar, 'in', currentVehicle, boardPrev.foot); else if (!currentVehicle && boardPrev.v) boardAnim(localAvatar, 'out', boardPrev.v); boardPrev.v = currentVehicle; }
+  if (!currentVehicle) boardPrev.foot = { x: localAvatar.x, y: localAvatar.y };
+  for (const f of SEATED) drawHero(f); SEATED.length = 0;
+  for (const [who, B] of BOARD) { if (who === localAvatar && cameraMode !== 'third') { BOARD.delete(who); continue; } if (inFrustum(B.v.x, B.v.y, 60) && dist2(B.v.x, B.v.y) < 900 * 900) drawBoarding(who, B); else if (nowS() - B.t0 > 2) BOARD.delete(who); }
+  if (cameraMode === 'third' && !currentVehicle && !riding && !boardingOf(localAvatar, 'out') && inFrustum(localAvatar.x, localAvatar.y, 28)) drawPed(localAvatar, 2);
   if (!currentVehicle && me.chute) drawChute(localAvatar.x, localAvatar.y, localAvatar.z ?? me.z ?? groundZ(me.x, me.y), me.a);
   for (const p of remotePlayers.values()) {
-    if (p.vehicleId !== null && p.vehicleId !== undefined || p.riding) continue;
+    if (p.vehicleId !== null && p.vehicleId !== undefined || p.riding || boardingOf(p, 'out')) continue;
     const d2 = dist2(p.x, p.y); if (!inFrustum(p.x, p.y, 100) || d2 > 4400 * 4400) continue;
     drawPed(p, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0);
     if (p.chute) drawChute(p.x, p.y, p.z ?? groundZ(p.x, p.y), p.a);
@@ -5398,7 +5570,7 @@ function frame(ts) {
   const raw = Math.max(0, (ts - last) / 1000); last = ts;
   const dt = Math.min(mode === 'online' ? .25 : .1, raw);
   if (paused && mode === 'offline') { updateAudio(dt); return; }
-  frameNo++;
+  frameNo++; boardClock += dt;
   const pt0 = performance.now();
   streamClient(gameStarted ? streamBudget() : 12);
   pumpLitter(2);

@@ -1,5 +1,26 @@
 # Changelog
 
+## v18.0 — The cars update
+
+Cars and trucks are now something you get into, not a box you vanish into.
+
+- **Getting in.** Press E by a car and you walk to the driver's door, it swings open on its front hinge, you drop into the seat and it shuts behind you. Getting out runs the same backwards: the door opens, you rise out and step clear, and it shuts as you walk off. It all takes about a second. The game still puts you in (or out) the moment you press E, so you can drive off at once: the animation plays over that. Other players are animated getting in and out too.
+- **People sit in them.** You, other players, and a driver in every traffic car (and police cruiser) sit in the driver's seat (left-hand drive), hands on the wheel. The seated pose is fitted per vehicle:
+  - low and legs-out in the coupe;
+  - upright in the compact;
+  - high in the van, pickup, tow truck and box truck cabs;
+  - the bus driver at the front.
+  Heads clear every roof. Traffic drivers get varied clothes and skin tones. Parked cars, and cars someone has just left, are empty.
+- **See-through glass, and a cabin behind it.** Windows are framed by real pillars and roof rails, in tinted, reflective glass you can see through on both sides, with a headliner above. Inside: floor, door trims, dashboard, seats with headrests (and a rear bench in the compact and coupe) and a steering wheel on its column.
+- **Body detail.**
+  - The driver's door is its own panel: outer skin, window, inner trim, handle.
+  - Door handles on every door, and the compact's front door is the longer one, as on a real four-door.
+  - The coupe's belt line sits lower, so its side glass is a proper 35 cm.
+- **Scale.** Lengths, widths, roof heights and wheels were already true to life (a compact is 4.2 × 1.8 × 1.55 m, beside a 1.75 m person). They stay that way; what changed is that the car now reads at that size, with a person in it.
+- **Cost.** Interiors and drivers are drawn up close only: 60 m for occupied and moving vehicles, 32 m for parked ones. Over a full car park that's 3–9% more triangles.
+- Tests: new client tests check every road vehicle's cabin (the seat under the glasshouse, inside the body's width, head under the roof, wheel ahead, a door at least 0.8 m wide within the body), that the door opens past 57° and shuts again by the end of getting in and out, and that the seated and getting-in figures are wired in.
+- Client-only: protocol 34 and generator 31 are unchanged, so nothing needs clearing and a 17.8 server still accepts an 18.0 client.
+
 ## v17.8 — Buildings at real scale: shopfronts, doors, houses
 
 A fresh pass over how buildings look from the street. Much of the ground-floor detail was still sized for the early small-scale demos (1.3 m doors and storefronts, awnings at knee height), and every 2+ storey block had a lit shop band running round all four sides, houses included.
