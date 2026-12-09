@@ -13,7 +13,7 @@
 const VS = `#version 300 es
 layout(location=0) in vec2 aPos; layout(location=1) in float aD; layout(location=2) in vec2 aUV;
 layout(location=3) in vec4 aCol; layout(location=4) in vec4 aEx; layout(location=5) in float aBias; layout(location=6) in vec4 aMat;
-uniform vec2 uScreen; uniform float uBiasOn; uniform vec2 uYaw; uniform vec2 uProj;
+uniform vec2 uScreen; uniform float uBiasOn; uniform vec2 uYaw; uniform vec2 uProj; uniform vec2 uPitch;
 out vec2 vUV; out vec4 vCol; flat out vec4 vEx; flat out vec4 vMat; out float vD; out vec3 vP;
 const float N=4.0, F=70000.0;
 void main(){
@@ -22,8 +22,9 @@ void main(){
   float zn=(F+N)/(F-N)-2.0*F*N/((F-N)*db);
   vec2 ndc=vec2(aPos.x/uScreen.x*2.0-1.0, 1.0-aPos.y/uScreen.y*2.0);
   gl_Position=vec4(ndc*d, zn*d, d);
-  float r=(aPos.x-uScreen.x*0.5)*aD/uProj.x, z=(uProj.y-aPos.y)*aD/uProj.x;
-  vP=vec3(aD*uYaw.x-r*uYaw.y, aD*uYaw.y+r*uYaw.x, z);
+  float r=(aPos.x-uScreen.x*0.5)*aD/uProj.x, u=(uProj.y-aPos.y)*aD/uProj.x;
+  float h=aD*uPitch.x-u*uPitch.y, z=aD*uPitch.y+u*uPitch.x;   // (the camera pitched: back to level forward and up)
+  vP=vec3(h*uYaw.x-r*uYaw.y, h*uYaw.y+r*uYaw.x, z);
   vUV=aUV; vCol=aCol; vEx=aEx; vD=aD; vMat=aMat*255.0;
 }`;
 const FS = `#version 300 es
@@ -343,7 +344,7 @@ export function createGLBackend(textureList) {
   gl.linkProgram(prog);
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { console.warn('WebGL link error', gl.getProgramInfoLog(prog)); return null; }
   gl.useProgram(prog);
-  const U = {}; for (const n of ['uFacL', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uAnti', 'uWet', 'uFogLin']) U[n] = gl.getUniformLocation(prog, n);
+  const U = {}; for (const n of ['uFacL', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uPitch', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uAnti', 'uWet', 'uFogLin']) U[n] = gl.getUniformLocation(prog, n);
   gl.uniform1i(U.uGrassL, -1); gl.uniform1i(U.uDirtL, 0); gl.uniform1i(U.uAnti, 0); gl.uniform4i(U.uFacL, -1, -1, -1, -1);
   gl.uniform1i(gl.getUniformLocation(prog, 'uTex'), 0); gl.uniform1i(gl.getUniformLocation(prog, 'uMatTex'), 1);
 
@@ -515,7 +516,7 @@ export function createGLBackend(textureList) {
     gl.uniform3f(U.uFog, env.fog[0] / 255, env.fog[1] / 255, env.fog[2] / 255);
     gl.uniform2f(U.uFogRange, env.fogStart, env.fogEnd);
     gl.uniform3f(U.uWarm, 1.0, 214 / 255, 150 / 255);
-    gl.uniform2f(U.uYaw, f.cos, f.sin); gl.uniform2f(U.uProj, f.focal, f.horizon); gl.uniform2f(U.uCamXY, f.x, f.y);
+    gl.uniform2f(U.uYaw, f.cos, f.sin); gl.uniform2f(U.uProj, f.focal, f.center ?? f.horizon); gl.uniform2f(U.uPitch, f.pcos ?? 1, f.psin ?? 0); gl.uniform2f(U.uCamXY, f.x, f.y);
     gl.uniform3f(U.uSun, f.sun[0], f.sun[1], f.sun[2]); gl.uniform2f(U.uAmbDif, f.amb, f.dif);
     gl.uniform3f(U.uSky, env.top[0] / 255, env.top[1] / 255, env.top[2] / 255); gl.uniform3f(U.uHor, env.hor[0] / 255, env.hor[1] / 255, env.hor[2] / 255);
     gl.uniform3f(U.uSunCol, f.sunCol[0], f.sunCol[1], f.sunCol[2]); gl.uniform1f(U.uTime, f.time % 1000); gl.uniform1f(U.uDetail, detail);
@@ -550,7 +551,7 @@ export function createGLBackend(textureList) {
       gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, RT.col); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, RT.dep);
       gl.uniform2f(post.U.uPx, 1 / w, 1 / h); gl.uniform1i(post.U.uAA, P.aa ? 1 : 0); gl.uniform1f(post.U.uTime, f.time % 1000);
       gl.uniform4f(post.U.uAtm, (P.blur || 0) * ps, P.near ?? 3500, P.far ?? 22000, (P.shim || 0) * ps);
-      gl.uniform2f(post.U.uScr, W, H); gl.uniform2f(post.U.uPrj, f.focal, f.horizon);
+      gl.uniform2f(post.U.uScr, W, H); gl.uniform2f(post.U.uPrj, f.focal, f.center ?? f.horizon);
       const shapeOn = !!RT.shf && ((P.ao || 0) > 0 || (P.edge || 0) > 0);
       gl.uniform4f(post.U.uFx, shapeOn ? P.ao || 0 : 0, P.aoR || 40, shapeOn ? P.edge || 0 : 0, P.shapeFar || 2500);
       gl.bindVertexArray(post.vao);

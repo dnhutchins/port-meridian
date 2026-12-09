@@ -1,5 +1,13 @@
 # Changelog
 
+## v19.2 — Look up, look down
+
+- **Look all the way up and all the way down** (about ±86°), on foot, in a car and on a train. The camera used to tilt by sliding the picture up and down, which only works for small angles, so the look range was clamped to about ±20°. It now really pitches.
+  - Look straight up and the towers lean in toward the sky.
+  - Look straight down and you see the street (or, flying, the city) beneath you.
+- **Third person:** looking down swings the camera up over you, and looking up swings it down toward the ground. Past that, the view itself tilts.
+- Under the hood: camera space is rotated before the near-plane clip, the GPU shader turns it back for fog and lighting, and the sky, stars, sun, clouds, rain, labels, the delivery marker and the city glow use the same projection. The culling widens when you look steeply, to take in the ground beside and behind you.
+
 ## v19.1 — Under the flyover
 
 - Where two interstates cross, the east–west carriageways were drawn climbing up onto the north–south bridge and down again, instead of passing under it. Traffic on them was lifted onto the deck too. Each interstate's bridges now only raise that interstate's own carriageways: the lower road keeps its level under the flyover, for drawing and for traffic.
