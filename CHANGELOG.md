@@ -1,5 +1,33 @@
 # Changelog
 
+## v17.8 — Buildings at real scale: shopfronts, doors, houses
+
+A fresh pass over how buildings look from the street. Much of the ground-floor detail was still sized for the early small-scale demos (1.3 m doors and storefronts, awnings at knee height), and every 2+ storey block had a lit shop band running round all four sides, houses included.
+
+- **Shopfronts only where shops are.** A storefront is now on the street side of commercial buildings only:
+  - **Where:** most of downtown, about half of uptown, the odd corner shop on residential streets, very few in the suburbs.
+  - **Never** on a house or a pitched-roof block.
+  - **Corners:** downtown and uptown, a shop turns the corner onto the side street.
+  - **Store parcels:** stores, strips and malls keep theirs on the front.
+- **Real shopfronts.** The full 2.9 m ground floor, split into 5–8 m units divided by stone piers. Each unit has:
+  - a polished stall riser and display glass on slim mullions, with stocked shelves behind;
+  - a recessed glazed door with a push bar;
+  - a fascia with the shop's name (BAKERY, DELI, HARDWARE, PHARMACY, LAUNDRY, …) in letters that light up at night;
+  - on about half, a fabric awning at 2.1–2.4 m with a valance and closed ends.
+  A cornice caps the ground floor. After dark most shops are lit warm inside with the stock still visible; some are closed.
+- **Houses look like houses.** A new painted lap-siding facade has one trimmed six-over-six window per bay, shutters on some and a trim board at each floor. Each house has:
+  - a panelled front door in a painted frame with a fanlight and knob, under a small porch roof on two posts;
+  - a wall light by the door;
+  - a concrete foundation;
+  - on the gables, white rake boards and a louvred attic vent;
+  - a brick chimney on most.
+  Terraced rows stay brick.
+- **Brick blocks.** A pair of tall sash windows per bay (in place of one wide window), each with a stone sill, a soldier-course brick lintel, a meeting rail and blinds or curtains. Bricks are finer with softer mortar, there are faint rain streaks under the sills, and a stone plinth runs along the foot of the walls.
+- **Entrances at real scale.** Doors are 2.1–2.3 m tall. Flats get a glazed double door with a transom light, a metal canopy with a downlight and a wall lamp.
+- **Windows fit the walls.** Each wall now holds a whole number of bays, symmetrical from corner to corner, instead of the window grid being cut off at the edges. Doors sit between window bays rather than over a window.
+- **Far view matches.** The distant-building shader draws the same paired windows and the new house windows, with the same bay fitting, so buildings don't change as they come closer.
+- Client-only: the world generator and protocol are unchanged (protocol 34, generator 31), so nothing needs clearing. Client tests updated for the new facade layer.
+
 ## v17.7 — No more steps in the land between metro cells
 
 - **Fixed: invisible walls on hills inside the metro.** Where the cells of a metro meet (Port Meridian, East and South Meridian), the land had a sudden step of 1–10 m along dead-straight lines 260 m either side of each seam. The terrain and the road over it were drawn smoothly across the step, so a car hit it like a wall from the low side and dropped off it from the high side. The cause: each town levels its land toward its own height, fading out past its edge, but a metro cell has no edge on the side where it joins its neighbour. Its levelling ran on into the next cell at full strength and stopped dead 260 m in. Each cell's levelling now fades out smoothly by 260 m past its own boundary. On the spawn seed the old code had 106 such steps across the metro and on tidal-quarry-87 146 (up to about 5 m along a seam, over 10 m where seams cross). Now there are none.

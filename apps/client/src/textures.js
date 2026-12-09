@@ -211,30 +211,75 @@ export function buildMaterials() {
     }, { bump: 1.1 });
   }
   // ---- facades: 4 bays × 4 floors per tile, row 0 at street level --------------------
+  // (v17.8) A bay is 4.3 m and a floor 2.9 m, so a texel is about 6.7 cm across and 4.5 cm up.
+  // Brick: two tall sash windows to a bay, each with a stone sill, a soldier-course lintel and a
+  // meeting rail; finer bricks with soft mortar; rain streaks under the sills.
   {
-    const dirt = F([4, 8, 16], 141), brickN = F([64, 128], 142);
+    const dirt = F([4, 8, 16], 141), brickN = F([64, 128], 142), streakN = F([128, 256], 144);
+    const WIN = [[9, 28], [36, 55]], Y0 = 15, Y1 = 53;   // the two openings in a bay; their bottom and top
     T.facadeBrick = material((x, y) => {
-      const bay = x >> 6, fl = y >> 6, cx = x & 63, cy = y & 63, lit = hash(bay, fl, 11) < .42, curtain = hash(bay, fl, 12);
-      const grime = .08 * (dirt(x, y) - .5) - .07 * (1 - cy / 63) * 0;
-      // string course at each floor line
-      if (cy < 4) return [1.16 + grime, 1.13 + grime, 1.06 + grime, .8, .06, 0];
-      // window: opening 16..47 × 18..53, sill below, lintel above
-      if (cx >= 14 && cx <= 49 && cy >= 15 && cy <= 56) {
-        if (cy <= 17) return [1.18, 1.16, 1.1, .95, .1, 0];                               // stone sill (projects)
-        if (cy >= 54) return [1.1, 1.08, 1.02, .75, .06, 0];                              // lintel
-        if (cx <= 16 || cx >= 47 || cy <= 20 || cy >= 51 || (cx >= 31 && cx <= 32) || cy === 36) return [1.2, 1.2, 1.18, .45, .35, 0]; // frame + mullion/transom
-        const gy = (cy - 21) / 30, sky = .26 + .2 * gy;
-        let r = sky * .78, g = sky * .95, b = sky * 1.25;
-        if (curtain < .35 && cy > 40) { r = .7; g = .62; b = .5; }                          // drawn blind
-        else if (curtain > .8) { const s = cx < 31 ? 1 : 0; if (s) { r = .55; g = .45; b = .38; } } // half curtain
-        return [r, g, b, .12, curtain < .35 && cy > 40 ? .2 : .92, lit ? 1 : 0];
+      const bay = x >> 6, fl = y >> 6, cx = x & 63, cy = y & 63, lit = hash(bay, fl, 11) < .42;
+      const grime = .07 * (dirt(x, y) - .5);
+      for (let k = 0; k < 2; k++) {
+        const [a, b] = WIN[k], wi = bay * 2 + k;
+        if (cx >= a - 2 && cx <= b + 2 && cy >= Y0 - 3 && cy <= Y0 - 1) return [1.2 + grime, 1.17 + grime, 1.1 + grime, .95, .1, 0];   // stone sill, a little wider
+        if (cx >= a - 1 && cx <= b + 1 && cy >= Y1 + 1 && cy <= Y1 + 5) {                                                      // soldier lintel
+          const j = (cx - a + 1) % 3 === 0 || cy === Y1 + 1; const t = .9 + .16 * (hash(cx >> 1, fl * 8 + bay, 145) - .5);
+          return j ? [1.08, 1.06, 1.0, .3, .04, 0] : [t * 1.02 + grime, t * .97 + grime, t * .93 + grime, .7, .05, 0];
+        }
+        if (cx >= a && cx <= b && cy >= Y0 && cy <= Y1) {
+          const fr = cx <= a + 1 || cx >= b - 1 || cy <= Y0 + 1 || cy >= Y1 - 1, rail = cy >= 33 && cy <= 34, bar = (cx === ((a + b) >> 1)) && cy > 34;
+          if (fr || rail || bar) return [1.25, 1.24, 1.2, fr ? .55 : .5, .35, 0];                                       // painted frame, meeting rail, glazing bar
+          const reveal = cx <= a + 2 || cy >= Y1 - 2;                                                                  // the shadowed reveal inside the frame
+          const cur = hash(wi, fl, 12), gy = (cy - Y0) / (Y1 - Y0), sky = .22 + .22 * gy + .05 * Math.sin(cx * .7 + fl);
+          let r = sky * .78, g = sky * .95, bl = sky * 1.25;
+          if (cur < .3 && cy > 42) { r = .78; g = .72; bl = .6; }                                                       // blind half down
+          else if (cur > .82 && (k ? cx > b - 6 : cx < a + 6)) { r = .62; g = .5; bl = .42; }                          // a curtain drawn to one side
+          else if (cur > .55 && cur < .62) { r = .55; g = .58; bl = .6; }                                              // net curtain
+          if (reveal) { r *= .7; g *= .7; bl *= .7; }
+          return [r, g, bl, .1, cur < .3 && cy > 42 ? .2 : .92, lit ? 1 : 0];
+        }
       }
-      // brick courses with stretcher bond
-      const course = y >> 2, off = (course & 1) * 6, mortar = (y & 3) === 0 || ((x + off) % 12) === 0;
-      if (mortar) return [1.12 + grime, 1.1 + grime, 1.05 + grime, .25, .04, 0];
-      const t = .88 + .2 * (hash((x + off) / 12 | 0, course, 143) - .5) + .07 * (brickN(x, y) - .5) + grime;
-      return [t * 1.03, t, t * .96, .62 + .08 * brickN(x, y), .05, 0];
-    }, { emit: true, bump: 1.3 });
+      if (cy < 2) return [1.12 + grime, 1.1 + grime, 1.04 + grime, .75, .06, 0];                                       // a stone band at each floor
+      // brick: 3-texel courses (≈13 cm), 8-texel stretchers in stretcher bond, soft mortar
+      const course = (y - 2) / 3 | 0, off = (course & 1) * 4, joint = (y - 2) % 3 === 0 || ((x + off) & 7) === 0;
+      let streak = 0;   // rain off the sills: a faint stain below each window, fading down
+      for (const [a, b] of WIN) if (cx >= a && cx <= b && cy < Y0 - 3) streak = Math.max(streak, (1 - (Y0 - 3 - cy) / 13) * (.5 + .5 * streakN(x, y)));
+      const st = -.09 * clamp(streak, 0, 1);
+      if (joint) return [1.03 + grime + st, 1.02 + grime + st, .99 + grime + st, .42, .04, 0];
+      const id = hash((x + off) >> 3, course, 143), t = .93 + .13 * (id - .5) + .05 * (brickN(x, y) - .5) + grime + st, burnt = id > .94 ? .88 : 1;
+      return [t * 1.04 * burnt, t * burnt, t * .95 * burnt, .55 + .05 * brickN(x, y), .05, 0];
+    }, { emit: true, bump: .6 });
+  }
+  // Houses: painted lap siding, one window to a bay with a trim surround, a sill and, on some,
+  // louvred shutters; a trim board at each floor.
+  {
+    const dirt = F([4, 8, 16], 171), grain = F([64, 128], 172);
+    const WX0 = 23, WX1 = 40, WY0 = 18, WY1 = 48;
+    T.facadeHouse = material((x, y) => {
+      const bay = x >> 6, fl = y >> 6, cx = x & 63, cy = y & 63, lit = hash(bay, fl, 11) < .42, sh = hash(bay >> 1, fl, 173) < .45;
+      const grime = .05 * (dirt(x, y) - .5);
+      if (cy < 3) return [1.22, 1.21, 1.18, .8, .2, 0];                                                               // trim board at the floor line
+      if (cx >= WX0 - 2 && cx <= WX1 + 2 && cy >= WY0 - 3 && cy <= WY1 + 3) {
+        if (cy <= WY0 - 2) return [1.26, 1.25, 1.22, .95, .2, 0];                                                     // sill
+        if (cx < WX0 || cx > WX1 || cy < WY0 || cy > WY1) return [1.28, 1.27, 1.24, .8, .25, 0];                      // trim surround
+        const bar = cx === ((WX0 + WX1) >> 1) || cy === 33 || cy === 34 || ((cy - WY0) % 8 === 0 && cy < 33) || ((cy - 34) % 7 === 0 && cy > 34);
+        if (bar) return [1.3, 1.3, 1.28, .5, .3, 0];                                                                    // six-over-six muntins
+        const cur = hash(bay, fl, 12), gy = (cy - WY0) / (WY1 - WY0), sky = .24 + .2 * gy;
+        let r = sky * .8, g = sky * .96, b = sky * 1.22;
+        if (cur < .35 && cy > 37) { r = .8; g = .74; b = .62; }
+        else if (cur > .75 && (cx < WX0 + 4 || cx > WX1 - 4)) { r = .7; g = .62; b = .52; }
+        return [r, g, b, .1, .9, lit ? 1 : 0];
+      }
+      if (sh && cy >= WY0 && cy <= WY1 && ((cx >= WX0 - 9 && cx <= WX0 - 3) || (cx >= WX1 + 3 && cx <= WX1 + 9))) {   // shutters: dark, louvred
+        const l = (cy & 1) === 0, edge = cx === WX0 - 9 || cx === WX0 - 3 || cx === WX1 + 3 || cx === WX1 + 9;
+        const m = edge ? .38 : l ? .3 : .44;return [m * .92, m, m * 1.05, l ? .3 : .6, .2, 0];
+      }
+      // lap siding: 4-texel boards (≈18 cm), each lit along its lower lip and shadowed under it
+      const by = (y - 3) & 3, t = .97 + .03 * (grain(x, y) - .5) + grime + .04 * (hash(x >> 5, (y - 3) >> 2, 174) - .5);
+      const m = by === 0 ? t * .74 : by === 1 ? t * 1.05 : by === 2 ? t * 1.0 : t * .95;
+      return [m, m, m * .99, by === 0 ? .15 : .4 + by * .15, .12, 0];
+    }, { emit: true, bump: 1.4 });
   }
   {
     const refl = F([2, 4], 151), panel = F([32, 64], 152);
@@ -260,16 +305,53 @@ export function buildMaterials() {
       return [m * (1 + .22 * r), m * (1 - .04 * r), m * (1.02 - .22 * r), .5 + .45 * rib, .35 - .25 * r, 0];
     }, { emit: true, bump: 1.2 });
   }
+  // Shopfront (v17.8): one tile is 4.8 m of frontage by 2.4 m: a polished stall riser, two big
+  // display panes on slim mullions with the shop's goods behind, a transom bar and clerestory.
   {
+    const shelf = F([16, 32], 181), stock = cells(48, 182), refl = F([2, 4], 183);
     T.shopfront = material((x, y) => {
-      const gx = x & 127;
-      if (y < 14) return [.5, .5, .52, .7, .2, 0];                                          // kick plate
-      if (y >= 224) return [1, 1, 1, .6, .2, 0];                                            // sign band
-      if (gx < 6 || y < 18 || (y >= 166 && y <= 170) || y >= 218) return [.45, .45, .47, .7, .5, 0]; // frame
-      if (gx >= 80 && gx <= 110 && y < 166) { if (gx <= 83 || gx >= 107 || y >= 162) return [.4, .4, .42, .7, .5, 0]; return [.22, .25, .3, .2, .85, .7]; } // door
-      const g = .32 + .18 * (y - 14) / 208;
-      return [g * .85, g * .95, g * 1.1, .1, .95, .95];
+      const px = x & 127;
+      if (y < 50) { const g = .42 + .06 * refl(x, y); return [g, g, g * 1.03, .6, .85, 0]; }                           // granite stall riser
+      if (y < 56 || y >= 250 || px < 5 || (y >= 196 && y < 205)) return [.4, .41, .43, .75, .55, 0];                    // bronze-dark frame, transom bar
+      const gy = (y - 56) / 194, r0 = refl(x, y);
+      if (y >= 205) { const g = .3 + .15 * r0; return [g * .8, g * .95, g * 1.15, .1, .95, .85]; }                      // clerestory glass
+      // behind the display glass: lit shelves and stock, a darker floor, the reflection over it
+      // three shelves of stock: boxes, tins and bottles in muted colours, with gaps between
+      const shelfI = Math.floor((y - 56) / 46), sh = (y - 56) % 46, slot = (x + shelfI * 37) >> 3, hs = hash(slot, shelfI, 186);
+      const ih = 14 + Math.floor(hs * 22), gap = hash(slot, shelfI, 187) < .16, edge = ((x + shelfI * 37) & 7) === 0;
+      let r = .17 + .06 * shelf(x, y), g = .16 + .05 * shelf(x, y), b = .15 + .05 * shelf(x, y);
+      if (sh < 3) { r = .6; g = .57; b = .52; }                                                                        // shelf edge
+      else if (!gap && sh < 3 + ih && !edge) {
+        const hue = hash(slot, shelfI, 188), sat = .25 + .3 * hash(slot, shelfI, 189), v = .38 + .3 * hs + (sh > ih - 2 ? .08 : 0);
+        r = v * (1 + sat * Math.cos(hue * 6.28)); g = v * (1 + sat * Math.cos(hue * 6.28 - 2.1)); b = v * (1 + sat * Math.cos(hue * 6.28 + 2.1));
+        if (stock(x, y)[0] < .12) { r *= .82; g *= .82; b *= .82; }   // a label or cap
+      }
+      const k = .25 + .2 * r0 * (1 - gy);                                                                              // the street reflected in the glass
+      return [r * (1 - k) + .6 * k, g * (1 - k) + .7 * k, b * (1 - k) + .85 * k, .1, .95, sh < 3 ? .75 : .5];   // lit, with the stock still showing
     }, { emit: true, bump: 1 });
+  }
+  // Shop signs (v17.8): 16 rows of lettering, one name a row, in a 5×7 capital font. A sign shows
+  // one row (picked by its offset); the letters are pale on the fascia colour and light up at night.
+  {
+    const FONT = {
+      A: '01110100011000111111100011000110001', B: '11110100011000111110100011000111110', C: '01110100011000010000100001000101110',
+      D: '11110100011000110001100011000111110', E: '11111100001000011110100001000011111', F: '11111100001000011110100001000010000',
+      G: '01110100011000010111100011000101111', H: '10001100011000111111100011000110001', I: '01110001000010000100001000010001110',
+      K: '10001100101010011000101001001010001', L: '10000100001000010000100001000011111', M: '10001110111010110101100011000110001',
+      N: '10001110011010110011100011000110001', O: '01110100011000110001100011000101110', P: '11110100011000111110100001000010000',
+      Q: '01110100011000110001101011001001101', R: '11110100011000111110101001001010001', S: '01111100001000001110000010000111110', T: '11111001000010000100001000010000100',
+      U: '10001100011000110001100011000101110', V: '10001100011000110001100010101000100', W: '10001100011000110101101011010101010',
+      Y: '10001100010101000100001000010000100', Z: '11111000010001000100010001000011111', ' ': '00000000000000000000000000000000000',
+      '&': '01100100101010001000101011001001101'
+    };
+    const WORDS = ['BAKERY', 'DINER', 'HARDWARE', 'PHARMACY', 'BOOKS', 'LAUNDRY', 'DELI', 'FLORIST', 'TAILOR', 'CAFE', 'GROCERY', 'PAWN', 'LIQUOR', 'SHOES', 'BARBER', 'PIZZA'];
+    T.signText = material((x, y) => {
+      const row = y >> 4, ry = 15 - (y & 15), w = WORDS[row], n = w.length, lw = n * 12 - 2, x0 = (256 - lw) >> 1;   // letters 10×14, 2 apart
+      const lx = x - x0, ci = Math.floor(lx / 12), fx = lx - ci * 12, fy = ry - 1;
+      let on = false;
+      if (lx >= 0 && ci < n && fx < 10 && fy >= 0 && fy < 14) { const g = FONT[w[ci]] || FONT[' ']; on = g[(fy >> 1) * 5 + (fx >> 1)] === '1'; }
+      return on ? [1.95, 1.92, 1.85, .9, .3, 1] : [1, 1, 1, .5, .2, 0];
+    }, { emit: true, bump: .8 });
   }
   return T;
 }

@@ -823,8 +823,10 @@ const gtex=t=>highQuality?t:null;   // ground textures can be switched off with 
 // High-resolution procedural materials (colour, bump, gloss, cavity) — see textures.js.
 const T=buildMaterials();
 const FACADE={block:T.facadeBrick,tower:T.facadeTower,warehouse:T.facadeIndustrial,garage:T.facadeIndustrial};
-// far facade "textures": drawn procedurally on the GPU (mode 4) in the style of 1 brick, 2 tower, 3 shed, 4 car park
-const FAR_TEX=[0,1,2,3,4].map(sty=>({proc:true,glIndex:0,sty}));
+// a house in painted siding (terraces stay brick)
+const facadeOf=b=>b.house&&!b.terrace?T.facadeHouse:FACADE[b.kind]||T.facadeBrick;
+// far facade "textures": drawn procedurally on the GPU (mode 4) in the style of 1 brick, 2 tower, 3 shed, 4 car park, 5 house siding
+const FAR_TEX=[0,1,2,3,4,5].map(sty=>({proc:true,glIndex:0,sty}));
 // ---- city lights --------------------------------------------------------------------------
 // Every building has its own tone of light (the shader's TONES palette): incandescent, warm or
 // soft white, neutral, cool white, daylight LED, office fluorescent, bluish. Each area of a town
@@ -1521,7 +1523,7 @@ function drawCar(f,b,L,head,tail,night,moving,d){
 const FAR_REC=new Map(),FAR_REC_MAX=48,FAR_PX=3;   // blocks under ~3 px tall are left out (fading out from 4.2 px)
 function farItemOf(b){
   if(b._far)return b._far;
-  const sty=b.deck?4:b.kind==='tower'?2:(b.kind==='warehouse'||b.kind==='garage')?3:1,fh=sty===2?38:29,cx=b.x+b.w/2,cy=b.y+b.h/2;
+  const sty=b.deck?4:b.kind==='tower'?2:(b.kind==='warehouse'||b.kind==='garage')?3:b.house&&!b.terrace?5:1,fh=sty===2?38:29,cx=b.x+b.w/2,cy=b.y+b.h/2;
   const pitch=b.house?Math.min(b.w,b.h)*(.32+hash3(b.id,3,71)*.12):0,base=b.cols?b.cols[0]:b.color;
   const roof=b.house?ROOF_COLS[Math.floor(hash3(b.id,2,71)*ROOF_COLS.length)]:shade(b.cols?b.cols[b.cols.length-1]:b.color,.82);
   const quiet=b.model==='church'||b.model==='steeple'||b.model==='tank'||b.model==='silo'||INDUSTRY_MODELS.has(b.model);
@@ -1534,11 +1536,12 @@ function farItemOf(b){
 const FW_Q=[{x:0,y:0,z:0,u:0,v:0},{x:0,y:0,z:0,u:0,v:0},{x:0,y:0,z:0,u:0,v:0},{x:0,y:0,z:0,u:0,v:0}];
 const fwSet=(o,x,y,z,u,v)=>{o.x=x;o.y=y;o.z=z;o.u=u;o.v=v;};
 function farWalls(f,c,x,y,w,h,z0,z1){
-  const tex=FAR_TEX[f.sty],su=64/BAY,base=f.base,Q=FW_Q;
+  const tex=FAR_TEX[f.sty],base=f.base,Q=FW_Q;
   for(let i=0;i<4;i++){
     const nx=i<2?0:i===2?-1:1,ny=i===0?-1:i===1?1:0,x0=i===1||i===3?x+w:x,y0=i===1||i===2?y+h:y,x1=i===0||i===3?x+w:x,y1=i===0?y:i===2?y:y+h;
     if((c.x-x0)*nx+(c.y-y0)*ny<=0)continue;
-    const u0=nx===0?x0:y0,u1=nx===0?x1:y1;
+    // the same fitted bays as the near facade: u from the wall's own corner
+    const su=bayFit(nx===0?w:h),u0=0,u1=nx===0?w:h;   // (every wall runs from its first corner, as the near facade's do)
     fwSet(Q[0],x0,y0,z0,u0,z0-base);fwSet(Q[1],x1,y1,z0,u1,z0-base);fwSet(Q[2],x1,y1,z1,u1,z1-base);fwSet(Q[3],x0,y0,z1,u0,z1-base);
     toneLevel=f.tone;worldPolyT(REC?Q.map(o=>({...o})):Q,f.col,shadeN(nx,ny,0),tex,0,su,f.fsv,f.fou,f.fov,f.em);toneLevel=0;
   }
@@ -2148,17 +2151,41 @@ function buildingStyle(b){
   const cx=b.x+b.w/2,cy=b.y+b.h/2,d=W.districtFor(cx,cy),hh=k=>hash3(b.id,k,71);
   const pitched=b.house||(b.kind==='block'&&!b.fill&&b.levels<=2&&Math.min(b.w,b.h)<190&&W.areaKind(cx,cy)!=='downtown'&&(d.type==='suburb'||d.type==='residential'||d.type==='country')&&hh(1)<.85);
   const setback=b.kind==='tower'&&b.levels>=9;
-  return b.style={pitched,setback,roofCol:ROOF_COLS[Math.floor(hh(2)*ROOF_COLS.length)],ridgeH:Math.min(b.w,b.h)*(.32+hh(3)*.12),crown:hh(4)};
+  return b.style={pitched,setback,roofCol:ROOF_COLS[Math.floor(hh(2)*ROOF_COLS.length)],ridgeH:Math.min(b.w,b.h)*(.32+hh(3)*.12),crown:hh(4),shops:shopSides(b,pitched,cx,cy,d,hh)};
 }
+// Which walls have shopfronts (v17.8). A shop parcel (store, strip, mall) fronts its street. A
+// plain block keeps its shop only where trade is: most of downtown, half of uptown, the odd
+// corner shop in the residential streets, very few out in the suburbs; never a house or a
+// pitched-roof block. Downtown and uptown a shop turns the corner onto a side street.
+const SHOP_ODDS={downtown:.9,uptown:.55,residential:.2,suburb:.06};
+function shopSides(b,pitched,cx,cy,d,hh){
+  if(!b.shop||b.house||pitched||b.front===undefined)return null;
+  const S=[false,false,false,false];
+  if(b.fill){S[b.front]=true;return S;}
+  const ak=W.areaKind(cx,cy),zone=ak==='downtown'?'downtown':d.type;
+  if(!(hh(5)<(SHOP_ODDS[zone]||0)))return null;
+  S[b.front]=true;
+  if(zone==='downtown'||zone==='uptown')for(let si=0;si<4;si++){
+    if(si===b.front)continue;const[nx,ny]=SIDE_N[si],mx=si<2?cx:(si===2?b.x:b.x+b.w),my=si<2?(si===0?b.y:b.y+b.h):cy;
+    const rs=W.nearestRoadSample(mx+nx*45,my+ny*45,60);if(rs)S[si]=true;
+  }
+  return S;
+}
+// Fit whole bays to a wall (v17.8): the facade's 4.3 m bays (a texture tile, BAY, is four of them)
+// stretch or squeeze a little so each wall holds a whole number, symmetrical from corner to corner,
+// instead of being cut off anywhere.
+const BAY1=BAY/4,baysOf=L=>Math.max(1,Math.round(L/BAY1)),bayFit=L=>16*baysOf(L)/Math.max(L,1);
 const UNIT_SIGNS=['#b0453a','#2f6f8f','#d9a441','#3f7a52','#7b4f9a','#c96f3a','#1f6f5a','#a83a5a'];
 function facadeSection(b,c,night,near,sec,lowest){
-  const{x,y,w,h,z0,z1}=sec,{base}=b,col=rgbaColor(b.color);
-  const ftex=FACADE[b.kind]||T.facadeBrick,floorH=b.kind==='tower'?38:29,fsu=64/BAY,fsv=64/(4*floorH),emitMul=clamp(b.litRatio*2,0,1);
+  const{x,y,w,h,z0,z1}=sec,{base}=b,col=rgbaColor(b.color),st=b.style||buildingStyle(b);
+  const ftex=facadeOf(b),floorH=b.kind==='tower'?38:29,fsv=64/(4*floorH),emitMul=clamp(b.litRatio*2,0,1);
+  const shops=lowest&&near?st.shops:null;
   // near buildings get chamfered vertical corners: each wall stops k short of the corner and an
   // angled face (in the wall colour, plain) closes the gap, so corners catch the light as a strip
   // instead of meeting on a knife edge; ledges wrap round them
   const k=near?clamp(Math.min(w,h)*.03,2,5.5):0;
   const sides=[[0,-1,x+k,y,x+w-k,y,b.g00,b.g10],[0,1,x+w-k,y+h,x+k,y+h,b.g11,b.g01],[-1,0,x,y+h-k,x,y+k,b.g01,b.g00],[1,0,x+w,y+k,x+w,y+h-k,b.g10,b.g11]];
+  const plinth=lowest&&near&&(b.kind==='block'),stone=b.house?'#a19d94':shade(b.color,.7);
   if(k){
     const qcol=rgbaColor(shade(b.color,.95)),corners=[[x,y,-1,-1,b.g00],[x+w,y,1,-1,b.g10],[x+w,y+h,1,1,b.g11],[x,y+h,-1,1,b.g01]];
     for(const[cx,cy,sx,sy,g]of corners){
@@ -2167,7 +2194,9 @@ function facadeSection(b,c,night,near,sec,lowest){
       const mul=shadeN(nx,ny,0);
       if(lowest&&base-g>.4)worldPolyT([{...A,z:g,u:0,v:g},{...B,z:g,u:k,v:g},{...B,z:base,u:k,v:base},{...A,z:base,u:0,v:base}],col,mul*.72,T.concrete,0,64/60,64/60);
       worldPolyT([{...A,z:z0,u:0,v:z0},{...B,z:z0,u:k*1.41,v:z0},{...B,z:z1,u:k*1.41,v:z1},{...A,z:z1,u:0,v:z1}],qcol,mul,T.concrete,0,64/60,64/60);
-      if(lowest&&b.kind==='block')for(let fl=1;fl<b.levels;fl++){   // the string courses, round the corner
+      if(plinth){const o=.7,PA=zz=>({x:A.x+sx*o,y:A.y+sy*o*.41,z:zz}),PB=zz=>({x:B.x+sx*o*.41,y:B.y+sy*o,z:zz});
+        worldPolyT([PA(base-.5),PB(base-.5),PB(base+4.5),PA(base+4.5)],stone,mul*.95,T.concrete,0,64/40,64/40);}
+      if(lowest&&b.kind==='block'&&!b.house)for(let fl=1;fl<b.levels;fl++){   // the string courses, round the corner
         // the walls' courses stand 1.1 out; the corner piece joins them where their outer lines meet its own
         const z=base+fl*29-.6,PA=zz=>({x:A.x+sx*1.1,y:A.y+sy*.456,z:zz}),PB=zz=>({x:B.x+sx*.456,y:B.y+sy*1.1,z:zz});
         fp([PA(z),PB(z),PB(z+1.8),PA(z+1.8)],b.cornice,mul*1.06,.4);
@@ -2177,22 +2206,29 @@ function facadeSection(b,c,night,near,sec,lowest){
   }
   for(let si=0;si<4;si++){const sd=sides[si],[nx,ny,x0,y0,x1,y1,ga,gb]=sd;
     if((c.x-x0)*nx+(c.y-y0)*ny<=0)continue;
-    const mul=shadeN(nx,ny,0),u0=nx===0?x0:y0,u1=nx===0?x1:y1;
+    // u runs from the wall's own corner, and the bays are fitted to the wall
+    const Lf=si<2?w:h,fsu=bayFit(Lf),u0=si===0?x0-x:si===1?x+w-x0:si===2?y+h-y0:y0-y,u1=si===0?x1-x:si===1?x+w-x1:si===2?y+h-y1:y1-y;
+    const mul=shadeN(nx,ny,0),shop=!!(shops&&shops[si]),zf=shop?Math.max(z0,base+29):z0;
     if(lowest&&base-Math.min(ga,gb)>.4)worldPolyT([{x:x0,y:y0,z:ga,u:u0,v:ga},{x:x1,y:y1,z:gb,u:u1,v:gb},{x:x1,y:y1,z:base,u:u1,v:base},{x:x0,y:y0,z:base,u:u0,v:base}],col,mul*.72,T.concrete,0,64/60,64/60);
-    toneLevel=lightToneOf(b);worldPolyT([{x:x0,y:y0,z:z0,u:u0,v:z0-base},{x:x1,y:y1,z:z0,u:u1,v:z0-base},{x:x1,y:y1,z:z1,u:u1,v:z1-base},{x:x0,y:y0,z:z1,u:u0,v:z1-base}],col,mul,ftex,0,fsu,fsv,b.fou,b.fov,emitMul);toneLevel=0;
+    toneLevel=lightToneOf(b);worldPolyT([{x:x0,y:y0,z:zf,u:u0,v:zf-base},{x:x1,y:y1,z:zf,u:u1,v:zf-base},{x:x1,y:y1,z:z1,u:u1,v:z1-base},{x:x0,y:y0,z:z1,u:u0,v:z1-base}],col,mul,ftex,0,fsu,fsv,b.fou,b.fov,emitMul);toneLevel=0;
     if(!lowest)continue;
-    if(near&&b.kind==='block'){
+    const wl=Math.hypot(x1-x0,y1-y0)||1,ux=(x1-x0)/wl,uy=(y1-y0)/wl;
+    if(near&&b.kind==='block'&&!b.house){
       // projecting string courses between floors break up the flat box silhouette
-      const wl=Math.hypot(x1-x0,y1-y0)||1,ee=k?.46:1.1,ex=(x1-x0)/wl*ee,ey=(y1-y0)/wl*ee,ox=nx*1.1,oy=ny*1.1;   // (chamfered: meet the corner piece's course)
-      for(let fl=1;fl<b.levels;fl++){
+      const ee=k?.46:1.1,ex=ux*ee,ey=uy*ee,ox=nx*1.1,oy=ny*1.1;   // (chamfered: meet the corner piece's course)
+      for(let fl=shop?2:1;fl<b.levels;fl++){
         const z=base+fl*29-.6,A={x:x0-ex+ox,y:y0-ey+oy},Bp={x:x1+ex+ox,y:y1+ey+oy};
         fp([{...A,z},{...Bp,z},{...Bp,z:z+1.8},{...A,z:z+1.8}],b.cornice,mul*1.06,.4);
         if(c.z>z+1.8)fp([{x:x0-ex,y:y0-ey,z:z+1.8},{x:x1+ex,y:y1+ey,z:z+1.8},{...Bp,z:z+1.8},{...A,z:z+1.8}],b.cornice,shadeN(0,0,1),.4);
         else if(c.z<z)fp([{x:x0-ex,y:y0-ey,z},{x:x1+ex,y:y1+ey,z},{...Bp,z},{...A,z}],b.cornice,mul*.55,.4);
       }
     }
+    // a stone plinth along the foot of the wall (a shopfront has its own stall riser)
+    if(plinth&&!shop){const o=.7,P=(px,py,z)=>({x:px+nx*o,y:py+ny*o,z,u:px*Math.abs(ny)+py*Math.abs(nx),v:z});
+      worldPolyT([P(x0,y0,base-.5),P(x1,y1,base-.5),P(x1,y1,base+4.5),P(x0,y0,base+4.5)],stone,mul*.95,T.concrete,0,64/40,64/40);
+      if(c.z>base+4.5)fp([{x:x0,y:y0,z:base+4.5},{x:x1,y:y1,z:base+4.5},P(x1,y1,base+4.5),P(x0,y0,base+4.5)],stone,shadeN(0,0,1),.3);}
     if(b.kind==='garage'&&b.mech&&si===b.mech.doorSide){
-      const ux=(x1-x0)/(Math.hypot(x1-x0,y1-y0)||1),uy=(y1-y0)/(Math.hypot(x1-x0,y1-y0)||1),wl=Math.hypot(x1-x0,y1-y0),ox=nx*.5,oy=ny*.5;
+      const ox=nx*.5,oy=ny*.5;
       const P=(a,z,o=1)=>({x:x0+ux*a+ox*o,y:y0+uy*a+oy*o,z,u:a,v:z-base});
       for(const[a0,a1]of[[wl*.12,wl*.45],[wl*.55,wl*.88]]){
         emitLevel=night?140:0;fp([P(a0,base),P(a1,base),P(a1,base+18),P(a0,base+18)],'#17191c',1,1);emitLevel=0;
@@ -2203,18 +2239,52 @@ function facadeSection(b,c,night,near,sec,lowest){
       fp([P(wl*.47,base+33,3),P(wl*.53,base+33,3),P(wl*.53,base+38,3),P(wl*.47,base+38,3)],'#f2f2ea',mul,2);
       fp([P(wl*.44,base+34.8,3),P(wl*.56,base+34.8,3),P(wl*.56,base+36.2,3),P(wl*.44,base+36.2,3)],'#f2f2ea',mul,2);emitLevel=0;
     }
-    if(b.shop&&near&&(!b.fill||si===b.front)){
-      const ox=nx*.5,oy=ny*.5,X0=x0+ox,Y0=y0+oy,X1=x1+ox,Y1=y1+oy;
-      worldPolyT([{x:X0,y:Y0,z:base,u:u0,v:0},{x:X1,y:Y1,z:base,u:u1,v:0},{x:X1,y:Y1,z:base+13,u:u1,v:13},{x:X0,y:Y0,z:base+13,u:u0,v:13}],SHOP_COL,mul,T.shopfront,1,64/48,64/13,b.fou,0,1);
-      emitLevel=night?150:0;
-      if(b.units>1){const n=b.units;for(let i=0;i<n;i++){const t0=i/n,t1=(i+1)/n,ax=X0+(X1-X0)*t0+ox,ay=Y0+(Y1-Y0)*t0+oy,bx=X0+(X1-X0)*t1+ox,by=Y0+(Y1-Y0)*t1+oy;
-        fp([{x:ax,y:ay,z:base+13},{x:bx,y:by,z:base+13},{x:bx,y:by,z:base+17},{x:ax,y:ay,z:base+17}],UNIT_SIGNS[(b.id+i*3)%UNIT_SIGNS.length],mul,1.5);
-        if(i)fp([{x:ax-ox*.2,y:ay-oy*.2,z:base},{x:ax+(X1-X0)*.006,y:ay+(Y1-Y0)*.006,z:base},{x:ax+(X1-X0)*.006,y:ay+(Y1-Y0)*.006,z:base+13},{x:ax,y:ay,z:base+13}],b.cornice,mul,1.6);}}
-      else fp([{x:X0+ox,y:Y0+oy,z:base+13},{x:X1+ox,y:Y1+oy,z:base+13},{x:X1+ox,y:Y1+oy,z:base+16},{x:X0+ox,y:Y0+oy,z:base+16}],b.sign,mul,1.5);
-      emitLevel=0;
-      if(b.awning){const ax=nx*9,ay=ny*9;fp([{x:X0,y:Y0,z:base+12.5},{x:X1,y:Y1,z:base+12.5},{x:X1+ax,y:Y1+ay,z:base+9},{x:X0+ax,y:Y0+ay,z:base+9}],b.awning,shadeN(nx*.5,ny*.5,.85),1);}
+    if(shop)shopfront(b,c,night,x0,y0,ux,uy,wl,nx,ny,mul,si);
+  }
+}
+// A shopfront (v17.8), the full ground floor of the wall: split into units (a shop is 5-8 m),
+// each with a polished stall riser, display glass on slim mullions, a recessed glazed door, a
+// fascia with the shop's name (lit at night) and, on some, a fabric awning at 2.1-2.4 m with a
+// valance. Stone piers part the units and a cornice caps the ground floor.
+const SHOP_DOOR='#3b4044',FASCIA_TRIM='#2a2d30',SHOP_TONES=[0,2,3,4,11,0,3,2,5];
+function shopfront(b,c,night,x0,y0,ux,uy,wl,nx,ny,mul,si){
+  const base=b.base,hs=k=>hash3(b.id,k*7+si,173);
+  const n=b.units>1&&b.fill?b.units:clamp(Math.round(wl/(64+hs(1)*20)),1,8),uw=wl/n;
+  const P=(a,o,z)=>({x:x0+ux*a+nx*o,y:y0+uy*a+ny*o,z});
+  const Q=(a0,a1,o,z0,z1)=>[{...P(a0,o,z0),u:a0,v:z0-base},{...P(a1,o,z0),u:a1,v:z0-base},{...P(a1,o,z1),u:a1,v:z1-base},{...P(a0,o,z1),u:a0,v:z1-base}];
+  for(let i=0;i<n;i++){
+    const a0=i*uw,a1=a0+uw,hu=k=>hash3(b.id,i*13+k+si*101,177);
+    // the unit's display glass: most shops are lit after dark, warm inside (the odd one cool white)
+    const open=night&&hu(6)<.85;
+    toneLevel=SHOP_TONES[Math.floor(hu(7)*SHOP_TONES.length)]<<3;worldPolyT(Q(a0,a1,.5,base,base+24),SHOP_COL,mul,T.shopfront,1,64/48,64/24,(b.id%4)*16,0,open?1:.1);toneLevel=0;
+    // recessed door near one end of the unit: a dark reveal, then the glazed door in its frame
+    const dw=10,da=a0+(hu(1)<.5?uw*.22:uw*.78),dz=base+.6,dh=21.5;
+    fp([P(da-dw/2-1,1.1,dz),P(da+dw/2+1,1.1,dz),P(da+dw/2+1,1.1,dz+dh+1),P(da-dw/2-1,1.1,dz+dh+1)],SHOP_DOOR,mul,1.6);
+    emitLevel=night&&open?150:0;
+    fp([P(da-dw/2+1,1.3,dz+1.5),P(da+dw/2-1,1.3,dz+1.5),P(da+dw/2-1,1.3,dz+dh-1.2),P(da-dw/2+1,1.3,dz+dh-1.2)],night&&open?'#f3dfb4':'#55626b',mul,1.8);emitLevel=0;
+    fp([P(da-dw/2+1.5,1.5,dz+10),P(da+dw/2-1.5,1.5,dz+10),P(da+dw/2-1.5,1.5,dz+10.8),P(da-dw/2+1.5,1.5,dz+10.8)],'#b9bcbd',mul,2);   // push bar
+    // fascia with the name, picked from the sign rows; the letters light at night
+    const row=Math.floor(hu(2)*16),scol=UNIT_SIGNS[Math.floor(hu(3)*UNIT_SIGNS.length)];
+    fp([P(a0,.6,base+24),P(a1,.6,base+24),P(a1,.6,base+24.6),P(a0,.6,base+24.6)],FASCIA_TRIM,mul,1.4);
+    emitLevel=night?(open?230:90):0;
+    worldPolyT([{...P(a0+1.5,.9,base+24.6),u:uw-3,v:0},{...P(a1-1.5,.9,base+24.6),u:0,v:0},{...P(a1-1.5,.9,base+28.4),u:0,v:3.8},{...P(a0+1.5,.9,base+28.4),u:uw-3,v:3.8}],scol,mul,T.signText,1.5,64/(uw-3),4/3.8,0,row*4,1);
+    emitLevel=0;
+    // a pier between this unit and the next, and at the ends
+    for(const a of i?[a0]:[0,wl])worldBox(P(a,.9,0),Math.atan2(uy,ux),3.2,1.8,base,base+29,b.cornice,null,T.concrete,64/40);
+    if(i===n-1)worldBox(P(wl,.9,0),Math.atan2(uy,ux),3.2,1.8,base,base+29,b.cornice,null,T.concrete,64/40);
+    // awning: fabric from 2.4 m at the wall out 1.4 m and down to 2.1 m, a valance, closed ends
+    if(hu(4)<.55){
+      const acol=b.awning||['#a8473b','#2f5f6f','#3f6a46','#c49a3e','#5b4a7a','#7a2f3a'][Math.floor(hu(5)*6)],e0=a0+2,e1=a1-2,zt=base+24,zb=base+21,o=14;
+      fp([P(e0,1,zt),P(e1,1,zt),P(e1,o,zb),P(e0,o,zb)],acol,shadeN(nx*.55,ny*.55,.83),1.6);
+      if(c.z<zb)fp([P(e0,o,zb),P(e1,o,zb),P(e1,1,zt),P(e0,1,zt)],shade(acol,.6),.55,1.6);   // its underside
+      fp([P(e0,o,zb-2.6),P(e1,o,zb-2.6),P(e1,o,zb),P(e0,o,zb)],shade(acol,.85),mul,1.7);       // valance
+      for(const e of[e0,e1])fp([P(e,1,zt),P(e,o,zb),P(e,o,zb-2.6),P(e,1,zb-2.6+.4)],shade(acol,.78),shadeN(ux*(e===e0?-1:1),uy*(e===e0?-1:1),0),1.6);
     }
   }
+  // the cornice over the ground floor
+  const e=1.6;fp([P(-e,2.2,base+28.6),P(wl+e,2.2,base+28.6),P(wl+e,2.2,base+30.4),P(-e,2.2,base+30.4)],b.cornice,mul*1.05,1.2);
+  if(c.z>base+30.4)fp([P(-e,0,base+30.4),P(wl+e,0,base+30.4),P(wl+e,2.2,base+30.4),P(-e,2.2,base+30.4)],b.cornice,shadeN(0,0,1),1.2);
+  else if(c.z<base+28.6)fp([P(-e,0,base+28.6),P(wl+e,0,base+28.6),P(wl+e,2.2,base+28.6),P(-e,2.2,base+28.6)],b.cornice,mul*.5,1.2);
 }
 // Gable roof along the longer side: two tiled slopes, two gable ends in the wall colour, deep eaves.
 function pitchedRoof(b,st,c){
@@ -2234,6 +2304,23 @@ function pitchedRoof(b,st,c){
   }
   // fascia under the eaves
   if(c.z<z)worldPolyT([{x:X0,y:Y0,z},{x:X1,y:Y0,z},{x:X1,y:Y1,z},{x:X0,y:Y1,z}],shade(b.color,.55),.6,null,0);
+  // (v17.8) each gable end: rake boards up both slopes and a louvred vent under the apex
+  const trim=b.house&&!b.terrace?'#ecebe6':shade(b.color,.86),hb=hash3(b.id,12,71);
+  for(const e of[0,1]){
+    const nx=alongX?(e?1:-1):0,ny=alongX?0:(e?1:-1),gx=alongX?(e?x+w:x):0,gy=alongX?0:(e?y+h:y);
+    if((c.x-(alongX?gx:x+w/2))*nx+(c.y-(alongX?y+h/2:gy))*ny<=0)continue;
+    const mul=shadeN(nx,ny,0),G=(t,zz,o=.5)=>alongX?{x:gx+nx*o,y:Y0+(Y1-Y0)*t,z:zz}:{x:X0+(X1-X0)*t,y:gy+ny*o,z:zz};
+    for(const[t0,t1]of[[0,.5],[1,.5]]){const za=t0===.5?zr:z,zb=t1===.5?zr:z,ro=o-.3;fp([G(t0,za-2.2,ro),G(t1,zb-2.2,ro),G(t1,zb+.2,ro),G(t0,za+.2,ro)],trim,mul,1.3);}
+    const vz=top+rh*.42,vw=Math.min(rh*.5,9);
+    fp([G(.5-vw/2/(alongX?h+2*o:w+2*o),vz-vw*.4,.7),G(.5+vw/2/(alongX?h+2*o:w+2*o),vz-vw*.4,.7),G(.5+vw/2/(alongX?h+2*o:w+2*o),vz+vw*.4,.7),G(.5-vw/2/(alongX?h+2*o:w+2*o),vz+vw*.4,.7)],trim,mul,1.4);
+    for(let k=0;k<3;k++){const zz=vz-vw*.28+k*vw*.22,hw=(vw/2-1)/(alongX?h+2*o:w+2*o);fp([G(.5-hw,zz,.9),G(.5+hw,zz,.9),G(.5+hw,zz+vw*.1,.9),G(.5-hw,zz+vw*.1,.9)],'#3a3f43',mul,1.5);}
+  }
+  // a brick chimney through the ridge near one end, on most houses
+  if(b.house&&hb<.7){
+    const t=hb<.35?.2:.8,cx=alongX?x+w*t:x+w/2,cy=alongX?y+h/2:y+h*t,cw=7,cd=9;
+    worldBox({x:cx,y:cy},alongX?0:Math.PI/2,cw,cd,top,zr+13,'#8c5e4a','#5a3f33',T.concrete,64/30);
+    worldBox({x:cx,y:cy},alongX?0:Math.PI/2,cw+1.6,cd+1.6,zr+13,zr+14.4,'#9d9a92','#8a877f');
+  }
 }
 // A building far off: one block in the far facade (its windows where the near facade has them),
 // a gable for a house. The same block the far layer draws, so handing over is seamless.
@@ -3269,24 +3356,51 @@ function drawDeck(b,c,night,near){
 // Doors with entrance steps on the street side; columns for banks; mall canopy and signs.
 function drawEntrance(b,c,night){
   const si=b.front;if(si===undefined)return;
-  const[nx,ny]=SIDE_N[si],{x,y,w,h,base}=b,along=si<2?w:h;
+  const[nx,ny]=SIDE_N[si],{x,y,w,h,base}=b,along=si<2?w:h,st=b.style||buildingStyle(b);
   if((c.x-(x+w/2))*nx+(c.y-(y+h/2))*ny<=0)return;
-  const ux=si<2?1:0,uy=si<2?0:1,ex=si<2?x+w/2:(si===2?x:x+w),ey=si<2?(si===0?y:y+h):y+h/2,mul=shadeN(nx,ny,0);
+  const shopFront=!!(st.shops&&st.shops[si]);
+  if(shopFront&&!b.mall&&!b.bank&&!b.store)return;   // the shopfront has its own doors
+  // (v17.8) the door goes between two bays of windows, not over one: the bays are fitted to the wall
+  const nb=baysOf(along),shift=b.mall||b.bank||nb%2===0?0:(along/nb)*.5*(hash3(b.id,9,71)<.5?-1:1);
+  const ux=si<2?1:0,uy=si<2?0:1,ex=(si<2?x+w/2:(si===2?x:x+w))+ux*shift,ey=(si<2?(si===0?y:y+h):y+h/2)+uy*shift,mul=shadeN(nx,ny,0);
   const P=(a,o,z)=>({x:ex+ux*a+nx*o,y:ey+uy*a+ny*o,z});
-  const g=terrainHeight(ex+nx*14,ey+ny*14),rise=Math.max(1.6,base+1.4-g),n=Math.max(2,Math.min(8,Math.ceil(rise/2.1))),sh=rise/n;
-  const sw=b.bank?Math.min(along*.6,70):b.mall?Math.min(along*.3,80):b.house?12:16;
-  const dw=b.bank?14:b.mall?40:b.house?7:9,dh=b.bank?22:b.mall?17:13;
+  const g=terrainHeight(ex+nx*14,ey+ny*14),rise=Math.max(1.6,base+1.4-g),n=Math.max(2,Math.min(8,Math.ceil(rise/1.8))),sh=rise/n;
+  const house=!!b.house,sw=b.bank?Math.min(along*.6,70):b.mall?Math.min(along*.3,80):house?16:22;
+  const dw=b.bank?20:b.mall?40:house?9.5:14,dh=b.bank?30:b.mall?24:house?21:23,zd=base+1.4;
   // steps: each tread a little further out and lower than the last
-  for(let i=0;i<n;i++){const top=base+1.4-i*sh,o=(i+1)*3.1;worldBox({x:ex+nx*o/2,y:ey+ny*o/2},si<2?0:Math.PI/2,sw+i*1.2,o,top-sh,top,'#a8aaa2','#b9bbb2',T.concrete,64/30);}
-  // door
-  if(!b.mall&&!(b.shop&&!b.bank)){
-    fp([P(-dw/2,.6,base+1.4),P(dw/2,.6,base+1.4),P(dw/2,.6,base+1.4+dh),P(-dw/2,.6,base+1.4+dh)],b.bank?'#3a2c1e':'#2b2f33',mul,1.2);
-    fp([P(-dw/2-1,.5,base+1.4),P(-dw/2,.5,base+1.4),P(-dw/2,.5,base+2.4+dh),P(-dw/2-1,.5,base+2.4+dh)],'#d8d4c6',mul,1.3);
-    fp([P(dw/2,.5,base+1.4),P(dw/2+1,.5,base+1.4),P(dw/2+1,.5,base+2.4+dh),P(dw/2,.5,base+2.4+dh)],'#d8d4c6',mul,1.3);
-    fp([P(-dw/2-1,.5,base+1.4+dh),P(dw/2+1,.5,base+1.4+dh),P(dw/2+1,.5,base+2.4+dh),P(-dw/2-1,.5,base+2.4+dh)],'#d8d4c6',mul,1.3);
-    // a little canopy over the door
-    if(!b.bank)fp([P(-dw/2-2,0,base+dh+3),P(dw/2+2,0,base+dh+3),P(dw/2+2,5,base+dh+2),P(-dw/2-2,5,base+dh+2)],b.awning||'#4a5257',shadeN(nx*.4,ny*.4,.9),1.2);
-    emitLevel=night?200:0;fp([P(-1,.7,base+dh+3.6),P(1,.7,base+dh+3.6),P(1,.7,base+dh+5.4),P(-1,.7,base+dh+5.4)],night?'#ffe7b0':'#cfd2c8',mul,1.4);emitLevel=0;
+  for(let i=0;i<n;i++){const top=zd-i*sh,o=(i+1)*3;worldBox({x:ex+nx*o/2,y:ey+ny*o/2},si<2?0:Math.PI/2,sw+i*1.2,o,top-sh,top,'#a8aaa2','#b9bbb2',T.concrete,64/30);}
+  if(!b.mall&&!b.store){
+    // the door in a painted frame: a panelled house door, a glazed pair for a block, oak for a bank
+    const doorCol=b.bank?'#3a2c1e':house?['#7a2a24','#24415e','#2f4a35','#e6e0d2','#5a3b26','#1f2326','#8a6a2a'][Math.floor(hash3(b.id,8,71)*7)]:'#2b3035';
+    const fr=house?'#ecebe6':'#c9c4b8',ft=1.4;
+    fp([P(-dw/2-ft,.55,zd),P(dw/2+ft,.55,zd),P(dw/2+ft,.55,zd+dh+ft),P(-dw/2-ft,.55,zd+dh+ft)],fr,mul,1.2);
+    fp([P(-dw/2,.75,zd),P(dw/2,.75,zd),P(dw/2,.75,zd+dh),P(-dw/2,.75,zd+dh)],doorCol,mul,1.3);
+    if(house){   // two raised panels below, a small light above, a brass knob
+      for(const[z0,z1]of[[zd+2.5,zd+9],[zd+11,zd+15.5]])fp([P(-dw/2+1.6,.9,z0),P(dw/2-1.6,.9,z0),P(dw/2-1.6,.9,z1),P(-dw/2+1.6,.9,z1)],shade(doorCol,1.12),mul,1.4);
+      emitLevel=night?120:0;fp([P(-dw/2+1.8,.9,zd+17),P(dw/2-1.8,.9,zd+17),P(dw/2-1.8,.9,zd+19.5),P(-dw/2+1.8,.9,zd+19.5)],night?'#f0d49a':'#6d7a84',mul,1.4);emitLevel=0;
+      fp([P(dw/2-2.2,1,zd+10),P(dw/2-1.2,1,zd+10),P(dw/2-1.2,1,zd+11),P(dw/2-2.2,1,zd+11)],'#c9a23f',mul,1.5);
+    }else if(!b.bank){   // a pair of glazed leaves and a transom light
+      emitLevel=night?140:0;
+      for(const s0 of[-1,1])fp([P(s0<0?-dw/2+1.2:.6,.9,zd+2),P(s0<0?-.6:dw/2-1.2,.9,zd+2),P(s0<0?-.6:dw/2-1.2,.9,zd+dh-5),P(s0<0?-dw/2+1.2:.6,.9,zd+dh-5)],night?'#e8d7b0':'#5b6870',mul,1.4);
+      fp([P(-dw/2+1,.9,zd+dh-3.6),P(dw/2-1,.9,zd+dh-3.6),P(dw/2-1,.9,zd+dh-1),P(-dw/2+1,.9,zd+dh-1)],night?'#e8d7b0':'#6d7a84',mul,1.4);
+      emitLevel=0;
+    }
+    if(house){
+      // a porch: a small roof on two posts over the step, a light beside the door
+      const pw=dw+10,po=15,zr=zd+dh+4,rc=st.roofCol||'#5f4c44';
+      fp([P(-pw/2,0,zr+3),P(pw/2,0,zr+3),P(pw/2,po,zr),P(-pw/2,po,zr)],rc,shadeN(nx*.4,ny*.4,.9),1.2);
+      fp([P(-pw/2,po,zr-1.4),P(pw/2,po,zr-1.4),P(pw/2,po,zr),P(-pw/2,po,zr)],'#e8e6e0',mul,1.3);   // fascia board
+      if(c.z<zr)fp([P(-pw/2,po,zr-1.4),P(pw/2,po,zr-1.4),P(pw/2,0,zr+1.6),P(-pw/2,0,zr+1.6)],'#d9d6ce',.6,1.2);
+      for(const a of[-pw/2+1.2,pw/2-1.2]){const q=P(a,po-1.2,0),i=Math.floor((po-1.2)/3),foot=i<n?zd-i*sh:terrainHeight(q.x,q.y);   // on the tread under it, or the ground past the steps
+        worldBox(q,si<2?0:Math.PI/2,1.4,1.4,foot,zr-1.4,'#ecebe6');}
+    }else if(!b.bank){
+      // a flat canopy over the door on two slim brackets
+      const cw=dw+10,co=13,zc=zd+dh+3;
+      worldBox(P(0,co/2,0),si<2?0:Math.PI/2,cw,co,zc,zc+1.6,'#5a6166','#6d757a',T.metal,64/30);
+      emitLevel=night?200:0;fp([P(-3,co-.6,zc-.05),P(3,co-.6,zc-.05),P(3,co-3,zc-.05),P(-3,co-3,zc-.05)],night?'#ffe7b0':'#cfd2c8',.9,1.4);emitLevel=0;
+    }
+    // a wall light beside the door
+    emitLevel=night?220:0;const la=dw/2+(house?4:5);fp([P(la-.9,1,zd+15),P(la+.9,1,zd+15),P(la+.9,1,zd+18),P(la-.9,1,zd+18)],night?'#ffe2a0':'#d8d4c6',mul,1.6);emitLevel=0;
   }
   if(b.bank){
     const top=b.top,cn=Math.max(4,Math.round(sw/14));
@@ -4454,7 +4568,7 @@ let GLR = null, glScale = 1, scaleLock = false;   // scaleLock: __pm.scaleLock, 
 function setupRenderer() {
   GLR = null;
   if (rendererPref === 'gpu') { try { GLR = createGLBackend(Object.values(T)); } catch (e) { console.warn('WebGL renderer unavailable', e); GLR = null; } }
-  if (GLR && GLR.setFacadeLayers) GLR.setFacadeLayers(T.facadeBrick.glIndex, T.facadeTower.glIndex, T.facadeIndustrial.glIndex);
+  if (GLR && GLR.setFacadeLayers) GLR.setFacadeLayers(T.facadeBrick.glIndex, T.facadeTower.glIndex, T.facadeIndustrial.glIndex, T.facadeHouse.glIndex);
   if (GLR && GLR.setGroundLayers) GLR.setGroundLayers(T.grass.glIndex, T.gravel.glIndex, [T.grass, T.gravel, T.rock, T.asphalt, T.concrete, T.slabs, T.tiles].reduce((m, t) => m | (1 << t.glIndex), 0));
   $('rendererName').textContent = GLR ? 'GPU · WebGL2' : 'SOFTWARE';
   if (GLR) console.info('Port Meridian renderer:', GLR.renderer);

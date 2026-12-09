@@ -31,7 +31,7 @@ precision highp float; precision highp int; precision mediump sampler2DArray;   
 uniform sampler2DArray uTex; uniform sampler2DArray uMatTex;
 uniform vec3 uLight; uniform vec3 uFog; uniform vec2 uFogRange; uniform vec3 uWarm; uniform int uGlow;
 uniform vec3 uSun; uniform vec2 uAmbDif; uniform vec3 uSky; uniform vec3 uHor; uniform vec3 uSunCol; uniform vec2 uCamXY; uniform float uTime; uniform float uDetail;
-uniform int uGrassL; uniform int uDirtL; uniform int uAnti; uniform vec2 uWet; uniform float uFogLin; uniform ivec3 uFacL;
+uniform int uGrassL; uniform int uDirtL; uniform int uAnti; uniform vec2 uWet; uniform float uFogLin; uniform ivec4 uFacL;
 in vec2 vUV; in vec4 vCol; flat in vec4 vEx; flat in vec4 vMat; in float vD; in vec3 vP;
 out vec4 outColor;
 float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
@@ -89,12 +89,19 @@ void main(){
       pm=0.25; lit=step(hi3(ci.x&3,ci.y&3,31),0.25)*winOn(ci);
     }else if(sty==4){  // car park deck: open floors, lit evenly
       gl4=vec4(0.0,1.0,0.36,0.86); fr4=gl4; gc=vec3(0.2,0.21,0.23); wallV=0.92; frameV=0.92; pm=0.55; lit=0.55;
-    }else{             // brick and render: framed sash windows with sills
-      gl4=vec4(17.0/64.0,47.0/64.0,21.0/64.0,51.0/64.0); fr4=vec4(14.0/64.0,50.0/64.0,15.0/64.0,57.0/64.0); gc=vec3(0.28,0.34,0.45); wallV=0.92; frameV=1.18;
+    }else if(sty==5){  // house siding: one trimmed window to a bay
+      gl4=vec4(24.0/64.0,40.0/64.0,19.0/64.0,48.0/64.0); fr4=vec4(21.0/64.0,43.0/64.0,15.0/64.0,51.0/64.0); gc=vec3(0.3,0.36,0.46); wallV=0.97; frameV=1.26;
+      pm=0.42; lit=step(hi3(ci.x&3,ci.y&3,11),0.42)*winOn(ci);
+    }else{             // brick (v17.8): a pair of tall sash windows to a bay, sills and lintels
+      gl4=vec4(10.0/64.0,28.0/64.0,16.0/64.0,53.0/64.0); fr4=vec4(7.0/64.0,30.0/64.0,12.0/64.0,58.0/64.0); gc=vec3(0.28,0.34,0.45); wallV=0.92; frameV=1.14;
       pm=0.42; lit=step(hi3(ci.x&3,ci.y&3,11),0.42)*winOn(ci);
     }
     float glass=pulse(g.x,w.x,gl4.x,gl4.y)*pulse(g.y,w.y,gl4.z,gl4.w);
     float frame=max(0.0,pulse(g.x,w.x,fr4.x,fr4.y)*pulse(g.y,w.y,fr4.z,fr4.w)-glass);
+    if(sty==1){        // the second window of the pair, 27 texels along
+      float g2=pulse(g.x-27.0/64.0,w.x,gl4.x,gl4.y)*pulse(g.y,w.y,gl4.z,gl4.w);
+      frame=max(frame,max(0.0,pulse(g.x-27.0/64.0,w.x,fr4.x,fr4.y)*pulse(g.y,w.y,fr4.z,fr4.w)-g2)); glass+=g2;
+    }
     c*=wallV*(1.0-glass-frame)+frameV*frame+gc*glass;
     gloss=mix(0.05,sty==2?0.95:0.88,glass);
     // Which windows are lit: up close exactly the texture's; as they shrink below a pixel, groups
@@ -136,7 +143,7 @@ void main(){
     if(mx>1e-24){ float im=inversesqrt(mx); N=normalize(Tg*im*nm.x+Bg*im*nm.y+Nf*nm.z); if(dot(N,Nf)<0.2) N=Nf; }
     gloss=m.b; cav=mix(1.0,m.a,uDetail);
     if(mode==3){ float ev=t.a*vEx.w; int tb=int(vMat.y+0.5); vec3 wc=TONES[min((tb>>3)&15,11)];
-      if(li==uFacL.x||li==uFacL.y||li==uFacL.z){ ivec2 wi=ivec2(floor(vUV*vec2(li==uFacL.y?8.0:4.0,4.0)));
+      if(li==uFacL.x||li==uFacL.y||li==uFacL.z||li==uFacL.w){ ivec2 wi=ivec2(floor(vUV*vec2(li==uFacL.y?8.0:4.0,4.0)));
         ev*=winOn(wi)*(0.8+0.2*hi3(wi.x,wi.y,139)); wc=winCol((tb>>3)&15,(tb&128)!=0,wi); }
       if(ev>0.003){ c=mix(c,wc,ev); emit=max(emit,ev); } }
   }
@@ -337,7 +344,7 @@ export function createGLBackend(textureList) {
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { console.warn('WebGL link error', gl.getProgramInfoLog(prog)); return null; }
   gl.useProgram(prog);
   const U = {}; for (const n of ['uFacL', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uAnti', 'uWet', 'uFogLin']) U[n] = gl.getUniformLocation(prog, n);
-  gl.uniform1i(U.uGrassL, -1); gl.uniform1i(U.uDirtL, 0); gl.uniform1i(U.uAnti, 0); gl.uniform3i(U.uFacL, -1, -1, -1);
+  gl.uniform1i(U.uGrassL, -1); gl.uniform1i(U.uDirtL, 0); gl.uniform1i(U.uAnti, 0); gl.uniform4i(U.uFacL, -1, -1, -1, -1);
   gl.uniform1i(gl.getUniformLocation(prog, 'uTex'), 0); gl.uniform1i(gl.getUniformLocation(prog, 'uMatTex'), 1);
 
   // ---- materials → two RGBA8 texture arrays (colour/mask and normal/gloss/cavity)
@@ -561,7 +568,7 @@ export function createGLBackend(textureList) {
   return {
     setGroundLayers(grass, dirt, anti) { gl.useProgram(prog); gl.uniform1i(U.uGrassL, grass); gl.uniform1i(U.uDirtL, dirt); gl.uniform1i(U.uAnti, anti); },
     // texture layers of the brick, tower and shed facades (their lit windows get winOn)
-    setFacadeLayers(brick, tower, shed) { gl.useProgram(prog); gl.uniform3i(U.uFacL, brick, tower, shed); },
+    setFacadeLayers(brick, tower, shed, house = -1) { gl.useProgram(prog); gl.uniform4i(U.uFacL, brick, tower, shed, house); },
     canvas, tri, line, begin, end,
     setLayer(l) { layer = l ? 1 : 0; },
     set detail(v) { detail = v; }, get detail() { return detail; },
