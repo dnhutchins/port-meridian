@@ -1619,7 +1619,8 @@ function keepFarRecord(rec){
 // The far worker (far-worker.js). If workers aren't available the far layer still has stand-ins,
 // and every town you have been to keeps its real record.
 let farWorker=null,farGen=0,farSeeded=-1,farDensity='full',farWantKey='',farWantAt=0,farMissing=0,farMs=0;
-function farReset(density){FAR_REC.clear();SKYLINE.clear();URB_K.clear();MOIST_Q.clear();worldVer++;farGen++;farDensity=density||'full';farWantKey='';}
+function farReset(density){FAR_REC.clear();SKYLINE.clear();URB_K.clear();MOIST_Q.clear();TERR_REC.clear();CITY_STYLE.clear();   // (all by place: a city built in the same page must not show the last one's ground or styles)
+  worldVer++;farGen++;farDensity=density||'full';farWantKey='';}
 function farWorkerUp(){
   if(farWorker===null){
     try{

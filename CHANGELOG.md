@@ -1,5 +1,16 @@
 # Changelog
 
+## v18.2 — Same city, every time
+
+Two bugs that only showed when you typed a seed on the title screen, plus a spawn fix.
+
+- **A city built after another is the city built fresh.** The title screen builds a random city; typing a seed then built the second city in the same page. Many of the world's lookups (stations, rail lines, lakes, rivers, metros, town outlines, wind farms, byways) were remembered from the first city and never cleared.
+  - Stations stood at the last city's height. A platform could hang 20 to 30 m in the air with its escalators starting nowhere near the ground, or sink below it.
+  - The city could even differ from the same seed loaded from a link. Now every one of those lookups is cleared when a new city is built, and the client drops its recorded terrain cells and city styles too.
+- **You always start at Port Meridian's airport.** The airport car park was only laid out when a downtown street ended within about 260 m of the station. That failed in about 40% of seeds (`olive-comet-40` is one), and you started downtown instead. A metro airport now always gets its car park beside the station, with the airport drive running from the nearest street end, however far.
+- The radar's district name stays on one line (long names such as the international airport ran into the RADAR label).
+- New test: `packages/shared/tests/rebuild.test.mjs` (3).
+
 ## v18.1 — Signs
 
 The cities get their signage, and each city has its own way with it.
