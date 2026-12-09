@@ -172,7 +172,7 @@ export function vehicleHitFence(v, g, L, c, breakIt) {
   if (!F.brk || sp >= F.brk) {
     breakIt(g, L, v.vx, v.vy, sp);
     const k = F.keep; v.speed *= k; v.vx *= k; v.vy *= k;
-    if (F.dmg) v.damage = Math.min(1.6, (v.damage || 0) + F.dmg * clamp(sp / 60, .3, 2));
+    if (F.dmg) { const d = F.dmg * clamp(sp / 60, .3, 2); v.body = Math.min(1, (v.body || 0) + d * 1.5); if (sp > 220) v.damage = Math.min(1.6, (v.damage || 0) + d / 5); }   // (through a fence: dents; only fast enough to hurt the engine a little)
     return true;
   }
   // too slow: push the car back out and take away its speed into the wall

@@ -8,7 +8,7 @@ import { VEHICLE_STATE_FIELDS } from './physics.js';
 import { AIR } from './world.js';
 
 export const SNAPSHOT_KIND = 1;
-export const VEH_REC = 17;   // bytes per vehicle record
+export const VEH_REC = 18;   // bytes per vehicle record
 export const PED_REC = 8;    // bytes per pedestrian record
 export const PLY_REC = 18;   // bytes per player record (includes feet height)
 export const NO_ID = 0xffff;
@@ -36,6 +36,7 @@ export function writeVehicle(view, o, v, ox = 0, oy = 0) {
   view.setUint8(o + 15, (v.occupied || v.driver ? VF.OCCUPIED : 0) | (v.air ? VF.AIR : 0) | (v.service ? VF.SERVICE : 0) | (v.towed ? VF.TOWED : 0) |
     (v.pursuit ? VF.PURSUIT : 0) | (v.derby ? VF.DERBY : 0) | (v.handbrake ? VF.HANDBRAKE : 0) | (v.owner ? VF.OWNED : 0));
   view.setUint8(o + 16, (v.reset || 0) & 255);
+  view.setUint8(o + 17, Math.max(0, Math.min(255, Math.round((v.body || 0) * 255))));
 }
 export function writePed(view, o, p, id, ox = 0, oy = 0) {
   view.setUint16(o, id, true);
@@ -117,7 +118,7 @@ export function decodeSnapshot(buffer) {
     snap.vehicles.push({
       id: view.getUint16(o, true), x: ox + view.getInt16(o + 2, true) / 4, y: oy + view.getInt16(o + 4, true) / 4, a: view.getInt16(o + 6, true) / 32767 * Math.PI,
       z: view.getInt16(o + 8, true) / 8, speed: view.getInt16(o + 10, true) / 8, pitch: view.getInt8(o + 12) / 100, roll: view.getInt8(o + 13) / 100,
-      damage: view.getUint8(o + 14) / 100, flags: view.getUint8(o + 15), reset: view.getUint8(o + 16)
+      damage: view.getUint8(o + 14) / 100, flags: view.getUint8(o + 15), reset: view.getUint8(o + 16), body: view.getUint8(o + 17) / 255
     });
   }
   const nped = view.getUint16(o, true); o += 2;

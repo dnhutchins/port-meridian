@@ -97,8 +97,17 @@ function verticalPhysics(v, cmd, dt, hooks) {
     hooks?.land?.(v, info);
   }
 }
+// Two kinds of damage. Every knock dents the body (v.body, 0..1: paint, panels; looks only). Only a
+// hard hit reaches the engine (v.damage, which slows the car and at 1 wrecks it): a sideswipe or a
+// soft bounce off a kerb or another car costs nothing under the bonnet, a hard one about a fifth of
+// what it used to, and the hardest more than that.
+export const CRASH_HARD = 150;
+export function crashDamage(v, power) {
+  v.body = Math.min(1, (v.body || 0) + power / 2400);
+  if (power > CRASH_HARD) v.damage += power / 5500 * (1 + (power - CRASH_HARD) / 400);
+}
 export function applyCrash(v, power, hooks) {
-  v.damage += power / 1100;
+  crashDamage(v, power);
   hooks?.crash?.(v, power);
 }
 
@@ -276,7 +285,7 @@ export function pushFootOutOfVehicles(P, list) {
 }
 
 // Fields that define a driven vehicle's physical state (sent to its driver for reconciliation).
-export const VEHICLE_STATE_FIELDS = ['x', 'y', 'a', 'vx', 'vy', 'speed', 'steer', 'throttle', 'thr', 'z', 'vz', 'surf', 'pitch', 'roll', 'alt', 'damage', 'airT', 'airX', 'airY', 'airMax', 'bumpCooldown'];
+export const VEHICLE_STATE_FIELDS = ['x', 'y', 'a', 'vx', 'vy', 'speed', 'steer', 'throttle', 'thr', 'z', 'vz', 'surf', 'pitch', 'roll', 'alt', 'damage', 'body', 'airT', 'airX', 'airY', 'airMax', 'bumpCooldown'];
 export function captureVehicleState(v) {
   const o = {}; for (const k of VEHICLE_STATE_FIELDS) o[k] = v[k] ?? 0;
   o.air = !!v.air; o.onRoof = !!v.onRoof; o.airRamp = v.airRamp ?? -1; return o;

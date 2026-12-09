@@ -1,4 +1,4 @@
-# Port Meridian v19.2
+# Port Meridian v19.3
 
 A procedurally generated, GTA III–style world in the browser, playable solo or with friends. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world, on the server and in every browser.
 
@@ -139,7 +139,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v19.2` | Local image tags |
+| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v19.3` | Local image tags |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | Containers are `<prefix>-server` and `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Client and server ports (host mode listens on them directly) |
@@ -173,6 +173,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 ## Upgrading
 
+- **From 19.2 to 19.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `37` (vehicle records grew a byte): client and server must both be 19.3. The world is unchanged: no records to clear.
 - **From 19.1 to 19.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only: nothing to clear.
 - **From 19.0 to 19.1:** extract into a fresh folder, copy `.env.docker` (and music), build, run. The world and protocol (`36`) are unchanged: no records to clear.
 - **From 18.3 to 19.0:** extract into a fresh folder, copy `.env.docker` (and music), build, run. The world changed (generator `33`, protocol `36`): interstates now cross the countryside, lanes, lakes and some farms moved to make room, so client and server must both be 19.0. Clear jump and race records and ghosts once with the sqlite one-liner below.
