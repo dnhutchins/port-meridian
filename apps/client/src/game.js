@@ -1257,7 +1257,7 @@ const RAIL_PIER_NEAR=1600;
 function railFarPiers(L,s0,s1,c,step,minD=0){
   const g=L.g;if(!g)return;
   for(let s=Math.ceil(s0/step)*step;s<s1;s+=step){
-    if(s<L.sA+RAIL.plat||s>L.sB-RAIL.plat)continue;
+    if(s<L.sA+RAIL.plat||s>L.sB-RAIL.plat||W.railModeAt(L,s)!==1)continue;
     const p=W.railPoint(L,s),i=Math.min(g.length-1,Math.max(0,Math.round(s/100))),gz=g[i];
     if(p.z-gz<60)continue;
     const dx=p.x-c.x,dy=p.y-c.y,d=Math.hypot(dx,dy);if(d<minD||d>30000||(d>15000&&Math.round(s/step)%2)||!inFrustumFar(p.x,p.y,60,30000))continue;
@@ -1294,38 +1294,65 @@ function drawRail(c){
   for(const L of lines){
     if(!inFrustumFar(L.box.x+L.box.w/2,L.box.y+L.box.h/2,Math.hypot(L.box.w,L.box.h)/2,R))continue;
     for(const sp of railSpans(L,c,R)){
-      if(sp.band===1){   // far: the deck as a strip and its side, coarser with distance
+      if(sp.band===1){   // far: the deck as a strip with its sides on viaducts, the bed alone at grade, nothing in tunnels
         const mid=W.railPoint(L,(sp.s0+sp.s1)/2),d=Math.hypot(mid.x-c.x,mid.y-c.y),step=d>8000?1600:800;
-        railStrip(L,sp.s0,sp.s1,0,RAIL.half,0,RAIL_DECK,shadeN(0,0,1),step);
-        railWall(L,sp.s0,sp.s1,RAIL.half,-24,0,RAIL_SIDE,step,1);railWall(L,sp.s0,sp.s1,-RAIL.half,-24,0,RAIL_SIDE,step,-1);
+        for(let s=sp.s0;s<sp.s1;s+=step){
+          const s1=Math.min(sp.s1,s+step),m=W.railModeAt(L,(s+s1)/2);if(m===2)continue;
+          if(m===1){railStrip(L,s,s1,0,RAIL.half,0,RAIL_DECK,shadeN(0,0,1),step);railWall(L,s,s1,RAIL.half,-24,0,RAIL_SIDE,step,1);railWall(L,s,s1,-RAIL.half,-24,0,RAIL_SIDE,step,-1);}
+          else railStrip(L,s,s1,0,RAIL.half,0,RAIL_BALLAST,shadeN(0,0,1),step,null,2);
+        }
         railFarPiers(L,sp.s0,sp.s1,c,640);   // out to ~3 km, every other one past 1.5 km (then the deck is a line)
         continue;
       }
       railFarPiers(L,sp.s0,sp.s1,c,320,RAIL_PIER_NEAR);   // between the near piers' reach and DRAW_FAR
-      // near: deck, beams, parapets, ballast and rails; overhead line masts and wires
+      // near, in 200-unit pieces (cut where the line changes from viaduct to grade or tunnel)
       for(let s=sp.s0;s<sp.s1;s+=200){
         const p=W.railPoint(L,s+100);if(!inFrustum(p.x,p.y,160))continue;
-        const s1=Math.min(sp.s1,s+200),d=Math.hypot(p.x-c.x,p.y-c.y),fine=d<450;
-        railStrip(L,s,s1,0,RAIL.half,0,RAIL_DECK,shadeN(0,0,1),fine?100:200,T.concrete);
-        railWall(L,s,s1,RAIL.half,-24,6,RAIL_SIDE,fine?100:200,1);railWall(L,s,s1,-RAIL.half,-24,6,RAIL_SIDE,fine?100:200,-1);
-        railWall(L,s,s1,RAIL.half-3,0,6,RAIL_SIDE,fine?100:200,-1);railWall(L,s,s1,-RAIL.half+3,0,6,RAIL_SIDE,fine?100:200,1);
-        railStrip(L,s,s1,0,-RAIL.half,-24,shade(RAIL_SIDE,.7),.55,fine?100:200);   // the underside
-        for(const t of[-RAIL.track,RAIL.track]){
-          railStrip(L,s,s1,t,16,1.2,RAIL_BALLAST,shadeN(0,0,1),fine?100:200,T.gravel||null,1);
-          if(fine)for(const r of[-7.2,7.2])railStrip(L,s,s1,t+r,.9,2.4,RAIL_STEEL,1.1,100,null,2);
-        }
-        if(d<700){   // catenary: masts every 50 m on the outer edges, arms over the tracks, the contact wires
-          for(let m=Math.ceil(s/500)*500;m<s1;m+=500){
-            for(const side of[-1,1]){const q=W.railPoint(L,m,side*(RAIL.half-6));worldBox(q,Math.atan2(q.ty,q.tx),2.4,2.4,q.z,q.z+72,'#8a9094');
-              const e=W.railPoint(L,m,side*(RAIL.track-12));fp([{x:q.x,y:q.y,z:q.z+66},{x:e.x,y:e.y,z:e.z+66},{x:e.x,y:e.y,z:e.z+68},{x:q.x,y:q.y,z:q.z+68}],'#8a9094',1);}
-          }
-          if(fine)for(const t of[-RAIL.track,RAIL.track])railStrip(L,s,s1,t,.35,56,'#3a3d3f',.9,100);
-        }
+        const e=Math.min(sp.s1,s+200),d=Math.hypot(p.x-c.x,p.y-c.y);
+        let a=s,m=W.railModeAt(L,s+1);
+        for(let q=s+100;q<=e;q+=100){const mq=q<e?W.railModeAt(L,q+1):-1;if(mq===m)continue;railPiece(L,a,Math.min(q,e),m,d);a=q;m=mq;}
       }
     }
+    if(!L._portals){L._portals=[];for(let k=1;k<L.mode.length;k++)if((L.mode[k]===2)!==(L.mode[k-1]===2))L._portals.push({s:L.cum[k],into:L.mode[k]===2});}
+    for(const P of L._portals){const p=W.railPoint(L,P.s);if(Math.hypot(p.x-c.x,p.y-c.y)<Math.max(DRAW_FAR,4000)&&inFrustumFar(p.x,p.y,120,R))drawPortal(L,P.s,P.into);}
   }
   for(const st of W.stationsNear(box,0))if(Math.hypot(st.x-c.x,st.y-c.y)<R)drawStation(st,c,night);
   drawTrains(c,lines,night,R);
+}
+// One piece of near track: on a viaduct the deck (top, beams, parapets, underside); at grade the
+// ballast bed on the graded ground; in a tunnel nothing. Then the tracks and the overhead line.
+function railPiece(L,s,s1,m,d){
+  if(m===2||s1-s<1)return;
+  const fine=d<450,st=fine?100:200;
+  if(m===1){
+    railStrip(L,s,s1,0,RAIL.half,0,RAIL_DECK,shadeN(0,0,1),st,T.concrete);
+    railWall(L,s,s1,RAIL.half,-24,6,RAIL_SIDE,st,1);railWall(L,s,s1,-RAIL.half,-24,6,RAIL_SIDE,st,-1);
+    railWall(L,s,s1,RAIL.half-3,0,6,RAIL_SIDE,st,-1);railWall(L,s,s1,-RAIL.half+3,0,6,RAIL_SIDE,st,1);
+    railStrip(L,s,s1,0,-RAIL.half,-24,shade(RAIL_SIDE,.7),.55,st);   // the underside
+  }else{   // the bed: a ballast shoulder a little proud of the graded ground, sloping off at the edges
+    railStrip(L,s,s1,0,RAIL.half-8,-.6,RAIL_BALLAST,shadeN(0,0,1),st,T.gravel||null,2);
+    railWall(L,s,s1,RAIL.half-8,-W.RAIL.bed-1,-.6,shade(RAIL_BALLAST,.85),st,1);railWall(L,s,s1,-RAIL.half+8,-W.RAIL.bed-1,-.6,shade(RAIL_BALLAST,.85),st,-1);
+  }
+  for(const t of[-RAIL.track,RAIL.track]){
+    railStrip(L,s,s1,t,16,1.2,m===1?RAIL_BALLAST:shade(RAIL_BALLAST,.92),shadeN(0,0,1),st,T.gravel||null,3);
+    if(fine)for(const r of[-7.2,7.2])railStrip(L,s,s1,t+r,.9,2.4,RAIL_STEEL,1.1,100,null,4);
+  }
+  if(d<700){   // catenary: masts every 50 m on the outer edges, arms over the tracks, the contact wires
+    for(let mm=Math.ceil(s/500)*500;mm<s1;mm+=500){
+      for(const side of[-1,1]){const q=W.railPoint(L,mm,side*(RAIL.half-6));worldBox(q,Math.atan2(q.ty,q.tx),2.4,2.4,q.z,q.z+72,'#8a9094');
+        const e=W.railPoint(L,mm,side*(RAIL.track-12));fp([{x:q.x,y:q.y,z:q.z+66},{x:e.x,y:e.y,z:e.z+66},{x:e.x,y:e.y,z:e.z+68},{x:q.x,y:q.y,z:q.z+68}],'#8a9094',1);}
+    }
+    if(fine)for(const t of[-RAIL.track,RAIL.track])railStrip(L,s,s1,t,.35,56,'#3a3d3f',.9,100);
+  }
+}
+// A tunnel portal: a concrete headwall across the cutting with a dark arch-topped opening.
+function drawPortal(L,s,into){
+  const p=W.railPoint(L,s),a=Math.atan2(p.ty,p.tx),f=into?1:-1,nx=-p.ty,ny=p.tx,hw=RAIL.half+40,z=p.z;
+  const P=(lat,up,fwd=0)=>({x:p.x+nx*lat+p.tx*f*fwd,y:p.y+ny*lat+p.ty*f*fwd,z:z+up});
+  worldBox({x:p.x+p.tx*f*6,y:p.y+p.ty*f*6},a,14,2*hw,z-W.RAIL.bed-4,z+118,'#a3a5a0','#9a9c97',T.concrete,64/40);
+  const o=RAIL.half-4,mul=shadeN(-p.tx*f,-p.ty*f,0);
+  worldPolyT([P(-o,0,-1.5),P(o,0,-1.5),P(o,70,-1.5),P(o*.7,88,-1.5),P(-o*.7,88,-1.5),P(-o,70,-1.5)],'#141618',mul,null,3);
+  worldBox({x:p.x-p.tx*f*2,y:p.y-p.ty*f*2},a,6,2*hw+12,z+110,z+122,'#b3b5b0',null,T.concrete,64/40);
 }
 // A station: a deck over the strip with island platforms between the tracks, a long canopy on columns.
 function drawStation(st,c,night){
@@ -3853,7 +3880,8 @@ function desiredCameraPose(){
   const v=viewVeh();rideCam=railNow();if(rideCam&&!rideCam.run)rideCam=null;
   if(rideCam){   // riding: a chase view of the train, the mouse swings it round
     const h=angleWrap(rideCam.a+lookYaw),f=rideCam.focus,dist=560,ht=170;
-    return{x:f.x-Math.cos(h)*dist,y:f.y-Math.sin(h)*dist,z:f.z+ht,yaw:h,pitch:viewPitch-.18,roll:0};
+    const x=f.x-Math.cos(h)*dist,y=f.y-Math.sin(h)*dist;   // (above the land too: in a tunnel the view stays over the hill)
+    return{x,y,z:Math.max(f.z+ht,groundZ(x,y)+90,groundZ(f.x,f.y)+120),yaw:h,pitch:viewPitch-.18,roll:0};
   }
   if(cameraMode==='first'){
     const t=cameraTarget();

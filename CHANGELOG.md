@@ -1,5 +1,18 @@
 # Changelog
 
+## v17.1 — Track on the ground, viaducts in town
+
+The express lines no longer ride high across the whole country. They're up on the viaduct through the towns, at the stations and over roads, and on the ground everywhere else. And you're never left stuck on a platform at the end of a ride.
+
+- **At grade in the country.** Outside towns the track runs on a ballast bed laid on a smoothed line of the land, held to 4%, and the land is graded to it, in cuttings and on embankments with slopes about 1:2.5, the same way the highways are graded. The near view draws the ballast shoulder, both tracks and the overhead line; from far off it's a ballast-coloured strip.
+- **Up where it has to be.** Through every town's footprint, plus a 40 m margin, the line is on the 11 m viaduct with the streets passing under. It's also up at the stations, over every highway and country lane it crosses (a short bridge with its deck 8 m over the road, about 5.6 m of headroom, on embankment approaches), and wherever a road runs close alongside, so the earthworks never cut into a road's bed. It's up as well where it flies over another line (17 m above that line's deck), and across a valley too deep for an embankment (over 7 m). Leaving a town it ramps down to the ground at 4%. On the network around Port Meridian about half the length is at grade; about two thirds of the viaduct is over towns.
+- **Tunnels with portals.** Where a cutting would go deeper than 15 m the line goes into a tunnel, with a concrete portal at each end. The ride camera stays above the hill while you're underground.
+- **Piers only under the viaducts**, out to about 3 km in the distance.
+- **No more stuck on the platform (solo).** In a solo game your browser generates the destination town itself, much more slowly than a server, and arrival used to hold you on the platform until that town's station hall existed. Skipping the ride, where nothing there has loaded at all, made it worse. Now you step off at the hall door if it's there. If not, you're set down on the ground beside the platforms, on the town side of the strip under the station, which is kept clear of roads and buildings.
+- **Smoother streaming.** Each express line is now worked out a step at a time inside the streaming budget, rather than in one go of up to about 0.8 s, including the lanes along it (one at a time). The prefetch also covers lines from stations further away whose track passes nearby. The longest single step is now about 40–80 ms, like the rest of world generation.
+- Tests: a rail test checks that stations are up, that the bed sits on the graded ground (within 0.2 m) wherever the line is at grade, that a good share of the network runs at grade, and that every road crossing is a bridge with clearance. The highway grading test passes again, now that rail earthworks never reach a road.
+- **Protocol 28, generator 26:** client and server must both be 17.1. Clear race and jump records and ghosts (README → Upgrading).
+
 ## v17.0 — High-speed rail between the metros
 
 Express lines now link the big metros, from stations beside their international airports, and you can ride them.

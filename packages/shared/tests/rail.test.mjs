@@ -58,6 +58,36 @@ test('rail: high-speed geometry: wide bends, gentle grades, crossings flown over
   }
 });
 
+test('rail: raised through towns and over roads, at grade on graded land in the country', () => {
+  let grade = 0, total = 0;
+  for (const L of LINES) {
+    for (let k = 1; k < L.pts.length; k++) { const ds = L.cum[k] - L.cum[k - 1]; total += ds; if (L.mode[k] === 0) grade += ds; }
+    // the stations are up on the viaduct
+    assert.equal(L.mode[0], 1); assert.equal(L.mode[L.mode.length - 1], 1);
+    // at grade the land is graded to the bed
+    for (let k = 0; k < L.pts.length; k += 23) if (L.mode[k] === 0 && L.gw[k] === 1) {
+      const p = L.pts[k], d = W.terrainHeight(p.x, p.y) - (L.z[k] - W.RAIL.bed);
+      assert.ok(Math.abs(d) < 2, `${L.name}: the bed sits on the ground at ${p.x | 0},${p.y | 0} (${d.toFixed(1)})`);
+    }
+  }
+  assert.ok(grade / total > .35, `much of the network runs at grade (${Math.round(grade / total * 100)}%)`);
+  // roads go under on bridges, with clearance
+  const L = LINES.find(q => q.bridges > 3);
+  assert.ok(L, 'lines bridge the roads they cross');
+  let checked = 0;
+  for (const H of W.highwaysNear(L.box, 0)) for (let q = 0; q < H.pts.length - 1; q++) for (let k = 0; k < L.pts.length - 1; k++) {
+    const a = L.pts[k], b = L.pts[k + 1], c = H.pts[q], d = H.pts[q + 1];
+    if (Math.abs(a.x - c.x) > 600 || Math.abs(a.y - c.y) > 600) continue;
+    const x1 = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x), x2 = (b.x - a.x) * (d.y - a.y) - (b.y - a.y) * (d.x - a.x), x3 = (d.x - c.x) * (a.y - c.y) - (d.y - c.y) * (a.x - c.x), x4 = (d.x - c.x) * (b.y - c.y) - (d.y - c.y) * (b.x - c.x);
+    if (!(x1 * x2 < 0 && x3 * x4 < 0)) continue;
+    assert.equal(L.mode[k], 1, `${L.name} crosses ${H.name} on a bridge`);
+    const u = x3 / (x3 - x4), px = a.x + (b.x - a.x) * u, py = a.y + (b.y - a.y) * u, deck = L.z[k] + (L.z[k + 1] - L.z[k]) * u;
+    assert.ok(deck - W.terrainHeight(px, py) > 60, `${L.name} clears ${H.name} (${Math.round((deck - W.terrainHeight(px, py)) / 10)} m)`);
+    checked++;
+  }
+  assert.ok(checked > 3, `crossings checked (${checked})`);
+});
+
 test('rail: the timetable runs trains both ways at high speed, and the station has its hall, door and piers', () => {
   const st = W.stationAt(0, 0), L = W.railLine(st, W.stationLinks(st)[0]);
   const nd = W.railNextDeparture(L, st, 600, 0);

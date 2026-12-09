@@ -342,11 +342,14 @@ export function createSim(opts = {}) {
         P.x = p.x; P.y = p.y; P.z = p.z + 12; P.a = Math.atan2(p.ty * run.dir, p.tx * run.dir);
       }
     }
-    if (R.phase === 'arrive') {   // out through the station door once the town there is loaded
-      const d = W.stationDoorOf(R.to);
-      if (!d) { const q = railSpot(L, !R.fromA); P.x = q.x; P.y = q.y; P.z = q.z; return; }
+    if (R.phase === 'arrive') {   // out through the station door, or (its town not built yet, as in a
+      // solo browser that's still generating it) straight down beside the platforms, on the town side
+      // of the strip under the station, which is kept clear of roads and buildings
+      const d = W.stationDoorOf(R.to), st = W.stationByKey(R.to);
       P.rail = null; P.riding = false;
-      P.x = d.door.x + Math.cos(d.door.a) * 30; P.y = d.door.y + Math.sin(d.door.a) * 30; P.a = d.door.a; hop(P);
+      if (d) { P.x = d.door.x + Math.cos(d.door.a) * 30; P.y = d.door.y + Math.sin(d.door.a) * 30; P.a = d.door.a; }
+      else if (st) { const side = st.airport.y + st.airport.h / 2 > st.y ? -1 : 1; P.x = st.x + W.RAIL.plat * .55; P.y = st.y + side * (W.stationWidth(st) / 2 + 60); P.a = side * Math.PI / 2; }
+      hop(P);
       toast(P, `Welcome to ${R.toName}.`);
     }
   }
