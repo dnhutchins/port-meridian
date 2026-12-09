@@ -2245,6 +2245,91 @@ function facadeSection(b,c,night,near,sec,lowest){
     if(shop)shopfront(b,c,night,x0,y0,ux,uy,wl,nx,ny,mul,si);
   }
 }
+// Shop signs that stand out from the wall (v18.1): the barber's pole, the pharmacy's lit green
+// cross, the pawnshop's three balls, and for others now and then a projecting board with the
+// icon of the trade. (`row` is the shop's name in the sign font rows: 0 BAKERY … 15 PIZZA.)
+const SHOP_ICON=['loaf','cup','key',null,'book','shirt','loaf','flower','scissors','cup','apple',null,'bottle','boot',null,'slice'];
+function drawIcon(kind,P,R,col,m){
+  const circ=(cu,cv,r,c,n=12)=>{const q=[];for(let i=0;i<n;i++){const t=i/n*Math.PI*2;q.push(P(cu+Math.cos(t)*r,cv+Math.sin(t)*r));}fp(q,c,m,2.2);};
+  const quad=(pts,c=col)=>fp(pts.map(([u,v])=>P(u,v)),c,m,2.2);
+  switch(kind){
+    case'loaf':{const q=[];for(let i=0;i<=10;i++){const t=i/10*Math.PI;q.push([Math.cos(t)*R,Math.sin(t)*R*.7-R*.2]);}quad(q);break;}
+    case'cup':quad([[-R*.6,-R*.6],[R*.4,-R*.6],[R*.55,R*.5],[-R*.75,R*.5]]);circ(R*.62,0,R*.28,col,8);break;
+    case'key':circ(-R*.5,0,R*.4,col,10);quad([[-R*.2,-R*.12],[R*.8,-R*.12],[R*.8,R*.12],[-R*.2,R*.12]]);quad([[R*.5,-R*.4],[R*.65,-R*.4],[R*.65,0],[R*.5,0]]);break;
+    case'book':quad([[-R*.7,-R*.55],[R*.7,-R*.55],[R*.7,R*.55],[-R*.7,R*.55]]);break;
+    case'shirt':quad([[-R*.45,-R*.7],[R*.45,-R*.7],[R*.45,R*.4],[R*.85,R*.2],[R*.7,R*.65],[R*.25,R*.75],[-R*.25,R*.75],[-R*.7,R*.65],[-R*.85,R*.2],[-R*.45,R*.4]]);break;
+    case'flower':for(let k=0;k<5;k++){const t=k/5*Math.PI*2;circ(Math.cos(t)*R*.42,Math.sin(t)*R*.42+R*.15,R*.28,col,8);}quad([[-R*.06,-R*.9],[R*.06,-R*.9],[R*.06,R*.1],[-R*.06,R*.1]]);break;
+    case'scissors':circ(-R*.45,-R*.45,R*.25,col,8);circ(R*.45,-R*.45,R*.25,col,8);quad([[-R*.35,-R*.3],[-R*.2,-R*.35],[R*.45,R*.8],[R*.3,R*.85]]);quad([[R*.35,-R*.3],[R*.2,-R*.35],[-R*.45,R*.8],[-R*.3,R*.85]]);break;
+    case'apple':circ(0,-R*.1,R*.6,col,12);quad([[0,R*.45],[R*.35,R*.8],[R*.15,R*.85],[-R*.05,R*.55]]);break;
+    case'bottle':quad([[-R*.3,-R*.85],[R*.3,-R*.85],[R*.3,R*.15],[R*.12,R*.4],[R*.12,R*.85],[-R*.12,R*.85],[-R*.12,R*.4],[-R*.3,R*.15]]);break;
+    case'boot':quad([[-R*.5,-R*.6],[R*.8,-R*.6],[R*.8,-R*.25],[0,-R*.15],[-R*.05,R*.7],[-R*.5,R*.7]]);break;
+    case'slice':quad([[-R*.7,R*.6],[R*.7,R*.6],[0,-R*.8]]);break;
+  }
+}
+function shopExtras(b,c,night,P,a0,a1,uw,da,row,scol,ux,uy,nx,ny,mul,hu,open){
+  const base=b.base,near=(P(a0,0,0).x-c.x)**2+(P(a0,0,0).y-c.y)**2<400*400;if(!near)return;
+  const along=Math.atan2(uy,ux);
+  if(row===14){   // the barber's pole: a glass cylinder of red, white and blue stripes beside the door
+    const a=da+(da-a0>uw/2?-9:9);worldBox(P(a,1.2,0),along,1.6,1.4,base+11.5,base+12.2,'#c9c9c4');worldBox(P(a,1.2,0),along,1.6,1.4,base+20.3,base+21,'#c9c9c4');
+    const cols=['#c8231d','#f2f2ee','#1f4f9e','#f2f2ee'];for(let k=0;k<8;k++){const z0=base+12.2+k*1.01;prismW(P(a,1.9,z0),P(a,1.9,z0+1.01),.7,.7,8,[ux,uy,0],cols[(k+Math.floor(performance.now()/350))%4]);}
+    return;
+  }
+  if(row===3){   // the pharmacy's green cross on a bracket, lit
+    const a=a0+uw*.5,o=5.5,z=base+36;worldBox(P(a,o/2,0),Math.atan2(ny,nx),o,.4,z-.2,z+.3,'#3b4044');
+    emitLevel=night||open?230:120;const C=P(a,o,0);for(const[w,h]of[[4.6,1.5],[1.5,4.6]])worldBox(C,along,w,.9,z-h/2,z+h/2,'#1fa34a');emitLevel=0;return;
+  }
+  if(row===11){   // the pawnshop's three gold balls
+    const a=a0+uw*.5,o=5,z=base+36;worldBox(P(a,o/2,0),Math.atan2(ny,nx),o,.4,z,z+.5,'#3b4044');
+    for(const[du,dz]of[[-1.3,-2.6],[1.3,-2.6],[0,-4.8]]){const C=P(a+du,o,z+dz);ellipsoidW(C,[ux,uy,0],[nx,ny,0],1.15,1.15,1.15,8,5,'#d8a838');}return;
+  }
+  const icon=SHOP_ICON[row];if(!icon||hu(8)>.4)return;
+  // a projecting board on a bracket over the pavement, the trade's icon both sides
+  const a=a0+uw*(hu(9)<.5?.15:.85),z0=base+31.5,z1=z0+5,o0=1.4,o1=7.4,om=(o0+o1)/2;
+  worldBox(P(a,o1/2,0),Math.atan2(ny,nx),o1+.6,.35,z1+.4,z1+.9,'#2a2d30');
+  matLevel=4;worldBox(P(a,om,0),Math.atan2(ny,nx),o1-o0,.5,z0,z1,scol);matLevel=0;
+  emitLevel=night&&open?160:0;
+  for(const fs of[1,-1]){const fx=ux*fs,fy=uy*fs,C=P(a,om,0);if((c.x-C.x)*fx+(c.y-C.y)*fy<=0)continue;
+    const rx=fy,ry=-fx;drawIcon(icon,(u,v)=>({x:C.x+rx*u+fx*.32,y:C.y+ry*u+fy*.32,z:(z0+z1)/2+v}),2,'#f4efe0',shadeN(fx,fy,0));}
+  emitLevel=0;
+}
+// Rooftop signs: big letters on a steel frame along the front edge of some downtown roofs, lit at night.
+const ROOF_BRANDS=['MERIDIAN TRUST','HARBORLINE','KESTREL','ORCHID LIFE','PIER 9 CAPITAL','LANTERN','ZEPHYR','SUMMITVIEW HOTEL','THE CANAL HOTEL','BEACON','UNION MUTUAL','FERRYLINE','WHARF 9','EMBER'];
+const ROOF_LIT=['#ff3b3b','#f4f1e6','#3fd0ff','#ffd23a','#ff6fb5','#7dff8a'];
+function drawRoofSign(b,c,night,R=b){
+  const h=k=>hash3(b.id,k,6611);if(h(1)>(b.kind==='tower'?.4:.22))return;
+  const si=b.front??0,[nx,ny]=SIDE_N[si],L=si<2?R.w:R.h,txt=ROOF_BRANDS[Math.floor(h(2)*ROOF_BRANDS.length)];
+  const cx=si<2?R.x+R.w/2:(si===2?R.x:R.x+R.w),cy=si<2?(si===0?R.y:R.y+R.h):R.y+R.h/2,ch=Math.min(b.kind==='tower'?40:22,L*.82/(txt.length*SIGN_FONT_W)),w=textW(txt,ch),top=b.top+1.2;
+  if((c.x-cx)*nx+(c.y-cy)*ny<=0)return;
+  const x=cx-nx*3,y=cy-ny*3,rx=ny,ry=-nx;matLevel=4;
+  for(let k=0;k<=4;k++){const u=-w/2+w*k/4;prismW({x:x+rx*u-nx*1.5,y:y+ry*u-ny*1.5,z:top},{x:x+rx*u-nx*1.5,y:y+ry*u-ny*1.5,z:top+ch*1.5},.45,.45,4,[1,0,0],'#4d5458');}
+  worldBox({x:x-nx*1.5,y:y-ny*1.5},Math.atan2(ry,rx),w,.6,top+ch*1.3,top+ch*1.4,'#4d5458');matLevel=0;
+  const col=night?ROOF_LIT[Math.floor(h(3)*ROOF_LIT.length)]:['#e8e2d0','#c42b2b','#1f4f9e','#d8a838'][Math.floor(h(4)*4)];
+  drawText(txt,x,y,top+ch*.75,[rx,ry,0],[0,0,1],ch,col,night?230:0,1.2);
+}
+// Graffiti: a tag or two low on a wall, chosen once per building. Warehouses get the most, then
+// downtown and uptown walls; houses hardly ever; the front of a building seldom. Each city has its taste.
+const TAG_COLS=['#e04a9a','#38c76a','#2fb4e0','#f08a24','#8a4ae0','#f2f2f2','#e03a2a','#f2d23a','#26282a','#7fe0d0'];
+function tagsOf(b){
+  if(b._tags)return b._tags;const h=k=>hash3(b.id,k,7313),cx=b.x+b.w/2,cy=b.y+b.h/2,st=CITY_STYLE.get(W.townAt(cx,cy))||cityStyle(null);
+  const ak=W.areaKind(cx,cy),p=(b.kind==='warehouse'||b.kind==='garage'?.6:b.house?.03:b.kind==='tower'?.05:ak==='downtown'?.22:.1)*st.tags,out=[];
+  if(h(1)<p)for(let si=0;si<4;si++){
+    const front=si===b.front,shop=b.style&&b.style.shops&&b.style.shops[si];if(shop||front&&h(10+si)>.15||h(20+si)>.55)continue;
+    const L=si<2?b.w:b.h,n=L>140&&h(30+si)<.4?2:1;
+    // a shed's windows are a high band, so its tags can be big; on a wall with windows they stay low, under the sills
+    const shed=b.kind==='warehouse'||b.kind==='garage',wmax=shed?34:13,wmin=shed?18:9;
+    for(let k=0;k<n;k++){const w=Math.min(L*.6,wmin+h(40+si*3+k)*(wmax-wmin));if(w<wmin)continue;out.push({si,u:w/2+4+(L-w-8)*h(50+si*3+k),w,z:shed?2+h(60+si*3+k)*4:.6,t:Math.floor(h(70+si*3+k)*8),col:TAG_COLS[Math.floor(h(80+si*3+k)*TAG_COLS.length)]});}
+  }
+  return b._tags=out;
+}
+function drawTags(b,c){
+  for(const g of tagsOf(b)){
+    const[nx,ny]=SIDE_N[g.si],sx=g.si===0?b.x:g.si===1?b.x+b.w:g.si===2?b.x:b.x+b.w,sy=g.si===0?b.y:g.si===1?b.y+b.h:g.si===2?b.y+b.h:b.y;
+    const tx=g.si===0?1:g.si===1?-1:0,ty=g.si===2?-1:g.si===3?1:0,cx=sx+tx*g.u+nx*.45,cy=sy+ty*g.u+ny*.45;
+    if((c.x-cx)*nx+(c.y-cy)*ny<=0)continue;
+    const rx=ny,ry=-nx,hh=g.w/2,z0=b.base+g.z,u0=(g.t&1)*32,v0=(g.t>>1)*16,P=(u,z)=>({x:cx+rx*u,y:cy+ry*u,z});
+    worldPolyT([{...P(-g.w/2,z0),u:u0,v:v0},{...P(g.w/2,z0),u:u0+32,v:v0},{...P(g.w/2,z0+hh),u:u0+32,v:v0+16},{...P(-g.w/2,z0+hh),u:u0,v:v0+16}],g.col,shadeN(nx,ny,0),T.graffiti,1.4,1,1,0,0,1);
+  }
+}
 // A shopfront (v17.8), the full ground floor of the wall: split into units (a shop is 5-8 m),
 // each with a polished stall riser, display glass on slim mullions, a recessed glazed door, a
 // fascia with the shop's name (lit at night) and, on some, a fabric awning at 2.1-2.4 m with a
@@ -2272,6 +2357,7 @@ function shopfront(b,c,night,x0,y0,ux,uy,wl,nx,ny,mul,si){
     emitLevel=night?(open?230:90):0;
     worldPolyT([{...P(a0+1.5,.9,base+24.6),u:uw-3,v:0},{...P(a1-1.5,.9,base+24.6),u:0,v:0},{...P(a1-1.5,.9,base+28.4),u:0,v:3.8},{...P(a0+1.5,.9,base+28.4),u:uw-3,v:3.8}],scol,mul,T.signText,1.5,64/(uw-3),4/3.8,0,row*4,1);
     emitLevel=0;
+    shopExtras(b,c,night,P,a0,a1,uw,da,row,scol,ux,uy,nx,ny,mul,hu,open);
     // a pier between this unit and the next, and at the ends
     for(const a of i?[a0]:[0,wl])worldBox(P(a,.9,0),Math.atan2(uy,ux),3.2,1.8,base,base+29,b.cornice,null,T.concrete,64/40);
     if(i===n-1)worldBox(P(wl,.9,0),Math.atan2(uy,ux),3.2,1.8,base,base+29,b.cornice,null,T.concrete,64/40);
@@ -2333,6 +2419,7 @@ function drawBuilding(b,c,night,near){
   if(b.deck){drawDeck(b,c,night,near);return;}
   if(b.model){drawModel(b,c,night,near);return;}
   if(near&&b.kind!=='tower'&&b.kind!=='garage'&&(Math.hypot(x+w/2-c.x,y+h/2-c.y)<900))drawEntrance(b,c,night);
+  if(near&&Math.hypot(x+w/2-c.x,y+h/2-c.y)<420)drawTags(b,c);
   // contact darkening where the walls meet the ground
   if(near){const g=6.5,P=(px,py)=>({x:px,y:py});
     for(const q of[[P(x-g,y-g),P(x+w+g,y-g),P(x+w,y),P(x,y)],[P(x+w,y),P(x+w+g,y-g),P(x+w+g,y+h+g),P(x+w,y+h)],[P(x,y+h),P(x+w,y+h),P(x+w+g,y+h+g),P(x-g,y+h+g)],[P(x-g,y-g),P(x,y),P(x,y+h),P(x-g,y+h+g)]])groundPoly(q,.45,'rgba(10,14,18,.24)',2);}
@@ -2346,6 +2433,7 @@ function drawBuilding(b,c,night,near){
     worldBox({x:x+w/2,y:y+h/2},0,uw+3,uh+3,top-3,top+1.2,b.cornice);
     worldPolyT([{x:ux+2,y:uy+2,z:top+1.3},{x:ux+uw-2,y:uy+2,z:top+1.3},{x:ux+uw-2,y:uy+uh-2,z:top+1.3},{x:ux+2,y:uy+uh-2,z:top+1.3}],b.roofCol,shadeN(0,0,1),T.roof,1,64/60,64/60);
     if(near)for(const p of b.props)drawRoofProp(p,inRect(p.x,p.y,{x:ux,y:uy,w:uw,h:uh})?top+1.3:zs+1.1,c);
+    if(near&&W.areaKind(x+w/2,y+h/2)==='downtown')drawRoofSign(b,c,night,{x:ux,y:uy,w:uw,h:uh});
     // crown: a mechanical penthouse with a lit band, or a slim spire
     if(st.crown<.5){worldBox({x:x+w/2,y:y+h/2},0,uw*.45,uh*.45,top+1,top+16,shade(b.color,.75),null,T.metal,64/30);emitLevel=night?200:0;worldBox({x:x+w/2,y:y+h/2},0,uw*.45+.6,uh*.45+.6,top+12,top+14,night?crownCol(b.id):'#8fa2ad');emitLevel=0;}
   }else{
@@ -2354,6 +2442,7 @@ function drawBuilding(b,c,night,near){
     worldBox({x:x+w/2,y:y+h/2},0,w+3,h+3,top-3,top+1.2,b.cornice);
     worldPolyT([{x:x+2,y:y+2,z:top+1.3},{x:x+w-2,y:y+2,z:top+1.3},{x:x+w-2,y:y+h-2,z:top+1.3},{x:x+2,y:y+h-2,z:top+1.3}],b.roofCol,shadeN(0,0,1),T.roof,1,64/60,64/60);
     if(near)for(const p of b.props)drawRoofProp(p,top+1.3,c);
+    if(near&&(b.kind==='tower'||b.levels>=5&&!b.house)&&W.areaKind(x+w/2,y+h/2)==='downtown')drawRoofSign(b,c,night);
   }
   if(b.kind==='tower'){
     worldBox({x:x+w/2,y:y+h/2},0,2,2,top+(st.setback&&st.crown<.5?16:1),top+(st.setback&&st.crown>=.5?60:26),'#596266');
@@ -3911,6 +4000,261 @@ function streamClient(budget){
   // ahead: lakes and rivers worked out in spare time as far as the far terrain reaches (it samples the carved land)
   Object.assign(streamInfo,W.streamWorld(foci,{load:10500,keep:13500,budget,ahead:farReach>20000?62000:20000}));
 }
+// ---- signs (v18.1) -------------------------------------------------------------------------
+// Street names, traffic signs, city limits, billboards and graffiti, all placed in each tab from
+// the unit's own roads (nothing on the wire). Each city has its own way with them: the colour of
+// its street-name blades, whether its signals stand on posts, hang from mast arms or span wires,
+// US or European traffic signs, and how many billboards and tags.
+const SIGNS=[],SIGN_FONT_W=12/14;
+// one line of capitals, centred on (x,y,z), on a face whose right and up are r and up (unit
+// vectors): h is the cap height. Letters come from the font atlas (cutout), in `col`.
+function drawText(str,x,y,z,r,up,h,col,glow=0,bias=1.8){
+  const n=str.length,cw=h*SIGN_FONT_W,x0=-n*cw/2;if(!n)return;
+  emitLevel=glow;
+  for(let i=0;i<n;i++){
+    const c=str.charCodeAt(i)-32;if(c<=0||c>95)continue;
+    const cu=(c&15)*4,cv=(c>>4)*4,a=x0+i*cw,b=a+cw,P=(t,w)=>({x:x+r[0]*t+up[0]*w,y:y+r[1]*t+up[1]*w,z:z+r[2]*t+up[2]*w});
+    worldPolyT([{...P(a,-h/2),u:cu+.5,v:cv+.25},{...P(b,-h/2),u:cu+3.5,v:cv+.25},{...P(b,h/2),u:cu+3.5,v:cv+3.75},{...P(a,h/2),u:cu+.5,v:cv+3.75}],col,1,T.font,bias,1,1,0,0,1);
+  }
+  emitLevel=0;
+}
+const textW=(str,h)=>str.length*h*SIGN_FONT_W;
+// a flat panel facing yaw `a` (its outward normal), centred at (x,y), from z0 to z1, w wide:
+// the face in `col`, the back and edges in `back`. Returns the face's frame for text.
+function signPanel(x,y,a,w,z0,z1,col,back='#8f979a',t=.5){
+  const nx=Math.cos(a),ny=Math.sin(a),rx=ny,ry=-nx;   // (the face's right as you look at it)
+  matLevel=4;worldBox({x:x-nx*t/2,y:y-ny*t/2},Math.atan2(ry,rx),w,t,z0,z1,back);matLevel=0;
+  const P=(u,z)=>({x:x+rx*u+nx*.06,y:y+ry*u+ny*.06,z});
+  fp([P(-w/2,z0),P(w/2,z0),P(w/2,z1),P(-w/2,z1)],col,shadeN(nx,ny,0),1.2);
+  return{x:x+nx*.1,y:y+ny*.1,r:[rx,ry,0],up:[0,0,1],n:[nx,ny]};
+}
+const signPost=(x,y,g,h,col='#7d8589',r=.55)=>{matLevel=4;prismW({x,y,z:g},{x,y,z:g+h},r,r*.9,6,[1,0,0],col,null,0,true);matLevel=0;};
+// ---- each city's way with signs
+const BLADES=[{bg:'#1d6a3c',fg:'#f3f3ec'},{bg:'#1f4f9e',fg:'#f3f3ec'},{bg:'#6a432a',fg:'#efe5cf'},{bg:'#1b1d1f',fg:'#f3f3ec'},{bg:'#efeee6',fg:'#1b1d1f'},{bg:'#1d6a3c',fg:'#f3f3ec'}];
+const CITY_STYLE=new Map();
+function cityStyle(S){
+  // (a metro's cells are one city: one style, kept under each town's name as well)
+  const key=S?S.metro?S.metro.key:S.name:'country';if(CITY_STYLE.has(key)){const st=CITY_STYLE.get(key);if(S)CITY_STYLE.set(S.name,st);return st;}
+  let h=2166136261;for(const ch of key)h=Math.imul(h^ch.charCodeAt(0),16777619);const H=k=>hash3(h|0,k,7717);
+  const big=!!S&&(S.kind==='city'||!!S.metro),[pm,ps]=!S?[0,0]:big?[.45,.3]:S.kind==='town'?[.25,.25]:[.05,.2];
+  const st={blade:BLADES[Math.floor(H(1)*BLADES.length)],mount:!S?'post':S.metro&&S.metro.key==='M:0:0'?'mast':H(2)<pm?'mast':H(2)<pm+ps?'span':'post',
+    eu:H(3)<.3,yieldT:H(4)<.35,allway:H(5)<.6,pole:['#7d8589','#2c3336','#9a9384','#3d4a3e'][Math.floor(H(6)*4)],
+    bill:!S?.5:big?.6+H(7)*.4:.25+H(7)*.5,tags:!S?.2:.15+H(8)*.85,limits:H(9)<.5?[25,35,40,45]:[30,35,45,50],limitsK:[40,50,60,70],
+    pop:S?Math.round((big?60000:S.kind==='town'?9000:1200)*(.6+H(10)*.9)/10)*10:0,founded:1790+Math.floor(H(11)*130)};
+  CITY_STYLE.set(key,st);if(S)CITY_STYLE.set(S.name,st);return st;
+}
+// ---- street names: generated from the road itself, the same in every tab
+const ST_WORDS=['OAK','ELM','MAPLE','CEDAR','BIRCH','WILLOW','ASH','PINE','HAZEL','LINDEN','CHESTNUT','LAUREL','ALDER','JUNIPER','MAGNOLIA','SPRUCE','HICKORY','POPLAR','HARBOR','MILL','MARKET','CHURCH','BRIDGE','CANAL','LAKE','RIVER','ORCHARD','MEADOW','QUARRY','FERRY','BEACON','LANTERN','SUMMIT','VALLEY','GROVE','STATION','UNION','FOUNDRY','WHARF','SPRING','GARDEN','HIGHLAND','PROSPECT','LIBERTY','SHERIDAN','ASHFORD','KESTREL','WREN','FALCON','HERON','SPARROW','CRANE','OSPREY','LARK','CLOVER','THISTLE','HEATHER','FERN','IVY','HOLLY','ROSE','DAISY','PRIMROSE','BRAMBLE'];
+const DT_AVES=['MAIN','MARKET','BROAD','HIGH','FRONT','STATE','CENTRAL','COURT','FEDERAL','WATER','EXCHANGE','CIVIC'];
+const ORD=n=>n+(n%100>10&&n%100<14?'TH':['TH','ST','ND','RD','TH','TH','TH','TH','TH','TH'][n%10]);
+function streetName(r){
+  if(!r)return'';if(r._sn!==undefined)return r._sn;
+  if(r.name)return r._sn=r.name;
+  const a=r.pts[0],b=r.pts[r.pts.length-1],dx=b.x-a.x,dy=b.y-a.y,vert=Math.abs(dy)>Math.abs(dx)*3,horz=Math.abs(dx)>Math.abs(dy)*3;
+  if(r.grid||r.kind==='avenue'||r.kind==='boulevard'){   // grid lines: one name the length of the line
+    const line=vert?Math.round((a.x+b.x)/2/330):Math.round((a.y+b.y)/2/330),hs=hash3(line,vert?1:2,9191);
+    if(r.grid)return r._sn=vert?DT_AVES[Math.floor(hs*DT_AVES.length)]+' ST':ORD(1+((line%14)+14)%14)+' ST';
+    if(vert||horz)return r._sn=(vert?ORD(1+((Math.round((a.x+b.x)/2/2400)%40)+40)%40)+' AVE':ST_WORDS[Math.floor(hs*ST_WORDS.length)]+(r.kind==='boulevard'?' BLVD':' AVE'));
+  }
+  const m=r.pts[r.pts.length>>1],hs=hash3(Math.round(m.x/40),Math.round(m.y/40),8383),w=ST_WORDS[Math.floor(hs*ST_WORDS.length)];
+  const suf=r.ring?'CT':r.wantCul?(hash3(hs*1e6|0,1,3)<.5?'CT':'CL'):r.kind==='bypass'?'PKWY':r.kind==='avenue'?'AVE':r.kind==='boulevard'?'BLVD':['ST','RD','LN','DR','WAY','PL','ST','RD'][Math.floor(hash3(hs*1e6|0,2,3)*8)];
+  return r._sn=w+' '+suf;
+}
+// ---- placing them: per unit, from its roads and junctions
+function addSigns(u){
+  const st=cityStyle(u.S),seen=new Set(),rr=unitRng(u,0x5167),R=i=>W.roadPaths[i],add=o=>SIGNS.push({...o,_u:u});
+  const right=(dx,dy)=>[-dy,dx];   // a driver's right
+  const spot=(x,y,pad=4)=>W.rectClearOfRoads(x-pad,y-pad,pad*2,pad*2,2)&&!W.solidAt(x,y,4,4,groundZ(x,y)+3);
+  // the first clear spot at one of the distances along r, one of the offsets out from its kerb on the right
+  const findSpot=(r,ss,offs,put,dir=1)=>{for(const s0 of ss){if(s0<0||s0>r.len)continue;const P=sampleRoad(r,s0),[rx,ry]=right(P.tx*dir,P.ty*dir),hr=W.halfAt(r,s0);
+    for(const o of offs){const x=P.x+rx*(hr+o),y=P.y+ry*(hr+o);if(spot(x,y,3)){put(P,x,y);return true;}}}return false;};
+  for(const r of u.roads){
+    if(!r||r.foreign||r.kind==='highway'||r.kind==='country')continue;
+    const sig=r.signals||[];
+    for(const j of r.junctions||[]){
+      const o=R(j.to);if(!o||o.kind==='highway'||o===r)continue;
+      const P=sampleRoad(r,j.s),key=Math.round(P.x/60)+','+Math.round(P.y/60);if(seen.has(key))continue;seen.add(key);
+      const sg=sig.find(q=>Math.abs(q.s-j.s)<60),tee=j.end&&(j.s<1||j.s>r.len-1),ring=r.ring||o.ring;
+      if(ring)continue;   // (a cul-de-sac's turning circle: the street's own name serves)
+      const back=tee?(j.s<1?1:-1):(rr()<.5?1:-1),side=rr()<.5?1:-1,ho=W.halfAt(o,j.ts),hr=W.halfAt(r,j.s);
+      // the street-name post on a corner (signal junctions in mast and span cities carry the names overhead)
+      if(!(sg&&st.mount!=='post')&&streetName(r)!==streetName(o)){
+        const x=P.x+P.tx*back*(ho+11)-P.ty*side*(hr+10),y=P.y+P.ty*back*(ho+11)+P.tx*side*(hr+10);
+        if(spot(x,y))add({k:'blade',x,y,a1:Math.atan2(P.ty,P.tx),a2:Math.atan2(-P.tx,P.ty),n1:streetName(r),n2:streetName(o),st});
+      }
+      if(sg)continue;
+      // stop or give way: the end of a T, or every approach of a crossing between equals (else the lesser road's)
+      // (an all-way stop only where two local streets cross, and only in a US-style city; where two
+      // equal main roads cross unsignalled, one of them stops)
+      const minor=r.kind==='local'&&o.kind!=='local'||r.width<o.width-6,equal=r.kind===o.kind,allway=equal&&r.kind==='local'&&st.allway&&!st.eu;
+      const approaches=tee?[back]:allway||minor||equal&&r.index<o.index?[1,-1]:[];
+      for(const b of approaches){
+        const dx=-P.tx*b,dy=-P.ty*b,[rx,ry]=right(dx,dy),x=P.x+P.tx*b*(ho+15)+rx*(hr+6),y=P.y+P.ty*b*(ho+15)+ry*(hr+6);
+        if(spot(x,y))add({k:tee&&st.yieldT&&r.kind==='local'&&!r.wantCul?'yield':'stop',x,y,a:Math.atan2(-dy,-dx),allway:!tee&&allway,st});
+      }
+    }
+    // a dead end: the sign at the mouth of a street that ends in a cul-de-sac
+    if(r.wantCul&&r.len>200)findSpot(r,[70,100,130],[6,9,13],(P,x,y)=>add({k:'deadend',x,y,a:Math.atan2(-P.ty,-P.tx),st}));
+    // speed limits a little way in from each end, facing the traffic that's just turned in
+    if(r.len>520&&!r.ring&&!r.wantCul)for(const e of[0,1]){
+      const s0=e?r.len-170:170,P=sampleRoad(r,s0),dx=e?-P.tx:P.tx,dy=e?-P.ty:P.ty,[rx,ry]=right(dx,dy),hr=W.halfAt(r,s0),x=P.x+rx*(hr+6),y=P.y+ry*(hr+6);
+      const lim=r.kind==='bypass'?3:r.kind==='boulevard'?2:r.kind==='avenue'?1:0;
+      if(rr()<.75&&spot(x,y))add({k:'limit',x,y,a:Math.atan2(-dy,-dx),n:st.eu?st.limitsK[lim]:st.limits[lim],st});
+    }
+  }
+  // zebra crossings: the crossing sign each side, both ways
+  for(const r of u.roads)for(const k of r.crossings||[]){const P=sampleRoad(r,k.s),hr=W.halfAt(r,k.s);for(const sd of[-1,1]){const x=P.x-P.ty*sd*(hr+6),y=P.y+P.tx*sd*(hr+6);if(spot(x,y))add({k:'xing',x,y,a:Math.atan2(P.ty,P.tx),st});}}
+  // the city limits: where each road crosses into the town, facing the way in
+  if(u.S&&u.S.box)for(const r of u.roads){
+    if(!r||r.ring||r.len<300)continue;
+    let prev=null;for(let s0=0;s0<=r.len;s0+=60){const P=sampleRoad(r,s0),inside=W.townInset(u.S,P.x,P.y)>=0;
+      if(prev!==null&&inside!==prev){const d=inside?1:-1;
+        findSpot(r,[s0,s0+d*60,s0-d*60],[10,15,22],(Q,x,y)=>add({k:'limits',x,y,a:Math.atan2(-Q.ty*d,-Q.tx*d),name:u.S.name,big:r.foreign||r.kind!=='local',st}),d);break;}
+      prev=inside;}
+  }
+  // billboards along the main roads (and highways), set back and angled to the oncoming traffic
+  let last=null;
+  for(const r of u.roads){
+    if(!r||!(r.kind==='avenue'||r.kind==='boulevard'||r.kind==='bypass'||r.kind==='highway'))continue;
+    for(let s0=250+rr()*300;s0<r.len-150;s0+=420+rr()*500){
+      if(rr()>st.bill*.55)continue;
+      const P=sampleRoad(r,s0),sd=rr()<.5?1:-1,off=W.halfAt(r,s0)+38+rr()*25,x=P.x-P.ty*sd*off,y=P.y+P.tx*sd*off;
+      if(last&&Math.hypot(last.x-x,last.y-y)<700)continue;
+      if(!W.rectClearOfRoads(x-40,y-40,80,80,6)||W.solidAt(x,y,40,12,groundZ(x,y)+8))continue;
+      // facing back toward the road, turned a little to meet the traffic coming one way
+      const toward=rr()<.5?1:-1,nrm=[P.ty*sd,-P.tx*sd],tw=[P.tx*toward,P.ty*toward],fx=nrm[0]*.82-tw[0]*.57,fy=nrm[1]*.82-tw[1]*.57;
+      add({k:'bill',x,y,a:Math.atan2(fy,fx),ad:Math.floor(hash3(Math.round(x),Math.round(y),4141)*ADS.length),legs:rr()<.5?1:2,st});last={x,y};
+    }
+  }
+}
+function removeSigns(u){dropUnitItems(SIGNS,u);}
+// Billboards: invented brands, each with its colours, a logo and a line.
+const ADS=[
+  {brand:'MERIDIAN COLA',line:'TASTE THE HARBOR',bg:'#c42b2b',fg:'#ffffff',acc:'#ffd23a',logo:'disc'},
+  {brand:'KESTREL AIR',line:'FLY THE COAST',bg:'#1e4f9c',fg:'#ffffff',acc:'#ff8a2a',logo:'wing'},
+  {brand:'HOLLOW PINE',line:'SODA SINCE 1922',bg:'#2f6b3f',fg:'#f6f0dc',acc:'#e9c46a',logo:'tree'},
+  {brand:'BRASSWORKS',line:'BEER WITH BACKBONE',bg:'#2a2421',fg:'#f2c14e',acc:'#c97b2a',logo:'stripes'},
+  {brand:'ORCHID MOBILE',line:'4 BARS EVERYWHERE',bg:'#6b2f86',fg:'#ffffff',acc:'#ff6fb5',logo:'bars'},
+  {brand:'QUARRY BURGERS',line:'OPEN LATE',bg:'#f2b632',fg:'#2a1a12',acc:'#c0392b',logo:'disc'},
+  {brand:'LANTERN INSURANCE',line:'WE COVER IT',bg:'#f1efe8',fg:'#1d2b45',acc:'#e1a72b',logo:'flame'},
+  {brand:'ZEPHYR MOTORS',line:'DRIVE THE WIND',bg:'#1b1d22',fg:'#e9edf2',acc:'#3fa9f5',logo:'chevron'},
+  {brand:'WHARF 9 RADIO',line:'88.4 FM',bg:'#e85d26',fg:'#ffffff',acc:'#1b1b1b',logo:'waves'},
+  {brand:'MERIDIAN SAVINGS',line:'BUILT TO LAST',bg:'#0f3d3e',fg:'#e8f1ec',acc:'#c9a227',logo:'peak'},
+  {brand:'EMBER COFFEE',line:'ROASTED HERE',bg:'#5a3523',fg:'#f6e7d3',acc:'#e07a3f',logo:'cup'},
+  {brand:'RAVEN TIRES',line:'GRIP THE ROAD',bg:'#f3d23a',fg:'#161616',acc:'#161616',logo:'ring'},
+  {brand:'GOLDEN DOCK CASINO',line:'FEELING LUCKY?',bg:'#141414',fg:'#f2c14e',acc:'#d63a3a',logo:'disc'},
+  {brand:'FERRYLINE',line:'ISLANDS DAILY',bg:'#e9f3f6',fg:'#0d4a6b',acc:'#2a9fd6',logo:'waves'},
+  {brand:'SPARROW SHOES',line:'WALK ON AIR',bg:'#f6b7c6',fg:'#3a1d2b',acc:'#ffffff',logo:'wing'},
+  {brand:'COMET PIZZA',line:'30 MIN OR FREE',bg:'#1c2a6b',fg:'#ffd23a',acc:'#e8452c',logo:'chevron'}
+];
+// a logo in a w×h box at (u0,v0) on a face (P maps face u,v to the world): a handful of flat shapes
+function drawLogo(kind,P,u0,v0,w,h,col,col2,m){
+  const cu=u0+w/2,cv=v0+h/2,R=Math.min(w,h)*.42,circ=(cx,cy,r,c,n=16)=>{const q=[];for(let i=0;i<n;i++){const t=i/n*Math.PI*2;q.push(P(cx+Math.cos(t)*r,cy+Math.sin(t)*r));}fp(q,c,m,2.2);};
+  const quad=(a,b,c,d,col)=>fp([P(...a),P(...b),P(...c),P(...d)],col,m,2.2);
+  switch(kind){
+    case'disc':circ(cu,cv,R,col);circ(cu,cv,R*.55,col2);break;
+    case'ring':circ(cu,cv,R,col);circ(cu,cv,R*.62,col2);break;
+    case'wing':fp([P(cu-R,cv-R*.4),P(cu+R,cv+R*.7),P(cu,cv-R*.1)],col,m,2.2);fp([P(cu-R*.6,cv-R*.75),P(cu+R*.7,cv+R*.15),P(cu-.1*R,cv-R*.45)],col,m,2.25);break;
+    case'tree':fp([P(cu-R*.8,cv-R*.4),P(cu+R*.8,cv-R*.4),P(cu,cv+R)],col,m,2.2);quad([cu-R*.12,cv-R],[cu+R*.12,cv-R],[cu+R*.12,cv-R*.4],[cu-R*.12,cv-R*.4],col);break;
+    case'stripes':for(let k=0;k<3;k++){const o=(k-1)*R*.62;quad([cu-R+o,cv-R],[cu-R*.62+o,cv-R],[cu+R*.62+o*.1,cv+R],[cu+R*.24+o*.1,cv+R],k===1?col2:col);}break;
+    case'bars':for(let k=0;k<4;k++){const x=cu-R+k*R*.55;quad([x,cv-R],[x+R*.38,cv-R],[x+R*.38,cv-R+R*(.6+k*.45)],[x,cv-R+R*(.6+k*.45)],col);}break;
+    case'flame':{const q=[];for(let i=0;i<=12;i++){const t=i/12*Math.PI*2,r=R*(.55+.45*Math.max(0,Math.sin(t)));q.push(P(cu+Math.cos(t)*r*.7,cv+Math.sin(t)*r*(Math.sin(t)>0?1.3:.7)));}fp(q,col,m,2.2);circ(cu,cv-R*.15,R*.25,col2,10);break;}
+    case'chevron':for(let k=0;k<2;k++){const x=cu-R*.7+k*R*.7;fp([P(x,cv-R),P(x+R*.35,cv-R),P(x+R*.9,cv),P(x+R*.35,cv+R),P(x,cv+R),P(x+R*.55,cv)],col,m,2.2);}break;
+    case'waves':for(let k=0;k<3;k++){const y=cv-R*.7+k*R*.7,q=[],q2=[];for(let i=0;i<=8;i++){const x=cu-R+i*R/4,yy=y+Math.sin(i/8*Math.PI*2)*R*.18;q.push(P(x,yy));q2.unshift(P(x,yy+R*.22));}fp([...q,...q2],k===1?col2:col,m,2.2);}break;
+    case'peak':fp([P(cu-R,cv-R*.7),P(cu+R,cv-R*.7),P(cu+R*.25,cv+R*.8),P(cu,cv+R*.35),P(cu-R*.3,cv+R*.6)],col,m,2.2);break;
+    case'cup':quad([cu-R*.6,cv-R*.8],[cu+R*.35,cv-R*.8],[cu+R*.5,cv+R*.45],[cu-R*.75,cv+R*.45],col);circ(cu+R*.62,cv-R*.1,R*.3,col,10);circ(cu+R*.62,cv-R*.1,R*.15,col2,10);
+      for(const x of[-.35,0,.3])quad([cu+R*x,cv+R*.6],[cu+R*(x+.08),cv+R*.6],[cu+R*(x+.16),cv+R*1.0],[cu+R*(x+.08),cv+R*1.0],col);break;
+  }
+}
+// ---- drawing each kind
+const signFace=(x,y,a,z)=>{const nx=Math.cos(a),ny=Math.sin(a),rx=ny,ry=-nx;return(u,v,o=.12)=>({x:x+rx*u+nx*o,y:y+ry*u+ny*o,z:z+v});};
+function regularPoly(P,n,r,rot,col,m,bias,o){const q=[];for(let i=0;i<n;i++){const t=rot+i/n*Math.PI*2;q.push(P(Math.cos(t)*r,Math.sin(t)*r,o));}fp(q,col,m,bias);}
+function pedPicto(P,s,col,m){   // a walking figure, s high, centred
+  const c=(u,v,r)=>{const q=[];for(let i=0;i<10;i++){const t=i/10*Math.PI*2;q.push(P(u+Math.cos(t)*r,v+Math.sin(t)*r,.2));}fp(q,col,m,2.4);};
+  c(s*.05,s*.38,s*.1);fp([P(-s*.08,s*.26,.2),P(s*.12,s*.26,.2),P(s*.1,-s*.05,.2),P(-s*.1,-s*.05,.2)],col,m,2.4);
+  fp([P(-s*.1,-s*.05,.2),P(0,-s*.05,.2),P(-s*.2,-s*.45,.2),P(-s*.3,-s*.42,.2)],col,m,2.4);fp([P(0,-s*.05,.2),P(s*.1,-s*.05,.2),P(s*.28,-s*.42,.2),P(s*.18,-s*.45,.2)],col,m,2.4);
+  fp([P(-s*.05,s*.22,.2),P(s*.02,s*.2,.2),P(s*.26,s*.02,.2),P(s*.2,-s*.02,.2)],col,m,2.4);
+}
+function drawSign(sg,c,night){
+  const g=groundZ(sg.x,sg.y),st=sg.st,d2=(sg.x-c.x)**2+(sg.y-c.y)**2,words=d2<270*270;
+  const front=a=>(c.x-sg.x)*Math.cos(a)+(c.y-sg.y)*Math.sin(a)>0;
+  switch(sg.k){
+    case'blade':{
+      signPost(sg.x,sg.y,g,30,st.pole,.55);
+      for(const[a,name,z]of[[sg.a1,sg.n1,g+29],[sg.a2,sg.n2,g+31.4]]){
+        const w=Math.max(8,textW(name,1.15)+2.2),ca=Math.cos(a),sa=Math.sin(a);
+        matLevel=4;worldBox({x:sg.x+ca*(w/2-1),y:sg.y+sa*(w/2-1)},a,w,.35,z,z+2.1,st.blade.bg);matLevel=0;
+        if(words)for(const sd of[1,-1]){const nx=-sa*sd,ny=ca*sd,r=[ny,-nx,0],cx=sg.x+ca*(w/2-1)+nx*.2,cy=sg.y+sa*(w/2-1)+ny*.2;if((c.x-cx)*nx+(c.y-cy)*ny>0)drawText(name,cx,cy,z+1.05,r,[0,0,1],1.15,st.blade.fg);}
+      }
+      break;}
+    case'stop':{
+      signPost(sg.x,sg.y,g,21,'#8a9296',.4);const P=signFace(sg.x,sg.y,sg.a,g+23),m=shadeN(Math.cos(sg.a),Math.sin(sg.a),0);
+      regularPoly((u,v,o)=>P(u,v,-.15),8,3.7,Math.PI/8,'#9aa1a4',m,1);
+      if(front(sg.a)){regularPoly((u,v,o)=>P(u,v,o),8,3.7,Math.PI/8,'#f4f4ee',m,1.4,.1);regularPoly((u,v,o)=>P(u,v,o),8,3.35,Math.PI/8,'#c3241d',m,1.6,.16);
+        if(words){const T0=P(0,0,.22);drawText('STOP',T0.x,T0.y,T0.z,[Math.sin(sg.a),-Math.cos(sg.a),0],[0,0,1],1.6,'#f8f8f2');}
+        if(sg.allway){const Q=signFace(sg.x,sg.y,sg.a,g+17.6);fp([Q(-2.4,-.9),Q(2.4,-.9),Q(2.4,.9),Q(-2.4,.9)],'#c3241d',m,1.4);if(words){const T0=Q(0,0,.2);drawText('ALL WAY',T0.x,T0.y,T0.z,[Math.sin(sg.a),-Math.cos(sg.a),0],[0,0,1],.75,'#f8f8f2');}}}
+      break;}
+    case'yield':{
+      signPost(sg.x,sg.y,g,20,'#8a9296',.4);const P=signFace(sg.x,sg.y,sg.a,g+22),m=shadeN(Math.cos(sg.a),Math.sin(sg.a),0);
+      regularPoly((u,v,o)=>P(u,v,-.15),3,4.2,-Math.PI/2,'#9aa1a4',m,1);
+      if(front(sg.a)){regularPoly((u,v,o)=>P(u,v,o),3,4.2,-Math.PI/2,'#c3241d',m,1.4,.1);regularPoly((u,v,o)=>P(u,v,o),3,2.7,-Math.PI/2,'#f6f6f0',m,1.6,.16);
+        if(words&&!st.eu){const T0=P(0,.7,.22);drawText('YIELD',T0.x,T0.y,T0.z,[Math.sin(sg.a),-Math.cos(sg.a),0],[0,0,1],.62,'#c3241d');}}
+      break;}
+    case'limit':{
+      signPost(sg.x,sg.y,g,19,'#8a9296',.4);const m=shadeN(Math.cos(sg.a),Math.sin(sg.a),0),R=[Math.sin(sg.a),-Math.cos(sg.a),0],U=[0,0,1];
+      if(st.eu){const P=signFace(sg.x,sg.y,sg.a,g+22);regularPoly((u,v,o)=>P(u,v,-.15),16,3.1,0,'#9aa1a4',m,1);
+        if(front(sg.a)){regularPoly((u,v,o)=>P(u,v,o),16,3.1,0,'#d0261d',m,1.4,.1);regularPoly((u,v,o)=>P(u,v,o),16,2.35,0,'#f6f6f0',m,1.6,.16);if(words){const T0=P(0,0,.22);drawText(String(sg.n),T0.x,T0.y,T0.z,R,U,1.9,'#141414');}}}
+      else{const p=signPanel(sg.x,sg.y,sg.a,4.8,g+18.5,g+24.5,'#f6f6f0');
+        if(front(sg.a)){const Q=signFace(sg.x,sg.y,sg.a,g+18.5);fp([Q(-2.2,.25,.14),Q(2.2,.25,.14),Q(2.2,.45,.14),Q(-2.2,.45,.14)],'#141414',m,1.5);
+          if(words){for(const[t,v,h]of[['SPEED',5.15,.72],['LIMIT',4.25,.72],[String(sg.n),2.1,2.1]]){const T0=Q(0,v,.2);drawText(t,T0.x,T0.y,T0.z,R,U,h,'#141414');}}}}
+      break;}
+    case'deadend':case'xing':{
+      signPost(sg.x,sg.y,g,19,'#8a9296',.4);const m=shadeN(Math.cos(sg.a),Math.sin(sg.a),0),R=[Math.sin(sg.a),-Math.cos(sg.a),0],U=[0,0,1],P=signFace(sg.x,sg.y,sg.a,g+22.5);
+      const draw=a=>{const Pa=signFace(sg.x,sg.y,a,g+22.5),ma=shadeN(Math.cos(a),Math.sin(a),0),Ra=[Math.sin(a),-Math.cos(a),0];
+        if(st.eu){regularPoly((u,v,o)=>Pa(u,v,o),4,3.6,Math.PI/4,'#1f4f9e',ma,1.4,.1);
+          if(sg.k==='xing'){regularPoly((u,v,o)=>Pa(u,v,o),3,2.3,Math.PI/2,'#f6f6f0',ma,1.6,.16);pedPicto((u,v,o)=>Pa(u,v-.3,o+.1),2.1,'#141414',ma);}
+          else{fp([Pa(-.5,-2,.16),Pa(.5,-2,.16),Pa(.5,1.2,.16),Pa(-.5,1.2,.16)],'#f6f6f0',ma,1.6);fp([Pa(-1.8,1.2,.16),Pa(1.8,1.2,.16),Pa(1.8,2,.16),Pa(-1.8,2,.16)],'#d0261d',ma,1.6);}}
+        else{regularPoly((u,v,o)=>Pa(u,v,o),4,4,0,'#141414',ma,1.4,.08);regularPoly((u,v,o)=>Pa(u,v,o),4,3.65,0,'#f3c623',ma,1.5,.12);
+          if(sg.k==='xing')pedPicto((u,v,o)=>Pa(u,v,o+.1),3.6,'#141414',ma);
+          else if(words){for(const[t,v]of[['DEAD',.6],['END',-.7]]){const T0=Pa(0,v,.2);drawText(t,T0.x,T0.y,T0.z,Ra,U,.95,'#141414');}}}};
+      regularPoly((u,v,o)=>P(u,v,-.15),4,st.eu?3.6:4,st.eu?Math.PI/4:0,'#9aa1a4',m,1);
+      if(sg.k==='xing'){if(front(sg.a))draw(sg.a);if(front(sg.a+Math.PI))draw(sg.a+Math.PI);}else if(front(sg.a))draw(sg.a);
+      break;}
+    case'limits':{
+      const w=sg.big?Math.max(34,textW(sg.name,3.2)+8):Math.max(20,textW(sg.name,2.1)+5),h=sg.big?16:10,z0=g+(sg.big?16:12),R=[Math.sin(sg.a),-Math.cos(sg.a),0],U=[0,0,1];
+      const ca=Math.cos(sg.a),sa=Math.sin(sg.a),rx=sa,ry=-ca;for(const sd of[-1,1])signPost(sg.x+rx*sd*(w/2-2),sg.y+ry*sd*(w/2-2),g,h+(z0-g),st.pole,.6);
+      const col=st.eu?'#f4f1e6':sg.big?'#1d6a3c':'#f4f4ee',ink=st.eu?'#141414':sg.big?'#f4f4ee':'#1d6a3c';
+      signPanel(sg.x,sg.y,sg.a,w,z0,z0+h,col);
+      if(front(sg.a)){const Q=signFace(sg.x,sg.y,sg.a,z0),m=shadeN(ca,sa,0);
+        if(st.eu){for(const[a,b]of[[[-w/2+.6,.6],[w/2-.6,1.1]],[[-w/2+.6,h-1.1],[w/2-.6,h-.6]]])fp([Q(a[0],a[1],.14),Q(b[0],a[1],.14),Q(b[0],b[1],.14),Q(a[0],b[1],.14)],'#c3241d',m,1.5);}
+        else fp([Q(-w/2+.5,.5,.13),Q(w/2-.5,.5,.13),Q(w/2-.5,.9,.13),Q(-w/2+.5,.9,.13)],ink,m,1.5);
+        if(d2<600*600){const big=sg.big?3.2:2.1,T0=Q(0,h*.58,.2);drawText(sg.name,T0.x,T0.y,T0.z,R,U,big,ink);
+          const T1=Q(0,h*.24,.2);drawText(st.eu?'EST. '+st.founded:'POP. '+st.pop.toLocaleString('en-US'),T1.x,T1.y,T1.z,R,U,big*.42,ink);}}
+      break;}
+    case'bill':{
+      const ad=ADS[sg.ad],w=120,h=40,z0=g+52,ca=Math.cos(sg.a),sa=Math.sin(sg.a),rx=sa,ry=-ca,R=[rx,ry,0],U=[0,0,1];
+      matLevel=4;
+      for(const sd of sg.legs===1?[0]:[-1,1]){const lx=sg.x+rx*sd*w*.28-ca*2,ly=sg.y+ry*sd*w*.28-sa*2;prismW({x:lx,y:ly,z:g},{x:lx,y:ly,z:z0+4},sg.legs===1?2.6:1.6,sg.legs===1?2.2:1.4,8,[1,0,0],'#6d7478',null,0,true);}
+      worldBox({x:sg.x-ca*3,y:sg.y-sa*3},Math.atan2(ry,rx),w,5,z0-1.2,z0,'#5d6468');   // the catwalk
+      worldBox({x:sg.x-ca*1.4,y:sg.y-sa*1.4},Math.atan2(ry,rx),w+2,2.4,z0,z0+h+1,'#4d5458');matLevel=0;
+      if(front(sg.a)){
+        const Q=signFace(sg.x,sg.y,sg.a,z0),m=shadeN(ca,sa,0),lit=night?120:0,far=d2>950*950;
+        emitLevel=lit;fp([Q(-w/2,.5,.15),Q(w/2,.5,.15),Q(w/2,h,.15),Q(-w/2,h,.15)],ad.bg,m,1.4);
+        drawLogo(ad.logo,(u,v)=>Q(u,v,.3),-w/2+5,5,32,32,ad.acc,ad.bg,m);emitLevel=0;
+        if(!far){const room=w-46,bh=Math.min(9,room/(ad.brand.length*SIGN_FONT_W)),T0=Q(18,h*.62,.35),T1=Q(18,h*.24,.35);
+          drawText(ad.brand,T0.x,T0.y,T0.z,R,U,bh,ad.fg,lit);drawText(ad.line,T1.x,T1.y,T1.z,R,U,Math.min(4.2,room/(ad.line.length*SIGN_FONT_W)),ad.acc===ad.bg?ad.fg:ad.acc,lit);}
+        if(night)for(const sd of[-1,-.33,.33,1]){const L=Q(sd*w*.4,h+5,7);farLight(L.x,L.y,L.z,1.6,'#fff1cc',c,1.2,255);}
+      }
+      break;}
+  }
+}
+function drawSigns(c,night){
+  for(const sg of SIGNS){
+    const r=sg.k==='bill'?1800:sg.k==='limits'?900:520;
+    if((sg.x-c.x)**2+(sg.y-c.y)**2>r*r||!inFrustum(sg.x,sg.y,sg.k==='bill'?80:20))continue;
+    drawSign(sg,c,night);
+  }
+}
 let signalProps=[];
 const unitRng=(u,salt)=>rngFactory(((u.num%4294967296)^salt)>>>0);
 function addStreetDetail(u){
@@ -3920,12 +4264,13 @@ function addStreetDetail(u){
     if(r.kind==='highway'||r.kind==='country')continue;
     for(let s0=90+rr()*200;s0<r.len-40;s0+=300+rr()*320){const p=sampleRoad(r,s0),l=(rr()<.5?-1:1)*r.width*.2;STREET.manholes.push({x:p.x-p.ty*l,y:p.y+p.tx*l,_u:u});}
   }
-  for(const p of u.props){if(p.k==='signal')signalProps.push(p);
+  addSigns(u);
+  for(const p of u.props){if(p.k==='signal'){p._st=cityStyle(u.S);signalProps.push(p);}
     if(p.nx!==undefined)p.side=(p.nx*-Math.sin(p.a)+p.ny*Math.cos(p.a))>=0?1:-1;else p.side=1;}
 }
 function dropUnitItems(arr,u){let j=0;for(const it of arr)if(it._u!==u)arr[j++]=it;arr.length=j;}
-function removeStreetDetail(u){for(const k in STREET)dropUnitItems(STREET[k],u);dropUnitItems(signalProps,u);}
-function clearStreetDetail(){LITTER_Q.length=0;for(const k in STREET)STREET[k].length=0;signalProps.length=0;litterGrid.clear();grimeGrid.clear();litterCount=0;clutterCache.clear();}
+function removeStreetDetail(u){for(const k in STREET)dropUnitItems(STREET[k],u);dropUnitItems(signalProps,u);removeSigns(u);}
+function clearStreetDetail(){LITTER_Q.length=0;for(const k in STREET)STREET[k].length=0;signalProps.length=0;SIGNS.length=0;litterGrid.clear();grimeGrid.clear();litterCount=0;clutterCache.clear();}
 function drawStreetGround(c){
   const d2=(x,y)=>(x-c.x)**2+(y-c.y)**2;
   for(const k of STREET.crossings){
@@ -3953,10 +4298,11 @@ function drawStreetProps(c,night){
   for(const p of signalProps){
     if(d2(p.x,p.y)>1500*1500||!inFrustum(p.x,p.y,50))continue;
     const k=knockOf(p.id);if(k){drawProp(p,propPose(p,k,tt),night);continue;}
-    const g=groundZ(p.x,p.y),S=W.signalOf(p.sig);
-    matLevel=4;prismW({x:p.x,y:p.y,z:g},{x:p.x,y:p.y,z:g+40},1,.8,7,[1,0,0],'#2c3336');matLevel=0;
+    const g=groundZ(p.x,p.y),S=W.signalOf(p.sig),st=p._st||cityStyle(null),pole=st.mount==='post'?'#2c3336':st.pole;
+    matLevel=4;prismW({x:p.x,y:p.y,z:g},{x:p.x,y:p.y,z:g+(st.mount==='post'?40:52)},st.mount==='post'?1:1.5,st.mount==='post'?.8:1.2,8,[1,0,0],pole);matLevel=0;
     drawSignalHead(p.x,p.y,g+29,p.f1,W.signalState(S,tt,0),night);
     drawSignalHead(p.x,p.y,g+17,p.f2,W.signalState(S,tt,1),night);
+    if(S&&st.mount!=='post'&&d2(p.x,p.y)<900*900)signalOverhead(p,S,g,st,tt,night,c);
   }
   W.propsNear(c.x,c.y,780,p=>{
     if(p.k==='lamp'||p.k==='signal')return;
@@ -3964,6 +4310,36 @@ function drawStreetProps(c,night){
     if(d2(x,y)>760*760||!inFrustum(x,y,24))return;
     drawProp(p,pose,night);
   });
+}
+// Signals over the road (v18.1). Mast arms: each corner pole reaches out over one road (the poles
+// alternate, so every approach gets one) with two heads over the lanes and the cross street's
+// name. Span wires: wires from every pole to the middle, the heads and name signs hanging there.
+const SPAN_DONE=new Set();let spanFrame=-1;
+function signalOverhead(p,S,g,st,tt,night,c){
+  const r=W.roadPaths[S.roads[0]],o=W.roadPaths[S.roads[1]];if(!r||!o)return;
+  const P=sampleRoad(r,S.s[0]),Q=sampleRoad(o,S.s[1]),words=(p.x-c.x)**2+(p.y-c.y)**2<300*300;
+  if(st.mount==='mast'){
+    const sx=Math.sign((p.x-P.x)*P.tx+(p.y-P.y)*P.ty),sy=Math.sign(-(p.x-P.x)*P.ty+(p.y-P.y)*P.tx),overR=sx*sy<0;
+    const R=overR?r:o,B=overR?P:Q,face=overR?p.f1:p.f2,axis=overR?0:1,cross=streetName(overR?o:r);
+    const k=(p.x-B.x)*B.tx+(p.y-B.y)*B.ty,fx=B.x+B.tx*k,fy=B.y+B.ty*k,dx=fx-p.x,dy=fy-p.y,dist=Math.hypot(dx,dy)||1,ux=dx/dist,uy=dy/dist,len=dist+R.half*.55,z=g+49;
+    matLevel=4;prismW({x:p.x,y:p.y,z},{x:p.x+ux*len,y:p.y+uy*len,z:z+1.5},.8,.55,6,[0,0,1],st.pole);
+    prismW({x:p.x,y:p.y,z:z-7},{x:p.x+ux*len*.4,y:p.y+uy*len*.4,z},.35,.35,4,[0,0,1],st.pole);matLevel=0;   // the brace
+    for(const t of[dist-R.half*.35,dist+R.half*.3]){const hx=p.x+ux*t,hy=p.y+uy*t;worldBox({x:hx,y:hy},0,.6,.6,z-1.4,z,'#23292c');drawSignalHead(hx,hy,z-12,face,W.signalState(S,tt,axis),night);}
+    const nw=Math.max(10,textW(cross,1.6)+3),t0=dist*.45,cx=p.x+ux*t0,cy=p.y+uy*t0,fn=[Math.cos(face),Math.sin(face)];
+    matLevel=4;worldBox({x:cx,y:cy},Math.atan2(uy,ux),nw,.4,z-4.2,z-.8,st.blade.bg);matLevel=0;
+    if(words&&(c.x-cx)*fn[0]+(c.y-cy)*fn[1]>0)drawText(cross,cx+fn[0]*.3,cy+fn[1]*.3,z-2.5,[fn[1],-fn[0],0],[0,0,1],1.6,st.blade.fg);
+  }else{   // span wire
+    const zt=g+47;matLevel=4;prismW({x:p.x,y:p.y,z:zt},{x:S.x,y:S.y,z:zt-3},.18,.18,4,[0,0,1],'#1c1f21');matLevel=0;
+    if(spanFrame!==frameNo){SPAN_DONE.clear();spanFrame=frameNo;}
+    if(SPAN_DONE.has(S.id))return;SPAN_DONE.add(S.id);
+    worldBox({x:S.x,y:S.y},0,2.2,2.2,zt-6,zt-3,'#23292c');
+    for(const[t,axis,cross]of[[P,0,streetName(o)],[Q,1,streetName(r)]])for(const sd of[-1,1]){
+      const face=Math.atan2(t.ty*sd,t.tx*sd),fx=Math.cos(face),fy=Math.sin(face),hx=S.x+fx*1.6,hy=S.y+fy*1.6;
+      drawSignalHead(hx,hy,zt-16,face,W.signalState(S,tt,axis),night);
+      if(sd>0){const nw=Math.max(10,textW(cross,1.5)+3),nx=S.x+fx*1.2+fy*6,ny=S.y+fy*1.2-fx*6;matLevel=4;worldBox({x:nx,y:ny},Math.atan2(-fx,fy),nw,.4,zt-8,zt-4.6,st.blade.bg);matLevel=0;
+        for(const fs of[1,-1]){const ffx=fx*fs,ffy=fy*fs;if(words&&(c.x-nx)*ffx+(c.y-ny)*ffy>0)drawText(cross,nx+ffx*.3,ny+ffy*.3,zt-6.3,[ffy,-ffx,0],[0,0,1],1.5,st.blade.fg);}}
+    }
+  }
 }
 // One renderer for every prop, upright or mid-tumble: parts are built in a local
 // frame (x = prop facing, y = right, z = up) that the knock pose tilts and lifts.
@@ -4167,6 +4543,7 @@ function drawObjects(c) {
   drawFences(c); drawWrecks(c); drawLotItems(c, night);
   for (const R of RACES) if (inFrustum(R.x, R.y, 120) && dist2(R.x, R.y) < 4000 * 4000) drawRaceFlag(R, c);
   drawStreetProps(c, night);
+  drawSigns(c, night);
   const tt = riding ? towTruck() : null;
   for (const v of vehicles) {
     if (v.hidden) continue;
@@ -5672,5 +6049,5 @@ setStation(0);
 requestAnimationFrame(frame);
 // Exposed for automated play-tests and debugging in the console.
 let stepDt = 1 / 30;
-window.__pm = { set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR ? GLR.postInfo : 'software'; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR ? GLR.triangles : 0; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, ghost, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
+window.__pm = { get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR ? GLR.postInfo : 'software'; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR ? GLR.triangles : 0; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, ghost, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
 })();

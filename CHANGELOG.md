@@ -1,5 +1,34 @@
 # Changelog
 
+## v18.1 — Signs
+
+The cities get their signage, and each city has its own way with it.
+
+- **Each city's style.** Rolled from the town's name, so the same in every game. A metro's cells share one style.
+  - **Street-name blades:** green, blue, brown, black, or white with black letters.
+  - **Signals:** on corner posts; on mast arms reaching over the lanes, with the cross street's name on the arm (Port Meridian); or hung from span wires over the middle of the junction, with name signs hanging beside them.
+  - **Traffic signs:** US style (SPEED LIMIT rectangles, YIELD, ALL WAY plaques, yellow diamonds) or European style (round speed limits with a red ring, blue crossing and no-through-road signs).
+  - **Smaller things:** speed limits of 25/30 to 50; signal pole colour; how many billboards and how much graffiti.
+  Villages mostly keep their signals on posts.
+- **Street names.** Every street has a name, worked out from the road itself:
+  - **Downtown grids:** numbered streets one way (1ST ST, 2ND ST…) and MAIN, MARKET, BROAD, HIGH… the other.
+  - **The metro's avenues:** numbered too (12TH AVE).
+  - **Everything else:** trees, birds, flowers and landmarks with a suffix for the road: ST, RD, LN, DR, WAY or PL; AVE, BLVD or PKWY for the main roads; CT or CL for a cul-de-sac.
+  The names are on a post at a corner of each junction, two blades crossed, or overhead where the signals hang over the road.
+- **Traffic signs.**
+  - **Junctions:** a STOP (or YIELD) at the end of every T-junction; an all-way stop where two local streets cross (US-style cities only); the lesser road stops where a local street crosses a main road.
+  - **Along the roads:** speed limits a little way into each road, facing the traffic that's just turned in; crossing signs either side of every zebra crossing; DEAD END (or NO THROUGH ROAD) at the mouth of every cul-de-sac street.
+  - **City limits:** a sign with the town's name (and POP. or EST.) where each road enters a town; a big one on the main roads and highways.
+- **Billboards** along the main roads and highways, set back and angled to the traffic, on one or two legs with a catwalk, floodlit at night. Sixteen invented brands, each with its colours, a logo and a line: MERIDIAN COLA, KESTREL AIR, HOLLOW PINE soda, ORCHID MOBILE, ZEPHYR MOTORS, WHARF 9 RADIO, COMET PIZZA and more.
+- **Shop signs.**
+  - **Trade signs:** the barber's turning red-white-and-blue pole by the door, the pharmacy's lit green cross, the pawnshop's three gold balls.
+  - **Projecting boards:** other shops now and then hang a board over the pavement with their trade's icon: a loaf, a cup, a key, a book, a shirt, a flower, scissors, an apple, a bottle, a boot, a slice.
+  - **Rooftop signs:** some downtown roofs carry big letters on a steel frame (UNION MUTUAL, HARBORLINE, THE CANAL HOTEL…), lit in colour at night.
+- **Graffiti.** Eight procedural tags (bubble letters, outlines, highlights, drips) in a dozen colours. Big ones on warehouse and garage walls, low ones under the sills on other buildings, rarely on a house or a building's front, never across a shopfront; more in some cities than others.
+- **Text on signs.** A new font atlas lets any sign carry words: street names, limits, brands, town names. The letters are drawn only up close (about 27 m for small signs, 95 m for billboards). Frame cost is about the same as v18.0 (within 1.5% more triangles).
+- Tests: a new client test checks that every word any sign can show is in the font, that each city's style is its own (posts, mast arms and span wires, several blade colours, both sign styles) and shared across a metro, and that street names come out the same each time, with CT or CL for cul-de-sacs.
+- Client-only: protocol 34 and generator 31 are unchanged, so nothing needs clearing.
+
 ## v18.0 — The cars update
 
 Cars and trucks are now something you get into, not a box you vanish into.
