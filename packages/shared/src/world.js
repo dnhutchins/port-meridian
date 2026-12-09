@@ -1884,8 +1884,10 @@ const ORGANIC_PARCELS={
   suburb:[['home',.42],['homeGarage',.22],['messyHome',.04],['playground',.03],['church',.02],['school',.02],['allotment',.02],['court',.02],['trailers',.01],['pitch',.01],['green',.02]],
   residential:[['home',.22],['homeGarage',.06],['messyHome',.04],['terrace',.12],['apartments',.08],['church',.02],['school',.02],['playground',.03],['green',.03],['court',.02],['site',.02],['allotment',.02]],
   uptown:[['apartments',.16],['terrace',.1],['church',.02],['green',.04],['court',.02],['site',.04],['homeGarage',.04]],
-  industrial:[['containers',.12],['storage',.1],['depot',.12],['lumber',.06],['tanks',.05],['site',.04],['trailers',.03]],
-  arterial:[['gas',.12],['strip',.12],['motel',.08],['dealer',.08],['diner',.1],['site',.03]]
+  industrial:[['factory',.14],['logistics',.1],['containers',.08],['depot',.08],['mill',.06],['chemical',.06],['tankfarm',.05],['storage',.05],['lumber',.04],['tanks',.03],['site',.03],['trailers',.02]],
+  arterial:[['gas',.12],['strip',.12],['motel',.08],['dealer',.08],['diner',.1],['site',.03]],
+  // the works round an airport: heavy industry and distribution first
+  airworks:[['factory',.2],['logistics',.14],['chemical',.1],['mill',.08],['tankfarm',.08],['depot',.06],['containers',.05],['storage',.03],['tanks',.03]]
 };
 // Lots in a grid that grows with LOTS (rebuilt if lots were taken back): parcels and plain
 // buildings check against it, so a building never lands on a playground or a patio.
@@ -1923,7 +1925,7 @@ function* addOrganicDistricts(){
         {const q={x:p.x+nx*side*(road.half+160),y:p.y+ny*side*(road.half+160)};
           if(inRect(q.x,q.y,B,-120)&&!inRect(q.x,q.y,dtBox)){
             const dt=districtFor(q.x,q.y),ak=dt.type==='industrial'||inRect(q.x,q.y,yard,150)?'industrial':dt.type;
-            const tab=ORGANIC_PARCELS[road.kind!=='local'&&ak!=='industrial'&&pr()<.35?'arterial':ak];
+            const tab=ORGANIC_PARCELS[road.kind!=='local'&&ak!=='industrial'&&pr()<.35?'arterial':dt.air?'airworks':ak];
             let roll=pr(),type=null;if(tab)for(const[k,w]of tab){if(roll<w){type=k;break;}roll-=w;}
             if(type){
               const front=frontFrom(nx*side,ny*side),{F,D}=parcelSize(type,pr);let made=null;
@@ -1955,6 +1957,7 @@ function* addOrganicDistricts(){
         const highrise=uptown&&rand()>.85;
         const levels=industrial?2+Math.floor(rand()*2):highrise?8+Math.floor(rand()*10):suburb?1+Math.floor(rand()*2):uptown?3+Math.floor(rand()*5):2+Math.floor(rand()*3);
         addBuilding({x:bx,y:by,w:bw,h:bh,color:pick(palettes),levels,roof:rand(),kind:industrial?'warehouse':(highrise?'tower':'block')});
+        if(industrial&&dist.air&&rand()<.5){const b=buildings[buildings.length-1];b.model='factory';b.alongU=true;b.props=[];b.H=80+rand()*40;b.top=b.base+b.H;b.roofCol=pick(['#6a6e70','#5d6466','#7a7468']);}   // the works by an airport: sheds with sawtooth roofs
         if(!industrial&&!suburb&&rand()<.45){
           const w2=130+rand()*130,h2=130+rand()*140,back=(Math.abs(nx)>Math.abs(ny)?bw+w2:bh+h2)*.5+60+rand()*40,c2x=cx+nx*side*back,c2y=cy+ny*side*back;
           if(!overlapsReserved(c2x-w2/2,c2y-h2/2,w2,h2)&&!overlapsBuilding(c2x-w2/2,c2y-h2/2,w2,h2)&&!xOutside(c2x-w2/2,c2y-h2/2,w2,h2)&&!inRect(c2x,c2y,dtBox)&&rectClearOfRoads(c2x-w2/2,c2y-h2/2,w2,h2,26)&&!lotsOverlap({x:c2x-w2/2,y:c2y-h2/2,w:w2,h:h2},6))
@@ -2432,7 +2435,7 @@ function addJunkLot(R,k,fr){
 }
 const STORE_COLS=['#c8b59a','#b7a48d','#9fa8a0','#c4a383','#a9b0b5','#d0c3a8'];
 // most of a kind a settlement gets
-const FILL_CAP={vacant:60,scrap:40,plaza:24,bank:12,church:3,school:2,gas:5,diner:4,motel:2,dealer:2,strip:3,pitch:2,trailers:2,containers:4,storage:3,tanks:2,lumber:2,depot:5,site:6,apartments:14,allotment:4,playground:8,court:8,green:10,messyHome:40};
+const FILL_CAP={factory:8,logistics:6,chemical:3,mill:3,tankfarm:3,vacant:60,scrap:40,plaza:24,bank:12,church:3,school:2,gas:5,diner:4,motel:2,dealer:2,strip:3,pitch:2,trailers:2,containers:4,storage:3,tanks:2,lumber:2,depot:5,site:6,apartments:14,allotment:4,playground:8,court:8,green:10,messyHome:40};
 // city density: full / medium / light / off thin out the generated fill (both sides
 // build with the same setting, so the city still matches).
 const FILL_DENSITIES={full:1,medium:.6,light:.3,off:0};
@@ -2483,7 +2486,8 @@ const FILL_MIX={
   uptown:[['store',.12],['bank',.03],['parking',.14],['apartments',.14],['home',.1],['terrace',.11],['site',.06],['gas',.04],['diner',.03],['church',.03],['plaza',.04],['green',.06],['court',.04],['homeGarage',.03],['vacant',.03]],
   residential:[['home',.3],['homeGarage',.1],['terrace',.1],['messyHome',.05],['apartments',.06],['store',.07],['church',.03],['school',.03],['playground',.05],['court',.03],['gas',.03],['diner',.02],['allotment',.04],['green',.04],['vacant',.03],['bank',.02]],
   suburb:[['home',.36],['homeGarage',.2],['messyHome',.04],['terrace',.03],['playground',.06],['church',.03],['school',.03],['court',.03],['allotment',.05],['store',.05],['gas',.03],['pitch',.03],['trailers',.03],['vacant',.03]],
-  industrial:[['containers',.14],['storage',.11],['depot',.14],['warehouse',.1],['scrap',.12],['lumber',.08],['tanks',.06],['site',.06],['parking',.06],['vacant',.06],['gas',.03],['diner',.04]],
+  industrial:[['factory',.12],['logistics',.09],['chemical',.04],['mill',.04],['tankfarm',.04],['containers',.1],['storage',.07],['depot',.1],['warehouse',.08],['scrap',.08],['lumber',.05],['tanks',.04],['site',.04],['parking',.03],['vacant',.03],['gas',.02],['diner',.03]],
+  airworks:[['factory',.16],['logistics',.12],['chemical',.07],['mill',.06],['tankfarm',.06],['depot',.08],['warehouse',.1],['containers',.06],['storage',.04],['scrap',.05],['vacant',.04],['parking',.04],['diner',.02],['gas',.02]],
   // along the main roads out of the middle: the drive-up trade
   arterial:[['gas',.18],['strip',.16],['motel',.12],['dealer',.12],['diner',.14],['store',.1],['parking',.06],['depot',.04],['apartments',.08]]
 };
@@ -2541,7 +2545,7 @@ function* buildFill(S){
       if(fr()<.25)continue;
       const nx=-p.ty*side,ny=p.tx*side,ak=areaKind(p.x+nx*(r.half+90),p.y+ny*(r.half+90));
       if(ak==='park'||ak==='airport')continue;
-      const art=r.kind!=='local'&&ak!=='downtown'&&fr()<.3,type=pickFill(art?'arterial':ak,fr);
+      const art=r.kind!=='local'&&ak!=='downtown'&&fr()<.3,type=pickFill(art?'arterial':ak==='industrial'&&districtFor(p.x,p.y).air?'airworks':ak,fr);
       if(PARCELS[type]){
         const front=frontFrom(nx,ny),{F,D}=parcelSize(type,fr);
         for(const sb of[r.half+40,r.half+70,r.half+110]){
@@ -2891,13 +2895,30 @@ function settlementLayout(S,rng){
       if(best){const lot=apR(0,LT.dy,LT.w,LT.h);lot.x=best.cx-LT.w/2;airport.lot=lot;airport.lotEnd=best.e;airport.lotGate={x:best.cx,y:edgeY};}
     }
   }
-  if((S.kind==='city'&&rng()<.75)||(S.kind==='town'&&rng()<.3)){
-    const big=S.kind==='city',r=placeRect((big?1000:560)*Sc,(big?760:440)*Sc,250*Sc);
+  // ZONING: the land round an airport is almost always industrial. The yard goes beside the field
+  // when it can (its town side, or off an end), and works districts line the field's town side and
+  // its ends, clear of the airport drive and (at a metro) the station strip.
+  const zoneAir=airport.w>0&&hash3(S.i,S.j,0x2d0e)<(S.kind==='city'?1:S.kind==='village'?.6:.9);   // (a city's always)
+  const edgeY=airport.flip?airport.y:airport.y+airport.h,toTown=airport.flip?-1:1;
+  const keepOff=r=>(airport.lotEnd&&rectsOverlap(r,{x:Math.min(airport.lotEnd.x,airport.lotGate.x)-260,y:Math.min(airport.lotEnd.y,airport.lotGate.y)-60,w:Math.abs(airport.lotEnd.x-airport.lotGate.x)+520,h:Math.abs(airport.lotEnd.y-airport.lotGate.y)+120},0))||(!!UNIT.stations&&UNIT.stations.some(st=>rectsOverlap(stationRect(st,250),r,0)));
+  if((S.kind==='city'&&rng()<.75)||(S.kind==='town'&&rng()<.3)||(zoneAir&&S.kind!=='village')){
+    const big=S.kind==='city',yw=(big?1000:560)*Sc,yh=(big?760:440)*Sc;let r=null;
+    if(zoneAir){
+      const cands=[.5,.25,.75,.08,.92].map(f=>({x:airport.x+airport.w*f-yw/2,y:toTown>0?edgeY+160:edgeY-160-yh,w:yw,h:yh}));
+      cands.push({x:airport.x-160-yw,y:airport.y+airport.h/2-yh/2,w:yw,h:yh},{x:airport.x+airport.w+160,y:airport.y+airport.h/2-yh/2,w:yw,h:yh});
+      r=cands.find(q=>free(q,120)&&!keepOff(q))||null;
+    }
+    if(!r)r=placeRect(yw,yh,250*Sc);
     if(r){Object.assign(yard,r);forbidden.push(yard);}
   }
   const extra=S.metro?3+Math.floor(rng()*3):S.kind==='city'?1+Math.floor(rng()*2):S.kind==='town'&&rng()<.4?1:0;
   for(let i=0;i<extra;i++){const sz=S.kind==='city'?(500+rng()*500)*Sc:(350+rng()*300)*Sc,r=placeRect(sz,sz*(.7+rng()*.5),200*Sc);if(r)parks.push({...r,name:genName(rng,used,['PARK','GARDENS','COMMON','WOODS'])});}
   if(yard.w>0)DISTRICTS.push({x:yard.x+yard.w/2,y:yard.y+yard.h/2,type:'industrial',name:genName(rng,used,['YARDS','WORKS','DOCKS','FLATS'])});
+  if(zoneAir){   // the works round the field: one name for the lot of them
+    const nm=genName(rng,used,['INDUSTRIAL PARK','WORKS','TRADING ESTATE','AIRPARK']),off=700*Sc/2.2;
+    const pts=[{x:airport.x+airport.w*.22,y:edgeY+toTown*off},{x:airport.x+airport.w*.5,y:edgeY+toTown*off},{x:airport.x+airport.w*.78,y:edgeY+toTown*off},{x:airport.x-off,y:airport.y+airport.h/2},{x:airport.x+airport.w+off,y:airport.y+airport.h/2}];
+    for(const p of pts)if(inRect(p.x,p.y,inner)&&!inRect(p.x,p.y,dtBox,150*Sc)&&!nearForeign(p.x,p.y,200)&&!keepOff({x:p.x-1,y:p.y-1,w:2,h:2})&&!DISTRICTS.some(d=>Math.hypot(d.x-p.x,d.y-p.y)<300))DISTRICTS.push({...p,type:'industrial',name:nm,air:true});
+  }
   const maxD=S.metro?30:S.kind==='city'?10:S.kind==='town'?4:2,spacing=(S.metro?900:S.kind==='city'?1100:S.kind==='town'?800:600)*Sc;
   for(let t=0;t<900&&DISTRICTS.length<maxD;t++){
     const p={x:inner.x+rng()*inner.w,y:inner.y+rng()*inner.h};

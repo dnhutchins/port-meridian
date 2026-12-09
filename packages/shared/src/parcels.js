@@ -305,6 +305,98 @@ export const PARCELS = {
     return L;
   } },
 
+  // ---- heavy industry (mostly the zone round an airport; v17.3) ----
+  // A works: a long sawtooth-roofed shed at the back, its boiler house beside it with one to
+  // three smokestacks (30–62 m, banded red and white at the top), a pipe rack from the boiler
+  // house into the shed, trucks at the shed doors.
+  factory: { size: [380, 540, 320, 440], build(api, S) {
+    const { fr } = api, { F, D } = S;
+    const L = api.lot(S.rect(4, 4, F - 8, D - 8), 'works', { fence: 'chain', gate: S.side.front, access: true });
+    const fw = Math.round(F * (.56 + fr() * .12)), fd = Math.round(D * (.5 + fr() * .14)), su = F - fw - 12, sv = D - fd - 12;
+    const shed = api.building(S.rect(su, sv, fw, fd), { model: 'factory', noProps: true, levels: 1, H: 86 + fr() * 34, color: api.pick(['#8a6a58', '#7d6a5c', '#8f8a80', '#9a8a74', '#6f7a78', '#a08a6e']), roofCol: api.pick(['#6a6e70', '#5d6466', '#7a7468']), front: S.front, alongU: true, shop: false, docks: true });
+    const ws = su - 22;   // the strip beside the shed: boiler house and stacks
+    if (ws >= 70) {
+      const bh = Math.min(fd * .5, 150), boiler = api.building(S.rect(10, sv, ws, bh), { levels: 2, H: 70 + fr() * 20, color: api.pick(['#8c5e4a', '#9a6a52', '#7f5a4b', '#8f8a80']), kind: 'warehouse', front: S.front, shop: false });
+      const n = 1 + (fr() < .5 ? 1 : 0) + (fr() < .2 ? 1 : 0), sw = Math.min(40, ws - 24), H = 300 + fr() * 320, col = api.pick(['#9a6a52', '#a8a49a', '#b4b0a6', '#8c5e4a']);
+      for (let i = 0; i < n; i++) { const v = sv + bh + 26 + i * (sw + 30); if (v + sw > D - 14) break; api.building(S.rect(10 + (ws - sw) / 2, v, sw, sw), { model: 'stack', noProps: true, levels: 1, H: H * (1 - i * .12), color: col, front: S.front, shop: false, smoke: fr() < .85 }); }
+      const a = S.pt(10 + ws / 2, sv + bh * .5), b = S.pt(su + 6, sv + bh * .5); L.items.push({ t: 'piperack', x0: a.x, y0: a.y, x1: b.x, y1: b.y, h: 44, n: 3 });
+      void boiler;
+    }
+    const nt = 1 + Math.floor(fr() * 3);
+    for (let i = 0; i < nt; i++) { const c = S.pt(su + fw * (i + .5) / nt, sv - 36); api.car('truck', c.x, c.y, S.vdir); }
+    for (let i = 0; i < 6; i++) { const p = S.pt(14 + fr() * (F - 28), 14 + fr() * Math.max(10, sv - 80)); L.props.push({ k: api.pick(['pallet', 'pallet', 'barrel', 'crate']), ...p, a: fr() * 6.28 }); }
+    return shed;
+  } },
+
+  // A grain mill: a row (or two) of tall concrete silos at the back, the elevator headhouse at the
+  // end of the row standing over them, a conveyor gallery down to the mill shed by the road.
+  mill: { size: [300, 420, 320, 440], build(api, S) {
+    const { fr } = api, { F, D } = S;
+    const L = api.lot(S.rect(4, 4, F - 8, D - 8), 'works', { fence: 'chain', gate: S.side.front, access: true });
+    const d = 50 + Math.floor(fr() * 12), hw = 62, rows = D > 360 && fr() < .6 ? 2 : 1, H = 250 + fr() * 90, col = api.pick(['#c8c4b8', '#cfc9bc', '#bdb8ac']);
+    const n = Math.max(2, Math.floor((F - hw - 40) / (d + 2))), v0 = D - 14 - rows * (d + 2);
+    for (let r = 0; r < rows; r++) for (let i = 0; i < n; i++) api.building(S.rect(16 + i * (d + 2), v0 + r * (d + 2), d, d), { model: 'gsilo', noProps: true, levels: 1, H, color: col, front: S.front, shop: false });
+    const hu = 16 + n * (d + 2) + 4, hd = Math.min(rows * (d + 2) + 20, 130);
+    api.building(S.rect(hu, D - 12 - hd, hw, hd), { model: 'headhouse', noProps: true, levels: 1, H: H + 70 + fr() * 30, color: col, front: S.front, shop: false });
+    const mv = 40, md = Math.max(80, v0 - mv - 70), mw = Math.min(F - 40, 200 + fr() * 80);
+    if (md >= 70) {
+      api.building(S.rect(F - mw - 16, mv, mw, md), { model: 'factory', noProps: true, levels: 1, H: 64 + fr() * 16, color: api.pick(['#b8a88c', '#a89c86', '#c0b49c']), roofCol: '#7a7468', front: S.front, alongU: true, shop: false });
+      const a = S.pt(hu + hw / 2, D - 12 - hd / 2), b = S.pt(F - mw / 2 - 16, mv + md * .5); L.items.push({ t: 'conveyor', x0: a.x, y0: a.y, z0: H + 40, x1: b.x, y1: b.y, z1: 62 });
+    }
+    if (fr() < .7) { const c = S.pt(60, 30); api.car('truck', c.x, c.y, S.udir); }
+    return L;
+  } },
+
+  // A chemical plant: the control building by the gate, a main pipe rack along the plant, a row of
+  // distillation columns behind it with spheres and tanks, and a flare stack in the far corner.
+  chemical: { size: [520, 700, 420, 540], build(api, S) {
+    const { fr } = api, { F, D } = S;
+    const L = api.lot(S.rect(4, 4, F - 8, D - 8), 'plant', { fence: 'chain', gate: S.side.front, access: true });
+    api.building(S.rect(16, 16, 110, 56), { levels: 2, H: 62, color: api.pick(['#d8d4c8', '#cfd4d6', '#e0dccf']), kind: 'block', front: S.front, shop: false });
+    const rv = 104, a = S.pt(20, rv), b = S.pt(F - 20, rv); L.items.push({ t: 'piperack', x0: a.x, y0: a.y, x1: b.x, y1: b.y, h: 52, n: 5 });
+    // columns and spheres in a band behind the rack
+    let u = 30; const bandV = rv + 34;
+    const cols = 2 + Math.floor(fr() * 3), CH = 220 + fr() * 160;
+    for (let i = 0; i < cols && u + 30 < F * .62; i++) { const cw = 24 + Math.floor(fr() * 10); api.building(S.rect(u, bandV + fr() * 20, cw, cw), { model: 'column', noProps: true, levels: 1, H: CH * (.7 + fr() * .45), color: api.pick(['#dcdedb', '#d2d6d4', '#e4e2dc']), front: S.front, shop: false });
+      const p = S.pt(u + cw / 2, rv), q = S.pt(u + cw / 2, bandV + 4); L.items.push({ t: 'piperack', x0: p.x, y0: p.y, x1: q.x, y1: q.y, h: 30, n: 2 }); u += cw + 34 + fr() * 20; }
+    const ns = 1 + Math.floor(fr() * 3);
+    for (let i = 0; i < ns; i++) { const sd = 70 + Math.floor(fr() * 22); if (u + sd > F - 40) break; api.building(S.rect(u, bandV + 6, sd, sd), { model: 'sphere', noProps: true, levels: 1, H: sd * .92 + 20, color: '#eceeec', front: S.front, shop: false }); u += sd + 24; }
+    // tanks at the back, the flare in the far corner
+    const tv = Math.max(bandV + 140, D * .62), tr = 34 + fr() * 14;
+    let tu = 24; while (tu + 2 * tr < F - 70) { if (D - 14 - tv >= 2 * tr) api.building(S.rect(tu, tv, 2 * tr, 2 * tr), { model: 'tank', noProps: true, levels: 1, H: 50 + fr() * 30, color: api.pick(['#e2e2dc', '#d8dcd8', '#c8ccc4', '#d9d2c0']), front: S.front }); tu += 2 * tr + 22; }
+    api.building(S.rect(F - 44, D - 44, 18, 18), { model: 'flare', noProps: true, levels: 1, H: 340 + fr() * 140, color: '#9a9e9c', front: S.front, shop: false });
+    for (let i = 0; i < 4; i++) { const p = S.pt(20 + fr() * (F - 40), 76 + fr() * 18); L.props.push({ k: api.pick(['barrel', 'barrel', 'cone']), ...p, a: fr() * 6.28 }); }
+    return L;
+  } },
+
+  // A tank farm: two rows of big storage tanks inside a concrete bund, pipes along the rows, the
+  // pump house by the gate.
+  tankfarm: { size: [400, 560, 320, 440], build(api, S) {
+    const { fr } = api, { F, D } = S;
+    const L = api.lot(S.rect(4, 4, F - 8, D - 8), 'tankfarm', { fence: 'chain', gate: S.side.front, access: true });
+    api.building(S.rect(14, 14, 64, 40), { model: 'cabin', part: true, levels: 1, H: 34, color: api.pick(['#e2e0d8', '#c8d0d8']), front: S.front });
+    const bund = S.rect(16, 70, F - 32, D - 86); L.items.push({ t: 'bund', x: bund.x, y: bund.y, w: bund.w, h: bund.h });
+    const r = 46 + fr() * 22, rows = D - 100 > 4 * r + 40 ? 2 : 1, col = api.pick(['#e2e2dc', '#d8dcd8', '#d9d2c0', '#c8ccc4']), H = 70 + fr() * 50;
+    for (let k = 0; k < rows; k++) {
+      const v = 82 + k * (2 * r + 26), n = Math.max(1, Math.floor((F - 50) / (2 * r + 24)));
+      for (let i = 0; i < n; i++) api.building(S.rect(26 + i * (2 * r + 24), v, 2 * r, 2 * r), { model: 'tank', noProps: true, levels: 1, H: H * (.85 + fr() * .3), color: col, front: S.front });
+      const a = S.pt(22, v + 2 * r + 12), e = S.pt(F - 22, v + 2 * r + 12); L.items.push({ t: 'pipes', x0: a.x, y0: a.y, x1: e.x, y1: e.y });
+    }
+    if (fr() < .6) { const c = S.pt(F * .6, 40); api.car('truck', c.x, c.y, S.udir); }
+    return L;
+  } },
+
+  // A distribution warehouse: a big shed with a long row of loading doors, trailers backed up to it.
+  logistics: { size: [460, 640, 380, 520], build(api, S) {
+    const { fr } = api, { F, D } = S, wd = Math.round(D * (.56 + fr() * .1));
+    const b = api.building(S.rect(10, D - wd - 8, F - 20, wd), { kind: 'warehouse', levels: 1, H: 110 + fr() * 30, color: api.pick(['#c8ccc8', '#b8c0c4', '#d0ccc0', '#9aa4a8']), front: S.front, shop: false, docks: true, big: true });
+    const L = api.lot(S.rect(6, 6, F - 12, D - wd - 20), 'depot', { access: true });
+    const n = Math.floor((F - 60) / 46);
+    for (let i = 0; i < n; i++) { if (fr() < .45) continue; const c = S.pt(30 + 46 * (i + .5), D - wd - 54); api.car('truck', c.x, c.y, S.vdir); }
+    for (let i = 0; i < 6; i++) { const p = S.pt(14 + fr() * (F - 28), 14 + fr() * Math.max(10, D - wd - 130)); L.props.push({ k: api.pick(['pallet', 'crate', 'pallet']), ...p, a: fr() * 6.28 }); }
+    return b;
+  } },
+
   // A trailer park: rows of mobile homes on gravel pads, a car here and there.
   trailers: { size: [320, 440, 330, 440], build(api, S) {
     const { fr } = api, { F, D } = S;

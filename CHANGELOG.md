@@ -1,5 +1,21 @@
 # Changelog
 
+## v17.3 — Industry round the airports
+
+Towns now have zoning around their airports: the land round the field is almost always industrial, and that's where the new heavy industry stands.
+
+- **Zoning.** Every city with an airport, nine towns in ten and six villages in ten get works districts along the airport's town side and off both its ends, all under one name (… INDUSTRIAL PARK, … WORKS, … TRADING ESTATE). They keep clear of the airport drive and, at a metro, the station strip. The industrial yard goes beside the field when it fits. Streets in those districts get their own mix of parcels, heavy industry and distribution first, and about half of their plain buildings are single-storey sheds with sawtooth roofs. Around Port Meridian's airport (downtown aside), over 40% of the buildings within 150 m are now industry.
+- **Works with smokestacks.** A long sawtooth-roofed shed, with glazed north lights that glow warm after dark and loading doors with trucks at them. Beside it stands the boiler house with one to three tapered chimneys, 30–62 m tall, banded red and white at the top, with a pipe rack running into the shed.
+- **Grain mills.** One or two rows of tall concrete silos with low cones on top, the elevator headhouse standing over them (slit windows, a cab on top), and a covered conveyor gallery on trestles down to the mill shed by the road.
+- **Chemical plants.** Control building by the gate, then a main pipe rack (silver, yellow gas line, red fire main), distillation columns with platform rings and a ladder cage, pressure spheres on legs, storage tanks, and a flare stack with its gas flame burning at the top.
+- **Tank farms.** Two rows of big storage tanks inside a concrete bund, pipes along the rows, a pump house by the gate.
+- **Distribution warehouses.** Big sheds with a long row of loading doors and trailers backed up to them.
+- **Smoke.** Most stacks smoke: puffs leave the top, rise and spread as they drift downwind with the weather's wind, white steam or grey smoke depending on the stack, dimmer after dark. The plumes come from the clock, not from particles, so you see them from kilometres off, over the far towns too. Flares flicker. At night stacks carry red obstruction lights (the top one blinking), columns and headhouses a red light on top, and flares glow orange.
+- **At a distance** the new round shapes (stacks, columns, silos, spheres, flares) keep their silhouette as prisms in the far layer, without lit windows. Near, the new models keep their full detail out to 400 m (other models switch to blocks at 100 m), and pipe racks and conveyors show out to 2.4 km.
+- **Lights fixed:** the express trains' head and tail lights and the station canopy lights now actually glow at night. They were being darkened like any other surface.
+- Tests: an industry test checks that Port Meridian's airport has its works districts and yard, that over 40% of the buildings round the field are industry, and that stacks, mills, columns, spheres, flares, tank farms, a chemical plant, pipe racks and distribution warehouses all appear, clear of the roads and with no roof clutter.
+- **Protocol 30, generator 28:** towns round their airports are laid out anew, so client and server must both be 17.3. Clear race and jump records and ghosts (README → Upgrading).
+
 ## v17.2 — No express lines over runways
 
 - **Airports keep clear of the lines.** A town airport tries its four candidate sites in its own order and takes the first that's free. Until now that check ignored the express lines, which keep off those sites where they can but can't always avoid all four. A town now skips any site an express line passes over, and one is always left: on the network around Port Meridian, 7 of 168 town airports had a candidate site crossed by a line and none had all four. In 17.1, Granite Airpark, Juniper Airpark and Granite Port each had a line running over a runway; they now sit on clear sites. Metro (international) airports were already clear: each is laid out beside its own station, and the lines leave along it.

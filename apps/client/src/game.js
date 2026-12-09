@@ -1373,7 +1373,7 @@ function drawStation(st,c,night){
   // the fascia: a lit band round the canopy's edge after dark, and the platform lights under it
   emitLevel=night?190:0;worldBox({x:st.x,y:st.y},0,2*RAIL.plat-56,w+44,z+79,z+82,night?'#fff0c8':'#9aa4a8');emitLevel=0;
   if(night){emitLevel=180;worldPolyT([{x:x0+30,y:y0-10,z:z+77.5},{x:x0+30,y:y1+10,z:z+77.5},{x:x1-30,y:y1+10,z:z+77.5},{x:x1-30,y:y0-10,z:z+77.5}],'#fff1cf',1,null,0);emitLevel=0;
-    if(d<4000)for(let i=0;i<=n;i++){const y=st.y+(i-n/2)*RAIL.slot;for(let x=x0+350;x<x1;x+=400)farLight(x,y,z+74,5,'#ffe9b8',c,1.2);}}
+    if(d<4000)for(let i=0;i<=n;i++){const y=st.y+(i-n/2)*RAIL.slot;for(let x=x0+350;x<x1;x+=400)farLight(x,y,z+74,5,'#ffe9b8',c,1.2,220);}}
 }
 // The trains: six cars following the curve, a nose at both ends (they reverse at the termini).
 const TRAIN_PROF=[[-17,4],[17,4],[17,27],[13,37],[-13,37],[-17,27]];   // the body's cross-section (lateral, up)
@@ -1431,8 +1431,8 @@ function drawCar(f,b,L,head,tail,night,moving,d){
   }
   // lights at the ends: white ahead, red behind (on a moving train)
   if(night||d<900){
-    if(head)farLight(f.x+nx*9,f.y+ny*9,f.z+12,4,moving?'#ffffff':'#fff6dd',activeCamera,1.6),farLight(f.x-nx*9,f.y-ny*9,f.z+12,4,moving?'#ffffff':'#fff6dd',activeCamera,1.6);
-    if(tail)farLight(b.x+nx*9,b.y+ny*9,b.z+12,3,'#ff2a20',activeCamera,1.4),farLight(b.x-nx*9,b.y-ny*9,b.z+12,3,'#ff2a20',activeCamera,1.4);
+    if(head)farLight(f.x+nx*9,f.y+ny*9,f.z+12,4,moving?'#ffffff':'#fff6dd',activeCamera,1.6,255),farLight(f.x-nx*9,f.y-ny*9,f.z+12,4,moving?'#ffffff':'#fff6dd',activeCamera,1.6,255);
+    if(tail)farLight(b.x+nx*9,b.y+ny*9,b.z+12,3,'#ff2a20',activeCamera,1.4,255),farLight(b.x-nx*9,b.y-ny*9,b.z+12,3,'#ff2a20',activeCamera,1.4,255);
   }
 }
 // ---- far towns -----------------------------------------------------------------------------
@@ -1448,10 +1448,10 @@ function farItemOf(b){
   const sty=b.deck?4:b.kind==='tower'?2:(b.kind==='warehouse'||b.kind==='garage')?3:1,fh=sty===2?38:29,cx=b.x+b.w/2,cy=b.y+b.h/2;
   const pitch=b.house?Math.min(b.w,b.h)*(.32+hash3(b.id,3,71)*.12):0,base=b.cols?b.cols[0]:b.color;
   const roof=b.house?ROOF_COLS[Math.floor(hash3(b.id,2,71)*ROOF_COLS.length)]:shade(b.cols?b.cols[b.cols.length-1]:b.color,.82);
-  const quiet=b.model==='church'||b.model==='steeple'||b.model==='tank'||b.model==='silo';
+  const quiet=b.model==='church'||b.model==='steeple'||b.model==='tank'||b.model==='silo'||INDUSTRY_MODELS.has(b.model);
   return b._far={x:b.x,y:b.y,w:b.w,h:b.h,base:b.base,top:b.top,cx,cy,rad:Math.hypot(b.w,b.h)/2,col:rgbaColor(base),roof:rgbaColor(roof),sty,
     fsv:64/(4*fh),em:quiet?.12:clamp((b.litRatio??.3)*2,0,1),fou:b.fou||0,fov:b.fov||0,pitch,ridgeX:b.ridgeX??(b.w>=b.h),
-    m:Math.max(b.top-b.base+pitch*.5,Math.sqrt(b.w*b.h)*.5),prism:b.model==='tank'||b.model==='silo',tower:b.kind==='tower',part:!!b.part,house:!!b.house,
+    m:Math.max(b.top-b.base+pitch*.5,Math.sqrt(b.w*b.h)*.5),prism:b.model==='tank'||b.model==='silo'||FAR_ROUND.has(b.model),tower:b.kind==='tower',part:!!b.part,house:!!b.house,
     // tall towers step in at about two thirds of their height, as buildingStyle's setback does
     sb:b.kind==='tower'&&b.levels>=9&&b.H?{zs:b.base+Math.round(b.H*.68/38)*38,ins:Math.min(b.w,b.h)*.13}:null,id:b.id,tone:lightToneOf(b)};
 }
@@ -1495,8 +1495,11 @@ function drawFarBox(f,c,tiny=false){
     }
   }else if(c.z>top)worldPolyT([{x,y,z:top},{x:x+w,y,z:top},{x:x+w,y:y+h,z:top},{x,y:y+h,z:top}],f.roof,shadeN(0,0,1),null,0);
 }
+const FAR_ROUND=new Set(['stack','column','sphere','flare','gsilo']);
 function farRecord(data,at){
   const items=data.buildings.map(farItemOf).sort((a,b)=>b.m-a.m);
+  // its smokestacks and flares, for their plumes and flames at a distance
+  const stacks=[];for(const b of data.buildings)if(b.model==='stack'||b.model==='flare')stacks.push({x:b.x+b.w/2,y:b.y+b.h/2,z:b.top+2,mid:b.base+(b.top-b.base)*.55,r:Math.min(b.w,b.h)/2*(b.model==='flare'?.45:.6),id:b.id,k:b.model==='flare'?'flame':b.smoke===0?'none':'smoke'});
   let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
   for(const f of items){x0=Math.min(x0,f.x);y0=Math.min(y0,f.y);x1=Math.max(x1,f.x+f.w);y1=Math.max(y1,f.y+f.h);}
   for(let i=0;i<data.lamps.length;i+=4){x0=Math.min(x0,data.lamps[i]);y0=Math.min(y0,data.lamps[i+1]);x1=Math.max(x1,data.lamps[i]);y1=Math.max(y1,data.lamps[i+1]);}
@@ -1523,7 +1526,7 @@ function farRecord(data,at){
     const T=tileAt((ax+bx)/2,(ay+by)/2);T.roads.push(r);grow(T,ax-r.w,ay-r.w,bx+r.w,by+r.w);}
   const tileList=[...tiles.values()].map(T=>({...T,cx:(T.x0+T.x1)/2,cy:(T.y0+T.y1)/2,rad:Math.hypot(T.x1-T.x0,T.y1-T.y0)/2+60}));
   const lampT=new Uint8Array(data.lamps.length/4);for(let i=0;i<lampT.length;i++)lampT[i]=lampType(data.lamps[i*4],data.lamps[i*4+1],data.lamps[i*4+3]);
-  return{key:data.key,items,lamps:data.lamps,lampT,roads:data.roads,tiles:tileList,beacons,crowns,ap,cx:(x0+x1)/2,cy:(y0+y1)/2,rad:Math.hypot(x1-x0,y1-y0)/2+60,at,used:at};
+  return{key:data.key,items,stacks,lamps:data.lamps,lampT,roads:data.roads,tiles:tileList,beacons,crowns,ap,cx:(x0+x1)/2,cy:(y0+y1)/2,rad:Math.hypot(x1-x0,y1-y0)/2+60,at,used:at};
 }
 function keepFarRecord(rec){
   FAR_REC.set(rec.key,rec);
@@ -1587,9 +1590,10 @@ function standinOf(S){
   return L;
 }
 // A billboard point of light at least ~1.7 px across, so a street lamp still reads 5 km out.
-function farLight(x,y,z,size,col,c,minPx=1.7){
-  const s=Math.max(size,minPx*Math.hypot(x-c.x,y-c.y)/frameFocal)*.5,rx=-c.sin*s,ry=c.cos*s;
+function farLight(x,y,z,size,col,c,minPx=1.7,emit){   // (emit: draw it lit at that level, whatever the caller's emitLevel)
+  const s=Math.max(size,minPx*Math.hypot(x-c.x,y-c.y)/frameFocal)*.5,rx=-c.sin*s,ry=c.cos*s,e0=emitLevel;if(emit!==undefined)emitLevel=emit;
   worldPolyT([{x:x-rx,y:y-ry,z:z-s},{x:x+rx,y:y+ry,z:z-s},{x:x+rx,y:y+ry,z:z+s},{x:x-rx,y:y-ry,z:z+s}],col,1,null,2);
+  emitLevel=e0;
 }
 const FAR_BEACON=rgbaColor('#e0402f'),FAR_STREET=rgbaColor('#4f5356');
 // Draw one record. Its share of the screen door is [lo,hi) (a stand-in fading out has the top
@@ -1668,7 +1672,7 @@ function drawFarTowns(c){
     const L=rec||standinOf(S),d=Math.hypot(L.cx-c.x,L.cy-c.y);
     if(d-L.rad>R||!inFrustumFar(L.cx,L.cy,L.rad,R))continue;
     const uf=ready?unitFade(u,t):0,rf=rec?smooth01((t-rec.at)/FADE_MS):0;
-    if(rec){rec.used=t;drawFarRecord(rec,c,R,0,rf,ready,uf,lights);}
+    if(rec){rec.used=t;drawFarRecord(rec,c,R,0,rf,ready,uf,lights);if(rec.stacks)for(const q of rec.stacks){const dq=Math.hypot(q.x-c.x,q.y-c.y);if(dq>DRAW_FAR&&dq<R&&inFrustumFar(q.x,q.y,600,R))FAR_STACKS.push(q);}}
     if(rf<1)drawFarRecord(standinOf(S),c,R,rf,1,ready,uf,lights);
   }
   if(high)farWant(want);else farMissing=0;
@@ -2785,6 +2789,99 @@ function bSide(b,s){
 // a flat panel on a side, from a0 to a1 along it, z0..z1
 function sidePanel(sd,a0,a1,z0,z1,col,o=.5,bias=1){fp([sd.P(a0,z0,o),sd.P(a1,z0,o),sd.P(a1,z1,o),sd.P(a0,z1,o)],col,sd.mul,bias);}
 const cxy=b=>({x:b.x+b.w/2,y:b.y+b.h/2});
+// ---- heavy industry (v17.3) -----------------------------------------------------------
+const INDUSTRY_MODELS=new Set(['factory','stack','column','sphere','flare','gsilo','headhouse']);
+const STACKS_DRAWN=[],FAR_STACKS=[];
+const STACK_SRC=(b,x,y)=>STACKS_DRAWN.push({x,y,z:b.top+2,mid:b.base+(b.top-b.base)*.55,r:Math.min(b.w,b.h)/2*(b.model==='flare'?.45:.6),id:b.id,k:b.model==='flare'?'flame':b.smoke===false?'none':'smoke'});   // this frame's smokestacks and flares near you (their smoke and flames are drawn after)
+function drawIndustry(b,c,night,near,C){
+  const{x,y,w,h,base,top}=b,m=b.model,d=Math.hypot(C.x-c.x,C.y-c.y);
+  if(m==='factory'){   // walls, then a sawtooth roof: ridges along the street, glazed faces (lit after dark) all one way
+    worldBox(C,0,w,h,base,top,b.color,null,T.metal,64/40);
+    worldBox(C,0,w+1.2,h+1.2,base,base+16,shade(b.color,.8),null,T.concrete,64/30);
+    const ax=b.alongU?(b.front<2):(b.front>=2),L=ax?w:h,Dp=ax?h:w,n=Math.max(2,Math.round(Dp/70)),th=Math.min(26,Dp/n*.45),roof=b.roofCol||'#6a6e70';
+    const P=(u,v,z)=>ax?{x:x+u,y:y+v,z}:{x:x+v,y:y+u,z};
+    for(let i=0;i<n;i++){
+      const v0=Dp*i/n,v1=Dp*(i+1)/n,vm=v1-1.5;
+      const sl=Math.hypot(vm-v0,th),nz=(vm-v0)/sl,nv=-th/sl;
+      worldPolyT([P(0,v0,top),P(L,v0,top),P(L,vm,top+th),P(0,vm,top+th)],roof,ax?shadeN(0,nv,nz):shadeN(nv,0,nz),null,0);
+      emitLevel=night?150:0;worldPolyT([P(0,vm,top+th),P(L,vm,top+th),P(L,v1,top),P(0,v1,top)],night?'#ffe3a8':'#3c4a52',ax?shadeN(0,1,.2):shadeN(1,0,.2),null,0);emitLevel=0;
+      for(const u of[0,L])worldPolyT([P(u,v0,top),P(u,vm,top+th),P(u,v1,top)],shade(b.color,.95),ax?shadeN(u?1:-1,0,0):shadeN(0,u?1:-1,0),null,0);
+    }
+    if(near&&d<600){const doors=Math.max(1,Math.floor(L/90));for(let i=0;i<doors;i++){const u=L*(i+.5)/doors,f=b.front,fz=base;
+      const o=f===0?{x:x+(ax?u:0),y:y-.6}:f===1?{x:x+(ax?u:0),y:y+h+.6}:f===2?{x:x-.6,y:y+(ax?0:u)}:{x:x+w+.6,y:y+(ax?0:u)};
+      if(ax&&f<2)worldBox(o,0,36,1,fz,fz+42,'#5a5e60');else if(!ax&&f>=2)worldBox(o,Math.PI/2,36,1,fz,fz+42,'#5a5e60');}}
+    return;
+  }
+  if(m==='stack'){   // a tapered chimney; red and white bands at the top (it's an obstacle to aircraft); a red light by night
+    const r0=Math.min(w,h)/2*.95,r1=r0*.62,sides=near?14:9,H=top-base,bandZ=top-Math.min(80,H*.18);
+    matLevel=0;prismW({x:C.x,y:C.y,z:base},{x:C.x,y:C.y,z:bandZ},r0,r0+(r1-r0)*((bandZ-base)/H),sides,[1,0,0],b.color,T.concrete,64/30);
+    const nb=4,bh=(top-bandZ)/nb;for(let i=0;i<nb;i++){const z0=bandZ+i*bh,ra=r0+(r1-r0)*((z0-base)/H),rb=r0+(r1-r0)*((z0+bh-base)/H);prismW({x:C.x,y:C.y,z:z0},{x:C.x,y:C.y,z:z0+bh},ra,rb,sides,[1,0,0],i%2?'#e8e6e0':'#b8362a');}
+    prismW({x:C.x,y:C.y,z:top},{x:C.x,y:C.y,z:top+3},r1+1.2,r1+1.2,sides,[1,0,0],'#3a3a38',null,0,true);
+    if(near)prismW({x:C.x,y:C.y,z:base+H*.55},{x:C.x,y:C.y,z:base+H*.55+2},r0*.85+2,r0*.85+2,sides,[1,0,0],'#6a6a66');
+    return;
+  }
+  if(m==='column'){   // a distillation column: a tall cylinder, domed, with platforms ringing it and a ladder cage
+    const r=Math.min(w,h)/2*.82,sides=near?12:8,zt=top-r*.5;
+    matLevel=4;prismW({x:C.x,y:C.y,z:base},{x:C.x,y:C.y,z:zt},r,r,sides,[1,0,0],b.color,T.metal,64/24);matLevel=0;
+    ellipsoidW({x:C.x,y:C.y,z:zt},[1,0],[0,1],r,r,r*.5,sides,3,shade(b.color,.92),0,Math.PI/2);
+    worldBox({x:C.x,y:C.y},0,w*1.15,h*1.15,base,base+8,'#8a8c88');
+    if(near&&d<900){for(let z=base+60;z<zt-20;z+=70)prismW({x:C.x,y:C.y,z},{x:C.x,y:C.y,z:z+1.6},r+6,r+6,sides,[1,0,0],'#c8a838');
+      const a=Math.atan2(c.y-C.y,c.x-C.x)+.8;worldBox({x:C.x+Math.cos(a)*(r+3),y:C.y+Math.sin(a)*(r+3)},a+Math.PI/2,5,3,base,zt,'#c8a838');}
+    if(night&&d<2500)farLight(C.x,C.y,top+2,3,'#ff2a1c',c,1.1,255);
+    return;
+  }
+  if(m==='sphere'){   // a pressure sphere on legs
+    const r=Math.min(w,h)/2*.92,cz=base+r+18;
+    for(let i=0;i<8;i++){const a=i/8*Math.PI*2;worldBox({x:C.x+Math.cos(a)*r*.86,y:C.y+Math.sin(a)*r*.86},a,4,4,base,cz,'#9a9c98');}
+    matLevel=4;ellipsoidW({x:C.x,y:C.y,z:cz},[1,0],[0,1],r,r,r,near?16:10,near?10:6,b.color);matLevel=0;
+    if(near)prismW({x:C.x,y:C.y,z:cz-1},{x:C.x,y:C.y,z:cz+1},r+1.4,r+1.4,16,[1,0,0],'#c8a838');
+    return;
+  }
+  if(m==='flare'){   // a flare stack: a slim pipe on a braced base, the gas flame burning at the top
+    const r=Math.min(w,h)/2*.45,H=top-base;
+    prismW({x:C.x,y:C.y,z:base},{x:C.x,y:C.y,z:top},r*1.4,r,8,[1,0,0],b.color,null,0,true);
+    if(near)for(let i=0;i<3;i++){const a=i/3*Math.PI*2+.4;fp([{x:C.x+Math.cos(a)*60,y:C.y+Math.sin(a)*60,z:base},{x:C.x,y:C.y,z:base+H*.4},{x:C.x,y:C.y,z:base+H*.4+1.5},{x:C.x+Math.cos(a)*60,y:C.y+Math.sin(a)*60,z:base+1.5}],'#7a7e7c',1);}
+    return;
+  }
+  if(m==='gsilo'){   // a concrete grain silo with a low cone on top
+    const r=Math.min(w,h)/2*.98,sides=near?14:9,zc=top-r*.35;
+    prismW({x:C.x,y:C.y,z:base},{x:C.x,y:C.y,z:zc},r,r,sides,[1,0,0],b.color,T.concrete,64/30);
+    prismW({x:C.x,y:C.y,z:zc},{x:C.x,y:C.y,z:top},r,3,sides,[1,0,0],shade(b.color,.88),null,0,true);
+    return;
+  }
+  if(m==='headhouse'){   // the mill's elevator: a tall concrete tower, a cab on top, slit windows up its face
+    const z1=top-46;worldBox(C,0,w,h,base,z1,b.color,null,T.concrete,64/30);worldBox(C,0,w*.7,h*.7,z1,top,shade(b.color,.94),'#8a8a84',T.concrete,64/30);
+    if(near&&d<1500){emitLevel=night?140:0;for(let z=base+40;z<z1-20;z+=60)worldBox(C,0,w+.8,h*.16,z,z+18,night?'#ffe6b0':'#3a4248');emitLevel=0;}
+    if(night)farLight(C.x,C.y,top+3,3,'#ff2a1c',c,1.2,255);
+    return;
+  }
+}
+// Smoke from the stacks (drifting with the wind, puffs rising and spreading as they go) and the
+// flares' flames: worked out from the clock rather than as particles, so a plume shows from kilometres off.
+function drawPlumes(c,night,list){
+  const t=sigTime(),wa=wind.a||0,ws=.6+wx.wind*2.2,ux=Math.cos(wa),uy=Math.sin(wa),rx=-c.sin,ry=c.cos,lit=night?.35:1;
+  for(const s of list){
+    const d=Math.hypot(s.x-c.x,s.y-c.y);
+    if(s.k==='none')continue;
+    if(s.k==='flame'){const f=.75+.25*Math.sin(t*13+s.id)*Math.sin(t*7.3+s.id*.3),hh=26*f,ww=9;emitLevel=255;
+      worldPolyT([{x:s.x+rx*ww,y:s.y+ry*ww,z:s.z},{x:s.x-rx*ww,y:s.y-ry*ww,z:s.z},{x:s.x+ux*6*ws,y:s.y+uy*6*ws,z:s.z+hh}],'#ffb040',1,null,0);
+      worldPolyT([{x:s.x+rx*ww*.5,y:s.y+ry*ww*.5,z:s.z},{x:s.x-rx*ww*.5,y:s.y-ry*ww*.5,z:s.z},{x:s.x+ux*4*ws,y:s.y+uy*4*ws,z:s.z+hh*.6}],'#fff0b0',1,null,1);emitLevel=0;continue;}
+    const n=d<2500?24:d<8000?14:8,life=80,grey=hash3(s.id,5,31)<.35,base=night?110:grey?192:226;
+    for(let i=0;i<n;i++){
+      const a=((t/life+i/n+(s.id%97)/97)%1),age=a*life,rise=55*(1-Math.exp(-age/5))+age*1.1,drift=age*(ws*15+6);
+      const px=s.x+ux*drift+Math.sin(age*.4+i)*10*a,py=s.y+uy*drift+Math.cos(age*.37+i)*10*a,pz=s.z+rise,sz=s.r*1.1+6+a*210;
+      const al=(.58*(1-a)*Math.min(1,a*40))*(night?.6:1);if(al<.02)continue;
+      const g=Math.round(base*(.94+.06*Math.sin(i*1.7+s.id))),pts=[];
+      for(let k=0;k<8;k++){const an=k/8*Math.PI*2,hx=Math.cos(an)*sz,vz=Math.sin(an)*sz*.78;pts.push({x:px+rx*hx,y:py+ry*hx,z:pz+vz});}
+      worldPolyT(pts,[g,g,Math.min(255,g+5),al],1,null,0);
+    }
+  }
+  if(night)for(const s of list){   // after the smoke: a stack's red obstruction lights (the top one blinking), a flare's glow
+    if(s.k==='flame'){farLight(s.x,s.y,s.z+14,18,'#ffa040',c,2.4,255);continue;}
+    if(Math.sin(t*2+s.id%7)>-.3)farLight(s.x,s.y,s.z+2,9,'#ff2a1c',c,3,255);
+    if(Math.hypot(s.x-c.x,s.y-c.y)<4000)farLight(s.x,s.y,s.mid,6,'#ff2a1c',c,2,255);
+  }
+}
 // Wind turbine: a tapered white tower, the nacelle into the wind, three blades turning (about
 // 15 rpm, each turbine at its own phase) and at night a red light on top, blinking with the farm.
 // Near (inside DRAW_FAR) in full; past that drawFarTurbines draws the same turbine lighter.
@@ -2872,6 +2969,7 @@ function drawModel(b,c,night,near){
     if(near)for(const q of cols.slice(0,6))worldBox(q,0,.8,.8,top,top+10,'#7a4a32');   // rebar sticking out of the top
     return;
   }
+  if(INDUSTRY_MODELS.has(m)){drawIndustry(b,c,night,near,C);return;}
   if(m==='tank'||m==='silo'){
     const r=Math.min(w,h)/2*(m==='silo'?.94:.97),A={x:C.x,y:C.y,z:base},Bt={x:C.x,y:C.y,z:m==='silo'?top-r*.5:top};
     matLevel=4;prismW(A,Bt,r,r,near?16:10,[1,0,0],b.color,T.metal,64/24,m==='tank');matLevel=0;
@@ -2975,6 +3073,23 @@ function drawItem(it,L,c,night,d){
       else if(it.k==='rebar')worldBox(it,it.a,44,6,g,g+3,'#7a4a32');
       else{worldBox(it,it.a,14,12,g,g+2,'#9a7a58');worldBox(it,it.a,12,11,g+2,g+10,'#a0523a');}break;}
     case'lumber':{const col=it.pipe?'#8a8e90':'#b89a6a';worldBox(it,it.a,it.l,14,g,g+2,'#6a5a48');worldBox(it,it.a,it.l-2,12,g+2,g+2+it.h,col,shade(col,1.08),it.pipe?null:T.bark,64/20);break;}
+    case'piperack':{   // portal frames every 6 m carrying a bundle of pipes (insulated silver, yellow gas, red fire main, grey)
+      const dx=it.x1-it.x0,dy=it.y1-it.y0,L2=Math.hypot(dx,dy)||1,ux=dx/L2,uy=dy/L2,nx=-uy,ny=ux,g0=groundZ(it.x0,it.y0),hh=it.h||44,half=12;
+      for(let t=0;t<=L2;t+=60){const px=it.x0+ux*t,py=it.y0+uy*t,gz=groundZ(px,py);for(const sd of[-1,1])worldBox({x:px+nx*half*sd,y:py+ny*half*sd},Math.atan2(uy,ux),2.4,2.4,gz,g0+hh,'#7d8a8c');
+        if(d<700)worldBox({x:px,y:py},Math.atan2(uy,ux),2.4,2*half+4,g0+hh-2,g0+hh,'#7d8a8c');}
+      const cols=['#c8ccc8','#d8b840','#b8382c','#8a8e90','#a8b0a8'],n=it.n||3;
+      for(let i=0;i<n;i++){const o=(i-(n-1)/2)*(2*half-4)/Math.max(1,n-1),r=i===0?3.2:2.2,z=g0+hh+r;prismW({x:it.x0+nx*o,y:it.y0+ny*o,z},{x:it.x1+nx*o,y:it.y1+ny*o,z},r,r,d<500?8:5,[0,0,1],cols[i%cols.length]);}
+      break;}
+    case'conveyor':{   // a covered conveyor gallery from the elevator down to the mill, on trestles
+      const g0=groundZ(it.x0,it.y0),g1=groundZ(it.x1,it.y1),A={x:it.x0,y:it.y0,z:g0+it.z0},B={x:it.x1,y:it.y1,z:g1+it.z1};
+      prismW(A,B,10,10,4,[0,0,1],'#b4b0a4',null,0,true,.7);
+      const L2=Math.hypot(B.x-A.x,B.y-A.y);for(let t=60;t<L2-30;t+=90){const f=t/L2,px=A.x+(B.x-A.x)*f,py=A.y+(B.y-A.y)*f,z=A.z+(B.z-A.z)*f;worldBox({x:px,y:py},Math.atan2(B.y-A.y,B.x-A.x),3,14,groundZ(px,py),z-8,'#8a8c88');}
+      break;}
+    case'bund':{   // the low concrete wall round a tank farm
+      const z=groundZ(it.x+it.w/2,it.y+it.h/2),H=11;
+      worldBox({x:it.x+it.w/2,y:it.y+1.5},0,it.w,3,z,z+H,'#a8a69e',null,T.concrete,64/20);worldBox({x:it.x+it.w/2,y:it.y+it.h-1.5},0,it.w,3,z,z+H,'#a8a69e',null,T.concrete,64/20);
+      worldBox({x:it.x+1.5,y:it.y+it.h/2},Math.PI/2,it.h,3,z,z+H,'#a8a69e',null,T.concrete,64/20);worldBox({x:it.x+it.w-1.5,y:it.y+it.h/2},Math.PI/2,it.h,3,z,z+H,'#a8a69e',null,T.concrete,64/20);
+      break;}
     case'pipes':{const z=groundZ(it.x0,it.y0)+8;prismW({x:it.x0,y:it.y0,z},{x:it.x1,y:it.y1,z},2.6,2.6,8,[0,0,1],'#8a8e90');const L2=Math.hypot(it.x1-it.x0,it.y1-it.y0);for(let t=20;t<L2;t+=40){const px=it.x0+(it.x1-it.x0)*t/L2,py=it.y0+(it.y1-it.y0)*t/L2;worldBox({x:px,y:py},0,2,2,z-8,z,'#6a6e70');}break;}
 
     case'net':{const z=groundZ(it.x0,it.y0);for(const[px,py]of[[it.x0,it.y0],[it.x1,it.y1]])worldBox({x:px,y:py},0,1.2,1.2,z,z+11,'#5a5e60');fp([{x:it.x0,y:it.y0,z:z+2},{x:it.x1,y:it.y1,z:z+2},{x:it.x1,y:it.y1,z:z+10},{x:it.x0,y:it.y0,z:z+10}],'#2a2e30',.8,1);fp([{x:it.x0,y:it.y0,z:z+9.4},{x:it.x1,y:it.y1,z:z+9.4},{x:it.x1,y:it.y1,z:z+10.4},{x:it.x0,y:it.y0,z:z+10.4}],'#f0f0ea',1,1.3);break;}
@@ -3010,7 +3125,7 @@ function drawItem(it,L,c,night,d){
 function drawLotItems(c,night){
   for(const L of W.LOTS){
     if(!L.items||!L.items.length)continue;
-    const cx=L.x+L.w/2,cy=L.y+L.h/2,rad=Math.hypot(L.w,L.h)/2,d=Math.hypot(cx-c.x,cy-c.y)-rad,big=L.k==='site'||L.k==='forecourt'||L.k==='verge';
+    const cx=L.x+L.w/2,cy=L.y+L.h/2,rad=Math.hypot(L.w,L.h)/2,d=Math.hypot(cx-c.x,cy-c.y)-rad,big=L.k==='site'||L.k==='forecourt'||L.k==='verge'||L.k==='plant'||L.k==='works'||L.k==='tankfarm';
     if(d>(big?2400:L.k==='cemetery'?700:1100)||!inFrustum(cx,cy,rad+80))continue;
     for(const it of L.items){if(d>500&&(it.t==='beds'||it.t==='plot'||it.t==='stone'||it.t==='bbq'||it.t==='kennel'||it.t==='springer'))continue;drawItem(it,L,c,night,d);}
   }
@@ -3605,7 +3720,8 @@ function drawObjects(c) {
       continue;
     }
     // models and then houses become blocks over the last sixth of their range
-    const swap = b.model && b.model !== 'church' && b.model !== 'steeple' ? 1000 : b.house ? 3200 : 0;
+    if (b.model === 'stack' || b.model === 'flare') STACK_SRC(b, x, y);   // its smoke or flame, whichever way it's drawn
+    const swap = INDUSTRY_MODELS.has(b.model) ? 4000 : b.model && b.model !== 'church' && b.model !== 'steeple' ? 1000 : b.house ? 3200 : 0;
     const kd = swap ? near * (1 - smooth01((d - swap * .84) / (swap * .16))) : near, top = town || !bigFar ? near : uf;
     if (doorOpen(0, kd)) drawBuilding(b, c, night, d2 < 1500 * 1500);
     if ((swap || !town) && doorOpen(kd, top)) drawFarBlock(b);
@@ -3680,6 +3796,7 @@ function drawTranslucent(c) {
     if (alt < 600 && shadowDir.k > .05 && dist2(h.x, h.y) < 2500 * 2500) { const ox = shadowDir.x * alt, oy = shadowDir.y * alt; if (inFrustum(h.x + ox, h.y + oy, 80)) blobShadow(h.x + ox, h.y + oy, h.a, 60, 22, `rgba(8,12,14,${(.22 * shadowDir.k * sk).toFixed(3)})`); }
   }
   drawPropEffects();
+  drawPlumes(c, env.night > .3, STACKS_DRAWN); drawPlumes(c, env.night > .3, FAR_STACKS);
   drawParticles(c);
   drawGhost(c);
   for (const f of deferredTrans) f();
@@ -4206,6 +4323,7 @@ function render(dt) {
   drawFarTerrain(c); drawTerrain(c); drawFarRoads(c); drawWater(c); drawSurfaces(c); drawAirportGround(c); drawRoads(c); drawStreetGround(c); drawSkids(c); drawBuildingShadows(c);
   if (GLR) GLR.setLayer(1);
   let rt1 = performance.now(); perfParts.ground = rt1 - rt; rt = rt1;
+  STACKS_DRAWN.length = 0; FAR_STACKS.length = 0;
   { const t0 = performance.now(); drawFarTowns(c); drawFarTurbines(c); drawRail(c); farMs += (performance.now() - t0 - farMs) * .1; } drawAirportLights(c);
   rt1 = performance.now(); perfParts.far = rt1 - rt; rt = rt1;
   drawObjects(c);
@@ -5115,5 +5233,5 @@ setStation(0);
 requestAnimationFrame(frame);
 // Exposed for automated play-tests and debugging in the console.
 let stepDt = 1 / 30;
-window.__pm = { set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, set lookYaw(v) { footLookYaw = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR ? GLR.postInfo : 'software'; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR ? GLR.triangles : 0; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, ghost, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
+window.__pm = { set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR ? GLR.postInfo : 'software'; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR ? GLR.triangles : 0; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, ghost, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
 })();

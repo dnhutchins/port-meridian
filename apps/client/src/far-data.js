@@ -8,7 +8,7 @@ export function farTownData(W, u) {
   const buildings = u.buildings.filter(b => b.kind !== 'pier').map(b => ({   // (viaduct piers: drawRail draws them far)
     id: b.id, x: b.x, y: b.y, w: b.w, h: b.h, base: b.base, top: b.top, color: b.color, cols: b.cols || null,
     kind: b.kind, levels: b.levels, H: b.H, house: !!b.house, model: b.model || null, deck: !!b.deck, part: !!b.part,
-    litRatio: b.litRatio ?? .3, fou: b.fou || 0, fov: b.fov || 0, ridgeX: b.ridgeX
+    litRatio: b.litRatio ?? .3, fou: b.fou || 0, fov: b.fov || 0, ridgeX: b.ridgeX, smoke: b.smoke === false ? 0 : 1
   }));
   const lamps = new Float32Array(u.lamps.length * 4);
   u.lamps.forEach((l, i) => {

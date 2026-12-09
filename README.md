@@ -1,4 +1,4 @@
-# Port Meridian v17.2
+# Port Meridian v17.3
 
 A procedurally generated, GTA III–style world in the browser, playable solo or with friends. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world, on the server and in every browser.
 
@@ -54,6 +54,7 @@ Coming from 12.x, that's all. From an older version, see [Upgrading](#upgrading)
   - **Helicopters** lift off with Space, fly forward and back on W/S, turn on the spot with A/D, come down with X, and hover wherever you leave them. They can land anywhere.
   - Aircraft keep their height above sea level, so hills rise to meet you; fly into one fast and it hurts.
   - **Bail out:** hold E for a moment in the air. A parachute opens (you come down at about 4.5 m/s, steering with WASD) and the aircraft flies on without you until it comes down and is wrecked.
+- **Industry round the airports.** The land round an airport is zoned industrial (always at a city, nearly always at a town): works districts along the field and off its ends, with sawtooth-roofed sheds, works with smokestacks (banded red and white, smoking, lit red at night), grain mills with their silos, headhouse and conveyor, chemical plants (pipe racks, distillation columns, pressure spheres, tanks and a burning flare), tank farms inside their bunds and big distribution warehouses. The smoke drifts with the wind and shows from kilometres off.
 - **High-speed rail.** Every metro core has an express station in a strip between its downtown and its international airport: a 220 m elevated deck with island platforms under a long canopy, and a glass ticket hall beneath with its doors facing the airport drive. Lines link each station to its nearest neighbouring metros (up to 45 km, at most four lines a station), named by their towns (SIGNAL – MERIDIAN EXPRESS). Through towns, at the stations, over roads (and alongside them) and over each other they run on viaducts 11 m up, on piers every 32 m; out in the country the track is on the ground, on a ballast bed with the land graded to it in cuttings and embankments, and through a tunnel with portals where a cutting would be over 15 m deep. All with overhead wires, bends of about 2.5 km radius and grades of 4% or less, and never over a runway (towns put their airport where the lines don't pass). Six-car trains in each line's colour leave each end every 4 minutes and run at up to **360 km/h** on a timetable every player shares. You can see them cross the country from far off. They're on the radar too: lines in their colours, stations as white bars, trains as moving dashes.
 - **Roofs.** Aircraft can land on a roof and take off again, and you can step out of a car or an aircraft onto a roof and walk about up there.
 
@@ -138,7 +139,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v17.2` | Local image tags |
+| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v17.3` | Local image tags |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | Containers are `<prefix>-server` and `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Client and server ports (host mode listens on them directly) |
@@ -172,6 +173,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 ## Upgrading
 
+- **From 17.2 to 17.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run, and restart the server with the client (protocol `30`, generator `28`: towns round their airports are laid out anew, so a 17.2 tab is asked to reload). Clear race and jump records and ghosts (same one-liner as below; profiles, garages, cash and stats carry over).
 - **From 17.1 to 17.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run, and restart the server with the client (protocol `29`, generator `27`: a few town airports moved off the lines, so a 17.1 tab is asked to reload). Clear race and jump records and ghosts (same one-liner as below; profiles, garages, cash and stats carry over).
 - **From 17.0 to 17.1:** extract into a fresh folder, copy `.env.docker` (and music), build, run, and restart the server with the client (protocol `28`, generator `26`: the land is graded to the at-grade track, so a 17.0 tab is asked to reload). Clear race and jump records and ghosts (same one-liner as below; profiles, garages, cash and stats carry over).
 - **From 16.9 to 17.0:** extract into a fresh folder, copy `.env.docker` (and music), build, run, and restart the server with the client (protocol `27`, generator `25`: the rail network reshapes the land around stations and along the lines, so a 16.9 tab is asked to reload). Port Meridian's airport has moved and buildings have been cleared from the rail corridors, so clear race and jump records and ghosts (same one-liner as below; profiles, garages, cash and stats carry over).
