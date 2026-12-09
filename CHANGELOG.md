@@ -1,5 +1,12 @@
 # Changelog
 
+## v17.7 — No more steps in the land between metro cells
+
+- **Fixed: invisible walls on hills inside the metro.** Where the cells of a metro meet (Port Meridian, East and South Meridian), the land had a sudden step of 1–10 m along dead-straight lines 260 m either side of each seam. The terrain and the road over it were drawn smoothly across the step, so a car hit it like a wall from the low side and dropped off it from the high side. The cause: each town levels its land toward its own height, fading out past its edge, but a metro cell has no edge on the side where it joins its neighbour. Its levelling ran on into the next cell at full strength and stopped dead 260 m in. Each cell's levelling now fades out smoothly by 260 m past its own boundary. On the spawn seed the old code had 106 such steps across the metro and on tidal-quarry-87 146 (up to about 5 m along a seam, over 10 m where seams cross). Now there are none.
+- The fix only changes the land within 260 m either side of a seam (it is a little less flattened there now), but anything built there sits on the new ground.
+- Tests: a new check walks across every metro seam and fails on any step.
+- **Protocol 34, generator 31:** the land changed, so client and server must both be 17.7. Clear race and jump records and ghosts (README → Upgrading).
+
 ## v17.6 — Streets that tie together
 
 City streets now join up the way real ones do from the air, instead of the old stubs and swoops off the main roads.
