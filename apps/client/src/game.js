@@ -1231,14 +1231,17 @@ function drawFarRoads(c){
   if(farReach<DRAW_FAR+300)return;
   const R=farReach,col=rgbaColor('#4b4f52'),mul=shadeN(0,0,1);
   for(const H of W.highwaysNear({x:c.x-R,y:c.y-R,w:2*R,h:2*R},0)){
-    const P=H.pts,n=P.length,hw=H.width*.5;
+    if(H.ramp)continue;
+    for(const lo of H.ist?[-W.IST.off,W.IST.off]:[0]){   // (an interstate: its two carriageways)
+    const P=H.pts,n=P.length,hw=H.ist?W.IST.cw*.5:H.width*.5;
     let k=0;while(k<n-1){
       const a=P[k],d=Math.hypot(a.x-c.x,a.y-c.y),step=Math.max(1,Math.min(24,Math.floor(d/1400)));
       const j=Math.min(n-1,k+step),b=P[j];k=j;
       const mx=(a.x+b.x)/2,my=(a.y+b.y)/2,dm=Math.hypot(mx-c.x,my-c.y);
       if(dm<DRAW_FAR-400||dm>R||!inFrustumFar(mx,my,Math.hypot(b.x-a.x,b.y-a.y),R))continue;
-      const l=Math.hypot(b.x-a.x,b.y-a.y)||1,nx=-(b.y-a.y)/l*hw,ny=(b.x-a.x)/l*hw,za=farHeight(a.x,a.y)+7,zb=farHeight(b.x,b.y)+7;
-      worldPolyT([{x:a.x+nx,y:a.y+ny,z:za},{x:b.x+nx,y:b.y+ny,z:zb},{x:b.x-nx,y:b.y-ny,z:zb},{x:a.x-nx,y:a.y-ny,z:za}],col,mul,null,3);
+      const l=Math.hypot(b.x-a.x,b.y-a.y)||1,ux=-(b.y-a.y)/l,uy=(b.x-a.x)/l,nx=ux*hw,ny=uy*hw,za=farHeight(a.x,a.y)+7,zb=farHeight(b.x,b.y)+7,ox=ux*lo,oy=uy*lo;
+      worldPolyT([{x:a.x+ox+nx,y:a.y+oy+ny,z:za},{x:b.x+ox+nx,y:b.y+oy+ny,z:zb},{x:b.x+ox-nx,y:b.y+oy-ny,z:zb},{x:a.x+ox-nx,y:a.y+oy-ny,z:za}],col,mul,null,3);
+    }
     }
   }
 }
@@ -1249,6 +1252,40 @@ function drawFarTurbines(c){
   for(const F of W.windFarmsNear({x:c.x-R,y:c.y-R,w:2*R,h:2*R},0))for(const q of F.turbines){
     const d=Math.hypot(q.x-c.x,q.y-c.y);if(d<=DRAW_FAR||d>R||!inFrustumFar(q.x,q.y,W.TURBINE.blade,R))continue;
     drawTurbine(q.x,q.y,farHeight(q.x,q.y)+4,F.wind,q.ph,c,night,false,d);
+  }
+}
+// ---- interstate bridges: the deck over a highway (or the other interstate) between its two
+// carriageways' approaches: slab, underside, parapets, a median barrier and a pier bent either side
+// of the road below (three columns under a cap beam)
+const BR_COL=rgbaColor('#a6a39a'),BR_DARK=rgbaColor('#6f6d67'),BR_TOP=rgbaColor('#b8b5ab');
+function drawIstBridges(c){
+  const R=DRAW_FAR,I=W.IST,hw=I.half+8;
+  for(const H of W.interstatesNear({x:c.x-R,y:c.y-R,w:2*R,h:2*R},0))for(const sp of H.spans){
+    const mid=W.istAt(H,(sp.s0+sp.s1)/2),d=Math.hypot(mid.x-c.x,mid.y-c.y);
+    if(d>R||!inFrustum(mid.x,mid.y,(sp.s1-sp.s0)/2+hw))continue;
+    const n=Math.max(2,Math.ceil((sp.s1-sp.s0)/(d<2500?45:120))),P=[];
+    for(let k=0;k<=n;k++){const p=W.istAt(H,sp.s0+(sp.s1-sp.s0)*k/n);P.push({x:p.x,y:p.y,nx:-p.ty,ny:p.tx,z:p.z});}
+    const at=(p,l,dz)=>({x:p.x+p.nx*l,y:p.y+p.ny*l,z:p.z+dz});
+    for(let k=0;k<n;k++){
+      const a=P[k],b=P[k+1];
+      worldPolyT([at(a,-hw,-16),at(b,-hw,-16),at(b,hw,-16),at(a,hw,-16)],BR_DARK,shadeN(0,0,-1),null,1);   // underside
+      worldPolyT([at(a,-55,2),at(b,-55,2),at(b,55,2),at(a,55,2)],BR_TOP,shadeN(0,0,1),null,3);               // the median, decked
+      for(const sd of[-1,1]){
+        const o=sd*hw,i=sd*(hw-6);
+        worldPolyT([at(a,o,-16),at(b,o,-16),at(b,o,11),at(a,o,11)],BR_COL,shadeN(a.nx*sd,a.ny*sd,0),null,2);   // outer face and parapet
+        worldPolyT([at(a,o,11),at(b,o,11),at(b,i,11),at(a,i,11)],BR_TOP,shadeN(0,0,1),null,2);
+        worldPolyT([at(a,i,11),at(b,i,11),at(b,i,0),at(a,i,0)],BR_COL,shadeN(-a.nx*sd,-a.ny*sd,0),null,2);
+        if(d<3000)worldPolyT([at(a,sd*7,9),at(b,sd*7,9),at(b,sd*7,0),at(a,sd*7,0)],BR_COL,shadeN(a.nx*sd,a.ny*sd,0),null,3);   // median barrier
+      }
+      if(d<3000)worldPolyT([at(a,-7,9),at(b,-7,9),at(b,7,9),at(a,7,9)],BR_TOP,shadeN(0,0,1),null,3);
+    }
+    // pier bents, either side of what passes under
+    const gap=sp.node?I.half+40:((sp.T?sp.T.width/2:62)+40)/Math.max(.5,Math.abs(sp.sin||1));
+    for(const sd of[-1,1]){
+      const p=W.istAt(H,sp.sc+sd*gap),nx=-p.ty,ny=p.tx,head=Math.atan2(ny,nx);
+      worldBox({x:p.x,y:p.y},head,2*hw-10,16,p.z-30,p.z-16,BR_COL);
+      if(d<5000)for(const l of[-.68,0,.68]){const q={x:p.x+nx*hw*l,y:p.y+ny*hw*l};worldBox(q,head,15,15,terrainHeight(q.x,q.y)-4,p.z-30,BR_COL);}
+    }
   }
 }
 // ---- rail: viaducts, stations, trains ---------------------------------------------------
@@ -2009,13 +2046,16 @@ const ASPHALT='#3d4447',SIDEWALK='#9ea398',CURB_CAP='#c4c4b8',GUTTER='#5a6265',A
 // so pavement slabs line up with the kerb; otherwise it is mapped in world x/y.
 // width1/lateral1 (optional) give the far end its own width and offset: a taper.
 // na/nb (optional) are the across-road vectors at each end (mitred at bends); else square ends.
+// the height a road strip is laid at: the land, or for an interstate on a bridge its deck
+let RH=terrainHeight;
+const deckH=(x,y)=>{const t=terrainHeight(x,y),d=W.istDeckZ(x,y);return d!==null&&d>t?d:t;};
 function roadStrip(a,b,width,offset,color,depthBias=0,lateral=0,crossfall=0,tex=null,dens=0,s0,s1,width1=width,lateral1=lateral,na=null,nb=null){
   const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);if(len<.01||(width<=0&&width1<=0))return;
   const nx=na?na.x:-dy/len,ny=na?na.y:dx/len,mx=nb?nb.x:nx,my=nb?nb.y:ny,o=lateral+width*.5,i=lateral-width*.5,o1=lateral1+width1*.5,i1=lateral1-width1*.5;
   const x0=a.x+nx*o,y0=a.y+ny*o,x1=b.x+mx*o1,y1=b.y+my*o1,x2=b.x+mx*i1,y2=b.y+my*i1,x3=a.x+nx*i,y3=a.y+ny*i;
   const along=s0!==undefined;
-  const pts=[{x:x0,y:y0,z:terrainHeight(x0,y0)+offset-crossfall},{x:x1,y:y1,z:terrainHeight(x1,y1)+offset-crossfall},
-    {x:x2,y:y2,z:terrainHeight(x2,y2)+offset+crossfall},{x:x3,y:y3,z:terrainHeight(x3,y3)+offset+crossfall}];
+  const pts=[{x:x0,y:y0,z:RH(x0,y0)+offset-crossfall},{x:x1,y:y1,z:RH(x1,y1)+offset-crossfall},
+    {x:x2,y:y2,z:RH(x2,y2)+offset+crossfall},{x:x3,y:y3,z:RH(x3,y3)+offset+crossfall}];
   if(along){pts[0].u=s0;pts[0].v=o;pts[1].u=s1;pts[1].v=o1;pts[2].u=s1;pts[2].v=i1;pts[3].u=s0;pts[3].v=i;}
   if(tex||typeof color!=='string'||crossfall)worldPolyT(pts,color,shadeN(0,0,1),tex,depthBias,dens,dens);
   else worldPoly(pts,color,null,1,depthBias);
@@ -2063,7 +2103,7 @@ function drawRoads(c){
     const d=Math.hypot(pc.mx-c.x,pc.my-c.y);if(d>DRAW_FAR)continue;
     const band=d<1600?0:d<2400?1:d<3000?2:d<3600?3:d<3800?4:5;
     let rc=ROAD_REC.get(pc);
-    if(!rc||rc.band!==band||recStale(rc)){rc={band,lv:lightVer,L:recDraw(()=>drawRoadPiece(pc,d))};ROAD_REC.set(pc,rc);}
+    if(!rc||rc.band!==band||recStale(rc)){rc={band,lv:lightVer,L:recDraw(()=>{RH=pc.road.ist?deckH:terrainHeight;drawRoadPiece(pc,d);RH=terrainHeight;})};ROAD_REC.set(pc,rc);}
     recReplay(rc.L);
   }
 }
@@ -2093,9 +2133,17 @@ function drawRoadPiece(pc,d){
         }
       }
     }
-    if(pc.verge&&d<3000){for(const sd of[-1,1]){roadStrip(a,b,9,1.7,'#8d8670',2.5,sd*(h0+3.6),0,gtex(T.gravel),64/40,U,U,9,sd*(h1+3.6),na,nb);if(near){const e0=two?r.width*.32:h0-4.5,e1=two?r.width*.32:h1-4.5;roadStrip(a,b,1.3,2.9,'rgba(232,230,220,.85)',8.5,sd*e0,0,null,0,U,U,1.3,sd*e1,na,nb);}}}
+    const istR=r.ist||r.ramp,onDeck=r.ist&&W.istDeckZ(pc.mx,pc.my)!==null;   // (on a bridge: no gravel verge, the parapet is the edge)
+    if(pc.verge&&d<3000&&!onDeck){for(const sd of[-1,1]){roadStrip(a,b,9,1.7,'#8d8670',2.5,sd*(h0+3.6),0,gtex(T.gravel),64/40,U,U,9,sd*(h1+3.6),na,nb);if(near&&!istR){const e0=two?r.width*.32:h0-4.5,e1=two?r.width*.32:h1-4.5;roadStrip(a,b,1.3,2.9,'rgba(232,230,220,.85)',8.5,sd*e0,0,null,0,U,U,1.3,sd*e1,na,nb);}}}
     if(near&&pc.wear&&!tap)roadStrip(a,b,r.width*.2,2.95,'rgba(27,32,34,.20)',8,r.width*.18,0,null,0,U,U,r.width*.2,r.width*.18,na,nb);
-    if(d<(pc.major?3600:2400))for(const run of pc.markRuns){
+    if(istR){   // one way: a white line along the right edge, yellow along the left, a dashed one between the two lanes
+      if(d<3600)for(const run of pc.markRuns){
+        const ra=L(run.t0),rb=L(run.t1),qa=N(run.t0),qb=N(run.t1),eo=r.ist?r.half-30:r.half-9,ei=r.ist?-(r.half-28):-(r.half-9);
+        roadStrip(ra,rb,1.6,3.1,'rgba(236,238,228,.9)',9,eo,0,null,0,U,U,1.6,eo,qa,qb);
+        roadStrip(ra,rb,1.6,3.1,YELLOW,9,ei,0,null,0,U,U,1.6,ei,qa,qb);
+        if(r.ist){const s0=S(run.t0),s1=S(run.t1),T0=t=>(t-pc.s0)/(pc.s1-pc.s0);for(let q=Math.ceil(s0/150)*150;q<s1;q+=150){const t0=T0(q),t1=T0(Math.min(s1,q+30));roadStrip(L(t0),L(t1),1.3,3.1,'rgba(236,238,228,.85)',9,-1,0,null,0,U,U,1.3,-1,N(t0),N(t1));}}
+      }
+    }else if(d<(pc.major?3600:2400))for(const run of pc.markRuns){
       const ra=L(run.t0),rb=L(run.t1),qa=N(run.t0),qb=N(run.t1),lw=r.width*.22;
       if(pc.major){
         if(r.pass)centreLine(pc,S(run.t0),S(run.t1),L,N);
@@ -4062,7 +4110,26 @@ function streetName(r){
   return r._sn=w+' '+suf;
 }
 // ---- placing them: per unit, from its roads and junctions
+// ---- interstate signs: a reassurance shield after each end of a stretch, and at each exit a green
+// guide sign ahead of the off-ramp, an EXIT sign in the gore, a stop sign where the off-ramp meets
+// the highway and a shield (with the direction) at the foot of each on-ramp
+function addIstSigns(u){
+  const H=u.H,I=W.IST,add=o=>SIGNS.push({...o,_u:u}),dirs=H.dir?['SOUTH','NORTH']:['EAST','WEST'],num=H.name.slice(2);
+  const shoulder=(s,side,out)=>{const p=W.istAt(H,s),nx=-p.ty*side,ny=p.tx*side,o=I.off+I.cw/2+out;return{x:p.x+nx*o,y:p.y+ny*o,a:Math.atan2(-p.ty*side,-p.tx*side)};};
+  for(const side of[1,-1]){
+    const q=shoulder(side>0?900:H.len-900,side,26);add({k:'shield',...q,num,dir:dirs[side>0?0:1]});
+    if(!H.exit)continue;
+    const sd=H.exit.s-1500*side,R=H.ramps.find(r=>r.side===side&&!r.on),O=H.ramps.find(r=>r.side===side&&r.on);
+    const g=shoulder(sd-1000*side,side,40);add({k:'guide',...g,no:H.exit.no+(side>0?'':'B'),l1:R.road,l2:R.dest,l3:'NEXT RIGHT'});
+    const e=shoulder(sd+220*side,side,52);add({k:'gore',...e,no:H.exit.no+(side>0?'':'B')});
+    const P=R.pts,n=P.length,a=P[n-6],b=P[n-3],L=Math.hypot(b.x-a.x,b.y-a.y)||1,tx=(b.x-a.x)/L,ty=(b.y-a.y)/L;
+    add({k:'stop',x:b.x-ty*(I.rampW/2+9),y:b.y+tx*(I.rampW/2+9),a:Math.atan2(-ty,-tx)});
+    const Q=O.pts,c=Q[2],d=Q[6],M=Math.hypot(d.x-c.x,d.y-c.y)||1,ux=(d.x-c.x)/M,uy=(d.y-c.y)/M;
+    add({k:'shield',x:c.x-uy*(I.rampW/2+12),y:c.y+ux*(I.rampW/2+12),a:Math.atan2(-uy,-ux),num,dir:dirs[side>0?0:1],ramp:true});
+  }
+}
 function addSigns(u){
+  if(u.H&&u.H.ist){addIstSigns(u);return;}
   const st=cityStyle(u.S),seen=new Set(),rr=unitRng(u,0x5167),R=i=>W.roadPaths[i],add=o=>SIGNS.push({...o,_u:u});
   const right=(dx,dy)=>[-dy,dx];   // a driver's right
   const spot=(x,y,pad=4)=>W.rectClearOfRoads(x-pad,y-pad,pad*2,pad*2,2)&&!W.solidAt(x,y,4,4,groundZ(x,y)+3);
@@ -4070,7 +4137,7 @@ function addSigns(u){
   const findSpot=(r,ss,offs,put,dir=1)=>{for(const s0 of ss){if(s0<0||s0>r.len)continue;const P=sampleRoad(r,s0),[rx,ry]=right(P.tx*dir,P.ty*dir),hr=W.halfAt(r,s0);
     for(const o of offs){const x=P.x+rx*(hr+o),y=P.y+ry*(hr+o);if(spot(x,y,3)){put(P,x,y);return true;}}}return false;};
   for(const r of u.roads){
-    if(!r||r.foreign||r.kind==='highway'||r.kind==='country')continue;
+    if(!r||r.foreign||r.kind==='highway'||r.kind==='country'||r.ist||r.ramp)continue;
     const sig=r.signals||[];
     for(const j of r.junctions||[]){
       const o=R(j.to);if(!o||o.kind==='highway'||o===r)continue;
@@ -4188,6 +4255,31 @@ function drawSign(sg,c,night){
         if(words)for(const sd of[1,-1]){const nx=-sa*sd,ny=ca*sd,r=[ny,-nx,0],cx=sg.x+ca*(w/2-1)+nx*.2,cy=sg.y+sa*(w/2-1)+ny*.2;if((c.x-cx)*nx+(c.y-cy)*ny>0)drawText(name,cx,cy,z+1.05,r,[0,0,1],1.15,st.blade.fg);}
       }
       break;}
+    case'shield':{   // an interstate shield (blue, a red crown) over a plate with the direction
+      signPost(sg.x,sg.y,g,26,'#7d8589',.5);const P=signFace(sg.x,sg.y,sg.a,g+19),m=shadeN(Math.cos(sg.a),Math.sin(sg.a),0),R=[Math.sin(sg.a),-Math.cos(sg.a),0],U=[0,0,1];
+      signPanel(sg.x,sg.y,sg.a,9,g+19,g+28.5,'#1f4e9a');signPanel(sg.x,sg.y,sg.a,9.6,g+15.6,g+18.6,'#f4f4ee');
+      if(front(sg.a)){
+        fp([P(-4.5,7,.14),P(4.5,7,.14),P(4.5,9.5,.14),P(-4.5,9.5,.14)],'#c3241d',m,1.5);
+        fp([P(-4.5,9.5,.15),P(4.5,9.5,.15),P(3.4,10.4,.15),P(-3.4,10.4,.15)],'#c3241d',m,1.5);
+        if(words){let T=P(0,3.4,.2);drawText(sg.num,T.x,T.y,T.z,R,U,sg.num.length>2?3.2:4.2,'#f8f8f2');T=P(0,8.25,.2);drawText('INTERSTATE',T.x,T.y,T.z,R,U,.85,'#f8f8f2');
+          T=P(0,-1.9,.2);drawText(sg.dir,T.x,T.y,T.z,R,U,1.6,'#16181a');}
+      }
+      break;}
+    case'guide':{   // a big green guide sign on two posts, the exit number on a tab on top
+      const w=Math.max(64,textW(sg.l2,5.2)+16),h=26,z0=g+15,ca=Math.cos(sg.a),sa=Math.sin(sg.a),rx=sa,ry=-ca,R=[sa,-ca,0],U=[0,0,1],m=shadeN(ca,sa,0);
+      for(const sd of[-1,1])signPost(sg.x+rx*sd*(w/2-6),sg.y+ry*sd*(w/2-6),g,z0+h-g,'#8a9296',.9);
+      signPanel(sg.x,sg.y,sg.a,w,z0,z0+h,'#1b6b3a');
+      const tw=textW('EXIT '+sg.no,2.6)+6,tx=w/2-tw/2-2,tc={x:sg.x+rx*tx,y:sg.y+ry*tx};
+      signPanel(tc.x,tc.y,sg.a,tw,z0+h,z0+h+5,'#1b6b3a');
+      if(front(sg.a)){const Q=signFace(sg.x,sg.y,sg.a,z0);
+        for(const[a,b]of[[[-w/2+1,1],[w/2-1,1.5]],[[-w/2+1,h-1.5],[w/2-1,h-1]],[[-w/2+1,1],[-w/2+1.5,h-1]],[[w/2-1.5,1],[w/2-1,h-1]]])fp([Q(a[0],a[1],.14),Q(b[0],a[1],.14),Q(b[0],b[1],.14),Q(a[0],b[1],.14)],'#f4f4ee',m,1.5);
+        if(d2<900*900){let T=Q(tx,h+2.5,.2);drawText('EXIT '+sg.no,T.x,T.y,T.z,R,U,2.6,'#f4f4ee');
+          T=Q(0,h*.74,.2);drawText(sg.l1,T.x,T.y,T.z,R,U,3.6,'#f4f4ee');T=Q(0,h*.46,.2);drawText(sg.l2,T.x,T.y,T.z,R,U,5.2,'#f4f4ee');T=Q(0,h*.17,.2);drawText(sg.l3,T.x,T.y,T.z,R,U,2.6,'#f4f4ee');}}
+      break;}
+    case'gore':{   // EXIT n in the gore, where the ramp leaves
+      signPost(sg.x,sg.y,g,20,'#8a9296',.5);signPanel(sg.x,sg.y,sg.a,16,g+15,g+22,'#1b6b3a');
+      if(front(sg.a)&&words){const Q=signFace(sg.x,sg.y,sg.a,g+15),R=[Math.sin(sg.a),-Math.cos(sg.a),0],U=[0,0,1];let T=Q(0,4.9,.2);drawText('EXIT',T.x,T.y,T.z,R,U,1.7,'#f4f4ee');T=Q(0,2.1,.2);drawText(sg.no,T.x,T.y,T.z,R,U,2.4,'#f4f4ee');}
+      break;}
     case'stop':{
       signPost(sg.x,sg.y,g,21,'#8a9296',.4);const P=signFace(sg.x,sg.y,sg.a,g+23),m=shadeN(Math.cos(sg.a),Math.sin(sg.a),0);
       regularPoly((u,v,o)=>P(u,v,-.15),8,3.7,Math.PI/8,'#9aa1a4',m,1);
@@ -4251,7 +4343,7 @@ function drawSign(sg,c,night){
 }
 function drawSigns(c,night){
   for(const sg of SIGNS){
-    const r=sg.k==='bill'?1800:sg.k==='limits'?900:520;
+    const r=sg.k==='bill'?1800:sg.k==='limits'||sg.k==='guide'?1100:520;
     if((sg.x-c.x)**2+(sg.y-c.y)**2>r*r||!inFrustum(sg.x,sg.y,sg.k==='bill'?80:20))continue;
     drawSign(sg,c,night);
   }
@@ -4262,7 +4354,7 @@ function addStreetDetail(u){
   const rr=unitRng(u,0x51ab7);
   for(const r of u.roads){
     for(const k of r.crossings||[]){const q=sampleRoad(r,k.s);STREET.crossings.push({x:q.x,y:q.y,tx:q.tx,ty:q.ty,half:W.halfAt(r,k.s),_u:u});}
-    if(r.kind==='highway'||r.kind==='country')continue;
+    if(r.kind==='highway'||r.kind==='country'||r.ist||r.ramp)continue;
     for(let s0=90+rr()*200;s0<r.len-40;s0+=300+rr()*320){const p=sampleRoad(r,s0),l=(rr()<.5?-1:1)*r.width*.2;STREET.manholes.push({x:p.x-p.ty*l,y:p.y+p.tx*l,_u:u});}
   }
   addSigns(u);
@@ -5092,8 +5184,8 @@ function renderMapTile(tx, ty) {
   }
   g.lineCap = 'round'; g.lineJoin = 'round';
   const roads = roadPaths.filter(r => { if (!r) return false; if (!r.bb) { const xs = r.pts.map(p => p.x), ys = r.pts.map(p => p.y); r.bb = { x: Math.min(...xs) - 70, y: Math.min(...ys) - 70 }; r.bb.w = Math.max(...xs) + 70 - r.bb.x; r.bb.h = Math.max(...ys) + 70 - r.bb.y; } return hit(r.bb.x, r.bb.y, r.bb.w, r.bb.h); });
-  for (const r of roads) { g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.strokeStyle = r.kind === 'highway' ? '#4a4f52' : '#3f474a'; g.lineWidth = r.width; g.stroke(); }
-  for (const r of roads) { g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.strokeStyle = r.kind === 'highway' ? 'rgba(240,200,110,.55)' : 'rgba(225,221,196,.35)'; g.lineWidth = r.kind === 'highway' ? 9 : 5; g.stroke(); }
+  for (const r of roads) { g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.strokeStyle = r.kind === 'highway' || r.ist ? '#4a4f52' : '#3f474a'; g.lineWidth = r.width; g.stroke(); }
+  for (const r of roads) { g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.strokeStyle = r.ist || r.ramp ? 'rgba(90,150,230,.75)' : r.kind === 'highway' ? 'rgba(240,200,110,.55)' : 'rgba(225,221,196,.35)'; g.lineWidth = r.ist ? 16 : r.kind === 'highway' ? 9 : 5; g.stroke(); }
   g.strokeStyle = 'rgba(176,148,100,.9)'; for (const L of W.LANES) { if (!L.pts.some(p => hit(p.x - 300, p.y - 300, 600, 600))) continue; g.beginPath(); L.pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.lineWidth = L.wid * 1.4; g.stroke(); }
   for (const L of W.LOTS) if (LOT_MAP[L.k] && hit(L.x, L.y, L.w, L.h)) { g.fillStyle = LOT_MAP[L.k]; g.fillRect(L.x, L.y, L.w, L.h); }
   for (const b of buildings) if (hit(b.x, b.y, b.w, b.h)) { g.fillStyle = b.deck ? '#5b6266' : b.mall ? 'rgba(60,52,44,.85)' : b.barn ? 'rgba(110,52,40,.85)' : 'rgba(30,43,47,.72)'; g.fillRect(b.x, b.y, b.w, b.h); }
@@ -5218,7 +5310,7 @@ function render(dt) {
   if (GLR) GLR.setLayer(1);
   let rt1 = performance.now(); perfParts.ground = rt1 - rt; rt = rt1;
   STACKS_DRAWN.length = 0; FAR_STACKS.length = 0;
-  { const t0 = performance.now(); drawFarTowns(c); drawFarTurbines(c); drawRail(c); farMs += (performance.now() - t0 - farMs) * .1; } drawAirportLights(c);
+  { const t0 = performance.now(); drawFarTowns(c); drawFarTurbines(c); drawRail(c); drawIstBridges(c); farMs += (performance.now() - t0 - farMs) * .1; } drawAirportLights(c);
   rt1 = performance.now(); perfParts.far = rt1 - rt; rt = rt1;
   drawObjects(c);
   drawTranslucent(c);

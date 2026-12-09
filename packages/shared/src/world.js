@@ -153,7 +153,7 @@ function lakeAt(ci,cj,k){
   const m=moistureAt(C.x,C.y),odds=k===0?(m<.22?.6:m<.42?.35:m<.7?.62:.92):(m<.22?.3:m<.42?.15:m<.7?.4:.8);
   if(r()<odds){
     const Rs=k?2600:5000,step=k?325:400,box={x:C.x-Rs-9000,y:C.y-Rs-9000,w:2*Rs+18000,h:2*Rs+18000};
-    const sets=settlementsNear(box,0),hws=trunksNear(box,0);
+    const sets=settlementsNear(box,0),hws=[...trunksNear(box,0),...interstatesNear({x:C.x-Rs-1600,y:C.y-Rs-1600,w:2*Rs+3200,h:2*Rs+3200},0)];
     const dry=(x,y,pad)=>sets.some(S=>rectDist(S.box,x,y)<pad)||nearRoadLine(hws,x,y,pad);
     let P=null,zP=Infinity;
     for(let gx=-Rs;gx<=Rs;gx+=step)for(let gy=-Rs;gy<=Rs;gy+=step){
@@ -667,7 +667,227 @@ function trunksNear(box,pad=0){
 }
 // every graded road near a box: the country lanes first, then the trunks (so where a lane tees
 // into a highway, the highway's own bed is graded last and keeps its level)
-function highwaysNear(box,pad=0,known=false){return[...lanesNear(box,pad,known),...trunksNear(box,pad)];}
+function highwaysNear(box,pad=0,known=false){const I=interstatesNear(box,pad),R=[];for(const H of I)for(const r of H.ramps)if(rectsOverlap(r.box,box,pad))R.push(r);return[...R,...I,...lanesNear(box,pad,known),...trunksNear(box,pad)];}
+// ===========================================================================
+// INTERSTATES: divided four-lane freeways a tier above the highways. East–west ones run along every
+// fourth line of lattice-cell edges, north–south ones every fourth column of them, so they pass
+// between the towns, never through them; each stretch from one cell corner (a node) to the next is
+// routed round the towns, their airports and the metros on a coarse grid (A*), straightened and
+// rounded. Where one crosses a highway it goes over on a bridge, and the first highway it meets on a
+// stretch gets a diamond interchange: an off- and an on-ramp each way, teeing into the highway
+// either side of the bridge. Where two interstates cross, the north–south one flies over.
+// Each stretch is a unit, like a highway; its main object grades the land (both carriageways and
+// the median), its ramps grade their own beds, and the highways it crosses keep their level under it.
+// ===========================================================================
+export const IST={K:4,cw:130,med:110,off:120,half:185,clear:72,grade:.045,rampW:64,D:620,lead:1600,G:500,mile:16093};
+const ISTN=new Map(),ISTS=new Map(),ISTD=new Map();
+const imod=(a,n)=>((a%n)+n)%n;
+const istOffs=()=>({i:hash3(SEED_NUM|0,3,0x15a1)<.5?-1:1,j:hash3(SEED_NUM|0,5,0x15a2)<.5?-1:1});
+export const istRow=J=>imod(J-istOffs().j,IST.K)===0,istCol=I=>imod(I-istOffs().i,IST.K)===0;
+export function istName(dir,c){const o=istOffs();return dir?'I-'+(5+10*imod(Math.floor((c-o.i)/IST.K),10)):'I-'+(10+10*imod(Math.floor((c-o.j)/IST.K),9));}
+function istKeep(box){const out=[];for(const S of settlementsNear(box,3000)){out.push(S.box);for(const P of S.pads)out.push(P);}return out;}
+const istHit=(K,x,y,pad)=>{for(const R of K)if(inRect(x,y,R,pad))return true;return false;};
+// a node: the cell corner, or the nearest point clear of the towns and well away from the highways
+// (so a bridge's approaches never reach the next stretch)
+function istNode(I,J){
+  const key=I+','+J;let N=ISTN.get(key);if(N)return N;
+  const cx=(I+.5)*SET_CELL,cy=(J+.5)*SET_CELL,box={x:cx-15000,y:cy-15000,w:30000,h:30000},K=istKeep(box),C=2600,cells=new Map();
+  const near0=istHit(K,cx,cy,1400)?null:trunksNear({x:cx-2700,y:cy-2700,w:5400,h:5400},0);   // (most corners are clear: only their own neighbourhood needs looking at)
+  for(const T of near0&&!nearRoadLine(near0,cx,cy,2600)?[]:trunksNear(box,0))for(let k=0;k<T.pts.length;k+=3){const p=T.pts[k],key=hkey(Math.floor(p.x/C),Math.floor(p.y/C));let l=cells.get(key);if(!l)cells.set(key,l=[]);l.push(p);}
+  const nearT=(x,y)=>{const i=Math.floor(x/C),j=Math.floor(y/C);for(let a=i-1;a<=i+1;a++)for(let b=j-1;b<=j+1;b++)for(const p of cells.get(hkey(a,b))||[])if((p.x-x)**2+(p.y-y)**2<C*C)return true;return false;};
+  const bad=(x,y)=>istHit(K,x,y,1400)||nearT(x,y);
+  let p={x:cx,y:cy};
+  if(bad(cx,cy)){
+    let f=null;
+    for(let r=500;r<=13000&&!f;r+=500){const m=Math.max(8,Math.round(2*Math.PI*r/500)),a0=hash3(I,J,0x2f1)*6.283;for(let k=0;k<m&&!f;k++){const a=a0+k*6.2832/m,x=cx+Math.cos(a)*r,y=cy+Math.sin(a)*r;if(!bad(x,y))f={x,y};}}
+    if(f)p=f;
+  }
+  let z=0;for(let k=0;k<9;k++){const a=k*.785;z+=landHeight(p.x+(k?Math.cos(a)*800:0),p.y+(k?Math.sin(a)*800:0));}
+  N={x:p.x,y:p.y,z:z/9,I,J};if(ISTN.size>4000)ISTN.clear();ISTN.set(key,N);return N;
+}
+// A* over a G-unit grid in a box: towns (and their airports) blocked, their edges, the highways
+// running the same way and steep ground dear
+function istRoute(S0,S1,dir,band){
+  const G=IST.G,ax0=Math.min(S0.x,S1.x),ax1=Math.max(S0.x,S1.x),ay0=Math.min(S0.y,S1.y),ay1=Math.max(S0.y,S1.y);
+  const x0=(dir?(ax0+ax1)/2-band:ax0-2500),x1=(dir?(ax0+ax1)/2+band:ax1+2500),y0=(dir?ay0-2500:(ay0+ay1)/2-band),y1=(dir?ay1+2500:(ay0+ay1)/2+band);
+  const nx=Math.ceil((x1-x0)/G)+1,ny=Math.ceil((y1-y0)/G)+1,N=nx*ny,box={x:x0,y:y0,w:x1-x0,h:y1-y0};
+  const K=istKeep(box),par=trunksNear(box,0).filter(H=>H.dir===dir);
+  // each cell worked out when the search first reaches it: blocked, its height (the raw land: the
+  // towns' levelling is no matter here, they are blocked) and its extra cost
+  const st=new Uint8Array(N),h=new Float32Array(N),ex=new Float32Array(N);   // st: 0 unknown, 1 open, 2 blocked
+  const look=k=>{if(st[k])return st[k];const x=x0+(k%nx)*G,y=y0+Math.floor(k/nx)*G;
+    if(istHit(K,x,y,650))return st[k]=2;
+    h[k]=rawTerrain(x,y);ex[k]=(istHit(K,x,y,1800)?1.2:0)+(nearRoadLine(par,x,y,700)?4:0);return st[k]=1;};
+  const blk={};
+  const cell=p=>clamp(Math.round((p.y-y0)/G),0,ny-1)*nx+clamp(Math.round((p.x-x0)/G),0,nx-1);
+  const s=cell(S0),g=cell(S1);look(s);look(g);st[s]=1;st[g]=1;
+  const gx=g%nx,gy=Math.floor(g/nx),cost=new Float64Array(N).fill(Infinity),from=new Int32Array(N).fill(-1),heap=[];
+  const push=(k,f)=>{heap.push([f,k]);let i=heap.length-1;while(i){const p=(i-1)>>1;if(heap[p][0]<=heap[i][0])break;[heap[p],heap[i]]=[heap[i],heap[p]];i=p;}};
+  const pop=()=>{const t=heap[0],l=heap.pop();if(heap.length){heap[0]=l;let i=0;for(;;){const a=2*i+1,b=a+1;let m=i;if(a<heap.length&&heap[a][0]<heap[m][0])m=a;if(b<heap.length&&heap[b][0]<heap[m][0])m=b;if(m===i)break;[heap[m],heap[i]]=[heap[i],heap[m]];i=m;}}return t;};
+  cost[s]=0;push(s,0);
+  const D8=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+  while(heap.length){
+    const[f,k]=pop();if(k===g)break;const c=cost[k];if(f-Math.hypot(k%nx-gx,Math.floor(k/nx)-gy)*G>c+1e-6)continue;
+    const i=k%nx,j=Math.floor(k/nx);
+    for(const[di,dj]of D8){
+      const a=i+di,b=j+dj;if(a<0||b<0||a>=nx||b>=ny)continue;const q=b*nx+a;if(look(q)===2)continue;
+      const L=G*(di&&dj?1.4142:1),nc=c+L*(1+(ex[k]+ex[q])/2)+Math.abs(h[q]-h[k])*7;
+      if(nc<cost[q]){cost[q]=nc;from[q]=k;push(q,nc+Math.hypot(a-gx,b-gy)*G);}
+    }
+  }
+  if(from[g]<0&&g!==s)return null;
+  const cells=[];for(let k=g;k>=0;k=from[k]){cells.push(k);if(k===s)break;}cells.reverse();
+  const P=cells.map(k=>({x:x0+(k%nx)*G,y:y0+Math.floor(k/nx)*G}));P[0]={x:S0.x,y:S0.y};P[P.length-1]={x:S1.x,y:S1.y};
+  // pull the string: the furthest waypoint each one can see past the towns
+  const clear=(a,b)=>{const n=Math.ceil(Math.hypot(b.x-a.x,b.y-a.y)/150);for(let m=1;m<n;m++){const t=m/n;if(istHit(K,a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t,700))return false;}return true;};
+  const out=[P[0]];let i=0;
+  while(i<P.length-1){let j=P.length-1;while(j>i+1&&!clear(P[i],P[j]))j--;out.push(P[j]);i=j;}
+  return out;
+}
+function chaikin(P,it){for(let n=0;n<it;n++){const Q=[P[0]];for(let k=0;k<P.length-1;k++){const a=P[k],b=P[k+1];Q.push({x:a.x*.75+b.x*.25,y:a.y*.75+b.y*.25},{x:a.x*.25+b.x*.75,y:a.y*.25+b.y*.75});}Q.push(P[P.length-1]);P=Q;}return P;}
+function resample(P,step){
+  const out=[{x:P[0].x,y:P[0].y}];let carry=0;
+  for(let k=0;k<P.length-1;k++){const a=P[k],b=P[k+1],L=Math.hypot(b.x-a.x,b.y-a.y);let s=step-carry;while(s<L){out.push({x:a.x+(b.x-a.x)*s/L,y:a.y+(b.y-a.y)*s/L});s+=step;}carry=L-(s-step);}
+  const e=P[P.length-1],l=out[out.length-1];if(Math.hypot(e.x-l.x,e.y-l.y)<step*.4)out.pop();out.push({x:e.x,y:e.y});return out;
+}
+function arcLen(pts){const c=new Float64Array(pts.length);for(let k=1;k<pts.length;k++)c[k]=c[k-1]+Math.hypot(pts[k].x-pts[k-1].x,pts[k].y-pts[k-1].y);return c;}
+// the grading index of a road (see roadGrade): each cell, the range of points that could be nearest
+function gradeGrid(H){
+  const pts=H.pts,grid=new Map(),R=H.width/2+HW_FLAT+HW_FMAX+HW_CELL;
+  for(let k=0;k<pts.length;k++){const p=pts[k];for(let i=Math.floor((p.x-R)/HW_CELL);i<=Math.floor((p.x+R)/HW_CELL);i++)for(let j=Math.floor((p.y-R)/HW_CELL);j<=Math.floor((p.y+R)/HW_CELL);j++){const key=hkey(i,j),v=grid.get(key);grid.set(key,v===undefined?k*65536+k:Math.floor(v/65536)*65536+k);}}
+  H.grid=grid;H.half=H.width/2;return H;
+}
+const boxOf=(pts,pad)=>{let a=Infinity,b=Infinity,c=-Infinity,d=-Infinity;for(const p of pts){if(p.x<a)a=p.x;if(p.y<b)b=p.y;if(p.x>c)c=p.x;if(p.y>d)d=p.y;}return{x:a-pad,y:b-pad,w:c-a+2*pad,h:d-b+2*pad};};
+// the point s along a stretch (or any road with cum): position, unit tangent, index
+export function istAt(H,s){
+  const c=H.cum,P=H.pts,n=P.length;s=clamp(s,0,c[n-1]);let lo=0,hi=n-1;while(hi-lo>1){const m=(lo+hi)>>1;if(c[m]<=s)lo=m;else hi=m;}
+  const L=(c[hi]-c[lo])||1,f=(s-c[lo])/L,tx=(P[hi].x-P[lo].x)/L,ty=(P[hi].y-P[lo].y)/L;
+  return{x:P[lo].x+(P[hi].x-P[lo].x)*f,y:P[lo].y+(P[hi].y-P[lo].y)*f,tx,ty,k:lo,z:H.prof?H.prof[lo]+(H.prof[hi]-H.prof[lo])*f:0};
+}
+function smoothProf(z,passes){const n=z.length;for(const W of passes){const c=new Float64Array(n+1);for(let k=0;k<n;k++)c[k+1]=c[k]+z[k];const o=Float64Array.from(z);for(let k=0;k<n;k++){const a=Math.max(0,k-W),b=Math.min(n-1,k+W);o[k]=(c[b+1]-c[a])/(b-a+1);}z.set(o);}}
+// where a polyline crosses another: [{k (index on A), f, q (index on B), g}] (B bucketed by cell)
+function crossingsOf(A,B){
+  const C=400,cells=new Map(),out=[];
+  for(let q=0;q<B.length-1;q++){const a=B[q],b=B[q+1];for(let i=Math.floor(Math.min(a.x,b.x)/C);i<=Math.floor(Math.max(a.x,b.x)/C);i++)for(let j=Math.floor(Math.min(a.y,b.y)/C);j<=Math.floor(Math.max(a.y,b.y)/C);j++){const k=hkey(i,j);let l=cells.get(k);if(!l)cells.set(k,l=[]);l.push(q);}}
+  for(let k=0;k<A.length-1;k++){
+    const p=A[k],r=A[k+1],seen=new Set();
+    for(let i=Math.floor(Math.min(p.x,r.x)/C);i<=Math.floor(Math.max(p.x,r.x)/C);i++)for(let j=Math.floor(Math.min(p.y,r.y)/C);j<=Math.floor(Math.max(p.y,r.y)/C);j++)for(const q of cells.get(hkey(i,j))||[]){
+      if(seen.has(q))continue;seen.add(q);const a=B[q],b=B[q+1];
+      const d1x=r.x-p.x,d1y=r.y-p.y,d2x=b.x-a.x,d2y=b.y-a.y,den=d1x*d2y-d1y*d2x;if(Math.abs(den)<1e-9)continue;
+      const f=((a.x-p.x)*d2y-(a.y-p.y)*d2x)/den,g=((a.x-p.x)*d1y-(a.y-p.y)*d1x)/den;
+      if(f>=0&&f<1&&g>=0&&g<1)out.push({k,f,q,g});
+    }
+  }
+  return out;
+}
+// a highway's graded height at point q (+g toward q+1) without grading all of it: the same three box
+// passes over just the stretch they reach (exact away from its ends, where the towns' pins act)
+function profNear(T,q,g=0){
+  if(T.prof||q<60||q>T.pts.length-62){roadGrade(T);return T.prof[q]+((T.prof[q+1]??T.prof[q])-T.prof[q])*g;}
+  const a=q-46,b=q+47,n=b-a+1,z=new Float64Array(n);for(let k=0;k<n;k++)z[k]=landHeight(T.pts[a+k].x,T.pts[a+k].y);
+  for(const W of[22,14,8]){const c=new Float64Array(n+1);for(let k=0;k<n;k++)c[k+1]=c[k]+z[k];const o=Float64Array.from(z);for(let k=0;k<n;k++){const lo=Math.max(0,k-W),hi=Math.min(n-1,k+W);o[k]=(c[hi+1]-c[lo])/(hi-lo+1);}z.set(o);}
+  return z[q-a]+(z[q+1-a]-z[q-a])*g;
+}
+// One stretch: dir 0 east from node (a,b) to (a+1,b) on row b; dir 1 south from node (a,b) to (a,b+1) on column a.
+export function istSeg(a,b,dir){
+  const key='I:'+a+':'+b+':'+dir;if(ISTS.has(key))return ISTS.get(key);
+  if(dir?!istCol(a):!istRow(b)){ISTS.set(key,null);return null;}
+  const N0=istNode(a,b),N1=dir?istNode(a,b+1):istNode(a+1,b),ax=dir?0:1,ay=dir?1:0;
+  const S0={x:N0.x+ax*IST.lead,y:N0.y+ay*IST.lead},S1={x:N1.x-ax*IST.lead,y:N1.y-ay*IST.lead};
+  let way=null;for(const band of[16000,44000]){way=istRoute(S0,S1,dir,band);if(way)break;}
+  if(!way)way=[S0,S1];
+  const pts=resample(chaikin([{x:N0.x,y:N0.y},...way,{x:N1.x,y:N1.y}],5),45),n=pts.length,cum=arcLen(pts),len=cum[n-1];
+  const name=istName(dir,dir?a:b);
+  const H={key,a,b,dir,ist:true,num:unitNum(9,a*2+dir,b),pts,cum,len,width:2*IST.half,kind:'interstate',name,N0,N1,spans:[],ramps:[],crossings:[],exit:null};
+  H.box=boxOf(pts,400);
+  // profile: the land, smoothed over ±1.3 km, eased to each node's level
+  const z=new Float64Array(n);for(let k=0;k<n;k+=4)z[k]=landHeight(pts[k].x,pts[k].y);   // (every 4th point, between them in line: it is smoothed over a kilometre)
+  z[n-1]=landHeight(pts[n-1].x,pts[n-1].y);for(let k=0;k<n-1;k++){const a=k-k%4,b=Math.min(n-1,a+4);if(k!==a)z[k]=z[a]+(z[b]-z[a])*(k-a)/(b-a);}
+  smoothProf(z,[30,18,10]);
+  for(let k=0;k<n;k++){const wa=1-smooth01(cum[k]/1800),wb=1-smooth01((len-cum[k])/1800);z[k]+=(N0.z-z[k])*wa+(N1.z-z[k])*wb;}
+  // what it crosses: the highways (over each on a bridge) and, at a node, the east–west interstate
+  const lifts=[];
+  for(const T of trunksNear(H.box,0)){
+    for(const X of crossingsOf(pts,T.pts)){
+      const s=cum[X.k]+(cum[X.k+1]-cum[X.k])*X.f,P=T.pts,q=X.q,tl=Math.hypot(P[q+1].x-P[q].x,P[q+1].y-P[q].y)||1,ta={x:(pts[X.k+1].x-pts[X.k].x)/45,y:(pts[X.k+1].y-pts[X.k].y)/45};
+      const sin=Math.abs(ta.x*(P[q+1].y-P[q].y)/tl-ta.y*(P[q+1].x-P[q].x)/tl),rz=profNear(T,q,X.g);
+      const half=(T.width/2+HW_FLAT+3*IST.clear+40)/Math.max(.5,sin);
+      const c={s,T,q,g:X.g,sin,rz,deck:rz+IST.clear,half,x:P[q].x+(P[q+1].x-P[q].x)*X.g,y:P[q].y+(P[q+1].y-P[q].y)*X.g};
+      H.crossings.push(c);lifts.push(c);
+    }
+  }
+  if(dir)for(const[e,Nd]of[[0,N0],[1,N1]])if(istRow(Nd.J)){const c={s:e?len:0,node:true,deck:Nd.z+IST.clear,half:IST.half+HW_FLAT+3*IST.clear+40,x:Nd.x,y:Nd.y};lifts.push(c);}
+  const lift=()=>{for(const c of lifts)for(let k=0;k<n;k++){const d=Math.max(0,Math.abs(cum[k]-c.s)-c.half);if(d<IST.clear/IST.grade+10)z[k]=Math.max(z[k],c.deck-d*IST.grade);}};
+  lift();smoothProf(z,[8,5]);lift();
+  // no steeper than 6%: within both ends' cones (cut or fill toward each node's level), then the valleys
+  // filled (the least embankment that does it); the ends keep their level
+  const gmax=.06,e0=N0.z+(lifts.some(c=>c.node&&c.s===0)?IST.clear:0),e1=N1.z+(lifts.some(c=>c.node&&c.s===len)?IST.clear:0);
+  for(let k=0;k<n;k++){const a=cum[k],b=len-cum[k];z[k]=clamp(z[k],Math.max(e0-gmax*a,e1-gmax*b),Math.min(e0+gmax*a,e1+gmax*b));}
+  for(let k=1;k<n;k++)z[k]=Math.max(z[k],z[k-1]-gmax*(cum[k]-cum[k-1]));for(let k=n-2;k>=0;k--)z[k]=Math.max(z[k],z[k+1]-gmax*(cum[k+1]-cum[k]));
+  H.prof=z;
+  for(const c of lifts){const s0=Math.max(0,c.s-c.half),s1=Math.min(len,c.s+c.half),k0=istAt(H,s0).k,k1=Math.min(n-1,istAt(H,s1).k+1);H.spans.push({s0,s1,k0,k1,sc:c.s,node:!!c.node,T:c.T||null,sin:c.sin||1,x:c.x,y:c.y});}
+  gradeGrid(H);
+  // the interchange: the first highway crossed well clear of the towns
+  const K=istKeep(H.box);
+  const X=H.crossings.filter(c=>c.sin>.55&&c.s>2600&&c.s<len-2600&&!istHit(K,c.x,c.y,900)).sort((p,q)=>p.s-q.s)[0];
+  if(X)istInterchange(H,X);
+  if(ISTS.size>2000){ISTS.clear();ISTD.clear();}
+  ISTS.set(key,H);return H;
+}
+// along a highway from a crossing, d units toward side +1/−1 of the interstate (normal n): the point and its tangent
+function walkRoad(T,q,g,d,nx,ny){
+  const P=T.pts,fwd=((P[q+1].x-P[q].x)*nx+(P[q+1].y-P[q].y)*ny)>0?1:-1;
+  let x=P[q].x+(P[q+1].x-P[q].x)*g,y=P[q].y+(P[q+1].y-P[q].y)*g,k=fwd>0?q+1:q,left=d;
+  while(left>0&&k>=0&&k<P.length){const L=Math.hypot(P[k].x-x,P[k].y-y);if(L>=left){const f=left/L;x+=(P[k].x-x)*f;y+=(P[k].y-y)*f;left=0;break;}left-=L;x=P[k].x;y=P[k].y;k+=fwd;}
+  const k0=clamp(k-fwd,0,P.length-1),k1=clamp(k,0,P.length-1),L=Math.hypot(P[k1].x-P[k0].x,P[k1].y-P[k0].y)||1;
+  let kn=0,bd=Infinity;for(let m=Math.max(0,q-30);m<=Math.min(P.length-1,q+30);m++){const d=(P[m].x-x)**2+(P[m].y-y)**2;if(d<bd){bd=d;kn=m;}}
+  return{x,y,k:kn,tx:(P[k1].x-P[k0].x)/L*fwd,ty:(P[k1].y-P[k0].y)/L*fwd,end:fwd>0?T.B:T.A};
+}
+// a diamond: for each carriageway an off-ramp before the bridge and an on-ramp after it, teeing into
+// the highway IST.D either side of the interstate
+function istInterchange(H,X){
+  const C=istAt(H,X.s),nx=-C.ty,ny=C.tx,exitNo=imod(Math.round((H.dir?-C.y:C.x)/IST.mile)+200,400)||400;
+  H.exit={s:X.s,no:exitNo,T:X.T,x:C.x,y:C.y};
+  for(const side of[1,-1]){
+    const J=walkRoad(X.T,X.q,X.g,IST.D,nx*side,ny*side),jz=profNear(X.T,J.k,0);
+    const cw=s=>{const p=istAt(H,s);return{x:p.x-p.ty*IST.off*side,y:p.y+p.tx*IST.off*side,tx:p.tx*side,ty:p.ty*side,z:p.z};};
+    const out=s=>{const p=istAt(H,s);return{x:p.x-p.ty*300*side,y:p.y+p.tx*300*side};};
+    const sd=X.s-1500*side,sm=X.s+1500*side,tau={x:C.tx*side,y:C.ty*side};
+    const D0=cw(sd),M1=cw(sm);
+    const offPts=resample(chaikin([D0,out(sd+500*side),{x:J.x-tau.x*380,y:J.y-tau.y*380},{x:J.x,y:J.y}],4),30);
+    const onPts=resample(chaikin([{x:J.x,y:J.y},{x:J.x+tau.x*380,y:J.y+tau.y*380},out(sm-500*side),M1],4),30);
+    for(const[k,pts,z0,z1]of[[0,offPts,D0.z,jz],[1,onPts,jz,M1.z]]){
+      const cum=arcLen(pts),n=pts.length,len=cum[n-1],prof=new Float64Array(n);
+      for(let m=0;m<n;m++)prof[m]=z0+(z1-z0)*smooth01(cum[m]/len);
+      const R={key:H.key+':r'+(side>0?0:2)+k,ramp:true,oneway:true,seg:H,pts,cum,len,prof,width:IST.rampW,kind:'ramp',side,on:!!k,
+        name:'EXIT '+exitNo+(side>0?'':'B'),exitNo,dest:(J.end&&J.end.name)||X.T.name,road:X.T.name,J:{x:J.x,y:J.y},box:boxOf(pts,200)};
+      gradeGrid(R);H.ramps.push(R);
+    }
+  }
+}
+// every stretch whose box meets a box (both directions), N–S first (it flies over, so it is graded first)
+export function interstatesNear(box,pad=0){
+  const out=[],o=istOffs(),i0=Math.floor((box.x-pad)/SET_CELL)-2,i1=Math.floor((box.x+box.w+pad)/SET_CELL)+1,j0=Math.floor((box.y-pad)/SET_CELL)-2,j1=Math.floor((box.y+box.h+pad)/SET_CELL)+1;
+  for(let a=i0;a<=i1;a++)if(istCol(a))for(let b=j0;b<=j1;b++){const H=istSeg(a,b,1);if(H&&rectsOverlap(H.box,box,pad))out.push(H);}
+  for(let b=j0;b<=j1;b++)if(istRow(b))for(let a=i0;a<=i1;a++){const H=istSeg(a,b,0);if(H&&rectsOverlap(H.box,box,pad))out.push(H);}
+  return out;
+}
+// the deck height under (x,y) if it is on an interstate bridge, else null
+export function istDeckZ(x,y){
+  const key=hkey(Math.floor(x/HCELL),Math.floor(y/HCELL));let L=ISTD.get(key);
+  if(!L){const cx=Math.floor(x/HCELL)*HCELL,cy=Math.floor(y/HCELL)*HCELL;L=[];for(const H of interstatesNear({x:cx,y:cy,w:HCELL,h:HCELL},800))for(const sp of H.spans)if(rectsOverlap(boxOf(H.pts.slice(sp.k0,sp.k1+1),IST.half+60),{x:cx,y:cy,w:HCELL,h:HCELL},0))L.push([H,sp]);if(ISTD.size>3000)ISTD.clear();ISTD.set(key,L);}
+  let best=null;
+  for(const[H,sp]of L){
+    const P=H.pts;let bd=Infinity,bk=-1;for(let k=sp.k0;k<=sp.k1;k++){const d=(P[k].x-x)**2+(P[k].y-y)**2;if(d<bd){bd=d;bk=k;}}
+    if(bk<0||bd>(IST.half+120)**2)continue;
+    let dl=Math.sqrt(bd),z=H.prof[bk];
+    for(const k of[bk-1,bk]){if(k<sp.k0||k+1>sp.k1)continue;const a=P[k],b=P[k+1],ux=b.x-a.x,uy=b.y-a.y,L2=ux*ux+uy*uy||1,t=clamp(((x-a.x)*ux+(y-a.y)*uy)/L2,0,1),d=Math.hypot(a.x+ux*t-x,a.y+uy*t-y);if(d<dl){dl=d;z=H.prof[k]+(H.prof[k+1]-H.prof[k])*t;}}
+    if(dl>IST.half+4)continue;
+    const s=H.cum[bk];if(s<sp.s0-30||s>sp.s1+30)continue;
+    if(best===null||z>best)best=z;
+  }
+  return best;
+}
 // BYWAYS: country lanes across the farmland between the highways. Each square of the lattice
 // (bounded by the four highways that join its corner settlements) gets none, one or two lanes,
 // each teeing off one side's highway and wandering across to the opposite side's. Two in one
@@ -732,10 +952,10 @@ function lane(i,j,k){
         }
         raw.push({x:PB.x+uB.x*200,y:PB.y+uB.y*200},{x:PB.x,y:PB.y});
         const pts=splineRoad(raw);let ok=true;
-        const other=k===1?lane(i,j,0):null;
+        const other=k===1?lane(i,j,0):null,ists=interstatesNear({x:i*SET_CELL-6000,y:j*SET_CELL-6000,w:SET_CELL+12000,h:SET_CELL+12000},0);
         for(let q=0;q<pts.length&&ok;q+=4){   // every 18 m, the cheap tests first
           const p=pts[q],end=Math.min(q,pts.length-1-q)*45;   // how far from the nearer end
-          if(nearRoadLine(side,p.x,p.y,900)||(end>600&&nearRoadLine([HA,HB],p.x,p.y,500))||(other&&nearRoadLine([other],p.x,p.y,1200)))ok=false;   // meets the highways only at its ends
+          if(nearRoadLine(side,p.x,p.y,900)||(end>600&&nearRoadLine([HA,HB],p.x,p.y,500))||(other&&nearRoadLine([other],p.x,p.y,1200))||nearRoadLine(ists,p.x,p.y,700))ok=false;   // meets the highways only at its ends
           else if(!clearOfTowns(p,0)||lake(p))ok=false;
         }
         if(!ok)continue;
@@ -1322,6 +1542,7 @@ function* railPrefetch(B){
 // the same one the next chunk puts there. null where a pole would stand in the way.
 export function polesOf(H){
   if(H.poles!==undefined)return H.poles;
+  if(H.ist||H.ramp)return H.poles=null;   // (an interstate has none)
   const hr=rngFactory(seedOf(H.num,0x9013)),prob=H.lane?1:H.kind==='country'?.7:.4;
   if(hr()>prob)return H.poles=null;
   const side=hr()<.5?1:-1,span=440+Math.floor(hr()*60),off=H.width/2+24,pts=H.pts,out=[];
@@ -1615,7 +1836,7 @@ function measureRoad(r,ri){
   r.len=r.cum[r.cum.length-1];
 }
 function hashRoad(r,ri){
-  const rural=r.kind==='highway'||r.kind==='country';let verge=false;
+  const rural=r.kind==='highway'||r.kind==='country'||r.ist||r.ramp;let verge=false;
   for(let s=0;s<=r.len;s+=SAMPLE_STEP){
     const p=sampleRoad(r,s),smp={ri,s,x:p.x,y:p.y,tx:p.tx,ty:p.ty,half:r.half};
     if(rural&&(s%96<SAMPLE_STEP||s===0))verge=settlementsNear({x:p.x,y:p.y,w:0,h:0}).length===0;
@@ -1626,6 +1847,9 @@ function hashRoad(r,ri){
 // samples only (no junctions): enough for clearance checks
 function indexRoads(){roadHash.clear();roadPaths.forEach((r,ri)=>{measureRoad(r,ri);hashRoad(r,ri);});}
 function prepareRoads(){runGen(prepareRoadsG());}
+// roads that cross without meeting: an interstate's carriageways meet only their own ramps and their own
+// carriageway on into the next stretch
+const gradeSep=(a,b)=>(a.ist&&!b.ist&&!b.ramp)||(b.ist&&!a.ist&&!a.ramp)||(a.ist&&b.ist&&(a.side!==b.side||a.dir!==b.dir));
 function* prepareRoadsG(){
   roadHash.clear();   // indexRoads, a road at a time
   for(let ri=0;ri<roadPaths.length;ri++){if(sliceDue())yield 'index';measureRoad(roadPaths[ri],ri);hashRoad(roadPaths[ri],ri);}
@@ -1634,14 +1858,15 @@ function* prepareRoadsG(){
     for(const a of list){
     forSamplesNear(a.x,a.y,11,o=>{
       if(o.ri===a.ri||Math.hypot(o.x-a.x,o.y-a.y)>=11)return;
-      const r=roadPaths[a.ri];
+      const r=roadPaths[a.ri],ro=roadPaths[o.ri];
+      if(gradeSep(r,ro))return;   // an interstate meets only its ramps and its own carriageway on
       if(!r.junctions.some(j=>j.to===o.ri&&Math.abs(j.s-a.s)<120))r.junctions.push({s:a.s,to:o.ri,ts:o.s,end:false,gap:0});
     });
     }
   }
   for(const r of roadPaths)for(const endS of [0,r.len]){
     const p=sampleRoad(r,endS);let best=null,bd=95;
-    forSamplesNear(p.x,p.y,95,o=>{if(o.ri===r.index)return;const d=Math.hypot(o.x-p.x,o.y-p.y);if(d<bd){bd=d;best=o;}});
+    forSamplesNear(p.x,p.y,95,o=>{if(o.ri===r.index)return;const ro=roadPaths[o.ri];if(gradeSep(r,ro))return;const d=Math.hypot(o.x-p.x,o.y-p.y);if(d<bd){bd=d;best=o;}});
     if(best){r.junctions=r.junctions.filter(j=>!(j.to===best.ri&&Math.abs(j.s-endS)<120));r.junctions.push({s:endS,to:best.ri,ts:best.s,end:true,gap:bd});}
   }
   for(const r of roadPaths)r.junctions.sort((a,b)=>a.s-b.s);
@@ -1786,7 +2011,7 @@ function* buildRoadPieces(){
   for(const r of roadPaths){
     if(r.foreign)continue;
     r.pass=r.kind==='highway'||(r.kind!=='local'&&r.width<=100)?passZones(r):null;
-    let idx=0;const rural=r.kind==='highway'||r.kind==='country';
+    let idx=0;const rural=r.kind==='highway'||r.kind==='country'||r.ist||r.ramp;
     for(let i=0;i<r.pts.length-1;i++){
       const A=r.pts[i],B=r.pts[i+1],dx=B.x-A.x,dy=B.y-A.y,len=Math.hypot(dx,dy);if(len<2)continue;
       // piece ends at a bend are mitred (normal halfway between the two segments, stretched so
@@ -1853,7 +2078,7 @@ function buildJoints(){runGen(buildJointsG());}
 function* buildJointsG(){
   const ends=new Map();
   for(const pc of roadPieces){if(pc.joint)continue;const r=pc.road;let e=ends.get(r);if(!e)ends.set(r,e=[null,null]);if(pc.s0<.01)e[0]=pc;if(pc.s1>r.len-.01)e[1]=pc;}
-  const kerbed=(r,end,p)=>{const pc=ends.get(r)?.[end];if(pc)return !pc.verge;return !(r.kind==='highway'||r.kind==='country')||settlementsNear({x:p.x,y:p.y,w:0,h:0}).length>0;};
+  const kerbed=(r,end,p)=>{const pc=ends.get(r)?.[end];if(pc)return !pc.verge;return !(r.kind==='highway'||r.kind==='country'||r.ist||r.ramp)||settlementsNear({x:p.x,y:p.y,w:0,h:0}).length>0;};
   const walkAt=(r,end,si,p)=>{const pc=ends.get(r)?.[end];if(!pc)return kerbed(r,end,p)?22:0;const run=pc.side[si].find(q=>end?q.t1>.999:q.t0<.001);return run?run.w:0;};
   const done=new Set(),P2=(x,y)=>({x:Math.round(x*10)/10,y:Math.round(y*10)/10});
   for(const r of roadPaths){
@@ -2319,6 +2544,7 @@ export function shopAt(x,y,reach=16){let best=null,bd=reach;buildingsNear(x,y,12
 function roofAt(x,y){const a=bgrid.get(hkey(Math.floor(x/BGRID),Math.floor(y/BGRID)));if(a)for(const b of a)if(x>b.x&&x<b.x+b.w&&y>b.y&&y<b.y+b.h)return b;return null;}
 function playerGround(x,y,z){
   const T=stationSurface(x,y,z);if(T)return{g:T.g,surf:0,roof:null,ceil:T.ceil,conv:T.conv,station:T};
+  if(z!==undefined){const D=istDeckZ(x,y);if(D!==null&&z>D-16)return{g:D,surf:0,roof:null};}   // on an interstate bridge (under it, the road below)
   const b=roofAt(x,y);
   if(b&&b.deck){const S=deckSurface(b,x,y,z);return{g:S.g,surf:0,roof:S.g>b.base+1?b:null,ceil:S.ceil};}
   if(b&&z>b.top-6)return{g:b.top+1.3,surf:0,roof:b};
@@ -3177,6 +3403,7 @@ function* genSettlement(u){
 }
 function* genHighway(u){
   const H=u.H;rand=rngFactory(seedOf(u.num,1));
+  if(H.ist){yield* genInterstate(u);return;}
   roadPaths.push({pts:H.pts,width:H.width,kind:H.kind,name:H.name,...(H.lane?{lane:true}:{})});
   const ends=[H.pts[0],H.pts[H.pts.length-1]],near=p=>ends.some(e=>Math.hypot(p.x-e.x,p.y-e.y)<400);
   if(H.lane){   // a lane: the highways it tees into, where it meets them
@@ -3185,7 +3412,25 @@ function* genHighway(u){
     for(const S of[H.A,H.B])for(const g of S.streets)if(near(g.pts[0])||near(g.pts[g.pts.length-1]))roadPaths.push({pts:g.pts,width:g.width,kind:g.kind,grid:true,foreign:true});
     // the lanes that tee into it, their first stretch
     for(const L of lanesNear(H.box,0))L.ends.forEach((T,e)=>{if(T.key!==H.key)return;const P=e?L.pts.slice(-14).reverse():L.pts.slice(0,14);roadPaths.push({pts:e?P.reverse():P,width:L.width,kind:L.kind,foreign:true,name:L.name});});
+    // the interstate ramps that tee into it, their last (or first) stretch
+    for(const I of interstatesNear(H.box,0))if(I.exit&&I.exit.T.key===H.key)for(const R of I.ramps)roadPaths.push({pts:R.on?R.pts.slice(0,20):R.pts.slice(-20),width:R.width,kind:'ramp',foreign:true,oneway:true,ramp:true,name:R.name});
   }
+  yield* prepareRoadsG();
+  if(RENDER)yield* buildRoadPieces();
+  finalize(u);
+}
+// An interstate stretch: both carriageways (one way each, the forward one on the right of the
+// line), its ramps, the first of the next stretches' carriageways either end (so they join up) and
+// the highway its ramps tee into, where they meet it.
+const istCarriage=(H,side,k0=0,k1=H.pts.length-1)=>{const P=H.pts,out=[];for(let k=k0;k<=k1;k++){const a=P[Math.max(0,k-1)],b=P[Math.min(P.length-1,k+1)],L=Math.hypot(b.x-a.x,b.y-a.y)||1;out.push({x:P[k].x-(b.y-a.y)/L*IST.off*side,y:P[k].y+(b.x-a.x)/L*IST.off*side});}return side>0?out:out.reverse();};
+export {istCarriage};
+function* genInterstate(u){
+  const H=u.H,base={width:IST.cw,kind:'interstate',name:H.name,oneway:true,ist:true,dir:H.dir};
+  roadPaths.push({...base,pts:istCarriage(H,1),side:1},{...base,pts:istCarriage(H,-1),side:-1});
+  for(const R of H.ramps)roadPaths.push({pts:R.pts,width:R.width,kind:'ramp',name:R.name,oneway:true,ramp:true,dest:R.dest,exitNo:R.exitNo,on:R.on,side:R.side});
+  const nb=H.dir?[istSeg(H.a,H.b-1,1),istSeg(H.a,H.b+1,1)]:[istSeg(H.a-1,H.b,0),istSeg(H.a+1,H.b,0)];
+  nb.forEach((G,e)=>{if(!G)return;const m=Math.min(30,G.pts.length-1);for(const side of[1,-1])roadPaths.push({...base,foreign:true,side,pts:e?istCarriage(G,side,0,m):istCarriage(G,side,G.pts.length-1-m,G.pts.length-1)});});
+  if(H.exit)for(const run of clipRuns(H.exit.T.pts,{x:H.exit.x-1100,y:H.exit.y-1100,w:2200,h:2200},0))roadPaths.push({pts:run,width:H.exit.T.width,kind:H.exit.T.kind,foreign:true,name:H.exit.T.name});
   yield* prepareRoadsG();
   if(RENDER)yield* buildRoadPieces();
   finalize(u);
@@ -3374,7 +3619,7 @@ function wantedUnits(foci,R){
   for(const f of foci){
     const box={x:f.x-R,y:f.y-R,w:2*R,h:2*R};
     for(const S of settlementsNear(box))if(rectDist(S.box,f.x,f.y)<R&&!out.has(S.key))out.set(S.key,{key:S.key,num:S.num,box:S.box,S,spawn:S.spawn,kind:'settlement'});
-    for(const H of highwaysNear(box,0,true))if(rectDist(H.box,f.x,f.y)<R&&!out.has(H.key))out.set(H.key,{key:H.key,num:H.num,box:H.box,H,kind:'highway'});
+    for(const H of highwaysNear(box,0,true))if(!H.ramp&&rectDist(H.box,f.x,f.y)<R&&!out.has(H.key))out.set(H.key,{key:H.key,num:H.num,box:H.box,H,kind:H.ist?'interstate':'highway'});
     for(let cx=Math.floor((f.x-R)/CHUNK);cx<=Math.floor((f.x+R)/CHUNK);cx++)for(let cy=Math.floor((f.y-R)/CHUNK);cy<=Math.floor((f.y+R)/CHUNK);cy++){
       const k='C:'+cx+':'+cy;if(out.has(k))continue;const u=chunkUnit(cx,cy);if(rectDist(u.box,f.x,f.y)<R)out.set(k,u);
     }
@@ -3461,13 +3706,13 @@ function linkUnit(u){
   const anyForeign=(x,y,rad)=>{const c0=Math.floor((x-rad)/HASH),c1=Math.floor((x+rad)/HASH),r0=Math.floor((y-rad)/HASH),r1=Math.floor((y+rad)/HASH);
     for(let cx=c0;cx<=c1;cx++)for(let cy=r0;cy<=r1;cy++)if(foreign(hkey(cx,cy)))return true;return false;};
   for(const r of u.roads){
-    for(let s=0;s<=r.len;s+=SAMPLE_STEP){const p=sampleRoad(r,s);if(!anyForeign(p.x,p.y,11))continue;forSamplesNear(p.x,p.y,11,o=>{const R=roadPaths[o.ri];if(!R||R.unit===u||Math.hypot(o.x-p.x,o.y-p.y)>=11)return;addJ(r,{s,to:o.ri,ts:o.s,end:false,gap:0});addJ(R,{s:o.s,to:r.index,ts:s,end:false,gap:0});});}
-    for(const endS of[0,r.len]){const p=sampleRoad(r,endS);if(!anyForeign(p.x,p.y,95))continue;let best=null,bd=95;forSamplesNear(p.x,p.y,95,o=>{const R=roadPaths[o.ri];if(!R||R.unit===u)return;const d=Math.hypot(o.x-p.x,o.y-p.y);if(d<bd){bd=d;best=o;}});if(best)addEndJ(r,endS,best,bd);}
+    for(let s=0;s<=r.len;s+=SAMPLE_STEP){const p=sampleRoad(r,s);if(!anyForeign(p.x,p.y,11))continue;forSamplesNear(p.x,p.y,11,o=>{const R=roadPaths[o.ri];if(!R||R.unit===u||Math.hypot(o.x-p.x,o.y-p.y)>=11||gradeSep(r,R))return;addJ(r,{s,to:o.ri,ts:o.s,end:false,gap:0});addJ(R,{s:o.s,to:r.index,ts:s,end:false,gap:0});});}
+    for(const endS of[0,r.len]){const p=sampleRoad(r,endS);if(!anyForeign(p.x,p.y,95))continue;let best=null,bd=95;forSamplesNear(p.x,p.y,95,o=>{const R=roadPaths[o.ri];if(!R||R.unit===u||gradeSep(r,R))return;const d=Math.hypot(o.x-p.x,o.y-p.y);if(d<bd){bd=d;best=o;}});if(best)addEndJ(r,endS,best,bd);}
   }
   for(const R of roadPaths){
     if(!R||R.unit===u)continue;
     for(const endS of[0,R.len]){const p=sampleRoad(R,endS);if(!inRect(p.x,p.y,u.box,120))continue;let best=null,bd=95;
-      forSamplesNear(p.x,p.y,95,o=>{const Q=roadPaths[o.ri];if(!Q||Q.unit!==u)return;const d=Math.hypot(o.x-p.x,o.y-p.y);if(d<bd){bd=d;best=o;}});if(best)addEndJ(R,endS,best,bd);}
+      forSamplesNear(p.x,p.y,95,o=>{const Q=roadPaths[o.ri];if(!Q||Q.unit!==u||gradeSep(R,Q))return;const d=Math.hypot(o.x-p.x,o.y-p.y);if(d<bd){bd=d;best=o;}});if(best)addEndJ(R,endS,best,bd);}
   }
 }
 function filterInPlace(a,keep){let k=0;for(let i=0;i<a.length;i++)if(keep(a[i]))a[k++]=a[i];a.length=k;}
@@ -3591,7 +3836,7 @@ export function buildWorld(seed,options={}){
   units.clear();LAYOUTS.clear();freeSlots.length=0;
   // every cache of the skeleton is a function of the seed: a new city starts them all afresh (kept,
   // a city rebuilt in the same page stood on the last one's stations, lakes and lines)
-  for(const m of[SETTLE,HWAYS,terrainHeightCache,hwCells,LAKES,RIVERS,RIVER_CELLS,TOWN_FP,METROS,REGION_HUB,LANE_SK,WINDS,STATIONS,RAILNB,RAILLINES,RAILPATHS,railCells,STNGEOM,STNCELLS])m.clear();
+  for(const m of[SETTLE,HWAYS,terrainHeightCache,hwCells,LAKES,RIVERS,RIVER_CELLS,TOWN_FP,METROS,REGION_HUB,LANE_SK,WINDS,STATIONS,RAILNB,RAILLINES,RAILPATHS,railCells,STNGEOM,STNCELLS,ISTN,ISTS,ISTD])m.clear();
   for(const a of[buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,PROPS,SIGNALS,parks,RUNWAYS,LANES,vehicles,peds])a.length=0;
   for(const m of[roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,FGRID,fenceByKey,surfCache,vehicleById,propById,rampById,raceById,signalById])m.clear();
   roadGraph=null;nextVehicleId=1;Object.assign(SPAWN,{x:0,y:0,a:0,pk:-1});
