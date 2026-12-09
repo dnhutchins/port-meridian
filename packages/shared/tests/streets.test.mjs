@@ -59,3 +59,14 @@ test('streets: metro superblocks have through streets, and locals bend gently', 
   const homes = W.buildings.filter(b => b.house && inTown({ x: b.x, y: b.y })).length;
   assert.ok(homes > 1500, `homes in Port Meridian (${homes})`);
 });
+
+// v17.7: a metro cell's levelling fades out past its box. It used to stop dead in the next cell,
+// leaving a 1-10 m step in the land along every seam (cars hit it as a wall).
+test('land: no steps along the metro seams', () => {
+  let worst = 0, at = null;
+  for (const line of [12400, 17600]) for (let t = -14000; t <= 42000; t += 50) for (const [x, y, dx, dy] of [[line - 6, t, 12, 0], [t, line - 6, 0, 12]]) {
+    const d = Math.abs(W.physGround(x + dx, y + dy) - W.physGround(x, y)) / 12;
+    if (d > worst) { worst = d; at = [x, y]; }
+  }
+  assert.ok(worst < .6, `steepest grade across a seam ${worst.toFixed(2)} at ${at}`);
+});

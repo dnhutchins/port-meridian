@@ -1,4 +1,4 @@
-# Port Meridian v17.6
+# Port Meridian v17.7
 
 A procedurally generated, GTA III–style world in the browser, playable solo or with friends. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world, on the server and in every browser.
 
@@ -139,7 +139,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v17.6` | Local image tags |
+| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v17.7` | Local image tags |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | Containers are `<prefix>-server` and `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Client and server ports (host mode listens on them directly) |
@@ -173,6 +173,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 ## Upgrading
 
+- **From 17.6 to 17.7:** extract into a fresh folder, copy `.env.docker` (and music), build, run, and restart the server with the client (protocol `34`, generator `31`: the land along the metro seams is smoothed, so a 17.6 tab is asked to reload). Clear race and jump records and ghosts (same one-liner as below; profiles, garages, cash and stats carry over).
 - **From 17.5 to 17.6:** extract into a fresh folder, copy `.env.docker` (and music), build, run, and restart the server with the client (protocol `33`, generator `30`). The streets have changed, so race routes and jump spots move: clear race and jump records and ghosts (same one-liner as below; profiles, garages, cash and stats carry over).
 - **From 17.4 to 17.5:** extract into a fresh folder, copy `.env.docker` (and music), build, run, and restart the server with the client (protocol `32`: the foot speeds changed, so a 17.4 tab is asked to reload). The world is unchanged: no need to clear records or ghosts.
 - **From 17.3 to 17.4:** extract into a fresh folder, copy `.env.docker` (and music), build, run, and restart the server with the client (protocol `31`, generator `29`: the stations are rebuilt and the ticket messages changed, so a 17.3 tab is asked to reload). Clear race and jump records and ghosts (same one-liner as below; profiles, garages, cash and stats carry over).

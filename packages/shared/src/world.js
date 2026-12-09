@@ -354,7 +354,10 @@ function landHeight(x,y){
     // it on gentle land, about half in hill country so the ring roads stay drivable
     const S=settlement(i,j),d=rectDist(S.core,x,y);let e=rectDist(S.box,x,y);
     if(e<FLAT_FADE){
-      e=Math.max(0,-townInset(S,x,y));   // the plateau follows the town's footprint
+      // the plateau follows the town's footprint, and never reaches further than FLAT_FADE past its
+      // box: a metro cell has no edge on its seams, so the footprint alone ran on into its
+      // neighbour at full strength and stopped dead there, a 1-2 m step in the land (v17.7)
+      e=Math.max(0,-townInset(S,x,y),e);
       if(e<FLAT_FADE){
       const rel=d<=0?S.relief:S.relief+(S.outer-S.relief)*smooth01(d/FLAT_FADE),w=1-smooth01(e/FLAT_FADE);
       z+=(S.base+(z-S.base)*rel-z)*w;
