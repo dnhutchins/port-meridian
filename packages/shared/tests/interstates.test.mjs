@@ -42,6 +42,11 @@ test('interstates: over every highway on a bridge, with room beneath', () => {
     assert.ok(Math.abs(W.terrainHeight(c.x, c.y) - c.rz) < 4, `${c.T.name} keeps its level under the bridge`);
   }
   assert.ok(n >= ISTS.length, `${n} crossings`);
+  // where two interstates cross, only the north–south one is on the bridge: the east–west one stays down
+  const fly = ISTS.find(H => H.dir === 1 && H.spans.some(sp => sp.node)), sp = fly.spans.find(q => q.node);
+  assert.ok(W.istDeckZ(sp.x, sp.y, 1) !== null, 'the north–south carriageway is on its deck');
+  assert.equal(W.istDeckZ(sp.x, sp.y, 0), null, 'the east–west one passes under it');
+  assert.ok(W.istDeckZ(sp.x, sp.y, 1) - W.terrainHeight(sp.x, sp.y) > 60, 'with room to spare');
   // and off the bridges you drive on the graded land
   const H = ISTS[0], q = W.istAt(H, H.len / 2 + 9000 > H.len ? H.len / 3 : H.len / 2);
   if (!H.spans.some(sp => q.k >= sp.k0 && q.k <= sp.k1)) assert.equal(W.istDeckZ(q.x, q.y), null);

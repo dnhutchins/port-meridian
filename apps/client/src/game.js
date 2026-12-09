@@ -2047,8 +2047,8 @@ const ASPHALT='#3d4447',SIDEWALK='#9ea398',CURB_CAP='#c4c4b8',GUTTER='#5a6265',A
 // width1/lateral1 (optional) give the far end its own width and offset: a taper.
 // na/nb (optional) are the across-road vectors at each end (mitred at bends); else square ends.
 // the height a road strip is laid at: the land, or for an interstate on a bridge its deck
-let RH=terrainHeight;
-const deckH=(x,y)=>{const t=terrainHeight(x,y),d=W.istDeckZ(x,y);return d!==null&&d>t?d:t;};
+let RH=terrainHeight,deckDir;
+const deckH=(x,y)=>{const t=terrainHeight(x,y),d=W.istDeckZ(x,y,deckDir);return d!==null&&d>t?d:t;};
 function roadStrip(a,b,width,offset,color,depthBias=0,lateral=0,crossfall=0,tex=null,dens=0,s0,s1,width1=width,lateral1=lateral,na=null,nb=null){
   const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);if(len<.01||(width<=0&&width1<=0))return;
   const nx=na?na.x:-dy/len,ny=na?na.y:dx/len,mx=nb?nb.x:nx,my=nb?nb.y:ny,o=lateral+width*.5,i=lateral-width*.5,o1=lateral1+width1*.5,i1=lateral1-width1*.5;
@@ -2103,7 +2103,7 @@ function drawRoads(c){
     const d=Math.hypot(pc.mx-c.x,pc.my-c.y);if(d>DRAW_FAR)continue;
     const band=d<1600?0:d<2400?1:d<3000?2:d<3600?3:d<3800?4:5;
     let rc=ROAD_REC.get(pc);
-    if(!rc||rc.band!==band||recStale(rc)){rc={band,lv:lightVer,L:recDraw(()=>{RH=pc.road.ist?deckH:terrainHeight;drawRoadPiece(pc,d);RH=terrainHeight;})};ROAD_REC.set(pc,rc);}
+    if(!rc||rc.band!==band||recStale(rc)){rc={band,lv:lightVer,L:recDraw(()=>{RH=pc.road.ist?deckH:terrainHeight;deckDir=pc.road.dir;drawRoadPiece(pc,d);RH=terrainHeight;})};ROAD_REC.set(pc,rc);}
     recReplay(rc.L);
   }
 }
@@ -2133,7 +2133,7 @@ function drawRoadPiece(pc,d){
         }
       }
     }
-    const istR=r.ist||r.ramp,onDeck=r.ist&&W.istDeckZ(pc.mx,pc.my)!==null;   // (on a bridge: no gravel verge, the parapet is the edge)
+    const istR=r.ist||r.ramp,onDeck=r.ist&&W.istDeckZ(pc.mx,pc.my,r.dir)!==null;   // (on a bridge: no gravel verge, the parapet is the edge)
     if(pc.verge&&d<3000&&!onDeck){for(const sd of[-1,1]){roadStrip(a,b,9,1.7,'#8d8670',2.5,sd*(h0+3.6),0,gtex(T.gravel),64/40,U,U,9,sd*(h1+3.6),na,nb);if(near&&!istR){const e0=two?r.width*.32:h0-4.5,e1=two?r.width*.32:h1-4.5;roadStrip(a,b,1.3,2.9,'rgba(232,230,220,.85)',8.5,sd*e0,0,null,0,U,U,1.3,sd*e1,na,nb);}}}
     if(near&&pc.wear&&!tap)roadStrip(a,b,r.width*.2,2.95,'rgba(27,32,34,.20)',8,r.width*.18,0,null,0,U,U,r.width*.2,r.width*.18,na,nb);
     if(istR){   // one way: a white line along the right edge, yellow along the left, a dashed one between the two lanes

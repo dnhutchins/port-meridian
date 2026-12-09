@@ -873,11 +873,14 @@ export function interstatesNear(box,pad=0){
   return out;
 }
 // the deck height under (x,y) if it is on an interstate bridge, else null
-export function istDeckZ(x,y){
+// (dir: only the bridges of interstates running that way, so a carriageway passing under the other
+// interstate's flyover keeps its own level)
+export function istDeckZ(x,y,dir){
   const key=hkey(Math.floor(x/HCELL),Math.floor(y/HCELL));let L=ISTD.get(key);
   if(!L){const cx=Math.floor(x/HCELL)*HCELL,cy=Math.floor(y/HCELL)*HCELL;L=[];for(const H of interstatesNear({x:cx,y:cy,w:HCELL,h:HCELL},800))for(const sp of H.spans)if(rectsOverlap(boxOf(H.pts.slice(sp.k0,sp.k1+1),IST.half+60),{x:cx,y:cy,w:HCELL,h:HCELL},0))L.push([H,sp]);if(ISTD.size>3000)ISTD.clear();ISTD.set(key,L);}
   let best=null;
   for(const[H,sp]of L){
+    if(dir!==undefined&&H.dir!==dir)continue;
     const P=H.pts;let bd=Infinity,bk=-1;for(let k=sp.k0;k<=sp.k1;k++){const d=(P[k].x-x)**2+(P[k].y-y)**2;if(d<bd){bd=d;bk=k;}}
     if(bk<0||bd>(IST.half+120)**2)continue;
     let dl=Math.sqrt(bd),z=H.prof[bk];
