@@ -1619,7 +1619,7 @@ function keepFarRecord(rec){
 // The far worker (far-worker.js). If workers aren't available the far layer still has stand-ins,
 // and every town you have been to keeps its real record.
 let farWorker=null,farGen=0,farSeeded=-1,farDensity='full',farWantKey='',farWantAt=0,farMissing=0,farMs=0;
-function farReset(density){FAR_REC.clear();SKYLINE.clear();URB_K.clear();MOIST_Q.clear();TERR_REC.clear();CITY_STYLE.clear();   // (all by place: a city built in the same page must not show the last one's ground or styles)
+function farReset(density){FAR_REC.clear();SKYLINE.clear();URB_K.clear();MOIST_Q.clear();TERR_REC.clear();CITY_STYLE.clear();glowAt=null;   // (all by place: a city built in the same page must not show the last one's ground or styles)
   worldVer++;farGen++;farDensity=density||'full';farWantKey='';}
 function farWorkerUp(){
   if(farWorker===null){
@@ -4718,6 +4718,86 @@ function drawSky(c){
   const ground=ctx.createLinearGradient(0,landLine,0,Math.max(ch,landLine+1));
   ground.addColorStop(0,rgbStr(landLine>skyLine+.5?edgeCol:farCol));ground.addColorStop(1,rgbStr(env.ground));
   ctx.fillStyle=ground;ctx.fillRect(0,landLine,cw,ch-landLine);
+  { const t0 = performance.now(); drawCityGlow(c); glowMs += (performance.now() - t0 - glowMs) * .1; }
+}
+// ---- light pollution ---------------------------------------------------------------------------
+// At night each town lights the haze over it: a teal dome over the horizon behind its skyline,
+// seen from far past where towns are drawn (GLOW_R, 14 km), so a pilot sees where a city lies long
+// before it builds; and a fainter haze over the drawn world around it (drawCityHaze, after the
+// world). Bigger towns glow brighter and wider; overcast skies throw back more light, fog and rain
+// smother it at range. Inside a town the dome is all round you: a glow along the whole horizon.
+const GLOW_R=140000,GLOW_RGB=[58,176,170],GLOW_KIND={city:1,town:.55,village:.22,airfield:.38};
+let glowList=[],glowAt=null,glowMs=0;
+function cityGlows(c){
+  const dark=smooth01(((1-env.day)-.45)/.4);
+  if(dark<=0)return null;
+  if(!glowAt||Math.hypot(c.x-glowAt.x,c.y-glowAt.y)>4000){
+    glowAt={x:c.x,y:c.y};const R=GLOW_R+4000;
+    glowList=W.settlementsNear({x:c.x-R,y:c.y-R,w:2*R,h:2*R},0).filter(S=>GLOW_KIND[S.kind]).map(S=>({cx:S.box.x+S.box.w/2,cy:S.box.y+S.box.h/2,rad:Math.max(S.box.w,S.box.h)/2,z:S.base||0,k:GLOW_KIND[S.kind]*(S.metro?1.25:1)}));
+  }
+  const vis=Math.max(9000,env.fogEnd*2.2),cloud=wx.cloud||0,out=[];
+  for(const G of glowList){
+    const dx=G.cx-c.x,dy=G.cy-c.y,d=Math.hypot(dx,dy);if(d>GLOW_R)continue;
+    const a=dark*G.k*(.85+.5*cloud)*(1-smooth01((d-GLOW_R*.7)/(GLOW_R*.3)))*Math.exp(-Math.max(0,d-G.rad)/vis);
+    if(a>.01)out.push({G,dx,dy,d,a});
+  }
+  return out;
+}
+// (drawn at quarter size and laid over the frame smoothed: it is all blur, and a quarter the pixels to fill)
+let glowCv=null,glowCx=null;
+function glowLayer(paint){
+  if(!glowCv){glowCv=document.createElement('canvas');glowCx=glowCv.getContext('2d');}
+  const w=Math.max(1,Math.ceil(cw/4)),h=Math.max(1,Math.ceil(ch/4));
+  if(glowCv.width!==w||glowCv.height!==h){glowCv.width=w;glowCv.height=h;}
+  glowCx.setTransform(1,0,0,1,0,0);glowCx.clearRect(0,0,w,h);glowCx.setTransform(w/cw,0,0,h/ch,0,0);glowCx.globalCompositeOperation='lighter';
+  if(!paint(glowCx))return;
+  ctx.save();ctx.globalCompositeOperation='screen';ctx.imageSmoothingEnabled=true;ctx.drawImage(glowCv,0,0,cw,ch);ctx.restore();
+}
+function glowEllipse(g2,x,y,w,h,a,stops){
+  if(w<1||h<1||x+w<0||x-w>cw||y-h>ch||y+h<0)return;
+  g2.save();g2.translate(x,y);g2.scale(1,h/w);
+  const g=g2.createRadialGradient(0,0,0,0,0,w),[r,gg,b]=GLOW_RGB;
+  for(const[t,k]of stops)g.addColorStop(t,`rgba(${r},${gg},${b},${Math.min(1,a*k).toFixed(3)})`);
+  g2.fillStyle=g;g2.fillRect(-w,-w,2*w,2*w);g2.restore();
+}
+function glowPlace(c,o){   // a town on screen: its centre, how wide it spreads and how far below the land's edge it lies
+  const f=o.dx*c.cos+o.dy*c.sin,side=-o.dx*c.sin+o.dy*c.cos,G=o.G;
+  if(f<G.rad*.35)return null;
+  const x=cw/2+side*frameFocal/f,y=frameHorizon-(G.z+400-c.z)*frameFocal/f,w=Math.min(cw*1.3,(G.rad*1.5+2500)*frameFocal/f);
+  return {x,y,w,h:Math.min(ch*.45,Math.max(w*.42,(G.rad*.6+3000)*frameFocal/f)),flat:clamp((c.z-G.z)/Math.max(1,o.d),.16,1),dip:Math.max(0,y-skyLine)};
+}
+function drawCityGlow(c){   // behind the world: domes over the horizon
+  const L=cityGlows(c);if(!L||!L.length)return;
+  glowLayer(g2=>{
+    let n=0;
+    for(const o of L){
+      const P=glowPlace(c,o);if(!P)continue;
+      const k=o.a*.24*(1-smooth01(P.dip/(P.h*.9)));   // a town well below the land's edge lights the haze round it, not your sky
+      if(k>.004){glowEllipse(g2,P.x,skyLine,P.w,P.h,k,[[0,1],[.18,.8],[.45,.38],[.75,.1],[1,0]]);n++;}
+    }
+    return n;
+  });
+}
+function drawCityHaze(c){   // over the world: the lit haze round each town, and where a dome meets the land
+  const L=cityGlows(c);if(!L||!L.length)return;
+  glowLayer(g2=>{
+    let all=0,n=0;
+    for(const o of L){
+      const G=o.G;all=Math.max(all,o.a*.08*(1-smooth01((o.d-G.rad*.5)/G.rad)));   // in among it: a glow all round the horizon
+      const P=glowPlace(c,o);if(!P)continue;
+      const k=o.a*.2*smooth01((o.d-G.rad*.9)/(G.rad*1.2));
+      if(k<.004)continue;
+      const edge=1-smooth01(P.dip/(P.h*.9));n++;
+      if(edge>.02)glowEllipse(g2,P.x,skyLine,P.w*.9,Math.max(4,P.h*.3),k*edge*.6,[[0,1],[.35,.6],[1,0]]);   // (no hard line where the land cuts the dome off)
+      glowEllipse(g2,P.x,P.y,P.w*.85,Math.max(5,P.w*.85*Math.max(P.flat,.3)),k*(1-edge*.5),[[0,1],[.35,.6],[1,0]]);   // the haze lying over the town
+    }
+    if(all>.004){
+      const h=ch*.22,g=g2.createLinearGradient(0,skyLine-h,0,skyLine+h*.35),[r,gg,b]=GLOW_RGB,cs=a=>`rgba(${r},${gg},${b},${a.toFixed(3)})`;
+      g.addColorStop(0,cs(0));g.addColorStop(.62,cs(all*.7));g.addColorStop(.74,cs(all));g.addColorStop(1,cs(0));
+      g2.fillStyle=g;g2.fillRect(0,skyLine-h,cw,h*1.35);n++;
+    }
+    return n;
+  });
 }
 function drawClouds(){
   const t=mix3([60,70,95],[244,249,241],env.day);
@@ -5144,6 +5224,7 @@ function render(dt) {
   drawTranslucent(c);
   rt1 = performance.now(); perfParts.objects = rt1 - rt; rt = rt1;
   finishDepthFrame(env);
+  { const t0 = performance.now(); drawCityHaze(c); glowMs += (performance.now() - t0 - glowMs) * .1; }
   rt1 = performance.now(); perfParts.finish = rt1 - rt;
   drawClouds();
   drawRain(c);
@@ -6050,5 +6131,5 @@ setStation(0);
 requestAnimationFrame(frame);
 // Exposed for automated play-tests and debugging in the console.
 let stepDt = 1 / 30;
-window.__pm = { get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR ? GLR.postInfo : 'software'; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR ? GLR.triangles : 0; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, ghost, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
+window.__pm = { get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR ? GLR.postInfo : 'software'; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR ? GLR.triangles : 0; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, ghost, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
 })();

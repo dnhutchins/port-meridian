@@ -1,5 +1,18 @@
 # Changelog
 
+## v18.3 — City glow
+
+Towns light up the night haze above them, so when you fly at night you can see where the cities are long before they're drawn.
+
+- **A teal dome over every town, out to 14 km.** That's more than twice as far as the farthest towns are drawn (6.2 km), so on a night approach the glow comes into view first and the town builds up underneath it.
+  - Cities glow brightest and widest, then towns, airfields and villages. The metro's cells add up.
+  - An overcast sky throws back more light. Fog and rain smother the glow at range.
+  - It starts as the day fades and is at full strength by night. By day nothing is drawn and it costs nothing.
+- **Haze around a town you're looking at from outside.** A faint glow lies over the drawn town too, and covers the line where the land cuts the dome off.
+- **Glow along the whole horizon inside a town.** When you're among a town, its glow wraps all the way round you.
+- **Cheap to draw.** The glow is painted at quarter size, then smoothed over the frame. Painting it takes about 1–2 ms a frame in the headless test browser.
+- New test: `apps/client/tests/glow.test.mjs` (3).
+
 ## v18.2 — Same city, every time
 
 Two bugs that only showed when you typed a seed on the title screen, plus a spawn fix.

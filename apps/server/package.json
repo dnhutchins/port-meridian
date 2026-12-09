@@ -1,6 +1,6 @@
 {
   "name": "port-meridian-server",
-  "version": "0.18.2",
+  "version": "0.18.3",
   "private": true,
   "type": "module",
   "description": "Node authoritative simulation server for Port Meridian multiplayer (shares generator + physics with the browser).",
