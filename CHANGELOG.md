@@ -1,5 +1,11 @@
 # Changelog
 
+## v17.2 — No express lines over runways
+
+- **Airports keep clear of the lines.** A town airport tries its four candidate sites in its own order and takes the first that's free. Until now that check ignored the express lines, which keep off those sites where they can but can't always avoid all four. A town now skips any site an express line passes over, and one is always left: on the network around Port Meridian, 7 of 168 town airports had a candidate site crossed by a line and none had all four. In 17.1, Granite Airpark, Juniper Airpark and Granite Port each had a line running over a runway; they now sit on clear sites. Metro (international) airports were already clear: each is laid out beside its own station, and the lines leave along it.
+- Tests: the rail test lays out every town with a candidate airport site a line touches and checks that it still has its airport and that no line passes over a runway or taxiway.
+- **Protocol 29, generator 27:** those towns' airports (and the streets and buildings around them) moved, so client and server must both be 17.2. Clear race and jump records and ghosts (README → Upgrading).
+
 ## v17.1 — Track on the ground, viaducts in town
 
 The express lines no longer ride high across the whole country. They're up on the viaduct through the towns, at the stations and over roads, and on the ground everywhere else. And you're never left stuck on a platform at the end of a ride.

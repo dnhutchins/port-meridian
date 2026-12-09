@@ -2870,7 +2870,10 @@ function settlementLayout(S,rng){
     const A=S.air,gy0=roadYs[0]-S.ext,gy1=roadYs[roadYs.length-1]+S.ext,ccx=(roadXs[0]+roadXs[roadXs.length-1])/2;
     const cands=airportSites(A,gy0,gy1,ccx),r0=Math.floor(rng()*4);
     if(A.tier==='intl'){const c=intlSite(S);Object.assign(airport,{x:c.x,y:c.y,w:A.W,h:A.H,flip:c.flip});}   // a metro's: the site its station was laid out against
-    else for(let k=0;k<4;k++){const c=cands[(r0+k)%4],r={x:c.x,y:c.y,w:A.W,h:A.H};if(free(r,60)){Object.assign(airport,r,{flip:c.flip});break;}}
+    else{   // the first free site an express line doesn't cross (the lines keep off all four where they can; one is always clear)
+      const railFree=r=>!UNIT.rails||!railCorridorHit(UNIT.rails,r.x,r.y,r.w,r.h,100);
+      for(const rail of[true,false]){if(airport.w>0)break;for(let k=0;k<4;k++){const c=cands[(r0+k)%4],r={x:c.x,y:c.y,w:A.W,h:A.H};if(free(r,60)&&(!rail||railFree(r))){Object.assign(airport,r,{flip:c.flip});break;}}}
+    }
     if(airport.w>0){
       airport.tier=A.tier;
       airport.name=A.tier==='intl'?S.name+' INTERNATIONAL AIRPORT':A.tier==='regional'?S.name+' AIRPORT':S.kind==='city'?S.name+' AIRFIELD':S.name;

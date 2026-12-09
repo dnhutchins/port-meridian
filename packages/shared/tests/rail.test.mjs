@@ -88,6 +88,21 @@ test('rail: raised through towns and over roads, at grade on graded land in the 
   assert.ok(checked > 3, `crossings checked (${checked})`);
 });
 
+test('rail: no line crosses a runway (a town picks an airport site the lines keep off)', () => {
+  const seen = new Set(), towns = [];
+  for (const L of LINES) for (const S of W.settlementsNear(L.box, 0)) {
+    if (seen.has(S.key) || !S.air || !S.pads.length) continue; seen.add(S.key);
+    if (S.pads.some(p => W.railCorridorHit(LINES, p.x, p.y, p.w, p.h, 100))) towns.push(S);   // a candidate site a line touches
+  }
+  assert.ok(towns.length >= 3, `towns with a site near a line (${towns.length})`);
+  for (const S of towns) {
+    W.ensureAround([{ x: S.box.x + S.box.w / 2, y: S.box.y + S.box.h / 2 }], S.box.w / 2 + 2500);
+    const A = W.layouts().get(S.key)?.airport;
+    assert.ok(A && A.w > 0, `${S.name} still has its airport`);
+    for (const r of [...A.runways, ...A.taxiways]) assert.ok(!W.railCorridorHit(LINES, r.x, r.y, r.w, r.h, 0), `${S.name}: no line over its runways`);
+  }
+});
+
 test('rail: the timetable runs trains both ways at high speed, and the station has its hall, door and piers', () => {
   const st = W.stationAt(0, 0), L = W.railLine(st, W.stationLinks(st)[0]);
   const nd = W.railNextDeparture(L, st, 600, 0);
