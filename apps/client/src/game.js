@@ -69,7 +69,7 @@ const boardPrev = { v: null, foot: null };   // (v18) what you were in last fram
 const syncRefs = () => { currentVehicle = me.vehicle; riding = !!me.riding; };
 const towTruck = () => status.tow ? vehicleById.get(status.tow.truck) : null;
 const viewVeh = () => currentVehicle || (riding ? towTruck() : null);
-let viewPitch = .06, lookYaw = 0, lookIdle = 9, footLookYaw = 0, footLookTouched = false, fovScale = 1, shake = 0, footBobTime = 0, cameraMode = 'third';
+let orbitRest = 0, orbitE = 0, viewPitch = .06, lookYaw = 0, lookIdle = 9, footLookYaw = 0, footLookTouched = false, fovScale = 1, shake = 0, footBobTime = 0, cameraMode = 'third';
 let menuOpen = null, chatOpen = false;
 const playerToken = (() => { let t = store.get('pm.token.v9', null); if (!/^[a-f0-9]{32}$/.test(t || '')) { const a = new Uint8Array(16); crypto.getRandomValues(a); t = [...a].map(b => b.toString(16).padStart(2, '0')).join(''); store.set('pm.token.v9', t); } return t; })();
 
@@ -561,12 +561,12 @@ function drawRain(c) {
   if (!drops.length) return;
   const f = frameFocal, near = [], far = [];
   for (const d of drops) {
-    const dx = d.x - c.x, dy = d.y - c.y, dep = dx * c.cos + dy * c.sin; if (dep < 18) continue;
-    const r = -dx * c.sin + dy * c.cos, sx = cw / 2 + r * f / dep, sy = frameHorizon - (d.z - c.z) * f / dep;
+    const q0 = proj3(d.x, d.y, d.z), dep = q0.d; if (dep < 18) continue;
+    const sx = q0.x, sy = q0.y;
     if (sx < -20 || sx > cw + 20 || sy < -40 || sy > ch + 40) continue;
     const k = .055, ws = 1.2 + wx.wind * 2.5, tx = d.x - (wind.vx || 0) * ws * k, ty = d.y - (wind.vy || 0) * ws * k, tz = d.z + d.v * k;
-    const ex = tx - c.x, ey = ty - c.y, ed = ex * c.cos + ey * c.sin; if (ed < 6) continue;
-    let s2x = cw / 2 + (-ex * c.sin + ey * c.cos) * f / ed, s2y = frameHorizon - (tz - c.z) * f / ed;
+    const q1 = proj3(tx, ty, tz); if (q1.d < 6) continue;
+    let s2x = q1.x, s2y = q1.y;
     const ln = Math.hypot(s2x - sx, s2y - sy), mx = 26 + 2400 / dep; if (ln > mx) { s2x = sx + (s2x - sx) * mx / ln; s2y = sy + (s2y - sy) * mx / ln; }
     (dep < 90 ? near : far).push(sx, sy, s2x, s2y);
   }
@@ -581,8 +581,8 @@ function drawRain(c) {
   }
   ctx.strokeStyle = col + (a * .9).toFixed(3) + ')'; ctx.lineWidth = 1; ctx.beginPath();
   for (const s of splashes) {
-    const dx = s.x - c.x, dy = s.y - c.y, dep = dx * c.cos + dy * c.sin; if (dep < 8) continue;
-    const sx = cw / 2 + (-dx * c.sin + dy * c.cos) * f / dep, sy = frameHorizon - (s.z - c.z) * f / dep, rad = (1 + s.t * 9) * f / dep;
+    const q0 = proj3(s.x, s.y, s.z), dep = q0.d; if (dep < 8) continue;
+    const sx = q0.x, sy = q0.y, rad = (1 + s.t * 9) * f / dep;
     if (sx < 0 || sx > cw || sy < 0 || sy > ch) continue;
     ctx.moveTo(sx + rad, sy); ctx.ellipse(sx, sy, rad, rad * Math.max(.18, Math.min(1, (c.z - s.z) / dep)), 0, 0, Math.PI * 2);
   }
@@ -596,7 +596,8 @@ function drawOvercast(c) {
   const base = mix3(env.top, env.hor, .5), lit = mix3(base, [235, 238, 242], .18 * env.day), dark = mix3(base, [20, 24, 30], .35);
   for (let i = 0; i < n; i++) {
     const p = skyPuffs[i], rel = angleWrap(p.az + drift - c.yaw), cr = Math.cos(rel); if (cr < .15) continue;
-    const x = cw / 2 + Math.tan(rel) * frameFocal, y = frameHorizon - Math.tan(p.el) / cr * frameFocal, rw = p.w * frameFocal / cr, rh = rw * p.h * (.4 + p.el);
+    const ce = Math.cos(p.el), pq = projDir(Math.cos(p.az + drift) * ce, Math.sin(p.az + drift) * ce, Math.sin(p.el), c); if (!pq) continue;
+    const x = pq.x, y = pq.y, rw = p.w * frameFocal / cr, rh = rw * p.h * (.4 + p.el);
     if (x + rw < 0 || x - rw > cw || y - rh > skyLine) continue;
     const col = mix3(dark, lit, p.s), g = ctx.createRadialGradient(x, y, 0, x, y, rw);
     const al = (.22 + .35 * cl) * (1 - wx.fog * .6);
@@ -765,6 +766,9 @@ function drawSkids(c) {
 // ===========================================================================
 // RENDERER (a software pipeline; triangles and lines go to WebGL2 when it's available)
 // ===========================================================================
+// frameCenter: the screen row the view axis passes through; the camera can pitch right up and down
+// (fPC/fPS its cosine and sine), frameHorizon is where the level horizon falls
+let frameCenter=0,fPC=1,fPS=0,frameBack=0;
 let activeCamera=null,frameFocal=1,frameHorizon=0,frustumK=1,emitLevel=0,matLevel=0,env=environment();
 // Screen door: what's drawn next shows only where the screen's 8×8 Bayer threshold lies in [a,b).
 // Two levels of detail given complementary ranges cross-fade pixel by pixel, with no sorting and
@@ -971,12 +975,12 @@ const PJ_A=[],PJ_B=[],PJ_S=[];let pjS=PJ_A,pjQ=PJ_S;
 function pjGrow(arr,n){while(arr.length<n)arr.push({r:0,d:0,z:0,x:0,y:0,tu:0,tv:0});}
 // world points → camera space, clipped at the near plane: the vertex count (0: all behind), points in pjS
 function camPoly(points,tex,su,sv,ou,ov){
-  const c=activeCamera,n=points.length,cs=c.cos,sn=c.sin,cx=c.x,cy=c.y;
+  const c=activeCamera,n=points.length,cs=c.cos,sn=c.sin,cx=c.x,cy=c.y,cz=c.z;
   if(PJ_A.length<n)pjGrow(PJ_A,n);
   let front=0;
   for(let i=0;i<n;i++){
-    const p=points[i],dx=p.x-cx,dy=p.y-cy,d=dx*cs+dy*sn,o=PJ_A[i];
-    o.r=-dx*sn+dy*cs;o.d=d;o.z=p.z;
+    const p=points[i],dx=p.x-cx,dy=p.y-cy,dh=dx*cs+dy*sn,u=p.z-cz,d=dh*fPC+u*fPS,o=PJ_A[i];
+    o.r=-dx*sn+dy*cs;o.d=d;o.z=cz+u*fPC-dh*fPS;
     if(tex){o.tu=(p.u??p.x)*su+ou+TEX_BIAS;o.tv=(p.v??p.y)*sv+ov+TEX_BIAS;}
     if(d>PROJECTION_NEAR)front++;
   }
@@ -997,7 +1001,7 @@ function camPoly(points,tex,su,sv,ou,ov){
 // camera space → screen: the vertex count (0: off screen), points in pjQ
 function screenPoly(src,n,tex){
   if(n<3)return 0;
-  const cz=activeCamera.z,hw=cw*.5,F=frameFocal,Hz=frameHorizon;
+  const cz=activeCamera.z,hw=cw*.5,F=frameFocal,Hz=frameCenter;
   if(PJ_S.length<n)pjGrow(PJ_S,n);
   let minx=Infinity,maxx=-Infinity,miny=Infinity,maxy=-Infinity;
   for(let i=0;i<n;i++){
@@ -1071,8 +1075,8 @@ function recStale(rc){return rc.lv!==lightVer&&recBudget-->0;}
 const fp=(pts,col,mul=1,bias=0)=>worldPolyT(pts,col,mul,null,bias);
 function inFrustum(x,y,rad){
   const c=activeCamera,dx=x-c.x,dy=y-c.y,d=dx*c.cos+dy*c.sin;
-  if(d<-rad||d>DRAW_FAR+rad)return false;
-  return Math.abs(-dx*c.sin+dy*c.cos)<Math.max(0,d)*frustumK+rad+60;
+  if(d<-rad-frameBack||d>DRAW_FAR+rad)return false;
+  return Math.abs(-dx*c.sin+dy*c.cos)<(Math.max(0,d)+frameBack)*frustumK+rad+60;
 }
 // Tapered prism between world points A and B, sides facing away from the camera culled.
 // S is any vector across the axis (it is orthonormalised); `aspect` squashes the second axis.
@@ -1206,8 +1210,8 @@ function setFarReach(c){
 }
 function inFrustumFar(x,y,rad,maxD){
   const c=activeCamera,dx=x-c.x,dy=y-c.y,d=dx*c.cos+dy*c.sin;
-  if(d<-rad||d>maxD+rad)return false;
-  return Math.abs(-dx*c.sin+dy*c.cos)<Math.max(0,d)*frustumK+rad+60;
+  if(d<-rad-frameBack||d>maxD+rad)return false;
+  return Math.abs(-dx*c.sin+dy*c.cos)<(Math.max(0,d)+frameBack)*frustumK+rad+60;
 }
 // Terrain out to the haze in three rings of coarser cells on a fixed grid (so it doesn't swim),
 // overlapping the detailed terrain a little and sitting a hair below it.
@@ -4722,15 +4726,17 @@ function setupFrameLighting(){
   deferredTrans=[];
   {const sd=env.sunDir,k=1/Math.max(sd[2],.2);shadowDir={x:-sd[0]*k,y:-sd[1]*k,k:smooth01((sd[2]-.05)/.14)*shK};}
   const c=activeCamera,up=env.sunDir[2]>-.02,du=env.dusk;
-  glFrame={cos:c.cos,sin:c.sin,focal:frameFocal,horizon:frameHorizon,x:c.x,y:c.y,sun:SL,amb:AMB,dif:DIF,time:elapsed,
+  glFrame={cos:c.cos,sin:c.sin,focal:frameFocal,horizon:frameHorizon,center:frameCenter,pcos:fPC,psin:fPS,x:c.x,y:c.y,sun:SL,amb:AMB,dif:DIF,time:elapsed,
     sunCol:mix3(up?[1.06+.1*du,1.0-.05*du,.9-.14*du]:[.86,.93,1.1],[.92,.96,1.02],1-shK),
     // finishing pass: the far softening in CSS pixels; heat shimmer only with the sun well up in clear air
     post:{aa:postPref!=='off',ao:postPref==='on'?.8*(1-.4*smooth01((env.night-.2)/.5)):0,aoR:55,edge:postPref==='on'?.5:0,shapeFar:2500,debug:postDebug,blur:postPref==='on'?1.1*(1-.5*smooth01((env.night-.2)/.5)):0,near:4000,far:30000,
       shim:postPref==='on'?.35*smooth01((env.sunDir[2]-.12)/.35)*(1-wx.fog)*(1-wx.rain)*(1-wx.storm):0}};
 }
+// a world point, or a direction (sky), on screen through the pitched camera ({x,y,d}; d ≤ 0 behind)
+function proj3(x,y,z){const c=activeCamera,dx=x-c.x,dy=y-c.y,dh=dx*c.cos+dy*c.sin,u=z-c.z,d=dh*fPC+u*fPS;return{x:cw/2+(-dx*c.sin+dy*c.cos)*frameFocal/d,y:frameCenter-(u*fPC-dh*fPS)*frameFocal/d,d};}
+function projDir(ex,ey,ez,c){const dh=ex*c.cos+ey*c.sin,d=dh*fPC+ez*fPS;if(d<=.05)return null;return{x:cw/2+(-ex*c.sin+ey*c.cos)*frameFocal/d,y:frameCenter-(ez*fPC-dh*fPS)*frameFocal/d};}
 function skyPoint(dir,c){
-  const r=-dir[0]*c.sin+dir[1]*c.cos,d=dir[0]*c.cos+dir[1]*c.sin;if(d<=.05)return null;
-  return{x:cw/2+r/d*frameFocal,y:frameHorizon-dir[2]/d*frameFocal};
+  return projDir(dir[0],dir[1],dir[2],c);
 }
 function drawSunMoon(c){
   const s=env.sunDir;
@@ -4789,8 +4795,7 @@ function drawSky(c){
   if(env.starK>.35){
     const a=(env.starK-.35)/.65;
     for(const s of stars){
-      const rel=angleWrap(s.az-c.yaw),cr=Math.cos(rel);if(cr<.2)continue;
-      const x=cw/2+Math.tan(rel)*frameFocal,y=frameHorizon-Math.tan(s.el)/cr*frameFocal;
+      const ce=Math.cos(s.el),q=projDir(Math.cos(s.az)*ce,Math.sin(s.az)*ce,Math.sin(s.el),c);if(!q)continue;const x=q.x,y=q.y;
       if(x<0||x>cw||y<0||y>skyLine-6)continue;
       ctx.fillStyle=`rgba(235,240,255,${(a*(.55+.45*Math.sin(elapsed*2+s.tw))).toFixed(3)})`;ctx.fillRect(x,y,s.s,s.s);
     }
@@ -4855,7 +4860,8 @@ function glowEllipse(g2,x,y,w,h,a,stops){
 function glowPlace(c,o){   // a town on screen: its centre, how wide it spreads and how far below the land's edge it lies
   const f=o.dx*c.cos+o.dy*c.sin,side=-o.dx*c.sin+o.dy*c.cos,G=o.G;
   if(f<G.rad*.35)return null;
-  const x=cw/2+side*frameFocal/f,y=frameHorizon-(G.z+400-c.z)*frameFocal/f,w=Math.min(cw*1.3,(G.rad*1.5+2500)*frameFocal/f);
+  const pq=proj3(G.cx,G.cy,G.z+400);if(pq.d<G.rad*.35)return null;
+  const x=pq.x,y=pq.y,w=Math.min(cw*1.3,(G.rad*1.5+2500)*frameFocal/f);
   return {x,y,w,h:Math.min(ch*.45,Math.max(w*.42,(G.rad*.6+3000)*frameFocal/f)),flat:clamp((c.z-G.z)/Math.max(1,o.d),.16,1),dip:Math.max(0,y-skyLine)};
 }
 function drawCityGlow(c){   // behind the world: domes over the horizon
@@ -4900,7 +4906,7 @@ function drawMechanicLabels(c){
   ctx.save();ctx.font='800 10px ui-sans-serif,system-ui';ctx.textAlign='center';
   for(const m of MECHANICS){
     const b=m.building,dx=m.cx-c.x,dy=m.cy-c.y,d=dx*c.cos+dy*c.sin,dd=Math.hypot(dx,dy);if(d<PROJECTION_NEAR||dd>700)continue;
-    const z=b.base+48,sx=cw/2+(-dx*c.sin+dy*c.cos)*frameFocal/d,sy=frameHorizon-(z-c.z)*frameFocal/d;if(sx<-80||sx>cw+80||sy<0||sy>ch)continue;
+    const z=b.base+48,pq=proj3(m.cx,m.cy,z);if(pq.d<PROJECTION_NEAR)continue;const sx=pq.x,sy=pq.y;if(sx<-80||sx>cw+80||sy<0||sy>ch)continue;
     const a=clamp((700-dd)/200,0,1),label='🔧 '+m.name,w=ctx.measureText(label).width+18;
     ctx.globalAlpha=a;ctx.fillStyle='rgba(18,64,42,.88)';ctx.fillRect(sx-w/2,sy-11,w,20);ctx.fillStyle='#e9f7ee';ctx.fillText(label,sx,sy+3);
   }
@@ -5011,6 +5017,9 @@ function desiredCameraPose(){
   else{const S=W.stationSurface(focus.x,focus.y,focus.z-10);   // in a station hall or under a platform canopy: below the ceiling
     if(S&&S.ceil&&(S.level==='ground'?inRect(focus.x,focus.y,S.G.hall,40):true)){height=clamp(S.ceil-focus.z-6,4,height);distance=Math.min(distance,v?110:90);}}
 
+  // looking up or down swings the boom round the target: down lifts the camera over it, up lowers it
+  // toward the ground; past what the boom can do, the view itself tilts (orbitRest)
+  {const R=Math.hypot(distance,height),e0=Math.atan2(height,distance),want=e0-(viewPitch-.06)*.95,e=clamp(want,-.08,1.35);orbitRest=want>e?(want-e)*.3:want-e;orbitE=e;distance=R*Math.cos(e);height=R*Math.sin(e);}
   const fx=Math.cos(heading),fy=Math.sin(heading),rx=-fy,ry=fx;
   const desiredX=focus.x-fx*distance+rx*shoulder;
   const desiredY=focus.y-fy*distance+ry*shoulder;
@@ -5033,8 +5042,8 @@ function desiredCameraPose(){
   const yaw=Math.atan2(dy,dx);
   const focal=Math.min(cw,ch)*1.08*fovScale;
   const desiredTargetY=ch*.60;
-  const pitch=(desiredTargetY-ch*.405)/focal+(focus.z-z)/d+(viewPitch-.06);
-  return{x,y,z,yaw,pitch:clamp(pitch,-.42,.12),roll:0};
+  const pitch=(desiredTargetY-ch*.405)/focal*Math.cos(orbitE)**2+Math.atan2(focus.z-z,d)-orbitRest;   // (from overhead the target sits mid-screen)
+  return{x,y,z,yaw,pitch:clamp(pitch,-1.5,1.5),roll:0};
 }
 function updateCamera(dt){
   const pose=desiredCameraPose();
@@ -5067,13 +5076,13 @@ function cameraState(){
     const roll=v?(v.roll||0)*Math.cos(lookYaw)-(v.pitch||0)*Math.sin(lookYaw):0;
     return{x:camera.x,y:camera.y,z,yaw,pitch,roll,cos:Math.cos(yaw),sin:Math.sin(yaw)};
   }
-  if(rideCam){const f=rideCam.focus,yaw=Math.atan2(f.y-camera.y,f.x-camera.x),d=Math.max(1,Math.hypot(f.x-camera.x,f.y-camera.y)),pitch=clamp((f.z-camera.z)/d+viewPitch*.6,-.6,.2);return{x:camera.x,y:camera.y,z:camera.z,yaw,pitch,roll:0,cos:Math.cos(yaw),sin:Math.sin(yaw)};}
+  if(rideCam){const f=rideCam.focus,yaw=Math.atan2(f.y-camera.y,f.x-camera.x),d=Math.max(1,Math.hypot(f.x-camera.x,f.y-camera.y)),pitch=clamp(Math.atan2(f.z-camera.z,d)+viewPitch,-1.5,1.5);return{x:camera.x,y:camera.y,z:camera.z,yaw,pitch,roll:0,cos:Math.cos(yaw),sin:Math.sin(yaw)};}
   const dx=(v?v.x:me.x)-camera.x,dy=(v?v.y:me.y)-camera.y;
   const yaw=Math.atan2(dy,dx);
   const targetZ=v?vehBaseRaw(v)+(isAir(v.type)?9:(v.type==='bus'?16:12)):(me.z??groundZ(me.x,me.y))+9.5;
   const d=Math.max(1,Math.hypot(dx,dy));
   const focal=Math.min(cw,ch)*1.08*fovScale;
-  const pitch=clamp((ch*.60-ch*.405)/focal+(targetZ-camera.z)/d+(viewPitch-.06),-.42,.12);
+  const pitch=clamp((ch*.60-ch*.405)/focal*Math.cos(orbitE)**2+Math.atan2(targetZ-camera.z,d)-orbitRest,-1.5,1.5);
   return{x:camera.x,y:camera.y,z:camera.z,yaw,pitch,roll:0,cos:Math.cos(yaw),sin:Math.sin(yaw)};
 }
 function updateLook(dt){
@@ -5084,15 +5093,15 @@ function updateLook(dt){
 }
 // ---- screen-space markers -------------------------------------------------------
 function project(x, y, z, c) {
-  const dx = x - c.x, dy = y - c.y, d = dx * c.cos + dy * c.sin; if (d < PROJECTION_NEAR) return null;
-  return { x: cw / 2 + (-dx * c.sin + dy * c.cos) * frameFocal / d, y: frameHorizon - (z - c.z) * frameFocal / d, d };
+  const q = proj3(x, y, z); return q.d < PROJECTION_NEAR ? null : q;
 }
 function drawTargetMarker(c) {
   const T = objectiveTarget(); if (!T) return;
   const z = terrainHeight(T.x, T.y) + 70, dx = T.x - c.x, dy = T.y - c.y, r = -dx * c.sin + dy * c.cos, d = dx * c.cos + dy * c.sin;
   const meters = Math.round(Math.hypot(dx, dy) * WORLD_TO_METERS);
   let sx = 0, sy = 0, on = false;
-  if (d > PROJECTION_NEAR) { sx = cw / 2 + r * frameFocal / d; sy = frameHorizon - (z - c.z) * frameFocal / d; on = sx > 30 && sx < cw - 30 && sy > 70 && sy < ch - 140; }
+  const pq = proj3(T.x, T.y, z);
+  if (pq.d > PROJECTION_NEAR) { sx = pq.x; sy = pq.y; on = sx > 30 && sx < cw - 30 && sy > 70 && sy < ch - 140; }
   ctx.save(); ctx.font = '800 10px ui-sans-serif,system-ui'; ctx.textAlign = 'center';
   if (on) {
     ctx.translate(sx, sy); ctx.fillStyle = T.color; ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(8, 0); ctx.lineTo(0, 9); ctx.lineTo(-8, 0); ctx.closePath(); ctx.fill();
@@ -5299,7 +5308,11 @@ function render(dt) {
   env = applyWeather(environment());
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const c = cameraState(); activeCamera = c; setFarReach(c);
-  frameFocal = Math.min(cw, ch) * 1.08 * fovScale; frameHorizon = ch * .405 + c.pitch * frameFocal; frustumK = (cw * .5 / frameFocal) * 1.12 + .08;
+  frameFocal = Math.min(cw, ch) * 1.08 * fovScale; frameCenter = ch * .405;
+  { const P = clamp(c.pitch, -1.53, 1.53); fPC = Math.cos(P); fPS = Math.sin(P); frameHorizon = frameCenter + Math.tan(P) * frameFocal;
+    // pitched steeply the view takes in ground beside and behind the camera too: widen the culling
+    frameBack = Math.abs(fPS) > .35 ? (Math.abs(fPS) - .35) * 2.2 * (Math.max(0, c.z - terrainHeight(c.x, c.y)) + 300) : 0;
+    frustumK = (cw * .5 / frameFocal) * 1.12 / Math.max(.3, fPC) + .08; }
   ensureDepthFrame(); setupFrameLighting();
   const rolled = Math.abs(c.roll) > .002;
   if (rolled) { ctx.save(); ctx.translate(cw / 2, ch / 2); ctx.rotate(c.roll * .8); const sc = 1 + Math.abs(c.roll) * .9; ctx.scale(sc, sc); ctx.translate(-cw / 2, -ch / 2); }
@@ -5904,7 +5917,7 @@ function requestLock() { try { const r = canvas.requestPointerLock?.(); r?.catch
 function applyLook(mx, my) {
   if (viewVeh() || rideCam) { lookYaw = rideCam ? angleWrap(lookYaw + mx * .0024) : clamp(lookYaw + mx * .0024, -2.4, 2.4); lookIdle = 0; }
   else { footLookYaw = angleWrap(footLookYaw + mx * .0024); footLookTouched = true; }
-  viewPitch = clamp(viewPitch - my * .0017, -.32, .34);
+  viewPitch = clamp(viewPitch - my * .0017, -1.5, 1.5);   // right up to the sky, right down at your feet
 }
 canvas.addEventListener('mousedown', () => { if (!gameStarted || paused || menuOpen || chatOpen) return; dragging = true; if (!pointerLocked) requestLock(); });
 addEventListener('mouseup', () => { dragging = false; });
@@ -6223,5 +6236,5 @@ setStation(0);
 requestAnimationFrame(frame);
 // Exposed for automated play-tests and debugging in the console.
 let stepDt = 1 / 30;
-window.__pm = { get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR ? GLR.postInfo : 'software'; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR ? GLR.triangles : 0; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, ghost, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
+window.__pm = { set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR ? GLR.postInfo : 'software'; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR ? GLR.triangles : 0; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, ghost, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
 })();
