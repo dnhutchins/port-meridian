@@ -1,5 +1,24 @@
 # Changelog
 
+## v17.6 — Streets that tie together
+
+City streets now join up the way real ones do from the air, instead of the old stubs and swoops off the main roads.
+
+- **The metro's superblocks** (the 240 m squares between avenues) each get a street pattern, picked by how far into the city they are and a roll of the dice:
+  - **Grid**, toward the middle: two through-streets across and one along, making blocks about 80 m on a side.
+  - **Ladder:** three parallel through-streets about 60 m apart, joining avenue to avenue.
+  - **Spine:** one through-street down the middle, with cul-de-sacs branching off it.
+  - **Crescent,** out in the suburbs: a loop in from one avenue and back out onto it, with a cul-de-sac in from the far side.
+  The streets run nearly straight, with just a little drift. The old curving dead-end stubs are gone.
+- **Dead ends get joined.** After the network is laid, two dead ends that nearly meet and roughly face each other are joined with a smooth curve. A dead end pointing at a street close ahead runs on into it. The loose ends of downtown's grid now reach the avenues around it.
+- **Cul-de-sacs.** Whatever is still a dead end finishes in a classic turning circle: a ring of road around a planted island with a tree, kerbs and sidewalks on both sides. Up to six houses go around the outside, each facing the circle. At the edge of town the street is cut back to where the houses are, so it doesn't end in a ring out in the fields. Around an airport the lots are depots and sheds rather than homes.
+- **Gentler streets.** Town side streets bend about half as much as before (no more swooping S-bends), and the plain links between districts keep their sweep.
+- **Denser frontage.** House lots along local streets now sit close together (lot width plus about 1.5 m, where it used to be 18 m or more) and are skipped less often, so suburban streets are lined with houses the way aerial photos show them.
+- **Zoning by the airfield.** Anything within about 100 m of an airport is treated as works and sheds whichever district it's in, so the denser streets don't put homes against the runway fence.
+- Numbers across the six towns around Port Meridian: dead-end streets down from 2,371 to about 100, with 370 or so now finishing in cul-de-sacs; buildings up from 17,100 to 23,000; houses up from 4,100 to 5,600.
+- Tests: a new street test checks that dead ends are rare and none nearly meet another, and that cul-de-sacs are closed rings joined to their street with houses around them and nothing built on the circle. It also checks that most streets go through, that few streets swoop, and that Port Meridian has its homes.
+- **Protocol 33, generator 30:** the streets and everything along them have moved, so client and server must both be 17.6. Clear race and jump records and ghosts (README → Upgrading).
+
 ## v17.5 — Faster on foot, a proper player figure
 
 - **Speed.** Walking is now the old run, a brisk 6.2 m/s jog (was 3 m/s). Running (hold Shift) is a real sprint at 11.5 m/s (was 6.2). The sprint has its own longer stride, about 5.2 m per cycle at full speed against 3.8 m at the walk, so the legs open up rather than just pedalling faster.

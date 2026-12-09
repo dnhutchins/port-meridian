@@ -163,7 +163,8 @@ test('server mode: commands need real-time budget, clock skip needs a majority v
 });
 
 // a building that stands on its own (no other within 20 m): its edges drop to the ground
-const alone = b => !W.buildings.some(o => o !== b && o.x < b.x + b.w + 200 && o.x + o.w > b.x - 200 && o.y < b.y + b.h + 200 && o.y + o.h > b.y - 200);
+// (15 m clear all round: since v17.6's denser streets few big roofs stand 20 m from everything)
+const alone = b => !W.buildings.some(o => o !== b && o.x < b.x + b.w + 150 && o.x + o.w > b.x - 150 && o.y < b.y + b.h + 150 && o.y + o.h > b.y - 150);
 // ---------------------------------------------------------------- v10
 // Downtown traffic: a few AI cars on every grid street (streamed traffic starts further out).
 function gridTraffic(per) {

@@ -1400,8 +1400,9 @@ function tryRoad(a,b,rng,width,kind,maxCrowd=1){
   if(!a||!b)return false;
   const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);if(!(len>=120))return false;
   const nx=-dy/len,ny=dx/len;
+  const b0=kind==='local'?.16:.3;   // (local streets bend gently: v17.6)
   for(let k=0;k<12;k++){
-    const bend=k<8?.3:.06*(11-k),o1=(rng()*2-1)*bend*len,o2=(rng()*2-1)*bend*len;
+    const bend=k<8?b0:.06*(11-k)*b0/.3,o1=(rng()*2-1)*bend*len,o2=(rng()*2-1)*bend*len;
     const pts=cubicPath(a,{x:a.x+dx/3+nx*o1,y:a.y+dy/3+ny*o1},{x:a.x+dx*2/3+nx*o2,y:a.y+dy*2/3+ny*o2},b,Math.max(8,Math.round(len/45)));
     if(roadPathOK(pts,kind==='local')&&(maxCrowd>=1||crowding(pts,150)<=maxCrowd)){roadPaths.push({pts,width,kind});return true;}
   }
@@ -1459,6 +1460,72 @@ function* buildRoadNetwork(S,rng){
     const ang=rng()*Math.PI*2,L=(450+rng()*550)*Sc;
     tryRoad(best,{x:best.x+Math.cos(ang)*L,y:best.y+Math.sin(ang)*L},rng,70+rng()*16,'local',.08);
   }}
+  yield* linkStreets(rng);
+}
+
+// ---- tying the streets together (v17.6) ----
+// After the network is laid: a dead end that nearly meets another is joined to it; one that points
+// at a street close ahead runs on into it; and the rest finish in a cul-de-sac, a ring of road
+// round a little planted island with the houses round its outside (the parcels find it like any
+// street).
+function* linkStreets(rng){
+  const cell=200,G=new Map(),addPts=(r)=>{for(const p of r.pts){const k=hkey(Math.floor(p.x/cell),Math.floor(p.y/cell));let a=G.get(k);if(!a)G.set(k,a=[]);a.push({p,r});}};
+  for(const r of roadPaths)if(r&&r.pts&&r.pts.length>1)addPts(r);
+  const near=(x,y,rad,fn)=>{for(let i=Math.floor((x-rad)/cell);i<=Math.floor((x+rad)/cell);i++)for(let j=Math.floor((y-rad)/cell);j<=Math.floor((y+rad)/cell);j++){const a=G.get(hkey(i,j));if(a)for(const o of a)if(fn(o)===true)return true;}return false;};
+  const ends=[];
+  for(const r of roadPaths){
+    if(!r||r.foreign||(r.kind!=='local'&&!r.grid)||r.ring||r.pts.length<2)continue;
+    for(const e of[0,1]){
+      const P=r.pts,p=e?P[P.length-1]:P[0],q=e?P[P.length-2]:P[1],l=Math.hypot(p.x-q.x,p.y-q.y)||1;
+      if(near(p.x,p.y,140,o=>o.r!==r&&Math.hypot(o.p.x-p.x,o.p.y-p.y)<o.r.width*.5+45))continue;   // it meets a street already
+      ends.push({r,e,p,dx:(p.x-q.x)/l,dy:(p.y-q.y)/l,w:Math.min(r.width,90),done:false,cul:!!r.wantCul,grid:!!r.grid});
+    }
+  }
+  const clear=(pts,skip)=>{   // nothing else in the way between the two ends
+    for(let i=2;i<pts.length-2;i++){const p=pts[i];if(near(p.x,p.y,90,o=>!skip.includes(o.r)&&Math.hypot(o.p.x-p.x,o.p.y-p.y)<o.r.width*.5+42))return false;}
+    return roadPathOK(pts,true);
+  };
+  const curve=(a,ta,b,tb)=>{const d=Math.hypot(b.x-a.x,b.y-a.y),k=d/3;return cubicPath(a,{x:a.x+ta.x*k,y:a.y+ta.y*k},{x:b.x+tb.x*k,y:b.y+tb.y*k},b,Math.max(4,Math.round(d/45)));};
+  const add=(pts,w,extra)=>{const r={pts,width:w,kind:'local',...extra};roadPaths.push(r);addPts(r);return r;};
+  let n=0;
+  // 1. two dead ends that nearly meet, facing each other well enough: join them
+  for(const e of ends){
+    if(e.done||e.cul)continue;let best=null,bs=Infinity;
+    for(const f of ends){
+      if(f===e||f.done||f.cul||f.r===e.r)continue;const dx=f.p.x-e.p.x,dy=f.p.y-e.p.y,d=Math.hypot(dx,dy);if(d>1100||d<20)continue;
+      const ca=(e.dx*dx+e.dy*dy)/d,cb=-(f.dx*dx+f.dy*dy)/d;if(ca<.15||cb<.15)continue;   // each heads (roughly) toward the other
+      const sc=d*(2.2-ca-cb);if(sc<bs){bs=sc;best=f;}
+    }
+    if(best){const pts=curve(e.p,{x:e.dx,y:e.dy},best.p,{x:best.dx,y:best.dy});if(clear(pts,[e.r,best.r])){add(pts,Math.min(e.w,best.w));e.done=best.done=true;}}
+    if(++n%60===0)yield 'link';
+  }
+  // 2. a dead end with a street close ahead: run on into it
+  for(const e of ends){
+    if(e.done||e.cul)continue;let best=null,bd=Infinity;
+    const reach=e.grid?1500:900;
+    near(e.p.x,e.p.y,reach,o=>{if(o.r===e.r||o.r.ring)return;const dx=o.p.x-e.p.x,dy=o.p.y-e.p.y,d=Math.hypot(dx,dy);if(d<60||d>reach)return;const ca=(e.dx*dx+e.dy*dy)/d;if(ca<.6)return;const sc=d/ca;if(sc<bd){bd=sc;best=o;}});
+    if(best){const dx=best.p.x-e.p.x,dy=best.p.y-e.p.y,d=Math.hypot(dx,dy),pts=curve(e.p,{x:e.dx,y:e.dy},best.p,{x:-dx/d,y:-dy/d});if(clear(pts,[e.r,best.r])){add(pts,e.w);e.done=true;}}
+    if(++n%60===0)yield 'link';
+  }
+  // 3. the rest: a cul-de-sac. A ring of road round a planted island, the street meeting its rim
+  for(const e of ends){
+    if(e.done||e.grid)continue;   // (downtown's grid doesn't end in a cul-de-sac)
+    // where there's no room at the very end (the edge of town, a park), the street is cut back a little
+    // (and at the edge of town it's cut back to where the houses are, not left out in the fields)
+    const P=e.r.pts,S=UNIT.S,maxBack=Math.max(8,Math.floor(P.length*.45));
+    for(let back=0;back<=maxBack&&!e.done&&P.length-back>=4;back+=2){
+      const i=e.e?P.length-1-back:back,p=P[i],q=P[e.e?i-1:i+1],l=Math.hypot(p.x-q.x,p.y-q.y)||1,dx=(p.x-q.x)/l,dy=(p.y-q.y)/l;
+      for(const R of[120,96]){
+        const c={x:p.x+dx*R,y:p.y+dy*R},a0=Math.atan2(-dy,-dx),pts=[];
+        for(let k=0;k<=24;k++){const a=a0+k/24*Math.PI*2;pts.push({x:c.x+Math.cos(a)*R,y:c.y+Math.sin(a)*R});}
+        if(S&&S.box&&townInset(S,c.x,c.y)<250)continue;
+        if(!roadPathOK(pts,true)||near(c.x,c.y,R+90,o=>o.r!==e.r&&Math.hypot(o.p.x-c.x,o.p.y-c.y)<R+o.r.width*.5+50))continue;
+        if(back){if(e.e)P.length=P.length-back;else P.splice(0,back);}
+        add(pts,e.w,{ring:true,cul:{x:c.x,y:c.y,r:R}});e.done=true;break;
+      }
+    }
+    if(++n%60===0)yield 'link';
+  }
 }
 
 // A metro's arterial grid: avenues every 240 m both ways, aligned to the world so they run
@@ -1495,18 +1562,34 @@ function* buildMetroGrid(S,rng){
       yield 'metro grid';
     }
   }
-  // residential streets off the avenues, curving into the blocks
-  let n=0;
-  for(const r of made){
-    let len=0;for(let k=1;k<r.pts.length;k++)len+=Math.hypot(r.pts[k].x-r.pts[k-1].x,r.pts[k].y-r.pts[k-1].y);
-    for(let s=240+rng()*160;s<len-240;s+=400+rng()*300){
-      const k=Math.min(r.pts.length-2,Math.floor(s/60)),p=r.pts[k],q=r.pts[k+1],l=Math.hypot(q.x-p.x,q.y-p.y)||1,both=rng()<.35,side=rng()<.5?-1:1;
-      for(const sd of both?[-1,1]:[side]){
-        const nx=-(q.y-p.y)/l*sd,ny=(q.x-p.x)/l*sd,L=(240+rng()*280)*Sc;
-        tryRoad(p,{x:p.x+nx*L,y:p.y+ny*L},rng,66+rng()*12,'local',.3);
-      }
-      if(++n%40===0)yield 'metro streets';
+  // the streets inside each superblock (v17.6): a pattern per block, from how far into town it is
+  // and a roll of the dice. A grid of ~80 m blocks toward the middle; a ladder of parallel
+  // through-streets; a spine with cul-de-sacs off it; or a crescent looping in off one avenue with
+  // a cul-de-sac from the other. Pieces that would cross something they mustn't are cut there (the
+  // link pass then ties the loose ends off).
+  const ok=p=>roadPathOK([p],true)&&!bad(p.x,p.y,0,0);
+  const street=(pts,w,extra={})=>{let run=[];const flush=()=>{if(run.length>=5)roadPaths.push({pts:run,width:w,kind:'local',...extra});run=[];};for(const p of pts){if(ok(p))run.push(p);else flush();}flush();};
+  const line=(ax,ay,bx,by,ph,amp)=>{const d=Math.hypot(bx-ax,by-ay),n=Math.max(4,Math.round(d/45)),nx=-(by-ay)/d,ny=(bx-ax)/d,pts=[];for(let i=0;i<=n;i++){const t=i/n,o=amp*Math.sin(t*Math.PI)*Math.sin(ph+t*2.1);pts.push({x:ax+(bx-ax)*t+nx*o,y:ay+(by-ay)*t+ny*o});}return pts;};
+  let nb=0;
+  for(let kx=Math.floor(lim.x/G);kx*G<lim.x+lim.w;kx++)for(let ky=Math.floor(lim.y/G);ky*G<lim.y+lim.h;ky++){
+    const X0=kx*G,Y0=ky*G,cx=X0+G/2,cy=Y0+G/2;
+    if(!inRect(cx,cy,lim)||UNIT.keep.some(R=>inRect(cx,cy,R)))continue;
+    const ins=townInset(S,cx,cy),h=hash3(kx,ky,SEED_NUM%7919),h2=hash3(ky,kx+5,SEED_NUM%6007),flip=h2<.5,w=66+Math.floor(h2*12),ph=h*6.28;
+    // in the block's frame: u along the block, v across (flip swaps the two)
+    const P=(u,v)=>flip?{u:v,v:u}:{u,v},L=(u0,v0,u1,v1,amp)=>{const a=P(u0,v0),b=P(u1,v1);return line(X0+a.u,Y0+a.v,X0+b.u,Y0+b.v,ph+u0*.01,amp);};
+    const kind=ins>4500?(h<.55?'grid':h<.9?'ladder':'spine'):(h<.35?'crescent':h<.65?'spine':h<.9?'ladder':'grid');
+    if(kind==='grid'){for(const f of[1/3,2/3])street(L(G*f,0,G*f,G,6),w);street(L(0,G/2,G,G/2,6),w);}
+    else if(kind==='ladder'){for(const f of[.25,.5,.75])street(L(G*f,0,G*f,G,9),w);}
+    else if(kind==='spine'){street(L(G/2,0,G/2,G,8),w);for(const f of[.27,.73])for(const sd of[-1,1]){if(hash3(kx*7+ky,Math.round(f*100),sd+3)<.2)continue;street(L(G/2,G*f,G/2+sd*G*.27,G*f,4),w-4,{wantCul:true});}}
+    else{   // a crescent: in off one avenue, round, and back out onto it; a cul-de-sac in from the other
+      const pts=[],a=.24*G,b=.76*G,leg=.3*G,R=(b-a)/2;
+      for(let v=0;v<leg;v+=45)pts.push(P(a,v));
+      for(let k=0;k<=12;k++){const t=Math.PI-k/12*Math.PI;pts.push(P(G/2+Math.cos(t)*R,leg+Math.sin(t)*R));}
+      for(let v=leg-45;v>=0;v-=45)pts.push(P(b,v));pts.push(P(b,0));
+      street(pts.map(q=>({x:X0+q.u,y:Y0+q.v})),w);
+      street(L(G/2,G,G/2,G*.8,3),w-4,{wantCul:true});
     }
+    if(++nb%6===0)yield 'metro streets';
   }
 }
 // Road samples live in a spatial hash. They drive building/tree clearance,
@@ -1983,22 +2066,46 @@ function lotsOverlap(R,pad){
   return false;
 }
 function organicFree(R){return!overlapsReserved(R.x,R.y,R.w,R.h)&&!overlapsBuilding(R.x,R.y,R.w,R.h,10)&&!xOutside(R.x,R.y,R.w,R.h)&&rectClearOfRoads(R.x,R.y,R.w,R.h,24)&&!lotsOverlap(R,8)&&!inRect(R.x+R.w/2,R.y+R.h/2,dtBox,60);}
+// the strip right round an airfield is works and sheds, whichever district it falls in (v17.6)
+const byField=(x,y)=>airport.w>0&&inRect(x,y,airport,1000);
 function* addOrganicDistricts(){
   const palettes=['#8a918b','#a29b8c','#7c8b8a','#9b8f80','#74858b','#b0a48f','#7d8178'],B=UNIT.box,suburbStep=150;
   const pr=rngFactory(seedOf(UNIT.num,0x9a7ce1));   // the parcels' own stream: the plain buildings keep theirs
+  // cul-de-sacs first: the houses round the end, each facing the turning circle, and a tree on the island
+  const cr=rngFactory(seedOf(UNIT.num,0xc01de5));
+  for(const road of roadPaths){
+    const c=road.cul;if(!c)continue;
+    const e=road.pts[0],a0=Math.atan2(e.y-c.y,e.x-c.x),dt=districtFor(c.x,c.y),ak=dt.type==='industrial'||inRect(c.x,c.y,yard,150)||byField(c.x,c.y)?'industrial':dt.type;
+    const tab=ORGANIC_PARCELS[dt.air?'airworks':ak]||ORGANIC_PARCELS.residential;
+    trees.push({x:c.x+(cr()-.5)*20,y:c.y+(cr()-.5)*20,r:8+cr()*5});
+    for(let k=1;k<=6;k++){
+      const a=a0+k*Math.PI*2/7+(cr()-.5)*.2,dx=Math.cos(a),dy=Math.sin(a);
+      let roll=cr(),type=null;for(const[t,w]of tab){if(roll<w){type=t;break;}roll-=w;}
+      if(!type||!/home|terrace|apartments|messy|depot|storage|logistics|factory/.test(type))type=ak==='industrial'?'depot':cr()<.6?'home':'homeGarage';
+      const front=frontFrom(dx,dy),{F,D}=parcelSize(type,cr),deep=D;
+      // the lot's road side as near the circle as it'll go: out along the diagonal until its nearest corner clears
+      const rim=c.r+road.width*.5+26,ox=front===2?D/2:front===3?-D/2:0,oy=front===0?D/2:front===1?-D/2:0;
+      for(let t=rim;t<rim+160;t+=12){
+        const R=siteRect(c.x+dx*t+ox,c.y+dy*t+oy,front,F,D),qx=clamp(c.x,R.x,R.x+R.w),qy=clamp(c.y,R.y,R.y+R.h);
+        if(Math.hypot(qx-c.x,qy-c.y)<rim)continue;
+        if(organicFree(R)){placeParcel(R,front,type,cr,ak);break;}
+      }
+    }
+  }
   for(const road of roadPaths){
     if(road.grid)continue;
-    let d=95+rand()*65,step=180;
+    const loc=road.kind==='local';
+    let d=95+rand()*65,step=loc?150:180;
     while(d<road.len-95){
       const p=sampleRoad(road,d);
       if(road.foreign&&!inRect(p.x,p.y,B,-150)){d+=115+rand()*120;continue;}
       for(const side of [-1,1]){
-        if(rand()<.22)continue;
+        if(rand()<(loc?.1:.22))continue;
         const nx=-p.ty,ny=p.tx;
         // a parcel here?
         {const q={x:p.x+nx*side*(road.half+160),y:p.y+ny*side*(road.half+160)};
           if(inRect(q.x,q.y,B,-120)&&!inRect(q.x,q.y,dtBox)){
-            const dt=districtFor(q.x,q.y),ak=dt.type==='industrial'||inRect(q.x,q.y,yard,150)?'industrial':dt.type;
+            const dt=districtFor(q.x,q.y),ak=dt.type==='industrial'||inRect(q.x,q.y,yard,150)||byField(q.x,q.y)?'industrial':dt.type;
             const tab=ORGANIC_PARCELS[road.kind!=='local'&&ak!=='industrial'&&pr()<.35?'arterial':dt.air?'airworks':ak];
             let roll=pr(),type=null;if(tab)for(const[k,w]of tab){if(roll<w){type=k;break;}roll-=w;}
             if(type){
@@ -2007,7 +2114,7 @@ function* addOrganicDistricts(){
                 const c=sb+D/2,R=siteRect(p.x+nx*side*c,p.y+ny*side*c,front,F,D);
                 if(organicFree(R)){made=placeParcel(R,front,type,pr,ak);break;}
               }
-              if(made){step=Math.max(step,F+24);continue;}
+              if(made){step=loc?F+16:Math.max(step,F+24);continue;}
             }
           }}
         let cx=0,cy=0,bw=0,bh=0,bx=0,by=0,dist=null,industrial=false,suburb=false,uptown=false,found=false;
@@ -2015,7 +2122,7 @@ function* addOrganicDistricts(){
           // the district decides the size; the size decides how far back from the road it sits
           const q={x:p.x+nx*side*(road.half+160),y:p.y+ny*side*(road.half+160)};
           if(!inRect(q.x,q.y,B,-120)||inRect(q.x,q.y,dtBox))continue;
-          dist=districtFor(q.x,q.y);industrial=dist.type==='industrial'||inRect(q.x,q.y,yard,150);suburb=dist.type==='suburb';uptown=dist.type==='uptown';
+          dist=districtFor(q.x,q.y);industrial=dist.type==='industrial'||inRect(q.x,q.y,yard,150)||byField(q.x,q.y);suburb=!industrial&&dist.type==='suburb';uptown=!industrial&&dist.type==='uptown';
           const k=[1,.82,1,.9][attempt];
           if(industrial){bw=(300+rand()*320)*k;bh=(250+rand()*250)*k;}
           else if(suburb){bw=(100+rand()*40)*k;bh=(90+rand()*40)*k;}
@@ -2042,7 +2149,7 @@ function* addOrganicDistricts(){
           if(inRect(tx,ty,B,-20)&&!overlapsBuilding(tx-12,ty-12,24,24,5)&&rectClearOfRoads(tx-r,ty-r,2*r,2*r,4))trees.push({x:tx,y:ty,r});
         }
       }
-      d+=Math.max(step,suburbStep)+rand()*90;step=180;
+      d+=Math.max(step,suburbStep)+rand()*(loc?45:90);step=loc?150:180;   // (house lots close up along the streets: v17.6)
     }
     yield 'organic';
   }
