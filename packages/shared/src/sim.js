@@ -129,14 +129,14 @@ export function createSim(opts = {}) {
       const hiddenFar = (r, p) => { const dx = p.x - q.x, dy = p.y - q.y, d = Math.hypot(dx, dy); return (d > 3300 || dx * hx + dy * hy < 0) && !vehicles.some(o => Math.abs(o.x - p.x) < 90 && Math.abs(o.y - p.y) < 90); };
       for (let k = 0; k < (warm ? want : 3) && cars < want; k++) {
         const spot = W.roadSpotNear(q.x, q.y, warm ? 250 : 2300, 3800, rnd, 30, (r, p) => hidden(r, p) && !(r.lane && rnd() < .7)); if (!spot) break;   // country lanes stay quiet
-        const { r, s, p } = spot, rk = r.kind === 'highway' || r.kind === 'country' ? 'country' : (kind === 'city' ? 'city' : 'town');
-        const type = TRAFFIC_MIX[rk][Math.floor(rnd() * TRAFFIC_MIX[rk].length)], dir = rnd() < .5 ? 1 : -1, lat = r.width * .2 * dir, spec = TYPES[type];
+        const { r, s, p } = spot, rk = r.kind === 'highway' || r.kind === 'country' || r.ist || r.ramp ? 'country' : (kind === 'city' ? 'city' : 'town');
+        const type = TRAFFIC_MIX[rk][Math.floor(rnd() * TRAFFIC_MIX[rk].length)], dir = r.oneway ? 1 : rnd() < .5 ? 1 : -1, lat = r.width * .2 * dir, spec = TYPES[type];
         spawnVehicle(type, p.x - p.ty * lat, p.y + p.tx * lat, Math.atan2(p.ty * dir, p.tx * dir), type === 'bus' || type === 'truck' ? null : W.PAINT[Math.floor(rnd() * W.PAINT.length)],
           { ai: { ri: r.index, s, dir, lat, speed: spec.cruise * .6, cruise: spec.cruise * (.85 + rnd() * .3), wait: 0, stun: 0, cool: 0, honk: 0 } });
         cars++;
       }
       for (let k = 0; k < (warm ? wantPeds * 2 : 4) && people < wantPeds; k++) {
-        const spot = W.roadSpotNear(q.x, q.y, warm ? 150 : 1300, 2600, rnd, 20, (r, p) => r.kind !== 'highway' && r.kind !== 'country' && hidden(r, p)); if (!spot) break;
+        const spot = W.roadSpotNear(q.x, q.y, warm ? 150 : 1300, 2600, rnd, 20, (r, p) => r.kind !== 'highway' && r.kind !== 'country' && !r.ist && !r.ramp && hidden(r, p)); if (!spot) break;
         const side = rnd() < .5 ? 1 : -1, sh = W.halfAt(spot.r, spot.s) + 14, x = spot.p.x - spot.p.ty * side * sh, y = spot.p.y + spot.p.tx * side * sh;
         if (W.onOtherRoad(x, y, spot.r.index, 4) || hitBuilding(x, y, 4, 4)) continue;
         addPed(spot.r, spot.s, side); people++;
@@ -511,7 +511,7 @@ export function createSim(opts = {}) {
       }
       for (const P of players.values()) if (!P.vehicle && !P.riding && Math.abs(P.x - v.x) < look + 40 && Math.abs(P.y - v.y) < look + 40) probe(P.x, P.y, 15, sp.length * .5 + 6, true);
       for (const p of peds) { if (p.hidden) continue; const dx = p.x - v.x, dy = p.y - v.y; if (dx * dx + dy * dy > (look + 40) ** 2) continue; probe(p.x, p.y, sp.width * .5 + 5, sp.length * .5 + 5, false); }
-      const cruise = ai.cruise * (road.kind === 'highway' ? 1.6 : road.kind === 'country' ? 1.3 : 1);
+      const cruise = ai.cruise * (road.ist ? 2.1 : road.ramp ? 1.25 : road.kind === 'highway' ? 1.6 : road.kind === 'country' ? 1.3 : 1);
       let target = cruise; if (gap < look) target = cruise * clamp((gap - 10) / look, 0, 1);
       // pull over and slow for sirens
       let yieldLat = 0;
@@ -520,18 +520,19 @@ export function createSim(opts = {}) {
       if (target < 4 && ai.speed < 6) {
         ai.wait += atSignal ? 0 : dt;
         if (byPlayer && ai.wait > 1.2 && ai.honk <= 0) { emit({ near: { x: v.x, y: v.y, r: 700 } }, { t: 'fx', k: 'horn', x: v.x, y: v.y, soft: true }); ai.honk = 3 + rnd() * 2; }
-        if (ai.wait > 20) { ai.dir *= -1; ai.wait = 0; }
+        if (ai.wait > 20 && !roadPaths[ai.ri]?.oneway) { ai.dir *= -1; ai.wait = 0; }
       } else ai.wait = Math.max(0, ai.wait - dt);
       ai.honk -= dt; ai.cool -= dt;
       let r = roadPaths[ai.ri]; const prev = ai.s; ai.s += ai.dir * ai.speed * dt;
       let switched = false;
       if (ai.cool <= 0) for (const j of r.junctions) {
         if (!((j.s - prev) * (j.s - ai.s) <= 0 && j.s !== prev)) continue;
-        if (j.end || rnd() < .3) { const nr = roadPaths[j.to]; if (!nr) break; ai.ri = j.to; ai.s = j.ts; ai.dir = j.ts < 25 ? 1 : (j.ts > nr.len - 25 ? -1 : (rnd() < .5 ? 1 : -1)); ai.cool = 1.2; switched = true; }
+        const nr0 = roadPaths[j.to]; if (nr0 && nr0.oneway && j.ts > nr0.len - 25) continue;   // a one-way road is never entered at its far end
+        if (j.end || rnd() < .3) { const nr = roadPaths[j.to]; if (!nr) break; ai.ri = j.to; ai.s = j.ts; ai.dir = nr.oneway ? 1 : j.ts < 25 ? 1 : (j.ts > nr.len - 25 ? -1 : (rnd() < .5 ? 1 : -1)); ai.cool = 1.2; switched = true; }
         break;
       }
       r = roadPaths[ai.ri];
-      if (!switched && (ai.s < 0 || ai.s > r.len)) { ai.s = clamp(ai.s, 0, r.len); ai.dir *= -1; }
+      if (!switched && (ai.s < 0 || ai.s > r.len)) { ai.s = clamp(ai.s, 0, r.len); if (!r.oneway) ai.dir *= -1; else ai.speed = 0; }
       const p = sampleRoad(r, ai.s), latT = r.width * (yieldLat ? .37 : .2) * ai.dir;
       ai.lat = switched ? latT : ai.lat + (latT - ai.lat) * (1 - Math.exp(-dt * 2.2));
       const tx = p.x - p.ty * ai.lat, ty = p.y + p.tx * ai.lat, k = 1 - Math.exp(-dt * 7), ox = v.x, oy = v.y;
@@ -540,6 +541,7 @@ export function createSim(opts = {}) {
       const mv = Math.hypot(v.vx, v.vy), desired = mv > 4 ? Math.atan2(v.vy, v.vx) : Math.atan2(p.ty * ai.dir, p.tx * ai.dir);
       v.a = angleWrap(v.a + angleWrap(desired - v.a) * (1 - Math.exp(-dt * (mv > 4 ? 10 : 3))));
       v.speed = ai.speed;
+      if (r.ist) { const dz = W.istDeckZ(v.x, v.y); v.z = dz === null ? undefined : dz; } else if (r.ramp) v.z = undefined;   // up on a bridge
     }
   }
   function updatePeds(dt) {

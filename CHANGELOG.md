@@ -1,5 +1,34 @@
 # Changelog
 
+## v19.0 — Interstates
+
+A new tier of road above the highways: divided four-lane freeways that link the whole lattice of metros, cities, towns and airparks.
+
+- **The network.** East–west interstates run along every fourth line of cell edges, and north–south ones along every fourth column, so they pass between the towns, never through them.
+  - Each 3 km stretch runs from one cell corner (a node) to the next. It is routed round the towns, their airports and the metros on a coarse grid, then straightened and rounded into long, easy curves.
+  - East–west routes are even (I-10 to I-90), north–south routes odd (I-5 to I-95). One always passes Port Meridian.
+- **Built like freeways.** Two one-way carriageways (two lanes and shoulders each) either side of a grass median.
+  - Markings: a white right edge, a yellow left edge and dashed lane lines.
+  - The profile is smoothed over about a kilometre and never steeper than 6%. It rides on embankments and through cuttings graded into the land.
+- **Bridges.** Wherever an interstate crosses a highway it goes over on a bridge, about 7 m clear, and the highway keeps its own level underneath. Where two interstates cross, the north–south one flies over.
+  - Each bridge has a concrete deck, parapets, a median barrier and a pier bent of three columns either side of the road below.
+  - You drive across on the deck and under it on the road below. Traffic does both too.
+- **Interchanges.** The first highway each stretch crosses gets a diamond interchange.
+  - For each direction there is an off-ramp before the bridge, teeing into the highway with a stop sign, and an on-ramp after it.
+  - Exit numbers count miles along the route.
+- **Signs.**
+  - Green guide signs ahead of each exit (the exit number tab, the highway and the town it leads to, NEXT RIGHT), and an EXIT sign in the gore.
+  - Interstate shields with the direction at the foot of each on-ramp, and reassurance shields along the way.
+  - The shield is the game's own design: a blue badge with a red crown.
+- **Traffic.**
+  - Cars drive the interstates at about 120 km/h. They take the exits and on-ramps and never go the wrong way: carriageways and ramps are one way.
+  - Nobody walks on them. An interstate meets only its own ramps; every other road crosses over or under.
+- **The rest of the world makes room.**
+  - Country lanes no longer cross an interstate, and lakes keep off them.
+  - Rail lines bridge over them, as they do over highways.
+  - Utility poles stay clear. Interstates show on the map (blue) and in the far view (both carriageways).
+- New test: `packages/shared/tests/interstates.test.mjs` (4).
+
 ## v18.3 — City glow
 
 Towns light up the night haze above them, so when you fly at night you can see where the cities are long before they're drawn.
