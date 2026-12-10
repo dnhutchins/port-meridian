@@ -10,6 +10,7 @@ import {
 export const STUNT_G = 185;          // gravity in world units/s² (arcade-floaty, ~1.9 g)
 export const PLANE_CEILING = 2500;   // 250 m: clear of the tallest towers (~170 m)
 import { WORLD_TO_METERS } from './index.js';
+import { interiorBlocked } from './interiors.js';
 export { WORLD_TO_METERS };
 // roofs are solid for the plane. Its altitude is measured from the terrain; over a
 // building the lowest it can go is the roof (so it can land, taxi and take off up there).
@@ -247,9 +248,28 @@ export function stepFoot(P, cmd, dt, hooks) {
   if (hooks?.footProps) hooks.footProps(P);
 }
 
+// Inside a building (v20.0): you walk its own floor (P.ix, P.iy, facing P.ia) a little slower than
+// in the street; your place in the world (P.x, P.y) stays just inside its door.
+export function stepInside(P, cmd, dt) {
+  const I = P.inside.I; if (!I) return;
+  const forward = clamp(+cmd.f || 0, -1, 1), strafe = clamp(+cmd.s || 0, -1, 1), heading = Number.isFinite(cmd.h) ? cmd.h : -3 * Math.PI / 4;
+  let mx = Math.cos(heading) * forward - Math.sin(heading) * strafe, my = Math.sin(heading) * forward + Math.cos(heading) * strafe;
+  let mag = Math.hypot(mx, my); if (mag > 1) { mx /= mag; my /= mag; }
+  // heading for the front wall near the way out: drawn into the doorway, not into the wall beside it
+  if (my > .3 && P.iy > I.D - 40 && Math.abs(P.ix - I.exit.x) < 40) { mx = clamp((I.exit.x - P.ix) / 8, -1, 1) * .9; my = Math.max(my, .7); mag = Math.hypot(mx, my); if (mag > 1) { mx /= mag; my /= mag; } }
+  const maxSpeed = cmd.run ? FOOT_RUN * .7 : FOOT_WALK * .75, blend = 1 - Math.exp(-dt * (mag > 0 ? 11 : 14));
+  P.ivx = (P.ivx || 0) + (mx * maxSpeed - (P.ivx || 0)) * blend; P.ivy = (P.ivy || 0) + (my * maxSpeed - (P.ivy || 0)) * blend;
+  const nx = clamp(P.ix + P.ivx * dt, -20, I.L + 20), ny = clamp(P.iy + P.ivy * dt, -20, I.D + 20);
+  if (!interiorBlocked(I, nx, P.iy)) P.ix = nx; else P.ivx = 0;
+  if (!interiorBlocked(I, P.ix, ny)) P.iy = ny; else P.ivy = 0;
+  if (Math.hypot(P.ivx, P.ivy) > 6) P.ia = Math.atan2(P.ivy, P.ivx);
+  P.vx = P.vy = 0;
+}
+
 // Advance a player record by one command. P.vehicle is the driven vehicle (or null).
 export function stepPlayer(P, cmd, dt, hooks) {
   if (P.riding || P.frozen) { P.vx = P.vy = 0; return; }
+  if (P.inside) { stepInside(P, cmd, dt); return; }
   const v = P.vehicle;
   if (v) {
     stepVehicle(v, cmd, dt, hooks);

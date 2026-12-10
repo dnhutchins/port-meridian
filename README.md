@@ -1,4 +1,4 @@
-# Port Meridian v19.7
+# Port Meridian v20.0
 
 A procedurally generated, GTA III–style world in the browser, playable solo or with friends. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world, on the server and in every browser.
 
@@ -72,7 +72,7 @@ Coming from 12.x, that's all. From an older version, see [Upgrading](#upgrading)
 |---|---|---|---|
 | WASD / arrows | drive / walk | Shift | run / brake |
 | Space | handbrake / climb (aircraft) | X | descend (aircraft) |
-| E | enter / jack / exit, ride along with a tow; **hold in the air to bail out** | **J** | **activities menu** |
+| E | enter / jack / exit, ride along with a tow; **go into a building at its door**; **hold in the air to bail out** | **J** | **activities menu** |
 | C | call / cancel tow | H | horn (police car: siren) |
 | **Q** | **ping where you're looking** | **Enter** | **chat** (`/1`–`/6` emotes) |
 | T | skip an hour (online: majority vote) | V | first / third person |
@@ -104,7 +104,8 @@ Coming from 12.x, that's all. From an older version, see [Upgrading](#upgrading)
 - **🚗 Car dealers.** Get into a car on a dealer's forecourt for a test drive (the prompt shows the price). Buy it from the garage menu (J, then 5) wherever you are on the drive; take it more than about 70 m from the lot without paying and the dealer calls the police.
 - **⛽ Gas stations.** Stop under the canopy for a second and a half: a quick patch-up takes off up to 35% damage for a few dollars (a mechanic does the rest).
 - **🍔 Diner drive-thru.** Stop by a diner's door and you're handed an order: get it to someone's drive (marked like a courier job) before it goes cold. The faster, the bigger the tip.
-- **💰 Hold-ups.** On foot at the door of a gas station shop, corner store, strip mall or diner, press E to empty the till: $120–380 and two stars (the alarm always reports it). Each shop needs about 5 minutes to refill.
+- **🚪 Inside buildings.** Walk up to almost any building's front door (a shop: anywhere along its shopfront) and press **E** to go in. Inside, the view becomes an isometric cutaway: the walls between you and the camera drop to their footings so you always see your room. WASD walks in screen directions (W up the screen; S+A walks straight out), Shift runs, the mouse wheel zooms. Each door always opens on the same generated rooms, for everyone: a house has its hall, living room, kitchen, bedrooms and bathroom; offices have desks, meeting rooms and a reception; stores have aisles, fridges, a counter and a stockroom; diners have booths and a counter; banks have tellers and a vault; warehouses have racking and forklifts; factories, barns, churches, city halls, motels, cabins, garages and sheds each have their own insides. Walk back out of the door (or press E by it) to leave. You can't go in with the police after you, and activities and car deliveries wait until you're outside.
+- **💰 Hold-ups.** Inside a gas station shop, store or diner, go up to the counter and press E to empty the till: $120–380 and two stars (the alarm always reports it). Each shop needs about 5 minutes to refill. With stars you're stuck inside: while a police unit is near the door the search clock stops, and if one pulls up and stops at the door for a few seconds they come in and arrest you.
 - **🚄 Trains.** Walk into a station's glass hall (its entrances are in the long sides, under the platforms) and press **E** at a ticket machine: each destination shows its **platform**, the line, next train, distance and journey time (**$30**). Ride the escalator or take the stairs up to the island platform, wait on the benches or in a windscreen shelter (the HUD shows that platform's departures), and when your train pulls in, stand beside it and press **E** to board. Miss it and the ticket moves to the next one. J: cancel for a refund, or skip the trip. The camera rides behind the train at up to 360 km/h, and you step out on the next metro's platform; escalators take you down to the street. A ride takes about 3½–5 minutes.
 - **Courier jobs, towing and repairs.**
 
@@ -124,6 +125,7 @@ Crimes raise **heat** and heat becomes **wanted stars** (up to five), but only w
 - **Response.** Police are dispatched along the roads, more per star. They chase, box you in and pull alongside. At four stars they set **roadblocks** ahead of you; at five a **police helicopter** keeps its searchlight on you (it can't bust you; outrun the beam or hide under a roof).
 - **Stealing a cruiser.** When a unit pulls up beside you while you're on foot, press E before they cuff you: you drag the officer out and take the car (a lot of heat, usually two stars or more). Roadblock cars can be taken too. In a police car, H switches the siren and lights on and off, and traffic pulls over for it; getting out switches it off. Getting back into a cruiser you've already stolen isn't a new crime, but driving one doesn't fool the police.
 - **Losing them.** Break line of sight and stay hidden while the search clock runs down; the radar shows where they're looking. Switching cars where nobody sees you drops a star.
+- **Indoors.** You can't go inside with stars. Rob a till and you're stuck inside: police near the door stop the search clock, and a unit that pulls up at the door comes in after you.
 - **Busted.** Stopped with a cop against you for 2.6 s, or caught on foot: a 10% fine (at least $100), and you're released outside the nearest City Hall.
 
 ### Weather and feel
@@ -139,7 +141,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v19.7` | Local image tags |
+| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v20.0` | Local image tags |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | Containers are `<prefix>-server` and `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Client and server ports (host mode listens on them directly) |
@@ -175,6 +177,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 - **From 19.5 to 19.6:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `39` (the black jets fly faster, and client prediction must agree): client and server must both be 19.6. Nothing to clear.
 - **From 19.6 to 19.7:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only (the night city glow); protocol still `39`. Nothing to clear.
+- **From 19.7 to 20.0:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `40` (where you are inside a building travels in the snapshots): client and server must both be 20.0. The world itself is unchanged (generator 34): nothing to clear.
 - **From 19.4 to 19.5:** extract into a fresh folder, copy `.env.docker` (and music), build, run. The world and protocol (`38`) are unchanged: nothing to clear. New keys: **N** or **Tab** opens the map.
 - **From 19.3 to 19.4:** extract into a fresh folder, copy `.env.docker` (and music), build, run. The countryside beside the interstates changed (generator `34`, protocol `38`): client and server must both be 19.4. Clear jump and race records and ghosts once with the sqlite one-liner below (a few verge ramps moved).
 - **From 19.2 to 19.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `37` (vehicle records grew a byte): client and server must both be 19.3. The world is unchanged: no records to clear.
@@ -233,6 +236,7 @@ packages/shared/src/
   world.js     the generator: seeded skeleton (places, highways, terrain), per-piece generation
                in small steps, streaming, and the world queries everything else uses
   parcels.js   the parcel recipes (homes, gas stations, container yards …) laid out facing a street
+  interiors.js building interiors: rooms, furniture and people, generated per door from the seed
   physics.js   vehicle and on-foot physics: one input command = one deterministic step
   sim.js       traffic, pedestrians, police, tow, mechanics, jobs and every activity
   props.js     street furniture knocks; weather.js the seeded weather timeline
@@ -278,4 +282,5 @@ The tests cover generator determinism (the starting city, and every piece whatev
 - **Police** don't shoot or use spike strips; the helicopter never lands, and its searchlight is only blocked by a roof directly over you. Wanted levels don't persist across sessions. Getaway interceptors can get stuck on very sparse road networks (they reverse out).
 - **Online:** slow motion becomes a camera kick (the shared clock can't slow down for one player); the player token is a bearer secret in `localStorage` (no accounts); rooms live in memory in one process, so don't load-balance replicas without sticky routing by seed. If a browser's `Math.sin` differs from V8's in the last bit (possible in Safari), the fingerprint check warns and server corrections cover the difference.
 - **Trains.** The viaduct deck and the track bed aren't solid: you can't land a plane on the deck or drive along it, a car passes through it, and trains pass through anything on the track. Roads always go under the line on a bridge; there are no level crossings yet. While riding you can only watch (no getting off mid-line, no walking through the train or first-person seat); fare gates are scenery (you can walk through them). Only metro cores have stations, so smaller towns aren't on the network yet.
+- **Interiors** are one storey: you get a tall building's ground floor (its lobby or shop floor), and a big one only up to about 56 × 36 m of it. There's one way in, the front door; a shop also lets you in anywhere along its shopfront. People inside stand where they are (they don't walk about or react), only shop tills can be robbed, and nothing inside can be knocked over. Some doors aren't drawn on the building (farm buildings, some sheds), but E still works at the middle of the front wall.
 - **Gamepads** are tested with the standard layout (Xbox and PlayStation pads in Chrome, Edge and Firefox).

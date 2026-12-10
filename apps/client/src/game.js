@@ -11,6 +11,7 @@ import {
 } from '@port-meridian/shared/physics';
 import { createSim, createPlayerState, pedLook, CLOCK_START, PAINT_SHOP, WHEEL_STYLES, EMOTES, GARAGE_LIMIT, TYPE_PRICE } from '@port-meridian/shared/sim';
 import { VF, PF } from '@port-meridian/shared/protocol';
+import { ISO_H } from '@port-meridian/shared/interiors';
 import { PROP_SPEC, vehiclePropContacts, vehicleHitProp, footPropContacts, makeKnock, propPose, FENCE_SPEC, vehicleFenceContacts, vehicleHitFence, makeFenceBreak, fenceFall } from '@port-meridian/shared/props';
 import { weatherAt, fixedWeather, lightningAt, flashLevel, WEATHER_KINDS } from '@port-meridian/shared/weather';
 import { GAME_VERSION, dailySeed, normalizeCitySeed } from '@port-meridian/shared';
@@ -99,7 +100,7 @@ function readInput() {
   return {
     f: clamp((keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0) - touchAxis.y + pad.f, -1, 1),
     s: clamp((keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0) + touchAxis.x + pad.s, -1, 1),
-    h: currentVehicle ? currentVehicle.a : footLookYaw,
+    h: me && me.inside ? ISO_H : currentVehicle ? currentVehicle.a : footLookYaw,
     run: !!keys.ShiftLeft || pad.run, hb: !!keys.Space || pad.hb, dn: !!(keys.KeyX || keys.ControlLeft) || pad.dn
   };
 }
@@ -209,7 +210,7 @@ function stepOnline(dt) {
 let predCrashCool = 0;
 function predictCollisions() {
   const a = me.vehicle;
-  if (!a) { pushFootOutOfVehicles(me, vehicles.filter(v => !v.hidden)); return; }
+  if (!a) { if (!me.inside) pushFootOutOfVehicles(me, vehicles.filter(v => !v.hidden)); return; }
   if (isAir(a.type) && a.alt > 20) return;
   for (const o of vehicles) {
     if (o === a || o.hidden || o.alt > 20 || o.towed) continue;
@@ -234,6 +235,8 @@ function onSnapshot(s) {
     }
     { const was = p.vehicleId ?? null, is = r.vehicleId ?? null;   // (v18) getting in or out: the door and the figure are animated
       if (p.seen !== undefined && was !== is) { if (is !== null && was === null) boardAnim(p, 'in', vehicleById.get(is), { x: p.x, y: p.y }); else if (was !== null && is === null) boardAnim(p, 'out', vehicleById.get(was)); } }
+    if (p.here !== r.here) { p.x = r.x; p.y = r.y; p.a = r.a; }   // (v20.0) through a door: their place jumps between the street and the floor inside
+    p.inside = r.inside; p.here = r.here;
     p.tx = r.x; p.ty = r.y; p.ta = r.a; p.tz = r.z; p.vehicleId = r.vehicleId; p.riding = r.riding; p.chute = r.chute; p.speed = r.speed; p.seen = now;
   }
   for (const [id, p] of remotePlayers) if (now - p.seen > 3) remotePlayers.delete(id);
@@ -315,6 +318,10 @@ function reconcileSelf(s) {
   }
   const v = me.vehicle, bx = v ? v.x : me.x, by = v ? v.y : me.y;
   me.x = S.x; me.y = S.y; me.a = S.a; me.vx = S.vx; me.vy = S.vy; me.z = S.z; me.vz = S.vz; me.riding = S.riding; me.frozen = S.frozen; me.chute = S.chute;
+  if (S.inside) {   // (v20.0) inside a building: the same rooms the server built, from the same building
+    if (!me.inside || me.inside.id !== S.inside.id) { const b = W.buildingById(S.inside.id, S.x, S.y), I = b && W.interiorFor(b); me.inside = I ? { id: S.inside.id, b, I } : null; hard = true; }
+    me.ix = S.inside.ix; me.iy = S.inside.iy; me.ia = S.inside.ia; me.ivx = S.inside.ivx; me.ivy = S.inside.ivy;
+  } else if (me.inside) { me.inside = null; hard = true; }
   if (v && S.vehicle) restoreVehicleState(v, S.vehicle);
   for (const c of pendingCmds) { curQ = c.q; stepPlayer(me, c, c.dt, silentHooks); }
   const ax = v ? v.x : me.x, ay = v ? v.y : me.y, err = Math.hypot(bx - ax, by - ay);
@@ -2207,28 +2214,11 @@ const ROOF_COLS=['#8a4a3a','#7b4536','#5f4c44','#4a4f55','#5b6670','#6e5a4a','#7
 function buildingStyle(b){
   if(b.style)return b.style;
   const cx=b.x+b.w/2,cy=b.y+b.h/2,d=W.districtFor(cx,cy),hh=k=>hash3(b.id,k,71);
-  const pitched=b.house||(b.kind==='block'&&!b.fill&&b.levels<=2&&Math.min(b.w,b.h)<190&&W.areaKind(cx,cy)!=='downtown'&&(d.type==='suburb'||d.type==='residential'||d.type==='country')&&hh(1)<.85);
+  const pitched=W.isPitched(b,d);   // (v20.0: the shared rule, so the doors you can use are where they're drawn)
   const setback=b.kind==='tower'&&b.levels>=9;
-  return b.style={pitched,setback,roofCol:ROOF_COLS[Math.floor(hh(2)*ROOF_COLS.length)],ridgeH:Math.min(b.w,b.h)*(.32+hh(3)*.12),crown:hh(4),shops:shopSides(b,pitched,cx,cy,d,hh)};
+  return b.style={pitched,setback,roofCol:ROOF_COLS[Math.floor(hh(2)*ROOF_COLS.length)],ridgeH:Math.min(b.w,b.h)*(.32+hh(3)*.12),crown:hh(4),shops:W.shopSides(b,pitched,d)};
 }
-// Which walls have shopfronts (v17.8). A shop parcel (store, strip, mall) fronts its street. A
-// plain block keeps its shop only where trade is: most of downtown, half of uptown, the odd
-// corner shop in the residential streets, very few out in the suburbs; never a house or a
-// pitched-roof block. Downtown and uptown a shop turns the corner onto a side street.
-const SHOP_ODDS={downtown:.9,uptown:.55,residential:.2,suburb:.06};
-function shopSides(b,pitched,cx,cy,d,hh){
-  if(!b.shop||b.house||pitched||b.front===undefined)return null;
-  const S=[false,false,false,false];
-  if(b.fill){S[b.front]=true;return S;}
-  const ak=W.areaKind(cx,cy),zone=ak==='downtown'?'downtown':d.type;
-  if(!(hh(5)<(SHOP_ODDS[zone]||0)))return null;
-  S[b.front]=true;
-  if(zone==='downtown'||zone==='uptown')for(let si=0;si<4;si++){
-    if(si===b.front)continue;const[nx,ny]=SIDE_N[si],mx=si<2?cx:(si===2?b.x:b.x+b.w),my=si<2?(si===0?b.y:b.y+b.h):cy;
-    const rs=W.nearestRoadSample(mx+nx*45,my+ny*45,60);if(rs)S[si]=true;
-  }
-  return S;
-}
+// Which walls have shopfronts (v17.8): W.shopSides (shared since v20.0).
 // Fit whole bays to a wall (v17.8): the facade's 4.3 m bays (a texture tile, BAY, is four of them)
 // stretch or squeeze a little so each wall holds a whole number, symmetrical from corner to corner,
 // instead of being cut off anywhere.
@@ -3955,7 +3945,7 @@ function drawSunShadows(c){
   const ped=(p,h)=>{if(onHigh(p))return;if(d2(p.x,p.y)<700*700&&inFrustum(p.x,p.y,20+reach))sunShadow(discFoot(p.x,p.y,2.6),0,h);};
   for(const p of peds)if(!p.hidden&&!(p.down>0))ped(p,18.5);
   if(cameraMode==='third'&&!currentVehicle&&!riding)ped(localAvatar,18.5);
-  for(const p of remotePlayers.values())if((p.vehicleId===null||p.vehicleId===undefined)&&!p.riding)ped(p,18.5);
+  for(const p of remotePlayers.values())if((p.vehicleId===null||p.vehicleId===undefined)&&!p.riding&&!p.inside)ped(p,18.5);
   const vl=visible('lamps',lamps,900+reach,posXY);
   for(let i=0;i<vl.length;i++){
     const l=vl[i];if(d2(l.x,l.y)>900*900||!inFrustum(l.x,l.y,60+reach)||(l.pid!==undefined&&knockOf(l.pid)))continue;
@@ -4668,7 +4658,7 @@ function drawObjects(c) {
   if (cameraMode === 'third' && !currentVehicle && !riding && !boardingOf(localAvatar, 'out') && inFrustum(localAvatar.x, localAvatar.y, 28)) drawPed(localAvatar, 2);
   if (!currentVehicle && me.chute) drawChute(localAvatar.x, localAvatar.y, localAvatar.z ?? me.z ?? groundZ(me.x, me.y), me.a);
   for (const p of remotePlayers.values()) {
-    if (p.vehicleId !== null && p.vehicleId !== undefined || p.riding || boardingOf(p, 'out')) continue;
+    if (p.vehicleId !== null && p.vehicleId !== undefined || p.riding || p.inside || boardingOf(p, 'out')) continue;
     const d2 = dist2(p.x, p.y); if (!inFrustum(p.x, p.y, 100) || d2 > 4400 * 4400) continue;
     drawPed(p, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0);
     if (p.chute) drawChute(p.x, p.y, p.z ?? groundZ(p.x, p.y), p.a);
@@ -5119,7 +5109,7 @@ function drawNameTags(c) {
   for (const p of remotePlayers.values()) {
     const v = p.vehicleId !== null && p.vehicleId !== undefined ? vehicleById.get(p.vehicleId) : null;
     if (v && !v.hidden) tag(p.id, p.name, roster.get(p.id)?.color || '#55d7d6', v.x, v.y, vehBaseRaw(v) + 34);
-    else if (!p.riding) tag(p.id, p.name, roster.get(p.id)?.color || '#55d7d6', p.x, p.y, groundZ(p.x, p.y) + 27);
+    else if (!p.riding && !p.inside) tag(p.id, p.name, roster.get(p.id)?.color || '#55d7d6', p.x, p.y, groundZ(p.x, p.y) + 27);
   }
   if (ghost.pose) { tag('ghost', `👻 ${ghost.pose.name} · ${fmtT(ghost.pose.time)}`, '#6ee0ff', ghost.pose.x, ghost.pose.y, groundZ(ghost.pose.x, ghost.pose.y) + 26); ghost.pose = null; }
   const selfId = mode === 'online' ? myPid : 'local';
@@ -5340,7 +5330,7 @@ function drawBigMap() {
     if (P === bm.sel || s >= .45) { g.font = '800 11px system-ui,sans-serif'; g.lineWidth = 3.5; g.strokeStyle = 'rgba(8,14,18,.9)'; g.strokeText(P.name, p.x, p.y - r - 10); g.fillStyle = '#fff'; g.fillText(P.name, p.x, p.y - r - 10); }
   }
   if (gps) { const p = bmToScreen(gps.x, gps.y); g.fillStyle = '#46d2ff'; g.strokeStyle = '#08141e'; g.lineWidth = 3; g.beginPath(); g.moveTo(p.x, p.y); g.arc(p.x, p.y - 17, 8, Math.PI * .75, Math.PI * 2.25); g.closePath(); g.fill(); g.stroke(); }
-  for (const p of remotePlayers.values()) { const q = bmToScreen(p.x, p.y); g.fillStyle = roster.get(p.id)?.color || '#55d7d6'; g.beginPath(); g.arc(q.x, q.y, 5, 0, Math.PI * 2); g.fill(); }
+  for (const p of remotePlayers.values()) { if (p.here) continue; const q = bmToScreen(p.x, p.y); g.fillStyle = roster.get(p.id)?.color || '#55d7d6'; g.beginPath(); g.arc(q.x, q.y, 5, 0, Math.PI * 2); g.fill(); }
   { const o = viewVeh() || me, q = bmToScreen(o.x, o.y), a = currentVehicle ? currentVehicle.a : footLookYaw; g.save(); g.translate(q.x, q.y); g.rotate(a); g.fillStyle = '#fff'; g.strokeStyle = '#0b141c'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(11, 0); g.lineTo(-7, 7); g.lineTo(-3, 0); g.lineTo(-7, -7); g.closePath(); g.fill(); g.stroke(); g.restore(); }
   // scale bar
   { const want = 120 / s, mag = 10 ** Math.floor(Math.log10(want)), u = [1, 2, 5, 10].map(k => k * mag).filter(v => v <= want).pop() || mag, w = u * s, x0 = 70, y0 = Hd - 26; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(x0, y0 - 5); g.lineTo(x0, y0); g.lineTo(x0 + w, y0); g.lineTo(x0 + w, y0 - 5); g.stroke(); g.fillStyle = '#fff'; g.font = '800 10px system-ui,sans-serif'; g.textAlign = 'left'; g.fillText(u >= 10000 ? `${u / 10000} km` : `${u / 10} m`, x0 + w + 8, y0 - 3); }
@@ -5364,6 +5354,7 @@ $('bmIn').onclick = () => bmZoom(1.6); $('bmOut').onclick = () => bmZoom(1 / 1.6
 $('bmClose').onclick = closeBigMap;
 mini.addEventListener('click', () => { if (gameStarted && !paused && !menuOpen) openBigMap(); });
 bmc.addEventListener('wheel', e => { e.preventDefault(); bmZoom(Math.exp(-e.deltaY * .0016), e.offsetX, e.offsetY); }, { passive: false });
+canvas.addEventListener('wheel', e => { if (!me || !me.inside) return; e.preventDefault(); ISO.zoom = clamp(ISO.zoom * Math.exp(-e.deltaY * .0012), .6, 1.8); }, { passive: false });   // (v20.0) zoom the view inside
 bmc.addEventListener('mousedown', e => { if (e.button !== 0) return; bm.drag = { sx: e.clientX, sy: e.clientY, x: bm.x, y: bm.y, moved: false }; bmc.classList.add('drag'); });
 addEventListener('mousemove', e => { const D = bm.drag; if (!D) return; const dx = e.clientX - D.sx, dy = e.clientY - D.sy; if (Math.abs(dx) + Math.abs(dy) > 4) D.moved = true; bm.x = D.x - dx / bm.s; bm.y = D.y - dy / bm.s; });
 addEventListener('mouseup', e => { const D = bm.drag; if (!D) return; bm.drag = null; bmc.classList.remove('drag'); if (!D.moved && mapOpen) { const r = bmc.getBoundingClientRect(); bm.sel = poiAtScreen(e.clientX - r.left, e.clientY - r.top); renderBmSide(); } });
@@ -5424,6 +5415,7 @@ function drawMinimap() {
   if (derby) { const Y = derby.yard; mctx.strokeStyle = flash ? '#ff7a6b' : '#f5c56b'; mctx.lineWidth = 30; mctx.strokeRect(Y.x, Y.y, Y.w, Y.h); }
   for (const a of publicActs) if (a.kind === 'race' && a.phase === 'lobby') { mctx.strokeStyle = '#fff'; mctx.lineWidth = 18; mctx.beginPath(); mctx.arc(a.x, a.y, 160 + Math.sin(elapsed * 5) * 40, 0, Math.PI * 2); mctx.stroke(); }
   for (const p of remotePlayers.values()) {
+    if (p.here) continue;
     const v = p.vehicleId !== null && p.vehicleId !== undefined ? vehicleById.get(p.vehicleId) : null, x = v && !v.hidden ? v.x : p.x, y = v && !v.hidden ? v.y : p.y;
     mctx.fillStyle = roster.get(p.id)?.color || '#55d7d6'; mctx.strokeStyle = '#0b141c'; mctx.lineWidth = 8;
     mctx.beginPath(); mctx.arc(x, y, 34, 0, Math.PI * 2); mctx.fill(); mctx.stroke();
@@ -5472,7 +5464,151 @@ function setupRenderer() {
   $('rendererName').textContent = GLR ? 'GPU · WebGL2' : 'SOFTWARE';
   if (GLR) console.info('Port Meridian renderer:', GLR.renderer);
 }
+// ===========================================================================
+// INTERIORS (v20.0): inside a building, an isometric cutaway — a fixed three-quarter view from
+// above, the walls between you and the camera cut down to their footings so you always see
+// yourself and the room you're in (the near outside walls always are). W walks up the screen.
+// ===========================================================================
+const ISO = { k: 3, cx: 0, cy: 0, fade: 0, lastIn: null, zoom: 1, pieces: null, of: null };
+const isoX = (u, v) => (u - v) * .866, isoY = (u, v, z) => (u + v) * .5 - z;
+function isoPt(u, v, z) { return [cw / 2 + (isoX(u, v) - ISO.cx) * ISO.k, ch * .54 + (isoY(u, v, z) - ISO.cy) * ISO.k]; }
+const isoShadeCache = new Map();
+function isoShade(c, k) { const key = c + k; let s = isoShadeCache.get(key); if (!s) { s = shade(c, k); isoShadeCache.set(key, s); } return s; }
+// The interior cut into small pieces (so a simple back-to-front sort draws them right) — built once.
+function isoPieces(I) {
+  if (ISO.of === I) return ISO.pieces;
+  const out = [], cut = (b, extra) => {
+    const along = b.w >= b.h, len = along ? b.w : b.h, n = Math.max(1, Math.ceil(len / (extra.wall ? 10 : 12))), step = len / n;
+    for (let i = 0; i < n; i++) { const p = along ? { x: b.x + i * step, y: b.y, w: step, h: b.h } : { x: b.x, y: b.y + i * step, w: b.w, h: step }; out.push({ ...p, z0: b.z0 ?? 0, z1: b.z1 ?? IN_H, c: b.c, glow: b.glow, ...extra, key: p.x + p.w / 2 + p.y + p.h / 2 }); }
+  };
+  for (const w of I.walls) cut({ ...w, z0: 0, z1: IN_H, c: I.wallCol }, { wall: true, side: w.side });
+  for (const it of I.items) if (!it.flat) cut(it, {});
+  ISO.of = I; ISO.pieces = out; return out;
+}
+const IN_H = 30;
+function isoBox(b, z1, alpha) {
+  const { x, y, w, h, z0 } = b, X = x + w, Y = y + h;
+  const P = (u, v, z) => isoPt(u, v, z);
+  const poly = (pts, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]); ctx.closePath(); ctx.fill(); };
+  if (alpha < 1) ctx.globalAlpha = alpha;
+  const col = b.c, glow = b.glow;
+  poly([P(x, Y, z0), P(X, Y, z0), P(X, Y, z1), P(x, Y, z1)], glow || isoShade(col, .8));   // the face toward the camera's left
+  poly([P(X, y, z0), P(X, Y, z0), P(X, Y, z1), P(X, y, z1)], glow ? isoShade(glow, .86) : isoShade(col, .66));   // and its right
+  poly([P(x, y, z1), P(X, y, z1), P(X, Y, z1), P(x, Y, z1)], b.wall ? (z1 < IN_H ? '#55585c' : '#2b2e32') : glow && z1 - z0 < 1 ? glow : isoShade(col, 1.06));
+  if (b.wall && b.win && z1 >= IN_H) {   // a window on the room side of an outside wall
+    const [a0, a1] = b.win, sky = ISO.sky;
+    if (b.side === 'back') poly([P(a0, Y + .05, 9), P(a1, Y + .05, 9), P(a1, Y + .05, 23), P(a0, Y + .05, 23)], sky);
+    else poly([P(X + .05, a0, 9), P(X + .05, a1, 9), P(X + .05, a1, 23), P(X + .05, a0, 23)], isoShade(sky, .9));
+  }
+  if (alpha < 1) ctx.globalAlpha = 1;
+}
+function isoFloor(R) {
+  const P = (u, v) => isoPt(u, v, 0), path = () => { const a = P(R.x, R.y), b = P(R.x + R.w, R.y), c = P(R.x + R.w, R.y + R.h), d = P(R.x, R.y + R.h); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(d[0], d[1]); ctx.closePath(); };
+  path(); ctx.fillStyle = R.floor; ctx.fill();
+  ctx.save(); path(); ctx.clip();
+  const line = (u0, v0, u1, v1) => { const a = P(u0, v0), b = P(u1, v1); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); };
+  ctx.lineWidth = Math.max(1, ISO.k * .18); ctx.beginPath();
+  if (R.pattern === 'plank') { ctx.strokeStyle = isoShade(R.floor, .82); for (let v = R.y; v < R.y + R.h; v += 5) line(R.x, v, R.x + R.w, v); }
+  else if (R.pattern === 'tile' || R.pattern === 'stone') { const s = R.pattern === 'tile' ? 8 : 16; ctx.strokeStyle = isoShade(R.floor, .86); for (let v = R.y; v < R.y + R.h; v += s) line(R.x, v, R.x + R.w, v); for (let u = R.x; u < R.x + R.w; u += s) line(u, R.y, u, R.y + R.h); }
+  else if (R.pattern === 'concrete') { ctx.strokeStyle = isoShade(R.floor, .9); for (let v = R.y; v < R.y + R.h; v += 40) line(R.x, v, R.x + R.w, v); for (let u = R.x; u < R.x + R.w; u += 40) line(u, R.y, u, R.y + R.h); }
+  ctx.stroke();
+  if (R.pattern === 'check') { ctx.fillStyle = '#26272a'; for (let v = R.y, j = 0; v < R.y + R.h; v += 8, j++) for (let u = R.x + (j % 2) * 8; u < R.x + R.w; u += 16) { const a = P(u, v), b = P(u + 8, v), c = P(u + 8, v + 8), d = P(u, v + 8); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(d[0], d[1]); ctx.closePath(); ctx.fill(); } }
+  ctx.restore();
+}
+function isoFlat(it) { const P = (u, v) => isoPt(u, v, .2), a = P(it.x, it.y), b = P(it.x + it.w, it.y), c = P(it.x + it.w, it.y + it.h), d = P(it.x, it.y + it.h); ctx.fillStyle = it.c; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(d[0], d[1]); ctx.closePath(); ctx.fill(); }
+// a person in the isometric view: legs, body, arms, head, hair (facing a, walking at speed)
+function isoPerson(p, x, y, a, speed, phase, look) {
+  const k = ISO.k, [sx, sy] = isoPt(x, y, 0), fx = Math.cos(a), fy = Math.sin(a), dsx = (fx - fy) * .866, dsy = (fx + fy) * .5;
+  const sit = !!look.sit, sw = speed > 4 ? Math.sin(phase) : 0, s = (look.scale || 1) * k;
+  ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.beginPath(); ctx.ellipse(sx, sy, 5.2 * s, 2.6 * s, 0, 0, Math.PI * 2); ctx.fill();
+  const hip = sit ? 5 : 8.5, rect = (x0, y0, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(x0, y0, w, h); };
+  // legs (striding along the facing, seen at an angle)
+  for (const side of [-1, 1]) { const off = side * 1.4 * s, st = sit ? 0 : side * sw * 2.2 * s; rect(sx + off - 1.1 * s + dsx * st, sy - hip * s + dsy * st * .5, 2.2 * s, hip * s - dsy * st * .5, look.pants || '#27333d'); rect(sx + off - 1.2 * s + dsx * st, sy - 1.2 * s + dsy * st * .5, 2.6 * s, 1.4 * s, '#24282b'); }
+  const top = hip + 7.5, back = dsy < 0;
+  // arms behind the body when it faces away
+  const arm = side => { const sx2 = sx + side * 3.6 * s, swing = sit ? 0 : -side * sw * 1.6 * s; rect(sx2 - 1 * s + dsx * swing, sy - (top - .6) * s + dsy * swing * .4, 2 * s, 6.4 * s, look.shirt); rect(sx2 - .9 * s + dsx * swing, sy - (top - 6.6) * s + dsy * swing * .4, 1.8 * s, 1.6 * s, look.skin); };
+  if (back) { arm(-1); arm(1); }
+  ctx.fillStyle = look.shirt; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(sx - 3 * s, sy - top * s, 6 * s, 7.8 * s, 1.6 * s) : ctx.rect(sx - 3 * s, sy - top * s, 6 * s, 7.8 * s); ctx.fill();
+  if (!back) { arm(-1); arm(1); }
+  const hx = sx + dsx * .5 * s, hy = sy - (top + 2.4) * s;
+  ctx.fillStyle = look.skin; ctx.beginPath(); ctx.arc(hx, hy, 2.4 * s, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = look.hair || '#29231f'; ctx.beginPath();
+  if (back) ctx.arc(hx, hy - .2 * s, 2.5 * s, 0, Math.PI * 2); else ctx.arc(hx - dsx * .6 * s, hy - .9 * s, 2.3 * s, Math.PI * 1.05, Math.PI * 1.95 + .2);
+  ctx.fill();
+  if (!back) { ctx.fillStyle = '#1d1f22'; for (const e of [-1, 1]) { const ex = hx + dsx * 1.3 * s + e * .9 * s * (1 - Math.abs(dsx) * .6); ctx.fillRect(ex - .3 * s, hy - .2 * s, .6 * s, .7 * s); } }
+}
+function interiorLook(p) { return { shirt: p.shirt, pants: p.pants, skin: p.skin, hair: p.hair, sit: p.sit, scale: 1 }; }
+let isoMine = { phase: 0 };
+function renderInterior(dt) {
+  const I = me.inside.I, e = env = applyWeather(environment());
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ISO.k = Math.max(2, Math.min(5.5, ch / 230)) * ISO.zoom;
+  const px = me.ix, py = me.iy, tx = isoX(px, py), ty = isoY(px, py, 10);
+  if (ISO.lastIn !== I) { ISO.cx = tx; ISO.cy = ty; }
+  const kk = 1 - Math.exp(-dt * 8); ISO.cx += (tx - ISO.cx) * kk; ISO.cy += (ty - ISO.cy) * kk;
+  const night = 1 - e.day;
+  ISO.sky = rgbStr(mix3([22, 30, 52], [150, 196, 222], e.day));
+  ctx.fillStyle = '#0b0d10'; ctx.fillRect(0, 0, cw, ch);
+  // the street outside the door
+  { const x0 = I.exit.x - 16, x1 = I.exit.x + 16, P = (u, v) => isoPt(u, v, 0), a = P(x0, I.D + 2), b = P(x1, I.D + 2), c = P(x1, I.D + 22), d = P(x0, I.D + 22);
+    const g = ctx.createLinearGradient(a[0], a[1], d[0], d[1]); g.addColorStop(0, 'rgba(150,154,150,.7)'); g.addColorStop(1, 'rgba(150,154,150,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(d[0], d[1]); ctx.closePath(); ctx.fill(); }
+  for (const R of I.rooms) isoFloor(R);
+  // pools of light from the ceiling lamps (and darker corners at night)
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  for (const L of I.lights) { const [lx, ly] = isoPt(L.x, L.y, 0), r = L.r * ISO.k * .9, g = ctx.createRadialGradient(lx, ly, 0, lx, ly, r); g.addColorStop(0, `rgba(255,226,170,${(.07 + night * .06).toFixed(3)})`); g.addColorStop(1, 'rgba(255,226,170,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(lx, ly, r, r * .58, 0, 0, Math.PI * 2); ctx.fill(); }
+  ctx.restore();
+  for (const it of I.items) if (it.flat) isoFlat(it);
+  // the way out: a mat and an arrow
+  { const [ax, ay] = isoPt(I.exit.x, I.D - 6, 0), t = elapsed * 3, bob = Math.sin(t) * .8 * ISO.k;
+    ctx.fillStyle = 'rgba(64,190,120,.85)'; ctx.beginPath(); ctx.moveTo(ax + (.866 * -4 - .866 * 4) * ISO.k * .5, ay + bob); ctx.lineTo(ax + (-.866 * 4) * ISO.k, ay + (2 + 2) * ISO.k * .5 + bob); ctx.lineTo(ax, ay + 6 * ISO.k * .5 * 1.6 + bob); ctx.lineTo(ax + (.866 * 4) * ISO.k, ay + 2 * ISO.k + bob); ctx.closePath(); ctx.fill(); }
+  // everything that stands up, back to front, with the walls in front of you cut down
+  const pieces = isoPieces(I), pk = px + py, pd = px - py, list = [];
+  for (const b of pieces) {
+    let z1 = b.z1, alpha = 1;
+    const dk = b.key - pk, dd = (b.x + b.w / 2 - b.y - b.h / 2) - pd;
+    if (b.wall) { if (b.side === 'front' || b.side === 'right' || (dk > 3 && dk < 170 && Math.abs(dd) < 74)) z1 = 4.5; }
+    else if (z1 > 17 && dk > 2 && dk < 70 && Math.abs(dd) < 34) alpha = .32;
+    list.push({ key: b.key, b, z1, alpha });
+  }
+  for (const p of I.people) list.push({ key: p.x + p.y, npc: p });
+  for (const p of remotePlayers.values()) if (p.here) list.push({ key: p.x + p.y, remote: p });
+  list.push({ key: pk, mine: true });
+  list.sort((a, b) => a.key - b.key);
+  const sp = Math.hypot(me.ivx || 0, me.ivy || 0); isoMine.phase += dt * strideRate(sp);
+  const myLook = { shirt: localAvatar.shirt, pants: localAvatar.pants, skin: localAvatar.skin, hair: localAvatar.hair, scale: 1.04 };
+  for (const L of list) {
+    if (L.b) { const b = L.b; if (b.wall && b.win === undefined) b.win = winFor(I, b); isoBox(b, L.z1, L.alpha); }
+    else if (L.npc) { const p = L.npc; isoPerson(p, p.x, p.y, p.a + Math.sin(elapsed * .6 + p.x) * .25, 0, 0, interiorLook(p)); }
+    else if (L.remote) { const p = L.remote, info = roster.get(p.id); isoPerson(p, p.x, p.y, p.a, p.speed, p.phase, { shirt: info?.color || p.shirt, pants: p.pants, skin: p.skin, hair: p.hair, scale: 1.02 }); }
+    else isoPerson(me, px, py, me.ia ?? -Math.PI / 2, sp, isoMine.phase, myLook);
+  }
+  // the till: a marker over the counter when you can reach it
+  if (I.till) { const d = W.atTill(I, px, py) ? 0 : 99, [tx2, ty2] = isoPt(I.till.x, I.till.y - 22, 30 + Math.sin(elapsed * 4) * 1.2);
+    ctx.globalAlpha = d < 26 ? 1 : .55; ctx.fillStyle = '#ffd24a'; ctx.beginPath(); ctx.moveTo(tx2, ty2 - 3 * ISO.k); ctx.lineTo(tx2 + 2 * ISO.k, ty2); ctx.lineTo(tx2, ty2 + 3 * ISO.k); ctx.lineTo(tx2 - 2 * ISO.k, ty2); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1; }
+  // names over the others in here
+  ctx.font = `800 ${Math.round(Math.max(10, ISO.k * 3.2))}px ui-sans-serif,system-ui`; ctx.textAlign = 'center';
+  for (const p of remotePlayers.values()) if (p.here) { const [nx, ny] = isoPt(p.x, p.y, 29); ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillText(p.name, nx + 1, ny + 1); ctx.fillStyle = roster.get(p.id)?.color || '#55d7d6'; ctx.fillText(p.name, nx, ny); }
+  // a little darker round the edges, and darker still at night
+  { const g = ctx.createRadialGradient(cw / 2, ch / 2, Math.min(cw, ch) * .35, cw / 2, ch / 2, Math.max(cw, ch) * .75); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, `rgba(4,6,10,${(.45 + night * .2).toFixed(2)})`); ctx.fillStyle = g; ctx.fillRect(0, 0, cw, ch); }
+  ISO.lastIn = I;
+  gpsTick(); drawMinimap();
+  if (mapOpen) drawBigMap();
+}
+function winFor(I, b) {   // the window (if any) in this piece of an outside wall: [from, to] along it
+  if (b.side !== 'back' && b.side !== 'left') return null;
+  const a0 = b.side === 'back' ? b.x : b.y, a1 = a0 + (b.side === 'back' ? b.w : b.h);
+  for (const w of I.windows) if (w.side === b.side && w.a1 > a0 && w.a0 < a1) return [Math.max(a0, w.a0), Math.min(a1, w.a1)];
+  return null;
+}
+// a quick fade through black going in or out
+function drawFade(dt) {
+  const id = me && me.inside ? me.inside.id : null;
+  if (id !== ISO.fadeId) { if (ISO.fadeId !== undefined) ISO.fade = 1; ISO.fadeId = id; if (!id) ISO.lastIn = null; }
+  if (ISO.fade > 0) { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = `rgba(0,0,0,${Math.min(1, ISO.fade * 1.4).toFixed(3)})`; ctx.fillRect(0, 0, cw, ch); ISO.fade = Math.max(0, ISO.fade - dt / .45); }
+}
 function render(dt) {
+  if (me && me.inside && me.inside.I) { renderInterior(dt); drawFade(dt); return; }
   env = applyWeather(environment());
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const c = cameraState(); activeCamera = c; setFarReach(c);
@@ -5504,6 +5640,7 @@ function render(dt) {
   if (rolled) ctx.restore();
   drawMechanicLabels(c); drawTargetMarker(c); drawFirstPersonOverlay(c); drawNameTags(c); drawSpeedFx(); drawCountdown(dt); gpsTick(); drawMinimap();
   if (mapOpen) { if (elapsed - bm.poiAt > 2) { const S0 = bm.sel; bm.pois = gatherPois(); bm.poiAt = elapsed; if (S0 && S0.kind !== 'pin') bm.sel = bm.pois.find(q => q.kind === S0.kind && Math.abs(q.x - S0.x) < 1 && Math.abs(q.y - S0.y) < 1) || S0; renderBmSide(); } drawBigMap(); }
+  drawFade(dt);
 }
 function resize() { cw = innerWidth; ch = innerHeight; dpr = Math.min(devicePixelRatio || 1, 2); canvas.width = Math.floor(cw * dpr); canvas.height = Math.floor(ch * dpr); }
 addEventListener('resize', resize); resize();
@@ -5584,10 +5721,13 @@ function updateHUD(dt) {
     setText('vehName', (v.owner === me.id || v.owned && status.owned === v.id ? '★ ' : '') + W.specOf(v).label.toUpperCase());
     const bar = eHold ? '▮'.repeat(Math.ceil(eHold.t / BAIL_HOLD * 6)).padEnd(6, '▯') : '';
     setText('vehSub', eHold ? `HOLD E · BAILING OUT ${bar}` : v.air ? `AIRBORNE · ${(v.airT || 0).toFixed(1)}s` : W.specOf(v).class + (isAir(v.type) ? ` · ALT ${Math.round(v.alt * WORLD_TO_METERS)}M` + (W.WINGS.has(v.type) ? ` · THR ${Math.round((v.thr || 0) * 100)}%` : '') : ` · ENGINE ${Math.round(clamp(1 - v.damage, 0, 1) * 100)}% · BODY ${Math.round(clamp(1 - (v.body || 0), 0, 1) * 100)}%`));
+  } else if (me.inside && me.inside.I) {   // (v20.0) inside: what's here, and what E does
+    const I = me.inside.I, till = W.atTill(I, me.ix, me.iy), out = W.atExit(I, me.ix, me.iy);
+    setText('vehName', I.label); setText('vehSub', till ? 'E · HOLD UP THE TILL (2 STARS)' : out ? 'E OR WALK OUT · LEAVE' : 'WASD TO WALK · OUT BY THE DOOR');
   } else {
     const n = nearbyVehicle();
-    const shop = !n || Math.hypot(n.x - me.x, n.y - me.y) > 30 ? W.shopAt(me.x, me.y) : null;
-    if (shop) { setText('vehName', shop.gasShop ? 'GAS STATION SHOP' : shop.model === 'diner' ? 'DINER' : 'SHOP'); setText('vehSub', 'E · HOLD UP THE TILL (2 STARS)'); }
+    const door = !n || Math.hypot(n.x - me.x, n.y - me.y) > 30 ? W.doorAt(me.x, me.y, 16, me.z) : null, dk = door && W.interiorKindOf(door);
+    if (door) { setText('vehName', (W.INTERIOR_KINDS[dk]?.label || 'BUILDING')); setText('vehSub', status.wanted ? 'NOT WITH THE COPS ON YOUR TAIL' : 'E · GO INSIDE'); }
     else if (n) { setText('vehName', n.sale && !n.owned ? 'FOR SALE' : 'VEHICLE NEARBY'); setText('vehSub', n.sale && !n.owned ? `E · TEST DRIVE ${TYPES[n.type].label.toUpperCase()} · $${n.sale}` : `E · ${n.ai || n.occupied ? 'JACK' : 'ENTER'} ${n.police ? 'POLICE ' : ''}${TYPES[n.type].label.toUpperCase()}`); }
     else { setText('vehName', 'ON FOOT'); setText('vehSub', 'PEDESTRIAN · EXPLORE'); }
   }
@@ -6407,5 +6547,6 @@ setStation(0);
 requestAnimationFrame(frame);
 // Exposed for automated play-tests and debugging in the console.
 let stepDt = 1 / 30;
+window.__pmRP = () => remotePlayers.values();   // (the test harness: who else is about)
 window.__pm = { set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR ? GLR.postInfo : 'software'; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR ? GLR.triangles : 0; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, ghost, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
 })();

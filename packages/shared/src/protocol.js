@@ -15,6 +15,7 @@ export const NO_ID = 0xffff;
 
 export const VF = { OCCUPIED: 1, AIR: 2, SERVICE: 4, TOWED: 8, PURSUIT: 16, DERBY: 32, HANDBRAKE: 64, OWNED: 128 };
 export const PF = { PANIC: 1, HIDDEN: 2, FARE: 4, DOWN: 8 };
+export const PLF = { RIDING: 1, ACT: 2, CHUTE: 4, INSIDE: 8, HERE: 16 };   // player flags (v20.0: INSIDE a building; HERE, in the same one as you: x,y are its floor's)
 
 const qrel = v => Math.max(-32767, Math.min(32767, Math.round(v * 4)));
 const qabs = v => Math.max(-2147483647, Math.min(2147483647, Math.round(v * 4)));
@@ -45,27 +46,27 @@ export function writePed(view, o, p, id, ox = 0, oy = 0) {
   view.setInt8(o + 6, i8(Math.atan2(Math.sin(p.a), Math.cos(p.a)) * 40));
   view.setUint8(o + 7, (p.panic > 0 ? PF.PANIC : 0) | (p.hidden ? PF.HIDDEN : 0) | (p.fare ? PF.FARE : 0) | (p.down > 0 ? PF.DOWN : 0));
 }
-export function writePlayer(view, o, P) {
-  const v = P.vehicle;
+export function writePlayer(view, o, P, viewer = null) {
+  const v = P.vehicle, here = !!(P.inside && viewer && viewer.inside && viewer.inside.id === P.inside.id);
   view.setUint16(o, P.id & 0xffff, true);
-  view.setInt32(o + 2, qabs(P.x), true);
-  view.setInt32(o + 6, qabs(P.y), true);
-  view.setInt16(o + 10, qang(P.a), true);
+  view.setInt32(o + 2, qabs(here ? P.ix : P.x), true);
+  view.setInt32(o + 6, qabs(here ? P.iy : P.y), true);
+  view.setInt16(o + 10, qang(here ? P.ia : P.a), true);
   view.setUint16(o + 12, v ? v.id & 0xffff : NO_ID, true);
-  view.setUint8(o + 14, (P.riding ? 1 : 0) | (P.act ? 2 : 0) | (P.chute ? 4 : 0));
+  view.setUint8(o + 14, (P.riding ? PLF.RIDING : 0) | (P.act ? PLF.ACT : 0) | (P.chute ? PLF.CHUTE : 0) | (P.inside ? PLF.INSIDE : 0) | (here ? PLF.HERE : 0));
   view.setUint8(o + 15, Math.min(255, Math.round(Math.hypot(P.vx || 0, P.vy || 0) / 2)));
   view.setInt16(o + 16, P.vehicle || P.z === undefined ? NO_Z : Math.max(-32767, Math.min(32767, Math.round(P.z * 2))), true);   // half-unit steps, ±1.6 km
 }
 const NO_Z = -32768;
 
-const SELF_FIXED = 1 + 2 + 2 + 4 * 7;
+const SELF_FIXED = 1 + 2 + 2 + 4 * 7, SELF_INSIDE = 8 + 4 * 5;   // inside: the building's id, then where you are on its floor
 const SELF_VEH = VEHICLE_STATE_FIELDS.length * 4 + 1 + 8;
 const REL_X = new Set(['x', 'airX']), REL_Y = new Set(['y', 'airY']);   // sent relative to the origin
-export function selfBytes(P) { return SELF_FIXED + (P.vehicle ? SELF_VEH : 0); }
+export function selfBytes(P) { return SELF_FIXED + (P.vehicle ? SELF_VEH : 0) + (P.inside ? SELF_INSIDE : 0); }
 const rel = (k, val, ox, oy) => REL_X.has(k) ? val - ox : REL_Y.has(k) ? val - oy : val;
 export function writeSelf(view, o, P, ox = 0, oy = 0) {
   const v = P.vehicle;
-  view.setUint8(o, (v ? 1 : 0) | (P.riding ? 2 : 0) | (P.frozen ? 4 : 0) | (P.chute ? 8 : 0)); o += 1;
+  view.setUint8(o, (v ? 1 : 0) | (P.riding ? 2 : 0) | (P.frozen ? 4 : 0) | (P.chute ? 8 : 0) | (P.inside ? 16 : 0)); o += 1;
   view.setUint16(o, P.tp & 0xffff, true); o += 2;
   view.setUint16(o, v ? v.id & 0xffff : NO_ID, true); o += 2;
   for (const k of ['x', 'y', 'a', 'vx', 'vy']) { view.setFloat32(o, rel(k, P[k] || 0, ox, oy), true); o += 4; }
@@ -74,6 +75,7 @@ export function writeSelf(view, o, P, ox = 0, oy = 0) {
     for (const k of VEHICLE_STATE_FIELDS) { view.setFloat32(o, rel(k, v[k] ?? 0, ox, oy), true); o += 4; }
     view.setUint8(o, (v.air ? 1 : 0) | (v.onRoof ? 2 : 0)); view.setFloat64(o + 1, v.airRamp ?? -1, true); o += 9;
   }
+  if (P.inside) { view.setFloat64(o, P.inside.id, true); o += 8; for (const k of ['ix', 'iy', 'ia', 'ivx', 'ivy']) { view.setFloat32(o, P[k] || 0, true); o += 4; } }
   return o;
 }
 // A snapshot's origin: the player, rounded so it changes rarely and compresses well.
@@ -94,7 +96,7 @@ export function decodeSnapshot(buffer) {
   const snap = { tick: view.getUint32(1, true), ack: view.getUint32(5, true), time: view.getFloat32(9, true), clock: view.getFloat32(13, true), ox, oy };
   o = HEADER;
   const sf = view.getUint8(o); o += 1;
-  const self = { inVehicle: !!(sf & 1), riding: !!(sf & 2), frozen: !!(sf & 4), chute: !!(sf & 8), tp: view.getUint16(o, true) };
+  const self = { inVehicle: !!(sf & 1), riding: !!(sf & 2), frozen: !!(sf & 4), chute: !!(sf & 8), tp: view.getUint16(o, true), inside: null };
   o += 2;
   const vid = view.getUint16(o, true); o += 2; self.vehicleId = vid === NO_ID ? null : vid;
   const unrel = (k, val) => REL_X.has(k) ? val + ox : REL_Y.has(k) ? val + oy : val;
@@ -105,12 +107,13 @@ export function decodeSnapshot(buffer) {
     const f = view.getUint8(o); vs.air = !!(f & 1); vs.onRoof = !!(f & 2); vs.airRamp = view.getFloat64(o + 1, true); o += 9;
     self.vehicle = vs;
   }
+  if (sf & 16) { const id = view.getFloat64(o, true); o += 8; const q = { id }; for (const k of ['ix', 'iy', 'ia', 'ivx', 'ivy']) { q[k] = view.getFloat32(o, true); o += 4; } self.inside = q; }
   snap.self = self;
   const np = view.getUint8(o); o += 1;
   snap.players = [];
   for (let i = 0; i < np; i++, o += PLY_REC) {
     const vid2 = view.getUint16(o + 12, true);
-    snap.players.push({ id: view.getUint16(o, true), x: view.getInt32(o + 2, true) / 4, y: view.getInt32(o + 6, true) / 4, a: view.getInt16(o + 10, true) / 32767 * Math.PI, vehicleId: vid2 === NO_ID ? null : vid2, riding: !!(view.getUint8(o + 14) & 1), active: !!(view.getUint8(o + 14) & 2), chute: !!(view.getUint8(o + 14) & 4), speed: view.getUint8(o + 15) * 2, z: view.getInt16(o + 16, true) === NO_Z ? undefined : view.getInt16(o + 16, true) / 2 });
+    snap.players.push({ id: view.getUint16(o, true), x: view.getInt32(o + 2, true) / 4, y: view.getInt32(o + 6, true) / 4, a: view.getInt16(o + 10, true) / 32767 * Math.PI, vehicleId: vid2 === NO_ID ? null : vid2, riding: !!(view.getUint8(o + 14) & 1), active: !!(view.getUint8(o + 14) & 2), chute: !!(view.getUint8(o + 14) & 4), inside: !!(view.getUint8(o + 14) & 8), here: !!(view.getUint8(o + 14) & 16), speed: view.getUint8(o + 15) * 2, z: view.getInt16(o + 16, true) === NO_Z ? undefined : view.getInt16(o + 16, true) / 2 });
   }
   const nv = view.getUint16(o, true); o += 2;
   snap.vehicles = [];
