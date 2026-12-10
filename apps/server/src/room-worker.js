@@ -71,7 +71,7 @@ function snapshotFor(P, time) {
   writeHeader(view, tick, P.ack, time, sim.clock, ox, oy);
   let o = writeSelf(view, HEADER, P, ox, oy);
   view.setUint8(o, players.length); o += 1;
-  for (const Q of players) { writePlayer(view, o, Q); o += PLY_REC; }
+  for (const Q of players) { writePlayer(view, o, Q, P); o += PLY_REC; }
   view.setUint16(o, vs.length, true); o += 2;
   for (const v of vs) { writeVehicle(view, o, v, ox, oy); o += VEH_REC; }
   view.setUint16(o, ps.length, true); o += 2;

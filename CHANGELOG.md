@@ -1,5 +1,30 @@
 # Changelog
 
+## v20.0 — Inside
+
+- **Almost every building has an inside.** Walk up to its front door (a shop: anywhere along its shopfront) and press **E**. The interior is its own little place, not part of the street map, so the city costs nothing more to draw.
+  - **Generated per door.** The world seed and the building's place decide the rooms: the same door always opens on the same inside, on the server and for every player, and every door's is different.
+  - **What's inside follows the building.**
+    - Houses (and terraces, trailers) and apartments are split into rooms — living room or hall at the door, kitchen, bedrooms, bathroom — each furnished to suit.
+    - Offices have desks in rows, a reception, a row of offices, a meeting room and toilets along the back; city halls the same in wood.
+    - Stores and gas station shops have shelving aisles, drinks fridges, a counter with a clerk and a stockroom; boutiques have clothes rails and display tables; showrooms have cars on the floor.
+    - Diners have a checkerboard floor, booths, a counter with stools and a kitchen behind.
+    - Banks have a teller counter and a vault; warehouses racking, crates, a forklift and a site office; factories machines and a conveyor; barns stalls, hay bales and a tractor.
+    - Churches have pews either side of a red aisle up to the altar; motels, cabins, garages and sheds are one furnished room.
+  - **Everyone gets in and about.** Every room has a door, furniture never blocks one off (each piece is checked as it's placed), and people stand where they're out of the way.
+- **An isometric cutaway view inside**, in place of the street camera: a fixed three-quarter view from above.
+  - Walls between you and the camera drop to their footings (the near outside walls always do), and tall furniture in front of you turns see-through.
+  - Floors are planks, tiles, carpet, checkerboard, concrete or stone; windows show the sky outside (dark at night), and the ceiling lights pool on the floor.
+  - WASD walks in screen directions (W up the screen; S+A straight out of the door), Shift runs, the mouse wheel zooms. Walking toward the front wall near the door draws you into the doorway.
+  - Walk out of the door, or press E by it, to leave. Going in and out fades through black.
+- **Hold-ups moved inside.** The till is at the counter now: walk in, go up to it, press E (a yellow marker shows when you can).
+  - You can't go in with stars.
+  - Rob a till and you're stuck inside: a police unit near the door stops the search clock, and one that pulls up and stops at the door comes in and arrests you after a few seconds.
+  - Activities and car deliveries wait until you're outside.
+- **Online.** Players in the same building see each other inside, with their names. Anyone in another building is hidden on the street.
+- Protocol 40: snapshots carry your place inside, and a flag on other players. The world is unchanged (generator 34).
+- The rule for which blocks have shopfronts is now shared (`W.shopSides`), so the doors you can use are where they're drawn.
+- New test: `packages/shared/tests/interiors.test.mjs` (5). Updated the hold-up and police tests in `shared.test.mjs`.
 ## v19.7 — Glow round the city
 
 - **City glow now sits on the city.** Before, each town's light pollution was a dome painted behind the world and pinned to the horizon. So the land cut it off in a hard line, and as you came in over a city the glow stayed out on the skyline instead of round it.

@@ -231,7 +231,7 @@ test('wanted: jack a police car from its officer, run its siren, and it stays yo
   let cop = null;
   for (let i = 0; i < 30 * 60 && !cop; i++) {
     run({}, 1);
-    const reach = W.shopAt(P.x, P.y) ? 30 : 70;   // by a shop door, E holds the shop up unless a car is right there
+    const reach = W.doorAt(P.x, P.y, 16, P.z) ? 30 : 70;   // by a door, E goes in unless a car is right there (v20.0)
     const near = v => Math.hypot(v.x - P.x, v.y - P.y);   // and E takes the nearest vehicle, so no passing car in between
     const B = sim.bots.find(b => b.mode === 'police' && Math.abs(b.vehicle.speed) < 25 && near(b.vehicle) < reach && W.vehicles.every(o => o === b.vehicle || near(o) > near(b.vehicle) + 25));
     if (B) cop = B.vehicle;
@@ -517,10 +517,13 @@ test('drive-up places: gas station patch-up, shop hold-ups, dealer test drives a
   Object.assign(P, { x: door.x, y: door.y, z: undefined }); const cash = P.cash; P.vehicle = null;
   // (park our car well away so the hold-up isn't mistaken for getting in)
   Object.assign(v, { x: v.x + 400, y: v.y });
+  sim.interact('local'); assert.ok(P.inside && P.inside.I.till, 'E at the shop door: inside (v20.0)');
+  { const T = P.inside.I.till; P.ix = T.x; P.iy = T.y; }
   sim.interact('local');
   assert.ok(P.cash > cash && P.wanted.level >= 2, `held up the till (+$${P.cash - cash}, ${P.wanted.level} stars)`);
   const c2 = P.cash; sim.interact('local'); assert.equal(P.cash, c2, 'the same shop can’t be robbed again straight away');
   P.wanted.level = 0; P.wanted.heat = 0;
+  P.ix = P.inside.I.exit.x; P.iy = P.inside.I.D - 4; sim.interact('local'); assert.ok(!P.inside, 'and out');
   // dealer: a test drive, then buy it
   const lot = W.LOTS.find(l => l.dealer); assert.ok(lot, 'a car dealer');
   const sale = [...sim.pkMap.values()].find(c => c.sale && W.inRect(c.x, c.y, lot, 0)); assert.ok(sale, 'a car for sale on the forecourt');

@@ -279,14 +279,16 @@ export function createSim(opts = {}) {
     let total = 0; for (const c of P.cmds) total += c.dt;
     while (total > 1 && P.cmds.length) { const c = P.cmds.shift(); total -= c.dt; P.ack = c.q; }
   }
+  function outOfDoor(P) { const I = P.inside?.I; if (I && P.iy > I.D + 2 && Math.abs(P.ix - I.exit.x) < I.exit.w / 2 + 4) leaveBuilding(P); }
   function processPlayer(P, dt) {
     const hooks = hooksFor(P);
-    if (offline) { for (const c of P.cmds) { stepPlayer(P, c, c.dt, hooks); P.ack = c.q; } P.cmds.length = 0; return; }
+    if (offline) { for (const c of P.cmds) { stepPlayer(P, c, c.dt, hooks); P.ack = c.q; } P.cmds.length = 0; outOfDoor(P); return; }
     P.budget = Math.min(P.budget + dt, .35);
     let ran = false;
     while (P.cmds.length && P.budget >= P.cmds[0].dt * .5) {
       const c = P.cmds.shift(); P.budget -= c.dt; stepPlayer(P, c, c.dt, hooks); P.ack = c.q; P.lastCmd = c; ran = true;
     }
+    outOfDoor(P);
     if (ran) { P.idle = 0; return; }
     P.idle += dt;
     // No input for a while (tab hidden, connection hiccup): coast, then roll to a stop.
@@ -417,8 +419,9 @@ export function createSim(opts = {}) {
       toast(P, v.damage >= 1 ? 'Back on foot. Press C to call a tow.' : 'Back on foot.');
       return;
     }
-    const shop = W.shopAt(P.x, P.y), v = nearestVehicle(P);
-    if (shop && (!v || Math.hypot(v.x - P.x, v.y - P.y) > 30)) { holdUp(P, shop); return; }
+    if (P.inside) { insideInteract(P); return; }
+    const door = W.doorAt(P.x, P.y, 16, P.z), v = nearestVehicle(P);
+    if (door && (!v || Math.hypot(v.x - P.x, v.y - P.y) > 30)) { enterBuilding(P, door); return; }
     if (!v) { toast(P, 'No vehicle nearby.'); return; }
     if (!v.ai && Math.abs(v.speed) > 25) { toast(P, 'Wait for the vehicle to stop.'); return; }
     const jacked = !!v.ai, fromCop = copAtWheel(v), fromCops = fromCop || !!v.roadblock;
@@ -509,7 +512,7 @@ export function createSim(opts = {}) {
         if (o === v || o.alt > 20) continue; const dx = o.x - v.x, dy = o.y - v.y; if (dx * dx + dy * dy > (look + 90) ** 2) continue;
         const os = TYPES[o.type]; probe(o.x, o.y, (sp.width + os.width) * .45, (sp.length + os.length) * .5, !!o.driver && !o.bot);
       }
-      for (const P of players.values()) if (!P.vehicle && !P.riding && Math.abs(P.x - v.x) < look + 40 && Math.abs(P.y - v.y) < look + 40) probe(P.x, P.y, 15, sp.length * .5 + 6, true);
+      for (const P of players.values()) if (!P.vehicle && !P.riding && !P.inside && Math.abs(P.x - v.x) < look + 40 && Math.abs(P.y - v.y) < look + 40) probe(P.x, P.y, 15, sp.length * .5 + 6, true);
       for (const p of peds) { if (p.hidden) continue; const dx = p.x - v.x, dy = p.y - v.y; if (dx * dx + dy * dy > (look + 40) ** 2) continue; probe(p.x, p.y, sp.width * .5 + 5, sp.length * .5 + 5, false); }
       const cruise = ai.cruise * (road.ist ? 2.1 : road.ramp ? 1.25 : road.kind === 'highway' ? 1.6 : road.kind === 'country' ? 1.3 : 1);
       let target = cruise; if (gap < look) target = cruise * clamp((gap - 10) / look, 0, 1);
@@ -684,7 +687,7 @@ export function createSim(opts = {}) {
       }
     }
     for (const v of driven) delete v._di;
-    for (const P of players.values()) if (!P.vehicle && !P.riding) pushFootOutOfVehicles(P, vehicles);
+    for (const P of players.values()) if (!P.vehicle && !P.riding && !P.inside) pushFootOutOfVehicles(P, vehicles);
   }
 
   // ---------------------------------------------------------------- stunts & records
@@ -726,6 +729,7 @@ export function createSim(opts = {}) {
     if (a.op === 'deliver') {
       const g = P.garage[a.i | 0]; if (!g) return toast(P, 'No car in that garage slot.');
       if (P.vehicle) return toast(P, 'Step out of this vehicle first.');
+      if (P.inside) return toast(P, 'Step outside first.');
       if (elapsed < P.deliverT) return toast(P, `Delivery driver is busy — ${Math.ceil(P.deliverT - elapsed)} s.`);
       const near = nearestRoadSample(P.x, P.y, 900); if (!near) return toast(P, 'No road nearby for the delivery.');
       const r = roadPaths[near.ri], p = sampleRoad(r, near.s), side = ((P.x - p.x) * -p.ty + (P.y - p.y) * p.tx) >= 0 ? 1 : -1, off = (W.halfAt(r, near.s) - 12) * side;
@@ -887,6 +891,30 @@ export function createSim(opts = {}) {
   // Gas stations patch you up under the canopy; shops can be held up; dealers lend you a car
   // until you leave the lot; a diner's drive-thru hands you an order to deliver while it's hot.
   const held = new Map();                            // building id → when it was last held up
+  // ---------------------------------------------------------------- going inside (v20.0)
+  // Any building with a way in: E at its door takes you inside its own generated rooms (the same
+  // ones every time, for everyone). Your place in the world stays just inside the door; you walk
+  // the floor in P.ix/P.iy. Walk back out of the door (or press E by it) to leave. In a shop the
+  // till is inside now: E at the counter holds it up.
+  function enterBuilding(P, b) {
+    if (P.wanted.level) { toast(P, 'Not with the cops on your tail.'); return; }
+    if (P.act && P.act.phase !== 'done') { toast(P, 'Finish what you’re doing first.'); return; }
+    const I = W.interiorFor(b); if (!I) return;
+    const post = W.doorPost(b);
+    P.inside = { id: b.id, b, I }; P.x = post.inX; P.y = post.inY; P.vx = P.vy = 0;
+    P.ix = I.spawn.x; P.iy = I.spawn.y; P.ia = I.spawn.a; P.ivx = P.ivy = 0; hop(P);
+    toast(P, I.shop ? `${I.label} · E at the counter holds up the till. Walk out the door to leave.` : `${I.label} · Walk out the door to leave.`);
+  }
+  function leaveBuilding(P) {
+    const b = P.inside.b, post = W.doorPost(b);
+    P.inside = null; P.x = post.x; P.y = post.y; P.a = post.a; P.vx = P.vy = 0; hop(P);
+  }
+  function insideInteract(P) {
+    const I = P.inside.I;
+    if (W.atExit(I, P.ix, P.iy)) { leaveBuilding(P); return; }
+    if (W.atTill(I, P.ix, P.iy)) { holdUp(P, P.inside.b); return; }
+    toast(P, I.shop ? 'The till’s at the counter. The way out is the door you came in by.' : 'The way out is the door you came in by.');
+  }
   function holdUp(P, b) {
     const t = held.get(b.id);
     if (t !== undefined && elapsed - t < 300) return toast(P, 'They emptied the till to the bank after the last time. Come back later.');
@@ -1215,6 +1243,7 @@ export function createSim(opts = {}) {
     const w = P.wanted, fine = Math.min(P.cash, Math.max(100, Math.round(P.cash * .1)));
     P.cash -= fine; P.dirty = true;
     if (P.vehicle) { P.vehicle.driver = null; P.vehicle.occupied = false; P.lastVehicle = P.vehicle; P.vehicle = null; }
+    P.inside = null;
     if (P.tow) cancelTow(P, null);
     const civic = W.nearestCivic(P.x, P.y), ns = civic ? nearestRoadSample(civic.x + civic.w / 2, civic.y + civic.h / 2, 1500) : nearestRoadSample(P.x, P.y, 800);
     if (ns) { const r = roadPaths[ns.ri], p = sampleRoad(r, ns.s); const h = W.halfAt(r, ns.s) + 14; P.x = p.x - p.ty * h; P.y = p.y + p.tx * h; }
@@ -1228,8 +1257,10 @@ export function createSim(opts = {}) {
     const q = posOf(P), cops = copsOf(P);
     w.spawnT -= dt;
     if (cops.length < COPS_FOR[w.level] && w.spawnT <= 0 && bots.filter(b => b.mode === 'police').length < MAX_COPS) { spawnPolice(P); w.spawnT = 1.6; }
-    w.seen = copSees(P);
+    // inside a building: they can't see you, but a unit near the door is waiting you out (the clock stops)
+    w.seen = !P.inside && copSees(P);
     if (w.seen) { w.lastSeen = { x: q.x, y: q.y }; w.unseen = 0; }
+    else if (P.inside && cops.some(b => Math.hypot(b.vehicle.x - q.x, b.vehicle.y - q.y) < 600)) { /* staked out */ }
     else {
       // the escape clock runs at half speed until a unit has reached the search area
       const searching = w.lastSeen && cops.some(b => Math.hypot(b.vehicle.x - w.lastSeen.x, b.vehicle.y - w.lastSeen.y) < 900);
@@ -1246,10 +1277,11 @@ export function createSim(opts = {}) {
     const units = cops.map(b => b.vehicle); for (const B of roadblocks) for (const c of B.cars) if (Math.abs(c.x - q.x) < 120 && Math.abs(c.y - q.y) < 120) units.push(c);
     for (const cv of units) {
       const d = Math.hypot(cv.x - q.x, cv.y - q.y);
+      if (P.inside) { if (d < 260 && Math.abs(cv.speed) < 30) { close = true; break; } continue; }   // pulled up at the door: they come in for you
       if (Math.abs(vehicleFloorZ(cv) - (P.vehicle ? vehicleFloorZ(P.vehicle) : footZ(P))) > 40) continue;   // a roof above (or below) them
       if (P.vehicle ? d < TYPES[cv.type].length / 2 + TYPES[P.vehicle.type].length / 2 + 16 && Math.abs(P.vehicle.speed) < 25 : d < 85 && Math.abs(cv.speed) < 40) { close = true; break; }
     }
-    w.bustT = close ? w.bustT + dt * (P.vehicle ? 1 : 1.5) : Math.max(0, w.bustT - dt * 2);
+    w.bustT = close ? w.bustT + dt * (P.vehicle ? 1 : P.inside ? .65 : 1.5) : Math.max(0, w.bustT - dt * 2);
     if (w.bustT > 2.6) busted(P);
   }
   // Running a red light where a cop can see it.
@@ -1297,6 +1329,7 @@ export function createSim(opts = {}) {
     const P = players.get(id); if (!P) return;
     const kind = a.kind;
     if (kind === 'leave') { if (P.taxi) endTaxi(P, 'TAXI · Off duty.'); else leaveAct(P); return; }
+    if (P.inside) { toast(P, 'Step outside first.'); return; }
     if (kind === 'taxi') { if (P.taxi) endTaxi(P, 'TAXI · Off duty.'); else startTaxi(P); return; }
     if (P.act && P.act.phase !== 'done') return toast(P, 'You are already in an activity — choose LEAVE first.');
     if (P.taxi) endTaxi(P, null);

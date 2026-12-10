@@ -11,6 +11,7 @@
 // Units stream in around players and are forgotten again when nobody is near.
 import { CITY_LAYOUT_SCALE, hashSeed, normalizeCitySeed } from './index.js';
 import { PARCELS, site, siteRect, frontFrom, farmExtras } from './parcels.js';
+import { genInterior, INTERIOR_KINDS, atExit, atTill } from './interiors.js';
 
 export const WORLD_LIMIT = 3e6;                       // ±300 km in each direction
 const CITY_SCALE = CITY_LAYOUT_SCALE;
@@ -3852,7 +3853,7 @@ export function buildWorld(seed,options={}){
   for(const m of[SETTLE,HWAYS,terrainHeightCache,hwCells,LAKES,RIVERS,RIVER_CELLS,TOWN_FP,METROS,REGION_HUB,LANE_SK,WINDS,STATIONS,RAILNB,RAILLINES,RAILPATHS,railCells,STNGEOM,STNCELLS,ISTN,ISTS,ISTD])m.clear();
   for(const a of[buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,PROPS,SIGNALS,parks,RUNWAYS,LANES,vehicles,peds])a.length=0;
   for(const m of[roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,FGRID,fenceByKey,surfCache,vehicleById,propById,rampById,raceById,signalById])m.clear();
-  roadGraph=null;nextVehicleId=1;Object.assign(SPAWN,{x:0,y:0,a:0,pk:-1});
+  roadGraph=null;nextVehicleId=1;Object.assign(SPAWN,{x:0,y:0,a:0,pk:-1});INTERIORS.clear();
   const S0=settlement(0,0),u={key:S0.key,num:S0.num,box:S0.box,S:S0,spawn:true,spawnPin:!!options.pinSpawn,kind:'settlement',state:'pending'};
   units.set(u.key,u);
   while(u.state!=='ready')stepUnit(u);
@@ -3868,6 +3869,96 @@ export function seedNumber(){return SEED_NUM;}
 export const propOf=id=>propById.get(id),rampOf=id=>rampById.get(id),raceOf=id=>raceById.get(id),signalOf=id=>signalById.get(id);
 export const unitOf=key=>units.get(key);
 export function nearestCivic(x,y){const L=nearestLayout(x,y,L=>L.civic);return L?L.civic:null;}
+
+// ---- ways in (v20.0) ---------------------------------------------------------------------------
+// Which walls of a block have shopfronts, and whether it wears a pitched roof (shared, so the door
+// you can walk through is where the client draws it). A shop parcel (store, strip, mall) fronts its
+// street. A plain block keeps its shop only where trade is: most of downtown, half of uptown, the
+// odd corner shop in the residential streets, very few out in the suburbs; never a house or a
+// pitched-roof block. Downtown and uptown a shop turns the corner onto a side street.
+export const SIDE_N=[[0,-1],[0,1],[-1,0],[1,0]];
+const SHOP_ODDS={downtown:.9,uptown:.55,residential:.2,suburb:.06};
+export function isPitched(b,d){
+  if(b.house)return true;
+  const cx=b.x+b.w/2,cy=b.y+b.h/2;d=d||districtFor(cx,cy);
+  return b.kind==='block'&&!b.fill&&b.levels<=2&&Math.min(b.w,b.h)<190&&areaKind(cx,cy)!=='downtown'&&(d.type==='suburb'||d.type==='residential'||d.type==='country')&&hash3(b.id,1,71)<.85;
+}
+export function shopSides(b,pitched,d){
+  if(b._shops!==undefined)return b._shops;
+  const cx=b.x+b.w/2,cy=b.y+b.h/2;d=d||districtFor(cx,cy);if(pitched===undefined)pitched=isPitched(b,d);
+  if(!b.shop||b.house||pitched||b.front===undefined)return b._shops=null;
+  const S=[false,false,false,false];
+  if(b.fill){S[b.front]=true;return b._shops=S;}
+  const ak=areaKind(cx,cy),zone=ak==='downtown'?'downtown':d.type;
+  if(!(hash3(b.id,5,71)<(SHOP_ODDS[zone]||0)))return b._shops=null;
+  S[b.front]=true;
+  if(zone==='downtown'||zone==='uptown')for(let si=0;si<4;si++){
+    if(si===b.front)continue;const[nx,ny]=SIDE_N[si],mx=si<2?cx:(si===2?b.x:b.x+b.w),my=si<2?(si===0?b.y:b.y+b.h):cy;
+    if(nearestRoadSample(mx+nx*45,my+ny*45,60))S[si]=true;
+  }
+  return b._shops=S;
+}
+// The front door: the middle of the front wall, or between two bays of windows when the wall has
+// an odd number of them (the facade's bays are 4.3 m, BAY1).
+export const ENT_BAY1=43;
+export function entranceOf(b){
+  const si=b.front??0,[nx,ny]=SIDE_N[si],along=si<2?b.w:b.h,nb=Math.max(1,Math.round(along/ENT_BAY1));
+  const shift=b.mall||b.bank||nb%2===0?0:(along/nb)*.5*(hash3(b.id,9,71)<.5?-1:1),ux=si<2?1:0,uy=si<2?0:1;
+  return{x:(si<2?b.x+b.w/2:(si===2?b.x:b.x+b.w))+ux*shift,y:(si<2?(si===0?b.y:b.y+b.h):b.y+b.h/2)+uy*shift,nx,ny,si,shift,along};
+}
+// What a building is inside (null: no way in — tanks, silos, stacks, piers, the station hall,
+// half-built frames, parking decks and the mechanics' workshops, which have their own doors).
+const NO_INSIDE=new Set(['tank','silo','gsilo','stack','flare','turbine','headhouse','steeple','column','sphere','island','container','frame','pier','stationHall']);
+export function interiorKindOf(b){
+  if(!b||b.deck||b.station||b.mech||b.kind==='garage'||b.kind==='pier'||NO_INSIDE.has(b.model)||b.w<24||b.h<24)return null;
+  if(b._ik!==undefined)return b._ik;
+  const m=b.model,k=b.kind;let ik;
+  if(b.house||m==='mobile')ik='house';
+  else if(m==='cabin')ik='cabin';else if(m==='motel')ik='motel';else if(m==='church')ik='church';else if(m==='diner')ik='diner';
+  else if(b.gasShop)ik='mart';else if(b.store||b.mall)ik='store';else if(m==='showroom')ik='showroom';else if(b.bank)ik='bank';else if(b.hall)ik='civic';
+  else if(b.barn)ik='barn';else if(m==='greenhouse')ik='greenhouse';else if(m==='factory')ik='factory';else if(k==='warehouse'||m==='storage')ik='warehouse';
+  else if(m==='garage')ik='garage';else if(m==='shed')ik='shed';
+  else if(k==='tower')ik='office';
+  else{
+    const cx=b.x+b.w/2,cy=b.y+b.h/2,d=districtFor(cx,cy),pitched=isPitched(b,d),sh=shopSides(b,pitched,d);
+    if(sh)ik='boutique';
+    else if(pitched)ik='house';
+    else if(areaKind(cx,cy)==='downtown'||d.type==='downtown'||d.type==='industrial')ik='office';
+    else if(d.type==='uptown')ik=hash3(b.id,11,71)<.5?'office':'apartment';
+    else ik=b.levels>=3?'apartment':hash3(b.id,11,71)<.7?'house':'office';
+  }
+  return b._ik=ik;
+}
+const isShopFront=b=>isShop(b)||!!(b.shop&&shopSides(b));
+// The way in within reach of (x,y) for a person at height z: a shop anywhere along its front, any
+// other building at its door.
+export function doorAt(x,y,reach=16,z){
+  let best=null,bd=reach;
+  buildingsNear(x,y,240,b=>{
+    if(!interiorKindOf(b))return;
+    if(z!==undefined&&Math.abs(z-b.base)>12)return;
+    const d=isShopFront(b)?shopDoor(b,x,y):entranceOf(b),dd=Math.hypot(d.x-x,d.y-y);
+    if(dd<bd){bd=dd;best=b;}
+  });
+  return best;
+}
+// A building's inside, built once and kept (keyed by its id) for as long as this world stands.
+const INTERIORS=new Map();
+export function interiorFor(b){
+  let I=INTERIORS.get(b.id);if(I)return I;
+  const kind=interiorKindOf(b);if(!kind)return null;
+  const E=entranceOf(b),along=E.along,depth=E.si<2?b.h:b.w;
+  I=genInterior({kind,L:along,D:depth,seed:hash3(Math.round(b.x),Math.round(b.y),SEED_NUM)*4294967296,exit:.5+E.shift/along});
+  I.id=b.id;
+  if(INTERIORS.size>400)INTERIORS.delete(INTERIORS.keys().next().value);
+  INTERIORS.set(b.id,I);return I;
+}
+// a building by its id, near a point (where its door is)
+export function buildingById(id,x,y){let out=null;buildingsNear(x,y,400,b=>{if(b.id===id)out=b;});return out;}
+// Where you stand outside the door, facing out, when you leave (and where you're kept, a step in
+// from the doorway, while you're inside).
+export function doorPost(b){const E=entranceOf(b);return{x:E.x+E.nx*10,y:E.y+E.ny*10,a:Math.atan2(E.ny,E.nx),inX:E.x-E.nx*6,inY:E.y-E.ny*6};}
+export { INTERIOR_KINDS, atExit, atTill };
 export function nearestYard(x,y){const L=nearestLayout(x,y,L=>L.yard);return L?L.yard:null;}
 export function layouts(){return LAYOUTS;}
 
