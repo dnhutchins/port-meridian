@@ -1,5 +1,11 @@
 # Changelog
 
+## v19.6 — The Meridian Shadow
+
+- The black business jets are now the **Meridian Shadow**, flat out at about **620 km/h** (the white Swifts stay at about 414 km/h). They climb to speed faster too. Same airframe, handling and controls otherwise; the HUD shows its name and FAST BUSINESS JET.
+- It's worked out from the paint (`specOf`), which the server and every client already share, so prediction agrees with the server. Protocol 39.
+- New test: `packages/shared/tests/jets.test.mjs`.
+
 ## v19.5 — The map and GPS
 
 - **A full-screen map.** Press **N** or **Tab**, or click the radar, to open it; drag to pan and use the wheel (or + / −) to zoom.

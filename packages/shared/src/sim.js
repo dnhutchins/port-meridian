@@ -432,7 +432,7 @@ export function createSim(opts = {}) {
     P.vehicle = v; P.lastVehicle = v; v.occupied = true; v.driver = P.id; v.steer = 0; v.throttle = 0; v.speed = 0; v.vx = v.vy = 0; v.idleT = 0;
     P.x = v.x; P.y = v.y; hop(P);
     if (v.type === 'heli') toast(P, 'Helicopter ready. Hold SPACE to lift off, W/S to fly, A/D to turn, X to come down. Hold E up there to bail out.');
-    else if (W.AIR.has(v.type)) { v.thr = 0; toast(P, `${TYPES[v.type].label} ready. W/S set the throttle: push it up, roll down the runway, hold SPACE to climb past ${Math.round(W.AIR_SPEC[v.type].lift * KMH_PER_WORLD_SPEED)} km/h. Hold E up there to bail out.`); }
+    else if (W.AIR.has(v.type)) { v.thr = 0; toast(P, `${W.specOf(v).label} ready. W/S set the throttle: push it up, roll down the runway, hold SPACE to climb past ${Math.round(W.AIR_SPEC[v.type].lift * KMH_PER_WORLD_SPEED)} km/h. Hold E up there to bail out.`); }
     else if (fromCop) toast(P, 'You drag the officer out and take the cruiser. H for the siren.');
     else if (v.sale && v.owner !== P.id) { v.saleHome = v.saleHome || { x: v.hx ?? v.x, y: v.hy ?? v.y }; toast(P, `Test drive: ${TYPES[v.type].label}, $${v.sale}. Buy it from the garage menu (J, 5), or bring it back.`); }
     else if (v.police) toast(P, `You got into a police ${TYPES[v.type].label}. H for the siren.`);
