@@ -2689,7 +2689,7 @@ function buildRoadGraph(){
   for(const r of roadPaths){if(!r||r.foreign)continue;for(const j of r.junctions){if(!stops[j.to])continue;stops[r.index].add(j.s);stops[j.to].add(j.ts);}}
   roadPaths.forEach((r,ri)=>{if(!stops[ri])return;byRoad[ri]=[...stops[ri]].sort((a,b)=>a-b).map(s=>{nodes.push({ri,s,adj:[]});return nodes.length-1;});});
   const idOf=(ri,s)=>{let best=byRoad[ri][0],bd=Infinity;for(const id of byRoad[ri]){const d=Math.abs(nodes[id].s-s);if(d<bd){bd=d;best=id;}}return best;};
-  for(const arr of byRoad){if(!arr)continue;for(let i=0;i<arr.length-1;i++){const a=arr[i],b=arr[i+1],c=nodes[b].s-nodes[a].s;nodes[a].adj.push([b,c]);nodes[b].adj.push([a,c]);}}
+  for(const arr of byRoad){if(!arr)continue;const one=roadPaths[nodes[arr[0]].ri].oneway;for(let i=0;i<arr.length-1;i++){const a=arr[i],b=arr[i+1],c=nodes[b].s-nodes[a].s;nodes[a].adj.push([b,c]);if(!one)nodes[b].adj.push([a,c]);}}   // (a one-way road only forward)
   for(const r of roadPaths){if(!r||!byRoad[r.index])continue;for(const j of r.junctions){if(!byRoad[j.to])continue;const a=idOf(r.index,j.s),b=idOf(j.to,j.ts),c=j.gap+10;nodes[a].adj.push([b,c]);nodes[b].adj.push([a,c]);}}
   roadGraph={nodes,byRoad};
 }

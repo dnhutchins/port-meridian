@@ -77,6 +77,11 @@ test('interstates: one-way carriageways and ramps; driving over a bridge stays o
   assert.ok(roads.length >= 2 && roads.every(r => r.oneway), 'carriageways and ramps are one way');
   for (const r of roads.filter(r => r.ist)) for (const j of r.junctions) { const o = W.roadPaths[j.to]; assert.ok(o.ist || o.ramp, `${r.name} meets only its ramps (met ${o.name})`); }
   W.ensureAround([{ x: W.SPAWN.x, y: W.SPAWN.y }], 1500); P.x = W.SPAWN.x; P.y = W.SPAWN.y; run({}, 3);
+  // routes (GPS, tow trucks) only go the way a one-way road runs
+  const cw = roads.find(r => r.ist && r.len > 3000);
+  const back = W.findRoute(cw.index, cw.len - 200, cw.index, 200);
+  if (back) for (const sg of back.segs) if (W.roadPaths[sg.ri].oneway) assert.ok(sg.s1 >= sg.s0 - .5, `no wrong-way leg on ${W.roadPaths[sg.ri].name}`);
+  const fwd = W.findRoute(cw.index, 200, cw.index, cw.len - 200); assert.ok(fwd && fwd.segs.every(sg => sg.s1 >= sg.s0 - .5), 'and straight along it the right way');
   const car = sim.pkMap.get(W.SPAWN.pk); P.x = car.x + 15; P.y = car.y; sim.interact('local');
   const v = P.vehicle; assert.ok(v, 'in a car');
   Object.assign(v, { x: p0.x - p0.ty * lane, y: p0.y + p0.tx * lane, a: Math.atan2(p0.ty, p0.tx), speed: 0, vx: 0, vy: 0, z: undefined, air: false, damage: 0 });

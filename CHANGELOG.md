@@ -1,5 +1,21 @@
 # Changelog
 
+## v19.5 — The map and GPS
+
+- **A full-screen map.** Press **N** or **Tab**, or click the radar, to open it; drag to pan and use the wheel (or + / −) to zoom.
+  - **Zoomed out** (about 15 km across) it shows your city and its neighbours: town names, street grids, highways, interstates with their shields, lanes, rail lines, lakes, rivers and airports. It's drawn from the world's plan, so it covers places that haven't been built round you yet.
+  - **Closer in** it switches to the radar's detailed tiles (lots, fields, parks, car parks) and then to every building. Fully in, it shows a block or two.
+- **Places of interest**, each with its own icon and colour: garages, gas stations, car dealers, diners, rail stations, airports, races and jumps.
+  - Toggle categories at the top of the side list. The list is sorted by distance.
+  - Click a place on the map or in the list to select it, and double-click to route there. Right-click anywhere drops a pin.
+- **GPS.** The route runs over the real road network and respects one-way carriageways and ramps. It recalculates every few seconds, or as soon as you leave it.
+  - It's drawn on the map and on the radar, and as a dashed cyan line on the road ahead of you.
+  - The HUD arrow and beacon point at the destination, and a GPS bar under the radar shows how far is left.
+  - Arriving clears it, and so does CLEAR GPS on the map.
+  - Out where the world isn't built yet, it shows a straight line until the roads appear.
+- Routing (GPS, tow trucks) now never sends you the wrong way down a one-way road.
+- New test: `apps/client/tests/map.test.mjs` (2), plus a one-way routing check in `interstates.test.mjs`.
+
 ## v19.4 — Clear verges
 
 - **Trees stood on the interstates.** The countryside's test for "is this spot on a road" only looked about 10 m around each point of a road. That's fine for a two-lane road, but an interstate is 37 m across. So woods, orchards and farm trees were planted on the carriageways and the median, and buildings could be put close up against the road.
