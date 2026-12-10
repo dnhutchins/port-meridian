@@ -174,3 +174,38 @@
 .wanted:not(.seen) .wantedsub{color:#9fb2c4}
 .bigtext.red{color:#ff5a50}
 .menuitem.sel{background:rgba(100,228,232,.14);border-color:rgba(100,228,232,.55)}
+
+/* the map (N / Tab) and the GPS bar under the radar */
+.gpsbar{position:absolute;right:18px;top:238px;width:204px;box-sizing:border-box;padding:7px 11px;display:flex;gap:8px;align-items:center;font-size:10px;letter-spacing:.1em;font-weight:800;color:#dfe7ee;pointer-events:none}
+.gpsbar.hidden{display:none}
+.gpstag{color:#46d2ff;letter-spacing:.2em}
+#gpsName{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#gpsDist{color:#46d2ff}
+.bigmap{position:absolute;inset:0;background:#24302c;pointer-events:auto;z-index:30}
+.bigmap.hidden{display:none}
+#bigMapCanvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab}
+#bigMapCanvas.drag{cursor:grabbing}
+.bmhead{position:absolute;left:14px;top:14px;right:330px;display:flex;gap:14px;align-items:center;padding:9px 13px;font-size:10px;letter-spacing:.14em;font-weight:800;color:#cfd9e0}
+.bmtitle{color:var(--cyan);letter-spacing:.26em}
+#bmPlace{color:#fff}
+.bmkeys{flex:1;text-align:right;color:#8fa1ae;font-weight:700;letter-spacing:.08em;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.bmside{position:absolute;right:14px;top:14px;bottom:14px;width:300px;display:flex;flex-direction:column;padding:11px;gap:10px;overflow:hidden}
+.bmcats{display:flex;flex-wrap:wrap;gap:5px}
+.bmcats button{font:inherit;font-size:9px;letter-spacing:.12em;font-weight:800;padding:5px 7px;border-radius:7px;border:1px solid var(--line);background:rgba(255,255,255,.04);color:#8fa1ae;cursor:pointer}
+.bmcats button.on{color:#0b141c;background:var(--c);border-color:var(--c)}
+.bmsel{border:1px solid var(--line);border-radius:9px;padding:9px;font-size:11px;color:#dfe7ee;min-height:20px}
+.bmsel:empty{display:none}
+.bmsel b{display:block;font-size:13px;margin-bottom:3px}
+.bmsel small{color:#8fa1ae;letter-spacing:.08em}
+.bmsel .row{display:flex;gap:6px;margin-top:8px}
+.bmsel button,.bmzoom button{font:inherit;font-weight:800;font-size:10px;letter-spacing:.12em;padding:7px 10px;border-radius:8px;border:1px solid var(--line);background:rgba(70,210,255,.14);color:#dff6ff;cursor:pointer}
+.bmsel button.alt{background:rgba(255,255,255,.05);color:#b7c4cd}
+.bmlist{flex:1;overflow:auto;display:flex;flex-direction:column;gap:2px}
+.bmlist div{display:flex;gap:8px;align-items:center;padding:6px 7px;border-radius:7px;font-size:11px;color:#cfd9e0;cursor:pointer}
+.bmlist div:hover,.bmlist div.sel{background:rgba(255,255,255,.07)}
+.bmlist i{font-style:normal;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:10px;font-weight:900;color:#0b141c;flex:none}
+.bmlist span{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.bmlist em{font-style:normal;color:#8fa1ae;font-size:10px}
+.bmzoom{position:absolute;left:14px;bottom:14px;display:flex;flex-direction:column;gap:6px}
+.bmzoom button{width:38px;height:38px;padding:0;font-size:17px}
+.mapbox{pointer-events:auto}.mapbox canvas{cursor:pointer}

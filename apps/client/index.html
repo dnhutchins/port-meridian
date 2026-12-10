@@ -19,7 +19,7 @@
   </div>
   <div class="mapbox panel">
     <div class="maphead"><span>RADAR</span><span id="mapDistrict">PM</span></div>
-    <canvas id="minimap" width="368" height="290"></canvas>
+    <canvas id="minimap" width="368" height="290" title="Open the map (N)"></canvas>
     <div class="mapfoot"><span id="mapSeed">PORT MERIDIAN</span><span id="mapCoords">—</span></div>
   </div>
   <div class="objective panel" id="objective"><b>FREE ROAM</b>&nbsp;&nbsp; Grab a car (E) · J opens activities</div>
@@ -56,6 +56,15 @@
       <input id="radioVolume" type="range" min="0" max="1" step="0.01" value="0.58" aria-label="Radio volume">
       <output id="radioVolumeValue">58%</output>
     </div>
+  </div>
+
+  <div class="gpsbar panel hidden" id="gpsBar"><span class="gpstag">GPS</span><span id="gpsName">—</span><strong id="gpsDist"></strong></div>
+
+  <div class="bigmap hidden" id="bigMap">
+    <canvas id="bigMapCanvas"></canvas>
+    <div class="bmhead panel"><span class="bmtitle">MAP</span><span id="bmPlace">PORT MERIDIAN</span><span class="bmkeys">DRAG pan · WHEEL zoom · CLICK a place · DOUBLE-CLICK route · RIGHT-CLICK drop a pin · N / TAB / ESC close</span><button class="radiobutton" id="bmClose" aria-label="Close">×</button></div>
+    <div class="bmside panel"><div class="bmcats" id="bmCats"></div><div class="bmsel" id="bmSel"></div><div class="bmlist" id="bmList"></div></div>
+    <div class="bmzoom"><button id="bmIn" aria-label="Zoom in">+</button><button id="bmOut" aria-label="Zoom out">−</button><button id="bmMe" aria-label="Centre on me">◎</button></div>
   </div>
 
   <div class="actmenu panel hidden" id="actMenu">

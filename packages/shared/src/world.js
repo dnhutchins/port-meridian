@@ -2615,6 +2615,12 @@ const TYPES={
 // have a throttle lever (v.thr, set with W/S and left there). Speeds in units/s, rates per second.
 //   lever: throttle travel per second · lift: speed where SPACE climbs · stall: below it you sink
 //   climb/dive: vertical rates · ceiling: highest above the ground · drag: slowing toward the lever
+// the black business jets are another model: the Meridian Shadow, about 620 km/h flat out against the
+// Swift's 414 (same airframe, so everything else that knows 'jet' still holds). Told apart by paint,
+// which every client already has, so prediction and the server agree.
+export const JET_DARK='#2b343b';
+export const FAST_JET={...TYPES.jet,label:'Meridian Shadow',class:'FAST BUSINESS JET',max:1722,acc:290};
+export const specOf=v=>v.type==='jet'&&v.color===JET_DARK?FAST_JET:TYPES[v.type];
 const AIR=new Set(['plane','jet','heli']),WINGS=new Set(['plane','jet']);
 const AIR_SPEC={
   plane:{lever:.5,lift:110,stall:90,climb:72,dive:78,ceiling:2500,drag:55,r:30},
@@ -2658,7 +2664,7 @@ function seedParked(S){
     // taxiway, and (at an international airport) jets at the piers' stands; the runways are clear
     const out=airport.flip?Math.PI/2:-Math.PI/2,head={out,in:-out,e:0,w:Math.PI};
     for(const q of UNIT.S.air.spots){const p=apR(q.dx,q.dy);
-      parkCar(q.type,p.x,p.y,head[q.a],q.type==='jet'?pick(['#eef0f0','#e8e4da','#dfe6ea','#2b343b'],rand):pick(['#e2e7e8','#e9e2d1','#d9e1e6','#f0e6c8'],rand));}
+      parkCar(q.type,p.x,p.y,head[q.a],q.type==='jet'?pick(['#eef0f0','#e8e4da','#dfe6ea',JET_DARK],rand):pick(['#e2e7e8','#e9e2d1','#d9e1e6','#f0e6c8'],rand));}
     for(const[k,P]of airport.pads.entries()){if(k===0||rand()<.85)parkCar('heli',P.x+P.w/2,P.y+P.h/2,Math.PI/2,pick(['#c23b32','#2f5d8a','#e8c547','#eef0f0','#2f3a40','#3f7a52'],rand));}
   }
   const lot=S.spawn&&airport.lot&&LOTS.find(l=>l.airport);
@@ -2689,7 +2695,7 @@ function buildRoadGraph(){
   for(const r of roadPaths){if(!r||r.foreign)continue;for(const j of r.junctions){if(!stops[j.to])continue;stops[r.index].add(j.s);stops[j.to].add(j.ts);}}
   roadPaths.forEach((r,ri)=>{if(!stops[ri])return;byRoad[ri]=[...stops[ri]].sort((a,b)=>a-b).map(s=>{nodes.push({ri,s,adj:[]});return nodes.length-1;});});
   const idOf=(ri,s)=>{let best=byRoad[ri][0],bd=Infinity;for(const id of byRoad[ri]){const d=Math.abs(nodes[id].s-s);if(d<bd){bd=d;best=id;}}return best;};
-  for(const arr of byRoad){if(!arr)continue;for(let i=0;i<arr.length-1;i++){const a=arr[i],b=arr[i+1],c=nodes[b].s-nodes[a].s;nodes[a].adj.push([b,c]);nodes[b].adj.push([a,c]);}}
+  for(const arr of byRoad){if(!arr)continue;const one=roadPaths[nodes[arr[0]].ri].oneway;for(let i=0;i<arr.length-1;i++){const a=arr[i],b=arr[i+1],c=nodes[b].s-nodes[a].s;nodes[a].adj.push([b,c]);if(!one)nodes[b].adj.push([a,c]);}}   // (a one-way road only forward)
   for(const r of roadPaths){if(!r||!byRoad[r.index])continue;for(const j of r.junctions){if(!byRoad[j.to])continue;const a=idOf(r.index,j.s),b=idOf(j.to,j.ts),c=j.gap+10;nodes[a].adj.push([b,c]);nodes[b].adj.push([a,c]);}}
   roadGraph={nodes,byRoad};
 }
