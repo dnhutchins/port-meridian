@@ -3472,7 +3472,10 @@ function* genChunk(u){
   const s=SEED_NUM|0,cx=B.x+B.w/2,cy=B.y+B.h/2,moist=moistureAt(cx,cy),farm=vnz(cx/15000,cy/15000,s^0x44)*(moist<.22?.3:moist<.42?.8:1);
   // land, not water: fields, farms, trees and ramps keep off lakes, playas and rivers
   const wet=(x,y,pad)=>!!waterAt(x,y,pad),wetR=(R,pad)=>wet(R.x+R.w/2,R.y+R.h/2,Math.max(R.w,R.h)/2+pad);
-  const farmFree=R=>!railBlocked(R.x,R.y,R.w,R.h)&&!xOutside(R.x,R.y,R.w,R.h)&&!inTown(R.x+R.w/2,R.y+R.h/2,Math.max(R.w,R.h)/2+40)&&!wetR(R,30)&&!overlapsBuilding(R.x,R.y,R.w,R.h,16)&&rectClearOfRoads(R.x,R.y,R.w,R.h,22)&&!LOTS.some(l=>rectsOverlap(l,R,14));
+  // the interstates: nothing faces them, nothing is built within 26 m of their edge, and the trees
+  // keep 11 m off (their verges are mown); a farm on another road may back onto one
+  const ists=interstatesNear(B,800),istFree=(x,y,pad)=>!ists.length||!nearRoadLine(ists,x,y,IST.half+pad);
+  const farmFree=R=>istFree(R.x+R.w/2,R.y+R.h/2,260+Math.max(R.w,R.h)/2)&&!railBlocked(R.x,R.y,R.w,R.h)&&!xOutside(R.x,R.y,R.w,R.h)&&!inTown(R.x+R.w/2,R.y+R.h/2,Math.max(R.w,R.h)/2+40)&&!wetR(R,30)&&!overlapsBuilding(R.x,R.y,R.w,R.h,16)&&rectClearOfRoads(R.x,R.y,R.w,R.h,22)&&!LOTS.some(l=>rectsOverlap(l,R,14));
   // hamlets where a country lane tees into a highway (a little under half of them): a few houses
   // along both roads near the corner, and perhaps a chapel, a gas station or a diner on it
   for(const L of lanesNear(B,0))L.ends.forEach((T,e)=>{
@@ -3510,6 +3513,7 @@ function* genChunk(u){
   // farmsteads beside the road: house, barn, sometimes a junk yard, a pickup out front
   const homes=[];
   for(const r of roadPaths){
+    if(r.kind==='interstate'||r.kind==='ramp')continue;
     for(let d=200+rand()*400;d<r.len-150;d+=500+rand()*900){
       if(rand()>(farm>.3?.45:.2))continue;
       const p=sampleRoad(r,d),side=rand()<.5?1:-1,nx=-p.ty*side,ny=p.tx*side;
@@ -3525,7 +3529,7 @@ function* genChunk(u){
         const H=buildings[buildings.length-(barn?2:1)];farmExtras(api,site(HR,front),H,barn);}
       if(rand()<.25){const yw=90+rand()*60,yh=80+rand()*40,YR={x:HR.x+(rand()<.5?-yw-14:hw+14),y:HR.y,w:yw,h:yh};if(farmFree(YR))addJunkLot(YR,'yard',rand);}
       if(rand()<.7){const px=hx-nx*(hd/2+36)+p.tx*(hw/2+26),py=hy-ny*(hd/2+36)+p.ty*(hw/2+26);if(!hitBuilding(px,py,28,16)&&rectClearOfRoads(px-24,py-24,48,48,4)&&inRect(px,py,B,-30))parkCar(rand()<.75?'pickup':'van',px,py,Math.atan2(ny,nx)+(rand()<.5?0:Math.PI),pick(PAINT));}
-      for(let k=0,n=2+Math.floor(rand()*3);k<n;k++){const a=rand()*6.28,rr=130+rand()*90,tx=hx+Math.cos(a)*rr,ty=hy+Math.sin(a)*rr,tr=9+rand()*8;if(inRect(tx,ty,B,-tr)&&!overlapsBuilding(tx-tr,ty-tr,2*tr,2*tr,6)&&rectClearOfRoads(tx-tr,ty-tr,2*tr,2*tr,8)&&!LOTS.some(l=>inRect(tx,ty,l,6))&&!wet(tx,ty,tr))trees.push({x:tx,y:ty,r:tr});}
+      for(let k=0,n=2+Math.floor(rand()*3);k<n;k++){const a=rand()*6.28,rr=130+rand()*90,tx=hx+Math.cos(a)*rr,ty=hy+Math.sin(a)*rr,tr=9+rand()*8;if(inRect(tx,ty,B,-tr)&&istFree(tx,ty,110+tr)&&!overlapsBuilding(tx-tr,ty-tr,2*tr,2*tr,6)&&rectClearOfRoads(tx-tr,ty-tr,2*tr,2*tr,8)&&!LOTS.some(l=>inRect(tx,ty,l,6))&&!wet(tx,ty,tr))trees.push({x:tx,y:ty,r:tr});}
     }
   }
   yield;
@@ -3554,7 +3558,7 @@ function* genChunk(u){
     const edges=[[L.x,L.y,L.x+L.w,L.y],[L.x+L.w,L.y,L.x+L.w,L.y+L.h],[L.x+L.w,L.y+L.h,L.x,L.y+L.h],[L.x,L.y+L.h,L.x,L.y]];
     for(const[x0,y0,x1,y1]of edges){const len=Math.hypot(x1-x0,y1-y0),nx=(y1-y0)/len,ny=-(x1-x0)/len;if(rand()<.35)continue;
       for(let d=30+rand()*40;d<len-20;d+=55+rand()*70){if(rand()<.35)continue;const tx=x0+(x1-x0)*d/len-nx*14,ty=y0+(y1-y0)*d/len-ny*14,tr=6+rand()*5;
-        if(inRect(tx,ty,B,-tr)&&!inTown(tx,ty,30)&&rectClearOfRoads(tx-tr,ty-tr,2*tr,2*tr,8)&&!overlapsBuilding(tx-tr,ty-tr,2*tr,2*tr,6)&&!wet(tx,ty,tr))trees.push({x:tx,y:ty,r:tr,hedge:true});}}
+        if(inRect(tx,ty,B,-tr)&&!inTown(tx,ty,30)&&istFree(tx,ty,110+tr)&&rectClearOfRoads(tx-tr,ty-tr,2*tr,2*tr,8)&&!overlapsBuilding(tx-tr,ty-tr,2*tr,2*tr,6)&&!wet(tx,ty,tr))trees.push({x:tx,y:ty,r:tr,hedge:true});}}
   }
   // woods: dense where the woodland noise is high (more of it in wet country, hardly any in the
   // desert), a lone tree here and there elsewhere; wetland lakes and rivers get trees along the shore
@@ -3566,14 +3570,14 @@ function* genChunk(u){
     if(moist>.32&&(shores.some(q=>Math.abs(Math.hypot(q.x-x,q.y-y)-q.R*.85)<q.R*.25)||banks.some(R=>{const d=riverDist(R,x,y);return d&&d.d<d.w/2+160;})))p=Math.max(p,.22);
     if(rand()>p)continue;
     const r=8+rand()*9;
-    if(!inRect(x,y,B,-r)||inTown(x,y,40)||!rectClearOfRoads(x-r,y-r,2*r,2*r,10)||overlapsBuilding(x-r,y-r,2*r,2*r,8)||LOTS.some(l=>inRect(x,y,l,4))||wet(x,y,r+6))continue;
+    if(!inRect(x,y,B,-r)||inTown(x,y,40)||!istFree(x,y,110+r)||!rectClearOfRoads(x-r,y-r,2*r,2*r,10)||overlapsBuilding(x-r,y-r,2*r,2*r,8)||LOTS.some(l=>inRect(x,y,l,4))||wet(x,y,r+6))continue;
     trees.push({x,y,r,wild:true});
   }
   yield;
   buildBuildingGrid();yield* buildLanes(null);
   // a ramp on a verge now and then
   if(rand()<.14&&roadPaths.length)for(let t=0;t<40;t++){
-    const r=roadPaths[Math.floor(rand()*roadPaths.length)],s0=rand()*r.len,p=sampleRoad(r,s0),side=rand()<.5?1:-1,len=110+rand()*40,wid=42,height=34+rand()*22,off=r.half+60+wid/2+rand()*40;
+    const r=roadPaths[Math.floor(rand()*roadPaths.length)];if(r.kind==='interstate'||r.kind==='ramp')continue;const s0=rand()*r.len,p=sampleRoad(r,s0),side=rand()<.5?1:-1,len=110+rand()*40,wid=42,height=34+rand()*22,off=r.half+60+wid/2+rand()*40;
     const x=p.x-p.ty*side*off,y=p.y+p.tx*side*off;
     if(inTown(x,y,200)||LOTS.some(l=>inRect(x,y,l,90))||onLane(x,y,len)||wet(x,y,len))continue;
     if(addRamp(x,y,Math.atan2(p.ty,p.tx)+(rand()<.5?0:Math.PI),len,wid,height))break;
