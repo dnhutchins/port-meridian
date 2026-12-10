@@ -93,3 +93,13 @@ test('interstates: one-way carriageways and ramps; driving over a bridge stays o
   assert.ok(onSpan > 10, `drove over the bridge (${onSpan} ticks on it)`);
   assert.ok(worst < 8, `on the deck all the way (off by ${worst.toFixed(1)})`);
 });
+
+test('interstates: nothing faces them or grows on them: trees off the verges, buildings well back', () => {
+  const H = ISTS.find(I => I.dir === 0) || ISTS[0], mid = W.istAt(H, H.len / 2);
+  W.ensureAround([{ x: mid.x, y: mid.y }], 3000);
+  const near = (x, y) => { let best = Infinity; for (const I of ISTS) for (let k = 0; k < I.pts.length; k += 2) { const d = Math.hypot(I.pts[k].x - x, I.pts[k].y - y); if (d < best) best = d; } return best; };
+  let trees = 0, blds = 0;
+  for (const t of W.trees) if (Math.hypot(t.x - mid.x, t.y - mid.y) < 2500) { trees++; assert.ok(near(t.x, t.y) > W.IST.half + 90, `a tree ${Math.round(near(t.x, t.y))} from the line`); }
+  for (const b of W.buildings) if (Math.hypot(b.x - mid.x, b.y - mid.y) < 2500 && !b.turbine) { blds++; assert.ok(near(b.x + b.w / 2, b.y + b.h / 2) > W.IST.half + 230, `a building ${Math.round(near(b.x + b.w / 2, b.y + b.h / 2))} from the line`); }
+  assert.ok(trees > 20, `countryside around it (${trees} trees, ${blds} buildings)`);
+});

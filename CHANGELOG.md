@@ -1,5 +1,16 @@
 # Changelog
 
+## v19.4 — Clear verges
+
+- **Trees stood on the interstates.** The countryside's test for "is this spot on a road" only looked about 10 m around each point of a road. That's fine for a two-lane road, but an interstate is 37 m across. So woods, orchards and farm trees were planted on the carriageways and the median, and buildings could be put close up against the road.
+- **Now, along every interstate:**
+  - Trees keep at least 11 m off the edge (a mown verge).
+  - No building stands within about 26 m of the edge.
+  - No farmhouse faces an interstate. A farm on another road may back onto one.
+  - Stunt ramps no longer turn up on interstate verges.
+- The long shared test suite is down from about 58 minutes to about 12. One test spent 50 of them: it sampled the ground at 4,000 random spots across 5,000 km, and each spot far from the last builds everything around it from nothing (towns, highways, interstates, rail lines, lakes, about 1 s apiece). It now samples 120; it still checks the same things.
+- `interstates.test.mjs` gains a test that loads the countryside along a stretch and checks every tree and building is clear (it fails on 19.3).
+
 ## v19.3 — Tougher cars
 
 - **Two kinds of damage.** Every knock dents the **body**, which only changes the look: the paint goes duller as it fills up. Only a **hard** hit (about 72 km/h or more into a wall, or a hard closing speed between cars) reaches the **engine**, which slows the car and at 100% wrecks it.
