@@ -11,7 +11,7 @@ import {
 } from '@port-meridian/shared/physics';
 import { createSim, createPlayerState, pedLook, CLOCK_START, PAINT_SHOP, WHEEL_STYLES, EMOTES, GARAGE_LIMIT, TYPE_PRICE } from '@port-meridian/shared/sim';
 import { VF, PF } from '@port-meridian/shared/protocol';
-import { ISO_H } from '@port-meridian/shared/interiors';
+import { ISO_H, IN } from '@port-meridian/shared/interiors';
 import { PROP_SPEC, vehiclePropContacts, vehicleHitProp, footPropContacts, makeKnock, propPose, FENCE_SPEC, vehicleFenceContacts, vehicleHitFence, makeFenceBreak, fenceFall } from '@port-meridian/shared/props';
 import { weatherAt, fixedWeather, lightningAt, flashLevel, WEATHER_KINDS } from '@port-meridian/shared/weather';
 import { GAME_VERSION, dailySeed, normalizeCitySeed } from '@port-meridian/shared';
@@ -5465,141 +5465,131 @@ function setupRenderer() {
   if (GLR) console.info('Port Meridian renderer:', GLR.renderer);
 }
 // ===========================================================================
-// INTERIORS (v20.0): inside a building, an isometric cutaway — a fixed three-quarter view from
-// above, the walls between you and the camera cut down to their footings so you always see
-// yourself and the room you're in (the near outside walls always are). W walks up the screen.
+// INTERIORS (v20.0; in 3D since v20.1): inside a building, an isometric cutaway. The rooms are
+// drawn through the same renderer as the street, by a camera far off with a long lens (so it
+// looks isometric: a fixed three-quarter view from above), and the people in them are the
+// street's own figures. The walls between you and the camera are cut down to their footings so
+// you always see yourself and the room you're in (the near outside walls always are), and tall
+// furniture in front of you turns see-through. W walks up the screen.
 // ===========================================================================
-const ISO = { k: 3, cx: 0, cy: 0, fade: 0, lastIn: null, zoom: 1, pieces: null, of: null };
-const isoX = (u, v) => (u - v) * .866, isoY = (u, v, z) => (u + v) * .5 - z;
-function isoPt(u, v, z) { return [cw / 2 + (isoX(u, v) - ISO.cx) * ISO.k, ch * .54 + (isoY(u, v, z) - ISO.cy) * ISO.k]; }
-const isoShadeCache = new Map();
-function isoShade(c, k) { const key = c + k; let s = isoShadeCache.get(key); if (!s) { s = shade(c, k); isoShadeCache.set(key, s); } return s; }
-// The interior cut into small pieces (so a simple back-to-front sort draws them right) — built once.
+const ISO = { k: 3, zoom: 1, tx: 0, ty: 0, fade: 0, lastIn: null, fadeId: undefined, pieces: null, of: null };
+const IN_H = 30, ISO_PITCH = -.56, ISO_DIST = 3000;
+// The walls in short pieces (each cut down on its own, so the cut follows you round the room).
 function isoPieces(I) {
   if (ISO.of === I) return ISO.pieces;
-  const out = [], cut = (b, extra) => {
-    const along = b.w >= b.h, len = along ? b.w : b.h, n = Math.max(1, Math.ceil(len / (extra.wall ? 10 : 12))), step = len / n;
-    for (let i = 0; i < n; i++) { const p = along ? { x: b.x + i * step, y: b.y, w: step, h: b.h } : { x: b.x, y: b.y + i * step, w: b.w, h: step }; out.push({ ...p, z0: b.z0 ?? 0, z1: b.z1 ?? IN_H, c: b.c, glow: b.glow, ...extra, key: p.x + p.w / 2 + p.y + p.h / 2 }); }
-  };
-  for (const w of I.walls) cut({ ...w, z0: 0, z1: IN_H, c: I.wallCol }, { wall: true, side: w.side });
-  for (const it of I.items) if (!it.flat) cut(it, {});
-  ISO.of = I; ISO.pieces = out; return out;
-}
-const IN_H = 30;
-function isoBox(b, z1, alpha) {
-  const { x, y, w, h, z0 } = b, X = x + w, Y = y + h;
-  const P = (u, v, z) => isoPt(u, v, z);
-  const poly = (pts, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]); ctx.closePath(); ctx.fill(); };
-  if (alpha < 1) ctx.globalAlpha = alpha;
-  const col = b.c, glow = b.glow;
-  poly([P(x, Y, z0), P(X, Y, z0), P(X, Y, z1), P(x, Y, z1)], glow || isoShade(col, .8));   // the face toward the camera's left
-  poly([P(X, y, z0), P(X, Y, z0), P(X, Y, z1), P(X, y, z1)], glow ? isoShade(glow, .86) : isoShade(col, .66));   // and its right
-  poly([P(x, y, z1), P(X, y, z1), P(X, Y, z1), P(x, Y, z1)], b.wall ? (z1 < IN_H ? '#55585c' : '#2b2e32') : glow && z1 - z0 < 1 ? glow : isoShade(col, 1.06));
-  if (b.wall && b.win && z1 >= IN_H) {   // a window on the room side of an outside wall
-    const [a0, a1] = b.win, sky = ISO.sky;
-    if (b.side === 'back') poly([P(a0, Y + .05, 9), P(a1, Y + .05, 9), P(a1, Y + .05, 23), P(a0, Y + .05, 23)], sky);
-    else poly([P(X + .05, a0, 9), P(X + .05, a1, 9), P(X + .05, a1, 23), P(X + .05, a0, 23)], isoShade(sky, .9));
+  const out = [];
+  for (const w of I.walls) {
+    const along = w.w >= w.h, len = along ? w.w : w.h, n = Math.max(1, Math.ceil(len / 10)), step = len / n;
+    for (let i = 0; i < n; i++) out.push(along ? { x: w.x + i * step, y: w.y, w: step, h: w.h, side: w.side } : { x: w.x, y: w.y + i * step, w: w.w, h: step, side: w.side });
   }
-  if (alpha < 1) ctx.globalAlpha = 1;
+  ISO.of = I; ISO.pieces = out; I._peds = null; return out;
 }
-function isoFloor(R) {
-  const P = (u, v) => isoPt(u, v, 0), path = () => { const a = P(R.x, R.y), b = P(R.x + R.w, R.y), c = P(R.x + R.w, R.y + R.h), d = P(R.x, R.y + R.h); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(d[0], d[1]); ctx.closePath(); };
-  path(); ctx.fillStyle = R.floor; ctx.fill();
-  ctx.save(); path(); ctx.clip();
-  const line = (u0, v0, u1, v1) => { const a = P(u0, v0), b = P(u1, v1); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); };
-  ctx.lineWidth = Math.max(1, ISO.k * .18); ctx.beginPath();
-  if (R.pattern === 'plank') { ctx.strokeStyle = isoShade(R.floor, .82); for (let v = R.y; v < R.y + R.h; v += 5) line(R.x, v, R.x + R.w, v); }
-  else if (R.pattern === 'tile' || R.pattern === 'stone') { const s = R.pattern === 'tile' ? 8 : 16; ctx.strokeStyle = isoShade(R.floor, .86); for (let v = R.y; v < R.y + R.h; v += s) line(R.x, v, R.x + R.w, v); for (let u = R.x; u < R.x + R.w; u += s) line(u, R.y, u, R.y + R.h); }
-  else if (R.pattern === 'concrete') { ctx.strokeStyle = isoShade(R.floor, .9); for (let v = R.y; v < R.y + R.h; v += 40) line(R.x, v, R.x + R.w, v); for (let u = R.x; u < R.x + R.w; u += 40) line(u, R.y, u, R.y + R.h); }
-  ctx.stroke();
-  if (R.pattern === 'check') { ctx.fillStyle = '#26272a'; for (let v = R.y, j = 0; v < R.y + R.h; v += 8, j++) for (let u = R.x + (j % 2) * 8; u < R.x + R.w; u += 16) { const a = P(u, v), b = P(u + 8, v), c = P(u + 8, v + 8), d = P(u, v + 8); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(d[0], d[1]); ctx.closePath(); ctx.fill(); } }
-  ctx.restore();
+// Is (x,y) in front of the player, close enough to hide them? (what gets cut down)
+const isoCut = (x, y, px, py) => { const dk = (x + y) - (px + py), dd = (x - y) - (px - py); return dk > 3 && dk < 170 && Math.abs(dd) < 74; };
+const hexA = (c, a) => { const n = parseInt(c.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
+const inBox = (x, y, w, h, z0, z1, col, top = null) => worldBox({ x: x + w / 2, y: y + h / 2 }, 0, w, h, z0, z1, col, top);
+const FLOOR_TEX = () => ({ plank: [T.planks, 64 / 26], carpet: [T.carpet, 64 / 40], tile: [T.floorTile, 64 / 32], check: [T.checker, 64 / 16], concrete: [T.concrete, 64 / 60], stone: [T.slabs, 64 / 40], dirt: [T.gravel, 64 / 40] });   // (texture density: 64 per tile, the tile this many units across)
+function isoFlatPoly(pts, col, z, bias = 1) { worldPolyT(pts.map(p => ({ x: p[0], y: p[1], z })), col, shadeN(0, 0, 1), null, bias); }
+function isoShadow(x, y, r = 5) { const pts = []; for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; pts.push([x + Math.cos(a) * r, y + Math.sin(a) * r * .8]); } isoFlatPoly(pts, 'rgba(8,10,14,.26)', .25, 2); }
+// the people of an interior as the street's figures: standing ones as pedestrians, seated ones as
+// the seated hero figure (the one that sits in cars)
+function isoPeople(I) {
+  if (I._peds) return I._peds;
+  return I._peds = I.people.map((p, i) => {
+    const ri = (Math.round(p.x * 31 + p.y * 17) + i * 977) | 0, base = { role: p.role, x: p.x, y: p.y, a: p.a, a0: p.a, phase: 0, speed: 0, panic: 0, down: 0, ri, shirt: p.shirt, pants: p.pants, skin: p.skin, hair: p.hair };
+    return p.sit ? { ...base, hero: true, sit: 1, shin: .25, reach: p.role === 'worker' ? .8 : .4, z: -3.9, scale: 1, build: 1 } : { ...base, z: 0 };   // seated: hips on the seat, hands at the desk (or in the lap)
+  });
 }
-function isoFlat(it) { const P = (u, v) => isoPt(u, v, .2), a = P(it.x, it.y), b = P(it.x + it.w, it.y), c = P(it.x + it.w, it.y + it.h), d = P(it.x, it.y + it.h); ctx.fillStyle = it.c; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(d[0], d[1]); ctx.closePath(); ctx.fill(); }
-// a person in the isometric view: legs, body, arms, head, hair (facing a, walking at speed)
-function isoPerson(p, x, y, a, speed, phase, look) {
-  const k = ISO.k, [sx, sy] = isoPt(x, y, 0), fx = Math.cos(a), fy = Math.sin(a), dsx = (fx - fy) * .866, dsy = (fx + fy) * .5;
-  const sit = !!look.sit, sw = speed > 4 ? Math.sin(phase) : 0, s = (look.scale || 1) * k;
-  ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.beginPath(); ctx.ellipse(sx, sy, 5.2 * s, 2.6 * s, 0, 0, Math.PI * 2); ctx.fill();
-  const hip = sit ? 5 : 8.5, rect = (x0, y0, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(x0, y0, w, h); };
-  // legs (striding along the facing, seen at an angle)
-  for (const side of [-1, 1]) { const off = side * 1.4 * s, st = sit ? 0 : side * sw * 2.2 * s; rect(sx + off - 1.1 * s + dsx * st, sy - hip * s + dsy * st * .5, 2.2 * s, hip * s - dsy * st * .5, look.pants || '#27333d'); rect(sx + off - 1.2 * s + dsx * st, sy - 1.2 * s + dsy * st * .5, 2.6 * s, 1.4 * s, '#24282b'); }
-  const top = hip + 7.5, back = dsy < 0;
-  // arms behind the body when it faces away
-  const arm = side => { const sx2 = sx + side * 3.6 * s, swing = sit ? 0 : -side * sw * 1.6 * s; rect(sx2 - 1 * s + dsx * swing, sy - (top - .6) * s + dsy * swing * .4, 2 * s, 6.4 * s, look.shirt); rect(sx2 - .9 * s + dsx * swing, sy - (top - 6.6) * s + dsy * swing * .4, 1.8 * s, 1.6 * s, look.skin); };
-  if (back) { arm(-1); arm(1); }
-  ctx.fillStyle = look.shirt; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(sx - 3 * s, sy - top * s, 6 * s, 7.8 * s, 1.6 * s) : ctx.rect(sx - 3 * s, sy - top * s, 6 * s, 7.8 * s); ctx.fill();
-  if (!back) { arm(-1); arm(1); }
-  const hx = sx + dsx * .5 * s, hy = sy - (top + 2.4) * s;
-  ctx.fillStyle = look.skin; ctx.beginPath(); ctx.arc(hx, hy, 2.4 * s, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = look.hair || '#29231f'; ctx.beginPath();
-  if (back) ctx.arc(hx, hy - .2 * s, 2.5 * s, 0, Math.PI * 2); else ctx.arc(hx - dsx * .6 * s, hy - .9 * s, 2.3 * s, Math.PI * 1.05, Math.PI * 1.95 + .2);
-  ctx.fill();
-  if (!back) { ctx.fillStyle = '#1d1f22'; for (const e of [-1, 1]) { const ex = hx + dsx * 1.3 * s + e * .9 * s * (1 - Math.abs(dsx) * .6); ctx.fillRect(ex - .3 * s, hy - .2 * s, .6 * s, .7 * s); } }
-}
-function interiorLook(p) { return { shirt: p.shirt, pants: p.pants, skin: p.skin, hair: p.hair, sit: p.sit, scale: 1 }; }
-let isoMine = { phase: 0 };
+const isoAvatar = { hero: true };
 function renderInterior(dt) {
-  const I = me.inside.I, e = env = applyWeather(environment());
+  const I = me.inside.I, e0 = applyWeather(environment()), night = 1 - e0.day;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ISO.k = Math.max(2, Math.min(5.5, ch / 230)) * ISO.zoom;
-  const px = me.ix, py = me.iy, tx = isoX(px, py), ty = isoY(px, py, 10);
-  if (ISO.lastIn !== I) { ISO.cx = tx; ISO.cy = ty; }
-  const kk = 1 - Math.exp(-dt * 8); ISO.cx += (tx - ISO.cx) * kk; ISO.cy += (ty - ISO.cy) * kk;
-  const night = 1 - e.day;
-  ISO.sky = rgbStr(mix3([22, 30, 52], [150, 196, 222], e.day));
+  // the camera: far off on the diagonal behind you, looking down; its long lens keeps the scale
+  const px = me.ix, py = me.iy;
+  ISO.k = Math.max(2.8, Math.min(8, ch / 160)) * ISO.zoom;
+  if (ISO.lastIn !== I) { ISO.tx = px; ISO.ty = py; }
+  const kk = 1 - Math.exp(-dt * 8); ISO.tx += (px - ISO.tx) * kk; ISO.ty += (py - ISO.ty) * kk;
+  const yaw = ISO_H, P = ISO_PITCH, cp = Math.cos(P), sp = Math.sin(P), cyw = Math.cos(yaw), syw = Math.sin(yaw);
+  const c = { x: ISO.tx - cyw * cp * ISO_DIST, y: ISO.ty - syw * cp * ISO_DIST, z: 10 - sp * ISO_DIST, yaw, pitch: P, roll: 0, cos: cyw, sin: syw };
+  activeCamera = c; frameFocal = ISO.k * ISO_DIST; frameCenter = ch * .54; fPC = cp; fPS = sp; frameHorizon = frameCenter + Math.tan(P) * frameFocal; frameBack = ISO_DIST * 2; frustumK = 10;
+  // indoor light: from overhead, no fog, no sun shadows; a little warmer and dimmer at night
+  const sl = [.3, .44, .85], sn = Math.hypot(...sl);
+  env = { ...e0, sunDir: sl.map(v => v / sn), shadowK: 1, night: 0, dusk: 0, wet: 0, rain: 0, fogLin: 0, fog: [11, 13, 16], fogStart: 1e6, fogEnd: 2e6, light: [1 - .05 * night, 1 - .09 * night, 1 - .15 * night] };
   ctx.fillStyle = '#0b0d10'; ctx.fillRect(0, 0, cw, ch);
-  // the street outside the door
-  { const x0 = I.exit.x - 16, x1 = I.exit.x + 16, P = (u, v) => isoPt(u, v, 0), a = P(x0, I.D + 2), b = P(x1, I.D + 2), c = P(x1, I.D + 22), d = P(x0, I.D + 22);
-    const g = ctx.createLinearGradient(a[0], a[1], d[0], d[1]); g.addColorStop(0, 'rgba(150,154,150,.7)'); g.addColorStop(1, 'rgba(150,154,150,0)');
-    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(d[0], d[1]); ctx.closePath(); ctx.fill(); }
-  for (const R of I.rooms) isoFloor(R);
-  // pools of light from the ceiling lamps (and darker corners at night)
-  ctx.save(); ctx.globalCompositeOperation = 'lighter';
-  for (const L of I.lights) { const [lx, ly] = isoPt(L.x, L.y, 0), r = L.r * ISO.k * .9, g = ctx.createRadialGradient(lx, ly, 0, lx, ly, r); g.addColorStop(0, `rgba(255,226,170,${(.07 + night * .06).toFixed(3)})`); g.addColorStop(1, 'rgba(255,226,170,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(lx, ly, r, r * .58, 0, 0, Math.PI * 2); ctx.fill(); }
-  ctx.restore();
-  for (const it of I.items) if (it.flat) isoFlat(it);
-  // the way out: a mat and an arrow
-  { const [ax, ay] = isoPt(I.exit.x, I.D - 6, 0), t = elapsed * 3, bob = Math.sin(t) * .8 * ISO.k;
-    ctx.fillStyle = 'rgba(64,190,120,.85)'; ctx.beginPath(); ctx.moveTo(ax + (.866 * -4 - .866 * 4) * ISO.k * .5, ay + bob); ctx.lineTo(ax + (-.866 * 4) * ISO.k, ay + (2 + 2) * ISO.k * .5 + bob); ctx.lineTo(ax, ay + 6 * ISO.k * .5 * 1.6 + bob); ctx.lineTo(ax + (.866 * 4) * ISO.k, ay + 2 * ISO.k + bob); ctx.closePath(); ctx.fill(); }
-  // everything that stands up, back to front, with the walls in front of you cut down
-  const pieces = isoPieces(I), pk = px + py, pd = px - py, list = [];
-  for (const b of pieces) {
-    let z1 = b.z1, alpha = 1;
-    const dk = b.key - pk, dd = (b.x + b.w / 2 - b.y - b.h / 2) - pd;
-    if (b.wall) { if (b.side === 'front' || b.side === 'right' || (dk > 3 && dk < 170 && Math.abs(dd) < 74)) z1 = 4.5; }
-    else if (z1 > 17 && dk > 2 && dk < 70 && Math.abs(dd) < 34) alpha = .32;
-    list.push({ key: b.key, b, z1, alpha });
+  ensureDepthFrame(); setupFrameLighting();
+  glFrame.post = { ...glFrame.post, shim: 0, blur: 0, shapeFar: 1e7, near: 1e7, far: 2e7 };
+  if (GLR) GLR.setLayer(0);
+  // floors, then the pools of light from the ceiling lamps
+  const FT = FLOOR_TEX();
+  for (const R of I.rooms) { const [tx, d] = FT[R.pattern] || [null, 1]; worldPolyT([{ x: R.x, y: R.y, z: 0 }, { x: R.x + R.w, y: R.y, z: 0 }, { x: R.x + R.w, y: R.y + R.h, z: 0 }, { x: R.x, y: R.y + R.h, z: 0 }], R.floor, shadeN(0, 0, 1), tx, 0, d, d); }
+  // the step outside the door, and the way out marked on the floor
+  isoFlatPoly([[I.exit.x - 14, I.D + 2], [I.exit.x + 14, I.D + 2], [I.exit.x + 14, I.D + 16], [I.exit.x - 14, I.D + 16]], '#8d908b', 0);
+  emitLevel = 220; { const b = Math.sin(elapsed * 3) * .8, x = I.exit.x, y = I.D - 8 + b; isoFlatPoly([[x - 5, y - 2], [x, y + 3], [x + 5, y - 2], [x + 5, y + 1], [x, y + 6], [x - 5, y + 1]], '#40be78', .35, 3); } emitLevel = 0;
+  for (const it of I.items) if (it.flat) isoFlatPoly([[it.x, it.y], [it.x + it.w, it.y], [it.x + it.w, it.y + it.h], [it.x, it.y + it.h]], it.c, .3, 2);
+  emitLevel = 200;
+  for (const L of I.lights) { const pts = []; for (let i = 0; i < 18; i++) { const a = i / 18 * Math.PI * 2; pts.push([L.x + Math.cos(a) * L.r * .55, L.y + Math.sin(a) * L.r * .55]); } isoFlatPoly(pts, `rgba(255,228,176,${(.05 + night * .05).toFixed(3)})`, .45, 3); }
+  emitLevel = 0;
+  // shadows under everyone
+  const peds = isoPeople(I);
+  for (const p of peds) if (!p.sit) isoShadow(p.x, p.y);
+  for (const p of remotePlayers.values()) if (p.here) isoShadow(p.x, p.y);
+  isoShadow(px, py);
+  if (GLR) GLR.setLayer(1);
+  // the walls (cut down where they'd hide you), their skirting, the windows and the doorways
+  const wc = I.wallCol, skirt = shade(wc, .7);
+  for (const b of isoPieces(I)) {
+    const cut = b.side === 'front' || b.side === 'right' || isoCut(b.x + b.w / 2, b.y + b.h / 2, px, py), z1 = cut ? 4.5 : IN_H;
+    inBox(b.x, b.y, b.w, b.h, 0, z1, wc, cut ? '#55585c' : '#2b2e32');
+    inBox(b.x - .45, b.y - .45, b.w + .9, b.h + .9, 0, 2.2, skirt);
   }
-  for (const p of I.people) list.push({ key: p.x + p.y, npc: p });
-  for (const p of remotePlayers.values()) if (p.here) list.push({ key: p.x + p.y, remote: p });
-  list.push({ key: pk, mine: true });
-  list.sort((a, b) => a.key - b.key);
-  const sp = Math.hypot(me.ivx || 0, me.ivy || 0); isoMine.phase += dt * strideRate(sp);
-  const myLook = { shirt: localAvatar.shirt, pants: localAvatar.pants, skin: localAvatar.skin, hair: localAvatar.hair, scale: 1.04 };
-  for (const L of list) {
-    if (L.b) { const b = L.b; if (b.wall && b.win === undefined) b.win = winFor(I, b); isoBox(b, L.z1, L.alpha); }
-    else if (L.npc) { const p = L.npc; isoPerson(p, p.x, p.y, p.a + Math.sin(elapsed * .6 + p.x) * .25, 0, 0, interiorLook(p)); }
-    else if (L.remote) { const p = L.remote, info = roster.get(p.id); isoPerson(p, p.x, p.y, p.a, p.speed, p.phase, { shirt: info?.color || p.shirt, pants: p.pants, skin: p.skin, hair: p.hair, scale: 1.02 }); }
-    else isoPerson(me, px, py, me.ia ?? -Math.PI / 2, sp, isoMine.phase, myLook);
+  const sky = mix3([22, 30, 52], [150, 196, 222], e0.day), skyCol = rgbStr(sky), fr = '#e8e6e0';
+  for (const w of I.windows) {
+    const back = w.side === 'back', m = (w.a0 + w.a1) / 2; if (isoCut(back ? m : 2, back ? 2 : m, px, py)) continue;
+    const f = IN.T / 2 + .05, len = w.a1 - w.a0;
+    emitLevel = Math.round(80 + 140 * e0.day);
+    if (back) fp([{ x: w.a0, y: f, z: 9 }, { x: w.a1, y: f, z: 9 }, { x: w.a1, y: f, z: 23 }, { x: w.a0, y: f, z: 23 }], skyCol, 1, 1);
+    else fp([{ x: f, y: w.a0, z: 9 }, { x: f, y: w.a1, z: 9 }, { x: f, y: w.a1, z: 23 }, { x: f, y: w.a0, z: 23 }], skyCol, 1, 1);
+    emitLevel = 0;
+    const bar = (a0, a1, d, z0, z1) => back ? inBox(a0, f - .2, a1 - a0, d, z0, z1, fr) : inBox(f - .2, a0, d, a1 - a0, z0, z1, fr);
+    bar(w.a0 - 1, w.a1 + 1, 2.2, 7.8, 9); bar(w.a0 - 1, w.a1 + 1, 1, 23, 24.2); bar(w.a0 - 1, w.a0, 1, 9, 23); bar(w.a1, w.a1 + 1, 1, 9, 23); bar(w.a0 + len / 2 - .4, w.a0 + len / 2 + .4, .9, 9, 23); bar(w.a0, w.a1, .9, 15.6, 16.3);
   }
-  // the till: a marker over the counter when you can reach it
-  if (I.till) { const d = W.atTill(I, px, py) ? 0 : 99, [tx2, ty2] = isoPt(I.till.x, I.till.y - 22, 30 + Math.sin(elapsed * 4) * 1.2);
-    ctx.globalAlpha = d < 26 ? 1 : .55; ctx.fillStyle = '#ffd24a'; ctx.beginPath(); ctx.moveTo(tx2, ty2 - 3 * ISO.k); ctx.lineTo(tx2 + 2 * ISO.k, ty2); ctx.lineTo(tx2, ty2 + 3 * ISO.k); ctx.lineTo(tx2 - 2 * ISO.k, ty2); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1; }
-  // names over the others in here
+  for (const d of I.doors || []) {
+    const cut = isoCut(d.x, d.y, px, py), h = d.w / 2, top = cut ? 4.5 : 23.5, jc = '#d8d4c8';
+    if (d.vert) { for (const s of [-1, 1]) inBox(d.x - 2.6, d.y + s * h - (s > 0 ? 1.2 : 0), 5.2, 1.2, 0, top, jc); if (!cut) inBox(d.x - 2.6, d.y - h, 5.2, d.w, 22.3, IN_H, wc); }
+    else { for (const s of [-1, 1]) inBox(d.x + s * h - (s > 0 ? 1.2 : 0), d.y - 2.6, 1.2, 5.2, 0, top, jc); if (!cut) inBox(d.x - h, d.y - 2.6, d.w, 5.2, 22.3, IN_H, wc); }
+    // the door itself, open against the wall
+    const L = d.w - 3, hx = d.vert ? d.x + d.swing * 2.4 : d.x + d.hinge * (h - 1.2), hy = d.vert ? d.y + d.hinge * (h - 1.2) : d.y + d.swing * 2.4;
+    if (isoCut(hx, hy, px, py)) continue;
+    if (d.vert) inBox(d.swing > 0 ? hx : hx - L, hy - .5, L, 1, .3, 21, '#a07a50'); else inBox(hx - .5, d.swing > 0 ? hy : hy - L, 1, L, .3, 21, '#a07a50');
+  }
+  // furniture: see-through when it stands tall in front of you; things on a cut-down wall are gone with it
+  for (const it of I.items) {
+    if (it.flat) continue;
+    const cx = it.x + it.w / 2, cy = it.y + it.h / 2;
+    if (it.onWall && isoCut(cx, cy, px, py)) continue;
+    const front = it.z1 > 17 && !it.onWall && (cx + cy) - (px + py) > 2 && (cx + cy) - (px + py) < 70 && Math.abs((cx - cy) - (px - py)) < 34;
+    const col = it.glow || it.c, c2 = front ? hexA(col, .3) : col;
+    if (it.glow) emitLevel = 210;
+    if (it.shape === 'pot') prismW({ x: cx, y: cy, z: it.z0 }, { x: cx, y: cy, z: it.z1 }, Math.min(it.w, it.h) / 2, Math.min(it.w, it.h) / 2 * .9, 10, [1, 0, 0], c2, null, 0, true);
+    else if (it.shape === 'leaf') ellipsoidW({ x: cx, y: cy, z: (it.z0 + it.z1) / 2 }, [1, 0, 0], [0, 1, 0], it.w / 2, it.h / 2, (it.z1 - it.z0) / 2, 8, 5, c2);
+    else inBox(it.x, it.y, it.w, it.h, it.z0, it.z1, c2);
+    emitLevel = 0;
+  }
+  // the people: the street's figures
+  for (const p of peds) { p.a = p.a0 + (p.sit ? 0 : Math.sin(elapsed * .5 + p.ri) * .3); drawPed(p, 2); }
+  for (const p of remotePlayers.values()) if (p.here) drawPed({ ...p, z: 0, hero: true }, 2);
+  { const sp2 = Math.hypot(me.ivx || 0, me.ivy || 0); isoAvatar.phase = (isoAvatar.phase || 0) + dt * strideRate(sp2);
+    Object.assign(isoAvatar, localAvatar, { x: px, y: py, z: 0, a: me.ia ?? -Math.PI / 2, speed: sp2, phase: isoAvatar.phase, sit: 0 }); drawPed(isoAvatar, 2); }
+  finishDepthFrame(env);
+  // over the picture: the till marker, names, and the edges darkened
+  if (I.till) { const q = proj3(I.till.x, I.till.y - 16, 30 + Math.sin(elapsed * 4) * 1.2), s = ISO.k; ctx.globalAlpha = W.atTill(I, px, py) ? 1 : .55; ctx.fillStyle = '#ffd24a';
+    ctx.beginPath(); ctx.moveTo(q.x, q.y - 3 * s); ctx.lineTo(q.x + 2 * s, q.y); ctx.lineTo(q.x, q.y + 3 * s); ctx.lineTo(q.x - 2 * s, q.y); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1; }
   ctx.font = `800 ${Math.round(Math.max(10, ISO.k * 3.2))}px ui-sans-serif,system-ui`; ctx.textAlign = 'center';
-  for (const p of remotePlayers.values()) if (p.here) { const [nx, ny] = isoPt(p.x, p.y, 29); ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillText(p.name, nx + 1, ny + 1); ctx.fillStyle = roster.get(p.id)?.color || '#55d7d6'; ctx.fillText(p.name, nx, ny); }
-  // a little darker round the edges, and darker still at night
-  { const g = ctx.createRadialGradient(cw / 2, ch / 2, Math.min(cw, ch) * .35, cw / 2, ch / 2, Math.max(cw, ch) * .75); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, `rgba(4,6,10,${(.45 + night * .2).toFixed(2)})`); ctx.fillStyle = g; ctx.fillRect(0, 0, cw, ch); }
-  ISO.lastIn = I;
+  for (const p of remotePlayers.values()) if (p.here) { const q = proj3(p.x, p.y, 23); ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillText(p.name, q.x + 1, q.y + 1); ctx.fillStyle = roster.get(p.id)?.color || '#55d7d6'; ctx.fillText(p.name, q.x, q.y); }
+  { const g = ctx.createRadialGradient(cw / 2, ch / 2, Math.min(cw, ch) * .35, cw / 2, ch / 2, Math.max(cw, ch) * .75); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, `rgba(4,6,10,${(.42 + night * .2).toFixed(2)})`); ctx.fillStyle = g; ctx.fillRect(0, 0, cw, ch); }
+  env = e0; ISO.lastIn = I;
   gpsTick(); drawMinimap();
   if (mapOpen) drawBigMap();
-}
-function winFor(I, b) {   // the window (if any) in this piece of an outside wall: [from, to] along it
-  if (b.side !== 'back' && b.side !== 'left') return null;
-  const a0 = b.side === 'back' ? b.x : b.y, a1 = a0 + (b.side === 'back' ? b.w : b.h);
-  for (const w of I.windows) if (w.side === b.side && w.a1 > a0 && w.a0 < a1) return [Math.max(a0, w.a0), Math.min(a1, w.a1)];
-  return null;
 }
 // a quick fade through black going in or out
 function drawFade(dt) {
@@ -6548,5 +6538,5 @@ requestAnimationFrame(frame);
 // Exposed for automated play-tests and debugging in the console.
 let stepDt = 1 / 30;
 window.__pmRP = () => remotePlayers.values();   // (the test harness: who else is about)
-window.__pm = { set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR ? GLR.postInfo : 'software'; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR ? GLR.triangles : 0; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, ghost, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
+window.__pm = { set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR ? GLR.postInfo : 'software'; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR ? GLR.triangles : 0; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, ghost, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
 })();

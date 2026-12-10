@@ -403,5 +403,34 @@ export function buildMaterials() {
       return dh < -3.2 ? [1.75, 1.75, 1.75, .6, .35, 1] : [1, 1, 1, .6, .3, 1];            // highlight, fill
     }, { cutout: true, bump: .5 });
   }
+  // ---- floors indoors (v20.1) -------------------------------------------------------
+  {
+    const grain = F([2, 64], 91), fine = F([128, 256], 92), knot = cells(6, 93);
+    T.planks = material((x, y) => {   // eight boards across the tile, butt joints staggered board by board
+      const row = y >> 5, gy = y & 31, off = (row * 97) & 255, gx = (x + off) & 255, len = 128, seg = Math.floor((x + off) / len), jx = (x + off) % len;
+      const tone = .86 + .2 * (((row * 31 + seg * 17) * 2654435761 >>> 0) % 1000) / 1000, k = knot(x, y);
+      const streak = Math.sin((gy + 9 * grain(x, y)) * .9);   // grain lines along the board, wandering (seamless: gy repeats every board)
+      let m = tone * (.92 + .07 * streak + .1 * (grain(x, y) - .5) + .06 * (fine(x, y) - .5)) * (k[0] < .05 ? .8 : 1);
+      const seam = gy < 1 || jx < 1; if (seam) m *= .55; void gx;
+      return [m * 1.02, m, m * .96, seam ? .05 : .55 + .05 * streak, .18, 1];
+    }, { bump: .7 });
+  }
+  {
+    const pile = F([128, 256], 94), mott = F([8, 16], 95);
+    T.carpet = material((x, y) => { const m = .92 + .14 * (pile(x, y) - .5) + .08 * (mott(x, y) - .5); return [m, m, m, .4 + .3 * pile(x, y), .02, 1]; }, { bump: .5 });
+  }
+  {
+    const nz = F([32, 64], 96), sp = F([128], 97);
+    T.floorTile = material((x, y) => {   // 4×4 square tiles, thin pale grout
+      const gx = x & 63, gy = y & 63, grout = gx < 2 || gy < 2, t = (((x >> 6) * 7 + (y >> 6) * 13) % 5) / 5;
+      let m = .95 + .06 * t + .05 * (nz(x, y) - .5) + .03 * (sp(x, y) - .5); if (grout) m *= .82;
+      return [m, m, m * .99, grout ? .2 : .6, grout ? .05 : .45, 1];
+    }, { bump: .8 });
+    T.checker = material((x, y) => {   // black and white diner floor: two squares each way
+      const dark = ((x >> 7) + (y >> 7)) & 1, gx = x & 127, gy = y & 127, edge = gx < 2 || gy < 2;
+      let m = dark ? .16 : 1; m *= .97 + .04 * (nz(x, y) - .5); if (edge) m *= .85;
+      return [m, m, m, .55, .5, 1];
+    }, { bump: .4 });
+  }
   return T;
 }
