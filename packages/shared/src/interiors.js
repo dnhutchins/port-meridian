@@ -35,6 +35,8 @@ export const INTERIOR_KINDS = {
   civic: { label: 'CITY HALL', maxL: 420, maxD: 300 }
 };
 
+const FURN_K = .56, FS = .7;   // (and their footprints were laid out large: × FS in place/placeFree is life size)
+const scaleParts = parts => parts.map(p => [p[0] * FS, p[1] * FS, p[2] * FS, p[3] * FS, ...p.slice(4)]);   // furniture heights below are in the old tall units: × FURN_K is life size
 const STAFF = new Set(['clerk', 'teller', 'cook', 'receptionist', 'priest']);
 function rngOf(seed) {
   let s = (seed >>> 0) || 1;
@@ -75,7 +77,7 @@ function builder(L, D, r) {
   };
   // a doorway: keep the floor clear for a little way either side of it
   B.doorPts = [];
-  B.door = (x, y, vert, w = IN.DOOR) => { B.doorPts.push({ x, y }); B.zones.push(vert ? { x: x - 20, y: y - w / 2 - 2, w: 40, h: w + 4 } : { x: x - w / 2 - 2, y: y - 20, w: w + 4, h: 40 }); };
+  B.door = (x, y, vert, w = IN.DOOR) => { B.doorPts.push({ x, y, vert: !!vert, w, hinge: r() < .5 ? -1 : 1, swing: r() < .5 ? -1 : 1 }); B.zones.push(vert ? { x: x - 20, y: y - w / 2 - 2, w: 40, h: w + 4 } : { x: x - w / 2 - 2, y: y - 20, w: w + 4, h: 40 }); };
   B.add = (x, y, w, h, z0, z1, c, o = {}) => { const it = { x, y, w, h, z0, z1, c, solid: o.solid !== false, ...o }; B.items.push(it); return it; };
   B.free = (rc, pad = 2) => { for (const z of B.zones) if (overlap(rc, z)) return false; for (const it of B.items) if (it.solid && overlap(rc, it, pad)) return false; for (const w of B.walls) if (overlap(rc, w, -.3)) return false; return true; };
   B.person = (x, y, a, role, o = {}) => {
@@ -134,6 +136,7 @@ function commit(B, R, F, parts) {
   B.items.length = n0; return false;
 }
 function place(B, R, w, d, parts, sides = [0, 1, 2, 3], tries = 10) {
+  parts = scaleParts(parts); w *= FS; d *= FS;
   const I = innerOf(R), r = B.r, [e0, e1, , f1] = extent(parts);
   const order = sides.slice().sort(() => r() - .5);
   for (const s of order) {
@@ -149,6 +152,7 @@ function place(B, R, w, d, parts, sides = [0, 1, 2, 3], tries = 10) {
 }
 // a piece standing free in the room, turned one of four ways
 function placeFree(B, R, w, d, parts, margin = 14, tries = 14) {
+  parts = scaleParts(parts); w *= FS; d *= FS;
   const I = innerOf(R), r = B.r, [e0, e1, f0, f1] = extent(parts);
   for (let k = 0; k < tries; k++) {
     const s = Math.floor(r() * 4), along = s < 2, ww = along ? w : d, hh = along ? d : w;
@@ -164,23 +168,40 @@ function placeFree(B, R, w, d, parts, margin = 14, tries = 14) {
 
 // ---- furniture ------------------------------------------------------------------------------------
 const FURN = {
-  bed: (r, w = 26) => { const bl = pick(r, FABRIC), d = 42; return [[0, w, 0, 3, 0, 16, pick(r, WOOD)], [0, w, 3, d, 0, 6, pick(r, WOOD)], [1, w - 1, 3, d - 1, 6, 9, '#efece4'], [1, w - 1, 15, d - 1, 6, 9.8, bl], ...(w > 20 ? [[2.5, w / 2 - 1, 4, 11, 9, 11.5, '#f6f4ee'], [w / 2 + 1, w - 2.5, 4, 11, 9, 11.5, '#f6f4ee']] : [[3, w - 3, 4, 11, 9, 11.5, '#f6f4ee']])]; },
+  bed: (r, w = 26) => { const bl = pick(r, FABRIC), d = 34; return [[0, w, 0, 3, 0, 16, pick(r, WOOD)], [0, w, 3, d, 0, 6, pick(r, WOOD)], [1, w - 1, 3, d - 1, 6, 9, '#efece4'], [1, w - 1, 15, d - 1, 6, 9.8, bl], ...(w > 20 ? [[2.5, w / 2 - 1, 4, 11, 9, 11.5, '#f6f4ee'], [w / 2 + 1, w - 2.5, 4, 11, 9, 11.5, '#f6f4ee']] : [[3, w - 3, 4, 11, 9, 11.5, '#f6f4ee']])]; },
   night: r => [[0, 8, 0, 8, 0, 9, pick(r, WOOD)], [2, 6, 2, 6, 9, 13, '#e8d9a8', { solid: false, glow: '#ffe7b0' }]],
   wardrobe: r => { const c = pick(r, WOOD); return [[0, 22, 0, 11, 0, 36, c]]; },
-  sofa: r => { const c = pick(r, FABRIC); return [[0, 36, 0, 16, 0, 7, c], [0, 36, 0, 5, 0, 15, c], [0, 4, 0, 16, 0, 11, c], [32, 36, 0, 16, 0, 11, c]]; },
-  armchair: r => { const c = pick(r, FABRIC); return [[0, 15, 0, 15, 0, 7, c], [0, 15, 0, 4, 0, 14, c], [0, 3, 0, 15, 0, 10, c], [12, 15, 0, 15, 0, 10, c]]; },
+  sofa: r => { const c = pick(r, FABRIC), k = shade(c, 1.12); return [[0, 36, 0, 16, 0, 5, c], [0, 36, 0, 5, 0, 15, c], [0, 4, 0, 16, 0, 11, c], [32, 36, 0, 16, 0, 11, c], [4.3, 17.8, 5, 15.5, 5, 7.6, k, { solid: false }], [18.2, 31.7, 5, 15.5, 5, 7.6, k, { solid: false }], [6, 11, 5.5, 7, 7.6, 12, pick(r, FABRIC), { solid: false }]]; },
+  armchair: r => { const c = pick(r, FABRIC); return [[0, 15, 0, 15, 0, 5, c], [0, 15, 0, 4, 0, 14, c], [0, 3, 0, 15, 0, 10, c], [12, 15, 0, 15, 0, 10, c], [3.2, 11.8, 4, 14.5, 5, 7.4, shade(c, 1.12), { solid: false }]]; },
   tv: r => [[0, 30, 0, 8, 0, 8, pick(r, WOOD)], [4, 26, 2, 4, 8, 22, '#15181b', { glow: '#3a5a78' }]],
-  shelf: r => [[0, 24, 0, 6, 0, 34, pick(r, WOOD), { books: true }]],
-  plant: () => [[0, 6, 0, 6, 0, 5, '#8a5a3a'], [-1, 7, -1, 7, 5, 15, '#3f7a42']],
-  counter: (r, n = 60) => { const c = pick(r, ['#e8e4da', '#3a3f44', '#5f4c3a', '#dfe4e6']), t = pick(r, ['#2f3236', '#d8d2c2', '#9a9a94']); return [[0, n, 0, 12, 0, 14, c], [0, n, 0, 12.5, 14, 15.5, t], [n * .35, n * .35 + 10, 3, 10, 15.5, 15.8, '#9fb0b8', { solid: false }]]; },
-  stove: () => [[0, 14, 0, 12, 0, 15.5, '#e8e8e4'], [1, 13, 1, 11, 15.5, 16, '#1d1f22']],
-  fridge: () => [[0, 14, 0, 13, 0, 36, '#eef0ee']],
-  table: (r, w = 24, d = 16) => { const c = pick(r, WOOD), ch = pick(r, WOOD); return [[0, w, 0, d, 10, 13, c], [w / 2 - 2, w / 2 + 2, d / 2 - 2, d / 2 + 2, 0, 10, c], [w * .2, w * .2 + 7, -9, -2, 0, 8, ch], [w * .8 - 7, w * .8, -9, -2, 0, 8, ch], [w * .2, w * .2 + 7, d + 2, d + 9, 0, 8, ch], [w * .8 - 7, w * .8, d + 2, d + 9, 0, 8, ch]]; },
+  shelf: r => { const c = pick(r, WOOD), p = [[0, 24, 0, 1, 0, 34, shade(c, .8)], [0, 1.2, 0, 6, 0, 34, c], [22.8, 24, 0, 6, 0, 34, c], [0, 24, 0, 6, 33, 34.5, c]];
+    for (const z of [0, 8.5, 17, 25.5]) { p.push([1.2, 22.8, 0, 6, z, z + 1, c]); for (let u = 1.6; u < 22.2;) { const w = .9 + r() * 1.3; if (r() < .85) p.push([u, Math.min(22.4, u + w), 1, 5.2, z + 1, z + 4.8 + r() * 2.2, pick(r, ['#8a2f2a', '#2f4f7a', '#3f6a3a', '#c9a23f', '#5a3b6a', '#d8d2c2', '#1d1f22', '#a8542a']), { solid: false }]); u += w + .15; } }
+    return p; },
+  plant: () => [[0, 6, 0, 6, 0, 5.5, '#8a5a3a', { shape: 'pot' }], [-1.5, 7.5, -1.5, 7.5, 5, 16, '#3f7a42', { shape: 'leaf', solid: false }]],
+  art: (r, w, kind = 'picture') => { const fr = kind === 'mirror' ? '#c0c4c6' : kind === 'board' ? '#9aa0a5' : pick(r, ['#2a2016', '#c9a23f', '#1d1f22', '#e8e4da', '#6a4a2e']), z0 = kind === 'board' ? 12 : 14, z1 = kind === 'board' ? 25 : 14 + w * (.55 + r() * .3);
+    const face = kind === 'mirror' ? '#bcd6e0' : kind === 'board' ? '#f2f2ee' : pick(r, ['#c96f3a', '#3f6fa8', '#d9a441', '#4f8a5a', '#a8546a', '#e0d0b0', '#5a9aa8', '#7b4f9a']), o = { solid: false, onWall: true };
+    const p = [[0, w, 0, .7, z0, Math.min(27, z1), fr, o], [1, w - 1, .7, .9, z0 + 1, Math.min(26, z1) - 1, face, o]];
+    if (kind === 'picture') { p.push([w * .2, w * .55, .9, 1, z0 + 2, z0 + 2 + (z1 - z0) * .45, shade(face, .7), o], [w * .5, w * .8, .9, 1, z0 + (z1 - z0) * .4, Math.min(26, z1) - 2, shade(face, 1.25), o]); }
+    if (kind === 'board') for (let k = 0; k < 4; k++) { const a = 2 + r() * (w - 10); p.push([a, a + 3 + r() * 6, .9, 1, 15 + k * 2.2, 15.5 + k * 2.2, pick(r, ['#2f4f7a', '#c94a3f', '#3f6a3a']), o]); }
+    return p; },
+  counter: (r, n = 60) => { const c = pick(r, ['#e8e4da', '#3a3f44', '#5f4c3a', '#dfe4e6']), t = pick(r, ['#2f3236', '#d8d2c2', '#9a9a94']), s = n * .35, p = [[0, n, 0, 12, 0, 14, c], [0, n, 0, 12.5, 14, 15.5, t], [s, s + 10, 3, 10, 15.5, 15.8, '#9fb0b8', { solid: false }], [s + 4.4, s + 5.6, 1.5, 3, 15.5, 20, '#c0c4c6', { solid: false }], [0, n, 0, 6, 15, 22, c, { solid: false, onWall: true }]];
+    for (let u = 0; u + 10 <= n; u += 10) p.push([u + 4.6, u + 5.4, 12, 12.3, 1, 13, shade(c, .78), { solid: false }], [u + 4.6, u + 5.4, 6, 6.3, 16, 21, shade(c, .78), { solid: false, onWall: true }]);
+    return p; },
+  stove: () => [[0, 14, 0, 12, 0, 15.5, '#e8e8e4'], [1, 13, 1, 11, 15.5, 16, '#1d1f22'], [2.5, 5.5, 2.5, 5.5, 16, 16.3, '#4a4d50', { solid: false, shape: 'pot' }], [8.5, 11.5, 2.5, 5.5, 16, 16.3, '#4a4d50', { solid: false, shape: 'pot' }], [2.5, 5.5, 7, 10, 16, 16.3, '#4a4d50', { solid: false, shape: 'pot' }], [8.5, 11.5, 7, 10, 16, 16.3, '#4a4d50', { solid: false, shape: 'pot' }], [1.5, 12.5, 11.8, 12.2, 3, 11, '#2a2d30', { solid: false }]],
+  fridge: () => [[0, 14, 0, 13, 0, 36, '#eef0ee'], [0, 14, 12.8, 13.1, 23.6, 24.2, '#b8bcbc', { solid: false }], [11, 12, 13, 13.8, 25, 33, '#9aa0a5', { solid: false }], [11, 12, 13, 13.8, 14, 22, '#9aa0a5', { solid: false }]],
+  table: (r, w = 24, d = 16) => { const c = pick(r, WOOD), ch = pick(r, WOOD), p = [[0, w, 0, d, 11, 13, c]];
+    for (const [a, b] of [[1, 1], [w - 2.5, 1], [1, d - 2.5], [w - 2.5, d - 2.5]]) p.push([a, a + 1.5, b, b + 1.5, 0, 11, shade(c, .85)]);
+    for (const a of [w * .2, w * .8 - 7]) { p.push([a, a + 7, -9, -2, 6, 7.5, ch], [a, a + 7, -9, -7.8, 7.5, 16, ch], [a + .5, a + 1.5, -8.5, -7.5, 0, 6, ch], [a + 5.5, a + 6.5, -3.5, -2.5, 0, 6, ch]);
+      p.push([a, a + 7, d + 2, d + 9, 6, 7.5, ch], [a, a + 7, d + 7.8, d + 9, 7.5, 16, ch], [a + .5, a + 1.5, d + 2.5, d + 3.5, 0, 6, ch], [a + 5.5, a + 6.5, d + 7.5, d + 8.5, 0, 6, ch]); }
+    return p; },
   tub: () => [[0, 30, 0, 14, 0, 10, '#f4f4f0'], [2, 28, 2, 12, 9.5, 10.2, '#b8d4dc', { solid: false }]],
   toilet: () => [[0, 8, 0, 4, 0, 14, '#f4f4f0'], [1, 7, 4, 12, 0, 7, '#f4f4f0']],
   basin: () => [[0, 11, 0, 8, 0, 15, '#f4f4f0']],
   rug: (r, w, d) => [[0, w, 0, d, 0, .3, pick(r, ['#8a4a44', '#4a5f7a', '#7a6a4a', '#5a7a6a', '#a8946a']), { solid: false, flat: true }]],
-  desk: (r, w = 26) => { const c = pick(r, ['#d8d2c2', '#8b6340', '#e8e8e4', '#5f6266']); return [[0, w, 0, 13, 10, 13, c], [0, 2, 0, 13, 0, 10, c], [w - 2, w, 0, 13, 0, 10, c], [w / 2 - 6, w / 2 + 6, 1, 3, 13, 22, '#1d2024', { glow: '#5a8ab0' }], [w / 2 - 7, w / 2 + 7, 17, 24, 0, 9, '#2f3236']]; },
+  desk: (r, w = 26) => { const c = pick(r, ['#d8d2c2', '#8b6340', '#e8e8e4', '#5f6266']); return [[0, w, 0, 13, 11.5, 13, c], [0, 1.6, 0, 13, 0, 11.5, shade(c, .85)], [w - 1.6, w, 0, 13, 0, 11.5, shade(c, .85)], [1.6, w - 1.6, 0, 1, 4, 11.5, shade(c, .9)],
+    [w / 2 - 1, w / 2 + 1, 2, 3.5, 13, 15, '#2a2d30', { solid: false }], [w / 2 - 6, w / 2 + 6, 2, 3, 15, 22.5, '#1d2024', { solid: false }], [w / 2 - 5.3, w / 2 + 5.3, 3, 3.2, 15.7, 21.8, '#3a5a78', { glow: '#7ab0d8', solid: false }],
+    [w / 2 - 5, w / 2 + 5, 6, 9, 13, 13.6, '#2a2d30', { solid: false }], [w / 2 + 6.5, w / 2 + 8, 6.5, 8.5, 13, 13.6, '#2a2d30', { solid: false }],
+    [w / 2 - 4.5, w / 2 + 4.5, 17, 24, 6, 8, '#2f3236'], [w / 2 - 4.5, w / 2 + 4.5, 22.5, 24, 8, 17, '#2f3236'], [w / 2 - .6, w / 2 + .6, 19.9, 21.1, 0, 6, '#5f6266', { shape: 'pot' }]]; },
   filing: () => [[0, 10, 0, 9, 0, 22, '#8f969a']],
   cooler: () => [[0, 7, 0, 7, 0, 16, '#e8eef0'], [1, 6, 1, 6, 16, 23, '#9cc8e0']],
   printer: () => [[0, 14, 0, 11, 0, 10, '#9ea4a8'], [1, 13, 1, 10, 10, 14, '#d8dcde']],
@@ -196,7 +217,7 @@ const FURN = {
   display: r => [[0, 22, 0, 14, 0, 11, '#e8e4da'], [2, 8, 2, 7, 11, 14, pick(r, FABRIC), { solid: false }], [12, 19, 6, 12, 11, 13, pick(r, FABRIC), { solid: false }]],
   car: r => { const c = pick(r, ['#c94a3f', '#2f5a8a', '#e8e4da', '#1d2024', '#d9a441', '#4f8a5a', '#9aa0a5']); return [[0, 18, 0, 42, 2, 11, c], [1.5, 16.5, 12, 30, 11, 16.5, '#3a4a58'], [1, 17, 1, 3, 3, 6, '#f0e8c0', { solid: false, glow: '#fff4d0' }]]; },
   booth: r => { const c = pick(r, ['#b8322a', '#2a6a8a', '#c9a23f']); return [[0, 26, 0, 6, 0, 15, c], [0, 26, 6, 9, 0, 7, c], [2, 24, 10, 20, 11, 13, '#e8e4da'], [12, 14, 13, 17, 0, 11, '#9aa0a5'], [0, 26, 21, 24, 0, 7, c], [0, 26, 24, 30, 0, 15, c]]; },
-  stool: () => [[0, 5, 0, 5, 0, 10, '#c0c4c6'], [-.5, 5.5, -.5, 5.5, 10, 12, '#b8322a']],
+  stool: () => [[1.5, 3.5, 1.5, 3.5, 0, 10, '#c0c4c6', { shape: 'pot' }], [-.5, 5.5, -.5, 5.5, 10, 12, '#b8322a', { shape: 'pot' }]],
   grill: () => [[0, 30, 0, 12, 0, 15, '#9aa0a5'], [1, 29, 1, 11, 15, 15.6, '#1d1f22']],
   pew: (r, n) => { const c = pick(r, WOOD); return [[0, n, 0, 6, 0, 7, c], [0, n, 0, 1.5, 0, 14, c]]; },
   altar: () => [[0, 40, 0, 14, 0, 3, '#8a2a2a', { solid: false, flat: true }], [8, 32, 3, 11, 3, 15, '#f2efe6'], [10, 11.5, 5, 6.5, 15, 19, '#f4e8c0', { glow: '#ffe2a0', solid: false }], [28.5, 30, 5, 6.5, 15, 19, '#f4e8c0', { glow: '#ffe2a0', solid: false }]],
@@ -267,6 +288,20 @@ function homeRooms(B, R0, kind) {
   // someone at home, sometimes
   if (r() < .55) { const R = pick(r, B.rooms); const I = innerOf(R); for (let k = 0; k < 8; k++) { const x = I.x + 8 + r() * (I.w - 16), y = I.y + 8 + r() * (I.h - 16); if (B.free({ x: x - 4, y: y - 4, w: 8, h: 8 }, 2)) { B.person(x, y, r() * 6.28, 'resident'); break; } } }
 }
+// pictures (a mirror, a whiteboard) on the walls the camera sees: a room's top and left walls
+function decorate(B, R, n = 1, kind = 'picture') {
+  const r = B.r;
+  for (let i = 0; i < n; i++) {
+    const w = kind === 'board' ? 30 : kind === 'mirror' ? 10 : 10 + Math.round(r() * 12), I = innerOf(R);
+    for (let k = 0; k < 8; k++) {
+      const s = r() < .5 ? 0 : 2, len = s === 0 ? I.w : I.h; if (len < w + 8) continue;
+      const aS = 4 + r() * (len - w - 8), F = frame(R, s, aS), strip = F(-2, w + 2, 0, 9);
+      if (B.items.some(it => it.z1 > 13 && overlap(it, strip)) || B.zones.some(z => overlap(z, strip))) continue;
+      for (const [a0, a1, d0, d1, z0, z1, c, o] of FURN.art(r, w, kind)) B.add(...Object.values(F(a0, a1, d0, d1)), z0, z1, c, o);
+      break;
+    }
+  }
+}
 function furnishHome(B, R) {
   const r = B.r, I = innerOf(R), k = R.kind;
   B.lights.push({ x: R.x + R.w / 2, y: R.y + R.h / 2, r: Math.max(R.w, R.h) * .7 });
@@ -277,7 +312,8 @@ function furnishHome(B, R) {
     place(B, R, 15, 15, FURN.armchair(r));
     place(B, R, 24, 6, FURN.shelf(r));
     place(B, R, 6, 6, FURN.plant());
-    if (k === 'studio') { place(B, R, 26, 42, FURN.bed(r)); place(B, R, 60, 13, FURN.counter(r, 48)); place(B, R, 14, 13, FURN.fridge()); }
+    decorate(B, R, 2);
+    if (k === 'studio') { place(B, R, 26, 34, FURN.bed(r)); place(B, R, 60, 13, FURN.counter(r, 48)); place(B, R, 14, 13, FURN.fridge()); }
   } else if (k === 'kitchen') {
     const n = Math.min(70, (I.w > I.h ? I.w : I.h) - 30);
     place(B, R, n, 13, FURN.counter(r, n), I.w > I.h ? [0, 2, 3] : [2, 3, 0]);
@@ -285,14 +321,16 @@ function furnishHome(B, R) {
     place(B, R, 14, 13, FURN.fridge());
     if (I.w > 54 && I.h > 54) placeFree(B, R, 24, 16, FURN.table(r), 18);
   } else if (k === 'bedroom') {
-    const bed = place(B, R, I.w > 46 && I.h > 50 ? 26 : 17, 42, FURN.bed(r, I.w > 46 && I.h > 50 ? 26 : 17));
-    if (bed) { const F = bed.F; for (const a of [-10, (I.w > 46 && I.h > 50 ? 26 : 17) + 2]) { const box = F(a, a + 8, 0, 8); if (B.free(box)) commit(B, R, (a0, a1, d0, d1) => F(a + a0, a + a1, d0, d1), FURN.night(r)); } }
+    const bw = I.w > 46 && I.h > 50 ? 26 : 17, bed = place(B, R, bw, 34, FURN.bed(r, bw));
+    if (bed) { const F = bed.F; for (const a of [-8, bw * FS + 1.5]) { const box = F(a, a + 6, 0, 6); if (B.free(box)) commit(B, R, (a0, a1, d0, d1) => F(a + a0 * FS, a + a1 * FS, d0 * FS, d1 * FS), FURN.night(r)); } }
     place(B, R, 22, 11, FURN.wardrobe(r));
     place(B, R, 6, 6, FURN.plant());
+    decorate(B, R, 1);
   } else if (k === 'bath') {
     place(B, R, 30, 14, FURN.tub());
     place(B, R, 8, 12, FURN.toilet());
     place(B, R, 11, 8, FURN.basin());
+    decorate(B, R, 1, 'mirror');
   } else if (k === 'hall') {
     place(B, R, 6, 6, FURN.plant());
     place(B, R, 24, 6, FURN.shelf(r));
@@ -312,23 +350,24 @@ function officeProgram(B, R0, civic) {
       const k = i === parts.length - 1 && parts.length > 2 ? 'bath' : i === 0 && w > 70 ? 'meeting' : 'office';
       const R = { x: x0, y: 0, w, h: strip, kind: k, floor: k === 'bath' ? pick(r, FLOORS.bath) : pick(r, FLOORS.carpet), pattern: k === 'bath' ? 'tile' : 'carpet' };
       B.rooms.push(R); B.lights.push({ x: x0 + w / 2, y: strip / 2, r: w * .7 });
-      if (k === 'meeting') { placeFree(B, R, Math.min(44, w - 34), 18, FURN.table(r, Math.min(44, w - 34), 18), 14); place(B, R, 6, 6, FURN.plant()); }
+      if (k === 'meeting') { placeFree(B, R, Math.min(44, w - 34), 18, FURN.table(r, Math.min(44, w - 34), 18), 14); place(B, R, 6, 6, FURN.plant()); decorate(B, R, 1, 'board'); }
       else if (k === 'bath') { place(B, R, 8, 12, FURN.toilet(), [0]); place(B, R, 11, 8, FURN.basin()); }
-      else { const d = place(B, R, 26, 13, FURN.desk(r), [0, 2, 3]); place(B, R, 10, 9, FURN.filing()); place(B, R, 24, 6, FURN.shelf(r)); if (d && r() < .7) { const c = d.F(13, 13, 20, 20); B.person(c.x, c.y, d.a + Math.PI, 'worker', { sit: true }); } }
+      else { const d = place(B, R, 26, 13, FURN.desk(r), [0, 2, 3]); place(B, R, 10, 9, FURN.filing()); place(B, R, 24, 6, FURN.shelf(r)); if (d && r() < .7) { const c = d.F(13 * FS, 13 * FS, 20.5 * FS, 20.5 * FS); B.person(c.x, c.y, d.a + Math.PI, 'worker', { sit: true }); } }
     });
   }
   // reception by the door, desks in rows across the open floor
   const rec = { x: Math.max(8, Math.min(L - 60, B.exitX - 24)), y: D - 56, w: 48, h: 12 };
   if (civic || L > 140) { B.add(rec.x, rec.y, rec.w, rec.h, 0, 16, civic ? '#8b6340' : '#d8d2c2'); B.add(rec.x, rec.y, rec.w, rec.h + .5, 16, 17.5, '#2f3236'); B.person(rec.x + rec.w / 2, rec.y - 6, Math.PI / 2, 'receptionist', { shirt: '#e8e4da' }); }
-  const gx = 46, gy = 42, x0 = 18, y0 = strip + 22, y1 = D - (L > 140 ? 70 : 36);
+  const gx = 34, gy = 32, x0 = 18, y0 = strip + 22, y1 = D - (L > 140 ? 70 : 36);
   for (let y = y0; y + 30 < y1; y += gy) for (let x = x0; x + 28 < L - 14; x += gx) {
-    const box = { x, y, w: 26, h: 26 };
+    const box = { x, y, w: 26 * FS, h: 26 * FS };
     if (!B.free(box, 4) || r() < .12) continue;
-    for (const [a0, a1, d0, d1, z0, z1, c, o] of FURN.desk(r)) B.add(x + a0, y + d0, a1 - a0, d1 - d0, z0, z1, c, o || {});
-    if (r() < .6) B.person(x + 13, y + 20, -Math.PI / 2, 'worker', { sit: true });
+    for (const [a0, a1, d0, d1, z0, z1, c, o] of scaleParts(FURN.desk(r))) B.add(x + a0, y + d0, a1 - a0, d1 - d0, z0, z1, c, o || {});
+    if (r() < .6) B.person(x + 13 * FS, y + 20.5 * FS, -Math.PI / 2, 'worker', { sit: true });
   }
   const O = B.rooms[0];
   for (const f of [FURN.plant(), FURN.plant(), FURN.cooler(), FURN.printer(), FURN.filing(), FURN.plant()]) place(B, O, f[0][1] - f[0][0], f[0][3] - f[0][2], f, [0, 2, 3]);
+  decorate(B, O, 3);
   for (let x = 40; x < L - 20; x += 90) B.lights.push({ x, y: strip + (D - strip) / 2, r: 80 });
 }
 function storeProgram(B, R0, kind) {
@@ -364,7 +403,7 @@ function storeProgram(B, R0, kind) {
   if (kind === 'showroom') {
     let i = 0;
     for (let x = 24; x + 30 < L - 20 && i < 4; x += 64, i++) { const y = stock + 30 + (i % 2) * 14; if (B.free({ x, y, w: 18, h: 42 }, 6)) for (const [a0, a1, d0, d1, z0, z1, c, o] of FURN.car(r)) B.add(x + a0, y + d0, a1 - a0, d1 - d0, z0, z1, c, o || {}); }
-    const d = place(B, S, 26, 13, FURN.desk(r), [3, 2]); if (d) { const c = d.F(13, 13, 20, 20); B.person(c.x, c.y, d.a + Math.PI, 'clerk', { shirt: '#2f3a44', sit: true }); }
+    const d = place(B, S, 26, 13, FURN.desk(r), [3, 2]); if (d) { const c = d.F(13 * FS, 13 * FS, 20.5 * FS, 20.5 * FS); B.person(c.x, c.y, d.a + Math.PI, 'clerk', { shirt: '#2f3a44', sit: true }); }
     place(B, S, 6, 6, FURN.plant()); place(B, S, 6, 6, FURN.plant());
   } else if (kind === 'boutique') {
     for (let y = top + 8; y + 14 < bot; y += 34) for (let x = 20; x + 30 < L - 20; x += 44) { const f = r() < .5 ? FURN.clothes(r) : FURN.display(r), w = f[0][1] - f[0][0] || 30; if (B.free({ x, y, w: 30, h: 14 }, 6)) for (const [a0, a1, d0, d1, z0, z1, c, o] of f) B.add(x + a0, y + d0, a1 - a0, d1 - d0, z0, z1, c, o || {}); void w; }
@@ -398,8 +437,9 @@ function dinerProgram(B) {
   for (let x = c0 + 6; x + 5 < c1 - 4; x += 13) B.add(x, cy + 15, 5, 5, 0, 10, '#c0c4c6'), B.add(x - .5, cy + 14.5, 6, 6, 10, 12, '#b8322a');
   B.zones.push({ x: c0, y: cy + 11, w: c1 - c0, h: 22 });
   const S = B.rooms.find(R => R.kind === 'diner');
-  for (const side of [2, 3]) for (let k = 0; k < 3; k++) { const p = place(B, S, 30, 26, FURN.booth(r), [side], 4); if (p && r() < .6) { const c = p.F(15, 15, 13, 13); B.person(c.x, c.y, p.a, 'customer', { sit: true }); } }
+  for (const side of [2, 3]) for (let k = 0; k < 3; k++) { const p = place(B, S, 30, 26, FURN.booth(r), [side], 4); if (p && r() < .6) { const c = p.F(13 * FS, 13 * FS, 7.5 * FS, 7.5 * FS); B.person(c.x, c.y, p.a, 'customer', { sit: true }); } }
   for (let x = 6; x + 26 < L - 6; x += 32) { const y = D - IN.T / 2 - 30; if (Math.abs(x + 13 - B.exitX) < 30) continue; const box = { x, y, w: 26, h: 30 }; if (B.free(box, 1)) for (const [a0, a1, d0, d1, z0, z1, c, o] of FURN.booth(r)) B.add(x + a0, y + d0, a1 - a0, d1 - d0, z0, z1, c, o || {}); }
+  decorate(B, S, 2);
   B.lights.push({ x: L / 2, y: ks / 2, r: 60 }, { x: L * .3, y: (ks + D) / 2, r: 70 }, { x: L * .7, y: (ks + D) / 2, r: 70 });
 }
 function bankProgram(B) {
@@ -412,9 +452,10 @@ function bankProgram(B) {
   for (let x = c0 + 22, i = 0; x < L - 30 && i < 4; x += 50, i++) { B.person(x, ty - 14, Math.PI / 2, 'teller', { shirt: '#e8e4da' }); B.add(x - 8, ty + 7, 2, 2, 0, 10, '#c9a23f', { solid: false }); }
   const V = { x: L - 70, y: 0, w: 70, h: Math.min(60, ty - 16) };
   if (V.h >= 40 && L > 160) { B.wall(V.x, 0, V.x, V.h, 'in'); B.wall(V.x, V.h, L, V.h, 'in', [[V.x + 20, V.x + 20 + IN.DOOR]]); B.door(V.x + 20 + IN.DOOR / 2, V.h, false); for (const [a0, a1, d0, d1, z0, z1, c, o] of FURN.vault()) B.add(V.x + 20 + a0, V.y + 4 + d0, a1 - a0, d1 - d0, z0, z1, c, o || {}); }
-  for (let x = 40; x + 30 < V.x - 10; x += 60) { const y = 14; if (B.free({ x, y, w: 26, h: 26 }, 4)) for (const [a0, a1, d0, d1, z0, z1, c, o] of FURN.desk(r)) B.add(x + a0, y + d0, a1 - a0, d1 - d0, z0, z1, c, o || {}); }
+  for (let x = 40; x + 30 < V.x - 10; x += 60) { const y = 14; if (B.free({ x, y, w: 26 * FS, h: 26 * FS }, 4)) for (const [a0, a1, d0, d1, z0, z1, c, o] of scaleParts(FURN.desk(r))) B.add(x + a0, y + d0, a1 - a0, d1 - d0, z0, z1, c, o || {}); }
   const H = B.rooms[1];
   for (let k = 0; k < 4; k++) place(B, H, 6, 6, FURN.plant());
+  decorate(B, H, 2);
   for (let k = 0; k < 2; k++) { const x = 40 + r() * (L - 80), y = ty + 30 + r() * (D - ty - 70); if (B.free({ x: x - 4, y: y - 4, w: 8, h: 8 }, 3)) B.person(x, y, -Math.PI / 2, 'customer'); }
   for (let x = 40; x < L - 20; x += 80) B.lights.push({ x, y: (ty + D) / 2, r: 80 });
 }
@@ -429,7 +470,7 @@ function workProgram(B, kind) {
     B.wall(ox, oy, ox + ow, oy, 'in'); B.door(right ? ox : ow, D - 30 + IN.DOOR / 2, true);
     const O = { x: ox, y: oy, w: ow, h: oh, kind: 'office', floor: pick(r, FLOORS.office), pattern: 'carpet' }; B.rooms.push(O);
     const d = place(B, O, 26, 13, FURN.desk(r), [0, right ? 3 : 2]); place(B, O, 10, 9, FURN.filing());
-    if (d) { const c = d.F(13, 13, 20, 20); B.person(c.x, c.y, d.a + Math.PI, 'worker', { sit: true, shirt: '#e8e4da' }); }
+    if (d) { const c = d.F(13 * FS, 13 * FS, 20.5 * FS, 20.5 * FS); B.person(c.x, c.y, d.a + Math.PI, 'worker', { sit: true, shirt: '#e8e4da' }); }
     B.zones.push({ x: ox - 4, y: oy - 4, w: ow + 8, h: oh + 8 });
   }
   if (kind === 'warehouse') {
@@ -457,8 +498,8 @@ function smallProgram(B, kind) {
   const floor = kind === 'cabin' ? pick(r, FLOORS.wood) : kind === 'motel' ? pick(r, FLOORS.carpet) : pick(r, FLOORS.concrete);
   const R = { x: 0, y: 0, w: L, h: D, kind, floor, pattern: kind === 'cabin' ? 'plank' : kind === 'motel' ? 'carpet' : 'concrete' }; B.rooms.push(R);
   B.lights.push({ x: L / 2, y: D / 2, r: Math.max(L, D) * .7 });
-  if (kind === 'cabin') { place(B, R, 17, 42, FURN.bed(r, 17)); place(B, R, 14, 12, FURN.stove()); if (L > 60 && D > 60) placeFree(B, R, 20, 14, FURN.table(r, 20, 14), 14); place(B, R, 24, 6, FURN.shelf(r)); }
-  else if (kind === 'motel') { place(B, R, 26, 42, FURN.bed(r), [0, 2, 3]); place(B, R, 30, 8, FURN.tv(r)); place(B, R, 15, 15, FURN.armchair(r)); place(B, R, 8, 8, FURN.night(r)); }
+  if (kind === 'cabin') { place(B, R, 17, 34, FURN.bed(r, 17)); place(B, R, 14, 12, FURN.stove()); if (L > 60 && D > 60) placeFree(B, R, 20, 14, FURN.table(r, 20, 14), 14); place(B, R, 24, 6, FURN.shelf(r)); }
+  else if (kind === 'motel') { place(B, R, 26, 34, FURN.bed(r), [0, 2, 3]); place(B, R, 30, 8, FURN.tv(r)); place(B, R, 15, 15, FURN.armchair(r)); place(B, R, 8, 8, FURN.night(r)); }
   else if (kind === 'garage') { for (const x of [6, L - 24, L / 2 - 9]) if (B.free({ x, y: 6, w: 18, h: 42 }, 1)) { addAlong(B, x, 6, FURN.car(r)); break; } place(B, R, 40, 14, FURN.bench(r), [2, 3]); place(B, R, 24, 10, FURN.shelfUnit(r, 24), [2, 3]); }
   else { place(B, R, 30, 14, FURN.bench(r, 30), [0]); place(B, R, 30, 3, FURN.tools(), [0, 2]); place(B, R, 12, 12, FURN.crate(r)); }
 }
@@ -509,7 +550,9 @@ export function genInterior(spec) {
     const len = w.side === 'back' ? w.w : w.h;
     for (let a = 16; a + 14 < len - 10; a += 34) B.windows.push({ side: w.side, a0: (w.side === 'back' ? w.x : w.y) + a, a1: (w.side === 'back' ? w.x : w.y) + a + 14 });
   }
-  const solids = B.walls.concat(B.items.filter(it => it.solid && it.z0 < 14));
+  // furniture was laid out tall (a person ~18): bring it to life size against the 1.75 m people (wall-hung things keep their heights)
+  for (const it of B.items) if (!it.onWall) { it.z0 = +(it.z0 * FURN_K).toFixed(2); it.z1 = +(it.z1 * FURN_K).toFixed(2); }
+  const solids = B.walls.concat(B.items.filter(it => it.solid && it.z0 < 8));
   return {
     kind: spec.kind, label: K.label, shop: !!K.shop, L, D, wallCol, rooms: B.rooms, walls: B.walls, items: B.items, people: B.people, lights: B.lights, windows: B.windows,
     doors: B.doorPts, exit: { x: B.exitX, w: IN.EXIT }, spawn: { x: B.exitX, y: D - 10, a: -Math.PI / 2 }, till: K.shop ? B.till : null, solids, grid: gridOf(solids)

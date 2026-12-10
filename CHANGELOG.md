@@ -1,5 +1,20 @@
 # Changelog
 
+## v20.1 — Inside, in detail
+
+- **The street's own people indoors.**
+  - Interiors are now drawn by the same 3D renderer as the rest of the game, so you and everyone inside are the same figures as on the street. They walk, run and stand like outside, and remote players appear as their own figures.
+  - Office workers sit at their desks with their hands at the keyboard. Diners sit in the booths, worshippers in the pews, hands in their laps. Clerks, tellers, the cook and the priest stand at their posts, and everyone casts a soft shadow.
+  - The view is unchanged: a fixed isometric cutaway, now made by a camera far off with a long lens. Walls in front of you are cut down, and tall furniture in front of you turns see-through.
+- **A detail pass.**
+  - **Floors** are textured: wood boards, carpet, square tiles, the diner's black-and-white checkerboard, concrete, stone and earth.
+  - **Walls** have skirting boards. Windows have frames, a centre bar, a transom and a sill, and glow with the sky outside (dark at night). Every doorway has a frame and a lintel, and an open door against the wall.
+  - **Furniture:** bookshelves full of books, and sofas and armchairs with cushions. Tables and chairs have real legs, and desks have a monitor, keyboard, mouse and office chair. Kitchens have wall cabinets, a sink and tap, and cupboard doors; fridges have handles and stoves have burners.
+  - **Plants and stools** are round, plants with a leafy top in a pot.
+  - **Pictures** hang on the walls of homes, offices, the diner and the bank. Bathrooms have a mirror, and meeting rooms a whiteboard.
+  - **Ceiling lights** pool on the floor.
+- **Life-size furniture.** It was laid out for the old flat figures, so a counter stood 1.9 m tall and a bed was over 4 m long. Heights are now real (tables 75 cm, counters 85 cm, fridges 2 m) and so are footprints, so beds fit in their bedrooms again.
+- Protocol 41: the furniture you walk round changed, so client and server must both be 20.1.
 ## v20.0 — Inside
 
 - **Almost every building has an inside.** Walk up to its front door (a shop: anywhere along its shopfront) and press **E**. The interior is its own little place, not part of the street map, so the city costs nothing more to draw.
