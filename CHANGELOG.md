@@ -1,5 +1,14 @@
 # Changelog
 
+## v19.7 — Glow round the city
+
+- **City glow now sits on the city.** Before, each town's light pollution was a dome painted behind the world and pinned to the horizon. So the land cut it off in a hard line, and as you came in over a city the glow stayed out on the skyline instead of round it.
+- Now each town's glow rises from the town itself and is laid over the finished world:
+  - From far off it still lifts off the horizon where the town lies, long before the town is built.
+  - Closer in, it wraps the skyline and lights the haze over the land round it.
+  - From above, it spreads across the town's footprint.
+- Inside a town, a soft haze all round replaces the bright band along the horizon.
+- Client only: same world, same protocol (39).
 ## v19.6 — The Meridian Shadow
 
 - The black business jets are now the **Meridian Shadow**, flat out at about **620 km/h** (the white Swifts stay at about 414 km/h). They climb to speed faster too. Same airframe, handling and controls otherwise; the HUD shows its name and FAST BUSINESS JET.

@@ -4818,14 +4818,14 @@ function drawSky(c){
   const ground=ctx.createLinearGradient(0,landLine,0,Math.max(ch,landLine+1));
   ground.addColorStop(0,rgbStr(landLine>skyLine+.5?edgeCol:farCol));ground.addColorStop(1,rgbStr(env.ground));
   ctx.fillStyle=ground;ctx.fillRect(0,landLine,cw,ch-landLine);
-  { const t0 = performance.now(); drawCityGlow(c); glowMs += (performance.now() - t0 - glowMs) * .1; }
 }
 // ---- light pollution ---------------------------------------------------------------------------
-// At night each town lights the haze over it: a teal dome over the horizon behind its skyline,
-// seen from far past where towns are drawn (GLOW_R, 14 km), so a pilot sees where a city lies long
-// before it builds; and a fainter haze over the drawn world around it (drawCityHaze, after the
-// world). Bigger towns glow brighter and wider; overcast skies throw back more light, fog and rain
-// smother it at range. Inside a town the dome is all round you: a glow along the whole horizon.
+// At night each town lights the haze over it: a teal dome sitting on the town itself, over its
+// skyline and the lit land round it, seen from far past where towns are drawn (GLOW_R, 14 km), so a
+// pilot sees where a city lies long before it builds. It is laid over the finished world (v19.7), so
+// the land's edge never cuts it off: far away it rises off the horizon, close by it wraps the town.
+// Bigger towns glow brighter and wider; overcast skies throw back more light, fog and rain
+// smother it at range. Inside a town the haze is all round you.
 const GLOW_R=140000,GLOW_RGB=[58,176,170],GLOW_KIND={city:1,town:.55,village:.22,airfield:.38};
 let glowList=[],glowAt=null,glowMs=0;
 function cityGlows(c){
@@ -4860,42 +4860,28 @@ function glowEllipse(g2,x,y,w,h,a,stops){
   for(const[t,k]of stops)g.addColorStop(t,`rgba(${r},${gg},${b},${Math.min(1,a*k).toFixed(3)})`);
   g2.fillStyle=g;g2.fillRect(-w,-w,2*w,2*w);g2.restore();
 }
-function glowPlace(c,o){   // a town on screen: its centre, how wide it spreads and how far below the land's edge it lies
-  const f=o.dx*c.cos+o.dy*c.sin,side=-o.dx*c.sin+o.dy*c.cos,G=o.G;
-  if(f<G.rad*.35)return null;
-  const pq=proj3(G.cx,G.cy,G.z+400);if(pq.d<G.rad*.35)return null;
-  const x=pq.x,y=pq.y,w=Math.min(cw*1.3,(G.rad*1.5+2500)*frameFocal/f);
-  return {x,y,w,h:Math.min(ch*.45,Math.max(w*.42,(G.rad*.6+3000)*frameFocal/f)),flat:clamp((c.z-G.z)/Math.max(1,o.d),.16,1),dip:Math.max(0,y-skyLine)};
+function glowPlace(c,o){   // a town on screen: the dome of lit haze over it, from its streets up past its towers
+  const G=o.G,f=o.dx*c.cos+o.dy*c.sin;
+  if(f<1200)return null;
+  const g0=proj3(G.cx,G.cy,G.z),H=G.rad*.45+1500,gt=proj3(G.cx,G.cy,G.z+H);if(g0.d<1200||gt.d<1200)return null;
+  const w=Math.min(cw*1.2,(G.rad*1.25+2500)*frameFocal/f),rise=Math.max(0,g0.y-gt.y);
+  const flat=clamp((c.z-G.z)/Math.max(1,o.d),0,1);   // from above, the lit ground round it spreads down the screen too
+  return {x:g0.x,y:g0.y-rise*.3,w,h:Math.min(ch*.9,Math.max(6,rise*1.5,w*flat*.9)),near:smooth01((f-1200)/(G.rad*.4))};
 }
-function drawCityGlow(c){   // behind the world: domes over the horizon
-  const L=cityGlows(c);if(!L||!L.length)return;
-  glowLayer(g2=>{
-    let n=0;
-    for(const o of L){
-      const P=glowPlace(c,o);if(!P)continue;
-      const k=o.a*.24*(1-smooth01(P.dip/(P.h*.9)));   // a town well below the land's edge lights the haze round it, not your sky
-      if(k>.004){glowEllipse(g2,P.x,skyLine,P.w,P.h,k,[[0,1],[.18,.8],[.45,.38],[.75,.1],[1,0]]);n++;}
-    }
-    return n;
-  });
-}
-function drawCityHaze(c){   // over the world: the lit haze round each town, and where a dome meets the land
+function drawCityGlow(c){   // over the finished world: each town's glow round the town itself, and all round you inside one
   const L=cityGlows(c);if(!L||!L.length)return;
   glowLayer(g2=>{
     let all=0,n=0;
     for(const o of L){
-      const G=o.G;all=Math.max(all,o.a*.08*(1-smooth01((o.d-G.rad*.5)/G.rad)));   // in among it: a glow all round the horizon
+      const G=o.G;all=Math.max(all,o.a*.065*(1-smooth01((o.d-G.rad*.35)/(G.rad*.6))));
       const P=glowPlace(c,o);if(!P)continue;
-      const k=o.a*.2*smooth01((o.d-G.rad*.9)/(G.rad*1.2));
-      if(k<.004)continue;
-      const edge=1-smooth01(P.dip/(P.h*.9));n++;
-      if(edge>.02)glowEllipse(g2,P.x,skyLine,P.w*.9,Math.max(4,P.h*.3),k*edge*.6,[[0,1],[.35,.6],[1,0]]);   // (no hard line where the land cuts the dome off)
-      glowEllipse(g2,P.x,P.y,P.w*.85,Math.max(5,P.w*.85*Math.max(P.flat,.3)),k*(1-edge*.5),[[0,1],[.35,.6],[1,0]]);   // the haze lying over the town
+      const k=o.a*.24*P.near;if(k<.004)continue;
+      glowEllipse(g2,P.x,P.y,P.w,P.h,k,[[0,1],[.22,.72],[.5,.3],[.78,.08],[1,0]]);n++;
     }
-    if(all>.004){
-      const h=ch*.22,g=g2.createLinearGradient(0,skyLine-h,0,skyLine+h*.35),[r,gg,b]=GLOW_RGB,cs=a=>`rgba(${r},${gg},${b},${a.toFixed(3)})`;
-      g.addColorStop(0,cs(0));g.addColorStop(.62,cs(all*.7));g.addColorStop(.74,cs(all));g.addColorStop(1,cs(0));
-      g2.fillStyle=g;g2.fillRect(0,skyLine-h,cw,h*1.35);n++;
+    if(all>.004){   // in among the lights: the haze glows everywhere, most toward the horizon, no line anywhere
+      const top=skyLine-ch*.75,bot=skyLine+ch*.75,g=g2.createLinearGradient(0,top,0,bot),[r,gg,b]=GLOW_RGB,cs=a=>`rgba(${r},${gg},${b},${a.toFixed(3)})`;
+      g.addColorStop(0,cs(all*.12));g.addColorStop(.3,cs(all*.5));g.addColorStop(.5,cs(all));g.addColorStop(.68,cs(all*.45));g.addColorStop(1,cs(all*.12));
+      g2.fillStyle=g;g2.fillRect(0,0,cw,ch);n++;
     }
     return n;
   });
@@ -5511,7 +5497,7 @@ function render(dt) {
   drawTranslucent(c);
   rt1 = performance.now(); perfParts.objects = rt1 - rt; rt = rt1;
   finishDepthFrame(env);
-  { const t0 = performance.now(); drawCityHaze(c); glowMs += (performance.now() - t0 - glowMs) * .1; }
+  { const t0 = performance.now(); drawCityGlow(c); glowMs += (performance.now() - t0 - glowMs) * .1; }
   rt1 = performance.now(); perfParts.finish = rt1 - rt;
   drawClouds();
   drawRain(c);
