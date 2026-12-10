@@ -5595,9 +5595,9 @@ function updateHUD(dt) {
   else if (riding && v) { setText('vehName', 'RIDING ALONG'); setText('vehSub', 'MERIDIAN RECOVERY · E TO HOP OUT'); }
   else if (!v && me.chute) { setText('vehName', 'PARACHUTE'); setText('vehSub', `${Math.max(0, Math.round(((me.z ?? 0) - groundZ(me.x, me.y)) * WORLD_TO_METERS))}M · WASD TO STEER`); }
   else if (v) {
-    setText('vehName', (v.owner === me.id || v.owned && status.owned === v.id ? '★ ' : '') + TYPES[v.type].label.toUpperCase());
+    setText('vehName', (v.owner === me.id || v.owned && status.owned === v.id ? '★ ' : '') + W.specOf(v).label.toUpperCase());
     const bar = eHold ? '▮'.repeat(Math.ceil(eHold.t / BAIL_HOLD * 6)).padEnd(6, '▯') : '';
-    setText('vehSub', eHold ? `HOLD E · BAILING OUT ${bar}` : v.air ? `AIRBORNE · ${(v.airT || 0).toFixed(1)}s` : TYPES[v.type].class + (isAir(v.type) ? ` · ALT ${Math.round(v.alt * WORLD_TO_METERS)}M` + (W.WINGS.has(v.type) ? ` · THR ${Math.round((v.thr || 0) * 100)}%` : '') : ` · ENGINE ${Math.round(clamp(1 - v.damage, 0, 1) * 100)}% · BODY ${Math.round(clamp(1 - (v.body || 0), 0, 1) * 100)}%`));
+    setText('vehSub', eHold ? `HOLD E · BAILING OUT ${bar}` : v.air ? `AIRBORNE · ${(v.airT || 0).toFixed(1)}s` : W.specOf(v).class + (isAir(v.type) ? ` · ALT ${Math.round(v.alt * WORLD_TO_METERS)}M` + (W.WINGS.has(v.type) ? ` · THR ${Math.round((v.thr || 0) * 100)}%` : '') : ` · ENGINE ${Math.round(clamp(1 - v.damage, 0, 1) * 100)}% · BODY ${Math.round(clamp(1 - (v.body || 0), 0, 1) * 100)}%`));
   } else {
     const n = nearbyVehicle();
     const shop = !n || Math.hypot(n.x - me.x, n.y - me.y) > 30 ? W.shopAt(me.x, me.y) : null;

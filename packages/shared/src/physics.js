@@ -4,7 +4,7 @@
 // replay unacknowledged commands after a correction and land in the same place.
 import {
   TYPES, WORLD_LIMIT, clamp, angleWrap, hitBuilding, playerGround, groundZ, physGround,
-  surfaceOffset, vehCircles, rampAt, roofAt, solidAt, AIR, WINGS, AIR_SPEC, ALT_MAX, waterAt
+  surfaceOffset, vehCircles, rampAt, roofAt, solidAt, AIR, WINGS, AIR_SPEC, specOf, ALT_MAX, waterAt
 } from './world.js';
 
 export const STUNT_G = 185;          // gravity in world units/s² (arcade-floaty, ~1.9 g)
@@ -118,7 +118,7 @@ let WET = 0;
 export function setWetness(w) { WET = clamp(+w || 0, 0, 1); }
 export function getWetness() { return WET; }
 export function stepVehicle(v, cmd, dt, hooks) {
-  const s = TYPES[v.type];
+  const s = specOf(v);
   const ease = (value, target, response) => value + (target - value) * (1 - Math.exp(-dt * response));
   if (v.z === undefined) initVehicleZ(v);
   const forward = clamp(+cmd.f || 0, -1, 1), steerInput = clamp(+cmd.s || 0, -1, 1);
