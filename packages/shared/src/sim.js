@@ -4,7 +4,7 @@
 // room workers run it authoritatively; offline play runs the same code in the tab.
 import * as W from './world.js';
 import {
-  stepPlayer, collidePair, pushFootOutOfVehicles, applyCrash, initVehicleZ, updateAttitude,
+  stepPlayer, collidePair, pushFootOutOfVehicles, applyCrash, crashDamage, initVehicleZ, updateAttitude,
   WORLD_TO_METERS, CMD_MAX_DT, NEUTRAL_CMD, KMH_PER_WORLD_SPEED
 , strideRate, setWetness, planeHeight, planeFloor, footZ, vehicleFloorZ } from './physics.js';
 import { weatherAt, fixedWeather, WEATHER_KINDS } from './weather.js';
@@ -672,7 +672,7 @@ export function createSim(opts = {}) {
           // Interceptors bump and box in rather than wreck you outright.
           const soft = a.pursuit || o.pursuit ? .3 : 1;
           applyCrash(a, rel * soft, PA ? hooksFor(PA) : botHooks);
-          if (PB || o.bot) applyCrash(o, rel * .8 * soft, PB ? hooksFor(PB) : botHooks); else o.damage += rel / 1400;
+          if (PB || o.bot) applyCrash(o, rel * .8 * soft, PB ? hooksFor(PB) : botHooks); else crashDamage(o, rel * .8 * soft);
           if (!offline) emit({ near: { x: a.x, y: a.y, r: 1200 } }, { t: 'fx', k: 'impact', x: (a.x + o.x) / 2, y: (a.y + o.y) / 2, p: rel });
           if (a.derby || o.derby) { a.lastHitBy = o.driver; o.lastHitBy = a.driver; }
           // assaulting police, or ramming traffic in front of them
@@ -708,16 +708,16 @@ export function createSim(opts = {}) {
   }
 
   // ---------------------------------------------------------------- mechanics & garage
-  const repairCost = v => Math.max(40, Math.round(v.damage * 260 / 10) * 10);
+  const repairCost = v => Math.max(40, Math.round((v.damage * 260 + (v.body || 0) * 60) / 10) * 10);
   function repairAt(P, m, v) {
-    const cost = repairCost(v), paid = Math.min(P.cash, cost); P.cash -= paid; v.damage = 0; P.dirty = true;
+    const cost = repairCost(v), paid = Math.min(P.cash, cost); P.cash -= paid; v.damage = 0; v.body = 0; P.dirty = true;
     return paid < cost ? `${m.name} fixed it for the $${paid} you had.` : `${m.name} fixed your ${TYPES[v.type].label} — $${paid}.`;
   }
   const mechanicFor = v => MECHANICS.find(m => inRect(v.x, v.y, m.pad, 4));
   function updateMechanics(P, dt) {
     const v = P.vehicle;
     const m = v && !W.AIR.has(v.type) && !v.towed && !(P.act && P.act.kind === 'derby') ? mechanicFor(v) : null;
-    if (!m || v.damage < .02 || Math.abs(v.speed) > 25) { P.repairT = 0; return; }
+    if (!m || (v.damage < .02 && (v.body || 0) < .05) || Math.abs(v.speed) > 25) { P.repairT = 0; return; }
     P.repairT += dt;
     if (P.repairT > 1.8) { toast(P, repairAt(P, m, v)); chime(P); P.repairT = 0; }
   }
@@ -1564,7 +1564,7 @@ export function createSim(opts = {}) {
     if (P.job.state === 'active') st.job = { x: P.job.target.x, y: P.job.target.y, district: P.job.district, time: Math.max(0, Math.ceil(P.job.time)), reward: P.job.reward, kind: P.job.kind || 'courier' };
     if (v && v.sale && v.owner !== P.id) st.sale = { price: v.sale, label: TYPES[v.type].label };
     if (tow) st.tow = { phase: tow.phase, truck: tow.truck.id, car: tow.car.id, mech: tow.mech ? tow.mech.name : null, mx: tow.mech?.cx, my: tow.mech?.cy };
-    if (m) st.mech = { name: m.name, cost: v.damage >= .02 ? repairCost(v) : 0, price: TYPE_PRICE[v.type] || 0, owned: v.owner === P.id, wheel: v.wheel | 0, canGarage: ROAD_TYPES.has(v.type) };
+    if (m) st.mech = { name: m.name, cost: v.damage >= .02 || (v.body || 0) >= .05 ? repairCost(v) : 0, price: TYPE_PRICE[v.type] || 0, owned: v.owner === P.id, wheel: v.wheel | 0, canGarage: ROAD_TYPES.has(v.type) };
     if (tx) { const p = pedById.get(tx.pedId); st.taxi = { phase: tx.phase, t: Math.max(0, Math.ceil(tx.t)), fare: tx.fare || 0, x: tx.phase === 'ride' ? tx.dest.x : p?.x, y: tx.phase === 'ride' ? tx.dest.y : p?.y, district: tx.district || '' }; }
     if (act) {
       const a = { id: act.id, kind: act.kind, phase: act.phase, t: Math.max(0, Math.ceil(act.t)), name: act.name || '' };

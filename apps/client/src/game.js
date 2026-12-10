@@ -259,7 +259,7 @@ function applyVehicleRecord(r, t) {
   const n = v.net || (v.net = {});
   const jump = n.t === undefined || n.reset !== r.reset || Math.hypot(r.x - v.x, r.y - v.y) > 600;
   Object.assign(n, { t, x: r.x, y: r.y, a: r.a, speed: r.speed, z: r.z, pitch: r.pitch, roll: r.roll, air: !!(r.flags & VF.AIR), reset: r.reset });
-  v.damage = r.damage;
+  v.damage = r.damage; v.body = r.body || 0;
   if (jump) {
     v.x = r.x; v.y = r.y; v.a = r.a; v.pitch = r.pitch; v.roll = r.roll; v.speed = r.speed;
     if (isAir(v.type)) v.alt = r.z; else { v.z = r.z; v.surf = surfaceOffset(r.x, r.y); }
@@ -2111,6 +2111,8 @@ function drawRoads(c){
     recReplay(rc.L);
   }
 }
+// a knocked-about car's paint: duller the more its body is dented (quantised, so colours cache)
+const dentCol=v=>{const b=Math.max(v.body||0,v.damage>=1?.8:0);return b<.15?v.color:shade(v.color,1-Math.round(b*4)/4*.32);};
 function drawRoadPiece(pc,d){
   {
     if(pc.joint){drawJoint(pc,d<1600,d>3800);return;}
@@ -2911,11 +2913,11 @@ function drawPlane(v,night){
 // while it's running.
 function drawCivHeli(v,night){
   const run=v===currentVehicle||v.pilotless||(v.throttle||0)>0||planeHeight(v)>2||Math.abs(v.speed)>2;
-  drawHeli({x:v.x,y:v.y,z:groundZ(v.x,v.y)+(v.alt||0),a:v.a,pitch:v.pitch||0,roll:v.roll||0,rot:run?elapsed*31:(v.id%7)*.45,seen:false},night,rgbaColor(v.damage>.6?shade(v.color,.6):v.color),'#e8ecef',false);
+  drawHeli({x:v.x,y:v.y,z:groundZ(v.x,v.y)+(v.alt||0),a:v.a,pitch:v.pitch||0,roll:v.roll||0,rot:run?elapsed*31:(v.id%7)*.45,seen:false},night,rgbaColor(dentCol(v)),'#e8ecef',false);
 }
 // Business jet: 15 m long, 13.5 m swept wing, two engines on the tail, T-tail.
 function drawJet(v,night){
-  const z=groundZ(v.x,v.y)+(v.alt||0),body=rgbaColor(v.damage>.6?shade(v.color,.65):v.color),F=vehicleFrame(v,z),at=F.at;
+  const z=groundZ(v.x,v.y)+(v.alt||0),body=rgbaColor(dentCol(v)),F=vehicleFrame(v,z),at=F.at;
   const dark=v.color==='#2b343b',stripe=dark?'#c9a54a':'#2f5d8a',low=planeHeight(v)<25;
   drawProfileBody(v,PROFILES.jet,150,19,F,body,night);
   // cabin windows along both sides
@@ -2947,7 +2949,7 @@ function drawChute(x,y,z,a){
   for(const k of[0,n])for(const lx of[20,-20]){const[ay,ah]=arc(k);prismW(at(lx,ay,ah),at(0,0,top-z+16),.18,.18,3,F.u,'#3a3f42');}
 }
 function drawTowTruck(v,F,L,W,night){
-  const body=rgbaColor(v.damage>.6?shade(v.color,.7):v.color);
+  const body=rgbaColor(dentCol(v));
   localBox(F,0,0,L*.98,W*.72,3,6.5,'#22282a');
   localBox(F,-L*.24,0,L*.52,W*.96,6.5,10,'#3a3f42','#4a5054',T.metal,64/24);           // rear deck
   localBox(F,-L*.02,0,L*.05,W*.9,6.5,22,'#3a3f42');                                     // headboard
@@ -2980,7 +2982,7 @@ function drawVehicleBody(v,night,c,near){
   const F=vehicleFrame(fresh?v:{x:v.x,y:v.y,a:v.a},base);curHub=HUBS[v.wheel|0]||HUBS[0];
   if(!near){drawVehicleSimple(v,F,L,W,night);return;}
   if(v.type==='tow'){drawTowTruck(v,F,L,W,night);return;}
-  const P=PROFILES[v.type],body=rgbaColor(v.damage>.6?shade(v.color,.7):v.color),truck=v.type==='truck';
+  const P=PROFILES[v.type],body=rgbaColor(dentCol(v)),truck=v.type==='truck';
   if(truck){localBox(F,0,0,L*.98,W*.7,3,6.5,'#22282a');localBox(F,-L*.17,0,L*.66,W*.96,6.5,40,'#a9b4b2','#bcc5c2',T.metal,64/24);}
   const cab0=cabinOf(v.type),reach=v.dormant&&!v.occupied&&v!==currentVehicle?320:600,close=cab0&&(v.x-c.x)**2+(v.y-c.y)**2<reach*reach,   // (a parked car's inside only up close)
        cab=close?{...cab0,inside:true,ang:cab0.door?doorAngleOf(v):0}:null;
@@ -5414,7 +5416,7 @@ function updateHUD(dt) {
   else if (v) {
     setText('vehName', (v.owner === me.id || v.owned && status.owned === v.id ? '★ ' : '') + TYPES[v.type].label.toUpperCase());
     const bar = eHold ? '▮'.repeat(Math.ceil(eHold.t / BAIL_HOLD * 6)).padEnd(6, '▯') : '';
-    setText('vehSub', eHold ? `HOLD E · BAILING OUT ${bar}` : v.air ? `AIRBORNE · ${(v.airT || 0).toFixed(1)}s` : TYPES[v.type].class + (isAir(v.type) ? ` · ALT ${Math.round(v.alt * WORLD_TO_METERS)}M` + (W.WINGS.has(v.type) ? ` · THR ${Math.round((v.thr || 0) * 100)}%` : '') : ` · ${Math.round(clamp(1 - v.damage, 0, 1) * 100)}% CONDITION`));
+    setText('vehSub', eHold ? `HOLD E · BAILING OUT ${bar}` : v.air ? `AIRBORNE · ${(v.airT || 0).toFixed(1)}s` : TYPES[v.type].class + (isAir(v.type) ? ` · ALT ${Math.round(v.alt * WORLD_TO_METERS)}M` + (W.WINGS.has(v.type) ? ` · THR ${Math.round((v.thr || 0) * 100)}%` : '') : ` · ENGINE ${Math.round(clamp(1 - v.damage, 0, 1) * 100)}% · BODY ${Math.round(clamp(1 - (v.body || 0), 0, 1) * 100)}%`));
   } else {
     const n = nearbyVehicle();
     const shop = !n || Math.hypot(n.x - me.x, n.y - me.y) > 30 ? W.shopAt(me.x, me.y) : null;

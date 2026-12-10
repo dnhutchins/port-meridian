@@ -1,5 +1,19 @@
 # Changelog
 
+## v19.3 — Tougher cars
+
+- **Two kinds of damage.** Every knock dents the **body**, which only changes the look: the paint goes duller as it fills up. Only a **hard** hit (about 72 km/h or more into a wall, or a hard closing speed between cars) reaches the **engine**, which slows the car and at 100% wrecks it.
+  - Sideswipes, kerb bounces and soft shunts cost nothing under the bonnet.
+  - Hard hits do about a fifth of the engine damage they used to, so it takes about five times as many to wreck a car.
+  - Flat-out crashes still hurt more than that: a few at 200 km/h finish it.
+- **Fences:** smashing through a fence dents the body, and only touches the engine if you're going fast.
+- **On screen and at the mechanic:**
+  - The HUD shows ENGINE and BODY separately.
+  - Smoke still comes from engine damage.
+  - The mechanic fixes both, and the price includes the bodywork.
+- Network: each vehicle record carries its body damage (one more byte). Protocol 37.
+- New test: `packages/shared/tests/damage.test.mjs` (2).
+
 ## v19.2 — Look up, look down
 
 - **Look all the way up and all the way down** (about ±86°), on foot, in a car and on a train. The camera used to tilt by sliding the picture up and down, which only works for small angles, so the look range was clamped to about ±20°. It now really pitches.
