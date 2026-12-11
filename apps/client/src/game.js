@@ -6215,7 +6215,7 @@ function openRelayPuzzle(message) {
     seed, buildingId, puzzle, rotations: puzzle.tiles.map(tile => tile.rotation),
     selected: puzzle.tiles.findIndex(tile => tile.kind !== 'blank'), awaiting: false, feedback: ''
   };
-  keys = Object.create(null);
+  keys = Object.create(null); touchAxis.x = touchAxis.y = 0;
   $('relayPuzzle').classList.remove('hidden');
   renderRelayPuzzle();
 }
@@ -6223,7 +6223,7 @@ function closeRelayPuzzle() {
   if (!relayPuzzleUI) return;
   relayPuzzleUI = null;
   $('relayPuzzle').classList.add('hidden');
-  keys = Object.create(null);
+  keys = Object.create(null); touchAxis.x = touchAxis.y = 0;
 }
 function relayPuzzleIsSolved() {
   return !!relayPuzzleUI && relayCircuitComplete(relayPuzzleUI.puzzle, relayPuzzleUI.rotations);
@@ -6593,7 +6593,7 @@ function updateEHold() {
   eHold.t = (performance.now() - eHold.t0) / 1000; if (eHold.t >= BAIL_HOLD) { eHold = null; keys.KeyE = false; sendAction({ t: 'bail' }); }
 }
 function pressKey(code, repeat = false, raw = code) {
-  if (repeat && ONE_SHOT.has(code)) return;
+  if (repeat && (ONE_SHOT.has(code) || (relayPuzzleUI && code === 'Space'))) return;
   if (relayPuzzleUI) {
     if (code === 'Escape') closeRelayPuzzle();
     else if (code === 'ArrowLeft') moveRelaySelection(-1, 0);
