@@ -141,18 +141,98 @@ const WORLD = {w:6400,h:5200};
 const ROAD_W = 104, STEP = 500;
 let cw=innerWidth,ch=innerHeight,dpr=Math.min(devicePixelRatio||1,2);
 let last=0, running=false, paused=false, gameStarted=false, elapsed=0;
-let camera={x:3200,y:2600}, toastTimer=0;
+let camera={x:3560,y:3400}, toastTimer=0;
 let keys=Object.create(null);
 const randSeed = 20261130;
 function rngFactory(seed){let s=seed>>>0;return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296;};}
 const rand=rngFactory(randSeed);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
-const roadXs=Array.from({length:12},(_,i)=>250+i*STEP);
-const roadYs=Array.from({length:10},(_,i)=>250+i*STEP);
+const roadXs=[230,690,1190,1710,2140,2580,3070,3560,4080,4560,5100,5580];
+const roadYs=[230,760,1220,1700,2140,2600,3090,3540,4040,4670];
 const buildings=[],trees=[],props=[],vehicles=[];
+const roadPaths=[];
 const parks=[{x:3000,y:1500,w:1000,h:1000,name:'HARBOR PARK'},{x:4500,y:3000,w:500,h:1000,name:'EAST GARDENS'}];
 const airport={x:550,y:560,w:1650,h:1000};
+const smooth01=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
+function riverShoreX(y){return 5660+118*Math.sin(y/690+.35)+54*Math.sin(y/1770+1.1);}
+function baseTerrainHeight(x,y){
+  const wave=24*Math.sin(x/660+y/1080)+18*Math.cos(y/510)+15*Math.sin((x-y)/720);
+  const hill=(cx,cy,rx,ry,a)=>a*Math.exp(-(((x-cx)/rx)**2+((y-cy)/ry)**2));
+  let z=24+wave
+    +hill(980,1050,1050,980,112)
+    +hill(1650,4020,1250,1050,138)
+    +hill(3900,4350,1050,920,116)
+    +hill(4690,1250,900,810,86)
+    +hill(3150,2180,1380,840,158)
+    +hill(4270,2550,850,1120,108)
+    +hill(2780,3480,880,620,78)
+    +hill(2860,2640,610,470,92)
+    +hill(3880,2470,570,580,84)
+    +hill(2400,3230,650,620,76)
+    -hill(3450,3030,520,500,70)
+    +hill(1180,2750,900,1180,72)
+    -hill(3320,2620,1750,1250,20);
+  // A shallow bluff and a steeper river escarpment give the waterfront real relief.
+  const bankDist=riverShoreX(y)-x;
+  z-=42*(1-smooth01(bankDist/330));
+  // Keep the airfield mostly level so the runway remains usable.
+  const ax=clamp(Math.min(x-airport.x,airport.x+airport.w-x),0,260);
+  const ay=clamp(Math.min(y-airport.y,airport.y+airport.h-y),0,260);
+  const airportBlend=smooth01(Math.min(ax,ay)/150);
+  z=z*(1-airportBlend)+18*airportBlend;
+  return clamp(z,-20,380);
+}
+function terrainHeight(x,y){
+  if(x>=riverShoreX(y))return -34;
+  return baseTerrainHeight(x,y);
+}
+function cubicPath(a,b,c,d,steps=50){
+  const pts=[];for(let i=0;i<=steps;i++){const t=i/steps,u=1-t;pts.push({x:u*u*u*a.x+3*u*u*t*b.x+3*u*t*t*c.x+t*t*t*d.x,y:u*u*u*a.y+3*u*u*t*b.y+3*u*t*t*c.y+t*t*t*d.y});}return pts;
+}
+function buildRoadNetwork(){
+  // Keep a recognizable downtown street grid, but let it end at the old town edge.
+  // The outer districts use winding collectors, diagonals and neighborhood loops.
+  for(const x of roadXs.filter(x=>x>=2140&&x<=4080)){
+    const pts=[];const phase=x*.0017;
+    for(let y=1500;y<=3760;y+=95){
+      const bend=18*Math.sin(y/620+phase)+9*Math.sin(y/210+phase*1.6);
+      pts.push({x:x+bend,y});
+    }
+    roadPaths.push({pts,width:84,kind:'local',grid:true});
+  }
+  for(const y of roadYs.filter(y=>y>=1700&&y<=3540)){
+    const pts=[];const phase=y*.0013;
+    for(let x=1940;x<=4550;x+=105){
+      const bend=15*Math.sin(x/780+phase)+8*Math.sin(x/250+phase*1.4);
+      pts.push({x,y:y+bend});
+    }
+    roadPaths.push({pts,width:y===2600?104:78,kind:y===2600?'avenue':'local',grid:true});
+  }
+  // North Shore: broad, tree-lined routes that sweep around the low hills.
+  roadPaths.push({pts:cubicPath({x:180,y:720},{x:1120,y:280},{x:2130,y:1180},{x:3150,y:820},64),width:104,kind:'avenue'});
+  roadPaths.push({pts:cubicPath({x:3150,y:820},{x:4050,y:480},{x:4910,y:690},{x:5570,y:1370},58),width:96,kind:'local'});
+  roadPaths.push({pts:cubicPath({x:580,y:1320},{x:1310,y:1720},{x:1030,y:2450},{x:1860,y:2820},62),width:86,kind:'local'});
+  // Old Town's streets bend and meet the downtown grid at irregular angles.
+  roadPaths.push({pts:cubicPath({x:240,y:2450},{x:900,y:1940},{x:1480,y:2120},{x:2130,y:1840},56),width:92,kind:'avenue'});
+  roadPaths.push({pts:cubicPath({x:430,y:3280},{x:1040,y:2870},{x:1410,y:3390},{x:2150,y:3220},54),width:80,kind:'local'});
+  roadPaths.push({pts:cubicPath({x:760,y:4780},{x:1540,y:4200},{x:2510,y:3730},{x:3530,y:3000},65),width:132,kind:'boulevard'});
+  // A second diagonal boulevard gives the business district a strong avenue axis.
+  roadPaths.push({pts:cubicPath({x:2380,y:1900},{x:3120,y:1540},{x:4050,y:2050},{x:5360,y:1510},62),width:116,kind:'boulevard'});
+  // Industrial access roads follow the rail/warehouse corridor instead of making squares.
+  roadPaths.push({pts:cubicPath({x:150,y:3850},{x:1120,y:3410},{x:1980,y:4460},{x:3220,y:4540},58),width:106,kind:'bypass'});
+  roadPaths.push({pts:cubicPath({x:3220,y:4540},{x:4230,y:4600},{x:4930,y:4010},{x:5520,y:3600},52),width:106,kind:'bypass'});
+  roadPaths.push({pts:cubicPath({x:800,y:4950},{x:1250,y:4560},{x:1580,y:3900},{x:2020,y:3650},48),width:78,kind:'local'});
+  // East Meridian and the riverfront use looping roads that follow the bluff.
+  roadPaths.push({pts:cubicPath({x:3790,y:1570},{x:4240,y:1060},{x:5060,y:930},{x:5430,y:1390},52),width:94,kind:'avenue'});
+  roadPaths.push({pts:cubicPath({x:3720,y:2470},{x:4050,y:2890},{x:4870,y:3030},{x:5500,y:2680},50),width:90,kind:'local'});
+  roadPaths.push({pts:cubicPath({x:3910,y:3050},{x:4550,y:2790},{x:5020,y:2440},{x:5500,y:2200},44),width:92,kind:'local'});
+  roadPaths.push({pts:cubicPath({x:4380,y:3450},{x:4900,y:3550},{x:5420,y:3310},{x:5580,y:2890},44),width:82,kind:'local'});
+  // A short ring around the gardens and civic grounds creates alternate routes.
+  roadPaths.push({pts:cubicPath({x:4130,y:1480},{x:4340,y:1300},{x:4670,y:1390},{x:4800,y:1630},34),width:72,kind:'local'});
+  roadPaths.push({pts:cubicPath({x:4800,y:1630},{x:4920,y:1880},{x:4730,y:2110},{x:4500,y:2190},34),width:72,kind:'local'});
+}
+buildRoadNetwork();
 function inRect(x,y,r,pad=0){return x>=r.x-pad&&x<=r.x+r.w+pad&&y>=r.y-pad&&y<=r.y+r.h+pad;}
 function nearRect(x,y,r,pad=0){return inRect(x,y,{x:r.x,y:r.y,w:r.w,h:r.h},pad);}
 function overlapsReserved(x,y,w,h){
@@ -167,36 +247,92 @@ function roadXNearest(x){return roadXs.reduce((a,b)=>Math.abs(b-x)<Math.abs(a-x)
 function roadYNearest(y){return roadYs.reduce((a,b)=>Math.abs(b-y)<Math.abs(a-y)?b:a,roadYs[0]);}
 function buildCity(){
   const palettes=['#78858a','#8c9694','#9a8d7d','#6f8289','#a19a8c','#727c80','#8a887e','#67777a'];
+  // The dense rectangular parcel pattern belongs to downtown only.
   for(let ix=0;ix<roadXs.length-1;ix++) for(let iy=0;iy<roadYs.length-1;iy++){
-    const x=roadXs[ix]+ROAD_W/2+12,y=roadYs[iy]+ROAD_W/2+12,w=STEP-ROAD_W-24,h=STEP-ROAD_W-24;
-    if(overlapsReserved(x,y,w,h)) continue;
-    const downtown = x>2050&&x<4200&&y>1750&&y<3700;
-    const industrial = x<2050&&y>3000;
-    const lotCount=1+Math.floor(rand()*(downtown?3:2));
+    const inset=ROAD_W/2+48;
+    const x=roadXs[ix]+inset,y=roadYs[iy]+inset,w=roadXs[ix+1]-roadXs[ix]-ROAD_W-96,h=roadYs[iy+1]-roadYs[iy]-ROAD_W-96;
+    const downtown=x>2050&&x<4200&&y>1750&&y<3700;
+    if(!downtown||overlapsReserved(x,y,w,h)||x+w>riverShoreX(y+h/2)-42)continue;
+    const lotCount=1+Math.floor(rand()*3);
     for(let n=0;n<lotCount;n++){
       let bw,bh,bx,by;
       if(lotCount===1){bw=w*(.55+rand()*.25);bh=h*(.55+rand()*.25);}
-      else {bw=w*(.3+rand()*.28);bh=h*(.3+rand()*.28);}
+      else{bw=w*(.3+rand()*.28);bh=h*(.3+rand()*.28);}
       bx=x+18+rand()*Math.max(2,w-bw-36);by=y+18+rand()*Math.max(2,h-bh-36);
       if(overlapsReserved(bx,by,bw,bh))continue;
-      const height=(downtown?2.2:1)*(0.5+rand()*1.8);
-      buildings.push({x:bx,y:by,w:bw,h:bh,color:palettes[Math.floor(rand()*palettes.length)],levels:Math.round(height*3)+1,roof:rand(),kind:industrial?'warehouse':(downtown?'tower':'block')});
+      const tower=rand()<.14;
+      const levels=tower?8+Math.floor(rand()*5):2+Math.floor(rand()*4);
+      buildings.push({x:bx,y:by,w:bw,h:bh,color:palettes[Math.floor(rand()*palettes.length)],levels,roof:rand(),kind:tower?'tower':'block'});
     }
-    // Small planted courtyards.
-    if(rand()>.52){for(let j=0;j<3;j++){trees.push({x:x+35+rand()*(w-70),y:y+35+rand()*(h-70),r:9+rand()*8});}}
-  }
-  // Roadside trees and street furniture.
-  for(let i=0;i<120;i++){
-    const rx=roadXs[Math.floor(rand()*roadXs.length)],ry=roadYs[Math.floor(rand()*roadYs.length)];
-    const alongX=rand()>.5;
-    const x=alongX?rx+(rand()-.5)*320:rx+(rand()>.5?1:-1)*76;
-    const y=alongX?ry+(rand()>.5?1:-1)*76:ry+(rand()-.5)*320;
-    if(x>0&&y>0&&x<WORLD.w&&y<WORLD.h&&!inRect(x,y,airport)) props.push({x,y,kind:rand()>.5?'lamp':'hydrant'});
+    // Small planted courtyards soften the downtown blocks.
+    if(rand()>.55){for(let j=0;j<3;j++)trees.push({x:x+35+rand()*(w-70),y:y+35+rand()*(h-70),r:9+rand()*8});}
   }
 }
+function pointOnRoad(pts,distance){
+  let walked=0;
+  for(let i=0;i<pts.length-1;i++){
+    const a=pts[i],b=pts[i+1],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);
+    if(walked+len>=distance){const t=len>0?(distance-walked)/len:0;return{x:a.x+dx*t,y:a.y+dy*t,tx:dx/(len||1),ty:dy/(len||1)};}
+    walked+=len;
+  }
+  const a=pts[pts.length-2],b=pts[pts.length-1],len=Math.hypot(b.x-a.x,b.y-a.y)||1;
+  return{x:b.x,y:b.y,tx:(b.x-a.x)/len,ty:(b.y-a.y)/len};
+}
+function overlapsBuilding(x,y,w,h,pad=22){
+  for(const b of buildings)if(x<b.x+b.w+pad&&x+w>b.x-pad&&y<b.y+b.h+pad&&y+h>b.y-pad)return true;
+  return false;
+}
+function addOrganicDistricts(){
+  const palettes=['#8a918b','#a29b8c','#7c8b8a','#9b8f80','#74858b','#b0a48f','#7d8178'];
+  // Outer neighborhoods grow along curving collectors instead of filling a citywide grid.
+  for(const road of roadPaths){
+    if(road.grid)continue;
+    let total=0;for(let i=0;i<road.pts.length-1;i++)total+=Math.hypot(road.pts[i+1].x-road.pts[i].x,road.pts[i+1].y-road.pts[i].y);
+    let d=95+rand()*65;
+    while(d<total-95){
+      const p=pointOnRoad(road.pts,d);
+      for(const side of [-1,1]){
+        if(rand()<.22)continue;
+        const nx=-p.ty,ny=p.tx;
+        const setback=road.width*.5+122+rand()*80;
+        const cx=p.x+nx*side*setback;
+        const cy=p.y+ny*side*setback;
+        if(cx<100||cy<100||cx>WORLD.w-130||cy>WORLD.h-120||cx>riverShoreX(cy)-120)continue;
+        if(cx>2050&&cx<4200&&cy>1750&&cy<3700)continue;
+        const industrial=cx<2150&&cy>3500;
+        const northShore=cy<1500;
+        const eastSide=cx>4200;
+        const bw=industrial?120+rand()*120:72+rand()*76;
+        const bh=industrial?105+rand()*100:76+rand()*105;
+        const bx=cx-bw/2,by=cy-bh/2;
+        if(overlapsReserved(bx,by,bw,bh)||overlapsBuilding(bx,by,bw,bh)||xOutside(bx,by,bw,bh))continue;
+        const highrise=!industrial&&eastSide&&rand()>.94;
+        const levels=industrial?1+Math.floor(rand()*2):(highrise?6+Math.floor(rand()*4):(northShore||eastSide?1+Math.floor(rand()*3):1+Math.floor(rand()*4)));
+        const kind=industrial?'warehouse':(highrise?'tower':'block');
+        buildings.push({x:bx,y:by,w:bw,h:bh,color:palettes[Math.floor(rand()*palettes.length)],levels,roof:rand(),kind});
+        if(rand()>.60&&levels<4){
+          const tx=cx+nx*side*(road.width*.5+22+rand()*18),ty=cy+ny*side*(road.width*.5+22+rand()*18);
+          if(!overlapsBuilding(tx-12,ty-12,24,24,5))trees.push({x:tx,y:ty,r:7+rand()*6});
+        }
+      }
+      d+=150+rand()*145;
+    }
+  }
+  // Tree belts on park edges and the river bluff make the topography legible at street level.
+  for(let i=0;i<105;i++){
+    const x=2550+rand()*1550,y=1260+rand()*1300;
+    if(parks.some(p=>inRect(x,y,p,15))&&!overlapsBuilding(x-14,y-14,28,28,0))trees.push({x,y,r:8+rand()*9});
+  }
+  for(let y=360;y<WORLD.h-180;y+=125){
+    const x=riverShoreX(y)-145-rand()*55;
+    if(!overlapsBuilding(x-12,y-12,24,24,8))trees.push({x,y,r:8+rand()*7});
+  }
+}
+function xOutside(x,y,w,h){return x<0||y<0||x+w>WORLD.w||y+h>WORLD.h||x+w>riverShoreX(y+h/2)-36;}
+
 function districtAt(x,y){
   if(inRect(x,y,airport))return 'MERIDIAN AIRFIELD';
-  if(x>5600)return 'THE WATERFRONT';
+  if(x>riverShoreX(y)-230)return 'THE WATERFRONT';
   if(x<2100&&y>2800)return 'IRONWORKS';
   if(x>2000&&x<4300&&y>1700&&y<3700)return 'DOWNTOWN';
   if(x>2850&&x<4200&&y>1450&&y<2600)return 'HARBOR PARK';
@@ -216,23 +352,30 @@ const TYPES={
 function addVehicle(type,x,y,a=0,parked=true){const spec=TYPES[type];const v={type,x,y,a,speed:0,vx:0,vy:0,steer:0,throttle:0,alt:0,parked,occupied:false,color:spec.color,damage:0};vehicles.push(v);return v;}
 function seedVehicles(){
   const kinds=['compact','compact','sport','pickup','van','truck','bus'];
-  for(let i=0;i<66;i++){
-    const vertical=rand()>.5;
-    const rx=roadXs[1+Math.floor(rand()*(roadXs.length-2))],ry=roadYs[1+Math.floor(rand()*(roadYs.length-2))];
-    let x,y,a;
-    if(vertical){x=rx+(rand()>.5?1:-1)*(ROAD_W/2+35);y=ry+100+rand()*300;a=Math.PI/2;}
-    else{x=rx+100+rand()*300;y=ry+(rand()>.5?1:-1)*(ROAD_W/2+35);a=0;}
-    if(inRect(x,y,airport)||parks.some(p=>inRect(x,y,p)))continue;
+  let placed=0,attempts=0;
+  while(placed<66&&attempts<520){
+    attempts++;
+    const road=roadPaths[Math.floor(rand()*roadPaths.length)];
+    if(road.pts.length<2)continue;
+    const i=Math.floor(rand()*(road.pts.length-1)),a=road.pts[i],b=road.pts[i+1],t=.18+rand()*.64;
+    const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);if(len<1)continue;
+    const tx=dx/len,ty=dy/len,side=rand()>.5?1:-1,offset=road.width*.22;
+    const x=a.x+dx*t-ty*offset*side,y=a.y+dy*t+tx*offset*side;
+    if(x<80||y<80||x>WORLD.w-100||y>WORLD.h-80||x>riverShoreX(y)-90)continue;
+    if(inRect(x,y,airport,25)||parks.some(p=>inRect(x,y,p,20))||(x>4100&&x<4650&&y>1750&&y<2300))continue;
+    const heading=Math.atan2(ty,tx)+(rand()>.5?0:Math.PI);
     const kind=kinds[Math.floor(rand()*kinds.length)];
-    const v=addVehicle(kind,x,y,a,true);v.color=['#e0e4e0','#b5c2c2','#d16b58','#5c8490','#d3b66e','#738b82','#a2a5ab'][Math.floor(rand()*7)];
+    const v=addVehicle(kind,x,y,heading,true);
+    v.color=['#e0e4e0','#b5c2c2','#d16b58','#5c8490','#d3b66e','#738b82','#a2a5ab'][Math.floor(rand()*7)];
+    placed++;
   }
   // Small waterfront parking row and industrial yard vehicles.
   for(let i=0;i<8;i++)addVehicle(i%3===0?'truck':'van',4800+i*75,3900+(i%2)*65,0,true);
   // The plane is deliberately parked on the airfield runway.
   addVehicle('plane',1320,875,0,true);
 }
-buildCity();seedVehicles();
-const player={x:3260,y:2830,a:-Math.PI/2,vx:0,vy:0};
+buildCity();addOrganicDistricts();seedVehicles();
+const player={x:3560,y:3400,a:-Math.PI/2,vx:0,vy:0};
 camera.x=player.x;camera.y=player.y;
 let currentVehicle=null;
 function toast(msg){const el=$('toast');el.textContent=msg;el.classList.add('show');toastTimer=2.4;}
@@ -414,12 +557,18 @@ function render(){
   drawMinimap();
 }
 function drawMinimap(){
-  const w=mini.width,h=mini.height; mctx.clearRect(0,0,w,h);
-  mctx.fillStyle='#6e8868';mctx.fillRect(0,0,w,h);
-  mctx.fillStyle='#315a67';mctx.fillRect(5820/WORLD.w*w,0,w-(5820/WORLD.w*w),h);
-  mctx.fillStyle='#485154';
-  for(const x of roadXs)mctx.fillRect((x-ROAD_W/2)/WORLD.w*w,0,ROAD_W/WORLD.w*w,h);
-  for(const y of roadYs)mctx.fillRect(0,(y-ROAD_W/2)/WORLD.h*h,w,ROAD_W/WORLD.h*h);
+  const w=mini.width,h=mini.height;mctx.clearRect(0,0,w,h);
+  mctx.fillStyle='#728b69';mctx.fillRect(0,0,w,h);
+  mctx.fillStyle='#315a67';mctx.beginPath();
+  mctx.moveTo(riverShoreX(0)/WORLD.w*w,0);
+  for(let y=0;y<=WORLD.h;y+=55)mctx.lineTo(riverShoreX(y)/WORLD.w*w,y/WORLD.h*h);
+  mctx.lineTo(w,h);mctx.lineTo(w,0);mctx.closePath();mctx.fill();
+  mctx.lineCap='round';mctx.lineJoin='round';
+  for(const road of roadPaths){
+    mctx.beginPath();road.pts.forEach((p,i)=>{const x=p.x/WORLD.w*w,y=p.y/WORLD.h*h;if(i===0)mctx.moveTo(x,y);else mctx.lineTo(x,y);});
+    mctx.strokeStyle='#424b4e';mctx.lineWidth=road.width/WORLD.w*w;mctx.stroke();
+    mctx.strokeStyle='rgba(225,221,196,.32)';mctx.lineWidth=1;mctx.stroke();
+  }
   mctx.fillStyle='#8b9692';mctx.fillRect(airport.x/WORLD.w*w,airport.y/WORLD.h*h,airport.w/WORLD.w*w,airport.h/WORLD.h*h);
   mctx.fillStyle='#303a3e';mctx.fillRect(650/WORLD.w*w,790/WORLD.h*h,1450/WORLD.w*w,170/WORLD.h*h);
   mctx.fillStyle='rgba(128,175,117,.9)';for(const p of parks)mctx.fillRect(p.x/WORLD.w*w,p.y/WORLD.h*h,p.w/WORLD.w*w,p.h/WORLD.h*h);
@@ -447,7 +596,7 @@ function updateCamera(dt){const t=currentVehicle||player;const look=currentVehic
 // A compact software-perspective renderer: no external engine or assets.
 // All existing world coordinates, vehicles, interactions and radio are reused.
 // ---------------------------------------------------------------------------
-let viewPitch = 0;
+let viewPitch = 0.085; // Slight natural downward FPS gaze keeps the nearby terrain in view.
 let footBobTime = 0;
 let pointerLocked = false;
 const PROJECTION_NEAR = 18;
@@ -468,11 +617,11 @@ function cameraState(){
   }
   const footSpeed=currentVehicle?0:Math.hypot(player.vx||0,player.vy||0);
   const bob=footSpeed>2?Math.sin(footBobTime)*Math.min(1,footSpeed/48)*1.1:0;
-  return {x:camera.x,y:camera.y,z:eye+bob,yaw:t.a,pitch:viewPitch};
+  return {x:camera.x,y:camera.y,z:terrainHeight(t.x,t.y)+eye+bob,yaw:t.a,pitch:viewPitch};
 }
 function cameraPoint(p,c){
   const dx=p.x-c.x,dy=p.y-c.y,cs=Math.cos(c.yaw),sn=Math.sin(c.yaw);
-  return {r:-dx*sn+dy*cs,d:dx*cs+dy*sn,z:p.z||0};
+  return {r:-dx*sn+dy*cs,d:dx*cs+dy*sn,z:p.z??0};
 }
 function clipNear(poly){
   const out=[];
@@ -512,37 +661,38 @@ function faceTowardCamera(x,y,nx,ny,c){return (c.x-x)*nx+(c.y-y)*ny>0;}
 function buildingCommands(commands,b,c){
   const H=Math.max(42,b.levels*(b.kind==='tower'?38:29));
   const x=b.x,y=b.y,w=b.w,h=b.h;
-  // Rooftop slab.
-  worldPoly(commands,[{x,y,z:H},{x:x+w,y,z:H},{x:x+w,y:y+h,z:H},{x,y:y+h,z:H}],shade(b.color,1.17),'rgba(25,34,35,.35)',1);
-  // North / south facades.
-  if(faceTowardCamera(x+w/2,y,-0,-1,c)){
-    addWall(commands,[{x,y,z:0},{x:x+w,y,z:0},{x:x+w,y,z:H},{x,y,z:H}],shade(b.color,.72));
-    facadeWindows(commands,x,y,w,H,'x',0);
+  // A level roof sits on the highest corner; the lower walls extend to the
+  // actual hillside, creating a visible plinth instead of a floating box.
+  const g00=terrainHeight(x,y),g10=terrainHeight(x+w,y),g11=terrainHeight(x+w,y+h),g01=terrainHeight(x,y+h);
+  const z0=Math.max(g00,g10,g11,g01),roof=z0+H;
+  worldPoly(commands,[{x,y,z:roof},{x:x+w,y,z:roof},{x:x+w,y:y+h,z:roof},{x,y:y+h,z:roof}],shade(b.color,1.17),'rgba(25,34,35,.35)',1);
+  if(faceTowardCamera(x+w/2,y,0,-1,c)){
+    addWall(commands,[{x,y,z:g00},{x:x+w,y,z:g10},{x:x+w,y,z:roof},{x,y,z:roof}],shade(b.color,.72));
+    facadeWindows(commands,x,y,w,H,'x',0,z0);
   }
   if(faceTowardCamera(x+w/2,y+h,0,1,c)){
-    addWall(commands,[{x:x+w,y:y+h,z:0},{x,y:y+h,z:0},{x,y:y+h,z:H},{x:x+w,y:y+h,z:H}],shade(b.color,.61));
-    facadeWindows(commands,x,y+h,w,H,'x',1);
+    addWall(commands,[{x:x+w,y:y+h,z:g11},{x,y:y+h,z:g01},{x,y:y+h,z:roof},{x:x+w,y:y+h,z:roof}],shade(b.color,.61));
+    facadeWindows(commands,x,y+h,w,H,'x',1,z0);
   }
   if(faceTowardCamera(x,y+h/2,-1,0,c)){
-    addWall(commands,[{x,y:y+h,z:0},{x,y,z:0},{x,y,z:H},{x,y:y+h,z:H}],shade(b.color,.66));
-    facadeWindows(commands,x,y,h,H,'y',0);
+    addWall(commands,[{x,y:y+h,z:g01},{x,y,z:g00},{x,y,z:roof},{x,y:y+h,z:roof}],shade(b.color,.66));
+    facadeWindows(commands,x,y,h,H,'y',0,z0);
   }
   if(faceTowardCamera(x+w,y+h/2,1,0,c)){
-    addWall(commands,[{x:x+w,y,z:0},{x:x+w,y:y+h,z:0},{x:x+w,y:y+h,z:H},{x:x+w,y,z:H}],shade(b.color,.82));
-    facadeWindows(commands,x+w,y,h,H,'y',1);
+    addWall(commands,[{x:x+w,y,z:g10},{x:x+w,y:y+h,z:g11},{x:x+w,y:y+h,z:roof},{x:x+w,y,z:roof}],shade(b.color,.82));
+    facadeWindows(commands,x+w,y,h,H,'y',1,z0);
   }
-  // Tiny roof plant / HVAC box on larger buildings.
   if(w>100&&h>90){
     const rx=x+w*.25,ry=y+h*.28,rw=w*.27,rh=h*.2;
-    worldPoly(commands,[{x:rx,y:ry,z:H+5},{x:rx+rw,y:ry,z:H+5},{x:rx+rw,y:ry+rh,z:H+5},{x:rx,y:ry+rh,z:H+5}],'rgba(35,49,54,.72)');
+    worldPoly(commands,[{x:rx,y:ry,z:roof+5},{x:rx+rw,y:ry,z:roof+5},{x:rx+rw,y:ry+rh,z:roof+5},{x:rx,y:ry+rh,z:roof+5}],'rgba(35,49,54,.72)');
   }
 }
-function facadeWindows(commands,x,y,len,H,axis,side){
+function facadeWindows(commands,x,y,len,H,axis,side,base=0){
   if(len<75||H<55)return;
   const cols=Math.max(2,Math.floor(len/43)),rows=Math.min(9,Math.max(2,Math.floor(H/34)));
   for(let row=0;row<rows;row++)for(let col=0;col<cols;col++){
-    const along=(col+.5)*len/cols,zz=13+row*(H-22)/rows;
-    const a=axis==='x'?(side?{x:x+along,y,z:zz}:{x:x+along,y,z:zz}):(side?{x,y:y+along,z:zz}:{x,y:y+along,z:zz});
+    const along=(col+.5)*len/cols,zz=base+13+row*(H-22)/rows;
+    const a=axis==='x'?{x:x+along,y,z:zz}:{x,y:y+along,z:zz};
     const bw=Math.min(13,len/cols*.42),bh=10;
     let pts;
     if(axis==='x')pts=[{x:a.x-bw/2,y:a.y,z:zz},{x:a.x+bw/2,y:a.y,z:zz},{x:a.x+bw/2,y:a.y,z:zz+bh},{x:a.x-bw/2,y:a.y,z:zz+bh}];
@@ -576,7 +726,7 @@ function worldBox(commands,center,heading,length,width,z0,z1,color,topColor=null
 function vehicleCommands(commands,v,c){
   const sp=TYPES[v.type],isPlane=v.type==='plane';
   if(isPlane){
-    const z=v.alt,head=v.a,cs=Math.cos(head),sn=Math.sin(head);
+    const z=terrainHeight(v.x,v.y)+v.alt,head=v.a,cs=Math.cos(head),sn=Math.sin(head);
     const wp=(lx,ly,lz)=>({x:v.x+cs*lx-sn*ly,y:v.y+sn*lx+cs*ly,z:z+lz});
     // Main fuselage, broad wings, tailplane and vertical fin.
     worldBox(commands,{x:v.x,y:v.y},head,sp.length,10,z+3,z+11,v.color,'#e9eeee');
@@ -586,34 +736,34 @@ function vehicleCommands(commands,v,c){
     worldPoly(commands,[wp(24,-5,11),wp(35,-5,11),wp(35,5,11),wp(24,5,11)],'#314e5a');
     return;
   }
-  const L=sp.length,W=sp.width;
+  const L=sp.length,W=sp.width,base=terrainHeight(v.x,v.y);
   // Chassis/body height is ~1.1 m (13 units), not a 2 m-tall slab.
-  worldBox(commands,v,v.a,L,W,2,13,v.color,shade(v.color,1.13));
+  worldBox(commands,v,v.a,L,W,base+2,base+13,v.color,shade(v.color,1.13));
   if(v.type==='truck'){
     // A ~3.9 m cargo box and ~3.2 m cab, typical of a medium delivery truck.
-    worldBox(commands,{x:v.x+Math.cos(v.a)*(-L*.13),y:v.y+Math.sin(v.a)*(-L*.13)},v.a,L*.53,W*.91,13,39,'#9aa8a7','#b9c4bf');
-    worldBox(commands,{x:v.x+Math.cos(v.a)*(L*.32),y:v.y+Math.sin(v.a)*(L*.32)},v.a,L*.28,W*.93,12,31,v.color,'#d2d7d1');
+    worldBox(commands,{x:v.x+Math.cos(v.a)*(-L*.13),y:v.y+Math.sin(v.a)*(-L*.13)},v.a,L*.53,W*.91,base+13,base+39,'#9aa8a7','#b9c4bf');
+    worldBox(commands,{x:v.x+Math.cos(v.a)*(L*.32),y:v.y+Math.sin(v.a)*(L*.32)},v.a,L*.28,W*.93,base+12,base+31,v.color,'#d2d7d1');
   }else if(v.type==='bus'){
     // City bus roofline is ~3.4 m above the road.
-    worldBox(commands,v,v.a,L*.92,W*.91,13,34,'#c6aa58','#d9c17a');
+    worldBox(commands,v,v.a,L*.92,W*.91,base+13,base+34,'#c6aa58','#d9c17a');
     // Long dark window band on the bus sides.
     const c=Math.cos(v.a),s=Math.sin(v.a);
     for(const side of [-1,1]){
       const y=side*W*.46;
       for(let i=0;i<8;i++){
         const lx=-L*.405+i*L*.112;
-        const p1={x:v.x+c*lx-s*y,y:v.y+s*lx+c*y,z:20};
-        const p2={x:v.x+c*(lx+L*.075)-s*y,y:v.y+s*(lx+L*.075)+c*y,z:20};
-        const p3={...p2,z:30},p4={...p1,z:30};worldPoly(commands,[p1,p2,p3,p4],'rgba(38,70,81,.86)');
+        const p1={x:v.x+c*lx-s*y,y:v.y+s*lx+c*y,z:base+20};
+        const p2={x:v.x+c*(lx+L*.075)-s*y,y:v.y+s*(lx+L*.075)+c*y,z:base+20};
+        const p3={...p2,z:base+30},p4={...p1,z:base+30};worldPoly(commands,[p1,p2,p3,p4],'rgba(38,70,81,.86)');
       }
     }
   }else{
     const cabLen=L*.43,cabW=W*.76,cabCenter=-L*.03;
     const cabTop=v.type==='van'?27:(v.type==='pickup'?23:(v.type==='sport'?19:21));
-    worldBox(commands,{x:v.x+Math.cos(v.a)*cabCenter,y:v.y+Math.sin(v.a)*cabCenter},v.a,cabLen,cabW,12,cabTop,'#263f49','#375765');
+    worldBox(commands,{x:v.x+Math.cos(v.a)*cabCenter,y:v.y+Math.sin(v.a)*cabCenter},v.a,cabLen,cabW,base+12,base+cabTop,'#263f49','#375765');
     // Windshield panel and rear glass sit within a realistic cabin height.
     const c=Math.cos(v.a),s=Math.sin(v.a),front=L*.18,back=-L*.24;
-    const glassLow=14,glassHigh=cabTop-3;
+    const glassLow=base+14,glassHigh=base+cabTop-3;
     const panel=(lx,zlo,zhi,col)=>{
       const y1=-cabW*.5,y2=cabW*.5;
       worldPoly(commands,[{x:v.x+c*lx-s*y1,y:v.y+s*lx+c*y1,z:zlo},{x:v.x+c*lx-s*y2,y:v.y+s*lx+c*y2,z:zlo},{x:v.x+c*lx-s*y2,y:v.y+s*lx+c*y2,z:zhi},{x:v.x+c*lx-s*y1,y:v.y+s*lx+c*y1,z:zhi}],col);
@@ -623,16 +773,16 @@ function vehicleCommands(commands,v,c){
   // Wheels are ~0.7 m tall, rather than oversized blocks reaching the door handles.
   for(const lx of [-L*.31,L*.31])for(const side of [-1,1]){
     const c=Math.cos(v.a),s=Math.sin(v.a),wx=v.x+c*lx-s*side*(W*.48),wy=v.y+s*lx+c*side*(W*.48);
-    worldBox(commands,{x:wx,y:wy},v.a,Math.max(7,L*.12),4.5,.8,7.8,'#171d20','#30393a');
+    worldBox(commands,{x:wx,y:wy},v.a,Math.max(7,L*.12),4.5,base+.8,base+7.8,'#171d20','#30393a');
   }
 }
 function treeCommands(commands,t,c){
   const rightX=-Math.sin(c.yaw),rightY=Math.cos(c.yaw),r=t.r||14;
   // Trunk as a small vertical face turned toward the player.
-  const cx=t.x,cy=t.y;
-  worldPoly(commands,[{x:cx-rightX*3,y:cy-rightY*3,z:0},{x:cx+rightX*3,y:cy+rightY*3,z:0},{x:cx+rightX*3,y:cy+rightY*3,z:48},{x:cx-rightX*3,y:cy-rightY*3,z:48}],'#604c37');
-  const q=projectWorldPoint({x:cx,y:cy,z:76},c);if(!q)return;
-  const d=cameraPoint({x:cx,y:cy,z:76},c).d,rad=r*WORLD_FOCAL()/d;
+  const cx=t.x,cy=t.y,base=terrainHeight(cx,cy);
+  worldPoly(commands,[{x:cx-rightX*3,y:cy-rightY*3,z:base},{x:cx+rightX*3,y:cy+rightY*3,z:base},{x:cx+rightX*3,y:cy+rightY*3,z:base+48},{x:cx-rightX*3,y:cy-rightY*3,z:base+48}],'#604c37');
+  const q=projectWorldPoint({x:cx,y:cy,z:base+76},c);if(!q)return;
+  const d=cameraPoint({x:cx,y:cy,z:base+76},c).d,rad=r*WORLD_FOCAL()/d;
   const depth=d;commands.push({depth,draw(){
     ctx.fillStyle='rgba(20,38,28,.25)';ctx.beginPath();ctx.ellipse(q.x+rad*.16,q.y+rad*.28,rad*1.08,rad*.77,0,0,Math.PI*2);ctx.fill();
     ctx.fillStyle='#315e43';ctx.beginPath();ctx.ellipse(q.x,q.y,rad,rad*.82,0,0,Math.PI*2);ctx.fill();
@@ -640,38 +790,101 @@ function treeCommands(commands,t,c){
     ctx.fillStyle='rgba(164,190,111,.23)';ctx.beginPath();ctx.ellipse(q.x-rad*.36,q.y-rad*.32,rad*.25,rad*.2,0,0,Math.PI*2);ctx.fill();
   }});
 }
-function addRoadSurface(commands){
-  // The ground plane, waterfront, airport, parks and street network.
-  worldRect(commands,0,0,5820,WORLD.h,0,'#718b69');
-  worldRect(commands,5820,0,580,WORLD.h,0,'#315d6b');
-  worldRect(commands,5793,0,27,WORLD.h,1,'#668b87');
-  for(const p of parks){worldRect(commands,p.x,p.y,p.w,p.h,1,'#6b9567');worldRect(commands,p.x+45,p.y+54,p.w-90,12,1,'rgba(219,211,158,.65)');worldRect(commands,p.x+55,p.y+55,12,p.h-110,1,'rgba(219,211,158,.55)');}
-  worldRect(commands,4100,1750,550,550,1,'#9ba69a');
-  worldRect(commands,4160,1810,430,430,1,'#858f86');
-  worldRect(commands,airport.x,airport.y,airport.w,airport.h,2,'#899291');
-  worldRect(commands,650,790,1450,170,3,'#303a3d');
-  worldRect(commands,785,1010,1230,72,3,'#424d4e');
-  worldRect(commands,300,3650,1250,950,1,'#999b8c');
-  // Main avenues.
-  for(const x of roadXs){
-    worldRect(commands,x-ROAD_W/2-10,0,10,WORLD.h,2,'#b1b2a3');
-    worldRect(commands,x+ROAD_W/2,0,10,WORLD.h,2,'#b1b2a3');
-    worldRect(commands,x-ROAD_W/2,0,ROAD_W,WORLD.h,3,'#444c4f');
-    for(let y=40;y<WORLD.h;y+=190)worldRect(commands,x-2,y,4,82,3,'rgba(235,221,177,.76)');
+function terrainColor(h,x,y){
+  const variation=Math.sin(x*.011+y*.017)*.025;
+  if(h>320)return variation>.01?'#b2a77d':'#a49b74';
+  if(h>270)return variation>.01?'#a39b75':'#99916d';
+  if(h>225)return variation>.01?'#92936f':'#898c69';
+  if(h>180)return variation>.01?'#858f6c':'#7d8966';
+  if(h>100)return variation>.01?'#7f936c':'#778b65';
+  if(h>55)return variation>.01?'#78916d':'#718968';
+  return variation>.01?'#748b69':'#6e8564';
+}
+function terrainRect(commands,x,y,w,h,offset,color){
+  worldPoly(commands,[
+    {x,y,z:terrainHeight(x,y)+offset},{x:x+w,y,z:terrainHeight(x+w,y)+offset},
+    {x:x+w,y:y+h,z:terrainHeight(x+w,y+h)+offset},{x,y:y+h,z:terrainHeight(x,y+h)+offset}
+  ],color);
+}
+function roadStrip(commands,a,b,width,offset,color){
+  const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);if(len<.01)return;
+  const nx=-dy/len,ny=dx/len,half=width*.5;
+  const pts=[
+    {x:a.x+nx*half,y:a.y+ny*half},{x:b.x+nx*half,y:b.y+ny*half},
+    {x:b.x-nx*half,y:b.y-ny*half},{x:a.x-nx*half,y:a.y-ny*half}
+  ].map(p=>({...p,z:terrainHeight(p.x,p.y)+offset}));
+  worldPoly(commands,pts,color);
+}
+function roadSegmentVisible(a,b,c){
+  const mx=(a.x+b.x)*.5,my=(a.y+b.y)*.5,q=cameraPoint({x:mx,y:my,z:terrainHeight(mx,my)},c);
+  const reserved=inRect(mx,my,airport)||parks.some(p=>inRect(mx,my,p))||(mx>4100&&mx<4650&&my>1750&&my<2300);
+  return !reserved&&q.d>-180&&q.d<5200&&Math.abs(q.r)<Math.max(520,q.d*1.9+180);
+}
+function terrainOccludes(x,y,baseZ,topZ,c){
+  const dx=x-c.x,dy=y-c.y,d=Math.hypot(dx,dy);if(d<120)return false;
+  const steps=Math.min(22,Math.max(6,Math.ceil(d/170)));
+  for(let i=2;i<steps-1;i++){
+    const t=i/steps,px=c.x+dx*t,py=c.y+dy*t;
+    const rayZ=c.z+(topZ-c.z)*t;
+    if(terrainHeight(px,py)>rayZ+5)return true;
   }
-  for(const y of roadYs){
-    worldRect(commands,0,y-ROAD_W/2-10,WORLD.w,10,2,'#b1b2a3');
-    worldRect(commands,0,y+ROAD_W/2,WORLD.w,10,2,'#b1b2a3');
-    worldRect(commands,0,y-ROAD_W/2,WORLD.w,ROAD_W,3,'#444c4f');
-    for(let x=30;x<WORLD.w-80;x+=190)worldRect(commands,x,y-2,82,4,3,'rgba(235,221,177,.76)');
+  return false;
+}
+function addRoadSurface(terrainCommands){
+  const c=activeCamera,step=220;
+  const overlays=[],sidewalks=[],asphalt=[],markings=[];
+  // A triangulated rolling ground mesh gives the whole city readable elevation.
+  const x0=Math.max(0,Math.floor((c.x-3500)/step)*step),x1=Math.min(WORLD.w,Math.ceil((c.x+3500)/step)*step);
+  const y0=Math.max(0,Math.floor((c.y-3500)/step)*step),y1=Math.min(WORLD.h,Math.ceil((c.y+3500)/step)*step);
+  for(let x=x0;x<x1;x+=step)for(let y=y0;y<y1;y+=step){
+    const a={x,y,z:terrainHeight(x,y)},b={x:x+step,y,z:terrainHeight(x+step,y)},
+          d={x,y:y+step,z:terrainHeight(x,y+step)},e={x:x+step,y:y+step,z:terrainHeight(x+step,y+step)};
+    const mx=x+step*.5,my=y+step*.5,q=cameraPoint({x:mx,y:my,z:terrainHeight(mx,my)},c);
+    if(q.d< -160||q.d>5100||Math.abs(q.r)>Math.max(550,q.d*1.95+230))continue;
+    const h=(a.z+b.z+d.z+e.z)*.25,col=terrainColor(h,mx,my);
+    worldPoly(terrainCommands,[a,b,e],col);worldPoly(terrainCommands,[a,e,d],terrainColor(h+4,mx+50,my+30));
   }
-  // Airfield overlays the street grid.
-  worldRect(commands,airport.x,airport.y,airport.w,airport.h,2,'#899291');
-  worldRect(commands,650,790,1450,170,3,'#303a3d');
-  worldRect(commands,785,1010,1230,72,3,'#424d4e');
-  // Airport runway centerline and edge paint.
-  worldRect(commands,685,811,1380,3,4,'#e0e2d8');worldRect(commands,685,935,1380,3,4,'#e0e2d8');
-  for(let x=720;x<2050;x+=85)worldRect(commands,x,866,42,5,4,'#f0eddb');
+  // River water and its broken stone escarpment follow the winding bank.
+  for(let y=Math.max(0,y0-220);y<Math.min(WORLD.h,y1+220);y+=150){
+    const yb=Math.min(WORLD.h,y+150),sx=riverShoreX(y),sxb=riverShoreX(yb);
+    worldPoly(terrainCommands,[{x:sx,y,z:-25},{x:WORLD.w,y,z:-25},{x:WORLD.w,y:yb,z:-25},{x:sxb,y:yb,z:-25}],'#315d6b');
+    const tx=sx-10,txb=sxb-10;
+    worldPoly(terrainCommands,[{x:tx,y,z:terrainHeight(tx,y)},{x:txb,y:yb,z:terrainHeight(txb,yb)},{x:sxb,y:yb,z:-25},{x:sx,y,z:-25}],'#625e50');
+  }
+  // Green spaces, civic grounds and airport aprons sit above the base terrain.
+  for(const p of parks){
+    terrainRect(overlays,p.x,p.y,p.w,p.h,1.4,'#6b9567');
+    terrainRect(overlays,p.x+45,p.y+54,p.w-90,12,1.8,'rgba(219,211,158,.65)');
+    terrainRect(overlays,p.x+55,p.y+55,12,p.h-110,1.8,'rgba(219,211,158,.55)');
+  }
+  terrainRect(overlays,4100,1750,550,550,1.4,'#9ba69a');
+  terrainRect(overlays,4160,1810,430,430,1.8,'#858f86');
+  terrainRect(overlays,airport.x,airport.y,airport.w,airport.h,1.2,'#899291');
+
+  // Road layers are drawn after the terrain mesh, in order, so hills cannot
+  // punch holes through asphalt and center lines remain on top at crossings.
+  for(const road of roadPaths){
+    const pts=road.pts;
+    for(let i=0;i<pts.length-1;i++){
+      const a=pts[i],b=pts[i+1];if(!roadSegmentVisible(a,b,c))continue;
+      roadStrip(sidewalks,a,b,road.width+23,1.8,'#aeb1a3');
+      roadStrip(asphalt,a,b,road.width,2.5,'#424a4d');
+      if(road.kind==='boulevard'||road.kind==='avenue'||road.kind==='bypass'){
+        const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy),t0=.18,t1=.62;
+        if(len>34){const p0={x:a.x+dx*t0,y:a.y+dy*t0},p1={x:a.x+dx*t1,y:a.y+dy*t1};roadStrip(markings,p0,p1,2.3,3.4,'rgba(235,221,177,.88)');}
+      }else if(i%2===0){
+        const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);
+        if(len>30){roadStrip(markings,{x:a.x+dx*.22,y:a.y+dy*.22},{x:a.x+dx*.44,y:a.y+dy*.44},1.8,3.4,'rgba(222,215,184,.62)');}
+      }
+    }
+  }
+  // Airport runway and its center/edge markings.
+  terrainRect(asphalt,650,790,1450,170,2.5,'#303a3d');
+  terrainRect(asphalt,785,1010,1230,72,2.5,'#424d4e');
+  terrainRect(overlays,300,3650,1250,950,1.4,'#999b8c');
+  terrainRect(markings,685,811,1380,1.8,3.4,'#e0e2d8');terrainRect(markings,685,935,1380,1.8,3.4,'#e0e2d8');
+  for(let x=720;x<2050;x+=85)terrainRect(markings,x,866,42,5,3.4,'#f0eddb');
+  return [overlays,sidewalks,asphalt,markings];
 }
 function drawFirstPersonOverlay(c){
   // The cockpit / hands are screen-space geometry, intentionally simple and legible.
@@ -709,10 +922,11 @@ function render(){
   const ground=ctx.createLinearGradient(0,horizon,0,ch);ground.addColorStop(0,'#91a17f');ground.addColorStop(.35,'#718b69');ground.addColorStop(1,'#50634f');ctx.fillStyle=ground;ctx.fillRect(0,horizon,cw,ch-horizon);
   // Waterline haze.
   ctx.fillStyle='rgba(198,220,215,.28)';ctx.fillRect(0,horizon-8,cw,18);
-  const groundCommands=[];
-  addRoadSurface(groundCommands);
-  // Ground surfaces are coplanar, so preserve their intended paint order.
-  for(const item of groundCommands)item.draw();
+  const terrainCommands=[];
+  const groundLayers=addRoadSurface(terrainCommands);
+  terrainCommands.sort((a,b)=>b.depth-a.depth);
+  for(const item of terrainCommands)item.draw();
+  for(const layer of groundLayers){layer.sort((a,b)=>b.depth-a.depth);for(const item of layer)item.draw();}
   const commands=[];
   const inView=(x,y,radius=100)=>{const q=cameraPoint({x,y,z:0},c);return q.d+radius>PROJECTION_NEAR&&q.d<3800&&Math.abs(q.r)<Math.max(500,q.d*1.65+radius);};
   for(const b of buildings)if(inView(b.x+b.w/2,b.y+b.h/2,Math.max(b.w,b.h)))buildingCommands(commands,b,c);
@@ -780,7 +994,7 @@ function updatePlayer(dt){
       v.speed*=-.16;v.vx*=.08;v.vy*=.08;
       if(!v.bumpCooldown||v.bumpCooldown<=0){toast(v.type==='plane'?'Careful — the aircraft needs room.':'Blocked. Find another way.');v.bumpCooldown=.8;}
     }else{
-      v.x=clamp(nx,20,v.alt>35?WORLD.w-20:5775);v.y=clamp(ny,20,WORLD.h-20);
+      v.y=clamp(ny,20,WORLD.h-20);v.x=clamp(nx,20,v.alt>35?WORLD.w-20:riverShoreX(v.y)-42);
     }
     if(v.bumpCooldown>0)v.bumpCooldown-=dt;
     player.x=v.x;player.y=v.y;player.a=v.a;
@@ -799,7 +1013,7 @@ function updatePlayer(dt){
     player.vy+=(targetVY-player.vy)*blend;
     const nx=player.x+player.vx*dt,ny=player.y+player.vy*dt;
     // Axis-separated collision gives a forgiving slide along building edges.
-    if(!rectHitsBuilding(nx,player.y,10,9))player.x=clamp(nx,18,5775);else player.vx=0;
+    if(!rectHitsBuilding(nx,player.y,10,9))player.x=clamp(nx,18,riverShoreX(player.y)-34);else player.vx=0;
     if(!rectHitsBuilding(player.x,ny,10,9))player.y=clamp(ny,18,WORLD.h-18);else player.vy=0;
     if(moving)footBobTime+=dt*(keys.ShiftLeft?12.5:9.2);
   }
