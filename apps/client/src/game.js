@@ -2931,6 +2931,59 @@ function drawJet(v,night){
     for(const[lx,ly]of[[52,0],[-18,-12],[-18,12]]){localBox(F,lx,ly,1.4,1.4,3,10,'#4a5054');localBox(F,lx,ly,5,ly?3:2.4,0,4,'#181c1e');}
   }
 }
+// The Meridian Interceptor (v20.2): the experimental warp-drive test aircraft. A flat graphite
+// lifting body with a bubble canopy, a cropped delta with glowing leading edges, canards, twin
+// canted fins, two warp nacelles and the drive's ring round the tail, its field lit by the lever.
+// At speed the nacelles trail a plasma wake.
+const XP_GLOW = '#38e8ff';
+function drawInterceptor(v, night) {
+  const z = groundZ(v.x, v.y) + (v.alt || 0), body = rgbaColor(dentCol(v)), F = vehicleFrame(v, z), at = F.at, low = planeHeight(v) < 25;
+  const thr = v.thr || 0, sp = Math.abs(v.speed || 0), pulse = .5 + .5 * Math.sin(elapsed * (6 + 18 * thr)), panel = '#2c343c', glow = XP_GLOW;
+  const S = F.u, seg = (x0, x1, r0, r1, col, cap = false) => prismW(at(x0, 0, 15), at(x1, 0, 15), r0, r1, 10, S, col, null, 0, cap, 1.45);
+  // the lifting body, nose to tail, wider than it is deep
+  seg(86, 60, .7, 5.6, body); seg(60, 24, 5.6, 8.6, body); seg(24, -40, 8.6, 9.2, body); seg(-40, -74, 9.2, 6.4, panel, true);
+  ellipsoidW(at(36, 0, 20.4), F.f, F.r, 17, 5.6, 4.6, 12, 4, '#123a4a', 0, Math.PI / 2);   // the canopy
+  ellipsoidW(at(44, 0, 22.8), F.f, F.r, 5, 2.2, 1.2, 8, 2, '#5fb8d0', 0, Math.PI / 2);     // its glint
+  // the delta: top and underside, the leading edges lit
+  for (const sd of [-1, 1]) {
+    fp([at(26, sd * 8, 14.6), at(-60, sd * 9, 13.6), at(-70, sd * 46, 11.8), at(-52, sd * 46, 11.8)], body, F.wn(0, 0, 1));
+    fp([at(26, sd * 8, 13.2), at(-60, sd * 9, 12.2), at(-70, sd * 46, 10.6), at(-52, sd * 46, 10.6)], shade(v.color, .7), F.wn(0, 0, -1));
+    emitLevel = 170 + 85 * thr; fp([at(26, sd * 8, 14.75), at(-52, sd * 46, 11.95), at(-54.5, sd * 45.2, 11.95), at(23, sd * 8.2, 14.75)], glow, 1); emitLevel = 0;
+    fp([at(-52, sd * 46, 11.8), at(-70, sd * 46, 11.8), at(-72, sd * 47.5, 20), at(-60, sd * 47.5, 20)], panel, F.cly * sd > 0 ? 1 : .8);   // the tip fences
+    fp([at(60, sd * 6, 16.4), at(46, sd * 6, 16.4), at(42, sd * 19, 17.6), at(49, sd * 19, 17.6)], body, F.wn(0, 0, 1));                // canards
+    fp([at(-46, sd * 6.5, 21), at(-72, sd * 6.5, 21), at(-80, sd * 17, 41), at(-67, sd * 17, 41)], body, F.cly * sd > 0 ? 1 : .82);        // twin canted fins
+    emitLevel = 200; fp([at(-67, sd * 17, 41), at(-80, sd * 17, 41), at(-80.5, sd * 17.2, 42.2), at(-67.5, sd * 17.2, 42.2)], glow, 1); emitLevel = 0;
+    // a warp nacelle under each wing root: dark intake, body, the exhaust ring lit by the lever
+    prismW(at(-6, sd * 15, 10.5), at(-78, sd * 15, 10.5), 5.2, 6.2, 10, S, panel, null, 0, false);
+    prismW(at(-2, sd * 15, 10.5), at(-6, sd * 15, 10.5), 4.2, 5.2, 10, S, '#0c0f12', null, 0, true);
+    emitLevel = 140 + 115 * thr; prismW(at(-78, sd * 15, 10.5), at(-80.5, sd * 15, 10.5), 6.2, 5.2, 12, S, glow, null, 0, true); emitLevel = 0;
+    emitLevel = night ? 255 : 160; localBox(F, -10, sd * 12.9, 92, .35, 15, 16.2, glow); emitLevel = 0;   // the flank stripe
+  }
+  // the drive: a ring round the tail on four struts, its field pulsing faster as the lever comes up
+  { const cx = -88, R = 20, n = 24, P = k => { const a = k / n * Math.PI * 2; return at(cx, Math.cos(a) * R, 19 + Math.sin(a) * R * .8); };
+    emitLevel = Math.round(90 + 165 * (.35 + .65 * thr) * (.75 + .25 * pulse)); const rc = thr > .02 ? glow : '#5ab8c8';
+    for (let k = 0; k < n; k++) prismW(P(k), P(k + 1), 1.35, 1.35, 6, F.f, rc);
+    emitLevel = 0;
+    for (const sd of [-1, 1]) { prismW(at(-78, sd * 15, 12), P(sd > 0 ? n * .9 : n * .6), .8, .8, 5, F.f, panel); prismW(at(-78, sd * 15, 13), P(sd > 0 ? n * .1 : n * .4), .8, .8, 5, F.f, panel); }   // struts back from the nacelles
+    emitLevel = Math.round(60 + 140 * thr * (.7 + .3 * pulse)); fp([P(0), P(n / 4), P(n / 2), P(3 * n / 4)].map(q => q), `rgba(120,240,255,${(.08 + .14 * thr).toFixed(3)})`, 1); emitLevel = 0; }   // the field across it
+  // nav lights and a strobe
+  emitLevel = night ? 255 : 0;
+  localBox(F, -61, -46.5, 3, 1.4, 11.5, 13, night ? '#ff4a3a' : '#a84a3e'); localBox(F, -61, 46.5, 3, 1.4, 11.5, 13, night ? '#4aff7a' : '#4a8a5a');
+  if (night && (elapsed * 1.3) % 1 < .08) localBox(F, -74, 0, 2, 2, 22, 24, '#ffffff');
+  emitLevel = 0;
+  if (low) for (const [lx, ly] of [[52, 0], [-26, -15], [-26, 15]]) { localBox(F, lx, ly, 1.4, 1.4, 3, 9, '#4a5054'); localBox(F, lx, ly, 4.5, ly ? 3 : 2.4, 0, 4, '#181c1e'); }
+  // the plasma wake: two blades of light behind the nacelles, longer the faster it goes
+  if (sp > 1200) {
+    const L = Math.min(520, 40 + sp * .024), a0 = Math.min(.55, (sp - 1200) / 9000 + .12), col = `rgba(80,232,255,${a0.toFixed(3)})`, col2 = `rgba(200,250,255,${(a0 * .8).toFixed(3)})`;
+    emitLevel = 255;
+    for (const sd of [-1, 1]) {
+      fp([at(-80, sd * 15 - 4.4, 10.5), at(-80, sd * 15 + 4.4, 10.5), at(-80 - L, sd * 15 + .4, 10.5), at(-80 - L, sd * 15 - .4, 10.5)], col, 1);
+      fp([at(-80, sd * 15, 6.1), at(-80, sd * 15, 14.9), at(-80 - L, sd * 15, 10.9), at(-80 - L, sd * 15, 10.1)], col, 1);
+      fp([at(-80, sd * 15 - 1.4, 10.5), at(-80, sd * 15 + 1.4, 10.5), at(-80 - L * .45, sd * 15 + .2, 10.5), at(-80 - L * .45, sd * 15 - .2, 10.5)], col2, 1);
+    }
+    emitLevel = 0;
+  }
+}
 // A parachute over someone coming down: a striped canopy and its lines to the harness.
 function drawChute(x,y,z,a){
   const F=vehicleFrame({x,y,a,pitch:0,roll:0},z),at=F.at,R=34,top=z+0,n=8,cols=['#d9472f','#f2efe6'];
@@ -2967,6 +3020,7 @@ function drawVehicle(v,night,c,near){
 function drawVehicleBody(v,night,c,near){
   if(v.type==='plane'){drawPlane(v,night);return;}
   if(v.type==='jet'){drawJet(v,night);return;}
+  if(v.type==='interceptor'){drawInterceptor(v,night);return;}
   if(v.type==='heli'){drawCivHeli(v,night);return;}
   const sp=TYPES[v.type],L=sp.length,W=sp.width,fresh=v.z!==undefined||isAir(v.type),base=fresh?vehBaseRaw(v):groundZ(v.x,v.y);
   const F=vehicleFrame(fresh?v:{x:v.x,y:v.y,a:v.a},base);curHub=HUBS[v.wheel|0]||HUBS[0];
@@ -4928,9 +4982,9 @@ function drawFirstPersonOverlay(c){
   const vignette=ctx.createRadialGradient(cx,cy,Math.min(cw,ch)*.2,cx,cy,Math.max(cw,ch)*.72);vignette.addColorStop(.5,'rgba(0,0,0,0)');vignette.addColorStop(1,`rgba(0,0,0,${(.33+shake*.25).toFixed(3)})`);ctx.fillStyle=vignette;ctx.fillRect(0,0,cw,ch);
 }
 // ---- camera & frame ---------------------------------------------------------
-function eyeHeight(v){const t=v.type;return t==='jet'?40:t==='heli'?20:t==='plane'?26:t==='bus'?23.5:t==='truck'?24.5:t==='van'?19.5:t==='pickup'?18.5:15.5;}
+function eyeHeight(v){const t=v.type;return t==='interceptor'?26:t==='jet'?40:t==='heli'?20:t==='plane'?26:t==='bus'?23.5:t==='truck'?24.5:t==='van'?19.5:t==='pickup'?18.5:15.5;}
 function seatPoint(v,passenger=false){
-  const s=TYPES[v.type],fwd=v.type==='jet'?52:v.type==='heli'?22:isAir(v.type)?8:(v.type==='bus'?s.length*.38:v.type==='tow'?s.length*.2:s.length*.06),seat=isAir(v.type)?(v.type==='heli'?-5:0):s.width*(v.type==='bus'?.22:.18)*(passenger?1:-1);
+  const s=TYPES[v.type],fwd=v.type==='interceptor'?40:v.type==='jet'?52:v.type==='heli'?22:isAir(v.type)?8:(v.type==='bus'?s.length*.38:v.type==='tow'?s.length*.2:s.length*.06),seat=isAir(v.type)?(v.type==='heli'?-5:0):s.width*(v.type==='bus'?.22:.18)*(passenger?1:-1);
   const{f,r,u}=vehAxes(v),eye=eyeHeight(v),base=vehBaseRaw(v);
   return{x:v.x+f[0]*fwd+r[0]*seat+u[0]*eye,y:v.y+f[1]*fwd+r[1]*seat+u[1]*eye,z:base+f[2]*fwd+r[2]*seat+u[2]*eye};
 }
@@ -4979,7 +5033,7 @@ function desiredCameraPose(){
     const base=vehBaseRaw(v);
     focus={x:v.x,y:v.y,z:base+(isAir(v.type)?9:(v.type==='bus'?16:12))};
     heading=angleWrap(v.a+lookYaw);
-    if(v.type==='jet'){distance=420;height=120;shoulder=12;}else if(v.type==='heli'){distance=230;height=80;shoulder=8;}else if(isAir(v.type)){distance=285;height=88;shoulder=10;}
+    if(v.type==='jet'||v.type==='interceptor'){distance=420;height=120;shoulder=12;}else if(v.type==='heli'){distance=230;height=80;shoulder=8;}else if(isAir(v.type)){distance=285;height=88;shoulder=10;}
     else if(v.type==='bus'){distance=205;height=67;shoulder=12;}
     else if(v.type==='truck'||v.type==='tow'){distance=180;height=61;shoulder=12;}
     else{distance=148;height=52;shoulder=13;}
@@ -5024,7 +5078,13 @@ function desiredCameraPose(){
   const pitch=(desiredTargetY-ch*.405)/focal*Math.cos(orbitE)**2+Math.atan2(focus.z-z,d)-orbitRest;   // (from overhead the target sits mid-screen)
   return{x,y,z,yaw,pitch:clamp(pitch,-1.5,1.5),roll:0};
 }
+const camCarry={v:null,x:0,y:0,z:0};
 function updateCamera(dt){
+  // (v20.2) carried along by a fast vehicle's own motion (the Interceptor does 2 km/s): the smoothing
+  // below then only has the turns to follow, so the camera doesn't fall kilometres behind
+  {const v=viewVeh(),vz=v?(v.z??0)+(v.alt||0):0;
+    if(v&&camCarry.v===v){const w=smooth01((Math.abs(v.speed)-600)/1500);camera.x+=(v.x-camCarry.x)*w;camera.y+=(v.y-camCarry.y)*w;camera.z+=(vz-camCarry.z)*w;}
+    camCarry.v=v;if(v){camCarry.x=v.x;camCarry.y=v.y;camCarry.z=vz;}}
   const pose=desiredCameraPose();
   const follow=rideCam?14:cameraMode==='first'?(currentVehicle?40:18):(currentVehicle?9.5:7.5);
   const k=1-Math.exp(-dt*follow);
@@ -5229,11 +5289,11 @@ const POI_KIND = {
   garage: { label: 'GARAGES', icon: 'G', col: '#3fbf7a' }, gas: { label: 'GAS', icon: 'F', col: '#e8a83a' },
   dealer: { label: 'CAR DEALERS', icon: '$', col: '#5a9be6' }, diner: { label: 'DINERS', icon: 'D', col: '#e06a52' },
   station: { label: 'STATIONS', icon: 'R', col: '#a77ee0' }, airport: { label: 'AIRPORTS', icon: 'A', col: '#9aa8ae' },
-  race: { label: 'RACES', icon: '⚑', col: '#f4f4ee' }, jump: { label: 'JUMPS', icon: 'J', col: '#e0b640' }, pin: { label: 'PIN', icon: '•', col: '#46d2ff' }
+  race: { label: 'RACES', icon: '⚑', col: '#f4f4ee' }, jump: { label: 'JUMPS', icon: 'J', col: '#e0b640' }, pin: { label: 'PIN', icon: '•', col: '#46d2ff' }, interceptor: { label: 'INTERCEPTOR', icon: '✦', col: '#38e8ff' }
 };
 const BM_MIN = .009, BM_MAX = .55;   // (out: the city and its neighbours, ~15 km across; in: a block or two)
 let mapOpen = false, gps = null;
-const bm = { x: 0, y: 0, s: .03, drag: null, sel: null, pois: [], poiAt: -9, cats: { garage: 1, gas: 1, dealer: 1, diner: 1, station: 1, airport: 1, race: 1, jump: 0 }, listAt: -9, lakes: new Map() };
+const bm = { x: 0, y: 0, s: .03, drag: null, sel: null, pois: [], poiAt: -9, cats: { garage: 1, gas: 1, dealer: 1, diner: 1, station: 1, airport: 1, race: 1, jump: 0, interceptor: 1 }, listAt: -9, lakes: new Map() };
 const placeName = (x, y) => W.townAt(x, y) || W.regionName(x, y) || '';
 function gatherPois() {
   const o = viewVeh() || me, out = [], seen = new Set(), R = 60000, box = { x: o.x - R, y: o.y - R, w: 2 * R, h: 2 * R };
@@ -5245,6 +5305,7 @@ function gatherPois() {
   for (const S of W.settlementsNear(box, 0)) if (S.pads && S.pads.length) { const P = S.pads[0]; add('airport', `${S.name} airport`, P.x + P.w / 2, P.y + P.h / 2); }
   for (const R0 of RACES) add('race', R0.name || 'Race', R0.x, R0.y);
   for (const r of RAMPS) add('jump', r.name || 'Jump', r.x, r.y);
+  for (const v of vehicles) if (v.type === 'interceptor' && !v.hidden) add('interceptor', 'Meridian Interceptor', v.x, v.y);   // (v20.2) the warp-drive test aircraft
   out.sort((a, b) => a.d - b.d);
   return out;
 }
@@ -6169,11 +6230,18 @@ const radioPlayer = createRadioController({
 const musicIndex = fetch('/music/index.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : { files: [] }).then(j => radioPlayer.setLocalIndex(Array.isArray(j.files) ? j.files : [])).catch(() => radioPlayer.setLocalIndex([]));
 const panFor = (x, y) => { const c = activeCamera; if (!c) return 0; const dx = x - c.x, dy = y - c.y, d = Math.hypot(dx, dy) || 1; return clamp((-dx * c.sin + dy * c.cos) / d, -1, 1) * .8; };
 let sirenT = 0;
+const xpAudio = { v: null, sup: false };
 function updateAudio(dt) {
   radioPlayer.update();
   if (!sfx.ctx) return;
   const v = viewVeh(), live = gameStarted && !(paused && mode === 'offline');
-  if (v && live) { const s = TYPES[v.type]; sfx.engine(v.type, Math.abs(v.speed) / s.max, riding ? .2 : v.throttle || 0, true); }
+  { // (v20.2) the Interceptor: the drive spools up as you get in; a whoom as you go through Mach 1 (343 m/s), and back
+    const xp = v && live && v.type === 'interceptor' && !riding ? v : null, kmh = xp ? Math.abs(xp.speed) * KMH_PER_WORLD_SPEED : 0;
+    if (xp && xpAudio.v !== xp) sfx.warpUp(); xpAudio.v = xp;
+    if (kmh > 1235 && !xpAudio.sup) { xpAudio.sup = true; sfx.warpBoom(); } else if (kmh < 1100) xpAudio.sup = false;
+    let near = null; if (live) { const q = v || me; for (const o of vehicles) { if (o === v || o.type !== 'interceptor' || o.hidden || !(o.occupied || Math.abs(o.speed) > 5)) continue; const d = Math.hypot(o.x - q.x, o.y - q.y); if (d < 2500 && (!near || d < near.d)) near = { o, d }; } }
+    sfx.warpNear(near ? .05 * Math.max(0, 1 - near.d / 2500) ** 2 : 0, near ? Math.abs(near.o.speed) / TYPES.interceptor.max : 0, near ? panFor(near.o.x, near.o.y) : 0); }
+  if (v && live) { const s = TYPES[v.type]; sfx.engine(v.type, Math.abs(v.speed) / s.max, riding ? .2 : v.type === 'interceptor' ? v.thr || 0 : v.throttle || 0, true); }
   else sfx.engine(v ? v.type : 'compact', 0, 0, false);
   sfx.squeal(live && currentVehicle && !currentVehicle.air ? squealLevel : 0);
   const list = [];

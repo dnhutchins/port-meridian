@@ -67,13 +67,16 @@ export function createSim(opts = {}) {
   // ---------------------------------------------------------------- the streamed world
   const vehIds = idPool(), pedIds = idPool(), pedById = new Map(), pkMap = new Map();
   const woken = new Set();          // parked cars someone has moved this session (they never reappear at home)
+  const xpHome = new Map();         // (v20.2) the Meridian Interceptor (one, at Port Meridian): pk → its stand; flown back there when abandoned
   W.setVehicleIdAllocator(() => vehIds.take());
   function onUnit(kind, u) {
     if (kind === 'load') {
       for (const c of u.parked) {
+        if (c.xp && xpHome.has(c.pk) && vehicles.includes(xpHome.get(c.pk).v)) continue;   // (the Interceptor, flown off elsewhere)
         if (woken.has(c.pk) || pkMap.has(c.pk)) continue;
         const v = W.addVehicle(c.type, c.x, c.y, c.a, c.color);
         Object.assign(v, { pk: c.pk, unitKey: u.key, dormant: true, hx: c.x, hy: c.y, lotParked: !!c.lot }); initVehicleZ(v); pkMap.set(c.pk, v);
+        if (c.xp) { v.xp = { x: c.x, y: c.y, a: c.a }; xpHome.set(c.pk, { v, c, unitKey: u.key }); }   // (v20.2) the Interceptor: it goes home when it's left
         if (c.z !== undefined) { v.z = c.z; v.surf = 0; }   // parked up on a deck level
         if (c.drive) v.onDrive = true;                     // on a house's drive: it may pull out later
         if (c.sale) v.sale = Math.round((TYPE_PRICE[c.type] || 1500) * 1.1 / 10) * 10;   // on a dealer's forecourt
@@ -407,7 +410,7 @@ export function createSim(opts = {}) {
       if (v.air) { toast(P, 'Wait until you land.'); return; }
       if (Math.abs(v.speed) > 38) { toast(P, 'Slow down before getting out.'); return; }
       // step out beside it, at its level: on a roof, onto the roof if there's room
-      const s = TYPES[v.type], out = (v.type === 'jet' ? 40 : W.AIR.has(v.type) ? 22 : s.width * .5) + 16, vz = vehicleFloorZ(v);
+      const s = TYPES[v.type], out = (v.type === 'jet' || v.type === 'interceptor' ? 40 : W.AIR.has(v.type) ? 22 : s.width * .5) + 16, vz = vehicleFloorZ(v);
       const level = (x, y) => { const G = W.playerGround(x, y, vz); return G.g + G.surf; };
       const fits = (x, y, strict) => !W.solidAt(x, y, 10, 9, vz, 6) && (!strict || Math.abs(level(x, y) - vz) < 7);
       const spots = [-1, 1].map(side => ({ x: v.x + Math.cos(v.a + Math.PI / 2) * out * side, y: v.y + Math.sin(v.a + Math.PI / 2) * out * side }));
@@ -434,7 +437,8 @@ export function createSim(opts = {}) {
     if (v.z === undefined) initVehicleZ(v);
     P.vehicle = v; P.lastVehicle = v; v.occupied = true; v.driver = P.id; v.steer = 0; v.throttle = 0; v.speed = 0; v.vx = v.vy = 0; v.idleT = 0;
     P.x = v.x; P.y = v.y; hop(P);
-    if (v.type === 'heli') toast(P, 'Helicopter ready. Hold SPACE to lift off, W/S to fly, A/D to turn, X to come down. Hold E up there to bail out.');
+    if (v.type === 'interceptor') { v.thr = 0; toast(P, `Meridian Interceptor · warp drive online. W/S set the drive (up to ${Math.round(W.TYPES.interceptor.max * KMH_PER_WORLD_SPEED).toLocaleString('en-US')} km/h), hold SPACE to climb once you're rolling, Shift to brake. Hold E up there to bail out.`); }
+    else if (v.type === 'heli') toast(P, 'Helicopter ready. Hold SPACE to lift off, W/S to fly, A/D to turn, X to come down. Hold E up there to bail out.');
     else if (W.AIR.has(v.type)) { v.thr = 0; toast(P, `${W.specOf(v).label} ready. W/S set the throttle: push it up, roll down the runway, hold SPACE to climb past ${Math.round(W.AIR_SPEC[v.type].lift * KMH_PER_WORLD_SPEED)} km/h. Hold E up there to bail out.`); }
     else if (fromCop) toast(P, 'You drag the officer out and take the cruiser. H for the siren.');
     else if (v.sale && v.owner !== P.id) { v.saleHome = v.saleHome || { x: v.hx ?? v.x, y: v.hy ?? v.y }; toast(P, `Test drive: ${TYPES[v.type].label}, $${v.sale}. Buy it from the garage menu (J, 5), or bring it back.`); }
@@ -1561,6 +1565,21 @@ export function createSim(opts = {}) {
     for (const P of players.values()) { processPlayer(P, dt); if (P.rail) updateRail(P); }
     updateBots(dt);
     wakeDormant();
+    // the Interceptor, left away from its stand (or wrecked) with nobody near it for two minutes, is back on it
+    for (const [pk, H] of xpHome) {
+      let v = H.v;
+      if (!vehicles.includes(v)) {   // cleared away somewhere far off: a new one on the stand, if its airport is loaded
+        woken.delete(pk);
+        if (!W.loadedUnits().some(u => u.key === H.unitKey)) continue;
+        v = H.v = W.addVehicle('interceptor', H.c.x, H.c.y, H.c.a, H.c.color);
+        Object.assign(v, { pk, unitKey: H.unitKey, hx: H.c.x, hy: H.c.y, xp: { x: H.c.x, y: H.c.y, a: H.c.a } }); initVehicleZ(v); pkMap.set(pk, v); woken.add(pk); broadcast(spawnMsg(v));
+        continue;
+      }
+      const away = Math.hypot(v.x - v.xp.x, v.y - v.xp.y) > 40 || v.damage > .05 || (v.alt || 0) > 1;
+      if (v.driver || v.occupied || !away || !farFromPlayers(v.x, v.y, 1500)) { v.xpT = 0; continue; }
+      v.xpT = (v.xpT || 0) + dt;
+      if (v.xpT > 120) { Object.assign(v, { x: v.xp.x, y: v.xp.y, a: v.xp.a, speed: 0, vx: 0, vy: 0, thr: 0, throttle: 0, alt: 0, pitch: 0, roll: 0, damage: 0, body: 0, xpT: 0 }); v.z = undefined; initVehicleZ(v); v.reset = ((v.reset || 0) + 1) & 255; }
+    }
     updateTraffic(dt); updatePeds(dt); updateLooseVehicles(dt);
     // traffic more than 400 m from every player tilts every fourth tick (staggered); its height still follows the ground each tick
     tiltTick = (tiltTick + 1) & 3;

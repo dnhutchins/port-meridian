@@ -2610,7 +2610,10 @@ const TYPES={
   plane:{label:'Meridian Skyhopper',class:'SINGLE-ENGINE AIRCRAFT',max:520,acc:170,turn:1.15,mass:1.5,color:'#e2e7e8',length:83,width:110,cruise:0},
   // a light business jet, 15 m long, 13.5 m span; and a five-seat helicopter, 11 m long, 10 m rotor
   jet:{label:'Meridian Swift',class:'BUSINESS JET',max:1150,acc:150,turn:.85,mass:3,color:'#eef0f0',length:150,width:136,cruise:0},
-  heli:{label:'Meridian Kestrel',class:'HELICOPTER',max:340,acc:160,turn:1.7,mass:1.4,color:'#c23b32',length:110,width:26,cruise:0}
+  heli:{label:'Meridian Kestrel',class:'HELICOPTER',max:340,acc:160,turn:1.7,mass:1.4,color:'#c23b32',length:110,width:26,cruise:0},
+  // (v20.2) the experimental warp-drive test aircraft: 17 m, 9 m across its delta, 2,000 m/s (7,200 km/h).
+  // There's one, always, on the apron at Port Meridian's airport, and nowhere else.
+  interceptor:{label:'Meridian Interceptor',class:'EXPERIMENTAL WARP DRIVE',max:20000,acc:2600,turn:1.15,mass:3,color:'#1f252c',length:170,width:90,cruise:0}
 };
 // Aircraft. Their height is v.alt above the ground (or the roof) under them; fixed-wing ones
 // have a throttle lever (v.thr, set with W/S and left there). Speeds in units/s, rates per second.
@@ -2622,11 +2625,12 @@ const TYPES={
 export const JET_DARK='#2b343b';
 export const FAST_JET={...TYPES.jet,label:'Meridian Shadow',class:'FAST BUSINESS JET',max:1722,acc:290};
 export const specOf=v=>v.type==='jet'&&v.color===JET_DARK?FAST_JET:TYPES[v.type];
-const AIR=new Set(['plane','jet','heli']),WINGS=new Set(['plane','jet']);
+const AIR=new Set(['plane','jet','heli','interceptor']),WINGS=new Set(['plane','jet','interceptor']);
 const AIR_SPEC={
   plane:{lever:.5,lift:110,stall:90,climb:72,dive:78,ceiling:2500,drag:55,r:30},
   jet:{lever:.35,lift:250,stall:200,climb:118,dive:125,ceiling:3800,drag:70,r:40},
-  heli:{climb:62,dive:70,ceiling:2500,r:28}
+  heli:{climb:62,dive:70,ceiling:2500,r:28},
+  interceptor:{lever:.45,lift:260,stall:210,climb:320,dive:340,ceiling:3900,drag:2400,r:40}   // (it sheds speed hard when you pull the lever back: a warp field, not a turbine)
 };
 const ALT_MAX=4000;   // the snapshot carries altitude in eighths of a unit in 16 bits
 const PAINT=['#e0e4e0','#b5c2c2','#d16b58','#5c8490','#d3b66e','#738b82','#a2a5ab','#2f3a40','#8a4b5c','#3d6e5a'];
@@ -2664,7 +2668,10 @@ function seedParked(S){
     // where the plan parks them: light aircraft and business jets on the apron, noses toward the
     // taxiway, and (at an international airport) jets at the piers' stands; the runways are clear
     const out=airport.flip?Math.PI/2:-Math.PI/2,head={out,in:-out,e:0,w:Math.PI};
+    // (v20.2) Port Meridian's own airport keeps the Meridian Interceptor on its first jet stand
+    const xp=S.spawn?UNIT.S.air.spots.find(q=>q.type==='jet'):null;
     for(const q of UNIT.S.air.spots){const p=apR(q.dx,q.dy);
+      if(q===xp){parkCar('interceptor',p.x,p.y,head[q.a],TYPES.interceptor.color,{xp:true});continue;}
       parkCar(q.type,p.x,p.y,head[q.a],q.type==='jet'?pick(['#eef0f0','#e8e4da','#dfe6ea',JET_DARK],rand):pick(['#e2e7e8','#e9e2d1','#d9e1e6','#f0e6c8'],rand));}
     for(const[k,P]of airport.pads.entries()){if(k===0||rand()<.85)parkCar('heli',P.x+P.w/2,P.y+P.h/2,Math.PI/2,pick(['#c23b32','#2f5d8a','#e8c547','#eef0f0','#2f3a40','#3f7a52'],rand));}
   }
