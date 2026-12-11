@@ -1,5 +1,13 @@
 # Changelog
 
+## v20.4 — The Interceptor, tamed
+
+- **The Meridian Interceptor tops out at 2,048 km/h** (was 7,200).
+- **Below 200 m it flies like the black jet.** It goes no faster than the jet's 620 km/h, and builds speed at the jet's rate. Climb above 200 m (over the ground or roof below) and the warp field opens: it pulls on up to 2,048 km/h.
+- **Dipping below 200 m keeps whatever speed you have.** It just won't gain more down there, and the throttle still slows it as before.
+- The HUD says which you're in (WARP FIELD FURLED · BELOW 200M, or WARP FIELD OPEN), and the drive ring burns dimmer while the field is furled.
+- Above 200 m it now takes about 5 s from 620 to 2,048 km/h. Pulled back, it sheds speed a little more gently.
+- Protocol 43 (the flight model changed: client and server must match). Tests: `interceptor.test.mjs` 6.
 ## v20.3 — Smooth flight
 
 - **Fixed: the camera bobbing up and down in flight.** An aircraft's `alt` is its height over the land below it; the physics keeps its true height steady by changing `alt` as the land rises and falls.

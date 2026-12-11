@@ -2963,7 +2963,8 @@ function drawInterceptor(v, night) {
   }
   // the drive: a ring round the tail on four struts, its field pulsing faster as the lever comes up
   { const cx = -88, R = 20, n = 24, P = k => { const a = k / n * Math.PI * 2; return at(cx, Math.cos(a) * R, 19 + Math.sin(a) * R * .8); };
-    emitLevel = Math.round(90 + 165 * (.35 + .65 * thr) * (.75 + .25 * pulse)); const rc = thr > .02 ? glow : '#5ab8c8';
+    const open = planeHeight(v) >= W.AIR_SPEC.interceptor.low.h ? 1 : .55;   // (furled below 200 m: dimmer)
+    emitLevel = Math.round((90 + 165 * (.35 + .65 * thr) * (.75 + .25 * pulse)) * open); const rc = thr > .02 ? glow : '#5ab8c8';
     for (let k = 0; k < n; k++) prismW(P(k), P(k + 1), 1.35, 1.35, 6, F.f, rc);
     emitLevel = 0;
     for (const sd of [-1, 1]) { prismW(at(-78, sd * 15, 12), P(sd > 0 ? n * .9 : n * .6), .8, .8, 5, F.f, panel); prismW(at(-78, sd * 15, 13), P(sd > 0 ? n * .1 : n * .4), .8, .8, 5, F.f, panel); }   // struts back from the nacelles
@@ -5773,7 +5774,7 @@ function updateHUD(dt) {
   else if (v) {
     setText('vehName', (v.owner === me.id || v.owned && status.owned === v.id ? '★ ' : '') + W.specOf(v).label.toUpperCase());
     const bar = eHold ? '▮'.repeat(Math.ceil(eHold.t / BAIL_HOLD * 6)).padEnd(6, '▯') : '';
-    setText('vehSub', eHold ? `HOLD E · BAILING OUT ${bar}` : v.air ? `AIRBORNE · ${(v.airT || 0).toFixed(1)}s` : W.specOf(v).class + (isAir(v.type) ? ` · ALT ${Math.round(v.alt * WORLD_TO_METERS)}M` + (W.WINGS.has(v.type) ? ` · THR ${Math.round((v.thr || 0) * 100)}%` : '') : ` · ENGINE ${Math.round(clamp(1 - v.damage, 0, 1) * 100)}% · BODY ${Math.round(clamp(1 - (v.body || 0), 0, 1) * 100)}%`));
+    setText('vehSub', eHold ? `HOLD E · BAILING OUT ${bar}` : v.air ? `AIRBORNE · ${(v.airT || 0).toFixed(1)}s` : (v.type === 'interceptor' ? (planeHeight(v) < W.AIR_SPEC.interceptor.low.h ? 'WARP FIELD FURLED · BELOW 200M' : 'WARP FIELD OPEN') : W.specOf(v).class) + (isAir(v.type) ? ` · ALT ${Math.round(v.alt * WORLD_TO_METERS)}M` + (W.WINGS.has(v.type) ? ` · THR ${Math.round((v.thr || 0) * 100)}%` : '') : ` · ENGINE ${Math.round(clamp(1 - v.damage, 0, 1) * 100)}% · BODY ${Math.round(clamp(1 - (v.body || 0), 0, 1) * 100)}%`));
   } else if (me.inside && me.inside.I) {   // (v20.0) inside: what's here, and what E does
     const I = me.inside.I, till = W.atTill(I, me.ix, me.iy), out = W.atExit(I, me.ix, me.iy);
     setText('vehName', I.label); setText('vehSub', till ? 'E · HOLD UP THE TILL (2 STARS)' : out ? 'E OR WALK OUT · LEAVE' : 'WASD TO WALK · OUT BY THE DOOR');

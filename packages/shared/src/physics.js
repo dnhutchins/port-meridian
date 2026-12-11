@@ -134,9 +134,12 @@ export function stepVehicle(v, cmd, dt, hooks) {
     if (forward > 0) v.thr = Math.min(1, (v.thr || 0) + A.lever * dt);
     else if (forward < 0) v.thr = Math.max(0, (v.thr || 0) - A.lever * dt);
     v.throttle = v.thr || 0;
-    const target = (v.thr || 0) * s.max;
+    let target = (v.thr || 0) * s.max, acc = s.acc;
+    if (A.low && (v.alt || 0) - planeFloor(v.x, v.y) < A.low.h) {   // (v20.4) near the ground: no faster than its low limit, but it keeps what it has
+      acc = A.low.acc; target = Math.min(target, Math.max(A.low.max, Math.min(v.speed, target)));
+    }
     if (!flying && !(v.thr > 0) && forward < 0) v.speed = Math.max(-45, v.speed - 220 * dt);   // wheel brakes, then a slow reverse taxi
-    else if (v.speed < target) v.speed = Math.min(target, v.speed + s.acc * dt);
+    else if (v.speed < target) v.speed = Math.min(target, v.speed + acc * dt);
     else v.speed = Math.max(target, v.speed - A.drag * (flying ? 1 : 2.5) * dt);
     if (cmd.run) v.speed *= Math.exp(-dt * 1.6);
     const steerFactor = .2 + Math.min(1, Math.abs(v.speed) / 210) * .8;

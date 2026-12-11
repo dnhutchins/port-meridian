@@ -2611,9 +2611,9 @@ const TYPES={
   // a light business jet, 15 m long, 13.5 m span; and a five-seat helicopter, 11 m long, 10 m rotor
   jet:{label:'Meridian Swift',class:'BUSINESS JET',max:1150,acc:150,turn:.85,mass:3,color:'#eef0f0',length:150,width:136,cruise:0},
   heli:{label:'Meridian Kestrel',class:'HELICOPTER',max:340,acc:160,turn:1.7,mass:1.4,color:'#c23b32',length:110,width:26,cruise:0},
-  // (v20.2) the experimental warp-drive test aircraft: 17 m, 9 m across its delta, 2,000 m/s (7,200 km/h).
+  // (v20.2) the experimental warp-drive test aircraft: 17 m, 9 m across its delta, 2,048 km/h (v20.4).
   // There's one, always, on the apron at Port Meridian's airport, and nowhere else.
-  interceptor:{label:'Meridian Interceptor',class:'EXPERIMENTAL WARP DRIVE',max:20000,acc:2600,turn:1.15,mass:3,color:'#1f252c',length:170,width:90,cruise:0}
+  interceptor:{label:'Meridian Interceptor',class:'EXPERIMENTAL WARP DRIVE',max:5689,acc:900,turn:1.15,mass:3,color:'#1f252c',length:170,width:90,cruise:0}
 };
 // Aircraft. Their height is v.alt above the ground (or the roof) under them; fixed-wing ones
 // have a throttle lever (v.thr, set with W/S and left there). Speeds in units/s, rates per second.
@@ -2630,7 +2630,10 @@ const AIR_SPEC={
   plane:{lever:.5,lift:110,stall:90,climb:72,dive:78,ceiling:2500,drag:55,r:30},
   jet:{lever:.35,lift:250,stall:200,climb:118,dive:125,ceiling:3800,drag:70,r:40},
   heli:{climb:62,dive:70,ceiling:2500,r:28},
-  interceptor:{lever:.45,lift:260,stall:210,climb:320,dive:340,ceiling:3900,drag:2400,r:40}   // (it sheds speed hard when you pull the lever back: a warp field, not a turbine)
+  // (it sheds speed hard when you pull the lever back: a warp field, not a turbine. Below 200 m over the
+  // ground the field stays furled (v20.4): it flies like the black jet, up to its 620 km/h at its pull; above
+  // that it opens up to 2,048 km/h. Dropping below 200 m keeps whatever speed you have.)
+  interceptor:{lever:.45,lift:260,stall:210,climb:320,dive:340,ceiling:3900,drag:1300,r:40,low:{h:2000,max:FAST_JET.max,acc:FAST_JET.acc}}
 };
 const ALT_MAX=4000;   // the snapshot carries altitude in eighths of a unit in 16 bits
 const PAINT=['#e0e4e0','#b5c2c2','#d16b58','#5c8490','#d3b66e','#738b82','#a2a5ab','#2f3a40','#8a4b5c','#3d6e5a'];
