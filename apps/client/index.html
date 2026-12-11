@@ -68,6 +68,20 @@
     <div class="bmzoom"><button id="bmIn" aria-label="Zoom in">+</button><button id="bmOut" aria-label="Zoom out">−</button><button id="bmMe" aria-label="Centre on me">◎</button></div>
   </div>
 
+  <div class="relay-overlay hidden" id="relayPuzzle" role="dialog" aria-modal="true" aria-labelledby="relayPuzzleTitle">
+    <section class="relay-console">
+      <div class="relay-head"><span>PORT MERIDIAN · MUNICIPAL UTILITIES</span><button class="radiobutton" id="relayPuzzleClose" aria-label="Close relay console">×</button></div>
+      <div class="relay-title"><div><div class="relay-kicker">FIELD SERVICE INTERFACE / NODE 04</div><h2 id="relayPuzzleTitle">EMERGENCY FEED ROUTING</h2></div><span class="relay-live"><i></i> LOCAL CONTROL</span></div>
+      <p class="relay-copy">The cabinet is intact, but the bypass matrix was left disconnected. Rotate the couplers to route the emergency feed into the municipal bus. Every live connector must mate cleanly.</p>
+      <div class="relay-status"><span>LINE CONTINUITY</span><strong id="relayPuzzleStatus">SIGNAL OPEN · ROUTE THE EMERGENCY FEED</strong></div>
+      <div class="relay-boardframe"><div class="relay-grid" id="relayPuzzleGrid"></div></div>
+      <div class="relay-foot">
+        <div><span id="relayPuzzleHint">Rotate the couplers until every live end mates from IN to OUT.</span><small>CLICK / SPACE ROTATE · ARROWS SELECT · ESC CLOSE</small></div>
+        <button class="relay-confirm" id="relayPuzzleConfirm" disabled>ENERGIZE CIRCUIT</button>
+      </div>
+    </section>
+  </div>
+
   <div class="actmenu panel hidden" id="actMenu">
     <div class="actmenu-head"><span id="actMenuTitle">ACTIVITIES</span><button class="radiobutton" id="actMenuClose" aria-label="Close">×</button></div>
     <div id="actMenuBody"></div>
