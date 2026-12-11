@@ -9,16 +9,37 @@ import { writeVehicle, writeSelf, selfBytes, decodeSnapshot, writeHeader, HEADER
 // them, always at Port Meridian's airport, and nowhere else.
 W.buildWorld('harbor-falcon-42', { render: false });
 
-test('interceptor: flat out at 2,000 m/s (7,200 km/h), and it sheds speed when the lever comes back', () => {
-  const v = { type: 'interceptor', color: W.TYPES.interceptor.color, x: 0, y: -400000, a: 0, speed: 900, vx: 900, vy: 0, z: undefined, alt: 2000, damage: 0, throttle: 0, steer: 0, thr: 1 };
-  for (let i = 0; i < 30 * 30; i++) stepVehicle(v, { f: 1 }, 1 / 30);
-  const kmh = v.speed * KMH_PER_WORLD_SPEED;
-  assert.ok(kmh > 7100 && kmh <= 7201, `top speed ${kmh.toFixed(0)} km/h`);
-  assert.ok(v.speed / 10 > 1990, 'about 2,000 m/s');
+const fly = (alt, speed = 900) => ({ type: 'interceptor', color: W.TYPES.interceptor.color, x: 0, y: -400000, a: 0, speed, vx: speed, vy: 0, z: undefined, alt, damage: 0, throttle: 0, steer: 0, thr: 1 });
+const kmh = v => v.speed * KMH_PER_WORLD_SPEED, secs = (v, n, cmd = { f: 1 }) => { for (let i = 0; i < 30 * n; i++) stepVehicle(v, cmd, 1 / 30); };
+
+test('interceptor: above 200 m, flat out at 2,048 km/h; it sheds speed when the lever comes back', () => {
+  const v = fly(3500); secs(v, 12);
+  assert.ok(kmh(v) > 2040 && kmh(v) <= 2049, `top speed ${kmh(v).toFixed(0)} km/h`);
   for (let i = 0; i < 30 * 8 && v.thr > 0; i++) stepVehicle(v, { f: -1 }, 1 / 30);
-  for (let i = 0; i < 30 * 6; i++) stepVehicle(v, { f: 0 }, 1 / 30);
-  assert.ok(v.speed * KMH_PER_WORLD_SPEED < 2000, `drive off: down to ${(v.speed * KMH_PER_WORLD_SPEED).toFixed(0)} km/h within seconds`);
+  secs(v, 3, { f: 0 });
+  assert.ok(kmh(v) < 700, `drive off: down to ${kmh(v).toFixed(0)} km/h within seconds`);
   assert.equal(W.specOf(v).label, 'Meridian Interceptor');
+});
+
+test('interceptor: below 200 m it flies like the black jet (620 km/h, its pull); climbing out opens it up', () => {
+  const v = fly(900), jet = W.FAST_JET, jk = jet.max * KMH_PER_WORLD_SPEED;
+  secs(v, 2); const early = kmh(v);
+  const b = { type: 'jet', color: W.JET_DARK, x: 0, y: -400000, a: 0, speed: 900, vx: 900, vy: 0, z: undefined, alt: 900, damage: 0, throttle: 0, steer: 0, thr: 1 }; secs(b, 2);
+  assert.ok(Math.abs(early - kmh(b)) < 3, `the same pull as the black jet: ${early.toFixed(0)} vs ${kmh(b).toFixed(0)} km/h after 2 s`);
+  secs(v, 20);
+  assert.ok(Math.abs(kmh(v) - jk) < 2, `low down it tops out at the jet's ${jk.toFixed(0)} km/h (${kmh(v).toFixed(0)})`);
+  v.alt = 2600; secs(v, 8);
+  assert.ok(kmh(v) > 2000, `over 200 m it goes on up: ${kmh(v).toFixed(0)} km/h`);
+});
+
+test('interceptor: dipping below 200 m keeps the speed you have (it just won’t gain any)', () => {
+  const v = fly(3500); secs(v, 12); const top = kmh(v);
+  v.alt = 1200; secs(v, 15);
+  assert.ok(Math.abs(kmh(v) - top) < 1, `still ${kmh(v).toFixed(0)} km/h (was ${top.toFixed(0)}) after 15 s down low`);
+  // and the lever still slows it, down to (and below) the jet's limit
+  for (let i = 0; i < 30 * 8 && v.thr > .2; i++) stepVehicle(v, { f: -1 }, 1 / 30);
+  secs(v, 6, { f: 0 });
+  assert.ok(kmh(v) < 500, `lever back: ${kmh(v).toFixed(0)} km/h`);
 });
 
 test('interceptor: one, on a stand at Port Meridian’s airport; no other airport has one', () => {
