@@ -4,6 +4,14 @@ import * as W from '../src/world.js';
 import { createRegionalPowerState, restoreCivicRelay, powerSummary } from '../src/power.js';
 import { createCampaignProgress, advanceCampaignProgress, campaignSummary } from '../src/campaign.js';
 import { createSim } from '../src/sim.js';
+import { genInterior, interiorBlocked } from '../src/interiors.js';
+
+test('small office interiors get a walkable utility closet fallback', () => {
+  const I = genInterior({ kind: 'office', L: 70, D: 90, seed: 77123, utilityCloset: true });
+  assert.ok(I.utilityCloset, 'the small office should still receive a service closet');
+  assert.equal(interiorBlocked(I, I.utilityCloset.interaction.x, I.utilityCloset.interaction.y, 5), false,
+    'the interaction point remains walkable');
+});
 
 test('regional power is deterministic and keeps the corporate diversion private', () => {
   W.buildWorld('blackout-seed-21', { render: false });

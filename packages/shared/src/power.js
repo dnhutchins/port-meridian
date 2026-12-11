@@ -13,7 +13,12 @@ function selectRelaySite(worldSeed, spawn, roll) {
   // Downtown is preferred strictly; smaller generated settlements use the same
   // central business-area classification for their high-street blocks.
   const downtown = offices.filter(b => W.areaKind(b.x + b.w / 2, b.y + b.h / 2) === 'downtown');
-  const choices = (downtown.length ? downtown : offices).slice().sort((a, b) => a.id - b.id);
+  const downtownIds = new Set(downtown.map(b => b.id));
+  const choices = [...downtown, ...offices.filter(b => !downtownIds.has(b.id))]
+    .sort((a, b) => {
+      const ad = downtownIds.has(a.id), bd = downtownIds.has(b.id);
+      return ad === bd ? a.id - b.id : ad ? -1 : 1;
+    });
   if (!choices.length) return null;
 
   const start = roll % choices.length;

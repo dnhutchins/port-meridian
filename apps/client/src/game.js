@@ -326,9 +326,14 @@ function reconcileSelf(s) {
   const v = me.vehicle, bx = v ? v.x : me.x, by = v ? v.y : me.y;
   me.x = S.x; me.y = S.y; me.a = S.a; me.vx = S.vx; me.vy = S.vy; me.z = S.z; me.vz = S.vz; me.riding = S.riding; me.frozen = S.frozen; me.chute = S.chute;
   if (S.inside) {   // (v20.0) inside a building: the same rooms the server built, from the same building
-    if (!me.inside || me.inside.id !== S.inside.id) { const b = W.buildingById(S.inside.id, S.x, S.y), I = b && W.interiorFor(b, {
-       utilityCloset: b.id === status.campaign?.relay?.buildingId
-     }); me.inside = I ? { id: S.inside.id, b, I } : null; hard = true; }
+    const relayOffice = S.inside.id === status.campaign?.relay?.buildingId;
+    if (!me.inside || me.inside.id !== S.inside.id) {
+      const b = W.buildingById(S.inside.id, S.x, S.y), I = b && W.interiorFor(b, { utilityCloset: relayOffice });
+      me.inside = I ? { id: S.inside.id, b, I } : null; hard = true;
+    } else if (relayOffice && !me.inside.I?.utilityCloset) {
+      const b = me.inside.b || W.buildingById(S.inside.id, S.x, S.y), I = b && W.interiorFor(b, { utilityCloset: true });
+      if (b && I) { me.inside = { ...me.inside, b, I }; hard = true; }
+    }
     me.ix = S.inside.ix; me.iy = S.inside.iy; me.ia = S.inside.ia; me.ivx = S.inside.ivx; me.ivy = S.inside.ivy;
   } else if (me.inside) { me.inside = null; hard = true; }
   if (v && S.vehicle) restoreVehicleState(v, S.vehicle);
@@ -5669,6 +5674,7 @@ function renderInterior(dt) {
     ctx.beginPath(); ctx.moveTo(q.x, q.y - 3.2 * s); ctx.lineTo(q.x + 2.6 * s, q.y);
     ctx.lineTo(q.x, q.y + 3.2 * s); ctx.lineTo(q.x - 2.6 * s, q.y); ctx.closePath(); ctx.fill();
     ctx.globalAlpha = active ? .75 : .35;
+    ctx.globalAlpha = 1;
   }
   // over the picture: the till marker, names, and the edges darkened
   if (I.till) { const q = proj3(I.till.x, I.till.y - 16, 30 + Math.sin(elapsed * 4) * 1.2), s = ISO.k; ctx.globalAlpha = W.atTill(I, px, py) ? 1 : .55; ctx.fillStyle = '#ffd24a';
@@ -5831,7 +5837,11 @@ function updateHUD(dt) {
   } else {
     const n = nearbyVehicle();
     const door = !n || Math.hypot(n.x - me.x, n.y - me.y) > 30 ? W.doorAt(me.x, me.y, 16, me.z) : null, dk = door && W.interiorKindOf(door);
-    if (door) { setText('vehName', (W.INTERIOR_KINDS[dk]?.label || 'BUILDING')); setText('vehSub', status.wanted ? 'NOT WITH THE COPS ON YOUR TAIL' : 'E · GO INSIDE'); }
+    if (door) {
+      const relayOffice = campaign?.target?.buildingId === door.id;
+      setText('vehName', relayOffice ? 'MUNICIPAL RELAY SITE' : (W.INTERIOR_KINDS[dk]?.label || 'BUILDING'));
+      setText('vehSub', status.wanted ? 'NOT WITH THE COPS ON YOUR TAIL' : relayOffice ? 'E · ENTER OFFICE · RELAY IN BACK CLOSET' : 'E · GO INSIDE');
+    }
     else if (n) { setText('vehName', n.sale && !n.owned ? 'FOR SALE' : 'VEHICLE NEARBY'); setText('vehSub', n.sale && !n.owned ? `E · TEST DRIVE ${TYPES[n.type].label.toUpperCase()} · $${n.sale}` : `E · ${n.ai || n.occupied ? 'JACK' : 'ENTER'} ${n.police ? 'POLICE ' : ''}${TYPES[n.type].label.toUpperCase()}`); }
     else { setText('vehName', 'ON FOOT'); setText('vehSub', 'PEDESTRIAN · EXPLORE'); }
   }

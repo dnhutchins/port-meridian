@@ -934,7 +934,10 @@ export function createSim(opts = {}) {
     const post = W.doorPost(b);
     P.inside = { id: b.id, b, I }; P.x = post.inX; P.y = post.inY; P.vx = P.vy = 0;
     P.ix = I.spawn.x; P.iy = I.spawn.y; P.ia = I.spawn.a; P.ivx = P.ivy = 0; hop(P);
-    toast(P, I.shop ? (campaignMode ? `${I.label} · The counter is closed. Walk out the door to leave.` : `${I.label} · E at the counter holds up the till. Walk out the door to leave.`) : `${I.label} · Walk out the door to leave.`);
+    toast(P, isRelayOffice
+      ? `${I.label} · The municipal relay is concealed in a back service closet. Search the private rooms.`
+      : I.shop ? (campaignMode ? `${I.label} · The counter is closed. Walk out the door to leave.` : `${I.label} · E at the counter holds up the till. Walk out the door to leave.`)
+      : `${I.label} · Walk out the door to leave.`);
   }
   function leaveBuilding(P) {
     const b = P.inside.b, post = W.doorPost(b);

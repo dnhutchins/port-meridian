@@ -389,8 +389,8 @@ function installUtilityCloset(B) {
     // Smaller office shells may have no private rooms. Carve a compact closet
     // into a back corner of the open floor and give it a proper doorway.
     const O = B.rooms.find(q => q.kind === 'open');
-    if (!O || O.w < 42 || O.h < 36) return null;
-    R = { x: O.x + 5, y: O.y + 5, w: 32, h: 27, kind: 'utility', floor: '#737d80', pattern: 'concrete' };
+    if (!O || O.w < 42 || O.h < 42) return null;
+    R = { x: O.x + 5, y: O.y + 5, w: 32, h: 34, kind: 'utility', floor: '#737d80', pattern: 'concrete' };
     B.items = B.items.filter(it => !overlap(it, R));
     B.people = B.people.filter(p => !inside(R, p.x, p.y));
     const mid = R.x + R.w / 2;
