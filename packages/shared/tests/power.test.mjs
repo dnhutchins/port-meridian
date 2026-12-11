@@ -48,6 +48,11 @@ test('campaign progression grants network access after relay restoration', () =>
   assert.equal(advanceCampaignProgress(p, 'civic-relay-restored'), true);
   assert.equal(advanceCampaignProgress(p, 'civic-relay-restored'), false);
   assert.equal(p.step, 'trace-regional-feeder');
+  const restoredPower = { ...network, state: 'emergency', label: 'EMERGENCY POWER',
+    relay: { ...network.relay, restored: true } };
+  const completedView = campaignSummary(p, restoredPower);
+  assert.equal(completedView.target, null, 'the completed relay is no longer an active objective');
+  assert.equal(completedView.relay.restored, true, 'the physical relay remains represented after completion');
   assert.ok(p.access.includes('municipal-network'));
   assert.ok(p.equipment.includes('basic-grid-interface'));
   assert.equal(campaignSummary(p, { ...network, state: 'emergency', label: 'EMERGENCY POWER' }).target, null);
@@ -117,8 +122,9 @@ test('out-of-range saved relay coordinates are rebased without losing restored p
   staleSave.relay.x += 4_790_355_205;
   staleSave.relay.y -= 4_790_355_205;
   const migrated = createRegionalPowerState('blackout-seed-21', W.SPAWN, staleSave);
-  assert.ok(Math.hypot(migrated.relay.x - W.SPAWN.x, migrated.relay.y - W.SPAWN.y) < 3000,
-    'stale relay coordinates are rebased near Port Meridian');
+  const distance = Math.hypot(migrated.relay.x - W.SPAWN.x, migrated.relay.y - W.SPAWN.y);
+  assert.ok(distance >= 4200 && distance <= 14000,
+    'stale relay coordinates are rebased to the new civic worksite, away from spawn');
   assert.equal(migrated.version, 2, 'legacy placements migrate to the v2 site format');
   assert.equal(migrated.relay.restored, true, 'relay completion is preserved');
   assert.equal(powerSummary(migrated).state, 'emergency', 'regional services retain their restored state');
