@@ -8,6 +8,7 @@
 - Campaign state persists in SQLite or the JSON fallback online, and in the browser's per-seed solo save.
 - Campaign mode retires races, getaways, derby, taxi, courier/diner delivery, hold-ups, and wanted stars from the default player path. The world, vehicles, people, interiors, repair/recovery, map, transit, aircraft, networking, and multiplayer foundations remain.
 - The client HUD communicates grid state and the current directive; the rendered world dims during blackout and brightens to emergency-power levels after relay restoration.
+- The first relay is activated through a deterministic wire-routing console: rotate the couplers to connect the emergency feed to the municipal bus. The simulation validates the completed circuit before restoring power, offline and online.
 - Protocol 43 and generator 34 remain unchanged: the binary snapshot format and procedural world fingerprint are not changed by this first slice.
 
 
