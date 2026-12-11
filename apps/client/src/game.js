@@ -6239,7 +6239,7 @@ function renderRelayPuzzle() {
       : '<path d="M28 28 L28 6 M28 28 L50 28"/>';
     const terminal = index === start ? '<span class="relay-terminal">IN</span>' : index === end ? '<span class="relay-terminal">OUT</span>' : '';
     return `<button class="relay-tile relay-${tile.kind}${index === selected ? ' selected' : ''}${index === start || index === end ? ' terminal' : ''}" data-i="${index}" aria-label="Connector ${index + 1}, rotated ${rotations[index] * 90} degrees" aria-pressed="${index === selected}" ${awaiting ? 'disabled' : ''}>
-      <svg viewBox="0 0 56 56" aria-hidden="true" style="--rot:${rotations[index]}"><g>${shape}<circle cx="28" cy="28" r="4.5"/></g></svg>${terminal}
+      <svg viewBox="0 0 56 56" aria-hidden="true" style="--rot:${rotations[index] * 90}deg"><g>${shape}<circle cx="28" cy="28" r="4.5"/></g></svg>${terminal}
     </button>`;
   }).join('');
   const solved = relayPuzzleIsSolved();
