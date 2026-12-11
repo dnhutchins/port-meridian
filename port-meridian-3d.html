@@ -119,7 +119,7 @@
         <div class="feature"><b>04 / FIRST PERSON</b>Perspective streets, 3D buildings and vehicle cockpits.</div>
       </div>
       <button class="start" id="startButton">ENTER THE CITY&nbsp; →</button>
-      <div class="footnote">WASD MOVE / MOUSE LOOK / E ENTER VEHICLES / R RADIO / ESC PAUSE</div>
+      <div class="footnote">WASD WALK / SHIFT RUN / MOUSE LOOK / E ENTER VEHICLES / R RADIO / ESC PAUSE</div>
     </div>
   </div>
   <div class="overlay hidden" id="pauseOverlay">
@@ -134,6 +134,9 @@ const ctx = canvas.getContext('2d');
 const mini = document.getElementById('minimap');
 const mctx = mini.getContext('2d');
 const $ = id => document.getElementById(id);
+// World scale: 10 horizontal/vertical units = 1 metre. A typical floor is ~29 units (2.9 m).
+const WORLD_TO_METERS = 0.1;
+const KMH_PER_WORLD_SPEED = WORLD_TO_METERS * 3.6;
 const WORLD = {w:6400,h:5200};
 const ROAD_W = 104, STEP = 500;
 let cw=innerWidth,ch=innerHeight,dpr=Math.min(devicePixelRatio||1,2);
@@ -207,7 +210,7 @@ const TYPES={
   pickup:{label:'Pickup',class:'PICKUP TRUCK',max:270,acc:205,turn:2.05,mass:1.25,color:'#c79b5c',length:49,width:25},
   van:{label:'Delivery Van',class:'VAN',max:255,acc:190,turn:1.95,mass:1.35,color:'#e9e2d1',length:51,width:26},
   truck:{label:'Box Truck',class:'HEAVY TRUCK',max:205,acc:135,turn:1.45,mass:2.2,color:'#7ca8a0',length:68,width:29},
-  bus:{label:'City Bus',class:'TRANSIT',max:190,acc:125,turn:1.25,mass:2.6,color:'#d6b25c',length:76,width:30},
+  bus:{label:'City Bus',class:'TRANSIT',max:190,acc:125,turn:1.25,mass:2.6,color:'#d6b25c',length:112,width:27},
   plane:{label:'Meridian Airliner',class:'SINGLE-ENGINE AIRCRAFT',max:520,acc:170,turn:1.15,mass:1.5,color:'#e2e7e8',length:72,width:62}
 };
 function addVehicle(type,x,y,a=0,parked=true){const spec=TYPES[type];const v={type,x,y,a,speed:0,vx:0,vy:0,steer:0,throttle:0,alt:0,parked,occupied:false,color:spec.color,damage:0};vehicles.push(v);return v;}
@@ -430,11 +433,11 @@ function updateHUD(dt){
   const target=currentVehicle||player;
   $('districtName').textContent=districtAt(target.x,target.y);
   const minutes=(14*60+32+Math.floor(elapsed*0.22))%(24*60);$('clock').textContent=String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0');
-  let speed=currentVehicle?Math.round(Math.abs(currentVehicle.speed)*.22):0;
+  let speed=currentVehicle?Math.round(Math.abs(currentVehicle.speed)*KMH_PER_WORLD_SPEED):0;
   $('speedReadout').innerHTML=`${speed}<small>KM/H</small>`;
-  const max=currentVehicle?TYPES[currentVehicle.type].max*.22:100;
+  const max=currentVehicle?TYPES[currentVehicle.type].max*KMH_PER_WORLD_SPEED:100;
   $('speedMeter').style.width=`${clamp(speed/max*100,0,100)}%`;
-  $('vehSub').textContent=currentVehicle?(TYPES[currentVehicle.type].class+(currentVehicle.type==='plane'?` · ALT ${Math.round(currentVehicle.alt)}M`:'')):'PEDESTRIAN · EXPLORE';
+  $('vehSub').textContent=currentVehicle?(TYPES[currentVehicle.type].class+(currentVehicle.type==='plane'?` · ALT ${Math.round(currentVehicle.alt*WORLD_TO_METERS)}M`:'')):'PEDESTRIAN · EXPLORE';
   if(toastTimer>0){toastTimer-=dt;if(toastTimer<=0)$('toast').classList.remove('show');}
 }
 function updateCamera(dt){const t=currentVehicle||player;const look=currentVehicle?Math.min(100,Math.abs(currentVehicle.speed)*.17):0;const tx=clamp(t.x+Math.cos(t.a)*look,cw/2,WORLD.w-cw/2),ty=clamp(t.y+Math.sin(t.a)*look,ch/2,WORLD.h-ch/2);camera.x+=(tx-camera.x)*Math.min(1,dt*4.5);camera.y+=(ty-camera.y)*Math.min(1,dt*4.5);}
@@ -453,16 +456,18 @@ const angleWrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
 function cameraState(){
   const t=currentVehicle||player;
-  let eye=58;
+  // Eye heights are measured from the road surface; a normal building floor is ~2.9 m.
+  let eye=16.5; // standing adult eye level: ~1.65 m
   if(currentVehicle){
-    if(currentVehicle.type==='plane') eye=82+currentVehicle.alt;
-    else if(currentVehicle.type==='bus') eye=116;
-    else if(currentVehicle.type==='truck') eye=105;
-    else if(currentVehicle.type==='van'||currentVehicle.type==='pickup') eye=82;
-    else eye=70;
+    if(currentVehicle.type==='plane') eye=26+currentVehicle.alt; // small-aircraft seated eye point
+    else if(currentVehicle.type==='bus') eye=23.5;               // elevated bus driver's seat: ~2.35 m
+    else if(currentVehicle.type==='truck') eye=24.5;             // truck cab: ~2.45 m
+    else if(currentVehicle.type==='van') eye=19.5;
+    else if(currentVehicle.type==='pickup') eye=18.5;
+    else eye=15.5;                                               // passenger car: ~1.55 m
   }
   const footSpeed=currentVehicle?0:Math.hypot(player.vx||0,player.vy||0);
-  const bob=footSpeed>12?Math.sin(footBobTime)*Math.min(1,footSpeed/170)*1.35:0;
+  const bob=footSpeed>2?Math.sin(footBobTime)*Math.min(1,footSpeed/48)*1.1:0;
   return {x:camera.x,y:camera.y,z:eye+bob,yaw:t.a,pitch:viewPitch};
 }
 function cameraPoint(p,c){
@@ -574,46 +579,51 @@ function vehicleCommands(commands,v,c){
     const z=v.alt,head=v.a,cs=Math.cos(head),sn=Math.sin(head);
     const wp=(lx,ly,lz)=>({x:v.x+cs*lx-sn*ly,y:v.y+sn*lx+cs*ly,z:z+lz});
     // Main fuselage, broad wings, tailplane and vertical fin.
-    worldBox(commands,{x:v.x,y:v.y},head,sp.length,12,z+3,z+19,v.color,'#e9eeee');
-    worldPoly(commands,[wp(-15,-34,z?16:16),wp(7,-34,16),wp(13,34,16),wp(-12,34,16)],'#b9c5c5','rgba(24,39,44,.5)',1);
-    worldPoly(commands,[wp(-30,-13,18),wp(-22,-13,18),wp(-22,13,18),wp(-30,13,18)],'#d4dddd');
-    worldBox(commands,{x:v.x+cs* -27,y:v.y+sn* -27},head,16,3,z+15,z+30,'#d5dfdf','#eef2ef');
-    worldPoly(commands,[wp(24,-5,17),wp(35,-5,17),wp(35,5,17),wp(24,5,17)],'#314e5a');
+    worldBox(commands,{x:v.x,y:v.y},head,sp.length,10,z+3,z+11,v.color,'#e9eeee');
+    worldPoly(commands,[wp(-15,-48,9),wp(7,-48,9),wp(13,48,9),wp(-12,48,9)],'#b9c5c5','rgba(24,39,44,.5)',1);
+    worldPoly(commands,[wp(-30,-13,10),wp(-22,-13,10),wp(-22,13,10),wp(-30,13,10)],'#d4dddd');
+    worldBox(commands,{x:v.x+cs* -27,y:v.y+sn* -27},head,16,3,z+9,z+20,'#d5dfdf','#eef2ef');
+    worldPoly(commands,[wp(24,-5,11),wp(35,-5,11),wp(35,5,11),wp(24,5,11)],'#314e5a');
     return;
   }
   const L=sp.length,W=sp.width;
-  const base=worldBox(commands,v,v.a,L,W,3,21,v.color,shade(v.color,1.13));
+  // Chassis/body height is ~1.1 m (13 units), not a 2 m-tall slab.
+  worldBox(commands,v,v.a,L,W,2,13,v.color,shade(v.color,1.13));
   if(v.type==='truck'){
-    worldBox(commands,{x:v.x+Math.cos(v.a)*(-L*.13),y:v.y+Math.sin(v.a)*(-L*.13)},v.a,L*.53,W*.91,21,64,'#9aa8a7','#b9c4bf');
-    worldBox(commands,{x:v.x+Math.cos(v.a)*(L*.32),y:v.y+Math.sin(v.a)*(L*.32)},v.a,L*.28,W*.93,15,48,v.color,'#d2d7d1');
+    // A ~3.9 m cargo box and ~3.2 m cab, typical of a medium delivery truck.
+    worldBox(commands,{x:v.x+Math.cos(v.a)*(-L*.13),y:v.y+Math.sin(v.a)*(-L*.13)},v.a,L*.53,W*.91,13,39,'#9aa8a7','#b9c4bf');
+    worldBox(commands,{x:v.x+Math.cos(v.a)*(L*.32),y:v.y+Math.sin(v.a)*(L*.32)},v.a,L*.28,W*.93,12,31,v.color,'#d2d7d1');
   }else if(v.type==='bus'){
-    worldBox(commands,v,v.a,L*.92,W*.91,21,47,'#c6aa58','#d9c17a');
+    // City bus roofline is ~3.4 m above the road.
+    worldBox(commands,v,v.a,L*.92,W*.91,13,34,'#c6aa58','#d9c17a');
     // Long dark window band on the bus sides.
     const c=Math.cos(v.a),s=Math.sin(v.a);
     for(const side of [-1,1]){
       const y=side*W*.46;
-      for(let i=0;i<7;i++){
-        const lx=-L*.39+i*L*.115;
-        const p1={x:v.x+c*lx-s*y,y:v.y+s*lx+c*y,z:28};
-        const p2={x:v.x+c*(lx+L*.075)-s*y,y:v.y+s*(lx+L*.075)+c*y,z:28};
-        const p3={...p2,z:41},p4={...p1,z:41};worldPoly(commands,[p1,p2,p3,p4],'rgba(38,70,81,.86)');
+      for(let i=0;i<8;i++){
+        const lx=-L*.405+i*L*.112;
+        const p1={x:v.x+c*lx-s*y,y:v.y+s*lx+c*y,z:20};
+        const p2={x:v.x+c*(lx+L*.075)-s*y,y:v.y+s*(lx+L*.075)+c*y,z:20};
+        const p3={...p2,z:30},p4={...p1,z:30};worldPoly(commands,[p1,p2,p3,p4],'rgba(38,70,81,.86)');
       }
     }
   }else{
     const cabLen=L*.43,cabW=W*.76,cabCenter=-L*.03;
-    worldBox(commands,{x:v.x+Math.cos(v.a)*cabCenter,y:v.y+Math.sin(v.a)*cabCenter},v.a,cabLen,cabW,20,39,'#263f49','#375765');
-    // Windshield panel and rear glass.
+    const cabTop=v.type==='van'?27:(v.type==='pickup'?23:(v.type==='sport'?19:21));
+    worldBox(commands,{x:v.x+Math.cos(v.a)*cabCenter,y:v.y+Math.sin(v.a)*cabCenter},v.a,cabLen,cabW,12,cabTop,'#263f49','#375765');
+    // Windshield panel and rear glass sit within a realistic cabin height.
     const c=Math.cos(v.a),s=Math.sin(v.a),front=L*.18,back=-L*.24;
+    const glassLow=14,glassHigh=cabTop-3;
     const panel=(lx,zlo,zhi,col)=>{
       const y1=-cabW*.5,y2=cabW*.5;
       worldPoly(commands,[{x:v.x+c*lx-s*y1,y:v.y+s*lx+c*y1,z:zlo},{x:v.x+c*lx-s*y2,y:v.y+s*lx+c*y2,z:zlo},{x:v.x+c*lx-s*y2,y:v.y+s*lx+c*y2,z:zhi},{x:v.x+c*lx-s*y1,y:v.y+s*lx+c*y1,z:zhi}],col);
     };
-    panel(front,24,36,'rgba(154,203,211,.78)');panel(back,24,36,'rgba(115,162,174,.58)');
+    panel(front,glassLow,glassHigh,'rgba(154,203,211,.78)');panel(back,glassLow,glassHigh,'rgba(115,162,174,.58)');
   }
-  // Wheels as short dark cuboids, visible around the body.
+  // Wheels are ~0.7 m tall, rather than oversized blocks reaching the door handles.
   for(const lx of [-L*.31,L*.31])for(const side of [-1,1]){
     const c=Math.cos(v.a),s=Math.sin(v.a),wx=v.x+c*lx-s*side*(W*.48),wy=v.y+s*lx+c*side*(W*.48);
-    worldBox(commands,{x:wx,y:wy},v.a,Math.max(10,L*.14),5,1,12,'#171d20','#30393a');
+    worldBox(commands,{x:wx,y:wy},v.a,Math.max(7,L*.12),4.5,.8,7.8,'#171d20','#30393a');
   }
 }
 function treeCommands(commands,t,c){
@@ -673,12 +683,12 @@ function drawFirstPersonOverlay(c){
       ctx.strokeStyle='rgba(32,45,50,.96)';ctx.lineWidth=Math.max(12,cw*.018);ctx.beginPath();ctx.moveTo(cw*.08,ch);ctx.lineTo(cw*.16,ch*.13);ctx.moveTo(cw*.92,ch);ctx.lineTo(cw*.84,ch*.13);ctx.stroke();
       ctx.strokeStyle='rgba(160,184,185,.35)';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(cw*.16,ch*.13);ctx.lineTo(cw*.84,ch*.13);ctx.stroke();
       ctx.fillStyle='#18272c';ctx.fillRect(cw*.28,ch*.91,cw*.44,ch*.09);
-      ctx.fillStyle='#7ec5b8';ctx.font='700 11px ui-monospace,monospace';ctx.fillText(`ALT ${Math.round(currentVehicle.alt).toString().padStart(3,'0')}   SPD ${Math.round(Math.abs(currentVehicle.speed)*.22).toString().padStart(3,'0')}`,cw*.5-105,ch*.965);
+      ctx.fillStyle='#7ec5b8';ctx.font='700 11px ui-monospace,monospace';ctx.fillText(`ALT ${Math.round(currentVehicle.alt*WORLD_TO_METERS).toString().padStart(2,'0')}M   SPD ${Math.round(Math.abs(currentVehicle.speed)*KMH_PER_WORLD_SPEED).toString().padStart(3,'0')}`,cw*.5-105,ch*.965);
     }else{
       ctx.fillStyle='rgba(15,23,27,.96)';ctx.beginPath();ctx.moveTo(cw*.25,ch);ctx.lineTo(cw*.34,ch*.88);ctx.quadraticCurveTo(cw*.5,ch*.82,cw*.66,ch*.88);ctx.lineTo(cw*.75,ch);ctx.fill();
       ctx.strokeStyle='#11191d';ctx.lineWidth=Math.max(10,cw*.012);ctx.beginPath();ctx.arc(cw*.5,ch*.965,Math.min(76,cw*.09),Math.PI*1.12,Math.PI*1.88);ctx.stroke();
       ctx.strokeStyle='rgba(160,181,182,.4)';ctx.lineWidth=2;ctx.beginPath();ctx.arc(cw*.5,ch*.965,Math.min(65,cw*.078),Math.PI*1.12,Math.PI*1.88);ctx.stroke();
-      ctx.fillStyle='rgba(139,180,175,.75)';ctx.font='700 10px ui-monospace,monospace';ctx.fillText(`${Math.round(Math.abs(currentVehicle.speed)*.22)} KM/H`,cw*.5-28,ch*.925);
+      ctx.fillStyle='rgba(139,180,175,.75)';ctx.font='700 10px ui-monospace,monospace';ctx.fillText(`${Math.round(Math.abs(currentVehicle.speed)*KMH_PER_WORLD_SPEED)} KM/H`,cw*.5-28,ch*.925);
     }
   }else{
     // A restrained pair of jacket sleeves at the lower corners anchors the first-person view.
@@ -781,7 +791,7 @@ function updatePlayer(dt){
     let mx=Math.cos(player.a)*forward-Math.sin(player.a)*strafe;
     let my=Math.sin(player.a)*forward+Math.cos(player.a)*strafe;
     const mag=Math.hypot(mx,my);if(mag>1){mx/=mag;my/=mag;}
-    const maxSpeed=keys.ShiftLeft?248:166;
+    const maxSpeed=keys.ShiftLeft?46:23;
     const targetVX=mx*maxSpeed,targetVY=my*maxSpeed;
     const moving=mag>0;
     const blend=1-Math.exp(-dt*(moving?9.5:12.5));
