@@ -160,6 +160,7 @@ parentPort.on('message', msg => {
     switch (d.t) {
       case 'cmd': sim.queueCmds(pid, d.c); break;
       case 'e': sim.interact(pid); break;
+      case 'relay-solve': sim.solveRelay(pid, Array.isArray(d.rotations) ? d.rotations.slice(0, 49) : []); break;
       case 'bail': sim.bail(pid); break;
       case 'horn': sim.horn(pid); break;
       case 'tow': sim.callTow(pid); break;
