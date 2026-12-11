@@ -1,5 +1,12 @@
 # Changelog
 
+## v20.3 — Smooth flight
+
+- **Fixed: the camera bobbing up and down in flight.** An aircraft's `alt` is its height over the land below it; the physics keeps its true height steady by changing `alt` as the land rises and falls.
+  - **The camera** (since 20.2, every aircraft above about 220 km/h) read the plane's height as `alt` alone, so it rose and fell against every hill and building the plane crossed. Measured flying the Interceptor level over hills: the camera's height over the plane swung by 260 units, jumping up to 80 in a frame. It now follows the plane's true height: zero change frame to frame, for the Interceptor, the jet and the Skyhopper.
+  - **Online, your own plane:** when a correction from the server is eased in, the plane is drawn a little off where the client last had it. Its height over the ground there was taken as unchanged, so it bobbed with the land at each correction. It now keeps its true height. A fast aircraft's corrections (up to 12% of its speed) are eased in too, instead of snapping.
+  - **Online, other players' planes:** they're now eased toward their true height, not their height over land at a place they've already left, so they no longer bob over hills.
+- Client only: protocol 42, nothing to clear.
 ## v20.2 — The Meridian Interceptor
 
 - **A new aircraft: the Meridian Interceptor**, an experimental warp-drive test plane. Top speed is **2,000 m/s (7,200 km/h)**, flat out in about 8 s, and it sheds speed hard when you pull the lever back.
