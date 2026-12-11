@@ -1,4 +1,27 @@
-# Port Meridian v20.4
+# Port Meridian v21.0 — The Blackout
+
+
+## v21.0 direction — The Blackout
+
+Port Meridian is moving from a criminal/arcade sandbox toward a cyberpunk infrastructure campaign. The GTA influence remains in the world’s visual language and physical freedom: a large explorable region, vehicles, pedestrians, buildings, interiors, roads, rail, aircraft, weather, and shared multiplayer space.
+
+The central mystery is that the regional generating plant is not actually offline. Power is being diverted to a concealed corporate facility while the public region is deliberately kept dark. The player begins in a blackout and gradually restores local services while gaining access, equipment, relationships, and influence. The plant/diversion truth is server-side campaign data and is not sent in ordinary player status.
+
+### First playable slice
+
+- The campaign begins with the **municipal relay** objective in Port Meridian. Follow its map marker and press **E** at the terminal.
+- Restoring the relay brings the civic emergency circuit online, enables emergency radio and a limited workshop, and moves Old Town to partial power. Hospital backup remains available; transit and commercial feeders remain offline.
+- The next objective is to use the restored municipal network to find a technician who can trace the regional feeder. This is the current vertical-slice endpoint, not a claim that the full campaign is complete.
+- Regional power state and campaign progress are stored by world seed in online SQLite/JSON storage and in the solo browser save.
+
+### System direction
+
+The procedural world and simulation remain the environment layer. Regional infrastructure state (generation, transmission, feeders, districts, and services) is separate from campaign progression (objectives, access, equipment, relationships, and influence). Mission logic should operate on those layers rather than becoming another responsibility inside the world generator.
+
+In campaign mode, the old races, ghosts, stunt records, derby, getaway, taxi, courier/diner delivery, hold-up, and wanted-star loops are removed from the default player path. Reusable foundations stay: movement, vehicles, damage/repair, recovery, traffic, pedestrians, map/GPS, interiors, rail, aircraft, rendering, streaming, networking, and multiplayer. Future pursuit behavior should be reframed as corporate/security response.
+
+Money remains as a supporting resource for vehicle and service costs, not the central progression measure.
+
 
 A procedurally generated, GTA III–style world in the browser, playable solo or with friends. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world, on the server and in every browser.
 

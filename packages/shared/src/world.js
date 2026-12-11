@@ -3954,11 +3954,12 @@ export function doorAt(x,y,reach=16,z){
 }
 // A building's inside, built once and kept (keyed by its id) for as long as this world stands.
 const INTERIORS=new Map();
-export function interiorFor(b){
-  let I=INTERIORS.get(b.id);if(I)return I;
+export function interiorFor(b, options = {}){
+  let I=INTERIORS.get(b.id);
+  if(I&&(!options.utilityCloset||I.utilityCloset))return I;
   const kind=interiorKindOf(b);if(!kind)return null;
   const E=entranceOf(b),along=E.along,depth=E.si<2?b.h:b.w;
-  I=genInterior({kind,L:along,D:depth,seed:hash3(Math.round(b.x),Math.round(b.y),SEED_NUM)*4294967296,exit:.5+E.shift/along});
+  I=genInterior({kind,L:along,D:depth,seed:hash3(Math.round(b.x),Math.round(b.y),SEED_NUM)*4294967296,exit:.5+E.shift/along,utilityCloset:!!options.utilityCloset});
   I.id=b.id;
   if(INTERIORS.size>400)INTERIORS.delete(INTERIORS.keys().next().value);
   INTERIORS.set(b.id,I);return I;

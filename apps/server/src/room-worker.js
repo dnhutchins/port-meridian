@@ -10,7 +10,7 @@ import {
 } from '../../../packages/shared/src/protocol.js';
 import { SIMULATION_HZ, SNAPSHOT_HZ, INTEREST_NEAR, INTEREST_FAR, INTEREST_PEDS } from '../../../packages/shared/src/index.js';
 
-const { seed, records: recordList = [], weather = 'live', density = 'full' } = workerData;
+const { seed, records: recordList = [], weather = 'live', density = 'full', campaignState = null } = workerData;
 const t0 = performance.now();
 const fingerprint = W.buildWorld(seed, { render: false, fill: density, pinSpawn: true });
 const buildMs = Math.round(performance.now() - t0);
@@ -32,7 +32,8 @@ function emit(target, msg) {
   }
 }
 const sim = createSim({
-  emit, offline: false, records: new Map(recordList), stream: true, streamBudget: 5,
+  emit, offline: false, campaignMode: true, campaignState, records: new Map(recordList), stream: true, streamBudget: 5,
+  onCampaignChange: state => post({ t: 'campaign', state }),
   onScore: s => post({ t: 'score', ...s })
 });
 if (weather !== 'live') sim.setWeather(weather);

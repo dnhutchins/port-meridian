@@ -64,6 +64,7 @@ const roster = new Map();      // pid → {name, color}
 const remotePlayers = new Map();
 let publicActs = [];
 const pings = [], chatLog = [], bubbles = new Map();
+let lastCampaignTarget = '';
 let serverTimeOffset = null, serverClock = null, offlineProfileT = 0;
 let currentVehicle = null, riding = false;
 const boardPrev = { v: null, foot: null };   // (v18) what you were in last frame, and where you last stood
@@ -121,8 +122,12 @@ function offlineRecords(seed) { return new Map(Object.entries(store.get(`pm.reco
 function startOfflineSim() {
   const prof = store.get('pm.profile.v9', null);
   const seed = W.worldSeed();
+  const campaignKey = `pm.campaign.v21.${seed}`;
   sim = createSim({
-    emit: offlineEmit, offline: true, records: offlineRecords(seed),
+    emit: offlineEmit, offline: true, campaignMode: true,
+    campaignState: store.get(campaignKey, null),
+    onCampaignChange: state => store.set(campaignKey, state),
+    records: offlineRecords(seed),
     onScore: s => {
       const boards = store.get(`pm.scores.v9.${seed}`, {}), list = boards[s.board] || [];
       const mine = list.find(e => e.name === s.name);
@@ -321,7 +326,14 @@ function reconcileSelf(s) {
   const v = me.vehicle, bx = v ? v.x : me.x, by = v ? v.y : me.y;
   me.x = S.x; me.y = S.y; me.a = S.a; me.vx = S.vx; me.vy = S.vy; me.z = S.z; me.vz = S.vz; me.riding = S.riding; me.frozen = S.frozen; me.chute = S.chute;
   if (S.inside) {   // (v20.0) inside a building: the same rooms the server built, from the same building
-    if (!me.inside || me.inside.id !== S.inside.id) { const b = W.buildingById(S.inside.id, S.x, S.y), I = b && W.interiorFor(b); me.inside = I ? { id: S.inside.id, b, I } : null; hard = true; }
+    const relayOffice = S.inside.id === status.campaign?.relay?.buildingId;
+    if (!me.inside || me.inside.id !== S.inside.id) {
+      const b = W.buildingById(S.inside.id, S.x, S.y), I = b && W.interiorFor(b, { utilityCloset: relayOffice });
+      me.inside = I ? { id: S.inside.id, b, I } : null; hard = true;
+    } else if (relayOffice && !me.inside.I?.utilityCloset) {
+      const b = me.inside.b || W.buildingById(S.inside.id, S.x, S.y), I = b && W.interiorFor(b, { utilityCloset: true });
+      if (b && I) { me.inside = { ...me.inside, b, I }; hard = true; }
+    }
     me.ix = S.inside.ix; me.iy = S.inside.iy; me.ia = S.inside.ia; me.ivx = S.inside.ivx; me.ivy = S.inside.ivy;
   } else if (me.inside) { me.inside = null; hard = true; }
   if (v && S.vehicle) restoreVehicleState(v, S.vehicle);
@@ -5639,12 +5651,31 @@ function renderInterior(dt) {
     else inBox(it.x, it.y, it.w, it.h, it.z0, it.z1, c2);
     emitLevel = 0;
   }
+  const relay = status.campaign?.relay, closet = I.utilityCloset;
+  if (relay?.buildingId === I.id && closet) {
+    const C = closet.cabinet, live = !!relay.restored;
+    emitLevel = live ? 180 : 105;
+    inBox(C.x + 3, C.y + C.h - .65, C.w - 6, .7, 18, 31, '#101b20');
+    inBox(C.x + 4.5, C.y + C.h - .4, C.w - 9, .45, 23, 28, live ? '#42d7ad' : '#c94b43');
+    inBox(C.x + 5, C.y + C.h - .35, 2, .35, 13, 18, live ? '#3bbf9a' : '#e2a34a');
+    emitLevel = 0;
+  }
   // the people: the street's figures
   for (const p of peds) { p.a = p.a0 + (p.sit ? 0 : Math.sin(elapsed * .5 + p.ri) * .3); drawPed(p, 2); }
   for (const p of remotePlayers.values()) if (p.here) drawPed({ ...p, z: 0, hero: true }, 2);
   { const sp2 = Math.hypot(me.ivx || 0, me.ivy || 0); isoAvatar.phase = (isoAvatar.phase || 0) + dt * strideRate(sp2);
     Object.assign(isoAvatar, localAvatar, { x: px, y: py, z: 0, a: me.ia ?? -Math.PI / 2, speed: sp2, phase: isoAvatar.phase, sit: 0 }); drawPed(isoAvatar, 2); }
   finishDepthFrame(env);
+  // The relay marker is now inside the selected office's service closet.
+  if (relay?.buildingId === I.id && closet) {
+    const P0 = closet.interaction, q = proj3(P0.x, P0.y, 32 + Math.sin(elapsed * 3) * 1.2);
+    const active = !relay.restored, col = relay.restored ? '#55e4bd' : '#ff675b', s = ISO.k;
+    ctx.globalAlpha = .92; ctx.fillStyle = col;
+    ctx.beginPath(); ctx.moveTo(q.x, q.y - 3.2 * s); ctx.lineTo(q.x + 2.6 * s, q.y);
+    ctx.lineTo(q.x, q.y + 3.2 * s); ctx.lineTo(q.x - 2.6 * s, q.y); ctx.closePath(); ctx.fill();
+    ctx.globalAlpha = active ? .75 : .35;
+    ctx.globalAlpha = 1;
+  }
   // over the picture: the till marker, names, and the edges darkened
   if (I.till) { const q = proj3(I.till.x, I.till.y - 16, 30 + Math.sin(elapsed * 4) * 1.2), s = ISO.k; ctx.globalAlpha = W.atTill(I, px, py) ? 1 : .55; ctx.fillStyle = '#ffd24a';
     ctx.beginPath(); ctx.moveTo(q.x, q.y - 3 * s); ctx.lineTo(q.x + 2 * s, q.y); ctx.lineTo(q.x, q.y + 3 * s); ctx.lineTo(q.x - 2 * s, q.y); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1; }
@@ -5714,9 +5745,22 @@ function objectiveHTML() {
       : `<b>TICKET · ${esc(R.toName)}</b>&nbsp;&nbsp; Platform ${R.plat} · ${R.standing ? `train in, leaves in ${mmss(R.dep - t)}` : `train in ${mmss(Math.max(0, R.arrives - t))}, leaves in ${mmss(R.dep - t)}`} · J: ticket menu`;
     if (R.phase === 'aboard') return `<b>${esc(R.name)}</b>&nbsp;&nbsp; To ${esc(R.toName)} · doors close in ${mmss(R.dep - t)} · J: skip`;
     return `<b>${esc(R.name)}</b>&nbsp;&nbsp; To ${esc(R.toName)} · ${rc && rc.run ? Math.round(rc.run.v * KMH_PER_WORLD_SPEED) : 0} km/h · arrives in ${mmss(R.arr - t)} · J: skip`; }
-  if (s.station && !currentVehicle) return `<b>TICKET MACHINE · ${esc(s.station.name)}</b>&nbsp;&nbsp; E: buy a ticket to ${s.station.to.map(o => esc(o.name)).join(', ') || '—'}`;
-  if (s.platform && !currentVehicle) { const t = sigTime(); return `<b>PLATFORM ${s.platform.plat}</b>&nbsp;&nbsp; ${s.platform.next.map(o => `<i class="sw" style="background:${esc(o.col)}"></i> ${esc(o.to)} ${o.in ? 'in now, leaves ' + mmss(o.dep - t) : mmss(o.dep - t)}`).join(' · ') || 'No trains from this platform'}${s.rail ? '' : ' · tickets from the machine'}`; }
+  if (s.station && !currentVehicle) return s.campaign && s.campaign.services.publicTransit !== 'online'
+    ? `<b>STATION · TRANSIT NETWORK OFFLINE</b>&nbsp;&nbsp; The regional feeder has not been restored.`
+    : `<b>TICKET MACHINE · ${esc(s.station.name)}</b>&nbsp;&nbsp; E: buy a ticket to ${s.station.to.map(o => esc(o.name)).join(', ') || '—'}`;
+  if (s.platform && !currentVehicle) { if (s.campaign && s.campaign.services.publicTransit !== 'online') return '<b>PLATFORM · NO POWER</b>&nbsp;&nbsp; The regional transit feeder is still offline.'; const t = sigTime(); return `<b>PLATFORM ${s.platform.plat}</b>&nbsp;&nbsp; ${s.platform.next.map(o => `<i class="sw" style="background:${esc(o.col)}"></i> ${esc(o.to)} ${o.in ? 'in now, leaves ' + mmss(o.dep - t) : mmss(o.dep - t)}`).join(' · ') || 'No trains from this platform'}${s.rail ? '' : ' · tickets from the machine'}`; }
   if (s.vote) return `<b>CLOCK VOTE</b>&nbsp;&nbsp; ${esc(s.vote.by)} wants to skip an hour · ${s.vote.yes}/${s.vote.need} · T to agree · ${s.vote.t}s`;
+  if (s.campaign) {
+    const c = s.campaign, target = c.target, relay = c.relay;
+    if (relay && me.inside && relay.buildingId === me.inside.id && me.inside.I?.utilityCloset) {
+      const spot = me.inside.I.utilityCloset.interaction;
+      const d = Math.round(Math.hypot(spot.x - me.ix, spot.y - me.iy) * WORLD_TO_METERS);
+      const hint = relay.restored ? 'The emergency circuit is stable.' : d <= relay.radius ? 'E: connect the municipal relay to the emergency feeder.' : 'Search the rear rooms for the network closet.';
+      return `<b>${esc(c.title)} · ${esc(c.powerLabel)}</b>&nbsp;&nbsp; MUNICIPAL NETWORK CLOSET · <b>${d} m</b> · ${hint}`;
+    }
+    if (target) return `<b>${esc(c.title)} · ${esc(c.powerLabel)}</b>&nbsp;&nbsp; ${esc(c.objective)} · <b>${m(target.x, target.y)} m</b> to the office entrance · ${esc(c.hint)}`;
+    return `<b>${esc(c.title)} · ${esc(c.powerLabel)}</b>&nbsp;&nbsp; ${esc(c.objective)}`;
+  }
   if (s.wanted && s.wanted.level && !(s.act && s.act.kind !== 'getaway')) {
     const w = s.wanted, st = '★'.repeat(w.level);
     if (w.bust > .3) return `<b class="warn">${st} BUSTED IN ${Math.max(0, 2.6 - w.bust).toFixed(1)}s</b>&nbsp;&nbsp; Move!`;
@@ -5763,7 +5807,12 @@ function objectiveHTML() {
 }
 function updateHUD(dt) {
   const t = viewVeh() || me, district = districtAt(t.x, t.y);
-  setText('districtName', district); setText('mapDistrict', district); { const q = viewVeh() || me; setText('townName', W.townAt(q.x, q.y)); } setText('clock', clockString()); setText('weatherTag', weatherTag()); setText('cash', `$${(status.cash || 0).toLocaleString()}`);
+  setText('districtName', district); setText('mapDistrict', district); { const q = viewVeh() || me; setText('townName', W.townAt(q.x, q.y)); } setText('clock', clockString()); setText('weatherTag', weatherTag()); setText('cash', `${(status.cash || 0).toLocaleString()}`);
+  const campaign = status.campaign;
+  document.body.classList.toggle('campaign-mode', !!campaign);
+  document.body.classList.toggle('power-blackout', !!campaign && campaign.powerState === 'blackout');
+  document.body.classList.toggle('power-emergency', !!campaign && campaign.powerState === 'emergency');
+  setText('powerStatus', campaign ? campaign.powerLabel : '—');
   const v = viewVeh(), rn = !v && status.rail && status.rail.phase !== 'ticket' ? railNow() : null, speed = v ? Math.round(Math.abs(v.speed) * KMH_PER_WORLD_SPEED) : rn ? Math.round((rn.run ? Math.abs(rn.run.v) : 0) * KMH_PER_WORLD_SPEED) : Math.round(Math.hypot(me.vx, me.vy) * KMH_PER_WORLD_SPEED);
   setHTML('speedReadout', `${speed}<small>KM/H</small>`);
   const max = v ? TYPES[v.type].max * KMH_PER_WORLD_SPEED : rn ? W.RAIL.vmax * KMH_PER_WORLD_SPEED : 20;
@@ -5775,13 +5824,24 @@ function updateHUD(dt) {
     setText('vehName', (v.owner === me.id || v.owned && status.owned === v.id ? '★ ' : '') + W.specOf(v).label.toUpperCase());
     const bar = eHold ? '▮'.repeat(Math.ceil(eHold.t / BAIL_HOLD * 6)).padEnd(6, '▯') : '';
     setText('vehSub', eHold ? `HOLD E · BAILING OUT ${bar}` : v.air ? `AIRBORNE · ${(v.airT || 0).toFixed(1)}s` : (v.type === 'interceptor' ? (planeHeight(v) < W.AIR_SPEC.interceptor.low.h ? 'WARP FIELD FURLED · BELOW 200M' : 'WARP FIELD OPEN') : W.specOf(v).class) + (isAir(v.type) ? ` · ALT ${Math.round(v.alt * WORLD_TO_METERS)}M` + (W.WINGS.has(v.type) ? ` · THR ${Math.round((v.thr || 0) * 100)}%` : '') : ` · ENGINE ${Math.round(clamp(1 - v.damage, 0, 1) * 100)}% · BODY ${Math.round(clamp(1 - (v.body || 0), 0, 1) * 100)}%`));
-  } else if (me.inside && me.inside.I) {   // (v20.0) inside: what's here, and what E does
+  } else if (me.inside && me.inside.I) {   // inside: the relay may be in this office's back closet
     const I = me.inside.I, till = W.atTill(I, me.ix, me.iy), out = W.atExit(I, me.ix, me.iy);
-    setText('vehName', I.label); setText('vehSub', till ? 'E · HOLD UP THE TILL (2 STARS)' : out ? 'E OR WALK OUT · LEAVE' : 'WASD TO WALK · OUT BY THE DOOR');
+    const relay = campaign?.relay, closet = relay?.buildingId === me.inside.id ? I.utilityCloset : null;
+    if (closet) {
+      const d = Math.hypot(closet.interaction.x - me.ix, closet.interaction.y - me.iy);
+      setText('vehName', 'NETWORK CLOSET');
+      setText('vehSub', relay.restored ? 'EMERGENCY CIRCUIT ONLINE' : d <= relay.radius ? 'E · ACCESS MUNICIPAL RELAY' : `BACK SERVICE CLOSET · ${Math.round(d * WORLD_TO_METERS)}M`);
+    } else {
+      setText('vehName', I.label); setText('vehSub', till ? (campaign ? 'COUNTER CLOSED · THE CITY NEEDS SUPPLIES' : 'E · HOLD UP THE TILL (2 STARS)') : out ? 'E OR WALK OUT · LEAVE' : 'WASD TO WALK · OUT BY THE DOOR');
+    }
   } else {
     const n = nearbyVehicle();
     const door = !n || Math.hypot(n.x - me.x, n.y - me.y) > 30 ? W.doorAt(me.x, me.y, 16, me.z) : null, dk = door && W.interiorKindOf(door);
-    if (door) { setText('vehName', (W.INTERIOR_KINDS[dk]?.label || 'BUILDING')); setText('vehSub', status.wanted ? 'NOT WITH THE COPS ON YOUR TAIL' : 'E · GO INSIDE'); }
+    if (door) {
+      const relayOffice = campaign?.target?.buildingId === door.id;
+      setText('vehName', relayOffice ? 'MUNICIPAL RELAY SITE' : (W.INTERIOR_KINDS[dk]?.label || 'BUILDING'));
+      setText('vehSub', status.wanted ? 'NOT WITH THE COPS ON YOUR TAIL' : relayOffice ? 'E · ENTER OFFICE · RELAY IN BACK CLOSET' : 'E · GO INSIDE');
+    }
     else if (n) { setText('vehName', n.sale && !n.owned ? 'FOR SALE' : 'VEHICLE NEARBY'); setText('vehSub', n.sale && !n.owned ? `E · TEST DRIVE ${TYPES[n.type].label.toUpperCase()} · $${n.sale}` : `E · ${n.ai || n.occupied ? 'JACK' : 'ENTER'} ${n.police ? 'POLICE ' : ''}${TYPES[n.type].label.toUpperCase()}`); }
     else { setText('vehName', 'ON FOOT'); setText('vehSub', 'PEDESTRIAN · EXPLORE'); }
   }
@@ -5790,6 +5850,10 @@ function updateHUD(dt) {
     setHTML('wantedStars', lvl ? [1, 2, 3, 4, 5].map(i => `<i class="${i <= lvl ? 'on' : ''}">★</i>`).join('') : '');
     $('wanted').classList.toggle('show', lvl > 0); $('wanted').classList.toggle('seen', !!(w && w.seen));
     setText('wantedSub', lvl ? (w.seen ? 'SPOTTED' : `SEARCHING ${Math.max(0, Math.ceil(w.need - w.unseen))}s`) : ''); }
+  if (campaign?.target) {
+    const key = `${campaign.target.id}:${campaign.target.x}:${campaign.target.y}`;
+    if (key !== lastCampaignTarget) { pings.push({ x: campaign.target.x, y: campaign.target.y, color: '#63dfe6', name: 'MUNICIPAL RELAY', t: 90 }); lastCampaignTarget = key; }
+  } else lastCampaignTarget = '';
   if (toastTimer > 0) { toastTimer -= dt; if (toastTimer <= 0) $('toast').classList.remove('show'); }
   if (bigTimer > 0) { bigTimer -= dt; if (bigTimer <= 0) $('bigText').classList.remove('show'); }
   for (const [id, b] of bubbles) { b.t -= dt; if (b.t <= 0) bubbles.delete(id); }
@@ -5806,6 +5870,13 @@ function nearbyVehicle() {
     const d = Math.hypot(v.x - me.x, v.y - me.y) - TYPES[v.type].length * .5; if (d < bd) { bd = d; best = v; }
   }
   return best;
+}
+function shouldOpenRailMenu() {
+  if (!status.station || currentVehicle || riding || nearbyVehicle()) return false;
+  if (W.doorAt(me.x, me.y, 16, me.z)) return false;
+  const target = status.campaign?.target;
+  if (target && Math.hypot(target.x - me.x, target.y - me.y) <= (target.radius || 250)) return false;
+  return true;
 }
 const remoteDriverOf = v => [...remotePlayers.values()].some(p => p.vehicleId === v.id);
 
@@ -6141,7 +6212,7 @@ function menuItems() {
   }
   if (menuOpen === 'garage') {
     const g = s.garage || [];
-    g.forEach((c, i) => items.push({ key: String(i + 1), label: `DELIVER · ${TYPES[c.type]?.label || c.type}`, sub: `<i class="sw" style="background:${esc(c.color)}"></i> ${WHEEL_STYLES[c.wheel | 0]} wheels`, run: () => sendAction({ t: 'garage', op: 'deliver', i }) }));
+    g.forEach((c, i) => items.push({ key: String(i + 1), label: `${s.campaign ? 'REQUEST VEHICLE' : 'DELIVER'} · ${TYPES[c.type]?.label || c.type}`, sub: `<i class="sw" style="background:${esc(c.color)}"></i> ${WHEEL_STYLES[c.wheel | 0]} wheels`, run: () => sendAction({ t: 'garage', op: 'deliver', i }) }));
     if (!g.length) items.push({ key: '–', label: 'GARAGE EMPTY', sub: 'Buy a car at a dealer or any mechanic’s pad (green wrench)', run: null });
     if (s.sale) items.push({ key: 'B', label: `BUY THIS ${s.sale.label.toUpperCase()} · $${s.sale.price}`, sub: `From the dealer · ${g.length}/${GARAGE_LIMIT} slots used`, run: () => sendAction({ t: 'garage', op: 'buy' }) });
     if (s.mech && s.mech.canGarage) {
@@ -6150,6 +6221,15 @@ function menuItems() {
       items.push({ key: 'W', label: 'SWAP WHEELS · $80', sub: `Next: ${WHEEL_STYLES[((v?.wheel | 0) + 1) % WHEEL_STYLES.length]}`, run: () => sendAction({ t: 'garage', op: 'wheels' }) });
     }
     items.push({ key: 'Esc', label: 'BACK', run: () => { menuOpen = 'main'; } });
+    return items;
+  }
+  if (s.campaign) {
+    const c = s.campaign;
+    items.push({ key: '1', label: 'CURRENT DIRECTIVE', sub: c.target ? `Restore the municipal relay · ${Math.round(Math.hypot(c.target.x - me.x, c.target.y - me.y) * WORLD_TO_METERS)} m` : c.objective, run: null });
+    const serviceState = key => (c.services?.[key] || 'offline').toUpperCase();
+    items.push({ key: '2', label: 'REGIONAL POWER STATUS', sub: `${c.powerLabel} · RADIO ${serviceState('emergencyRadio')} · WORKSHOP ${serviceState('workshop')} · TRANSIT ${serviceState('publicTransit')}`, run: null });
+    items.push({ key: '3', label: 'MOBILITY & VEHICLES', sub: `${(s.garage || []).length} stored vehicle(s) · repair and service access`, run: () => { menuOpen = 'garage'; } });
+    items.push({ key: 'Esc', label: 'CLOSE', run: () => closeMenu() });
     return items;
   }
   const f = nearestFlag(), race = publicActs.find(a => a.kind === 'race' && a.phase === 'lobby'), get = publicActs.find(a => a.kind === 'getaway'), derby = publicActs.find(a => a.kind === 'derby');
@@ -6166,7 +6246,7 @@ function renderMenu() {
   const items = menuItems();
   let k = 0; const sel = pad.on ? menuSel : -1;
   setHTML('actMenuBody', items.map(it => `<button class="menuitem${it.run ? '' : ' off'}${it.run && k++ === sel ? ' sel' : ''}" data-k="${esc(it.key)}"><kbd>${esc(it.key)}</kbd><span><b>${esc(it.label)}</b>${it.sub ? `<small>${it.sub}</small>` : ''}</span></button>`).join(''));
-  setText('actMenuTitle', menuOpen === 'garage' ? 'GARAGE' : menuOpen === 'rail' ? `TICKETS · ${status.station ? status.station.name : ''}` : 'ACTIVITIES');
+  setText('actMenuTitle', menuOpen === 'garage' ? 'MOBILITY & VEHICLES' : menuOpen === 'rail' ? `TICKETS · ${status.station ? status.station.name : ''}` : status.campaign ? 'CAMPAIGN' : 'ACTIVITIES');
 }
 function openMenu(which) { menuOpen = which; $('actMenu').classList.remove('hidden'); textCache.delete('h:actMenuBody'); renderMenu(); if (document.pointerLockElement) document.exitPointerLock?.(); }
 function closeMenu() { menuOpen = null; $('actMenu').classList.add('hidden'); }
@@ -6430,7 +6510,7 @@ function pressKey(code, repeat = false, raw = code) {
   if (code === 'Escape') { if (performance.now() - lastUnlock < 450) return; setPaused(!paused); return; }
   if (paused) return;
   switch (code) {
-    case 'KeyE': if (airborneCraft()) eHold = { t: 0, t0: performance.now() }; else if (status.station && !currentVehicle && !riding) openMenu('rail'); else sendAction({ t: 'e' }); break;   // in the air: hold to bail out; at a station door: the departures
+    case 'KeyE': if (airborneCraft()) eHold = { t: 0, t0: performance.now() }; else if (shouldOpenRailMenu()) { if (status.campaign && status.campaign.services.publicTransit !== 'online') toast('TRANSIT NETWORK OFFLINE · Restore the regional feeder first.'); else openMenu('rail'); } else sendAction({ t: 'e' }); break;   // context priority: bail, nearby door/car/relay, then station menu
     case 'KeyR': setStation(stationIndex + 1); break;
     case 'KeyM': toggleMute(); break;
     case 'KeyF': toggleFullscreen(); break;

@@ -9,6 +9,8 @@ import {
 , strideRate, setWetness, planeHeight, planeFloor, footZ, vehicleFloorZ } from './physics.js';
 import { weatherAt, fixedWeather, WEATHER_KINDS } from './weather.js';
 import { sanitizePlayerName } from './index.js';
+import { createRegionalPowerState, restoreCivicRelay, powerSummary } from './power.js';
+import { createCampaignProgress, advanceCampaignProgress, campaignSummary } from './campaign.js';
 import { PROP_SPEC, PROP_RESPAWN, vehiclePropContacts, vehicleHitProp, footPropContacts, makeKnock, FENCE_SPEC, FENCE_RESPAWN, vehicleFenceContacts, vehicleHitFence, makeFenceBreak } from './props.js';
 
 const { TYPES, vehicles, peds, roadPaths, MECHANICS, RACES, SIGNALS, signalState, clamp, dist, angleWrap, inRect, sampleRoad,
@@ -49,6 +51,7 @@ export function createPlayerState({ id, name = 'Driver', color = '#55d7d6', prof
 export function createSim(opts = {}) {
   const emit = opts.emit || (() => {});
   const offline = !!opts.offline;
+  const campaignMode = !!opts.campaignMode;
   const rnd = opts.random || Math.random;
   const records = opts.records || new Map();        // board → {name, value}
   const players = new Map();
@@ -61,6 +64,23 @@ export function createSim(opts = {}) {
   const chime = (P, good = true) => emit(P.id, { t: 'fx', k: 'chime', good });
   const broadcast = msg => emit('*', msg);
   const notice = text => broadcast({ t: 'toast', text });
+  let campaignProgress = campaignMode ? createCampaignProgress(W.worldSeed(), opts.campaignState?.campaign) : null;
+  let powerState = campaignMode ? createRegionalPowerState(W.worldSeed(), W.SPAWN, opts.campaignState?.power) : null;
+  const campaignStatus = () => campaignMode ? campaignSummary(campaignProgress, powerSummary(powerState)) : null;
+  const persistCampaign = () => { if (campaignMode && typeof opts.onCampaignChange === 'function') opts.onCampaignChange({ campaign: campaignProgress, power: powerState }); };
+  function tryCampaignRelayInside(P) {
+    const site = powerState?.relay, closet = P?.inside?.I?.utilityCloset;
+    if (!campaignMode || !P || !P.inside || !site || P.inside.id !== site.buildingId || !closet) return false;
+    if (Math.hypot(P.ix - site.insideX, P.iy - site.insideY) > site.radius) return false;
+    if (site.restored) { toast(P, 'The municipal relay is stable. The emergency circuit is carrying its limited load.'); return true; }
+    if (restoreCivicRelay(powerState)) {
+      advanceCampaignProgress(campaignProgress, 'civic-relay-restored');
+      persistCampaign();
+      broadcast({ t: 'toast', text: 'MUNICIPAL RELAY ONLINE · Emergency radio and the civic workshop are back. Old Town has limited power; transit and commercial feeders remain offline.' });
+      emit(P.id, { t: 'fx', k: 'power', x: site.x, y: site.y });
+    }
+    return true;
+  }
   const posOf = P => P.vehicle || (P.riding && P.tow ? P.tow.truck : P);
   const spawnMsg = v => ({ t: 'spawn', v: vehicleInfo(v) });
 
@@ -325,6 +345,7 @@ export function createSim(opts = {}) {
   }
   function railAction(id, a) {
     const P = players.get(id); if (!P || P.isBot) return;
+    if (campaignMode && powerState.services.publicTransit !== 'online') return toast(P, 'TRANSIT NETWORK OFFLINE · The regional feeder has not been restored.');
     if (a.op === 'go') {
       if (P.rail) return toast(P, 'You already have a ticket.');
       if (P.vehicle || P.riding || P.act || P.taxi) return toast(P, 'Tickets are sold from the machines inside the station.');
@@ -425,6 +446,9 @@ export function createSim(opts = {}) {
     if (P.inside) { insideInteract(P); return; }
     const door = W.doorAt(P.x, P.y, 16, P.z), v = nearestVehicle(P);
     if (door && (!v || Math.hypot(v.x - P.x, v.y - P.y) > 30)) { enterBuilding(P, door); return; }
+    // Preserve ordinary world interactions: a nearby door or vehicle takes priority
+    // over the campaign terminal, whose larger radius is only an interaction fallback.
+    if (!v && tryCampaignInteraction(P)) return;
     if (!v) { toast(P, 'No vehicle nearby.'); return; }
     if (!v.ai && Math.abs(v.speed) > 25) { toast(P, 'Wait for the vehicle to stop.'); return; }
     const jacked = !!v.ai, fromCop = copAtWheel(v), fromCops = fromCop || !!v.roadblock;
@@ -696,7 +720,7 @@ export function createSim(opts = {}) {
 
   // ---------------------------------------------------------------- stunts & records
   function onLanding(P, v, info) {
-    if (info.airT <= .85 || v.damage >= 1) return;
+    if (campaignMode || info.airT <= .85 || v.damage >= 1) return;
     const d = Math.round(info.dist * WORLD_TO_METERS), h = Math.round(info.height * WORLD_TO_METERS);
     const bonus = Math.round((info.airT * 60 + d * 3 + h * 8) / 10) * 10;
     P.cash += bonus; P.stats.stunts++; P.dirty = true;
@@ -724,9 +748,11 @@ export function createSim(opts = {}) {
   function updateMechanics(P, dt) {
     const v = P.vehicle;
     const m = v && !W.AIR.has(v.type) && !v.towed && !(P.act && P.act.kind === 'derby') ? mechanicFor(v) : null;
+    if (campaignMode && powerState.services.workshop === 'offline') { P.repairT = 0; return; }
     if (!m || (v.damage < .02 && (v.body || 0) < .05) || Math.abs(v.speed) > 25) { P.repairT = 0; return; }
     P.repairT += dt;
-    if (P.repairT > 1.8) { toast(P, repairAt(P, m, v)); chime(P); P.repairT = 0; }
+    const repairInterval = campaignMode && powerState.services.workshop === 'limited' ? 3.6 : 1.8;
+    if (P.repairT > repairInterval) { toast(P, repairAt(P, m, v)); chime(P); P.repairT = 0; }
   }
   function garageAction(P, a) {
     const v = P.vehicle;
@@ -903,11 +929,15 @@ export function createSim(opts = {}) {
   function enterBuilding(P, b) {
     if (P.wanted.level) { toast(P, 'Not with the cops on your tail.'); return; }
     if (P.act && P.act.phase !== 'done') { toast(P, 'Finish what you’re doing first.'); return; }
-    const I = W.interiorFor(b); if (!I) return;
+    const isRelayOffice = campaignMode && b.id === powerState?.relay?.buildingId;
+    const I = W.interiorFor(b, { utilityCloset: isRelayOffice }); if (!I) return;
     const post = W.doorPost(b);
     P.inside = { id: b.id, b, I }; P.x = post.inX; P.y = post.inY; P.vx = P.vy = 0;
     P.ix = I.spawn.x; P.iy = I.spawn.y; P.ia = I.spawn.a; P.ivx = P.ivy = 0; hop(P);
-    toast(P, I.shop ? `${I.label} · E at the counter holds up the till. Walk out the door to leave.` : `${I.label} · Walk out the door to leave.`);
+    toast(P, isRelayOffice
+      ? `${I.label} · The municipal relay is concealed in a back service closet. Search the private rooms.`
+      : I.shop ? (campaignMode ? `${I.label} · The counter is closed. Walk out the door to leave.` : `${I.label} · E at the counter holds up the till. Walk out the door to leave.`)
+      : `${I.label} · Walk out the door to leave.`);
   }
   function leaveBuilding(P) {
     const b = P.inside.b, post = W.doorPost(b);
@@ -916,7 +946,11 @@ export function createSim(opts = {}) {
   function insideInteract(P) {
     const I = P.inside.I;
     if (W.atExit(I, P.ix, P.iy)) { leaveBuilding(P); return; }
-    if (W.atTill(I, P.ix, P.iy)) { holdUp(P, P.inside.b); return; }
+    if (tryCampaignRelayInside(P)) return;
+    if (W.atTill(I, P.ix, P.iy)) {
+      if (campaignMode) return toast(P, 'The till is closed. The city needs people and supplies more than another robbery.');
+      holdUp(P, P.inside.b); return;
+    }
     toast(P, I.shop ? 'The till’s at the counter. The way out is the door you came in by.' : 'The way out is the door you came in by.');
   }
   function holdUp(P, b) {
@@ -933,8 +967,8 @@ export function createSim(opts = {}) {
   function placesNear(P, r, fn) { const q = posOf(P); for (const L of W.LOTS) if (Math.abs(L.x + L.w / 2 - q.x) < r && Math.abs(L.y + L.h / 2 - q.y) < r) fn(L); }
   function updatePlaces(P, dt) {
     const v = P.vehicle;
-    // a test drive that leaves the lot is a theft
-    if (v && v.sale && v.owner !== P.id && v.saleHome && Math.hypot(v.x - v.saleHome.x, v.y - v.saleHome.y) > 700) {
+    // Dealer-theft and diner-delivery loops are not part of the campaign path.
+    if (!campaignMode && v && v.sale && v.owner !== P.id && v.saleHome && Math.hypot(v.x - v.saleHome.x, v.y - v.saleHome.y) > 700) {
       v.sale = 0; crime(P, 40, false, 'Drove off without paying', true); toast(P, "You didn't bring it back. The dealer's called the police.");
     }
     P.placeT = (P.placeT || 0) - dt; if (P.placeT > 0) return; P.placeT = .25;
@@ -953,7 +987,7 @@ export function createSim(opts = {}) {
       }
     } else if (P.serviceT < 0 || P.serviceT > 0) P.serviceT = 0;
     // at a diner's window: an order to deliver
-    if (diner && !(P.job.state === 'active' && P.job.kind === 'food') && !P.act && !P.taxi) {
+    if (!campaignMode && diner && !(P.job.state === 'active' && P.job.kind === 'food') && !P.act && !P.taxi) {
       P.orderT = (P.orderT || 0) + .25;
       if (P.orderT >= 1.5) { P.orderT = 0; startFoodRun(P, diner); }
     } else P.orderT = 0;
@@ -969,6 +1003,7 @@ export function createSim(opts = {}) {
 
   // ---------------------------------------------------------------- courier jobs
   function updateJob(P, dt) {
+    if (campaignMode) { Object.assign(P.job, { state: 'idle', target: null, kind: null }); return; }
     const job = P.job, roadVeh = P.vehicle && !W.AIR.has(P.vehicle.type);
     if (job.state === 'idle') {
       if (roadVeh && !P.act && !P.taxi) { job.timer -= dt; if (job.timer <= 0) startJob(P); } else job.timer = Math.max(job.timer, 2.5);
@@ -1013,6 +1048,7 @@ export function createSim(opts = {}) {
     P.taxi = null; if (msg) toast(P, msg);
   }
   function updateTaxi(P, dt) {
+    if (campaignMode) return;
     const tx = P.taxi; if (!tx) return;
     const v = P.vehicle;
     if (!v) { tx.away = (tx.away || 0) + dt; if (tx.away > 6) endTaxi(P, 'You left the cab — off duty.'); return; }
@@ -1228,7 +1264,7 @@ export function createSim(opts = {}) {
   function pedWitness(q) { for (const p of peds) if (!p.hidden && !(p.down > 0) && Math.abs(p.x - q.x) < 380 && Math.abs(p.y - q.y) < 380) return true; return false; }
   // reported: someone calls it in whether or not a cop or passer-by saw it (a shop alarm, a dealer)
   function crime(P, heat, needCop, what, reported = false) {
-    if (!P || P.isBot || (P.act && P.act.kind === 'derby')) return;
+    if (campaignMode || !P || P.isBot || (P.act && P.act.kind === 'derby')) return;
     const q = posOf(P), seenByCop = copSees(P);
     if (!reported && !seenByCop && (needCop || !pedWitness(q))) return;
     const w = P.wanted, before = w.level;
@@ -1257,6 +1293,7 @@ export function createSim(opts = {}) {
     toast(P, `BUSTED. The fine was $${fine}. You're released outside City Hall.`);
   }
   function updateWanted(P, dt) {
+    if (campaignMode) return;
     const w = P.wanted; if (!w.level && w.heat <= 0) return;
     const q = posOf(P), cops = copsOf(P);
     w.spawnT -= dt;
@@ -1333,6 +1370,7 @@ export function createSim(opts = {}) {
     const P = players.get(id); if (!P) return;
     const kind = a.kind;
     if (kind === 'leave') { if (P.taxi) endTaxi(P, 'TAXI · Off duty.'); else leaveAct(P); return; }
+    if (campaignMode) return toast(P, 'The city is in crisis. Campaign objectives and infrastructure access have replaced recreational activities.');
     if (P.inside) { toast(P, 'Step outside first.'); return; }
     if (kind === 'taxi') { if (P.taxi) endTaxi(P, 'TAXI · Off duty.'); else startTaxi(P); return; }
     if (P.act && P.act.phase !== 'done') return toast(P, 'You are already in an activity — choose LEAVE first.');
@@ -1603,6 +1641,7 @@ export function createSim(opts = {}) {
     const P = players.get(id); if (!P) return null;
     const v = P.vehicle, m = v && !W.AIR.has(v.type) ? mechanicFor(v) : null, tow = P.tow, act = P.act, tx = P.taxi;
     const st = { cash: P.cash, stats: P.stats, riding: P.riding, frozen: P.frozen, garage: P.garage, owned: P.ownedCarId, vid: v ? v.id : null };
+    if (campaignMode) st.campaign = campaignStatus();
     if (P.rail) { st.rail = { ...P.rail, fare: RAIL_FARE }; if (P.rail.phase === 'ticket') { const L = railLineOf(P.rail); if (L) { const T = trainAt(L, P.rail); st.rail.standing = T.standing; st.rail.arrives = T.arrives; st.rail.board = canBoard(P, P.rail, L); } } }
     if (!v && !P.riding) {
       const M = !P.rail && W.ticketMachineNear(P.x, P.y, P.z, 30);   // at a ticket machine: where you can go, from which platform, and when
@@ -1613,10 +1652,10 @@ export function createSim(opts = {}) {
         st.platform = { name: st0.name, plat: S.island.k + 1, next: S.island.lines.map(l => { const o = W.stationByKey(l.key), L = W.railLine(st0, o), n = W.railNextDeparture(L, st0, elapsed, 0), dep = n.dep; return { to: o.name, line: L.name, col: L.col, dep, in: elapsed >= dep - L.time.D }; }) };
       }
     }
-    if (P.job.state === 'active') st.job = { x: P.job.target.x, y: P.job.target.y, district: P.job.district, time: Math.max(0, Math.ceil(P.job.time)), reward: P.job.reward, kind: P.job.kind || 'courier' };
+    if (!campaignMode && P.job.state === 'active') st.job = { x: P.job.target.x, y: P.job.target.y, district: P.job.district, time: Math.max(0, Math.ceil(P.job.time)), reward: P.job.reward, kind: P.job.kind || 'courier' };
     if (v && v.sale && v.owner !== P.id) st.sale = { price: v.sale, label: TYPES[v.type].label };
     if (tow) st.tow = { phase: tow.phase, truck: tow.truck.id, car: tow.car.id, mech: tow.mech ? tow.mech.name : null, mx: tow.mech?.cx, my: tow.mech?.cy };
-    if (m) st.mech = { name: m.name, cost: v.damage >= .02 || (v.body || 0) >= .05 ? repairCost(v) : 0, price: TYPE_PRICE[v.type] || 0, owned: v.owner === P.id, wheel: v.wheel | 0, canGarage: ROAD_TYPES.has(v.type) };
+    if (m && (!campaignMode || powerState.services.workshop !== 'offline')) st.mech = { name: m.name, cost: v.damage >= .02 || (v.body || 0) >= .05 ? repairCost(v) : 0, price: TYPE_PRICE[v.type] || 0, owned: v.owner === P.id, wheel: v.wheel | 0, canGarage: ROAD_TYPES.has(v.type) };
     if (tx) { const p = pedById.get(tx.pedId); st.taxi = { phase: tx.phase, t: Math.max(0, Math.ceil(tx.t)), fare: tx.fare || 0, x: tx.phase === 'ride' ? tx.dest.x : p?.x, y: tx.phase === 'ride' ? tx.dest.y : p?.y, district: tx.district || '' }; }
     if (act) {
       const a = { id: act.id, kind: act.kind, phase: act.phase, t: Math.max(0, Math.ceil(act.t)), name: act.name || '' };
@@ -1627,7 +1666,7 @@ export function createSim(opts = {}) {
       else if (act.kind === 'derby') Object.assign(a, { alive: act.alive ?? act.members.size, n: act.members.size });
       st.act = a;
     }
-    { const w = P.wanted; if (w.level || w.heat > 0) st.wanted = { level: w.level, seen: w.seen, unseen: +w.unseen.toFixed(1), need: 8 + w.level * 3.5, bust: +w.bustT.toFixed(1), lx: w.lastSeen?.x, ly: w.lastSeen?.y, heli: helis.some(h => h.owner === P.id && !h.leaving) ? (helis.some(h => h.owner === P.id && h.seen) ? 2 : 1) : 0 }; }
+    if (!campaignMode) { const w = P.wanted; if (w.level || w.heat > 0) st.wanted = { level: w.level, seen: w.seen, unseen: +w.unseen.toFixed(1), need: 8 + w.level * 3.5, bust: +w.bustT.toFixed(1), lx: w.lastSeen?.x, ly: w.lastSeen?.y, heli: helis.some(h => h.owner === P.id && !h.leaving) ? (helis.some(h => h.owner === P.id && h.seen) ? 2 : 1) : 0 }; }
     if (vote) st.vote = { yes: vote.yes.size, need: Math.ceil(players.size / 2), t: Math.ceil(vote.t), by: vote.by };
     return st;
   }
@@ -1649,6 +1688,7 @@ export function createSim(opts = {}) {
     setWeather(kind) { weatherFix = WEATHER_KINDS[kind] ? kind : null; weather = currentWeather(); setWetness(weather.wet); },
     addPlayer, removePlayer, queueCmds, tick, interact, bail, horn, callTow,
     activity: startActivity, garage: (id, a) => { const P = players.get(id); if (P) garageAction(P, a || {}); },
+    get campaignState() { return campaignMode ? { campaign: campaignProgress, power: powerState } : null; },
     rail: (id, a) => railAction(id, a || {}),
     chat, emote, ping, voteHour, statusFor, publicActs, catalog, vehicleInfo, repairCost, mechanicFor
   };

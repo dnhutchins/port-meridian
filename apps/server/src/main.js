@@ -35,7 +35,8 @@ const rooms = new Map();    // key → room
 function createRoom(roomId, seed) {
   const key = `${roomId}|${seed}`;
   const records = Object.entries(store.topScores(seed, 1)).map(([board, list]) => [board, { name: list[0].name, value: list[0].value }]);
-  const worker = new Worker(new URL('./room-worker.js', import.meta.url), { workerData: { seed, records, weather: WEATHER, density: DENSITY } });
+  const campaignState = store.getCampaign(seed);
+  const worker = new Worker(new URL('./room-worker.js', import.meta.url), { workerData: { seed, records, weather: WEATHER, density: DENSITY, campaignState } });
   const room = { key, roomId, seed, worker, sockets: new Map(), tokens: new Map(), nextPid: 1, ready: false, fingerprint: null, idleTimer: null, stats: null, pending: [], created: Date.now() };
   worker.on('message', msg => onWorkerMessage(room, msg));
   worker.on('error', error => { console.error(`[room ${key}] worker error`, error); closeRoom(room, 'The city crashed — please reconnect.'); });
@@ -70,6 +71,10 @@ function onWorkerMessage(room, msg) {
     case 'bin': {
       const ws = room.sockets.get(msg.to);
       if (ws && ws.readyState === 1 && ws.bufferedAmount < 512 * 1024) ws.send(msg.data, { binary: true });
+      break;
+    }
+    case 'campaign': {
+      try { store.saveCampaign(room.seed, msg.state); } catch (e) { console.warn('[campaign] save failed', e.message); }
       break;
     }
     case 'profile': {
