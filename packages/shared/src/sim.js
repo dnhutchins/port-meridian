@@ -11,6 +11,7 @@ import { weatherAt, fixedWeather, WEATHER_KINDS } from './weather.js';
 import { sanitizePlayerName } from './index.js';
 import { createRegionalPowerState, restoreCivicRelay, powerSummary } from './power.js';
 import { createCampaignProgress, advanceCampaignProgress, campaignSummary } from './campaign.js';
+import { relayCircuitComplete, createRelayPuzzle } from './relayPuzzle.js';
 import { PROP_SPEC, PROP_RESPAWN, vehiclePropContacts, vehicleHitProp, footPropContacts, makeKnock, FENCE_SPEC, FENCE_RESPAWN, vehicleFenceContacts, vehicleHitFence, makeFenceBreak } from './props.js';
 
 const { TYPES, vehicles, peds, roadPaths, MECHANICS, RACES, SIGNALS, signalState, clamp, dist, angleWrap, inRect, sampleRoad,
@@ -73,13 +74,32 @@ export function createSim(opts = {}) {
     if (!campaignMode || !P || !P.inside || !site || P.inside.id !== site.buildingId || !closet) return false;
     if (Math.hypot(P.ix - site.insideX, P.iy - site.insideY) > site.radius) return false;
     if (site.restored) { toast(P, 'The municipal relay is stable. The emergency circuit is carrying its limited load.'); return true; }
+    emit(P.id, { t: 'relay-puzzle', seed: W.worldSeed(), buildingId: site.buildingId });
+    return true;
+  }
+  function solveRelay(id, rotations) {
+    const P = players.get(id), site = powerState?.relay, closet = P?.inside?.I?.utilityCloset;
+    if (!campaignMode || !P || !P.inside || !site || P.inside.id !== site.buildingId || !closet ||
+        Math.hypot(P.ix - site.insideX, P.iy - site.insideY) > site.radius) {
+      if (P) emit(P.id, { t: 'relay-puzzle-error', text: 'CONNECTION LOST · Return to the network cabinet.' });
+      return false;
+    }
+    if (site.restored) { emit(P.id, { t: 'relay-puzzle-solved' }); return true; }
+    const puzzle = createRelayPuzzle(W.worldSeed(), site.buildingId);
+    if (!relayCircuitComplete(puzzle, rotations)) {
+      emit(P.id, { t: 'relay-puzzle-error', text: 'SIGNAL OPEN · Every live connector must mate cleanly from feed to output.' });
+      return false;
+    }
     if (restoreCivicRelay(powerState)) {
       advanceCampaignProgress(campaignProgress, 'civic-relay-restored');
       persistCampaign();
       broadcast({ t: 'toast', text: 'MUNICIPAL RELAY ONLINE · Emergency radio and the civic workshop are back. Old Town has limited power; transit and commercial feeders remain offline.' });
       emit(P.id, { t: 'fx', k: 'power', x: site.x, y: site.y });
+      emit(P.id, { t: 'relay-puzzle-solved' });
+      chime(P, true);
+      return true;
     }
-    return true;
+    return false;
   }
   const posOf = P => P.vehicle || (P.riding && P.tow ? P.tow.truck : P);
   const spawnMsg = v => ({ t: 'spawn', v: vehicleInfo(v) });
@@ -1686,7 +1706,7 @@ export function createSim(opts = {}) {
     get weather() { return weather; },
     get weatherFix() { return weatherFix; },
     setWeather(kind) { weatherFix = WEATHER_KINDS[kind] ? kind : null; weather = currentWeather(); setWetness(weather.wet); },
-    addPlayer, removePlayer, queueCmds, tick, interact, bail, horn, callTow,
+    addPlayer, removePlayer, queueCmds, tick, interact, solveRelay, bail, horn, callTow,
     activity: startActivity, garage: (id, a) => { const P = players.get(id); if (P) garageAction(P, a || {}); },
     get campaignState() { return campaignMode ? { campaign: campaignProgress, power: powerState } : null; },
     rail: (id, a) => railAction(id, a || {}),
