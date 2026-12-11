@@ -2477,7 +2477,7 @@ function drawBuilding(b,c,night,near){
   const{x,y,w,h,top,H,base}=b,st=buildingStyle(b);
   if(b.deck){drawDeck(b,c,night,near);return;}
   if(b.model){drawModel(b,c,night,near);return;}
-  if(near&&b.kind!=='tower'&&b.kind!=='garage'&&(Math.hypot(x+w/2-c.x,y+h/2-c.y)<900))drawEntrance(b,c,night);
+  if(near&&b.kind!=='garage'&&(Math.hypot(x+w/2-c.x,y+h/2-c.y)<900))drawEntrance(b,c,night);
   if(near&&Math.hypot(x+w/2-c.x,y+h/2-c.y)<420)drawTags(b,c);
   // contact darkening where the walls meet the ground
   if(near){const g=6.5,P=(px,py)=>({x:px,y:py});
@@ -3724,7 +3724,8 @@ function drawDeck(b,c,night,near){
 }
 // Doors with entrance steps on the street side; columns for banks; mall canopy and signs.
 function drawEntrance(b,c,night){
-  const si=b.front;if(si===undefined)return;
+  // Match entranceOf/doorPost: buildings without an explicit facade still use side 0.
+  const si=b.front??0;
   const[nx,ny]=SIDE_N[si],{x,y,w,h,base}=b,along=si<2?w:h,st=b.style||buildingStyle(b);
   if((c.x-(x+w/2))*nx+(c.y-(y+h/2))*ny<=0)return;
   const shopFront=!!(st.shops&&st.shops[si]);
@@ -4656,6 +4657,7 @@ function objectiveTarget() {
   if (s.tow && s.tow.mx !== undefined) return { x: s.tow.mx, y: s.tow.my, beam: BEAM_GREEN, color: '#6be38f', label: s.tow.mech, noBeam: true };
   if (s.job) return { x: s.job.x, y: s.job.y, beam: BEAM_GOLD, color: '#f5c56b', label: s.job.district };
   if (gps) return { x: gps.x, y: gps.y, beam: BEAM_GREEN, color: '#46d2ff', label: gps.name.toUpperCase() };
+  if (s.campaign?.target) return { x: s.campaign.target.x, y: s.campaign.target.y, beam: BEAM_GREEN, color: '#63dfe6', label: 'MUNICIPAL RELAY' };
   return null;
 }
 let curHub = [168, 176, 178, 1];
@@ -5304,11 +5306,11 @@ const POI_KIND = {
   garage: { label: 'GARAGES', icon: 'G', col: '#3fbf7a' }, gas: { label: 'GAS', icon: 'F', col: '#e8a83a' },
   dealer: { label: 'CAR DEALERS', icon: '$', col: '#5a9be6' }, diner: { label: 'DINERS', icon: 'D', col: '#e06a52' },
   station: { label: 'STATIONS', icon: 'R', col: '#a77ee0' }, airport: { label: 'AIRPORTS', icon: 'A', col: '#9aa8ae' },
-  race: { label: 'RACES', icon: '⚑', col: '#f4f4ee' }, jump: { label: 'JUMPS', icon: 'J', col: '#e0b640' }, pin: { label: 'PIN', icon: '•', col: '#46d2ff' }, interceptor: { label: 'INTERCEPTOR', icon: '✦', col: '#38e8ff' }
+  race: { label: 'RACES', icon: '⚑', col: '#f4f4ee' }, jump: { label: 'JUMPS', icon: 'J', col: '#e0b640' }, relay: { label: 'CAMPAIGN', icon: '⚡', col: '#63dfe6' }, pin: { label: 'PIN', icon: '•', col: '#46d2ff' }, interceptor: { label: 'INTERCEPTOR', icon: '✦', col: '#38e8ff' }
 };
 const BM_MIN = .009, BM_MAX = .55;   // (out: the city and its neighbours, ~15 km across; in: a block or two)
 let mapOpen = false, gps = null;
-const bm = { x: 0, y: 0, s: .03, drag: null, sel: null, pois: [], poiAt: -9, cats: { garage: 1, gas: 1, dealer: 1, diner: 1, station: 1, airport: 1, race: 1, jump: 0, interceptor: 1 }, listAt: -9, lakes: new Map() };
+const bm = { x: 0, y: 0, s: .03, drag: null, sel: null, pois: [], poiAt: -9, cats: { garage: 1, gas: 1, dealer: 1, diner: 1, station: 1, airport: 1, race: 1, jump: 0, relay: 1, interceptor: 1 }, listAt: -9, lakes: new Map() };
 const placeName = (x, y) => W.townAt(x, y) || W.regionName(x, y) || '';
 function gatherPois() {
   const o = viewVeh() || me, out = [], seen = new Set(), R = 60000, box = { x: o.x - R, y: o.y - R, w: 2 * R, h: 2 * R };
@@ -5320,6 +5322,8 @@ function gatherPois() {
   for (const S of W.settlementsNear(box, 0)) if (S.pads && S.pads.length) { const P = S.pads[0]; add('airport', `${S.name} airport`, P.x + P.w / 2, P.y + P.h / 2); }
   for (const R0 of RACES) add('race', R0.name || 'Race', R0.x, R0.y);
   for (const r of RAMPS) add('jump', r.name || 'Jump', r.x, r.y);
+  const relay = status.campaign?.target;
+  if (relay) add('relay', 'Municipal relay · office entrance', relay.x, relay.y);
   for (const v of vehicles) if (v.type === 'interceptor' && !v.hidden) add('interceptor', 'Meridian Interceptor', v.x, v.y);   // (v20.2) the warp-drive test aircraft
   out.sort((a, b) => a.d - b.d);
   return out;
