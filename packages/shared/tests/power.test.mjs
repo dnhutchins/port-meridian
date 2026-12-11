@@ -5,6 +5,7 @@ import { createRegionalPowerState, restoreCivicRelay, powerSummary } from '../sr
 import { createCampaignProgress, advanceCampaignProgress, campaignSummary } from '../src/campaign.js';
 import { createSim } from '../src/sim.js';
 import { genInterior, interiorBlocked } from '../src/interiors.js';
+import { createRelayPuzzle, relayPuzzleSolution } from '../src/relayPuzzle.js';
 
 test('small office interiors get a walkable utility closet fallback', () => {
   const I = genInterior({ kind: 'office', L: 70, D: 90, seed: 77123, utilityCloset: true });
@@ -95,9 +96,10 @@ test('campaign relay interaction does not block nearby vehicle entry', () => {
     'the relay should remain untouched when a nearby vehicle is the active interaction');
 });
 
-test('campaign relay is restored from the rear closet of its selected downtown office', () => {
+test('campaign relay is restored from the rear closet only after the wiring puzzle is solved', () => {
   W.buildWorld('blackout-sim-21', { render: false });
-  const sim = createSim({ offline: true, campaignMode: true });
+  const emitted = [];
+  const sim = createSim({ offline: true, campaignMode: true, emit: (target, message) => emitted.push({ target, message }) });
   const player = sim.addPlayer({ id: 'local', name: 'Tester' });
   const initial = sim.statusFor('local');
   assert.equal(initial.campaign.powerState, 'blackout');
@@ -114,6 +116,13 @@ test('campaign relay is restored from the rear closet of its selected downtown o
   assert.ok(closet, 'server generated the office service closet');
   player.ix = closet.interaction.x; player.iy = closet.interaction.y;
   sim.interact('local');
+  assert.ok(emitted.some(({ message }) => message.t === 'relay-puzzle'), 'the console opens a wiring challenge');
+  assert.equal(sim.statusFor('local').campaign.powerState, 'blackout', 'opening the console must not restore power');
+
+  assert.equal(sim.solveRelay('local', []), false, 'an invalid circuit submission is rejected');
+  assert.equal(sim.statusFor('local').campaign.powerState, 'blackout');
+  const solution = relayPuzzleSolution(W.worldSeed(), initial.campaign.relay.buildingId);
+  assert.equal(sim.solveRelay('local', solution), true, 'a continuous circuit is accepted by the simulation');
 
   const restored = sim.statusFor('local');
   assert.equal(restored.campaign.powerState, 'emergency');
