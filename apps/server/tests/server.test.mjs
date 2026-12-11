@@ -96,34 +96,31 @@ test('chat and pings are broadcast; cash and garage persist across sessions by t
     await b.close(); await a.close(); await wait(300);
     const db = path.join(s.dir, 'port-meridian.sqlite');
     assert.ok(fs.existsSync(db) || fs.existsSync(path.join(s.dir, 'port-meridian.json')), 'profile store written');
-    const scores = await (await fetch(`http://127.0.0.1:${s.port}/scores?seed=harbor-falcon-42`)).json();
-    assert.equal(scores.seed, 'harbor-falcon-42');
   } finally { await s.stop(); }
 });
 
-test('ghosts: uploads without a server-measured finish are ignored; the store keeps only the fastest', async () => {
-  const s = await startServer();
+test('campaign: the store keeps it per seed (sqlite and json), and a room starts from what was saved', async () => {
+  const { openStore } = await import('../src/store.js');
+  const { createCampaign, completeMission } = await import('../../../packages/shared/src/campaign.js');
+  const c = createCampaign('harbor-falcon-42'); completeMission(c, 'dark-city');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pm-campaign-'));
+  let st = await openStore(dir);
+  assert.equal(st.getCampaign('harbor-falcon-42'), null, 'nothing saved yet');
+  st.saveCampaign('harbor-falcon-42', c); st.saveCampaign('other-seed', createCampaign('other-seed'));
+  assert.deepEqual(st.getCampaign('harbor-falcon-42'), c);
+  assert.equal(st.getCampaign('other-seed').mission, 'dark-city', 'each seed has its own');
+  st.close(); st = await openStore(dir);
+  assert.deepEqual(st.getCampaign('harbor-falcon-42'), c, 'survives a restart'); st.close();
+  const s = await startServer({ PM_DATA_DIR: dir });
   try {
-    const a = await client(s.port, { token: 'c'.repeat(32) }).ready;
-    a.send({ t: 'ghost', race: 0, data: Array.from({ length: 300 }, (_, i) => i) });
-    await wait(400);
-    const r = await fetch(`http://127.0.0.1:${s.port}/ghost?seed=harbor-falcon-42&race=0`);
-    assert.equal(r.status, 404, 'a ghost for a race the player never finished is rejected');
+    const a = await client(s.port, { token: 'd'.repeat(32) }).ready;
+    await wait(700);
+    const me = [...a.msgs].reverse().find(m => m.t === 'me');
+    assert.equal(me.s.campaign.mission, 'trace-feeder', 'the room resumed the saved campaign');
+    assert.equal(me.s.campaign.grid.feeders.civic, 'emergency'); assert.equal(me.s.campaign.grid.services.radio, 'online');
+    assert.ok(!JSON.stringify(me.s.campaign).includes('annex'), 'the hidden plot never goes over the wire');
     await a.close();
   } finally { await s.stop(); }
-  const { openStore } = await import('../src/store.js');
-  for (const forceJson of [false, true]) {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pm-ghost-'));
-    let st = await openStore(dir);
-    if (forceJson && st.kind === 'sqlite') { st.close(); fs.rmSync(dir, { recursive: true }); continue; }
-    st.saveGhost('seed-a', 1, 'Slow', 80, [1, 2, 3]);
-    st.saveGhost('seed-a', 1, 'Fast', 61.5, [4, 5, 6]);
-    st.saveGhost('seed-a', 1, 'Slower', 90, [7, 8, 9]);
-    const g = st.getGhost('seed-a', 1);
-    assert.equal(g.name, 'Fast'); assert.equal(g.time, 61.5); assert.deepEqual(g.data, [4, 5, 6]);
-    assert.equal(st.getGhost('seed-a', 2), null);
-    st.close();
-  }
 });
 
 test('street props: a knock is authoritative, reaches nearby players and is in the welcome for late joiners', async () => {

@@ -13,9 +13,9 @@ export const PED_REC = 8;    // bytes per pedestrian record
 export const PLY_REC = 18;   // bytes per player record (includes feet height)
 export const NO_ID = 0xffff;
 
-export const VF = { OCCUPIED: 1, AIR: 2, SERVICE: 4, TOWED: 8, PURSUIT: 16, DERBY: 32, HANDBRAKE: 64, OWNED: 128 };
+export const VF = { OCCUPIED: 1, AIR: 2, SERVICE: 4, TOWED: 8, HANDBRAKE: 64, OWNED: 128 };   // (v21.0: bits 16 and 32 were the police siren and the derby; free)
 export const PF = { PANIC: 1, HIDDEN: 2, FARE: 4, DOWN: 8 };
-export const PLF = { RIDING: 1, ACT: 2, CHUTE: 4, INSIDE: 8, HERE: 16 };   // player flags (v20.0: INSIDE a building; HERE, in the same one as you: x,y are its floor's)
+export const PLF = { RIDING: 1, CHUTE: 4, INSIDE: 8, HERE: 16 };   // player flags (v20.0: INSIDE a building; HERE, in the same one as you: x,y are its floor's)
 
 const qrel = v => Math.max(-32767, Math.min(32767, Math.round(v * 4)));
 const qabs = v => Math.max(-2147483647, Math.min(2147483647, Math.round(v * 4)));
@@ -35,7 +35,7 @@ export function writeVehicle(view, o, v, ox = 0, oy = 0) {
   view.setInt8(o + 13, i8((v.roll || 0) * 100));
   view.setUint8(o + 14, Math.max(0, Math.min(255, Math.round((v.damage || 0) * 100))));
   view.setUint8(o + 15, (v.occupied || v.driver ? VF.OCCUPIED : 0) | (v.air ? VF.AIR : 0) | (v.service ? VF.SERVICE : 0) | (v.towed ? VF.TOWED : 0) |
-    (v.pursuit ? VF.PURSUIT : 0) | (v.derby ? VF.DERBY : 0) | (v.handbrake ? VF.HANDBRAKE : 0) | (v.owner ? VF.OWNED : 0));
+    (v.handbrake ? VF.HANDBRAKE : 0) | (v.owner ? VF.OWNED : 0));
   view.setUint8(o + 16, (v.reset || 0) & 255);
   view.setUint8(o + 17, Math.max(0, Math.min(255, Math.round((v.body || 0) * 255))));
 }
@@ -53,7 +53,7 @@ export function writePlayer(view, o, P, viewer = null) {
   view.setInt32(o + 6, qabs(here ? P.iy : P.y), true);
   view.setInt16(o + 10, qang(here ? P.ia : P.a), true);
   view.setUint16(o + 12, v ? v.id & 0xffff : NO_ID, true);
-  view.setUint8(o + 14, (P.riding ? PLF.RIDING : 0) | (P.act ? PLF.ACT : 0) | (P.chute ? PLF.CHUTE : 0) | (P.inside ? PLF.INSIDE : 0) | (here ? PLF.HERE : 0));
+  view.setUint8(o + 14, (P.riding ? PLF.RIDING : 0) | (P.chute ? PLF.CHUTE : 0) | (P.inside ? PLF.INSIDE : 0) | (here ? PLF.HERE : 0));
   view.setUint8(o + 15, Math.min(255, Math.round(Math.hypot(P.vx || 0, P.vy || 0) / 2)));
   view.setInt16(o + 16, P.vehicle || P.z === undefined ? NO_Z : Math.max(-32767, Math.min(32767, Math.round(P.z * 2))), true);   // half-unit steps, ±1.6 km
 }

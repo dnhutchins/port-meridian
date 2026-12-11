@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../src/world.js';
 import { createSim } from '../src/sim.js';
+import { createCampaign } from '../src/campaign.js';
+import { FEEDERS } from '../src/grid.js';
+const litCity = () => { const c = createCampaign(W.worldSeed()); for (const f of FEEDERS) c.grid.feeders[f.id] = 'live'; return c; };
 import { interiorBlocked, ISO_H, genInterior, INTERIOR_KINDS } from '../src/interiors.js';
 import { writeSelf, selfBytes, writePlayer, decodeSnapshot, writeHeader, HEADER, PLY_REC, PLF } from '../src/protocol.js';
 
@@ -54,8 +57,8 @@ test('interiors: what is inside follows what the building is, and you can get ev
   assert.ok(W.interiorFor(byKind.get('office')).people.length >= 1, 'someone is at work');
 });
 
-test('interiors: walk in at the door, about the rooms, out again; hold up a till from inside', () => {
-  const toasts = [], sim = createSim({ offline: true, emit: (to, m) => { if (m.t === 'toast') toasts.push(m.text); }, random: W.rngFactory(5) });
+test('interiors: walk in at the door, about the rooms, out again; the till is just furniture', () => {
+  const toasts = [], sim = createSim({ offline: true, emit: (to, m) => { if (m.t === 'toast') toasts.push(m.text); }, random: W.rngFactory(5), campaign: litCity() });
   const P = sim.addPlayer({ id: 'local', name: 'T' }); if (P.vehicle) { P.vehicle.driver = null; P.vehicle.occupied = false; P.vehicle = null; }
   let q = 0; const run = (n, c = {}) => { for (let i = 0; i < n; i++) { sim.queueCmds('local', [{ q: ++q, dt: 1 / 30, h: ISO_H, ...c }]); sim.tick(1 / 30); } };
   const b = byKind.get('house'), post = W.doorPost(b);
@@ -71,10 +74,8 @@ test('interiors: walk in at the door, about the rooms, out again; hold up a till
   P.x = sp.x; P.y = sp.y; P.tp++; run(1); sim.interact('local'); assert.ok(P.inside && P.inside.I.till);
   const T = P.inside.I.till; P.ix = T.x; P.iy = T.y; run(1);
   const cash = P.cash; sim.interact('local');
-  assert.ok(P.cash > cash && P.wanted.level >= 1 && P.inside, 'held up: the cash, the stars, still inside');
-  // wanted: you can't go in, and they come in for you
+  assert.equal(P.cash, cash, 'no hold-ups in v21: E at the till does nothing'); assert.ok(P.inside, 'and does not throw you out');
   P.ix = P.inside.I.exit.x; P.iy = P.inside.I.D - 4; sim.interact('local'); assert.ok(!P.inside, 'E by the door: out');
-  sim.interact('local'); assert.ok(!P.inside && toasts.some(t => /cops on your tail/.test(t)), 'not with stars');
 });
 
 test('interiors: the snapshot carries where you are inside; others see you only in the same building', () => {

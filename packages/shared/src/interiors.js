@@ -336,7 +336,7 @@ function furnishHome(B, R) {
     place(B, R, 24, 6, FURN.shelf(r));
   }
 }
-function officeProgram(B, R0, civic) {
+function officeProgram(B, R0, civic, feature = null) {
   const r = B.r, L = B.L, D = B.D;
   const strip = D >= 120 ? Math.min(74, Math.round(D * .32)) : 0;
   const open = { x: 0, y: strip, w: L, h: D - strip };
@@ -369,6 +369,56 @@ function officeProgram(B, R0, civic) {
   for (const f of [FURN.plant(), FURN.plant(), FURN.cooler(), FURN.printer(), FURN.filing(), FURN.plant()]) place(B, O, f[0][1] - f[0][0], f[0][3] - f[0][2], f, [0, 2, 3]);
   decorate(B, O, 3);
   for (let x = 40; x < L - 20; x += 90) B.lights.push({ x, y: strip + (D - strip) / 2, r: 80 });
+  if (feature === 'relay') installUtilityCloset(B);
+}
+function installUtilityCloset(B) {
+  // Use one of the small, enclosed private rooms along the back of the office.
+  // The room already has walls and a doorway, so converting it creates a real
+  // walk-in service closet without inventing a second interior layout.
+  const rooms = B.rooms
+    .filter(R => (R.kind === 'office' || R.kind === 'meeting') && R.w >= 42 && R.h >= 30)
+    .sort((a, b) => a.w * a.h - b.w * b.h || a.x - b.x);
+  let R = rooms[0] || null;
+  if (R) {
+    B.items = B.items.filter(it => !overlap(it, R));
+    B.people = B.people.filter(p => !inside(R, p.x, p.y));
+    R.kind = 'utility';
+    R.floor = '#737d80';
+    R.pattern = 'concrete';
+  } else {
+    // Smaller office shells may have no private rooms. Carve a compact closet
+    // into a back corner of the open floor and give it a proper doorway.
+    const O = B.rooms.find(q => q.kind === 'open');
+    if (!O || O.w < 42 || O.h < 42) return null;
+    R = { x: O.x + 5, y: O.y + 5, w: 32, h: 34, kind: 'utility', floor: '#737d80', pattern: 'concrete' };
+    B.items = B.items.filter(it => !overlap(it, R));
+    B.people = B.people.filter(p => !inside(R, p.x, p.y));
+    const mid = R.x + R.w / 2;
+    B.wall(R.x, R.y, R.x + R.w, R.y, 'in');
+    B.wall(R.x, R.y, R.x, R.y + R.h, 'in');
+    B.wall(R.x + R.w, R.y, R.x + R.w, R.y + R.h, 'in');
+    B.wall(R.x, R.y + R.h, R.x + R.w, R.y + R.h, 'in',
+      [[mid - IN.DOOR / 2, mid + IN.DOOR / 2]]);
+    B.door(mid, R.y + R.h, false);
+    B.rooms.push(R);
+  }
+
+  const cabW = Math.min(22, R.w - 14), cabH = 11;
+  if (cabW < 14 || R.h < 28) return null;
+  const cabX = R.x + (R.w - cabW) / 2, cabY = R.y + 4;
+  B.add(cabX, cabY, cabW, cabH, 0, 34, '#29383e');
+  B.add(cabX + 1.5, cabY + cabH - .8, cabW - 3, .8, 8, 30, '#101c21', { solid: false });
+  B.add(cabX + 4, cabY + cabH - .45, cabW - 8, .5, 23, 27, '#b84c45', { solid: false, glow: '#f05a52' });
+  B.add(cabX + 4, cabY + cabH - .4, cabW - 8, .5, 15, 18, '#567c83', { solid: false });
+  B.add(cabX + 3, cabY + 2, cabW - 6, .6, 3, 5, '#899497', { solid: false });
+  const interaction = { x: cabX + cabW / 2, y: cabY + cabH + 8 };
+  B.lights.push({ x: interaction.x, y: interaction.y, r: 58 });
+  B.utilityCloset = {
+    x: R.x, y: R.y, w: R.w, h: R.h,
+    cabinet: { x: cabX, y: cabY, w: cabW, h: cabH, z0: 0, z1: 34 },
+    interaction
+  };
+  return B.utilityCloset;
 }
 function storeProgram(B, R0, kind) {
   const r = B.r, L = B.L, D = B.D;
@@ -535,7 +585,7 @@ export function genInterior(spec) {
   const R0 = { x: 0, y: 0, w: L, h: D };
   switch (spec.kind) {
     case 'house': case 'apartment': homeRooms(B, R0, spec.kind); break;
-    case 'office': officeProgram(B, R0, false); break;
+    case 'office': officeProgram(B, R0, false, spec.feature || null); break;
     case 'civic': officeProgram(B, R0, true); break;
     case 'store': case 'mart': case 'boutique': case 'showroom': storeProgram(B, R0, spec.kind); break;
     case 'diner': dinerProgram(B); break;
@@ -555,7 +605,7 @@ export function genInterior(spec) {
   const solids = B.walls.concat(B.items.filter(it => it.solid && it.z0 < 8));
   return {
     kind: spec.kind, label: K.label, shop: !!K.shop, L, D, wallCol, rooms: B.rooms, walls: B.walls, items: B.items, people: B.people, lights: B.lights, windows: B.windows,
-    doors: B.doorPts, exit: { x: B.exitX, w: IN.EXIT }, spawn: { x: B.exitX, y: D - 10, a: -Math.PI / 2 }, till: K.shop ? B.till : null, solids, grid: gridOf(solids)
+    doors: B.doorPts, exit: { x: B.exitX, w: IN.EXIT }, spawn: { x: B.exitX, y: D - 10, a: -Math.PI / 2 }, till: K.shop ? B.till : null, utilityCloset: B.utilityCloset || null, solids, grid: gridOf(solids)
   };
 }
 // a coarse grid over the solid rects, for quick collision tests

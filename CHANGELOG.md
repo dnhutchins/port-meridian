@@ -1,5 +1,22 @@
 # Changelog
 
+## v21.0 — The Blackout (baseplate)
+
+The game's direction changes: from a crime sandbox to a cyberpunk power-grid story. You start in a blacked-out Port Meridian. The regional plant is not broken, someone is diverting its power, and missions restore it a feeder at a time. This release is the baseplate: the grid, a data-driven campaign, the first mission, and the removal of the old assumptions.
+
+- **The grid** (`grid.js`). Five feeders (civic, residential, commerce, transit, industrial), each `dead`, `emergency` or `live`. The HUD chip reads BLACKOUT, EMERGENCY POWER, PARTIAL POWER or POWER RESTORED. A dark feeder means dark street lamps, windows, shopfronts, signs and traffic signals, and no city glow.
+- **Power has consequences.** The radio needs civic power, fuel pumps need commerce, trains need transit. Workshops (mechanic pads, garage actions) are off when dead and half speed on emergency power.
+- **The campaign** (`campaign.js`). Missions are plain data: brief, hint, grid changes, access and gear granted, next mission. The first is **DARK CITY**: find the marked office in the spawn city, reach its back-room utility closet, and wire the relay console. It brings the civic feeder up on emergency power and grants the municipal-network access and a commlink. **TRACE THE FEEDER** is a stub that marks where the campaign continues.
+- **The hidden plot.** The plant is running; its power goes to a secret facility. That truth lives on the server and is never put in a client summary (a test checks that it never crosses the wire).
+- **The relay console.** A 7×7 couplers puzzle (the wiring puzzle from the ChatGPT `trans` branch, with live power highlighting added). It opens on **E** at the cabinet; the sim alone checks the answer, so it's the same online and solo.
+- **The relay site is deterministic**: an office in the spawn settlement, chosen from the seed (not from whatever has streamed in), verified by generating its interior with the closet. Interiors take a `feature` option that is part of how they're generated, so client and server always agree.
+- **Journal (J)** replaces the activities menu: mission, power, access and gear, and the garage.
+- **Removed.** Wanted stars, police, helicopters and roadblocks; busts and fines; hold-ups (the till is just furniture); races, getaway, demolition derby, taxi, courier and diner jobs; stunt rewards; records, leaderboards and ghosts (and the `/scores` and `/ghost` endpoints). Carjacking is no longer a crime, and dealer cars can be driven away freely for now.
+- **Kept untouched on purpose:** the world generator, including data these systems used (race routes, ramps, police data). `GENERATOR_VERSION` stays 34 and the world fingerprint is unchanged, so no existing world shifts. Pruning that data is a later, separate generator bump.
+- **Persistence.** The server store has a `campaigns` table (JSON fallback too), one row per seed; the room resumes from it. Solo play keeps the campaign in this browser per seed. The old `scores` and `ghosts` tables are left alone and unread.
+- **Fixed on the way:** opening a console used to release pointer lock and pause the game behind it.
+- Protocol 44 (client and server must match). Tests: `campaign.test.mjs` 8, `relay-puzzle.test.mjs` 4; the tests for removed systems are gone and the rest run on a powered city.
+
 ## v20.4 — The Interceptor, tamed
 
 - **The Meridian Interceptor tops out at 2,048 km/h** (was 7,200).

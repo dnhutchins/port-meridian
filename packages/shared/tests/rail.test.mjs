@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../src/world.js';
 import { createSim } from '../src/sim.js';
+import { createCampaign } from '../src/campaign.js';
+import { FEEDERS } from '../src/grid.js';
+const litCity = () => { const c = createCampaign(W.worldSeed()); for (const f of FEEDERS) c.grid.feeders[f.id] = 'live'; return c; };
 
 // v17.0: high-speed express lines between the major metros, a station beside each one's airport.
 W.buildWorld('harbor-falcon-42', { render: false });
@@ -144,7 +147,7 @@ test('station: walk in through the hall, ride the escalator up, along the platfo
 });
 
 test('station: buy at a machine, board your train at its platform, step out on the far platform', () => {
-  const toasts = [], sim = createSim({ offline: true, emit: (to, m) => { if (m.t === 'toast') toasts.push(m.text); }, random: W.rngFactory(3) });
+  const toasts = [], sim = createSim({ offline: true, emit: (to, m) => { if (m.t === 'toast') toasts.push(m.text); }, random: W.rngFactory(3), campaign: litCity() });
   const P = sim.addPlayer({ id: 'local', name: 'T' });
   const st = W.stationAt(0, 0), G = W.stationGeom(st), m = G.machines.find(q => q.k < 0);
   P.x = st.x + m.u; P.y = st.y + m.v - Math.sign(m.v) * 12; P.cash = 100;

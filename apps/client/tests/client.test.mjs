@@ -64,7 +64,8 @@ test('weather, helicopter, shadows and density are wired into the client', () =>
   assert.match(game, /if \(mode !== 'offline' \|\| wxForce\) setWetness\(wx\.wet\)/, 'online prediction uses the same road grip as the server');
   assert.match(game, /env = applyWeather\(environment\(\)\)/);
   assert.match(gl, /uniform vec2 uWet;/); assert.match(gl, /gl\.uniform2f\(U\.uWet, env\.wet \|\| 0, env\.rain \|\| 0\)/, 'wet-road shading');
-  assert.match(game, /case 'heli': onHeliMsg\(m\); break;/, 'helicopter state from the server');
+  assert.match(game, /function updateHeliViews\(\)/, 'the rotor sound follows the nearest turning helicopter');
+  assert.doesNotMatch(game, /onHeliMsg|heliNet|drawSearchlight/, 'the police helicopter is gone (v21)');
   assert.match(game, /drawSunShadows\(c\);/, 'sun shadows for moving things');
   assert.match(game, /W\.buildWorld\(seed \|\| randomSeedName\(\), \{ fill: density \}\)/, 'city density reaches the generator');
   assert.match(game, /buildClientWorld\(w\.seed, w\.density \|\| 'full'\)/, 'online, the server decides the density');

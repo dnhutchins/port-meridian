@@ -10,7 +10,7 @@ import {
 } from '../../../packages/shared/src/protocol.js';
 import { SIMULATION_HZ, SNAPSHOT_HZ, INTEREST_NEAR, INTEREST_FAR, INTEREST_PEDS } from '../../../packages/shared/src/index.js';
 
-const { seed, records: recordList = [], weather = 'live', density = 'full' } = workerData;
+const { seed, weather = 'live', density = 'full', campaign = null } = workerData;
 const t0 = performance.now();
 const fingerprint = W.buildWorld(seed, { render: false, fill: density, pinSpawn: true });
 const buildMs = Math.round(performance.now() - t0);
@@ -32,8 +32,8 @@ function emit(target, msg) {
   }
 }
 const sim = createSim({
-  emit, offline: false, records: new Map(recordList), stream: true, streamBudget: 5,
-  onScore: s => post({ t: 'score', ...s })
+  emit, offline: false, campaign, stream: true, streamBudget: 5,
+  onCampaign: state => post({ t: 'campaign', state })
 });
 if (weather !== 'live') sim.setWeather(weather);
 
@@ -95,17 +95,6 @@ function sendStatus() {
     if (json !== m.status) { m.status = json; post({ t: 'send', to: [P.id], data: json }); }
   }
 }
-// police helicopters: tiny, so everyone gets all of them at 10 Hz while any are up
-let heliWasUp = false;
-function sendHelis() {
-  const up = sim.helis.length > 0; if (!up && !heliWasUp) return; heliWasUp = up;
-  post({ t: 'send', to: '*', data: JSON.stringify({ t: 'heli', h: sim.heliList(), now: +sim.elapsed.toFixed(2) }) });
-}
-let lastActs = '';
-function sendActs() {
-  const json = JSON.stringify({ t: 'acts', a: sim.publicActs() });
-  if (json !== lastActs) { lastActs = json; post({ t: 'send', to: '*', data: json }); }
-}
 function saveProfiles(all) {
   for (const P of sim.players.values()) {
     if (!all && !P.dirty) continue;
@@ -125,8 +114,6 @@ function loop() {
     sim.tick(DT); tick++;
     if (tick % SNAP_EVERY === 0) sendSnapshots();
     if (tick % 8 === 0) sendStatus();
-    if (tick % 3 === 0) sendHelis();
-    if (tick % 30 === 0) sendActs();
     if (tick % 300 === 0) saveProfiles(false);
     stats.tickMs = stats.tickMs * .95 + (performance.now() - a) * .05;
     next += DT * 1000; steps++;
@@ -142,7 +129,7 @@ parentPort.on('message', msg => {
     const roster = [...sim.players.values()].map(Q => ({ id: Q.id, name: Q.name, color: Q.color }));
     sendTo([P.id], {
       t: 'welcome', pid: P.id, seed: fingerprint.seed, fingerprint, x: P.x, y: P.y, a: P.a, clock: sim.clock,
-      simulationHz: SIMULATION_HZ, snapshotHz: SNAPSHOT_HZ, roster, catalog: sim.catalog(), acts: sim.publicActs(), tick, props: sim.knockedList(), fences: sim.brokenList(), now: sim.elapsed, weather: sim.weatherFix, density, woken: [...sim.woken]
+      simulationHz: SIMULATION_HZ, snapshotHz: SNAPSHOT_HZ, roster, catalog: sim.catalog(), tick, props: sim.knockedList(), fences: sim.brokenList(), now: sim.elapsed, weather: sim.weatherFix, density, woken: [...sim.woken]
     });
     for (const Q of sim.players.values()) if (Q.id !== P.id) sendTo([Q.id], { t: 'roster', add: [{ id: P.id, name: P.name, color: P.color }] });
     sendTo('*', { t: 'toast', text: `${P.name} arrived in the city.`, quiet: true });
@@ -162,7 +149,6 @@ parentPort.on('message', msg => {
       case 'bail': sim.bail(pid); break;
       case 'horn': sim.horn(pid); break;
       case 'tow': sim.callTow(pid); break;
-      case 'act': if (typeof d.kind === 'string') sim.activity(pid, { kind: d.kind }); break;
       case 'garage': sim.garage(pid, { op: String(d.op || ''), i: d.i | 0, c: d.c | 0 }); break;
       case 'rail': sim.rail(pid, { op: String(d.op || ''), to: String(d.to || '').slice(0, 40) }); break;
       case 'chat': sim.chat(pid, d.text); break;
@@ -170,15 +156,7 @@ parentPort.on('message', msg => {
       case 'ping': sim.ping(pid, d.x, d.y); break;
       case 'vote': sim.voteHour(pid); break;
       case 'rtt': sendTo([pid], { t: 'rtt', time: d.time }); break;
-      case 'ghost': {
-        // Only accept a ghost for a race this player just finished, at the time the server measured.
-        const P = sim.players.get(pid), f = P && P.lastFinish, data = d.data;
-        if (!f || f.race !== Number(d.race) || !Array.isArray(data) || data.length < 30 || data.length > 9000 || data.length % 3) break;
-        if (!data.every(n => Number.isInteger(n) && Math.abs(n) <= 40000000)) break;
-        P.lastFinish = null;
-        post({ t: 'ghost', seed: fingerprint.seed, race: f.race, time: +f.time.toFixed(2), name: P.name, data });
-        break;
-      }
+      case 'console': sim.consoleSolve(pid, d.id, Array.isArray(d.rot) ? d.rot.slice(0, 64) : []); break;
     }
     return;
   }

@@ -134,8 +134,6 @@
 .feature{padding:7px 9px;font-size:9.5px}
 .seedrow .smallbtn{padding:9px 11px;position:relative}
 .dailybadge{display:none;color:#6be38f;margin-left:4px}.dailybadge.on{display:inline}
-.startboard{font-size:10px;color:#9fb0c1;margin:2px 0 12px;max-height:74px;overflow:hidden;columns:2;column-gap:14px}
-.startboard:empty{display:none}
 .netpanel{margin:0;padding:10px 11px}
 .netfields{grid-template-columns:1fr 1.5fr}
 .netactions{gap:8px;margin-top:9px}
@@ -145,11 +143,6 @@
 .footnote{margin-top:11px}
 .pausecard{width:min(520px,calc(100vw - 28px));max-height:calc(100vh - 24px);overflow-y:auto}
 .pausestats{flex-wrap:wrap;gap:10px 16px;margin:0 0 14px}
-.leaderboard{text-align:left;font-size:10.5px;border:1px solid var(--line);border-radius:10px;padding:9px 11px;margin:0 0 14px;background:rgba(255,255,255,.03)}
-.lbhead{font-size:9px;letter-spacing:.2em;color:var(--cyan);font-weight:900;margin-bottom:6px}
-.lbrow{display:flex;justify-content:space-between;gap:10px;padding:2px 0;color:#c7d3df;break-inside:avoid}
-.lbrow b{color:#f5c56b;font-weight:700;white-space:nowrap}
-.lbempty{color:#8196a8}
 .pausekeys{display:grid;grid-template-columns:repeat(2,1fr);gap:5px 12px;text-align:left;font-size:9.5px;color:#a9b9c8;margin:16px 0 10px}
 .pausekeys kbd{margin-right:5px}
 .renderrow{font-size:9px;letter-spacing:.16em;color:#8196a8;display:flex;align-items:center;justify-content:center;gap:9px}
@@ -163,15 +156,20 @@
 .mapfoot{gap:6px}.mapfoot span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.mapfoot span:first-child{flex:1}
 .vehname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px}
 
-/* v10: wanted level, gamepad menu focus */
-.wanted{display:none;margin-top:7px;padding-top:7px;border-top:1px solid var(--line);align-items:center;justify-content:space-between;gap:10px}
-.wanted.show{display:flex}
-.wanted .stars i{font-style:normal;font-size:15px;color:rgba(255,255,255,.18);margin-right:1px}
-.wanted .stars i.on{color:#ffcf4a;text-shadow:0 0 8px rgba(255,190,60,.6)}
-.wanted.seen .stars i.on{animation:starflash .5s steps(2) infinite}
-@keyframes starflash{50%{color:#ff4a3a;text-shadow:0 0 10px rgba(255,70,50,.8)}}
-.wantedsub{font-size:8.5px;letter-spacing:.14em;color:#ffb3a8;font-weight:800}
-.wanted:not(.seen) .wantedsub{color:#9fb2c4}
+/* v21: the power grid chip, the relay console */
+.gridchip{display:none;margin-top:7px;padding-top:7px;border-top:1px solid var(--line);align-items:center;gap:8px;font-size:9.5px;letter-spacing:.2em;font-weight:900}
+.gridchip.show{display:flex}
+.gridchip[data-level=dark]{color:#ff8b7e}.gridchip[data-level=part]{color:var(--gold)}.gridchip[data-level=full]{color:#6be38f}
+.gridchip[data-level=dark] .gridicon{animation:gridflick 2.6s steps(1) infinite}
+@keyframes gridflick{0%,100%{opacity:1}46%{opacity:.25}48%{opacity:1}52%{opacity:.2}}
+.console{position:absolute;inset:0;z-index:30;display:grid;place-items:center;background:rgba(2,6,10,.62)}
+.console.hidden{display:none}
+.consolebox{padding:14px 16px 12px;text-align:center;border:1px solid rgba(100,228,232,.35);box-shadow:0 0 40px rgba(100,228,232,.12)}
+.consolehead{display:flex;justify-content:space-between;align-items:center;gap:20px;font-size:10px;letter-spacing:.22em;color:var(--cyan)}
+.consolesub{font-size:10.5px;color:var(--muted);margin:6px 0 10px;max-width:448px}
+#consoleCanvas{display:block;margin:0 auto;border-radius:8px;background:#06090d;cursor:pointer;max-width:min(448px,86vw);height:auto;touch-action:manipulation}
+.consolefeed{margin-top:9px;font-size:10px;letter-spacing:.22em;font-weight:900;color:#ff8b7e}
+.consolefeed.live{color:#6be38f}
 .bigtext.red{color:#ff5a50}
 .menuitem.sel{background:rgba(100,228,232,.14);border-color:rgba(100,228,232,.55)}
 

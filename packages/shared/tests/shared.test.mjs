@@ -5,6 +5,12 @@ import { stepPlayer, captureVehicleState, restoreVehicleState, initVehicleZ, veh
 import { createSim, createPlayerState } from '../src/sim.js';
 import { writeVehicle, writePed, writeSelf, writeHeader, writePlayer, selfBytes, decodeSnapshot, snapshotOrigin, HEADER, VEH_REC, PED_REC, PLY_REC } from '../src/protocol.js';
 import { dailySeed, normalizeCitySeed, hashSeed } from '../src/index.js';
+import { FOOT_RUN, FOOT_WALK, strideRate } from '../src/physics.js';
+import { createCampaign } from '../src/campaign.js';
+import { FEEDERS } from '../src/grid.js';
+
+// v21.0: a city with its lights on (the Blackout starts dark; most of these tests aren't about that)
+function litCity() { const c = createCampaign(W.worldSeed()); for (const f of FEEDERS) c.grid.feeders[f.id] = 'live'; return c; }
 
 // A standalone copy of the spawn coupe (tests without a sim).
 function spawnCar() { const c = W.unitOf('S:0:0').parked.find(q => q.pk === W.SPAWN.pk), v = W.addVehicle(c.type, c.x, c.y, c.a, c.color); initVehicleZ(v); return v; }
@@ -85,7 +91,7 @@ test('binary snapshot round-trips with 2.5 cm precision, even 250 km from the st
 function offlineSim() {
   W.buildWorld('harbor-falcon-42', { render: false });
   const log = [];
-  const sim = createSim({ offline: true, emit: (to, m) => log.push(m), random: W.rngFactory(1234) });
+  const sim = createSim({ offline: true, emit: (to, m) => log.push(m), random: W.rngFactory(1234), campaign: litCity() });
   const P = sim.addPlayer({ id: 'local', name: 'Tester' });
   let q = 0;
   const run = (cmd, n) => { for (let i = 0; i < n; i++) { sim.queueCmds('local', [{ q: ++q, dt: 1 / 30, ...cmd }]); sim.tick(1 / 30); } };
@@ -94,37 +100,8 @@ function offlineSim() {
 }
 const put = (P, x, y, a = P.vehicle.a) => { Object.assign(P.vehicle, { x, y, a, z: undefined, speed: 0, vx: 0, vy: 0 }); P.x = x; P.y = y; };
 
-test('race: lobby → grid → checkpoints → result, reward and record', () => {
-  const { sim, P, run } = offlineSim();
-  assert.ok(P.vehicle, 'player entered the spawn car');
-  const R = W.RACES[0]; put(P, R.x, R.y, R.a);
-  sim.activity('local', { kind: 'race' }); run({}, 200);
-  assert.equal(sim.statusFor('local').act.phase, 'running');
-  for (const cp of R.checkpoints) { put(P, cp.x, cp.y); run({}, 2); }
-  const st = sim.statusFor('local');
-  assert.equal(st.act.done, true); assert.equal(st.cash, 250); assert.equal(st.stats.races, 1);
-  assert.ok(sim.records.get(`race:${R.id}`), 'best time recorded');
-});
-
-test('getaway spawns interceptors that give chase; derby fills the grid with rammers', () => {
-  const { sim, P, run } = offlineSim();
-  sim.activity('local', { kind: 'getaway' }); run({ f: .2 }, 60);
-  assert.equal(sim.bots.length, 3); assert.ok(sim.bots.every(b => b.vehicle.pursuit));
-  sim.activity('local', { kind: 'leave' }); run({}, 200);
-  assert.equal(sim.bots.length, 0, 'bots are removed when the activity ends');
-  const Y = W.nearestYard(P.x, P.y); assert.ok(Y, 'the spawn city has an industrial yard');
-  put(P, Y.x + Y.w / 2, Y.y + Y.h / 2); P.vehicle.damage = 0;
-  sim.activity('local', { kind: 'derby' }); run({}, 200);
-  assert.equal(sim.statusFor('local').act.phase, 'running'); assert.equal(sim.bots.length, 3);
-});
-
-test('taxi fare, tow to the nearest mechanic, garage purchase and respray', () => {
+test('tow to the nearest mechanic, garage purchase and respray', () => {
   const { sim, P, run } = offlineSim(), home = { x: P.vehicle.x, y: P.vehicle.y };
-  sim.activity('local', { kind: 'taxi' }); run({}, 40);
-  let t = sim.statusFor('local').taxi; assert.equal(t.phase, 'pickup');
-  put(P, t.x + 20, t.y); run({}, 3); t = sim.statusFor('local').taxi; assert.equal(t.phase, 'ride');
-  put(P, t.x, t.y); run({}, 3); assert.ok(sim.statusFor('local').cash > 0, 'fare paid'); assert.equal(sim.statusFor('local').stats.fares, 1);
-  sim.activity('local', { kind: 'taxi' });
   put(P, home.x, home.y);   // break down back in town, so the tow stays near (the drop-off can be kilometres out)
   // follow the car (as riding along would): left behind more than 560 m off, a repaired car is tidied away
   const towed = P.vehicle; towed.damage = 1.2; sim.callTow('local');
@@ -135,16 +112,6 @@ test('taxi fare, tow to the nearest mechanic, garage purchase and respray', () =
   sim.garage('local', { op: 'buy' }); sim.garage('local', { op: 'paint', c: 3 }); sim.garage('local', { op: 'wheels' });
   const st = sim.statusFor('local');
   assert.equal(st.garage.length, 1); assert.equal(st.garage[0].color, '#c0392b'); assert.equal(st.garage[0].wheel, 1); assert.equal(st.cash, 5000 - 2600 - 120 - 80);
-});
-
-test('stunt landing off a named ramp pays out and sets a record', () => {
-  const { sim, P, run } = offlineSim();
-  const A = W.layoutAt(0, 0).airport, r = W.RAMPS.filter(q => !q.style && !(q.x > A.x && q.x < A.x + A.w && q.y > A.y && q.y < A.y + A.h))[1], back = r.len / 2 + 160;   // a roadside ramp
-  Object.assign(P.vehicle, { x: r.x - r.ca * back, y: r.y - r.sa * back, a: r.h, z: undefined, speed: 380, vx: r.ca * 380, vy: r.sa * 380, damage: 0 });
-  run({ f: 1 }, 150);
-  const st = sim.statusFor('local');
-  assert.equal(st.stats.stunts, 1); assert.ok(st.cash > 100);
-  assert.ok(sim.records.get(`jump:${r.id}`)?.value > 10);
 });
 
 test('server mode: commands need real-time budget, clock skip needs a majority vote', () => {
@@ -179,16 +146,16 @@ function toDowntown(sim, P) {
   for (const v of W.vehicles) if (v !== car && Math.hypot(v.x - (q.x - q.ty * k), v.y - (q.y + q.tx * k)) < 60) { v.x += 2000; v.y += 2000; }
   if (car) Object.assign(car, { x: q.x - q.ty * k, y: q.y + q.tx * k, a: Math.atan2(q.ty, q.tx), z: undefined });
 }
-function wantedSim(seed = 9) {
+function townSim(seed = 9) {
   W.buildWorld('harbor-falcon-42', { render: false });
-  const log = []; const sim = createSim({ offline: true, emit: (to, m) => log.push(m), random: W.rngFactory(seed) });
+  const log = []; const sim = createSim({ offline: true, emit: (to, m) => log.push(m), random: W.rngFactory(seed), campaign: litCity() });
   const P = sim.addPlayer({ id: 'local', name: 'T' }); let q = 0; toDowntown(sim, P);
   const run = (c, n) => { for (let i = 0; i < n; i++) { sim.queueCmds('local', [{ q: ++q, dt: 1 / 30, ...c }]); sim.tick(1 / 30); } };
   return { sim, P, run, log };
 }
 
 test('traffic signals: opposing axes never both green, and traffic queues at red stop lines', () => {
-  const { sim, run } = wantedSim();
+  const { sim, run } = townSim();
   assert.ok(W.SIGNALS.length > 10, 'junctions get signals');
   for (const S of W.SIGNALS) for (let t = 0; t < 26; t += .25) assert.ok(!(W.signalState(S, t, 0) === 2 && W.signalState(S, t, 1) === 2), 'never green both ways');
   gridTraffic(3);
@@ -201,70 +168,8 @@ test('traffic signals: opposing axes never both green, and traffic queues at red
   assert.ok(stopped >= 2, `cars wait at red lights (${stopped})`);
 });
 
-test('wanted: a witnessed carjacking earns a star, police respond, and a boxed-in stop is a bust', () => {
-  const { sim, P, run, log } = wantedSim();
-  gridTraffic(2); run({}, 60);
-  let best = null, bd = 1e9; for (const v of W.vehicles) if (v.ai) { const d = Math.hypot(v.x - P.x, v.y - P.y); if (d < bd) { bd = d; best = v; } }
-  for (const p of W.peds.slice(0, 3)) { const ns = W.nearestRoadSample(best.x, best.y, 400); p.ri = ns.ri; p.s = ns.s; p.cross = null; }   // witnesses on the pavement
-  run({}, 2);
-  P.x = best.x + 15; P.y = best.y; sim.interact('local');
-  assert.ok(P.vehicle, 'jacked the car');
-  assert.ok(P.wanted.level >= 1, 'carjacking in view of pedestrians earns a star');
-  P.wanted.heat = 70; P.wanted.level = 2; P.wanted.lastSeen = { x: P.x, y: P.y };
-  run({ hb: true }, 30 * 8);
-  assert.ok(sim.bots.some(b => b.mode === 'police'), 'police units are dispatched');
-  const cash0 = (P.cash = 5000);
-  run({ hb: true }, 30 * 40);
-  assert.ok(log.some(m => m.k === 'busted'), 'sitting still with cops around gets you busted');
-  assert.equal(P.wanted.level, 0);
-  assert.ok(P.cash < cash0, 'a bust costs a fine');
-  assert.ok(!sim.bots.some(b => b.mode === 'police'), 'units stand down after the bust');
-});
-
-test('wanted: jack a police car from its officer, run its siren, and it stays yours', () => {
-  const { sim, P, run } = wantedSim(5);
-  // your coupe isn't part of this: park it round the corner, so an arriving unit can't shove it into reach
-  const coupe = sim.pkMap.get(W.SPAWN.pk); if (coupe) { coupe.x += 3000; coupe.y += 3000; }
-  run({}, 30);
-  P.wanted.heat = 30; P.wanted.level = 1; P.wanted.seen = true; P.wanted.lastSeen = { x: P.x, y: P.y };
-  // wait on foot for a unit to pull up, and take its car the moment it's in reach
-  let cop = null;
-  for (let i = 0; i < 30 * 60 && !cop; i++) {
-    run({}, 1);
-    const reach = W.doorAt(P.x, P.y, 16, P.z) ? 30 : 70;   // by a door, E goes in unless a car is right there (v20.0)
-    const near = v => Math.hypot(v.x - P.x, v.y - P.y);   // and E takes the nearest vehicle, so no passing car in between
-    const B = sim.bots.find(b => b.mode === 'police' && Math.abs(b.vehicle.speed) < 25 && near(b.vehicle) < reach && W.vehicles.every(o => o === b.vehicle || near(o) > near(b.vehicle) + 25));
-    if (B) cop = B.vehicle;
-  }
-  assert.ok(cop, 'a police unit pulls up');
-  const units = sim.bots.filter(b => b.mode === 'police').length, heat = P.wanted.heat;
-  sim.interact('local');
-  assert.equal(P.vehicle, cop, 'dragged the officer out and took the cruiser');
-  assert.ok(!sim.bots.some(b => b.vehicle === cop) && sim.bots.filter(b => b.mode === 'police').length === units - 1, 'that unit is out of the chase');
-  assert.ok(cop.police && !cop.bot && cop.driver === 'local' && !cop.pursuit, 'a police car, lights off, now driven by you');
-  assert.ok(P.wanted.heat > heat && P.wanted.level >= 2, `stealing it is a serious crime (${P.wanted.level} stars)`);
-  sim.horn('local'); assert.ok(cop.pursuit, 'H puts the siren and lights on');
-  sim.horn('local'); assert.ok(!cop.pursuit, 'and off');
-  sim.horn('local');
-  Object.assign(cop, { speed: 0, vx: 0, vy: 0 }); sim.interact('local');
-  assert.ok(!P.vehicle && !cop.pursuit, 'getting out switches the siren off');
-  const heat2 = P.wanted.heat; P.x = cop.x + 15; P.y = cop.y; P.z = undefined; sim.interact('local');
-  assert.equal(P.vehicle, cop, 'back in');
-  assert.ok(P.wanted.heat <= heat2, 'getting back into a car you already stole is no new crime');
-});
-
-test('wanted: staying out of sight long enough loses the stars', () => {
-  const { sim, P, run, log } = wantedSim(3);
-  run({}, 30);
-  P.wanted.heat = 25; P.wanted.level = 1; P.wanted.lastSeen = { x: P.x + 4000, y: P.y };   // search area far away, nobody near
-  P.wanted.spawnT = 1e9;                                    // no units dispatched: this is about the escape clock
-  run({}, 30 * 40);
-  assert.equal(P.wanted.level, 0, 'escaped');
-  assert.ok(log.some(m => m.k === 'wanted' && m.level === 0));
-});
-
 test('pedestrians are knocked down by fast cars and get back up', () => {
-  const { sim, P, run, log } = wantedSim();
+  const { sim, P, run, log } = townSim();
   run({}, 30);
   const v = sim.pkMap.get(W.SPAWN.pk); P.x = v.x + 15; P.y = v.y; sim.interact('local');
   assert.ok(P.vehicle, 'in the car');
@@ -295,7 +200,7 @@ test('street props: generated identically from the seed, with area-dependent fur
 });
 
 test('street props: cars knock things over (and are slowed), slow bumps are blocked, feet punt bins', () => {
-  const { sim, P, run, log } = wantedSim(4);
+  const { sim, P, run, log } = townSim(4);
   run({}, 10);
   const car = sim.pkMap.get(W.SPAWN.pk); P.x = car.x + 15; P.y = car.y; sim.interact('local');
   const v = P.vehicle;
@@ -327,7 +232,7 @@ test('street props: cars knock things over (and are slowed), slow bumps are bloc
 });
 
 test('street props: knock poses are deterministic, settle, and respawn once nobody is around', () => {
-  const { sim, P, run } = wantedSim(6);
+  const { sim, P, run } = townSim(6);
   const bin = W.PROPS.find(p => p.k === 'bin'), lamp = W.PROPS.find(p => p.k === 'lamp');
   const kb = makeKnock(bin, 200, 30, 200, 10, .7), kl = makeKnock(lamp, 0, 120, 120, 10, .2);
   assert.deepEqual(propPose(bin, kb, 11.3), propPose(bin, JSON.parse(JSON.stringify(kb)), 11.3), 'same record → same pose after a network round trip');
@@ -342,7 +247,7 @@ test('street props: knock poses are deterministic, settle, and respawn once nobo
 });
 
 test('pedestrians wait for the red light and cross at zebra crossings', () => {
-  const { sim, run } = wantedSim(5);
+  const { sim, run } = townSim(5);
   let crossed = 0, badStart = 0, inRoadOnGreen = 0; const was = new Map();
   run({}, 30 * 90);
   for (let i = 0; i < 30 * 60; i++) {
@@ -357,28 +262,6 @@ test('pedestrians wait for the red light and cross at zebra crossings', () => {
   assert.ok(crossed > 5, `pedestrians cross roads (${crossed})`);
   assert.equal(badStart, 0, 'nobody steps out while their road has a green or amber');
 });
-
-test('roadblocks: four stars put police cars across the road ahead, and they bust you if you stop there', () => {
-  const { sim, P, run, log } = wantedSim(7);
-  run({}, 10);
-  const car = sim.pkMap.get(W.SPAWN.pk); P.x = car.x + 15; P.y = car.y; sim.interact('local');
-  P.wanted.heat = 210; P.wanted.level = 4; P.wanted.lastSeen = { x: P.x, y: P.y }; P.wanted.spawnT = 1e9;
-  let tries = 0;
-  while (!sim.roadblocks.length && tries++ < 40) { P.vehicle.a = tries * .7; run({ hb: true }, 30); P.wanted.unseen = 0; }
-  assert.ok(sim.roadblocks.length, 'a roadblock is set up');
-  const B = sim.roadblocks[0];
-  assert.ok(B.cars.length >= 2 && B.cars.every(c => c.police && c.pursuit), 'with police cars');
-  assert.ok(log.some(m => m.k === 'roadblock'), 'and the player is warned');
-  const c = B.cars[0], v = P.vehicle;
-  Object.assign(v, { x: c.x + 40, y: c.y + 4, a: Math.PI, speed: 0, vx: 0, vy: 0, z: undefined });
-  run({ hb: true }, 30 * 4);
-  assert.ok(log.some(m => m.k === 'busted'), 'stopping at a roadblock gets you busted');
-  run({}, 30 * 95);
-  assert.equal(sim.roadblocks.length, 0, 'the roadblock is cleared afterwards');
-});
-
-// ---------------------------------------------------------------- v10.2
-import { FOOT_RUN, FOOT_WALK, strideRate } from '../src/physics.js';
 
 test('urban fill: shops, banks, malls, parking, yards — clear of roads, buildings and each other', () => {
   W.buildWorld('harbor-falcon-42', { render: false });
@@ -420,7 +303,7 @@ function deckLap(sim, run, P, b) {
 }
 
 test('car parks: drive in through the gate and lap up every level to the roof', () => {
-  const { sim, P, run } = wantedSim(4);
+  const { sim, P, run } = townSim(4);
   run({}, 3);
   const car = sim.pkMap.get(W.SPAWN.pk); P.x = car.x + 15; P.y = car.y; sim.interact('local');
   const decks = W.buildings.filter(b => b.deck);
@@ -480,7 +363,7 @@ test('parcels: homes with drives and back gardens, and a wide mix of everything 
 });
 
 test('fences: cars go through wood, picket and hedges, brick walls stop slow cars, and breaks respawn', () => {
-  const { sim, P, run } = wantedSim(3);
+  const { sim, P, run } = townSim(3);
   const car = sim.pkMap.get(W.SPAWN.pk); P.x = car.x + 18; P.y = car.y; sim.interact('local'); const v = P.vehicle;
   // a fence side with open ground outside and inside, for a clean run at it
   // (and no other fence across the run-up or just inside)
@@ -502,27 +385,25 @@ test('fences: cars go through wood, picket and hedges, brick walls stop slow car
   assert.ok(!sim.broken.has(key), 'broken fences are put back after a while');
 });
 
-test('drive-up places: gas station patch-up, shop hold-ups, dealer test drives and diner food runs', () => {
-  const { sim, P, run } = wantedSim(7);
+test('drive-up places: gas station patch-up (when the commercial feeder is up) and dealer test drives', () => {
+  const { sim, P, run } = townSim(7);
   const car = sim.pkMap.get(W.SPAWN.pk); P.x = car.x + 18; P.y = car.y; sim.interact('local'); const v = P.vehicle;
   P.cash = 5000;
   // gas station: stop under the canopy
   const fc = W.LOTS.find(l => l.k === 'forecourt' && l.canopy); assert.ok(fc, 'a gas station');
-  Object.assign(v, { x: fc.canopy.x + fc.canopy.w / 2, y: fc.canopy.y + fc.canopy.h / 2, z: undefined, speed: 0, vx: 0, vy: 0, damage: .6 });
-  run({}, 60);
+  const atPumps = () => Object.assign(v, { x: fc.canopy.x + fc.canopy.w / 2, y: fc.canopy.y + fc.canopy.h / 2, z: undefined, speed: 0, vx: 0, vy: 0, damage: .6 });
+  sim.campaign.grid.feeders.commerce = 'dead'; atPumps(); run({}, 60);
+  assert.equal(v.damage, .6, 'with the commercial feeder dead the pumps do nothing');
+  sim.campaign.grid.feeders.commerce = 'live'; P.serviceT = 0; atPumps(); run({}, 60);
   assert.ok(Math.abs(v.damage - .25) < .01 && P.cash < 5000, `patched up at the pumps (damage ${v.damage.toFixed(2)}, cash ${P.cash})`);
-  // hold up its shop on foot
+  // a shop's door takes you inside; the till is just furniture now (no hold-ups)
   sim.interact('local'); assert.equal(P.vehicle, null, 'out of the car');
   const shop = W.buildings.find(b => b.gasShop), door = W.shopDoor(shop, shop.x + shop.w / 2, shop.y + shop.h / 2);
   Object.assign(P, { x: door.x, y: door.y, z: undefined }); const cash = P.cash; P.vehicle = null;
-  // (park our car well away so the hold-up isn't mistaken for getting in)
   Object.assign(v, { x: v.x + 400, y: v.y });
   sim.interact('local'); assert.ok(P.inside && P.inside.I.till, 'E at the shop door: inside (v20.0)');
   { const T = P.inside.I.till; P.ix = T.x; P.iy = T.y; }
-  sim.interact('local');
-  assert.ok(P.cash > cash && P.wanted.level >= 2, `held up the till (+$${P.cash - cash}, ${P.wanted.level} stars)`);
-  const c2 = P.cash; sim.interact('local'); assert.equal(P.cash, c2, 'the same shop can’t be robbed again straight away');
-  P.wanted.level = 0; P.wanted.heat = 0;
+  sim.interact('local'); assert.equal(P.cash, cash, 'E at the till does nothing: there are no hold-ups'); assert.ok(P.inside, 'and does not throw you out');
   P.ix = P.inside.I.exit.x; P.iy = P.inside.I.D - 4; sim.interact('local'); assert.ok(!P.inside, 'and out');
   // dealer: a test drive, then buy it
   const lot = W.LOTS.find(l => l.dealer); assert.ok(lot, 'a car dealer');
@@ -531,30 +412,12 @@ test('drive-up places: gas station patch-up, shop hold-ups, dealer test drives a
   assert.ok(sim.statusFor('local').sale?.price > 0, 'the HUD knows it’s for sale');
   const g0 = P.garage.length, price = sale.sale; sim.garage('local', { op: 'buy' });
   assert.ok(P.garage.length === g0 + 1 && sale.owner === 'local' && !sale.sale, `bought it for $${price}`);
-  // …and driving another one off the lot is theft
-  const other = [...sim.pkMap.values()].find(c => c.sale && c !== sale && W.inRect(c.x, c.y, lot, 0));
-  if (other) {
-    sim.interact('local'); Object.assign(P, { x: other.x, y: other.y }); sim.interact('local'); assert.equal(P.vehicle, other, 'test-driving another');
-    Object.assign(other, { x: other.x + 900, y: other.y }); run({}, 3);
-    assert.ok(P.wanted.heat > 0 && !other.sale, 'not bringing it back is theft');
-  }
-  // diner: stop at its window, take the order, deliver it
-  P.wanted.level = 0; P.wanted.heat = 0;
-  const diner = W.buildings.find(b => b.model === 'diner'); assert.ok(diner, 'a diner');
-  const d = W.shopDoor(diner, diner.x + diner.w / 2, diner.y + diner.h / 2), veh = P.vehicle;
-  Object.assign(veh, { x: d.x, y: d.y, speed: 0, vx: 0, vy: 0, z: undefined });
-  run({}, 60);
-  assert.equal(P.job.kind, 'food', 'an order to deliver');
-  const tg = P.job.target, before = P.cash;
-  Object.assign(veh, { x: tg.x, y: tg.y, speed: 0, vx: 0, vy: 0 }); run({}, 3);
-  assert.ok(P.cash > before && P.job.state === 'idle', `food delivered (+$${P.cash - before})`);
   // stunt yards have ramps of their own
   W.ensureAround([{ x: 0, y: 0 }], 14000);
   assert.ok(W.RAMPS.some(r => r.style === 'container') && W.RAMPS.some(r => r.style === 'planks'), 'container and plank ramps in the yards');
 });
-
 test('on foot: a jog for a walk, a real sprint for a run, and a stride that lengthens with speed', () => {
-  const { sim, P, run } = wantedSim(2);
+  const { sim, P, run } = townSim(2);
   run({}, 3);
   run({ f: 1, h: P.a, run: true }, 30);
   assert.ok(Math.hypot(P.vx, P.vy) > FOOT_RUN * .9 || Math.hypot(P.vx, P.vy) === 0, 'running reaches ~11 m/s (unless blocked)');
@@ -614,37 +477,12 @@ test('weather: wet roads cost grip — longer stops; the sim sets wetness from i
   const dry = stop(0), wet = stop(1); setWetness(0);
   assert.ok(Math.abs(dry.v0 - wet.v0) < 1, 'same speed before braking');
   assert.ok(wet.d > dry.d * 1.12, `wet braking distance ${wet.d.toFixed(0)} vs dry ${dry.d.toFixed(0)}`);
-  const { sim, run } = wantedSim(3);
+  const { sim, run } = townSim(3);
   sim.setWeather('storm'); run({}, 2);
   assert.equal(sim.weather.kind, 'storm'); assert.equal(getWetness(), 1);
   sim.setWeather(null); run({}, 2);
   assert.equal(sim.weather.kind, weatherAt(W.seedNumber(), sim.elapsed).kind, 'back on the seeded cycle');
   assert.equal(getWetness(), sim.weather.wet);
-});
-
-test('police helicopter: five stars bring one in, its searchlight finds you, and it leaves when you lose them', () => {
-  const { sim, P, run, log } = wantedSim(5);
-  run({}, 5);
-  P.wanted.heat = 320; P.wanted.level = 5; P.wanted.lastSeen = { x: P.x, y: P.y }; P.wanted.spawnT = 1e9;
-  run({}, 2);
-  assert.equal(sim.helis.length, 1, 'one helicopter per five-star suspect');
-  assert.ok(log.some(m => m.k === 'heli'), 'and the player is warned');
-  const H = sim.helis[0], d0 = Math.hypot(H.x - P.x, H.y - P.y);
-  assert.ok(d0 > 1500, 'it flies in from a distance');
-  assert.ok(H.z - W.groundZ(H.x, H.y) >= 200, 'above the rooftops');
-  let seenAt = -1;
-  for (let i = 0; i < 30 * 25 && seenAt < 0; i++) { run({}, 1); P.wanted.unseen = 0; if (H.seen) seenAt = i; }
-  assert.ok(seenAt > 0, 'the searchlight lands on a stationary suspect');
-  assert.ok(Math.hypot(H.x - P.x, H.y - P.y) < 600, 'the helicopter is overhead');
-  assert.equal(sim.statusFor('local').wanted.heli, 2);
-  run({}, 30); assert.equal(P.wanted.unseen, 0, 'while the beam is on you the escape clock never runs');
-  // the heat drops: it peels off and is gone once it is far from everyone
-  P.wanted.heat = 0; P.wanted.level = 0;
-  run({}, 30 * 9);
-  assert.ok(H.leaving, 'it leaves after the stars are gone');
-  run({}, 30 * 40);
-  assert.equal(sim.helis.length, 0, 'and despawns out of sight');
-  const L = sim.heliList(); assert.deepEqual(L, []);
 });
 
 test('city density: thinner fill on request, same street plan, deterministic', () => {
@@ -738,7 +576,7 @@ test('you start back in town: by your coupe in the airport car park, with a driv
 });
 
 test('aviation: planes, jets and helicopters at the airport; throttle lever, hover, bail out under a parachute', () => {
-  const { sim, P, run } = wantedSim(3); W.ensureAround([{ x: 0, y: 0 }], 9000);
+  const { sim, P, run } = townSim(3); W.ensureAround([{ x: 0, y: 0 }], 9000);
   const parked = W.unitOf('S:0:0').parked.filter(c => W.AIR.has(c.type)), kinds = new Set(parked.map(c => c.type));
   assert.ok(kinds.has('plane') && kinds.has('jet') && kinds.has('heli'), `the airport has ${[...kinds].join(', ')}`);
   assert.ok(W.layoutAt(0, 0).airport.pads.length >= 1, 'helipads');
@@ -931,7 +769,7 @@ test('snapshot carries feet height for you and for other players', () => {
 });
 
 test('car parks: get out on a level and on the roof, walk about, get back in', () => {
-  const { sim, P, run } = wantedSim(6);
+  const { sim, P, run } = townSim(6);
   run({}, 3);
   const car = sim.pkMap.get(W.SPAWN.pk); P.x = car.x + 15; P.y = car.y; sim.interact('local');
   const b = W.buildings.find(q => q.deck), v = P.vehicle;
