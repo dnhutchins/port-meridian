@@ -637,10 +637,10 @@ function projectCameraPoint(p,c){
   return {x:cw*.5+p.r*f/p.d,y:horizon-(p.z-c.z)*f/p.d};
 }
 function projectWorldPoint(p,c){const q=cameraPoint(p,c);return q.d>PROJECTION_NEAR?projectCameraPoint(q,c):null;}
-function polyCommand(commands,pts,fill,stroke=null,lineWidth=1){
+function polyCommand(commands,pts,fill,stroke=null,lineWidth=1,depthBias=0){
   const clipped=clipNear(pts.map(p=>p.r===undefined?null:p));
   if(clipped.length<3)return;
-  const depth=clipped.reduce((s,p)=>s+p.d,0)/clipped.length;
+  const depth=clipped.reduce((s,p)=>s+p.d,0)/clipped.length-depthBias;
   commands.push({depth,draw(){
     const q=clipped.map(p=>projectCameraPoint(p,activeCamera));
     if(q.some(p=>!Number.isFinite(p.x)||!Number.isFinite(p.y)))return;
@@ -649,7 +649,7 @@ function polyCommand(commands,pts,fill,stroke=null,lineWidth=1){
   }});
 }
 let activeCamera=null;
-function worldPoly(commands,points,color,stroke=null,lw=1){polyCommand(commands,points.map(p=>cameraPoint(p,activeCamera)),color,stroke,lw);}
+function worldPoly(commands,points,color,stroke=null,lw=1,depthBias=0){polyCommand(commands,points.map(p=>cameraPoint(p,activeCamera)),color,stroke,lw,depthBias);}
 function worldRect(commands,x,y,w,h,z,color){worldPoly(commands,[{x,y,z},{x:x+w,y,z},{x:x+w,y:y+h,z},{x,y:y+h,z}],color);}
 function shade(hex,amount){
   const n=parseInt(hex.replace('#',''),16),r=(n>>16)&255,g=(n>>8)&255,b=n&255;
@@ -806,19 +806,49 @@ function terrainRect(commands,x,y,w,h,offset,color){
     {x:x+w,y:y+h,z:terrainHeight(x+w,y+h)+offset},{x,y:y+h,z:terrainHeight(x,y+h)+offset}
   ],color);
 }
-function roadStrip(commands,a,b,width,offset,color){
-  const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);if(len<.01)return;
+// Build short, terrain-graded ribbon quads. Each cross-section follows the
+// road centreline elevation (not four unrelated terrain samples), avoiding
+// twisted quads and gaps on slopes. Short sections also keep the surface close
+// to the underlying terrain mesh as it rolls over hills.
+function roadStrip(commands,a,b,width,offset,color,depthBias=0,lateral=0,crossfall=0){
+  const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);if(len<.01||width<=0)return;
   const nx=-dy/len,ny=dx/len,half=width*.5;
-  const pts=[
-    {x:a.x+nx*half,y:a.y+ny*half},{x:b.x+nx*half,y:b.y+ny*half},
-    {x:b.x-nx*half,y:b.y-ny*half},{x:a.x-nx*half,y:a.y-ny*half}
-  ].map(p=>({...p,z:terrainHeight(p.x,p.y)+offset}));
-  worldPoly(commands,pts,color);
+  const pieces=Math.max(1,Math.ceil(len/26));
+  for(let i=0;i<pieces;i++){
+    const t0=i/pieces,t1=(i+1)/pieces;
+    const ax=a.x+dx*t0,ay=a.y+dy*t0,bx=a.x+dx*t1,by=a.y+dy*t1;
+    const za=terrainHeight(ax,ay)+offset,zb=terrainHeight(bx,by)+offset;
+    const p0={x:ax+nx*(lateral+half),y:ay+ny*(lateral+half),z:za-crossfall};
+    const p1={x:bx+nx*(lateral+half),y:by+ny*(lateral+half),z:zb-crossfall};
+    const p2={x:bx+nx*(lateral-half),y:by+ny*(lateral-half),z:zb+crossfall};
+    const p3={x:ax+nx*(lateral-half),y:ay+ny*(lateral-half),z:za+crossfall};
+    worldPoly(commands,[p0,p1,p2,p3],color,null,1,depthBias);
+  }
+}
+function roadCurbFace(commands,a,b,roadWidth,side){
+  const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);if(len<.01)return;
+  const nx=-dy/len,ny=dx/len,edge=side*(roadWidth*.5-1.8);
+  const pieces=Math.max(1,Math.ceil(len/26));
+  for(let i=0;i<pieces;i++){
+    const t0=i/pieces,t1=(i+1)/pieces;
+    const ax=a.x+dx*t0,ay=a.y+dy*t0,bx=a.x+dx*t1,by=a.y+dy*t1;
+    const za=terrainHeight(ax,ay),zb=terrainHeight(bx,by);
+    const lowA=za+0.8,lowB=zb+0.8,highA=za+2.5,highB=zb+2.5;
+    const p0={x:ax+nx*edge,y:ay+ny*edge,z:lowA};
+    const p1={x:bx+nx*edge,y:by+ny*edge,z:lowB};
+    const p2={...p1,z:highB},p3={...p0,z:highA};
+    worldPoly(commands,[p0,p1,p2,p3],side<0?'#727a79':'#858b85',null,1,7);
+  }
 }
 function roadSegmentVisible(a,b,c){
-  const mx=(a.x+b.x)*.5,my=(a.y+b.y)*.5,q=cameraPoint({x:mx,y:my,z:terrainHeight(mx,my)},c);
+  const mx=(a.x+b.x)*.5,my=(a.y+b.y)*.5,base=terrainHeight(mx,my);
+  const q=cameraPoint({x:mx,y:my,z:base+4.5},c);
   const reserved=inRect(mx,my,airport)||parks.some(p=>inRect(mx,my,p))||(mx>4100&&mx<4650&&my>1750&&my<2300);
-  return !reserved&&q.d>-180&&q.d<5200&&Math.abs(q.r)<Math.max(520,q.d*1.9+180);
+  // Test the actual road crown against terrain between camera and segment.
+  // Roads are emitted in a dedicated surface pass after the ground mesh, so
+  // this visibility test prevents that overlay pass from drawing through hills.
+  return !reserved&&q.d>-180&&q.d<5200&&Math.abs(q.r)<Math.max(520,q.d*1.9+180)
+    &&!terrainOccludes(mx,my,base+0.8,base+2.5,c);
 }
 function terrainOccludes(x,y,baseZ,topZ,c){
   const dx=x-c.x,dy=y-c.y,d=Math.hypot(dx,dy);if(d<120)return false;
@@ -831,9 +861,13 @@ function terrainOccludes(x,y,baseZ,topZ,c){
   return false;
 }
 function addRoadSurface(terrainCommands){
-  const c=activeCamera,step=220;
-  const overlays=[],sidewalks=[],asphalt=[],markings=[];
-  // A triangulated rolling ground mesh gives the whole city readable elevation.
+  const c=activeCamera;
+  const parksLayer=[],sidewalks=[],curbFaces=[],gutters=[],asphalt=[],curbCaps=[],markings=[],surfaceWear=[];
+  // Terrain is a continuous base layer. Road geometry is deliberately emitted
+  // into separate ordered layers and composited AFTER this mesh; sorting flat
+  // asphalt quads together with huge terrain triangles was the source of the
+  // intermittent clipping/flicker seen while moving the camera.
+  const step=220;
   const x0=Math.max(0,Math.floor((c.x-3500)/step)*step),x1=Math.min(WORLD.w,Math.ceil((c.x+3500)/step)*step);
   const y0=Math.max(0,Math.floor((c.y-3500)/step)*step),y1=Math.min(WORLD.h,Math.ceil((c.y+3500)/step)*step);
   for(let x=x0;x<x1;x+=step)for(let y=y0;y<y1;y+=step){
@@ -844,47 +878,80 @@ function addRoadSurface(terrainCommands){
     const h=(a.z+b.z+d.z+e.z)*.25,col=terrainColor(h,mx,my);
     worldPoly(terrainCommands,[a,b,e],col);worldPoly(terrainCommands,[a,e,d],terrainColor(h+4,mx+50,my+30));
   }
-  // River water and its broken stone escarpment follow the winding bank.
+  // River water and broken stone escarpment follow the winding bank.
   for(let y=Math.max(0,y0-220);y<Math.min(WORLD.h,y1+220);y+=150){
     const yb=Math.min(WORLD.h,y+150),sx=riverShoreX(y),sxb=riverShoreX(yb);
     worldPoly(terrainCommands,[{x:sx,y,z:-25},{x:WORLD.w,y,z:-25},{x:WORLD.w,y:yb,z:-25},{x:sxb,y:yb,z:-25}],'#315d6b');
     const tx=sx-10,txb=sxb-10;
     worldPoly(terrainCommands,[{x:tx,y,z:terrainHeight(tx,y)},{x:txb,y:yb,z:terrainHeight(txb,yb)},{x:sxb,y:yb,z:-25},{x:sx,y,z:-25}],'#625e50');
   }
-  // Green spaces, civic grounds and airport aprons sit above the base terrain.
+  // Park lawns, civic plazas, airport apron and runway foundations.
   for(const p of parks){
-    terrainRect(overlays,p.x,p.y,p.w,p.h,1.4,'#6b9567');
-    terrainRect(overlays,p.x+45,p.y+54,p.w-90,12,1.8,'rgba(219,211,158,.65)');
-    terrainRect(overlays,p.x+55,p.y+55,12,p.h-110,1.8,'rgba(219,211,158,.55)');
+    terrainRect(parksLayer,p.x,p.y,p.w,p.h,2.2,'#6b9567');
+    terrainRect(parksLayer,p.x+45,p.y+54,p.w-90,12,2.6,'rgba(219,211,158,.65)');
+    terrainRect(parksLayer,p.x+55,p.y+55,12,p.h-110,2.6,'rgba(219,211,158,.55)');
   }
-  terrainRect(overlays,4100,1750,550,550,1.4,'#9ba69a');
-  terrainRect(overlays,4160,1810,430,430,1.8,'#858f86');
-  terrainRect(overlays,airport.x,airport.y,airport.w,airport.h,1.2,'#899291');
+  terrainRect(parksLayer,4100,1750,550,550,2.2,'#9ba69a');
+  terrainRect(parksLayer,4160,1810,430,430,2.6,'#858f86');
+  terrainRect(parksLayer,airport.x,airport.y,airport.w,airport.h,2.2,'#899291');
 
-  // Road layers are drawn after the terrain mesh, in order, so hills cannot
-  // punch holes through asphalt and center lines remain on top at crossings.
   for(const road of roadPaths){
-    const pts=road.pts;
+    const pts=road.pts,half=road.width*.5;
     for(let i=0;i<pts.length-1;i++){
-      const a=pts[i],b=pts[i+1];if(!roadSegmentVisible(a,b,c))continue;
-      roadStrip(sidewalks,a,b,road.width+23,1.8,'#aeb1a3');
-      roadStrip(asphalt,a,b,road.width,2.5,'#424a4d');
+      const a=pts[i],b=pts[i+1],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);
+      if(len<2)continue;
+      // Subdivide long source segments so a crest or dip can hide the correct
+      // short section rather than making an entire road span pop in/out.
+      const pieces=Math.max(1,Math.ceil(len/26));
+      for(let j=0;j<pieces;j++){
+        const t0=j/pieces,t1=(j+1)/pieces;
+        const p0={x:a.x+dx*t0,y:a.y+dy*t0},p1={x:a.x+dx*t1,y:a.y+dy*t1};
+        if(!roadSegmentVisible(p0,p1,c))continue;
+        // Sidewalk: broad, slightly raised concrete band on both sides.
+        roadStrip(sidewalks,p0,p1,road.width+44,2.5,'#969b92',2);
+        // Narrow drainage channels sit just inside the curb line.
+        roadStrip(gutters,p0,p1,5.2,0.55,'#596164',4,half-2.8,0);
+        roadStrip(gutters,p0,p1,5.2,0.55,'#596164',4,-half+2.8,0);
+        // Two crowned asphalt halves slope gently down from the centreline.
+        const pavedWidth=road.width-10,halfPave=pavedWidth*.5;
+        roadStrip(asphalt,p0,p1,halfPave,0.8,'#3b4245',5,halfPave*.5,.34);
+        roadStrip(asphalt,p0,p1,halfPave,0.8,'#3b4245',5,-halfPave*.5,-.34);
+        for(const side of [-1,1]){
+          roadCurbFace(curbFaces,p0,p1,road.width,side);
+          // Rounded-looking pale cap on the top of the concrete curb.
+          roadStrip(curbCaps,p0,p1,3.2,2.6,'#c0c0b4',7,side*(half-1.8),.04);
+        }
+        // Occasional subtle resurfacing patches add asphalt variation without
+        // turning the road into a noisy texture at distance.
+        if((i*3+j)%11===4&&road.width>88){
+          roadStrip(surfaceWear,p0,p1,road.width*.2,1.05,'rgba(27,32,34,.20)',8,road.width*.18,0);
+        }
+      }
+      // Lane paint is placed in a final decal layer, independent of curb depth.
       if(road.kind==='boulevard'||road.kind==='avenue'||road.kind==='bypass'){
-        const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy),t0=.18,t1=.62;
-        if(len>34){const p0={x:a.x+dx*t0,y:a.y+dy*t0},p1={x:a.x+dx*t1,y:a.y+dy*t1};roadStrip(markings,p0,p1,2.3,3.4,'rgba(235,221,177,.88)');}
-      }else if(i%2===0){
-        const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);
-        if(len>30){roadStrip(markings,{x:a.x+dx*.22,y:a.y+dy*.22},{x:a.x+dx*.44,y:a.y+dy*.44},1.8,3.4,'rgba(222,215,184,.62)');}
+        const dashA={x:a.x+dx*.04,y:a.y+dy*.04},dashB={x:a.x+dx*.96,y:a.y+dy*.96};
+        if(roadSegmentVisible(dashA,dashB,c)){
+          roadStrip(markings,dashA,dashB,1.5,1.35,'#e2c66f',9,-1.5,0);
+          roadStrip(markings,dashA,dashB,1.5,1.35,'#e2c66f',9,1.5,0);
+          // Faded white lane dividers on the wider avenues.
+          if(road.width>100){
+            roadStrip(markings,dashA,dashB,1.1,1.32,'rgba(231,235,223,.72)',9,-road.width*.22,0);
+            roadStrip(markings,dashA,dashB,1.1,1.32,'rgba(231,235,223,.72)',9,road.width*.22,0);
+          }
+        }
+      }else if(i%2===0&&len>30){
+        const p0={x:a.x+dx*.24,y:a.y+dy*.24},p1={x:a.x+dx*.68,y:a.y+dy*.68};
+        if(roadSegmentVisible(p0,p1,c))roadStrip(markings,p0,p1,1.45,1.3,'rgba(232,225,195,.78)',9);
       }
     }
   }
-  // Airport runway and its center/edge markings.
-  terrainRect(asphalt,650,790,1450,170,2.5,'#303a3d');
-  terrainRect(asphalt,785,1010,1230,72,2.5,'#424d4e');
-  terrainRect(overlays,300,3650,1250,950,1.4,'#999b8c');
-  terrainRect(markings,685,811,1380,1.8,3.4,'#e0e2d8');terrainRect(markings,685,935,1380,1.8,3.4,'#e0e2d8');
-  for(let x=720;x<2050;x+=85)terrainRect(markings,x,866,42,5,3.4,'#f0eddb');
-  return [overlays,sidewalks,asphalt,markings];
+  // Airport surfaces and runway markings use the same raised surface treatment.
+  terrainRect(asphalt,650,790,1450,170,0.8,'#303a3d');
+  terrainRect(asphalt,785,1010,1230,72,0.8,'#424d4e');
+  terrainRect(parksLayer,300,3650,1250,950,2.2,'#999b8c');
+  terrainRect(markings,685,811,1380,2.2,1.3,'#e0e2d8');terrainRect(markings,685,935,1380,2.2,1.3,'#e0e2d8');
+  for(let x=720;x<2050;x+=85)terrainRect(markings,x,866,42,5,1.3,'#f0eddb');
+  return [parksLayer,sidewalks,curbFaces,gutters,asphalt,surfaceWear,curbCaps,markings];
 }
 function drawFirstPersonOverlay(c){
   // The cockpit / hands are screen-space geometry, intentionally simple and legible.
@@ -920,48 +987,49 @@ function render(){
   const sky=ctx.createLinearGradient(0,0,0,ch*.56);sky.addColorStop(0,'#69a0bd');sky.addColorStop(.62,'#a7c6ca');sky.addColorStop(1,'#d4d3b7');ctx.fillStyle=sky;ctx.fillRect(0,0,cw,ch);
   const horizon=ch*.405+c.pitch*WORLD_FOCAL();
   const ground=ctx.createLinearGradient(0,horizon,0,ch);ground.addColorStop(0,'#91a17f');ground.addColorStop(.35,'#718b69');ground.addColorStop(1,'#50634f');ctx.fillStyle=ground;ctx.fillRect(0,horizon,cw,ch-horizon);
-  // Waterline haze.
   ctx.fillStyle='rgba(198,220,215,.28)';ctx.fillRect(0,horizon-8,cw,18);
-  // Build ONE world-space draw list. Previously the ground/roads were rendered
-  // in a background pass and every building/vehicle was drawn afterward. That
-  // made the ground incapable of hiding anything, even when a hill was between
-  // the camera and the object. A unified far-to-near painter pass lets nearer
-  // ground, terrain, buildings and vehicles cover geometry behind them.
-  const commands=[];
-  const groundLayers=addRoadSurface(commands);
-  // Preserve the intentional surface stack (parks -> sidewalks -> asphalt ->
-  // markings) for equal-depth polygons; modern JS sorting is stable.
-  for(const layer of groundLayers)commands.push(...layer);
 
+  // Pass 1: terrain mesh, sorted only against itself. Road surfaces are not
+  // depth-sorted against giant ground triangles; that caused the road flicker.
+  const terrainCommands=[];
+  const roadLayers=addRoadSurface(terrainCommands);
+  terrainCommands.sort((a,b)=>b.depth-a.depth);
+  for(const item of terrainCommands)item.draw();
+
+  // Pass 2: engineered surfaces over the terrain, in deliberate material order.
+  for(const layer of roadLayers){
+    layer.sort((a,b)=>b.depth-a.depth);
+    for(const item of layer)item.draw();
+  }
+
+  // Pass 3: vertical world objects. Fully hidden objects are rejected by the
+  // terrain line-of-sight test; visible models retain a far-to-near painter pass.
   const inView=(x,y,radius=100)=>{
     const q=cameraPoint({x,y,z:0},c);
     return q.d+radius>PROJECTION_NEAR&&q.d<5100&&Math.abs(q.r)<Math.max(500,q.d*1.85+radius);
   };
-  // Coarse hill-line rejection avoids submitting objects whose highest point
-  // is already hidden by intervening terrain. Partial silhouettes are left to
-  // the unified polygon depth order below.
+  const objectCommands=[];
   for(const b of buildings){
     const x=b.x+b.w/2,y=b.y+b.h/2;
     if(!inView(x,y,Math.max(b.w,b.h)))continue;
     const H=Math.max(42,b.levels*(b.kind==='tower'?38:29));
     const top=Math.max(terrainHeight(b.x,b.y),terrainHeight(b.x+b.w,b.y),terrainHeight(b.x+b.w,b.y+b.h),terrainHeight(b.x,b.y+b.h))+H;
-    if(!terrainOccludes(x,y,terrainHeight(x,y),top,c))buildingCommands(commands,b,c);
+    if(!terrainOccludes(x,y,terrainHeight(x,y),top,c))buildingCommands(objectCommands,b,c);
   }
   for(const t of trees){
     if(!inView(t.x,t.y,90))continue;
     const base=terrainHeight(t.x,t.y);
-    if(!terrainOccludes(t.x,t.y,base,base+105,c))treeCommands(commands,t,c);
+    if(!terrainOccludes(t.x,t.y,base,base+105,c))treeCommands(objectCommands,t,c);
   }
   for(const v of vehicles){
     if(!inView(v.x,v.y,150))continue;
     const base=terrainHeight(v.x,v.y);
     const top=v.type==='plane'?base+v.alt+24:base+(v.type==='bus'?36:v.type==='truck'?41:v.type==='van'?29:24);
-    if(!terrainOccludes(v.x,v.y,base,top,c))vehicleCommands(commands,v,c);
+    if(!terrainOccludes(v.x,v.y,base,top,c))vehicleCommands(objectCommands,v,c);
   }
-  // Every world polygon now competes in the same depth order. Smaller terrain
-  // cells keep the painter's depth approximation tight around hill crests.
-  commands.sort((a,b)=>b.depth-a.depth);
-  for(const item of commands)item.draw();
+  objectCommands.sort((a,b)=>b.depth-a.depth);
+  for(const item of objectCommands)item.draw();
+
   // Small moving cloud wisps and distant skyline glow.
   ctx.fillStyle='rgba(244,249,241,.12)';
   for(let i=0;i<5;i++){const x=((i*271+elapsed*4)%(cw+240))-120,y=ch*.12+(i%3)*ch*.055;ctx.beginPath();ctx.ellipse(x,y,50+i*8,8+i%2*4,0,0,Math.PI*2);ctx.fill();}
