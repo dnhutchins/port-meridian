@@ -30,7 +30,7 @@ export function writeVehicle(view, o, v, ox = 0, oy = 0) {
   view.setInt16(o + 4, qrel(v.y - oy), true);
   view.setInt16(o + 6, qang(v.a), true);
   view.setInt16(o + 8, i16((AIR.has(v.type) ? (v.alt || 0) : (v.z ?? 0)) * 8), true);
-  view.setInt16(o + 10, i16((v.speed || 0) * 8), true);
+  view.setInt16(o + 10, i16(v.speed || 0), true);   // (v20.2: whole units/s, up to 11,800 km/h: the Interceptor)
   view.setInt8(o + 12, i8((v.pitch || 0) * 100));
   view.setInt8(o + 13, i8((v.roll || 0) * 100));
   view.setUint8(o + 14, Math.max(0, Math.min(255, Math.round((v.damage || 0) * 100))));
@@ -120,7 +120,7 @@ export function decodeSnapshot(buffer) {
   for (let i = 0; i < nv; i++, o += VEH_REC) {
     snap.vehicles.push({
       id: view.getUint16(o, true), x: ox + view.getInt16(o + 2, true) / 4, y: oy + view.getInt16(o + 4, true) / 4, a: view.getInt16(o + 6, true) / 32767 * Math.PI,
-      z: view.getInt16(o + 8, true) / 8, speed: view.getInt16(o + 10, true) / 8, pitch: view.getInt8(o + 12) / 100, roll: view.getInt8(o + 13) / 100,
+      z: view.getInt16(o + 8, true) / 8, speed: view.getInt16(o + 10, true), pitch: view.getInt8(o + 12) / 100, roll: view.getInt8(o + 13) / 100,
       damage: view.getUint8(o + 14) / 100, flags: view.getUint8(o + 15), reset: view.getUint8(o + 16), body: view.getUint8(o + 17) / 255
     });
   }

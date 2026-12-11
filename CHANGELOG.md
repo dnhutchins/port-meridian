@@ -1,5 +1,24 @@
 # Changelog
 
+## v20.2 — The Meridian Interceptor
+
+- **A new aircraft: the Meridian Interceptor**, an experimental warp-drive test plane. Top speed is **2,000 m/s (7,200 km/h)**, flat out in about 8 s, and it sheds speed hard when you pull the lever back.
+  - **Only at Port Meridian's airport, and always there:** one, on the first jet stand of the spawn city's airport (about 340 m from where you start), and at no other airport.
+  - **It goes home.** Leave it anywhere for two minutes with nobody within 150 m, and it's back on its stand, repaired. If the world clears it away far off, a new one is on the stand when the airport is next loaded.
+  - It's on the map (✦ INTERCEPTOR) wherever it is.
+- **It looks nothing like a business jet:**
+  - a flat graphite body with a tinted bubble canopy;
+  - a cropped delta wing with glowing cyan leading edges, tip fences, canards, and twin canted fins with lit tips;
+  - two warp nacelles whose exhaust rings brighten with the lever, and the drive's halo ring on struts behind the tail, pulsing faster as the lever comes up;
+  - cyan flank stripes and nav lights, and a plasma wake behind the nacelles that grows with speed.
+- **It sounds like a warp drive, not a turbine.** Its own synth:
+  - a low hum of detuned tones a fifth apart, with a sub-bass, throbbing faster as it speeds up;
+  - a whine that climbs with speed through a sweeping resonant filter, with vibrato, and a thin shimmer over the top;
+  - a rising chirp as the drive powers up when you climb in, and a sweep-down "whoom" each time you go through Mach 1.
+  - Another player's Interceptor nearby is heard too, panned.
+- **The chase camera keeps up with fast vehicles.** It's carried along with the vehicle's own motion, ramping in from about 220 km/h, so at 7,200 km/h the Interceptor stays in frame instead of shrinking to a dot. Cars feel exactly as before.
+- **Snapshots carry vehicle speed in whole units/s**, so other players see speeds up to about 11,800 km/h; 1/8-unit steps topped out at about 1,500 km/h. Protocol 42.
+- New test: `packages/shared/tests/interceptor.test.mjs` (4).
 ## v20.1 — Inside, in detail
 
 - **The street's own people indoors.**

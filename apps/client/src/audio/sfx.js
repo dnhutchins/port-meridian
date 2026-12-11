@@ -10,7 +10,8 @@ const PROFILES = {
   tow: { wave: 'square', base: 29, range: 40, gears: 5, cut: 360, sub: .8, gain: 1.05 },
   plane: { wave: 'sawtooth', base: 68, range: 50, gears: 1, cut: 1200, sub: .25, gain: .9 },
   jet: { wave: 'sawtooth', base: 150, range: 140, gears: 1, cut: 2800, sub: .08, gain: .6 },
-  heli: { wave: 'triangle', base: 54, range: 26, gears: 1, cut: 700, sub: .6, gain: .8 }
+  heli: { wave: 'triangle', base: 54, range: 26, gears: 1, cut: 700, sub: .6, gain: .8 },
+  interceptor: { wave: 'sine', base: 30, range: 0, gears: 1, cut: 150, sub: 0, gain: 0 }   // (silent here: the warp drive has its own voice, below)
 };
 export const engineProfile = t => PROFILES[t] || PROFILES.compact;
 
@@ -19,13 +20,14 @@ export function engineFrequency(type, speedRatio, throttle) {
   if (type === 'plane') return p.base + r * p.range * 2.4;
   if (type === 'jet') return p.base + (Math.max(0, throttle) * .7 + r * .3) * p.range * 2;   // the turbines follow the lever
   if (type === 'heli') return p.base + Math.max(0, throttle) * p.range + r * p.range * .5;
+  if (type === 'interceptor') return p.base;
   const g = Math.min(p.gears - 1, Math.floor(r * p.gears)), fr = r * p.gears - g;
   return p.base + fr * p.range + g * p.range * .11 + Math.max(0, throttle) * 9;
 }
 
 export function createSfx() {
   let ctx = null, master = null, bus = null, noiseBuf = null;
-  let own = null, squeal = null, rain = null, wind = null, rotor = null;
+  let own = null, squeal = null, rain = null, wind = null, rotor = null, warp = null;
   const voices = [];
 
   function voice(dest) {
@@ -65,8 +67,36 @@ export function createSfx() {
     rotor = loop('lowpass', 520, .7); rotor.am = ctx.createGain(); rotor.am.gain.value = .55; rotor.g.connect(rotor.am);
     rotor.pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null; if (rotor.pan) { rotor.am.connect(rotor.pan); rotor.pan.connect(bus); } else rotor.am.connect(bus);
     rotor.lfo = ctx.createOscillator(); rotor.lfo.type = 'square'; rotor.lfo.frequency.value = 17; rotor.depth = ctx.createGain(); rotor.depth.gain.value = .45; rotor.lfo.connect(rotor.depth); rotor.depth.connect(rotor.am.gain); rotor.lfo.start();
+    warp = makeWarp();
     return true;
   }
+  // (v20.2) The Meridian Interceptor's warp drive: a low hum of detuned tones a fifth apart pulsing
+  // in a throb that quickens with speed, a whine that climbs through a sweeping resonant filter with
+  // a shimmer of high noise over it, and a sub under everything. One voice, for yours or the nearest.
+  function makeWarp() {
+    const out = ctx.createGain(), lp = ctx.createBiquadFilter(), pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+    out.gain.value = 0; lp.type = 'lowpass'; lp.frequency.value = 6500; out.connect(lp); if (pan) { lp.connect(pan); pan.connect(bus); } else lp.connect(bus);
+    const osc = (type, f) => { const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; o.start(); return o; };
+    const hum = ctx.createGain(); hum.gain.value = .5; hum.connect(out);
+    const throb = osc('sine', 2), depth = ctx.createGain(); depth.gain.value = .32; throb.connect(depth); depth.connect(hum.gain);
+    const tones = [['sine', 1, .55], ['sine', 1.498, .32], ['triangle', 2.003, .2], ['sine', .5, .45]].map(([t, m, g]) => { const o = osc(t, 50 * m), gg = ctx.createGain(); gg.gain.value = g; o.connect(gg); gg.connect(hum); return { o, m }; });
+    const wh = osc('sawtooth', 700), bp = ctx.createBiquadFilter(), whg = ctx.createGain(); bp.type = 'bandpass'; bp.Q.value = 9; bp.frequency.value = 700; whg.gain.value = .1; wh.connect(bp); bp.connect(whg); whg.connect(out);
+    const vib = osc('sine', 5.5), vd = ctx.createGain(); vd.gain.value = 8; vib.connect(vd); vd.connect(wh.frequency);
+    const sweep = osc('sine', .27), sd = ctx.createGain(); sd.gain.value = 260; sweep.connect(sd); sd.connect(bp.frequency);
+    const ns = ctx.createBufferSource(), hp = ctx.createBiquadFilter(), sh = ctx.createGain(); ns.buffer = noiseBuf; ns.loop = true; hp.type = 'bandpass'; hp.frequency.value = 6200; hp.Q.value = 2.2; sh.gain.value = 0; ns.connect(hp); hp.connect(sh); sh.connect(out); ns.start();
+    const shd = ctx.createGain(); shd.gain.value = .012; throb.connect(shd); shd.connect(sh.gain);
+    return { out, pan, throb, tones, wh, bp, vd, sh };
+  }
+  function setWarp(level, ratio, thr, panV) {
+    if (!warp) return; const t = ctx.currentTime, r = Math.max(0, Math.min(1.1, ratio)), f0 = 46 + 70 * r + 16 * thr, f1 = 620 + 2900 * r + 320 * thr;
+    for (const T of warp.tones) T.o.frequency.setTargetAtTime(f0 * T.m, t, .12);
+    warp.throb.frequency.setTargetAtTime(1.6 + 12 * r + 3 * thr, t, .2);
+    warp.wh.frequency.setTargetAtTime(f1, t, .15); warp.bp.frequency.setTargetAtTime(f1 * 1.04, t, .15); warp.vd.gain.setTargetAtTime(f1 * .012, t, .2);
+    warp.sh.gain.setTargetAtTime(.008 + .03 * r, t, .2);
+    warp.out.gain.setTargetAtTime(level, t, .12);
+    if (warp.pan) warp.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, panV)), t, .1);
+  }
+  let warpOwn = 0, warpFar = null;
   function tone(freq, duration, wave, gain, when = 0, panV = 0) {
     if (!ctx) return;
     const t = ctx.currentTime + when, osc = ctx.createOscillator(), amp = ctx.createGain();
@@ -90,6 +120,9 @@ export function createSfx() {
       if (!ctx) return;
       const lvl = on ? (type === 'plane' || type === 'jet' || type === 'heli' ? .045 : .03 + Math.abs(throttle) * .024) : 0;
       tuneVoice(own, type || 'compact', engineFrequency(type, ratio, throttle), lvl, 0);
+      warpOwn = on && type === 'interceptor';
+      if (warpOwn) setWarp(.05 + .03 * Math.max(0, throttle), ratio, Math.max(0, throttle), 0);
+      else if (warpFar) setWarp(warpFar.level, warpFar.ratio, .5, warpFar.pan); else setWarp(0, 0, 0, 0);
     },
     // nearby engines: [{type, ratio, dist, pan}] nearest first
     traffic(list) {
@@ -101,6 +134,15 @@ export function createSfx() {
         tuneVoice(voices[i], e.type, engineFrequency(e.type, e.ratio, .3), .022 * att, e.pan);
       }
     },
+    // another Interceptor near you (level 0 = none)
+    warpNear(level, ratio, panV) { warpFar = level > .001 ? { level, ratio, pan: panV } : null; },
+    // the drive spooling up as you climb in; and the field's whoom going through the sound barrier
+    warpUp() { if (!ctx) return; const t = ctx.currentTime;
+      for (const [f0, f1, g] of [[70, 1900, .05], [140, 3800, .025]]) { const o = ctx.createOscillator(), a = ctx.createGain(), lfo = ctx.createOscillator(), ld = ctx.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + 1.3);
+        a.gain.setValueAtTime(.0001, t); a.gain.exponentialRampToValueAtTime(g, t + .25); a.gain.exponentialRampToValueAtTime(.0001, t + 1.6); lfo.frequency.setValueAtTime(4, t); lfo.frequency.linearRampToValueAtTime(22, t + 1.3); ld.gain.value = g * .6; lfo.connect(ld); ld.connect(a.gain);
+        o.connect(a); a.connect(bus); o.start(t); lfo.start(t); o.stop(t + 1.7); lfo.stop(t + 1.7); } },
+    warpBoom() { if (!ctx) return; const t = ctx.currentTime, o = ctx.createOscillator(), a = ctx.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(1600, t); o.frequency.exponentialRampToValueAtTime(48, t + .9);
+      a.gain.setValueAtTime(.0001, t); a.gain.exponentialRampToValueAtTime(.16, t + .04); a.gain.exponentialRampToValueAtTime(.0001, t + 1.1); o.connect(a); a.connect(bus); o.start(t); o.stop(t + 1.2); noise(.5, .18, 700); },
     squeal(amount) { if (!ctx) return; const t = ctx.currentTime; squeal.g.gain.setTargetAtTime(Math.min(.09, amount * .09), t, .05); squeal.bp.frequency.setTargetAtTime(1500 + amount * 900, t, .1); },
     honk(vol = 1, panV = 0) { tone(392, .32, 'square', .05 * vol, 0, panV); tone(466, .32, 'square', .045 * vol, 0, panV); },
     crash(p, vol = 1) { if (!ctx) return; noise(.45, Math.min(.4, Math.max(.08, p / 320)) * vol, 900); tone(70, .25, 'sine', Math.min(.25, Math.max(.05, p / 600)) * vol); },
