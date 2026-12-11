@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>PORT MERIDIAN — Open City</title>
+<title>PORT MERIDIAN — First Person</title>
 <style>
   :root{--panel:rgba(9,15,24,.82);--line:rgba(255,255,255,.13);--muted:#91a1b5;--white:#f4f7fb;--cyan:#64e4e8;--gold:#f5c56b}
   *{box-sizing:border-box} html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#0a111a;color:var(--white);font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-  canvas#game{position:absolute;inset:0;width:100%;height:100%;display:block;background:#718b67;cursor:crosshair}
+  canvas#game{position:absolute;inset:0;width:100%;height:100%;display:block;background:#718b67;cursor:crosshair;touch-action:none}
   .ui{position:absolute;inset:0;pointer-events:none}
   .panel{background:var(--panel);border:1px solid var(--line);border-radius:13px;box-shadow:0 12px 32px rgba(0,0,0,.28);backdrop-filter:blur(12px)}
   .brand{position:absolute;left:18px;top:18px;padding:12px 15px;min-width:214px}
@@ -77,11 +77,13 @@
     <div class="mapfoot"><span>PORT MERIDIAN</span><span id="mapCoords">—</span></div>
   </div>
   <div class="objective panel"><b>FREE ROAM</b>&nbsp;&nbsp; Explore the city. Find a ride. Make your own route.</div>
-  <div class="cornerhint">E&nbsp; ENTER / EXIT<br>R&nbsp; CHANGE RADIO<br>F&nbsp; FULLSCREEN</div>
+  <div class="cornerhint">CLICK&nbsp; LOOK AROUND<br>E&nbsp; ENTER / EXIT<br>R&nbsp; CHANGE RADIO<br>F&nbsp; FULLSCREEN</div>
   <div class="bottomleft panel">
     <div class="eyebrow">FIELD CONTROLS</div>
     <div class="keys" id="controlList">
-      <div class="keyrow"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>Move / steer</span></div>
+      <div class="keyrow"><kbd>W</kbd><kbd>S</kbd><span>Forward / reverse</span></div>
+      <div class="keyrow"><kbd>A</kbd><kbd>D</kbd><span>Turn / steer</span></div>
+      <div class="keyrow"><kbd>MOUSE</kbd><span>Look around</span></div>
       <div class="keyrow"><kbd>E</kbd><span>Enter / exit</span></div>
       <div class="keyrow"><kbd>SHIFT</kbd><span>Run / handbrake</span></div>
       <div class="keyrow"><kbd>R</kbd><span>Next station</span></div>
@@ -109,15 +111,15 @@
     <div class="intro">
       <div class="intro-kicker">WELCOME TO THE COAST</div>
       <h1>PORT<br>MERIDIAN.</h1>
-      <p>A sprawling waterfront city of glass towers, quiet neighborhoods, busy avenues and a little airport out by the bay. Walk the streets, borrow a set of wheels, or take the scenic route from above.</p>
+      <p>A sprawling waterfront city seen from street level. Explore on foot, take the wheel of anything you can find, or lift off from the airport in a small plane.</p>
       <div class="featuregrid">
         <div class="feature"><b>01 / OPEN CITY</b>Explore a large, hand-built urban map.</div>
         <div class="feature"><b>02 / GET AROUND</b>Cars, pickups, trucks, buses and a plane.</div>
         <div class="feature"><b>03 / THE AIRWAVES</b>Three original procedural radio stations.</div>
-        <div class="feature"><b>04 / YOUR VIEW</b>Minimap, speed readout and vehicle HUD.</div>
+        <div class="feature"><b>04 / FIRST PERSON</b>Perspective streets, 3D buildings and vehicle cockpits.</div>
       </div>
       <button class="start" id="startButton">ENTER THE CITY&nbsp; →</button>
-      <div class="footnote">WASD TO MOVE / E TO ENTER VEHICLES / R TO TUNE THE RADIO / ESC TO PAUSE</div>
+      <div class="footnote">WASD MOVE / MOUSE LOOK / E ENTER VEHICLES / R RADIO / ESC PAUSE</div>
     </div>
   </div>
   <div class="overlay hidden" id="pauseOverlay">
@@ -435,6 +437,317 @@ function updateHUD(dt){
   if(toastTimer>0){toastTimer-=dt;if(toastTimer<=0)$('toast').classList.remove('show');}
 }
 function updateCamera(dt){const t=currentVehicle||player;const look=currentVehicle?Math.min(100,Math.abs(currentVehicle.speed)*.17):0;const tx=clamp(t.x+Math.cos(t.a)*look,cw/2,WORLD.w-cw/2),ty=clamp(t.y+Math.sin(t.a)*look,ch/2,WORLD.h-ch/2);camera.x+=(tx-camera.x)*Math.min(1,dt*4.5);camera.y+=(ty-camera.y)*Math.min(1,dt*4.5);}
+
+// ---------------------------------------------------------------------------
+// PORT MERIDIAN 3D VIEWPORT
+// A compact software-perspective renderer: no external engine or assets.
+// All existing world coordinates, vehicles, interactions and radio are reused.
+// ---------------------------------------------------------------------------
+let viewPitch = 0;
+let pointerLocked = false;
+const PROJECTION_NEAR = 18;
+const WORLD_FOCAL = () => Math.min(cw, ch) * 1.08;
+const angleWrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+
+function cameraState(){
+  const t=currentVehicle||player;
+  let eye=58;
+  if(currentVehicle){
+    if(currentVehicle.type==='plane') eye=82+currentVehicle.alt;
+    else if(currentVehicle.type==='bus') eye=116;
+    else if(currentVehicle.type==='truck') eye=105;
+    else if(currentVehicle.type==='van'||currentVehicle.type==='pickup') eye=82;
+    else eye=70;
+  }
+  return {x:t.x,y:t.y,z:eye,yaw:t.a,pitch:viewPitch};
+}
+function cameraPoint(p,c){
+  const dx=p.x-c.x,dy=p.y-c.y,cs=Math.cos(c.yaw),sn=Math.sin(c.yaw);
+  return {r:-dx*sn+dy*cs,d:dx*cs+dy*sn,z:p.z||0};
+}
+function clipNear(poly){
+  const out=[];
+  for(let i=0;i<poly.length;i++){
+    const a=poly[i],b=poly[(i+1)%poly.length],ai=a.d>PROJECTION_NEAR,bi=b.d>PROJECTION_NEAR;
+    if(ai)out.push(a);
+    if(ai!==bi){const t=(PROJECTION_NEAR-a.d)/(b.d-a.d);out.push({r:a.r+(b.r-a.r)*t,d:PROJECTION_NEAR,z:a.z+(b.z-a.z)*t});}
+  }
+  return out;
+}
+function projectCameraPoint(p,c){
+  const f=WORLD_FOCAL(),horizon=ch*.405+c.pitch*f;
+  return {x:cw*.5+p.r*f/p.d,y:horizon-(p.z-c.z)*f/p.d};
+}
+function projectWorldPoint(p,c){const q=cameraPoint(p,c);return q.d>PROJECTION_NEAR?projectCameraPoint(q,c):null;}
+function polyCommand(commands,pts,fill,stroke=null,lineWidth=1){
+  const clipped=clipNear(pts.map(p=>p.r===undefined?null:p));
+  if(clipped.length<3)return;
+  const depth=clipped.reduce((s,p)=>s+p.d,0)/clipped.length;
+  commands.push({depth,draw(){
+    const q=clipped.map(p=>projectCameraPoint(p,activeCamera));
+    if(q.some(p=>!Number.isFinite(p.x)||!Number.isFinite(p.y)))return;
+    ctx.beginPath();ctx.moveTo(q[0].x,q[0].y);for(let i=1;i<q.length;i++)ctx.lineTo(q[i].x,q[i].y);ctx.closePath();
+    ctx.fillStyle=fill;ctx.fill();if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=lineWidth;ctx.stroke();}
+  }});
+}
+let activeCamera=null;
+function worldPoly(commands,points,color,stroke=null,lw=1){polyCommand(commands,points.map(p=>cameraPoint(p,activeCamera)),color,stroke,lw);}
+function worldRect(commands,x,y,w,h,z,color){worldPoly(commands,[{x,y,z},{x:x+w,y,z},{x:x+w,y:y+h,z},{x,y:y+h,z}],color);}
+function shade(hex,amount){
+  const n=parseInt(hex.replace('#',''),16),r=(n>>16)&255,g=(n>>8)&255,b=n&255;
+  const f=v=>Math.max(0,Math.min(255,Math.round(v*amount)));
+  return `rgb(${f(r)},${f(g)},${f(b)})`;
+}
+function addWall(commands,pts,color){worldPoly(commands,pts,color,'rgba(15,25,28,.22)',.7);}
+function faceTowardCamera(x,y,nx,ny,c){return (c.x-x)*nx+(c.y-y)*ny>0;}
+function buildingCommands(commands,b,c){
+  const H=Math.max(42,b.levels*(b.kind==='tower'?38:29));
+  const x=b.x,y=b.y,w=b.w,h=b.h;
+  // Rooftop slab.
+  worldPoly(commands,[{x,y,z:H},{x:x+w,y,z:H},{x:x+w,y:y+h,z:H},{x,y:y+h,z:H}],shade(b.color,1.17),'rgba(25,34,35,.35)',1);
+  // North / south facades.
+  if(faceTowardCamera(x+w/2,y,-0,-1,c)){
+    addWall(commands,[{x,y,z:0},{x:x+w,y,z:0},{x:x+w,y,z:H},{x,y,z:H}],shade(b.color,.72));
+    facadeWindows(commands,x,y,w,H,'x',0);
+  }
+  if(faceTowardCamera(x+w/2,y+h,0,1,c)){
+    addWall(commands,[{x:x+w,y:y+h,z:0},{x,y:y+h,z:0},{x,y:y+h,z:H},{x:x+w,y:y+h,z:H}],shade(b.color,.61));
+    facadeWindows(commands,x,y+h,w,H,'x',1);
+  }
+  if(faceTowardCamera(x,y+h/2,-1,0,c)){
+    addWall(commands,[{x,y:y+h,z:0},{x,y,z:0},{x,y,z:H},{x,y:y+h,z:H}],shade(b.color,.66));
+    facadeWindows(commands,x,y,h,H,'y',0);
+  }
+  if(faceTowardCamera(x+w,y+h/2,1,0,c)){
+    addWall(commands,[{x:x+w,y,z:0},{x:x+w,y:y+h,z:0},{x:x+w,y:y+h,z:H},{x:x+w,y,z:H}],shade(b.color,.82));
+    facadeWindows(commands,x+w,y,h,H,'y',1);
+  }
+  // Tiny roof plant / HVAC box on larger buildings.
+  if(w>100&&h>90){
+    const rx=x+w*.25,ry=y+h*.28,rw=w*.27,rh=h*.2;
+    worldPoly(commands,[{x:rx,y:ry,z:H+5},{x:rx+rw,y:ry,z:H+5},{x:rx+rw,y:ry+rh,z:H+5},{x:rx,y:ry+rh,z:H+5}],'rgba(35,49,54,.72)');
+  }
+}
+function facadeWindows(commands,x,y,len,H,axis,side){
+  if(len<75||H<55)return;
+  const cols=Math.max(2,Math.floor(len/43)),rows=Math.min(9,Math.max(2,Math.floor(H/34)));
+  for(let row=0;row<rows;row++)for(let col=0;col<cols;col++){
+    const along=(col+.5)*len/cols,zz=13+row*(H-22)/rows;
+    const a=axis==='x'?(side?{x:x+along,y,z:zz}:{x:x+along,y,z:zz}):(side?{x,y:y+along,z:zz}:{x,y:y+along,z:zz});
+    const bw=Math.min(13,len/cols*.42),bh=10;
+    let pts;
+    if(axis==='x')pts=[{x:a.x-bw/2,y:a.y,z:zz},{x:a.x+bw/2,y:a.y,z:zz},{x:a.x+bw/2,y:a.y,z:zz+bh},{x:a.x-bw/2,y:a.y,z:zz+bh}];
+    else pts=[{x:a.x,y:a.y-bw/2,z:zz},{x:a.x,y:a.y+bw/2,z:zz},{x:a.x,y:a.y+bw/2,z:zz+bh},{x:a.x,y:a.y-bw/2,z:zz+bh}];
+    worldPoly(commands,pts,row%3===0?'rgba(170,211,215,.48)':'rgba(34,58,67,.62)');
+  }
+}
+function worldBox(commands,center,heading,length,width,z0,z1,color,topColor=null){
+  const c=Math.cos(heading),s=Math.sin(heading);
+  const point=(lx,ly,z)=>({x:center.x+c*lx-s*ly,y:center.y+s*lx+c*ly,z});
+  const L=length/2,W=width/2;
+  const p=[point(-L,-W,z0),point(L,-W,z0),point(L,W,z0),point(-L,W,z0)];
+  const t=[point(-L,-W,z1),point(L,-W,z1),point(L,W,z1),point(-L,W,z1)];
+  const faces=[
+    [p[0],p[1],t[1],t[0]], [p[1],p[2],t[2],t[1]],
+    [p[2],p[3],t[3],t[2]], [p[3],p[0],t[0],t[3]]
+  ];
+  faces.forEach((f,i)=>{
+    const mx=f.reduce((a,v)=>a+v.x,0)/4,my=f.reduce((a,v)=>a+v.y,0)/4;
+    const v1=f[1],v2=f[0],nx=-(v1.y-v2.y),ny=(v1.x-v2.x);
+    if(faceTowardCamera(mx,my,nx,ny,activeCamera))worldPoly(commands,f,shade(color,[.72,.84,.63,.78][i]));
+  });
+  worldPoly(commands,t,topColor||shade(color,1.12),'rgba(12,20,22,.26)',.8);
+  return {point,p,t};
+}
+function vehicleCommands(commands,v,c){
+  const sp=TYPES[v.type],isPlane=v.type==='plane';
+  if(isPlane){
+    const z=v.alt,head=v.a,cs=Math.cos(head),sn=Math.sin(head);
+    const wp=(lx,ly,lz)=>({x:v.x+cs*lx-sn*ly,y:v.y+sn*lx+cs*ly,z:z+lz});
+    // Main fuselage, broad wings, tailplane and vertical fin.
+    worldBox(commands,{x:v.x,y:v.y},head,sp.length,12,z+3,z+19,v.color,'#e9eeee');
+    worldPoly(commands,[wp(-15,-34,z?16:16),wp(7,-34,16),wp(13,34,16),wp(-12,34,16)],'#b9c5c5','rgba(24,39,44,.5)',1);
+    worldPoly(commands,[wp(-30,-13,18),wp(-22,-13,18),wp(-22,13,18),wp(-30,13,18)],'#d4dddd');
+    worldBox(commands,{x:v.x+cs* -27,y:v.y+sn* -27},head,16,3,z+15,z+30,'#d5dfdf','#eef2ef');
+    worldPoly(commands,[wp(24,-5,17),wp(35,-5,17),wp(35,5,17),wp(24,5,17)],'#314e5a');
+    return;
+  }
+  const L=sp.length,W=sp.width;
+  const base=worldBox(commands,v,v.a,L,W,3,21,v.color,shade(v.color,1.13));
+  if(v.type==='truck'){
+    worldBox(commands,{x:v.x+Math.cos(v.a)*(-L*.13),y:v.y+Math.sin(v.a)*(-L*.13)},v.a,L*.53,W*.91,21,64,'#9aa8a7','#b9c4bf');
+    worldBox(commands,{x:v.x+Math.cos(v.a)*(L*.32),y:v.y+Math.sin(v.a)*(L*.32)},v.a,L*.28,W*.93,15,48,v.color,'#d2d7d1');
+  }else if(v.type==='bus'){
+    worldBox(commands,v,v.a,L*.92,W*.91,21,47,'#c6aa58','#d9c17a');
+    // Long dark window band on the bus sides.
+    const c=Math.cos(v.a),s=Math.sin(v.a);
+    for(const side of [-1,1]){
+      const y=side*W*.46;
+      for(let i=0;i<7;i++){
+        const lx=-L*.39+i*L*.115;
+        const p1={x:v.x+c*lx-s*y,y:v.y+s*lx+c*y,z:28};
+        const p2={x:v.x+c*(lx+L*.075)-s*y,y:v.y+s*(lx+L*.075)+c*y,z:28};
+        const p3={...p2,z:41},p4={...p1,z:41};worldPoly(commands,[p1,p2,p3,p4],'rgba(38,70,81,.86)');
+      }
+    }
+  }else{
+    const cabLen=L*.43,cabW=W*.76,cabCenter=-L*.03;
+    worldBox(commands,{x:v.x+Math.cos(v.a)*cabCenter,y:v.y+Math.sin(v.a)*cabCenter},v.a,cabLen,cabW,20,39,'#263f49','#375765');
+    // Windshield panel and rear glass.
+    const c=Math.cos(v.a),s=Math.sin(v.a),front=L*.18,back=-L*.24;
+    const panel=(lx,zlo,zhi,col)=>{
+      const y1=-cabW*.5,y2=cabW*.5;
+      worldPoly(commands,[{x:v.x+c*lx-s*y1,y:v.y+s*lx+c*y1,z:zlo},{x:v.x+c*lx-s*y2,y:v.y+s*lx+c*y2,z:zlo},{x:v.x+c*lx-s*y2,y:v.y+s*lx+c*y2,z:zhi},{x:v.x+c*lx-s*y1,y:v.y+s*lx+c*y1,z:zhi}],col);
+    };
+    panel(front,24,36,'rgba(154,203,211,.78)');panel(back,24,36,'rgba(115,162,174,.58)');
+  }
+  // Wheels as short dark cuboids, visible around the body.
+  for(const lx of [-L*.31,L*.31])for(const side of [-1,1]){
+    const c=Math.cos(v.a),s=Math.sin(v.a),wx=v.x+c*lx-s*side*(W*.48),wy=v.y+s*lx+c*side*(W*.48);
+    worldBox(commands,{x:wx,y:wy},v.a,Math.max(10,L*.14),5,1,12,'#171d20','#30393a');
+  }
+}
+function treeCommands(commands,t,c){
+  const rightX=-Math.sin(c.yaw),rightY=Math.cos(c.yaw),r=t.r||14;
+  // Trunk as a small vertical face turned toward the player.
+  const cx=t.x,cy=t.y;
+  worldPoly(commands,[{x:cx-rightX*3,y:cy-rightY*3,z:0},{x:cx+rightX*3,y:cy+rightY*3,z:0},{x:cx+rightX*3,y:cy+rightY*3,z:48},{x:cx-rightX*3,y:cy-rightY*3,z:48}],'#604c37');
+  const q=projectWorldPoint({x:cx,y:cy,z:76},c);if(!q)return;
+  const d=cameraPoint({x:cx,y:cy,z:76},c).d,rad=r*WORLD_FOCAL()/d;
+  const depth=d;commands.push({depth,draw(){
+    ctx.fillStyle='rgba(20,38,28,.25)';ctx.beginPath();ctx.ellipse(q.x+rad*.16,q.y+rad*.28,rad*1.08,rad*.77,0,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#315e43';ctx.beginPath();ctx.ellipse(q.x,q.y,rad,rad*.82,0,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#5c8a56';ctx.beginPath();ctx.ellipse(q.x-rad*.22,q.y-rad*.18,rad*.61,rad*.5,0,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='rgba(164,190,111,.23)';ctx.beginPath();ctx.ellipse(q.x-rad*.36,q.y-rad*.32,rad*.25,rad*.2,0,0,Math.PI*2);ctx.fill();
+  }});
+}
+function addRoadSurface(commands){
+  // The ground plane, waterfront, airport, parks and street network.
+  worldRect(commands,0,0,5820,WORLD.h,0,'#718b69');
+  worldRect(commands,5820,0,580,WORLD.h,0,'#315d6b');
+  worldRect(commands,5793,0,27,WORLD.h,1,'#668b87');
+  for(const p of parks){worldRect(commands,p.x,p.y,p.w,p.h,1,'#6b9567');worldRect(commands,p.x+45,p.y+54,p.w-90,12,1,'rgba(219,211,158,.65)');worldRect(commands,p.x+55,p.y+55,12,p.h-110,1,'rgba(219,211,158,.55)');}
+  worldRect(commands,4100,1750,550,550,1,'#9ba69a');
+  worldRect(commands,4160,1810,430,430,1,'#858f86');
+  worldRect(commands,airport.x,airport.y,airport.w,airport.h,2,'#899291');
+  worldRect(commands,650,790,1450,170,3,'#303a3d');
+  worldRect(commands,785,1010,1230,72,3,'#424d4e');
+  worldRect(commands,300,3650,1250,950,1,'#999b8c');
+  // Main avenues.
+  for(const x of roadXs){
+    worldRect(commands,x-ROAD_W/2-10,0,10,WORLD.h,2,'#b1b2a3');
+    worldRect(commands,x+ROAD_W/2,0,10,WORLD.h,2,'#b1b2a3');
+    worldRect(commands,x-ROAD_W/2,0,ROAD_W,WORLD.h,3,'#444c4f');
+    for(let y=40;y<WORLD.h;y+=190)worldRect(commands,x-2,y,4,82,3,'rgba(235,221,177,.76)');
+  }
+  for(const y of roadYs){
+    worldRect(commands,0,y-ROAD_W/2-10,WORLD.w,10,2,'#b1b2a3');
+    worldRect(commands,0,y+ROAD_W/2,WORLD.w,10,2,'#b1b2a3');
+    worldRect(commands,0,y-ROAD_W/2,WORLD.w,ROAD_W,3,'#444c4f');
+    for(let x=30;x<WORLD.w-80;x+=190)worldRect(commands,x,y-2,82,4,3,'rgba(235,221,177,.76)');
+  }
+  // Airfield overlays the street grid.
+  worldRect(commands,airport.x,airport.y,airport.w,airport.h,2,'#899291');
+  worldRect(commands,650,790,1450,170,3,'#303a3d');
+  worldRect(commands,785,1010,1230,72,3,'#424d4e');
+  // Airport runway centerline and edge paint.
+  worldRect(commands,685,811,1380,3,4,'#e0e2d8');worldRect(commands,685,935,1380,3,4,'#e0e2d8');
+  for(let x=720;x<2050;x+=85)worldRect(commands,x,866,42,5,4,'#f0eddb');
+}
+function drawFirstPersonOverlay(c){
+  // The cockpit / hands are screen-space geometry, intentionally simple and legible.
+  const isPlane=currentVehicle&&currentVehicle.type==='plane';
+  if(currentVehicle){
+    const g=ctx.createLinearGradient(0,ch*.78,0,ch);g.addColorStop(0,'rgba(10,17,21,0)');g.addColorStop(.28,'rgba(9,15,19,.86)');g.addColorStop(1,'#080d11');
+    ctx.fillStyle=g;ctx.beginPath();ctx.moveTo(0,ch);ctx.lineTo(0,ch*.91);ctx.quadraticCurveTo(cw*.5,ch*.74,cw,ch*.91);ctx.lineTo(cw,ch);ctx.fill();
+    if(isPlane){
+      ctx.strokeStyle='rgba(32,45,50,.96)';ctx.lineWidth=Math.max(12,cw*.018);ctx.beginPath();ctx.moveTo(cw*.08,ch);ctx.lineTo(cw*.16,ch*.13);ctx.moveTo(cw*.92,ch);ctx.lineTo(cw*.84,ch*.13);ctx.stroke();
+      ctx.strokeStyle='rgba(160,184,185,.35)';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(cw*.16,ch*.13);ctx.lineTo(cw*.84,ch*.13);ctx.stroke();
+      ctx.fillStyle='#18272c';ctx.fillRect(cw*.28,ch*.91,cw*.44,ch*.09);
+      ctx.fillStyle='#7ec5b8';ctx.font='700 11px ui-monospace,monospace';ctx.fillText(`ALT ${Math.round(currentVehicle.alt).toString().padStart(3,'0')}   SPD ${Math.round(Math.abs(currentVehicle.speed)*.22).toString().padStart(3,'0')}`,cw*.5-105,ch*.965);
+    }else{
+      ctx.fillStyle='rgba(15,23,27,.96)';ctx.beginPath();ctx.moveTo(cw*.25,ch);ctx.lineTo(cw*.34,ch*.88);ctx.quadraticCurveTo(cw*.5,ch*.82,cw*.66,ch*.88);ctx.lineTo(cw*.75,ch);ctx.fill();
+      ctx.strokeStyle='#11191d';ctx.lineWidth=Math.max(10,cw*.012);ctx.beginPath();ctx.arc(cw*.5,ch*.965,Math.min(76,cw*.09),Math.PI*1.12,Math.PI*1.88);ctx.stroke();
+      ctx.strokeStyle='rgba(160,181,182,.4)';ctx.lineWidth=2;ctx.beginPath();ctx.arc(cw*.5,ch*.965,Math.min(65,cw*.078),Math.PI*1.12,Math.PI*1.88);ctx.stroke();
+      ctx.fillStyle='rgba(139,180,175,.75)';ctx.font='700 10px ui-monospace,monospace';ctx.fillText(`${Math.round(Math.abs(currentVehicle.speed)*.22)} KM/H`,cw*.5-28,ch*.925);
+    }
+  }else{
+    // A restrained pair of jacket sleeves at the lower corners anchors the first-person view.
+    const arm=ctx.createLinearGradient(0,ch*.82,0,ch);arm.addColorStop(0,'#324d5a');arm.addColorStop(1,'#172a35');
+    ctx.fillStyle=arm;ctx.beginPath();ctx.moveTo(0,ch);ctx.lineTo(0,ch*.96);ctx.lineTo(cw*.12,ch*.91);ctx.lineTo(cw*.22,ch);ctx.fill();
+    ctx.beginPath();ctx.moveTo(cw,ch);ctx.lineTo(cw,ch*.96);ctx.lineTo(cw*.88,ch*.91);ctx.lineTo(cw*.78,ch);ctx.fill();
+  }
+  // Small centered reticle.
+  const cx=cw/2,cy=ch*.49;ctx.strokeStyle='rgba(241,247,245,.68)';ctx.lineWidth=1.2;ctx.beginPath();ctx.moveTo(cx-6,cy);ctx.lineTo(cx-2,cy);ctx.moveTo(cx+2,cy);ctx.lineTo(cx+6,cy);ctx.moveTo(cx,cy-6);ctx.lineTo(cx,cy-2);ctx.moveTo(cx,cy+2);ctx.lineTo(cx,cy+6);ctx.stroke();
+  const vignette=ctx.createRadialGradient(cx,cy,Math.min(cw,ch)*.2,cx,cy,Math.max(cw,ch)*.72);vignette.addColorStop(.5,'rgba(0,0,0,0)');vignette.addColorStop(1,'rgba(0,0,0,.33)');ctx.fillStyle=vignette;ctx.fillRect(0,0,cw,ch);
+}
+function render(){
+  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,cw,ch);
+  const c=cameraState();activeCamera=c;camera.x=c.x;camera.y=c.y;
+  // Sky and distant atmospheric horizon.
+  const sky=ctx.createLinearGradient(0,0,0,ch*.56);sky.addColorStop(0,'#69a0bd');sky.addColorStop(.62,'#a7c6ca');sky.addColorStop(1,'#d4d3b7');ctx.fillStyle=sky;ctx.fillRect(0,0,cw,ch);
+  const horizon=ch*.405+c.pitch*WORLD_FOCAL();
+  const ground=ctx.createLinearGradient(0,horizon,0,ch);ground.addColorStop(0,'#91a17f');ground.addColorStop(.35,'#718b69');ground.addColorStop(1,'#50634f');ctx.fillStyle=ground;ctx.fillRect(0,horizon,cw,ch-horizon);
+  // Waterline haze.
+  ctx.fillStyle='rgba(198,220,215,.28)';ctx.fillRect(0,horizon-8,cw,18);
+  const groundCommands=[];
+  addRoadSurface(groundCommands);
+  // Ground surfaces are coplanar, so preserve their intended paint order.
+  for(const item of groundCommands)item.draw();
+  const commands=[];
+  const inView=(x,y,radius=100)=>{const q=cameraPoint({x,y,z:0},c);return q.d+radius>PROJECTION_NEAR&&q.d<3800&&Math.abs(q.r)<Math.max(500,q.d*1.65+radius);};
+  for(const b of buildings)if(inView(b.x+b.w/2,b.y+b.h/2,Math.max(b.w,b.h)))buildingCommands(commands,b,c);
+  for(const t of trees)if(inView(t.x,t.y,90))treeCommands(commands,t,c);
+  for(const v of vehicles)if(inView(v.x,v.y,130))vehicleCommands(commands,v,c);
+  // Sort distant geometry first; nearer surfaces naturally cover them.
+  commands.sort((a,b)=>b.depth-a.depth);
+  for(const item of commands)item.draw();
+  // Small moving cloud wisps and distant skyline glow.
+  ctx.fillStyle='rgba(244,249,241,.12)';
+  for(let i=0;i<5;i++){const x=((i*271+elapsed*4)%(cw+240))-120,y=ch*.12+(i%3)*ch*.055;ctx.beginPath();ctx.ellipse(x,y,50+i*8,8+i%2*4,0,0,Math.PI*2);ctx.fill();}
+  drawFirstPersonOverlay(c);
+  drawMinimap();
+}
+function updateCamera(dt){const t=currentVehicle||player;camera.x=t.x;camera.y=t.y;}
+function updatePlayer(dt){
+  const f=(keys.KeyW?1:0)-(keys.KeyS?1:0),turn=(keys.KeyD?1:0)-(keys.KeyA?1:0);
+  if(currentVehicle){
+    const v=currentVehicle,s=TYPES[v.type];
+    if(v.type==='plane'){
+      if(f>0)v.speed=clamp(v.speed+s.acc*dt,0,s.max);else if(f<0)v.speed=clamp(v.speed-260*dt,-45,s.max);
+      v.speed*=Math.pow(keys.Space?.999:.998,dt*60);
+      const steerFactor=.25+Math.min(1,Math.abs(v.speed)/190)*.75;
+      v.a+=turn*s.turn*steerFactor*dt*(v.speed<0?-1:1);
+      if(keys.Space&&v.speed>110)v.alt=clamp(v.alt+85*dt,0,230);
+      if(keys.KeyX||keys.ControlLeft||keys.ControlRight)v.alt=clamp(v.alt-95*dt,0,230);
+      else if(v.alt>0&&!keys.Space)v.alt=clamp(v.alt-10*dt,0,230);
+      const nx=v.x+Math.cos(v.a)*v.speed*dt,ny=v.y+Math.sin(v.a)*v.speed*dt;
+      if(v.alt<36&&rectHitsBuilding(nx,ny,32,25)){v.speed*= -.22;v.damage+=.1;toast('Careful — the aircraft needs room.');}
+      else{v.x=clamp(nx,25,v.alt>35?WORLD.w-25:5775);v.y=clamp(ny,25,WORLD.h-25);}
+      if(v.alt>0&&v.speed<90)v.alt=Math.max(0,v.alt-38*dt);
+    }else{
+      if(f>0)v.speed=clamp(v.speed+s.acc*dt,-70,s.max);else if(f<0)v.speed=clamp(v.speed-s.acc*1.28*dt,-95,s.max);else v.speed*=Math.pow(keys.ShiftLeft?.965:.982,dt*60);
+      if(keys.ShiftLeft&&Math.abs(v.speed)>60)v.speed*=Math.pow(.88,dt*60);if(keys.Space)v.speed*=Math.pow(.88,dt*60);
+      const steer=.24+Math.min(1,Math.abs(v.speed)/150)*.76;v.a+=turn*s.turn*steer*dt*(v.speed<0?-1:1);
+      const nx=v.x+Math.cos(v.a)*v.speed*dt,ny=v.y+Math.sin(v.a)*v.speed*dt;
+      if(rectHitsBuilding(nx,ny,s.length*.42,s.width*.45)){v.speed*= -.18;toast('Blocked. Find another way.');}
+      else{v.x=clamp(nx,20,5775);v.y=clamp(ny,20,WORLD.h-20);}
+    }
+    player.x=v.x;player.y=v.y;player.a=v.a;
+  }else{
+    // On foot: W/S follows the view direction; A/D rotates the player.
+    player.a=angleWrap(player.a+turn*2.05*dt);
+    const speed=keys.ShiftLeft?252:164;
+    const nx=player.x+Math.cos(player.a)*f*speed*dt;
+    const ny=player.y+Math.sin(player.a)*f*speed*dt;
+    if(f&&!rectHitsBuilding(nx,ny,10,9)){player.x=clamp(nx,18,5775);player.y=clamp(ny,18,WORLD.h-18);}
+  }
+}
+// Pointer lock gives true first-person mouse look. Clicking the viewport reacquires it.
+canvas.addEventListener('click',()=>{if(gameStarted&&!paused&&!document.pointerLockElement){try{const lock=canvas.requestPointerLock?.();lock?.catch?.(()=>{});}catch(e){}}});
+document.addEventListener('pointerlockchange',()=>{pointerLocked=document.pointerLockElement===canvas;if(pointerLocked)toast('Mouse look enabled · ESC releases the pointer.');});
+document.addEventListener('mousemove',e=>{if(!pointerLocked||!gameStarted||paused)return;const target=currentVehicle||player;target.a=angleWrap(target.a+e.movementX*.0024);viewPitch=clamp(viewPitch-e.movementY*.0017,-.32,.28);player.a=target.a;});
+
 // Procedural radio: each station is an original, generated synth loop.
 const stations=[
   {name:'MERIDIAN FM',genre:'Low-key beats · 88.4',bpm:82,wave:'sine',scale:[0,3,5,7,10,12],root:110,volume:.13},
@@ -457,7 +770,7 @@ function startRadio(){try{const AC=window.AudioContext||window.webkitAudioContex
 function setStation(index){stationIndex=(index+stations.length)%stations.length;const st=stations[stationIndex];$('stationName').textContent=st.name;$('stationGenre').textContent=muted?'Radio muted':st.genre;startRadio();}
 function toggleMute(){muted=!muted;$('stationGenre').textContent=muted?'Radio muted':stations[stationIndex].genre;if(!muted)startRadio();}
 $('nextStation').addEventListener('click',()=>setStation(stationIndex+1));$('prevStation').addEventListener('click',()=>setStation(stationIndex-1));
-function startGame(){gameStarted=true;running=true;paused=false;$('startOverlay').classList.add('hidden');startRadio();toast('Welcome to Port Meridian. Take your time.');}
+function startGame(){gameStarted=true;running=true;paused=false;$('startOverlay').classList.add('hidden');startRadio();toast('Welcome to Port Meridian. Click the view to enable mouse look.');try{const lock=canvas.requestPointerLock?.();lock?.catch?.(()=>{});}catch(e){}}
 function pauseGame(){if(!gameStarted)return;paused=!paused;$('pauseOverlay').classList.toggle('hidden',!paused);}
 $('startButton').addEventListener('click',startGame);$('resumeButton').addEventListener('click',()=>{paused=false;$('pauseOverlay').classList.add('hidden');});
 function toggleFullscreen(){if(!document.fullscreenElement)document.documentElement.requestFullscreen?.().catch(()=>{});else document.exitFullscreen?.();}
