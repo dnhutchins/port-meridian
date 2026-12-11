@@ -40,16 +40,19 @@ export function campaignSummary(progress, power) {
   return {
     id: CAMPAIGN_ID, title: 'THE BLACKOUT', step: progress.step,
     objective: firstStep
-      ? 'Reach the municipal relay terminal and restore the emergency circuit.'
+      ? 'Find the municipal relay hidden inside a downtown office building and restore the emergency circuit.'
       : 'The relay is alive. Use the municipal network to find a technician who can trace the regional feeder.',
-    hint: firstStep ? 'Follow the relay marker and press E at the terminal.'
+    hint: firstStep ? 'Enter the marked office building and search its back rooms for a network closet.'
       : 'Emergency services have limited power. The wider city and transit network remain dark.',
     relay: power.relay ? {
-      id: power.relay.id, label: power.relay.label, x: power.relay.x, y: power.relay.y,
-      a: power.relay.a || 0, radius: power.relay.radius || 95, restored: !!power.relay.restored
+      id: power.relay.id, label: power.relay.label, buildingId: power.relay.buildingId,
+      x: power.relay.x, y: power.relay.y, a: power.relay.a || 0,
+      insideX: power.relay.insideX, insideY: power.relay.insideY,
+      radius: power.relay.radius || 20, restored: !!power.relay.restored
     } : null,
     target: firstStep && power.relay && !power.relay.restored
-      ? { id: power.relay.id, label: power.relay.label, x: power.relay.x, y: power.relay.y, radius: power.relay.radius || 95 }
+      ? { id: power.relay.id, label: power.relay.label, buildingId: power.relay.buildingId,
+        x: power.relay.x, y: power.relay.y, radius: 90 }
       : null,
     powerState: power.state, powerLabel: power.label, services: { ...(power.services || {}) },
     access: [...progress.access], equipment: [...progress.equipment],

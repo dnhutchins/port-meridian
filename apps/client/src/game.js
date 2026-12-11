@@ -326,7 +326,9 @@ function reconcileSelf(s) {
   const v = me.vehicle, bx = v ? v.x : me.x, by = v ? v.y : me.y;
   me.x = S.x; me.y = S.y; me.a = S.a; me.vx = S.vx; me.vy = S.vy; me.z = S.z; me.vz = S.vz; me.riding = S.riding; me.frozen = S.frozen; me.chute = S.chute;
   if (S.inside) {   // (v20.0) inside a building: the same rooms the server built, from the same building
-    if (!me.inside || me.inside.id !== S.inside.id) { const b = W.buildingById(S.inside.id, S.x, S.y), I = b && W.interiorFor(b); me.inside = I ? { id: S.inside.id, b, I } : null; hard = true; }
+    if (!me.inside || me.inside.id !== S.inside.id) { const b = W.buildingById(S.inside.id, S.x, S.y), I = b && W.interiorFor(b, {
+       utilityCloset: b.id === status.campaign?.relay?.buildingId
+     }); me.inside = I ? { id: S.inside.id, b, I } : null; hard = true; }
     me.ix = S.inside.ix; me.iy = S.inside.iy; me.ia = S.inside.ia; me.ivx = S.inside.ivx; me.ivy = S.inside.ivy;
   } else if (me.inside) { me.inside = null; hard = true; }
   if (v && S.vehicle) restoreVehicleState(v, S.vehicle);
@@ -4601,40 +4603,6 @@ function drawPropEffects(){
       prismW({x:p.x,y:p.y,z:g+1.4},{x:p.x+Math.sin(elapsed*7)*.8,y:p.y+Math.cos(elapsed*9)*.8,z:g+1.4+h},1.1,2.6+f,8,[1,0,0],[200,226,242,.5]);}
   });
 }
-// ---- campaign infrastructure ------------------------------------------------
-function drawCampaignRelay(c, night) {
-  const R = status.campaign?.relay;
-  if (!R) return;
-  const dx = R.x - c.x, dy = R.y - c.y, d2 = dx * dx + dy * dy;
-  if (d2 > 3200 * 3200 || !inFrustum(R.x, R.y, 90)) return;
-
-  const a = Number.isFinite(R.a) ? R.a : 0, nx = -Math.sin(a), ny = Math.cos(a);
-  const g = groundZ(R.x, R.y), live = !!R.restored;
-  // A roadside cabinet on a poured plinth, with a recessed service panel and
-  // mast-mounted status beacon. This is geometry, not just the GPS objective beam.
-  worldBox({ x: R.x, y: R.y }, a, 38, 30, g, g + 3, '#343d40', '#788184');
-  worldBox({ x: R.x, y: R.y }, a, 31, 24, g + 3, g + 7, '#414b4f', '#667176');
-  worldBox({ x: R.x, y: R.y }, a, 25, 20, g + 7, g + 38, '#26353b', '#506169');
-  worldBox({ x: R.x, y: R.y }, a, 28, 23, g + 38, g + 42, '#3d4b50', '#7a8588');
-
-  const fx = R.x + nx * 10.4, fy = R.y + ny * 10.4;
-  worldBox({ x: fx, y: fy }, a + Math.PI / 2, 13.5, 1.2, g + 17, g + 34, '#10191d', '#18272d');
-  worldBox({ x: fx + Math.cos(a) * 3.9, y: fy + Math.sin(a) * 3.9 }, a + Math.PI / 2, .7, 1.3, g + 17, g + 34, '#718087');
-  worldBox({ x: fx - Math.cos(a) * 3.9, y: fy - Math.sin(a) * 3.9 }, a + Math.PI / 2, .7, 1.3, g + 17, g + 34, '#718087');
-
-  // Status display and service indicators remain legible in the blackout.
-  emitLevel = live ? 190 : 75;
-  worldBox({ x: fx + Math.cos(a) * 1.8, y: fy + Math.sin(a) * 1.8 }, a + Math.PI / 2, 5.5, 1.35, g + 28, g + 31, live ? '#54f0c3' : '#ff5b4d');
-  worldBox({ x: fx + Math.cos(a) * 1.8, y: fy + Math.sin(a) * 1.8 }, a + Math.PI / 2, 2.2, 1.45, g + 21, g + 23, live ? '#4bd7b3' : '#f2a34a');
-  emitLevel = 0;
-
-  const ax = R.x - nx * 8, ay = R.y - ny * 8;
-  matLevel = 4;
-  prismW({ x: ax, y: ay, z: g + 40 }, { x: ax, y: ay, z: g + 61 }, 1.15, .8, 8, [1, 0, 0], '#89979b', null, 0, true);
-  emitLevel = live ? 170 : (night ? 105 : 30);
-  prismW({ x: ax, y: ay, z: g + 59 }, { x: ax, y: ay, z: g + 64 }, 2.4, 1.8, 8, [1, 0, 0], live ? '#55f2c8' : '#ff554b', null, 0, true);
-  emitLevel = 0; matLevel = 0;
-}
 // ---- props: race start flags, pursuit light bars, objective beams -----------
 function drawRaceFlag(R, c) {
   const nx = -Math.sin(R.a), ny = Math.cos(R.a), x = R.x + nx * 62, y = R.y + ny * 62, base = groundZ(x, y);
@@ -4729,7 +4697,6 @@ function drawObjects(c) {
   drawFences(c); drawWrecks(c); drawLotItems(c, night);
   for (const R of RACES) if (inFrustum(R.x, R.y, 120) && dist2(R.x, R.y) < 4000 * 4000) drawRaceFlag(R, c);
   drawStreetProps(c, night);
-  drawCampaignRelay(c, night);
   drawSigns(c, night);
   const tt = riding ? towTruck() : null;
   for (const v of vehicles) {
@@ -5679,12 +5646,30 @@ function renderInterior(dt) {
     else inBox(it.x, it.y, it.w, it.h, it.z0, it.z1, c2);
     emitLevel = 0;
   }
+  const relay = status.campaign?.relay, closet = I.utilityCloset;
+  if (relay?.buildingId === I.id && closet) {
+    const C = closet.cabinet, live = !!relay.restored;
+    emitLevel = live ? 180 : 105;
+    inBox(C.x + 3, C.y + C.h - .65, C.w - 6, .7, 18, 31, '#101b20');
+    inBox(C.x + 4.5, C.y + C.h - .4, C.w - 9, .45, 23, 28, live ? '#42d7ad' : '#c94b43');
+    inBox(C.x + 5, C.y + C.h - .35, 2, .35, 13, 18, live ? '#3bbf9a' : '#e2a34a');
+    emitLevel = 0;
+  }
   // the people: the street's figures
   for (const p of peds) { p.a = p.a0 + (p.sit ? 0 : Math.sin(elapsed * .5 + p.ri) * .3); drawPed(p, 2); }
   for (const p of remotePlayers.values()) if (p.here) drawPed({ ...p, z: 0, hero: true }, 2);
   { const sp2 = Math.hypot(me.ivx || 0, me.ivy || 0); isoAvatar.phase = (isoAvatar.phase || 0) + dt * strideRate(sp2);
     Object.assign(isoAvatar, localAvatar, { x: px, y: py, z: 0, a: me.ia ?? -Math.PI / 2, speed: sp2, phase: isoAvatar.phase, sit: 0 }); drawPed(isoAvatar, 2); }
   finishDepthFrame(env);
+  // The relay marker is now inside the selected office's service closet.
+  if (relay?.buildingId === I.id && closet) {
+    const P0 = closet.interaction, q = proj3(P0.x, P0.y, 32 + Math.sin(elapsed * 3) * 1.2);
+    const active = !relay.restored, col = relay.restored ? '#55e4bd' : '#ff675b', s = ISO.k;
+    ctx.globalAlpha = .92; ctx.fillStyle = col;
+    ctx.beginPath(); ctx.moveTo(q.x, q.y - 3.2 * s); ctx.lineTo(q.x + 2.6 * s, q.y);
+    ctx.lineTo(q.x, q.y + 3.2 * s); ctx.lineTo(q.x - 2.6 * s, q.y); ctx.closePath(); ctx.fill();
+    ctx.globalAlpha = active ? .75 : .35;
+  }
   // over the picture: the till marker, names, and the edges darkened
   if (I.till) { const q = proj3(I.till.x, I.till.y - 16, 30 + Math.sin(elapsed * 4) * 1.2), s = ISO.k; ctx.globalAlpha = W.atTill(I, px, py) ? 1 : .55; ctx.fillStyle = '#ffd24a';
     ctx.beginPath(); ctx.moveTo(q.x, q.y - 3 * s); ctx.lineTo(q.x + 2 * s, q.y); ctx.lineTo(q.x, q.y + 3 * s); ctx.lineTo(q.x - 2 * s, q.y); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1; }
@@ -5760,8 +5745,14 @@ function objectiveHTML() {
   if (s.platform && !currentVehicle) { if (s.campaign && s.campaign.services.publicTransit !== 'online') return '<b>PLATFORM · NO POWER</b>&nbsp;&nbsp; The regional transit feeder is still offline.'; const t = sigTime(); return `<b>PLATFORM ${s.platform.plat}</b>&nbsp;&nbsp; ${s.platform.next.map(o => `<i class="sw" style="background:${esc(o.col)}"></i> ${esc(o.to)} ${o.in ? 'in now, leaves ' + mmss(o.dep - t) : mmss(o.dep - t)}`).join(' · ') || 'No trains from this platform'}${s.rail ? '' : ' · tickets from the machine'}`; }
   if (s.vote) return `<b>CLOCK VOTE</b>&nbsp;&nbsp; ${esc(s.vote.by)} wants to skip an hour · ${s.vote.yes}/${s.vote.need} · T to agree · ${s.vote.t}s`;
   if (s.campaign) {
-    const c = s.campaign, target = c.target;
-    if (target) return `<b>${esc(c.title)} · ${esc(c.powerLabel)}</b>&nbsp;&nbsp; ${esc(c.objective)} · <b>${m(target.x, target.y)} m</b> · ${esc(c.hint)}`;
+    const c = s.campaign, target = c.target, relay = c.relay;
+    if (relay && me.inside && relay.buildingId === me.inside.id && me.inside.I?.utilityCloset) {
+      const spot = me.inside.I.utilityCloset.interaction;
+      const d = Math.round(Math.hypot(spot.x - me.ix, spot.y - me.iy) * WORLD_TO_METERS);
+      const hint = relay.restored ? 'The emergency circuit is stable.' : d <= relay.radius ? 'E: connect the municipal relay to the emergency feeder.' : 'Search the rear rooms for the network closet.';
+      return `<b>${esc(c.title)} · ${esc(c.powerLabel)}</b>&nbsp;&nbsp; MUNICIPAL NETWORK CLOSET · <b>${d} m</b> · ${hint}`;
+    }
+    if (target) return `<b>${esc(c.title)} · ${esc(c.powerLabel)}</b>&nbsp;&nbsp; ${esc(c.objective)} · <b>${m(target.x, target.y)} m</b> to the office entrance · ${esc(c.hint)}`;
     return `<b>${esc(c.title)} · ${esc(c.powerLabel)}</b>&nbsp;&nbsp; ${esc(c.objective)}`;
   }
   if (s.wanted && s.wanted.level && !(s.act && s.act.kind !== 'getaway')) {
@@ -5827,16 +5818,20 @@ function updateHUD(dt) {
     setText('vehName', (v.owner === me.id || v.owned && status.owned === v.id ? '★ ' : '') + W.specOf(v).label.toUpperCase());
     const bar = eHold ? '▮'.repeat(Math.ceil(eHold.t / BAIL_HOLD * 6)).padEnd(6, '▯') : '';
     setText('vehSub', eHold ? `HOLD E · BAILING OUT ${bar}` : v.air ? `AIRBORNE · ${(v.airT || 0).toFixed(1)}s` : (v.type === 'interceptor' ? (planeHeight(v) < W.AIR_SPEC.interceptor.low.h ? 'WARP FIELD FURLED · BELOW 200M' : 'WARP FIELD OPEN') : W.specOf(v).class) + (isAir(v.type) ? ` · ALT ${Math.round(v.alt * WORLD_TO_METERS)}M` + (W.WINGS.has(v.type) ? ` · THR ${Math.round((v.thr || 0) * 100)}%` : '') : ` · ENGINE ${Math.round(clamp(1 - v.damage, 0, 1) * 100)}% · BODY ${Math.round(clamp(1 - (v.body || 0), 0, 1) * 100)}%`));
-  } else if (me.inside && me.inside.I) {   // (v20.0) inside: what's here, and what E does
+  } else if (me.inside && me.inside.I) {   // inside: the relay may be in this office's back closet
     const I = me.inside.I, till = W.atTill(I, me.ix, me.iy), out = W.atExit(I, me.ix, me.iy);
-    setText('vehName', I.label); setText('vehSub', till ? (campaign ? 'COUNTER CLOSED · THE CITY NEEDS SUPPLIES' : 'E · HOLD UP THE TILL (2 STARS)') : out ? 'E OR WALK OUT · LEAVE' : 'WASD TO WALK · OUT BY THE DOOR');
+    const relay = campaign?.relay, closet = relay?.buildingId === me.inside.id ? I.utilityCloset : null;
+    if (closet) {
+      const d = Math.hypot(closet.interaction.x - me.ix, closet.interaction.y - me.iy);
+      setText('vehName', 'NETWORK CLOSET');
+      setText('vehSub', relay.restored ? 'EMERGENCY CIRCUIT ONLINE' : d <= relay.radius ? 'E · ACCESS MUNICIPAL RELAY' : `BACK SERVICE CLOSET · ${Math.round(d * WORLD_TO_METERS)}M`);
+    } else {
+      setText('vehName', I.label); setText('vehSub', till ? (campaign ? 'COUNTER CLOSED · THE CITY NEEDS SUPPLIES' : 'E · HOLD UP THE TILL (2 STARS)') : out ? 'E OR WALK OUT · LEAVE' : 'WASD TO WALK · OUT BY THE DOOR');
+    }
   } else {
     const n = nearbyVehicle();
-    const target = campaign?.target, relay = campaign?.relay;
     const door = !n || Math.hypot(n.x - me.x, n.y - me.y) > 30 ? W.doorAt(me.x, me.y, 16, me.z) : null, dk = door && W.interiorKindOf(door);
-    const atRelay = !!relay && !n && !door && Math.hypot(relay.x - me.x, relay.y - me.y) <= (relay.radius || 95);
-    if (atRelay) { setText('vehName', 'MUNICIPAL RELAY'); setText('vehSub', relay.restored ? 'EMERGENCY CIRCUIT ONLINE' : 'E · RESTORE EMERGENCY CIRCUIT'); }
-    else if (door) { setText('vehName', (W.INTERIOR_KINDS[dk]?.label || 'BUILDING')); setText('vehSub', status.wanted ? 'NOT WITH THE COPS ON YOUR TAIL' : 'E · GO INSIDE'); }
+    if (door) { setText('vehName', (W.INTERIOR_KINDS[dk]?.label || 'BUILDING')); setText('vehSub', status.wanted ? 'NOT WITH THE COPS ON YOUR TAIL' : 'E · GO INSIDE'); }
     else if (n) { setText('vehName', n.sale && !n.owned ? 'FOR SALE' : 'VEHICLE NEARBY'); setText('vehSub', n.sale && !n.owned ? `E · TEST DRIVE ${TYPES[n.type].label.toUpperCase()} · $${n.sale}` : `E · ${n.ai || n.occupied ? 'JACK' : 'ENTER'} ${n.police ? 'POLICE ' : ''}${TYPES[n.type].label.toUpperCase()}`); }
     else { setText('vehName', 'ON FOOT'); setText('vehSub', 'PEDESTRIAN · EXPLORE'); }
   }

@@ -3,78 +3,76 @@ import { hashSeed, normalizeCitySeed } from './index.js';
 import * as W from './world.js';
 const clone = value => JSON.parse(JSON.stringify(value));
 
+function selectRelaySite(worldSeed, spawn, roll) {
+  const sx = spawn.x || 0, sy = spawn.y || 0;
+  const offices = W.buildings.filter(b => {
+    if (W.interiorKindOf(b) !== 'office' || b.store || b.mall || b.bank || b.hall || b.shop || b.gasShop) return false;
+    const x = b.x + b.w / 2, y = b.y + b.h / 2;
+    return Math.hypot(x - sx, y - sy) < 18000;
+  });
+  // Downtown is preferred strictly; smaller generated settlements use the same
+  // central business-area classification for their high-street blocks.
+  const downtown = offices.filter(b => W.areaKind(b.x + b.w / 2, b.y + b.h / 2) === 'downtown');
+  const choices = (downtown.length ? downtown : offices).slice().sort((a, b) => a.id - b.id);
+  if (!choices.length) return null;
+
+  const start = roll % choices.length;
+  for (let i = 0; i < choices.length; i++) {
+    const b = choices[(start + i) % choices.length];
+    const I = W.interiorFor(b, { utilityCloset: true });
+    if (!I?.utilityCloset) continue;
+    const post = W.doorPost(b), closet = I.utilityCloset;
+    return {
+      buildingId: b.id,
+      x: Math.round(post.x), y: Math.round(post.y), a: post.a,
+      insideX: closet.interaction.x, insideY: closet.interaction.y,
+      radius: 20
+    };
+  }
+  return null;
+}
+
 export function createRegionalPowerState(seed, spawn = { x: 0, y: 0 }, saved = null) {
   const worldSeed = normalizeCitySeed(seed);
-  const savedShape = saved && [1, 2].includes(saved.version) && saved.seed === worldSeed && saved.relay && Array.isArray(saved.districts);
-  const savedDistance = savedShape && Number.isFinite(saved.relay.x) && Number.isFinite(saved.relay.y)
-    ? Math.hypot(saved.relay.x - (spawn.x || 0), saved.relay.y - (spawn.y || 0))
-    : Infinity;
-  // Keep valid v2 placements. Earlier builds put the terminal within a block
-  // of spawn (or, briefly, billions of units away); migrate those saves while
-  // preserving any restored circuit and service state.
-  if (savedShape && saved.version === 2 && savedDistance >= 4200 && savedDistance <= 14000 && Number.isFinite(saved.relay.a)) return clone(saved);
-
+  const savedShape = saved && [1, 2, 3].includes(saved.version) && saved.seed === worldSeed && saved.relay && Array.isArray(saved.districts);
   const roll = hashSeed(worldSeed);
-  const angle = ((roll >>> 3) % 65536) / 65536 * Math.PI * 2;
-  // Seed a civic worksite several blocks into the starter town, not beside the
-  // player's spawn point. Probe progressively farther along one stable bearing.
-  let relayX = (spawn.x || 0) + Math.cos(angle) * 6200;
-  let relayY = (spawn.y || 0) + Math.sin(angle) * 6200;
-  let relayA = angle;
-  for (const radius of [6200, 8000, 9800]) {
-    const preferredX = (spawn.x || 0) + Math.cos(angle) * radius;
-    const preferredY = (spawn.y || 0) + Math.sin(angle) * radius;
-    const sample = W.nearestRoadSample(preferredX, preferredY, 2400);
-    if (!sample || !W.roadPaths[sample.ri]) continue;
-    const road = W.roadPaths[sample.ri], p = W.sampleRoad(road, sample.s);
-    if (Math.hypot(p.x - (spawn.x || 0), p.y - (spawn.y || 0)) < 4200) continue;
-    const shoulder = W.halfAt(road, sample.s) + 55;
-    const firstSide = (roll & 1) ? 1 : -1;
-    let placed = false;
-    for (const side of [firstSide, -firstSide]) {
-      const x = p.x - p.ty * shoulder * side, y = p.y + p.tx * shoulder * side;
-      const ground = W.playerGround(x, y).g;
-      if (!W.solidAt(x, y, 10, 9, ground, 6)) {
-        relayX = x; relayY = y; relayA = Math.atan2(p.ty, p.tx); placed = true; break;
-      }
-    }
-    if (placed) break;
-  }
+  const site = selectRelaySite(worldSeed, spawn, roll);
+  if (!site) throw new Error('Unable to find a downtown office interior for the municipal relay.');
+
+  // v3 relocates the objective into a generated office interior. Preserve the
+  // power-restoration state from older outdoor-relay saves while rebasing the site.
+  if (savedShape && saved.version === 3 && saved.relay.buildingId === site.buildingId &&
+      Number.isFinite(saved.relay.insideX) && Number.isFinite(saved.relay.insideY)) return clone(saved);
+
   const fresh = {
-    version: 2, seed: worldSeed, revision: 0,
-    relay: { id: 'civic-relay', label: 'Municipal relay terminal',
-      x: Math.round(relayX), y: Math.round(relayY), a: relayA, radius: 95, restored: false },
+    version: 3, seed: worldSeed, revision: savedShape ? (saved.revision || 0) : 0,
+    relay: { id: 'civic-relay', label: 'Municipal relay terminal', ...site,
+      restored: !!(savedShape && saved.relay.restored) },
     nodes: [
       { id: 'regional-plant', kind: 'generation', state: 'operational', capacityMw: 640 },
       { id: 'regional-bus', kind: 'transmission', state: 'energized', capacityMw: 640 },
-      { id: 'civic-relay', kind: 'switching', state: 'offline', capacityMw: 0 },
-      { id: 'old-town-feeder', kind: 'distribution', state: 'open', capacityMw: 0 },
+      { id: 'civic-relay', kind: 'switching', state: savedShape && saved.relay.restored ? 'emergency' : 'offline', capacityMw: savedShape && saved.relay.restored ? 42 : 0 },
+      { id: 'old-town-feeder', kind: 'distribution', state: savedShape && saved.relay.restored ? 'limited' : 'open', capacityMw: savedShape && saved.relay.restored ? 42 : 0 },
       { id: 'transit-feeder', kind: 'distribution', state: 'open', capacityMw: 0 }
     ],
     districts: [
-      { id: 'civic-quarter', name: 'Civic Quarter', state: 'blackout', feeder: 'old-town-feeder' },
-      { id: 'old-town', name: 'Old Town', state: 'blackout', feeder: 'old-town-feeder' },
+      { id: 'civic-quarter', name: 'Civic Quarter', state: savedShape && saved.relay.restored ? 'emergency' : 'blackout', feeder: 'old-town-feeder' },
+      { id: 'old-town', name: 'Old Town', state: savedShape && saved.relay.restored ? 'partial' : 'blackout', feeder: 'old-town-feeder' },
       { id: 'hospital', name: 'Meridian General', state: 'backup', feeder: 'emergency-backup' },
       { id: 'transit', name: 'Transit Network', state: 'blackout', feeder: 'transit-feeder' },
       { id: 'industrial', name: 'Industrial Quarter', state: 'blackout', feeder: 'industrial-feeder' }
     ],
-    services: { hospital: 'backup', emergencyRadio: 'offline', municipalNetwork: 'offline',
-      workshop: 'offline', publicTransit: 'offline', commerce: 'offline' },
+    services: { hospital: 'backup',
+      emergencyRadio: savedShape && saved.relay.restored ? 'online' : 'offline',
+      municipalNetwork: savedShape && saved.relay.restored ? 'online' : 'offline',
+      workshop: savedShape && saved.relay.restored ? 'limited' : 'offline',
+      publicTransit: 'offline', commerce: 'offline' },
     // Private campaign truth. Never include this in the ordinary client-facing summary.
-    hidden: {
+    hidden: savedShape && saved.hidden ? clone(saved.hidden) : {
       generation: { operational: true, outputMw: 640 },
       diversion: { active: true, destination: 'meridian-research-annex', divertedMw: 586, discovered: false }
     }
   };
-  if (savedShape) {
-    const rebased = clone(saved);
-    rebased.version = 2;
-    rebased.relay.x = Math.round(relayX);
-    rebased.relay.y = Math.round(relayY);
-    rebased.relay.a = relayA;
-    rebased.relay.radius = 95;
-    return rebased;
-  }
   return fresh;
 }
 
@@ -103,7 +101,9 @@ export function powerSummary(state) {
   return {
     revision: state.revision || 0, state: restored ? 'emergency' : 'blackout',
     label: restored ? 'EMERGENCY POWER' : 'BLACKOUT',
-    relay: { id: state.relay.id, label: state.relay.label, x: state.relay.x, y: state.relay.y,
+    relay: { id: state.relay.id, label: state.relay.label, buildingId: state.relay.buildingId,
+      x: state.relay.x, y: state.relay.y, a: state.relay.a,
+      insideX: state.relay.insideX, insideY: state.relay.insideY,
       radius: state.relay.radius, restored },
     districts: state.districts.map(({ id, name, state: districtState }) => ({ id, name, state: districtState })),
     services: { ...state.services }

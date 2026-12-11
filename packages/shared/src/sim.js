@@ -68,10 +68,10 @@ export function createSim(opts = {}) {
   let powerState = campaignMode ? createRegionalPowerState(W.worldSeed(), W.SPAWN, opts.campaignState?.power) : null;
   const campaignStatus = () => campaignMode ? campaignSummary(campaignProgress, powerSummary(powerState)) : null;
   const persistCampaign = () => { if (campaignMode && typeof opts.onCampaignChange === 'function') opts.onCampaignChange({ campaign: campaignProgress, power: powerState }); };
-  function tryCampaignInteraction(P) {
-    if (!campaignMode || !P || P.vehicle || P.inside || P.riding || !powerState?.relay) return false;
-    const site = powerState.relay;
-    if (Math.hypot(P.x - site.x, P.y - site.y) > site.radius) return false;
+  function tryCampaignRelayInside(P) {
+    const site = powerState?.relay, closet = P?.inside?.I?.utilityCloset;
+    if (!campaignMode || !P || !P.inside || !site || P.inside.id !== site.buildingId || !closet) return false;
+    if (Math.hypot(P.ix - site.insideX, P.iy - site.insideY) > site.radius) return false;
     if (site.restored) { toast(P, 'The municipal relay is stable. The emergency circuit is carrying its limited load.'); return true; }
     if (restoreCivicRelay(powerState)) {
       advanceCampaignProgress(campaignProgress, 'civic-relay-restored');
@@ -929,7 +929,8 @@ export function createSim(opts = {}) {
   function enterBuilding(P, b) {
     if (P.wanted.level) { toast(P, 'Not with the cops on your tail.'); return; }
     if (P.act && P.act.phase !== 'done') { toast(P, 'Finish what you’re doing first.'); return; }
-    const I = W.interiorFor(b); if (!I) return;
+    const isRelayOffice = campaignMode && b.id === powerState?.relay?.buildingId;
+    const I = W.interiorFor(b, { utilityCloset: isRelayOffice }); if (!I) return;
     const post = W.doorPost(b);
     P.inside = { id: b.id, b, I }; P.x = post.inX; P.y = post.inY; P.vx = P.vy = 0;
     P.ix = I.spawn.x; P.iy = I.spawn.y; P.ia = I.spawn.a; P.ivx = P.ivy = 0; hop(P);
@@ -942,6 +943,7 @@ export function createSim(opts = {}) {
   function insideInteract(P) {
     const I = P.inside.I;
     if (W.atExit(I, P.ix, P.iy)) { leaveBuilding(P); return; }
+    if (tryCampaignRelayInside(P)) return;
     if (W.atTill(I, P.ix, P.iy)) {
       if (campaignMode) return toast(P, 'The till is closed. The city needs people and supplies more than another robbery.');
       holdUp(P, P.inside.b); return;

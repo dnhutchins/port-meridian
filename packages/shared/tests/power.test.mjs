@@ -10,11 +10,18 @@ test('regional power is deterministic and keeps the corporate diversion private'
   const a = createRegionalPowerState('blackout-seed-21', W.SPAWN);
   const b = createRegionalPowerState('BLACKOUT-SEED-21', W.SPAWN);
   assert.deepEqual(a, b);
-  const relayDistance = Math.hypot(a.relay.x - W.SPAWN.x, a.relay.y - W.SPAWN.y);
-  assert.ok(relayDistance >= 4200 && relayDistance <= 14000,
-    'relay must be placed several blocks from the Port Meridian spawn, not beside the player');
-  assert.ok(Number.isFinite(a.relay.a), 'relay has a stable roadside facing');
-  assert.equal(a.relay.radius, 95, 'relay interaction should be local to the physical cabinet');
+  assert.ok(Number.isInteger(a.relay.buildingId), 'relay belongs to a deterministic generated building');
+  const building = W.buildingById(a.relay.buildingId, a.relay.x, a.relay.y);
+  assert.ok(building, 'the relay building is part of the generated downtown');
+  assert.equal(W.interiorKindOf(building), 'office');
+  assert.equal(W.areaKind(building.x + building.w / 2, building.y + building.h / 2), 'downtown');
+  const I = W.interiorFor(building, { utilityCloset: true });
+  assert.ok(I.utilityCloset, 'the selected office contains a generated utility closet');
+  assert.equal(W.interiorBlocked(I, I.utilityCloset.interaction.x, I.utilityCloset.interaction.y, 5), false,
+    'the relay interaction point is reachable inside the closet');
+  assert.equal(a.relay.insideX, I.utilityCloset.interaction.x);
+  assert.equal(a.relay.insideY, I.utilityCloset.interaction.y);
+  assert.equal(a.relay.radius, 20, 'relay interaction is local to the indoor service cabinet');
   assert.equal(a.hidden.generation.operational, true);
   assert.equal(a.hidden.diversion.active, true);
   const visible = powerSummary(a);
@@ -66,7 +73,7 @@ test('campaign relay interaction does not block nearby vehicle entry', () => {
   const car = W.vehicles.find(v => !W.AIR.has(v.type) && !v.driver && !v.ai && !v.bot && !v.towed && !v.service);
   assert.ok(car, 'world should provide a parked road vehicle for the interaction test');
 
-  // Put a normal parked car inside the relay's broad 25 m interaction radius.
+  // Put a normal parked car beside the marked office entrance.
   Object.assign(car, {
     x: target.x + 80, y: target.y + 20, z: undefined,
     driver: null, ai: null, bot: false, occupied: false,
@@ -80,18 +87,30 @@ test('campaign relay interaction does not block nearby vehicle entry', () => {
     'the relay should remain untouched when a nearby vehicle is the active interaction');
 });
 
-test('campaign simulation restores the relay and disables legacy recreational activities', () => {
+test('campaign relay is restored from the rear closet of its selected downtown office', () => {
   W.buildWorld('blackout-sim-21', { render: false });
   const sim = createSim({ offline: true, campaignMode: true });
   const player = sim.addPlayer({ id: 'local', name: 'Tester' });
   const initial = sim.statusFor('local');
   assert.equal(initial.campaign.powerState, 'blackout');
   assert.equal(initial.campaign.step, 'restore-civic-relay');
+
+  // E at the marked exterior coordinates enters the selected office; it does not
+  // restore the relay from the street or the doorway.
   player.x = initial.campaign.target.x; player.y = initial.campaign.target.y;
   sim.interact('local');
+  assert.equal(player.inside?.id, initial.campaign.relay.buildingId);
+  assert.equal(sim.statusFor('local').campaign.powerState, 'blackout');
+
+  const closet = player.inside.I.utilityCloset;
+  assert.ok(closet, 'server generated the office service closet');
+  player.ix = closet.interaction.x; player.iy = closet.interaction.y;
+  sim.interact('local');
+
   const restored = sim.statusFor('local');
   assert.equal(restored.campaign.powerState, 'emergency');
   assert.equal(restored.campaign.step, 'trace-regional-feeder');
+  assert.equal(restored.campaign.relay.restored, true);
   sim.activity('local', { kind: 'getaway' });
   assert.equal(sim.bots.filter(bot => bot.mode === 'pursuit').length, 0);
   assert.equal(player.wanted.level, 0);
@@ -107,9 +126,8 @@ test('v1 close-to-spawn relay saves migrate to the new site without losing progr
   legacySave.relay.y = W.SPAWN.y - 65;
 
   const migrated = createRegionalPowerState('blackout-seed-21', W.SPAWN, legacySave);
-  const distance = Math.hypot(migrated.relay.x - W.SPAWN.x, migrated.relay.y - W.SPAWN.y);
-  assert.ok(distance >= 4200, 'legacy close-in coordinates are moved several blocks away');
-  assert.equal(migrated.version, 2);
+  assert.equal(migrated.relay.buildingId, original.relay.buildingId, 'legacy save moves into the deterministic office site');
+  assert.equal(migrated.version, 3);
   assert.equal(migrated.relay.restored, true, 'relay completion is preserved during relocation');
   assert.equal(powerSummary(migrated).state, 'emergency');
 });
@@ -122,10 +140,9 @@ test('out-of-range saved relay coordinates are rebased without losing restored p
   staleSave.relay.x += 4_790_355_205;
   staleSave.relay.y -= 4_790_355_205;
   const migrated = createRegionalPowerState('blackout-seed-21', W.SPAWN, staleSave);
-  const distance = Math.hypot(migrated.relay.x - W.SPAWN.x, migrated.relay.y - W.SPAWN.y);
-  assert.ok(distance >= 4200 && distance <= 14000,
-    'stale relay coordinates are rebased to the new civic worksite, away from spawn');
-  assert.equal(migrated.version, 2, 'legacy placements migrate to the v2 site format');
+  assert.equal(migrated.relay.buildingId, original.relay.buildingId,
+    'stale outdoor coordinates are rebased into the selected office interior');
+  assert.equal(migrated.version, 3, 'legacy placements migrate to the v3 interior site format');
   assert.equal(migrated.relay.restored, true, 'relay completion is preserved');
   assert.equal(powerSummary(migrated).state, 'emergency', 'regional services retain their restored state');
 });
