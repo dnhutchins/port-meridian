@@ -92,6 +92,23 @@ test('campaign simulation restores the relay and disables legacy recreational ac
   assert.equal(player.wanted.level, 0);
 });
 
+test('v1 close-to-spawn relay saves migrate to the new site without losing progress', () => {
+  W.buildWorld('blackout-seed-21', { render: false });
+  const original = createRegionalPowerState('blackout-seed-21', W.SPAWN);
+  restoreCivicRelay(original);
+  const legacySave = structuredClone(original);
+  legacySave.version = 1;
+  legacySave.relay.x = W.SPAWN.x + 80;
+  legacySave.relay.y = W.SPAWN.y - 65;
+
+  const migrated = createRegionalPowerState('blackout-seed-21', W.SPAWN, legacySave);
+  const distance = Math.hypot(migrated.relay.x - W.SPAWN.x, migrated.relay.y - W.SPAWN.y);
+  assert.ok(distance >= 4200, 'legacy close-in coordinates are moved several blocks away');
+  assert.equal(migrated.version, 2);
+  assert.equal(migrated.relay.restored, true, 'relay completion is preserved during relocation');
+  assert.equal(powerSummary(migrated).state, 'emergency');
+});
+
 test('out-of-range saved relay coordinates are rebased without losing restored progress', () => {
   W.buildWorld('blackout-seed-21', { render: false });
   const original = createRegionalPowerState('blackout-seed-21', W.SPAWN);

@@ -30,14 +30,15 @@ export function createRegionalPowerState(seed, spawn = { x: 0, y: 0 }, saved = n
     if (Math.hypot(p.x - (spawn.x || 0), p.y - (spawn.y || 0)) < 4200) continue;
     const shoulder = W.halfAt(road, sample.s) + 55;
     const firstSide = (roll & 1) ? 1 : -1;
+    let placed = false;
     for (const side of [firstSide, -firstSide]) {
       const x = p.x - p.ty * shoulder * side, y = p.y + p.tx * shoulder * side;
       const ground = W.playerGround(x, y).g;
       if (!W.solidAt(x, y, 10, 9, ground, 6)) {
-        relayX = x; relayY = y; relayA = Math.atan2(p.ty, p.tx); break;
+        relayX = x; relayY = y; relayA = Math.atan2(p.ty, p.tx); placed = true; break;
       }
     }
-    if (Math.hypot(relayX - (spawn.x || 0), relayY - (spawn.y || 0)) >= 4200) break;
+    if (placed) break;
   }
   const fresh = {
     version: 2, seed: worldSeed, revision: 0,
