@@ -6165,7 +6165,7 @@ function menuItems() {
   }
   if (menuOpen === 'garage') {
     const g = s.garage || [];
-    g.forEach((c, i) => items.push({ key: String(i + 1), label: `DELIVER · ${TYPES[c.type]?.label || c.type}`, sub: `<i class="sw" style="background:${esc(c.color)}"></i> ${WHEEL_STYLES[c.wheel | 0]} wheels`, run: () => sendAction({ t: 'garage', op: 'deliver', i }) }));
+    g.forEach((c, i) => items.push({ key: String(i + 1), label: `${s.campaign ? 'REQUEST VEHICLE' : 'DELIVER'} · ${TYPES[c.type]?.label || c.type}`, sub: `<i class="sw" style="background:${esc(c.color)}"></i> ${WHEEL_STYLES[c.wheel | 0]} wheels`, run: () => sendAction({ t: 'garage', op: 'deliver', i }) }));
     if (!g.length) items.push({ key: '–', label: 'GARAGE EMPTY', sub: 'Buy a car at a dealer or any mechanic’s pad (green wrench)', run: null });
     if (s.sale) items.push({ key: 'B', label: `BUY THIS ${s.sale.label.toUpperCase()} · $${s.sale.price}`, sub: `From the dealer · ${g.length}/${GARAGE_LIMIT} slots used`, run: () => sendAction({ t: 'garage', op: 'buy' }) });
     if (s.mech && s.mech.canGarage) {
@@ -6179,7 +6179,8 @@ function menuItems() {
   if (s.campaign) {
     const c = s.campaign;
     items.push({ key: '1', label: 'CURRENT DIRECTIVE', sub: c.target ? `Restore the municipal relay · ${Math.round(Math.hypot(c.target.x - me.x, c.target.y - me.y) * WORLD_TO_METERS)} m` : c.objective, run: null });
-    items.push({ key: '2', label: 'REGIONAL POWER STATUS', sub: `${c.powerLabel} · ${c.restoredDistricts.length} district restored${c.restoredDistricts.length === 1 ? '' : 's'}`, run: null });
+    const serviceState = key => (c.services?.[key] || 'offline').toUpperCase();
+    items.push({ key: '2', label: 'REGIONAL POWER STATUS', sub: `${c.powerLabel} · RADIO ${serviceState('emergencyRadio')} · WORKSHOP ${serviceState('workshop')} · TRANSIT ${serviceState('publicTransit')}`, run: null });
     items.push({ key: '3', label: 'MOBILITY & VEHICLES', sub: `${(s.garage || []).length} stored vehicle(s) · repair and service access`, run: () => { menuOpen = 'garage'; } });
     items.push({ key: 'Esc', label: 'CLOSE', run: () => closeMenu() });
     return items;

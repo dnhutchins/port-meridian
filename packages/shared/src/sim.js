@@ -718,7 +718,7 @@ export function createSim(opts = {}) {
 
   // ---------------------------------------------------------------- stunts & records
   function onLanding(P, v, info) {
-    if (info.airT <= .85 || v.damage >= 1) return;
+    if (campaignMode || info.airT <= .85 || v.damage >= 1) return;
     const d = Math.round(info.dist * WORLD_TO_METERS), h = Math.round(info.height * WORLD_TO_METERS);
     const bonus = Math.round((info.airT * 60 + d * 3 + h * 8) / 10) * 10;
     P.cash += bonus; P.stats.stunts++; P.dirty = true;
@@ -749,7 +749,8 @@ export function createSim(opts = {}) {
     if (campaignMode && powerState.services.workshop === 'offline') { P.repairT = 0; return; }
     if (!m || (v.damage < .02 && (v.body || 0) < .05) || Math.abs(v.speed) > 25) { P.repairT = 0; return; }
     P.repairT += dt;
-    if (P.repairT > 1.8) { toast(P, repairAt(P, m, v)); chime(P); P.repairT = 0; }
+    const repairInterval = campaignMode && powerState.services.workshop === 'limited' ? 3.6 : 1.8;
+    if (P.repairT > repairInterval) { toast(P, repairAt(P, m, v)); chime(P); P.repairT = 0; }
   }
   function garageAction(P, a) {
     const v = P.vehicle;
