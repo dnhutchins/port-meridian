@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>PORT MERIDIAN — v10.2</title>
+<title>PORT MERIDIAN — v21.0</title>
 <link rel="stylesheet" href="/src/style.css">
 </head>
 <body>
@@ -14,7 +14,8 @@
     <div class="brandline"><span class="brandmark">◆</span><span>PORT MERIDIAN</span><span class="netbadge" id="networkBadge">OFFLINE</span></div>
     <div class="subtitle" id="townName">PORT MERIDIAN</div>
     <div class="district"><span id="districtName">OLD TOWN</span><span class="wxtag" id="weatherTag">☀ CLEAR</span><strong id="clock">14:32</strong></div>
-    <div class="cashrow"><span>CASH</span><strong id="cash">$0</strong></div>
+    <div class="powerrow"><span>REGIONAL GRID</span><strong id="powerStatus">BLACKOUT</strong></div>
+    <div class="cashrow"><span>CREDITS</span><strong id="cash">$0</strong></div>
     <div class="wanted" id="wanted"><span class="stars" id="wantedStars"></span><span class="wantedsub" id="wantedSub"></span></div>
   </div>
   <div class="mapbox panel">
@@ -22,13 +23,13 @@
     <canvas id="minimap" width="368" height="290" title="Open the map (N)"></canvas>
     <div class="mapfoot"><span id="mapSeed">PORT MERIDIAN</span><span id="mapCoords">—</span></div>
   </div>
-  <div class="objective panel" id="objective"><b>FREE ROAM</b>&nbsp;&nbsp; Grab a car (E) · J opens activities</div>
+  <div class="objective panel" id="objective"><b>THE BLACKOUT</b>&nbsp;&nbsp; Find the municipal relay and bring the emergency circuit online.</div>
   <div class="cornerhint">E ENTER · J ACTIVITIES · C TOW<br>Q PING · ENTER CHAT · T CLOCK<br>V CAMERA · R RADIO · ESC MENU</div>
   <div class="bigtext" id="bigText"></div>
 
   <div class="bottomleft panel" id="chatPanel">
     <div class="eyebrow">CITY CHAT <span class="chathint">ENTER to talk · Q to ping</span></div>
-    <div class="chatlog" id="chatLog"><div class="sys">Welcome. Press J for races, getaways, derby, taxi and your garage.</div></div>
+    <div class="chatlog" id="chatLog"><div class="sys">Emergency broadcast · Port Meridian is without grid power. Stay safe and check the municipal relay.</div></div>
     <div class="chatinput"><input id="chatInput" maxlength="120" placeholder="Say something… (/1–/6 for emotes)" autocomplete="off" spellcheck="false"><div class="emotes" id="emoteRow"></div></div>
   </div>
 
@@ -82,14 +83,14 @@
 
   <div class="overlay" id="startOverlay">
     <div class="intro">
-      <div class="intro-kicker">WELCOME TO THE COAST <span class="version" id="versionTag"></span></div>
+      <div class="intro-kicker">REGIONAL EMERGENCY NETWORK <span class="version" id="versionTag"></span></div>
       <h1>PORT MERIDIAN.</h1>
-      <p>An endless procedurally generated world: cities, towns and airfields joined by highways through open country. Jack any car, chase records off the ramps, race named routes, run from interceptors, smash up the derby yard or drive a cab, alone or with friends in the same seed.</p>
+      <p>Port Meridian has gone dark. Find out why the streets are blacked out, rebuild the region’s infrastructure, earn access to the people and systems that can help, and uncover what the corporation is hiding. Explore a living procedural world alone or with friends.</p>
       <div class="featuregrid">
-        <div class="feature"><b>🏁 RACES & JUMPS</b>Named routes and stunt ramps with records per city.</div>
-        <div class="feature"><b>🚨 GETAWAY · 💥 DERBY</b>Outrun interceptors, or be the last car running.</div>
-        <div class="feature"><b>🚕 TAXI · 🔧 GARAGE</b>Earn fares, buy cars, paint them, swap wheels.</div>
-        <div class="feature"><b>🌐 SHARED CITY</b>Same seed, same streets, with chat, pings and radar.</div>
+        <div class="feature"><b>⚡ POWER & INFRASTRUCTURE</b>Restore relays, substations and essential services.</div>
+        <div class="feature"><b>🛰 ACCESS & INVESTIGATION</b>Gain credentials, equipment and trusted contacts.</div>
+        <div class="feature"><b>🚆 REGIONAL MOBILITY</b>Travel by road, rail and air as routes and services return.</div>
+        <div class="feature"><b>🌐 A LIVING REGION</b>Shared procedural cities whose services change with your actions.</div>
       </div>
       <div class="seedrow"><label for="seedInput">CITY SEED</label><input id="seedInput" spellcheck="false" autocomplete="off" maxlength="40" aria-label="City seed"><button class="smallbtn" id="seedRandom" title="Roll a new city">🎲</button><button class="smallbtn" id="seedDaily" title="Today's city — the same for everyone">📅 DAILY<span class="dailybadge" id="dailyBadge">●</span></button></div>
       <div class="startboard" id="startBoard"></div>
@@ -104,7 +105,7 @@
         </div>
         <div class="netstatus"><span id="netStatus">Offline · this tab hosts the city</span> · <span class="netroom" id="roomCode">Same seed + same server = same city for everyone.</span></div>
       </div>
-      <div class="footnote">WASD DRIVE · MOUSE LOOK · E ENTER/JACK · J ACTIVITIES · C TOW · Q PING · ENTER CHAT · V CAMERA · ESC MENU<br>PHONE/TABLET: LEFT STICK TO MOVE · DRAG TO LOOK · BUTTONS ON THE RIGHT</div>
+      <div class="footnote">WASD MOVE/DRIVE · MOUSE LOOK · E INTERACT · J CAMPAIGN · C RECOVERY · Q PING · ENTER CHAT · V CAMERA · ESC MENU<br>PHONE/TABLET: LEFT STICK TO MOVE · DRAG TO LOOK · BUTTONS ON THE RIGHT</div>
     </div>
   </div>
 

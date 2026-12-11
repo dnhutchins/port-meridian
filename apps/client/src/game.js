@@ -64,6 +64,7 @@ const roster = new Map();      // pid → {name, color}
 const remotePlayers = new Map();
 let publicActs = [];
 const pings = [], chatLog = [], bubbles = new Map();
+let lastCampaignTarget = '';
 let serverTimeOffset = null, serverClock = null, offlineProfileT = 0;
 let currentVehicle = null, riding = false;
 const boardPrev = { v: null, foot: null };   // (v18) what you were in last frame, and where you last stood
@@ -121,8 +122,12 @@ function offlineRecords(seed) { return new Map(Object.entries(store.get(`pm.reco
 function startOfflineSim() {
   const prof = store.get('pm.profile.v9', null);
   const seed = W.worldSeed();
+  const campaignKey = `pm.campaign.v21.${seed}`;
   sim = createSim({
-    emit: offlineEmit, offline: true, records: offlineRecords(seed),
+    emit: offlineEmit, offline: true, campaignMode: true,
+    campaignState: store.get(campaignKey, null),
+    onCampaignChange: state => store.set(campaignKey, state),
+    records: offlineRecords(seed),
     onScore: s => {
       const boards = store.get(`pm.scores.v9.${seed}`, {}), list = boards[s.board] || [];
       const mine = list.find(e => e.name === s.name);
@@ -5717,6 +5722,11 @@ function objectiveHTML() {
   if (s.station && !currentVehicle) return `<b>TICKET MACHINE · ${esc(s.station.name)}</b>&nbsp;&nbsp; E: buy a ticket to ${s.station.to.map(o => esc(o.name)).join(', ') || '—'}`;
   if (s.platform && !currentVehicle) { const t = sigTime(); return `<b>PLATFORM ${s.platform.plat}</b>&nbsp;&nbsp; ${s.platform.next.map(o => `<i class="sw" style="background:${esc(o.col)}"></i> ${esc(o.to)} ${o.in ? 'in now, leaves ' + mmss(o.dep - t) : mmss(o.dep - t)}`).join(' · ') || 'No trains from this platform'}${s.rail ? '' : ' · tickets from the machine'}`; }
   if (s.vote) return `<b>CLOCK VOTE</b>&nbsp;&nbsp; ${esc(s.vote.by)} wants to skip an hour · ${s.vote.yes}/${s.vote.need} · T to agree · ${s.vote.t}s`;
+  if (s.campaign) {
+    const c = s.campaign, target = c.target;
+    if (target) return `<b>${esc(c.title)} · ${esc(c.powerLabel)}</b>&nbsp;&nbsp; ${esc(c.objective)} · <b>${m(target.x, target.y)} m</b> · ${esc(c.hint)}`;
+    return `<b>${esc(c.title)} · ${esc(c.powerLabel)}</b>&nbsp;&nbsp; ${esc(c.objective)}`;
+  }
   if (s.wanted && s.wanted.level && !(s.act && s.act.kind !== 'getaway')) {
     const w = s.wanted, st = '★'.repeat(w.level);
     if (w.bust > .3) return `<b class="warn">${st} BUSTED IN ${Math.max(0, 2.6 - w.bust).toFixed(1)}s</b>&nbsp;&nbsp; Move!`;
@@ -5763,7 +5773,12 @@ function objectiveHTML() {
 }
 function updateHUD(dt) {
   const t = viewVeh() || me, district = districtAt(t.x, t.y);
-  setText('districtName', district); setText('mapDistrict', district); { const q = viewVeh() || me; setText('townName', W.townAt(q.x, q.y)); } setText('clock', clockString()); setText('weatherTag', weatherTag()); setText('cash', `$${(status.cash || 0).toLocaleString()}`);
+  setText('districtName', district); setText('mapDistrict', district); { const q = viewVeh() || me; setText('townName', W.townAt(q.x, q.y)); } setText('clock', clockString()); setText('weatherTag', weatherTag()); setText('cash', `${(status.cash || 0).toLocaleString()}`);
+  const campaign = status.campaign;
+  document.body.classList.toggle('campaign-mode', !!campaign);
+  document.body.classList.toggle('power-blackout', !!campaign && campaign.powerState === 'blackout');
+  document.body.classList.toggle('power-emergency', !!campaign && campaign.powerState === 'emergency');
+  setText('powerStatus', campaign ? campaign.powerLabel : '—');
   const v = viewVeh(), rn = !v && status.rail && status.rail.phase !== 'ticket' ? railNow() : null, speed = v ? Math.round(Math.abs(v.speed) * KMH_PER_WORLD_SPEED) : rn ? Math.round((rn.run ? Math.abs(rn.run.v) : 0) * KMH_PER_WORLD_SPEED) : Math.round(Math.hypot(me.vx, me.vy) * KMH_PER_WORLD_SPEED);
   setHTML('speedReadout', `${speed}<small>KM/H</small>`);
   const max = v ? TYPES[v.type].max * KMH_PER_WORLD_SPEED : rn ? W.RAIL.vmax * KMH_PER_WORLD_SPEED : 20;
@@ -5780,8 +5795,11 @@ function updateHUD(dt) {
     setText('vehName', I.label); setText('vehSub', till ? 'E · HOLD UP THE TILL (2 STARS)' : out ? 'E OR WALK OUT · LEAVE' : 'WASD TO WALK · OUT BY THE DOOR');
   } else {
     const n = nearbyVehicle();
+    const target = campaign?.target;
+    const atRelay = !!target && !currentVehicle && Math.hypot(target.x - me.x, target.y - me.y) <= (target.radius || 250);
     const door = !n || Math.hypot(n.x - me.x, n.y - me.y) > 30 ? W.doorAt(me.x, me.y, 16, me.z) : null, dk = door && W.interiorKindOf(door);
-    if (door) { setText('vehName', (W.INTERIOR_KINDS[dk]?.label || 'BUILDING')); setText('vehSub', status.wanted ? 'NOT WITH THE COPS ON YOUR TAIL' : 'E · GO INSIDE'); }
+    if (atRelay) { setText('vehName', 'MUNICIPAL RELAY'); setText('vehSub', 'E · RESTORE EMERGENCY CIRCUIT'); }
+    else if (door) { setText('vehName', (W.INTERIOR_KINDS[dk]?.label || 'BUILDING')); setText('vehSub', status.wanted ? 'NOT WITH THE COPS ON YOUR TAIL' : 'E · GO INSIDE'); }
     else if (n) { setText('vehName', n.sale && !n.owned ? 'FOR SALE' : 'VEHICLE NEARBY'); setText('vehSub', n.sale && !n.owned ? `E · TEST DRIVE ${TYPES[n.type].label.toUpperCase()} · $${n.sale}` : `E · ${n.ai || n.occupied ? 'JACK' : 'ENTER'} ${n.police ? 'POLICE ' : ''}${TYPES[n.type].label.toUpperCase()}`); }
     else { setText('vehName', 'ON FOOT'); setText('vehSub', 'PEDESTRIAN · EXPLORE'); }
   }
@@ -5790,6 +5808,10 @@ function updateHUD(dt) {
     setHTML('wantedStars', lvl ? [1, 2, 3, 4, 5].map(i => `<i class="${i <= lvl ? 'on' : ''}">★</i>`).join('') : '');
     $('wanted').classList.toggle('show', lvl > 0); $('wanted').classList.toggle('seen', !!(w && w.seen));
     setText('wantedSub', lvl ? (w.seen ? 'SPOTTED' : `SEARCHING ${Math.max(0, Math.ceil(w.need - w.unseen))}s`) : ''); }
+  if (campaign?.target) {
+    const key = `${campaign.target.id}:${campaign.target.x}:${campaign.target.y}`;
+    if (key !== lastCampaignTarget) { pings.push({ x: campaign.target.x, y: campaign.target.y, color: '#63dfe6', name: 'MUNICIPAL RELAY', t: 90 }); lastCampaignTarget = key; }
+  } else lastCampaignTarget = '';
   if (toastTimer > 0) { toastTimer -= dt; if (toastTimer <= 0) $('toast').classList.remove('show'); }
   if (bigTimer > 0) { bigTimer -= dt; if (bigTimer <= 0) $('bigText').classList.remove('show'); }
   for (const [id, b] of bubbles) { b.t -= dt; if (b.t <= 0) bubbles.delete(id); }
@@ -6152,6 +6174,14 @@ function menuItems() {
     items.push({ key: 'Esc', label: 'BACK', run: () => { menuOpen = 'main'; } });
     return items;
   }
+  if (s.campaign) {
+    const c = s.campaign;
+    items.push({ key: '1', label: 'CURRENT DIRECTIVE', sub: c.target ? `Restore the municipal relay · ${Math.round(Math.hypot(c.target.x - me.x, c.target.y - me.y) * WORLD_TO_METERS)} m` : c.objective, run: null });
+    items.push({ key: '2', label: 'REGIONAL POWER STATUS', sub: `${c.powerLabel} · ${c.restoredDistricts.length} district restored${c.restoredDistricts.length === 1 ? '' : 's'}`, run: null });
+    items.push({ key: '3', label: 'MOBILITY & VEHICLES', sub: `${(s.garage || []).length} stored vehicle(s) · repair and service access`, run: () => { menuOpen = 'garage'; } });
+    items.push({ key: 'Esc', label: 'CLOSE', run: () => closeMenu() });
+    return items;
+  }
   const f = nearestFlag(), race = publicActs.find(a => a.kind === 'race' && a.phase === 'lobby'), get = publicActs.find(a => a.kind === 'getaway'), derby = publicActs.find(a => a.kind === 'derby');
   if (s.act || s.taxi) items.push({ key: '0', label: s.taxi ? 'GO OFF DUTY' : 'LEAVE ACTIVITY', sub: s.act ? s.act.kind.toUpperCase() : 'TAXI', run: () => sendAction({ t: 'act', kind: 'leave' }) });
   items.push({ key: '1', label: race && !s.act ? `JOIN RACE · ${race.name}` : 'RACE', sub: f ? `${f.R.name} · ${Math.round(f.d * WORLD_TO_METERS)} m away${f.d > 700 ? ' — drive to the 🏁 flag' : ''}` : 'No race routes in this city', run: () => sendAction({ t: 'act', kind: 'race' }) });
@@ -6166,7 +6196,7 @@ function renderMenu() {
   const items = menuItems();
   let k = 0; const sel = pad.on ? menuSel : -1;
   setHTML('actMenuBody', items.map(it => `<button class="menuitem${it.run ? '' : ' off'}${it.run && k++ === sel ? ' sel' : ''}" data-k="${esc(it.key)}"><kbd>${esc(it.key)}</kbd><span><b>${esc(it.label)}</b>${it.sub ? `<small>${it.sub}</small>` : ''}</span></button>`).join(''));
-  setText('actMenuTitle', menuOpen === 'garage' ? 'GARAGE' : menuOpen === 'rail' ? `TICKETS · ${status.station ? status.station.name : ''}` : 'ACTIVITIES');
+  setText('actMenuTitle', menuOpen === 'garage' ? 'MOBILITY & VEHICLES' : menuOpen === 'rail' ? `TICKETS · ${status.station ? status.station.name : ''}` : status.campaign ? 'CAMPAIGN' : 'ACTIVITIES');
 }
 function openMenu(which) { menuOpen = which; $('actMenu').classList.remove('hidden'); textCache.delete('h:actMenuBody'); renderMenu(); if (document.pointerLockElement) document.exitPointerLock?.(); }
 function closeMenu() { menuOpen = null; $('actMenu').classList.add('hidden'); }
