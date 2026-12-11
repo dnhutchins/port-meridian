@@ -66,6 +66,22 @@ const remotePlayers = new Map();
 let publicActs = [];
 const pings = [], chatLog = [], bubbles = new Map();
 let lastCampaignTarget = '';
+let lastCampaignStatus = null;
+function setStatus(next) {
+  if (!next) return;
+  // Some status senders/older room workers may omit campaign data on later
+  // packets. Keep the last authoritative campaign snapshot rather than
+  // silently dropping the objective from the HUD.
+  if (Object.prototype.hasOwnProperty.call(next, 'campaign')) lastCampaignStatus = next.campaign || null;
+  else if (lastCampaignStatus) next = { ...next, campaign: lastCampaignStatus };
+  status = next;
+}
+function campaignRelayTarget(campaign = status.campaign || lastCampaignStatus) {
+  const relay = campaign?.relay;
+  if (relay?.restored) return null;
+  const target = campaign?.target || relay;
+  return target && Number.isFinite(target.x) && Number.isFinite(target.y) ? target : null;
+}
 let serverTimeOffset = null, serverClock = null, offlineProfileT = 0;
 let currentVehicle = null, riding = false;
 const boardPrev = { v: null, foot: null };   // (v18) what you were in last frame, and where you last stood
@@ -142,7 +158,7 @@ function startOfflineSim() {
   });
   me = sim.addPlayer({ id: 'local', name: $('playerName').value || 'Driver', profile: prof });
   if (wxPref !== 'live') sim.setWeather(wxPref);
-  footLookYaw = me.a; status = sim.statusFor('local');
+  footLookYaw = me.a; lastCampaignStatus = null; setStatus(sim.statusFor('local'));
 }
 function saveOfflineProfile() {
   if (mode !== 'offline' || !sim) return;
@@ -152,7 +168,7 @@ function stepOffline(dt) {
   const sdt = dt * timeScale;
   sim.queueCmds('local', makeCmds(sdt, readInput()));
   sim.tick(sdt);
-  status = sim.statusFor('local');
+  setStatus(sim.statusFor('local'));
   offlineProfileT -= dt; if (offlineProfileT <= 0) { offlineProfileT = 5; saveOfflineProfile(); }
 }
 
@@ -471,7 +487,7 @@ function onServerMessage(m) {
     case 'chat': addChat(m.name, m.color, m.text); bubbles.set(m.from, { text: m.text, t: 6 }); break;
     case 'emote': bubbles.set(m.from, { text: EMOTES[m.e] || '👋', t: 3, big: true }); { const n = m.from === myPid || m.from === 'local' ? 'You' : roster.get(m.from)?.name || 'Driver'; addChat(n, roster.get(m.from)?.color || '#fff', EMOTES[m.e] || ''); } break;
     case 'ping': pings.push({ x: m.x, y: m.y, color: m.color || '#55d7d6', name: m.name, t: 12 }); sfx.beep(false); addChat('', '', `📍 ${m.name} pinged ${m.label}`, true); break;
-    case 'me': status = m.s || status; me.cash = status.cash; if (status.campaign?.relay?.restored) closeRelayPuzzle(true); break;
+    case 'me': setStatus(m.s || status); me.cash = status.cash; if (status.campaign?.relay?.restored) closeRelayPuzzle(true); break;
     case 'acts': publicActs = m.a || []; break;
     case 'heli': onHeliMsg(m); break;
     case 'roster':
@@ -4666,7 +4682,8 @@ function objectiveTarget() {
   if (s.tow && s.tow.mx !== undefined) return { x: s.tow.mx, y: s.tow.my, beam: BEAM_GREEN, color: '#6be38f', label: s.tow.mech, noBeam: true };
   if (s.job) return { x: s.job.x, y: s.job.y, beam: BEAM_GOLD, color: '#f5c56b', label: s.job.district };
   if (gps) return { x: gps.x, y: gps.y, beam: BEAM_GREEN, color: '#46d2ff', label: gps.name.toUpperCase() };
-  if (s.campaign?.target) return { x: s.campaign.target.x, y: s.campaign.target.y, beam: BEAM_GREEN, color: '#63dfe6', label: 'MUNICIPAL RELAY' };
+  const relayTarget = campaignRelayTarget(s.campaign || lastCampaignStatus);
+  if (relayTarget) return { x: relayTarget.x, y: relayTarget.y, beam: BEAM_GREEN, color: '#63dfe6', label: 'MUNICIPAL RELAY' };
   return null;
 }
 let curHub = [168, 176, 178, 1];
@@ -5331,7 +5348,7 @@ function gatherPois() {
   for (const S of W.settlementsNear(box, 0)) if (S.pads && S.pads.length) { const P = S.pads[0]; add('airport', `${S.name} airport`, P.x + P.w / 2, P.y + P.h / 2); }
   for (const R0 of RACES) add('race', R0.name || 'Race', R0.x, R0.y);
   for (const r of RAMPS) add('jump', r.name || 'Jump', r.x, r.y);
-  const relay = status.campaign?.target;
+  const relay = campaignRelayTarget();
   if (relay) add('relay', 'Municipal relay · office entrance', relay.x, relay.y);
   for (const v of vehicles) if (v.type === 'interceptor' && !v.hidden) add('interceptor', 'Meridian Interceptor', v.x, v.y);   // (v20.2) the warp-drive test aircraft
   out.sort((a, b) => a.d - b.d);
@@ -5821,7 +5838,7 @@ function objectiveHTML() {
 function updateHUD(dt) {
   const t = viewVeh() || me, district = districtAt(t.x, t.y);
   setText('districtName', district); setText('mapDistrict', district); { const q = viewVeh() || me; setText('townName', W.townAt(q.x, q.y)); } setText('clock', clockString()); setText('weatherTag', weatherTag()); setText('cash', `${(status.cash || 0).toLocaleString()}`);
-  const campaign = status.campaign;
+  const campaign = status.campaign || lastCampaignStatus;
   document.body.classList.toggle('campaign-mode', !!campaign);
   document.body.classList.toggle('power-blackout', !!campaign && campaign.powerState === 'blackout');
   document.body.classList.toggle('power-emergency', !!campaign && campaign.powerState === 'emergency');
@@ -5851,7 +5868,7 @@ function updateHUD(dt) {
     const n = nearbyVehicle();
     const door = !n || Math.hypot(n.x - me.x, n.y - me.y) > 30 ? W.doorAt(me.x, me.y, 16, me.z) : null, dk = door && W.interiorKindOf(door);
     if (door) {
-      const relayOffice = campaign?.target?.buildingId === door.id;
+      const relayOffice = campaign?.relay?.buildingId === door.id;
       setText('vehName', relayOffice ? 'MUNICIPAL RELAY SITE' : (W.INTERIOR_KINDS[dk]?.label || 'BUILDING'));
       setText('vehSub', status.wanted ? 'NOT WITH THE COPS ON YOUR TAIL' : relayOffice ? 'E · ENTER OFFICE · RELAY IN BACK CLOSET' : 'E · GO INSIDE');
     }
@@ -5863,10 +5880,11 @@ function updateHUD(dt) {
     setHTML('wantedStars', lvl ? [1, 2, 3, 4, 5].map(i => `<i class="${i <= lvl ? 'on' : ''}">★</i>`).join('') : '');
     $('wanted').classList.toggle('show', lvl > 0); $('wanted').classList.toggle('seen', !!(w && w.seen));
     setText('wantedSub', lvl ? (w.seen ? 'SPOTTED' : `SEARCHING ${Math.max(0, Math.ceil(w.need - w.unseen))}s`) : ''); }
-  if (campaign?.target) {
-    const key = `${campaign.target.id}:${campaign.target.x}:${campaign.target.y}`;
-    if (key !== lastCampaignTarget) { pings.push({ x: campaign.target.x, y: campaign.target.y, color: '#63dfe6', name: 'MUNICIPAL RELAY', t: 90 }); lastCampaignTarget = key; }
-  } else lastCampaignTarget = '';
+   const relayTarget = campaignRelayTarget(campaign);
+   if (relayTarget) {
+     const key = `${relayTarget.id}:${relayTarget.x}:${relayTarget.y}`;
+     if (key !== lastCampaignTarget) { pings.push({ x: relayTarget.x, y: relayTarget.y, color: '#63dfe6', name: 'MUNICIPAL RELAY', t: 90 }); lastCampaignTarget = key; }
+   } else lastCampaignTarget = '';
   if (toastTimer > 0) { toastTimer -= dt; if (toastTimer <= 0) $('toast').classList.remove('show'); }
   if (bigTimer > 0) { bigTimer -= dt; if (bigTimer <= 0) $('bigText').classList.remove('show'); }
   for (const [id, b] of bubbles) { b.t -= dt; if (b.t <= 0) bubbles.delete(id); }
@@ -6202,7 +6220,7 @@ function sendAction(msg) {
   if (mode === 'online') { net.send(msg); return; }
   const id = 'local';
   switch (msg.t) {
-    case 'e': sim.interact(id); break; case 'relay-solve': sim.solveRelay(id, msg.rotations); status = sim.statusFor(id) || status; break; case 'bail': sim.bail(id); break; case 'horn': sim.horn(id); break; case 'tow': sim.callTow(id); break;
+    case 'e': sim.interact(id); break; case 'relay-solve': sim.solveRelay(id, msg.rotations); setStatus(sim.statusFor(id) || status); break; case 'bail': sim.bail(id); break; case 'horn': sim.horn(id); break; case 'tow': sim.callTow(id); break;
     case 'act': sim.activity(id, { kind: msg.kind }); break; case 'garage': sim.garage(id, msg); break; case 'rail': sim.rail(id, msg); break;
     case 'chat': sim.chat(id, msg.text); break; case 'emote': sim.emote(id, msg.e); break;
     case 'ping': sim.ping(id, msg.x, msg.y); break; case 'vote': sim.voteHour(id); break;
@@ -6526,7 +6544,7 @@ async function goOnline() {
     roster.clear(); remotePlayers.clear(); for (const p of w.roster) roster.set(p.id, { name: p.name, color: p.color });
     applyCatalog(w.catalog); publicActs = w.acts || [];
     me = createPlayerState({ id: w.pid, name }); me.x = w.x; me.y = w.y; me.a = w.a; footLookYaw = w.a; footLookTouched = false;
-    pendingCmds.length = 0; lastTp = -1; serverTimeOffset = null; serverClock = w.clock; status = { cash: 0, stats: {}, garage: [] };
+    pendingCmds.length = 0; lastTp = -1; serverTimeOffset = null; serverClock = w.clock; lastCampaignStatus = null; status = { cash: 0, stats: {}, garage: [] };
     predOffset.x = predOffset.y = 0; syncRefs(); snapCamera();
     button.textContent = 'LEAVE ONLINE CITY';
     $('roomCode').textContent = `Seed ${w.seed} · ${w.roster.length} in city · share this seed so friends land in the same city.`;
@@ -6707,7 +6725,7 @@ function frame(ts) {
     else stepOnline(dt);
     updateLook(dt);
   } else {
-    if (mode === 'offline' && sim) { sim.tick(Math.min(dt, .05)); status = sim.statusFor('local'); }
+    if (mode === 'offline' && sim) { sim.tick(Math.min(dt, .05)); setStatus(sim.statusFor('local')); }
     me.a = angleWrap(me.a + dt * .06); if (!footLookTouched) footLookYaw = me.a;
   }
   const pt2 = performance.now();
