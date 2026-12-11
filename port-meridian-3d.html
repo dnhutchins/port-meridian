@@ -82,7 +82,7 @@
     <div class="eyebrow">FIELD CONTROLS</div>
     <div class="keys" id="controlList">
       <div class="keyrow"><kbd>W</kbd><kbd>S</kbd><span>Forward / reverse</span></div>
-      <div class="keyrow"><kbd>A</kbd><kbd>D</kbd><span>Turn / steer</span></div>
+      <div class="keyrow"><kbd>A</kbd><kbd>D</kbd><span>Strafe / steer</span></div>
       <div class="keyrow"><kbd>MOUSE</kbd><span>Look around</span></div>
       <div class="keyrow"><kbd>E</kbd><span>Enter / exit</span></div>
       <div class="keyrow"><kbd>SHIFT</kbd><span>Run / handbrake</span></div>
@@ -210,7 +210,7 @@ const TYPES={
   bus:{label:'City Bus',class:'TRANSIT',max:190,acc:125,turn:1.25,mass:2.6,color:'#d6b25c',length:76,width:30},
   plane:{label:'Meridian Airliner',class:'SINGLE-ENGINE AIRCRAFT',max:520,acc:170,turn:1.15,mass:1.5,color:'#e2e7e8',length:72,width:62}
 };
-function addVehicle(type,x,y,a=0,parked=true){const spec=TYPES[type];const v={type,x,y,a,speed:0,alt:0,parked,occupied:false,color:spec.color,damage:0};vehicles.push(v);return v;}
+function addVehicle(type,x,y,a=0,parked=true){const spec=TYPES[type];const v={type,x,y,a,speed:0,vx:0,vy:0,steer:0,throttle:0,alt:0,parked,occupied:false,color:spec.color,damage:0};vehicles.push(v);return v;}
 function seedVehicles(){
   const kinds=['compact','compact','sport','pickup','van','truck','bus'];
   for(let i=0;i<66;i++){
@@ -229,7 +229,8 @@ function seedVehicles(){
   addVehicle('plane',1320,875,0,true);
 }
 buildCity();seedVehicles();
-const player={x:3260,y:2830,a:-Math.PI/2};
+const player={x:3260,y:2830,a:-Math.PI/2,vx:0,vy:0};
+camera.x=player.x;camera.y=player.y;
 let currentVehicle=null;
 function toast(msg){const el=$('toast');el.textContent=msg;el.classList.add('show');toastTimer=2.4;}
 function nearestVehicle(){let best=null,bd=94;for(const v of vehicles){if(v.type==='plane'&&v.alt>10)continue;const d=dist(player,v);if(d<bd){best=v;bd=d;}}return best;}
@@ -239,13 +240,13 @@ function enterExit(){
     if(v.type==='plane'&&v.alt>12){toast('Land the aircraft before exiting.');return;}
     if(Math.abs(v.speed)>38){toast('Slow down before getting out.');return;}
     const side={x:Math.cos(v.a+Math.PI/2)*48,y:Math.sin(v.a+Math.PI/2)*48};
-    player.x=clamp(v.x+side.x,30,WORLD.w-30);player.y=clamp(v.y+side.y,30,WORLD.h-30);player.a=v.a;
+    player.x=clamp(v.x+side.x,30,WORLD.w-30);player.y=clamp(v.y+side.y,30,WORLD.h-30);player.a=v.a;player.vx=0;player.vy=0;
     v.occupied=false;v.parked=false;currentVehicle=null;toast('Back on foot.');updateVehicleHUD();return;
   }
   const v=nearestVehicle();
   if(!v){toast('No vehicle nearby.');return;}
   if(Math.abs(v.speed)>25){toast('Wait for the vehicle to stop.');return;}
-  currentVehicle=v;v.occupied=true;v.parked=false;player.x=v.x;player.y=v.y;player.a=v.a;
+  currentVehicle=v;v.occupied=true;v.parked=false;v.steer=0;v.throttle=0;player.x=v.x;player.y=v.y;player.a=v.a;player.vx=0;player.vy=0;
   toast(v.type==='plane'?'Aircraft ready. Build speed, then hold SPACE to climb.':`You got into a ${TYPES[v.type].label}.`);updateVehicleHUD();
 }
 function rectHitsBuilding(x,y,halfL=12,halfW=10){
@@ -444,6 +445,7 @@ function updateCamera(dt){const t=currentVehicle||player;const look=currentVehic
 // All existing world coordinates, vehicles, interactions and radio are reused.
 // ---------------------------------------------------------------------------
 let viewPitch = 0;
+let footBobTime = 0;
 let pointerLocked = false;
 const PROJECTION_NEAR = 18;
 const WORLD_FOCAL = () => Math.min(cw, ch) * 1.08;
@@ -459,7 +461,9 @@ function cameraState(){
     else if(currentVehicle.type==='van'||currentVehicle.type==='pickup') eye=82;
     else eye=70;
   }
-  return {x:t.x,y:t.y,z:eye,yaw:t.a,pitch:viewPitch};
+  const footSpeed=currentVehicle?0:Math.hypot(player.vx||0,player.vy||0);
+  const bob=footSpeed>12?Math.sin(footBobTime)*Math.min(1,footSpeed/170)*1.35:0;
+  return {x:camera.x,y:camera.y,z:eye+bob,yaw:t.a,pitch:viewPitch};
 }
 function cameraPoint(p,c){
   const dx=p.x-c.x,dy=p.y-c.y,cs=Math.cos(c.yaw),sn=Math.sin(c.yaw);
@@ -538,7 +542,8 @@ function facadeWindows(commands,x,y,len,H,axis,side){
     let pts;
     if(axis==='x')pts=[{x:a.x-bw/2,y:a.y,z:zz},{x:a.x+bw/2,y:a.y,z:zz},{x:a.x+bw/2,y:a.y,z:zz+bh},{x:a.x-bw/2,y:a.y,z:zz+bh}];
     else pts=[{x:a.x,y:a.y-bw/2,z:zz},{x:a.x,y:a.y+bw/2,z:zz},{x:a.x,y:a.y+bw/2,z:zz+bh},{x:a.x,y:a.y-bw/2,z:zz+bh}];
-    worldPoly(commands,pts,row%3===0?'rgba(170,211,215,.48)':'rgba(34,58,67,.62)');
+    const before=commands.length;worldPoly(commands,pts,row%3===0?'rgba(170,211,215,.48)':'rgba(34,58,67,.62)');
+    if(commands.length>before)commands[commands.length-1].depth-=2.5;
   }
 }
 function worldBox(commands,center,heading,length,width,z0,z1,color,topColor=null){
@@ -551,10 +556,14 @@ function worldBox(commands,center,heading,length,width,z0,z1,color,topColor=null
     [p[0],p[1],t[1],t[0]], [p[1],p[2],t[2],t[1]],
     [p[2],p[3],t[3],t[2]], [p[3],p[0],t[0],t[3]]
   ];
+  // Each normal points OUT from its corresponding local-space side.
+  // Keeping this explicit avoids winding-dependent back-face popping.
+  const cs=Math.cos(heading),sn=Math.sin(heading);
+  const outward=[{x:sn,y:-cs},{x:cs,y:sn},{x:-sn,y:cs},{x:-cs,y:-sn}];
   faces.forEach((f,i)=>{
     const mx=f.reduce((a,v)=>a+v.x,0)/4,my=f.reduce((a,v)=>a+v.y,0)/4;
-    const v1=f[1],v2=f[0],nx=-(v1.y-v2.y),ny=(v1.x-v2.x);
-    if(faceTowardCamera(mx,my,nx,ny,activeCamera))worldPoly(commands,f,shade(color,[.72,.84,.63,.78][i]));
+    const n=outward[i];
+    if(faceTowardCamera(mx,my,n.x,n.y,activeCamera))worldPoly(commands,f,shade(color,[.72,.84,.63,.78][i]));
   });
   worldPoly(commands,t,topColor||shade(color,1.12),'rgba(12,20,22,.26)',.8);
   return {point,p,t};
@@ -708,39 +717,81 @@ function render(){
   drawFirstPersonOverlay(c);
   drawMinimap();
 }
-function updateCamera(dt){const t=currentVehicle||player;camera.x=t.x;camera.y=t.y;}
+function updateCamera(dt){
+  const t=currentVehicle||player;
+  const look=currentVehicle?Math.min(82,Math.abs(currentVehicle.speed)*.13):0;
+  const tx=clamp(t.x+Math.cos(t.a)*look,20,WORLD.w-20);
+  const ty=clamp(t.y+Math.sin(t.a)*look,20,WORLD.h-20);
+  const follow=1-Math.exp(-dt*(currentVehicle?8.5:17));
+  camera.x+=(tx-camera.x)*follow;
+  camera.y+=(ty-camera.y)*follow;
+}
 function updatePlayer(dt){
-  const f=(keys.KeyW?1:0)-(keys.KeyS?1:0),turn=(keys.KeyD?1:0)-(keys.KeyA?1:0);
+  const forward=(keys.KeyW?1:0)-(keys.KeyS?1:0);
+  const steerInput=(keys.KeyD?1:0)-(keys.KeyA?1:0);
+  const now=(value,target,response)=>value+(target-value)*(1-Math.exp(-dt*response));
+
   if(currentVehicle){
     const v=currentVehicle,s=TYPES[v.type];
+    // Soft input ramps keep steering and throttle from snapping on/off.
+    v.throttle=now(v.throttle,forward,forward===0?14:5.5);
+    v.steer=now(v.steer,steerInput,8.5);
+
     if(v.type==='plane'){
-      if(f>0)v.speed=clamp(v.speed+s.acc*dt,0,s.max);else if(f<0)v.speed=clamp(v.speed-260*dt,-45,s.max);
-      v.speed*=Math.pow(keys.Space?.999:.998,dt*60);
-      const steerFactor=.25+Math.min(1,Math.abs(v.speed)/190)*.75;
-      v.a+=turn*s.turn*steerFactor*dt*(v.speed<0?-1:1);
-      if(keys.Space&&v.speed>110)v.alt=clamp(v.alt+85*dt,0,230);
-      if(keys.KeyX||keys.ControlLeft||keys.ControlRight)v.alt=clamp(v.alt-95*dt,0,230);
-      else if(v.alt>0&&!keys.Space)v.alt=clamp(v.alt-10*dt,0,230);
-      const nx=v.x+Math.cos(v.a)*v.speed*dt,ny=v.y+Math.sin(v.a)*v.speed*dt;
-      if(v.alt<36&&rectHitsBuilding(nx,ny,32,25)){v.speed*= -.22;v.damage+=.1;toast('Careful — the aircraft needs room.');}
-      else{v.x=clamp(nx,25,v.alt>35?WORLD.w-25:5775);v.y=clamp(ny,25,WORLD.h-25);}
-      if(v.alt>0&&v.speed<90)v.alt=Math.max(0,v.alt-38*dt);
+      if(v.throttle>0.015)v.speed=clamp(v.speed+s.acc*v.throttle*dt,-45,s.max);
+      else if(v.throttle<-.015)v.speed=clamp(v.speed+260*v.throttle*dt,-45,s.max);
+      else v.speed*=Math.exp(-dt*.13); // Aircraft coasts freely.
+      if(keys.ShiftLeft)v.speed*=Math.exp(-dt*1.6);
+      const steerFactor=.2+Math.min(1,Math.abs(v.speed)/210)*.8;
+      v.a=angleWrap(v.a+v.steer*s.turn*steerFactor*dt*(v.speed<0?-1:1));
+      if(keys.Space&&v.speed>110)v.alt=clamp(v.alt+72*dt,0,230);
+      if(keys.KeyX||keys.ControlLeft||keys.ControlRight)v.alt=clamp(v.alt-78*dt,0,230);
+      else if(v.alt>0&&!keys.Space)v.alt=clamp(v.alt-7*dt,0,230);
+      if(v.alt>0&&v.speed<90)v.alt=Math.max(0,v.alt-30*dt);
     }else{
-      if(f>0)v.speed=clamp(v.speed+s.acc*dt,-70,s.max);else if(f<0)v.speed=clamp(v.speed-s.acc*1.28*dt,-95,s.max);else v.speed*=Math.pow(keys.ShiftLeft?.965:.982,dt*60);
-      if(keys.ShiftLeft&&Math.abs(v.speed)>60)v.speed*=Math.pow(.88,dt*60);if(keys.Space)v.speed*=Math.pow(.88,dt*60);
-      const steer=.24+Math.min(1,Math.abs(v.speed)/150)*.76;v.a+=turn*s.turn*steer*dt*(v.speed<0?-1:1);
-      const nx=v.x+Math.cos(v.a)*v.speed*dt,ny=v.y+Math.sin(v.a)*v.speed*dt;
-      if(rectHitsBuilding(nx,ny,s.length*.42,s.width*.45)){v.speed*= -.18;toast('Blocked. Find another way.');}
-      else{v.x=clamp(nx,20,5775);v.y=clamp(ny,20,WORLD.h-20);}
+      if(v.throttle>0.015)v.speed=clamp(v.speed+s.acc*v.throttle*dt,-70,s.max);
+      else if(v.throttle<-.015)v.speed=clamp(v.speed+s.acc*1.22*v.throttle*dt,-95,s.max);
+      else v.speed*=Math.exp(-dt*.42); // Natural rolling resistance, not an abrupt stop.
+      if(keys.ShiftLeft)v.speed*=Math.exp(-dt*2.8);
+      if(keys.Space)v.speed*=Math.exp(-dt*7.0);
+      const steerFactor=.16+Math.min(1,Math.abs(v.speed)/220)*.78;
+      v.a=angleWrap(v.a+v.steer*s.turn*steerFactor*dt*(v.speed<0?-1:1));
     }
+
+    // Velocity follows the chassis heading with some tire/body inertia. Heavy
+    // vehicles respond more slowly; lighter cars feel more nimble.
+    const traction=v.type==='plane'?7.5:(v.type==='bus'||v.type==='truck'?4.1:6.2);
+    const blend=1-Math.exp(-dt*traction);
+    const targetVX=Math.cos(v.a)*v.speed,targetVY=Math.sin(v.a)*v.speed;
+    v.vx+=(targetVX-v.vx)*blend;v.vy+=(targetVY-v.vy)*blend;
+    const nx=v.x+v.vx*dt,ny=v.y+v.vy*dt;
+    const blocked=rectHitsBuilding(nx,ny,v.type==='plane'?32:s.length*.42,v.type==='plane'?25:s.width*.45);
+    if(blocked&&(v.type!=='plane'||v.alt<36)){
+      v.speed*=-.16;v.vx*=.08;v.vy*=.08;
+      if(!v.bumpCooldown||v.bumpCooldown<=0){toast(v.type==='plane'?'Careful — the aircraft needs room.':'Blocked. Find another way.');v.bumpCooldown=.8;}
+    }else{
+      v.x=clamp(nx,20,v.alt>35?WORLD.w-20:5775);v.y=clamp(ny,20,WORLD.h-20);
+    }
+    if(v.bumpCooldown>0)v.bumpCooldown-=dt;
     player.x=v.x;player.y=v.y;player.a=v.a;
   }else{
-    // On foot: W/S follows the view direction; A/D rotates the player.
-    player.a=angleWrap(player.a+turn*2.05*dt);
-    const speed=keys.ShiftLeft?252:164;
-    const nx=player.x+Math.cos(player.a)*f*speed*dt;
-    const ny=player.y+Math.sin(player.a)*f*speed*dt;
-    if(f&&!rectHitsBuilding(nx,ny,10,9)){player.x=clamp(nx,18,5775);player.y=clamp(ny,18,WORLD.h-18);}
+    // Modern FPS-style movement: W/S move forward/back, A/D strafe, mouse
+    // controls heading. Acceleration and deceleration are both eased.
+    const strafe=steerInput;
+    let mx=Math.cos(player.a)*forward-Math.sin(player.a)*strafe;
+    let my=Math.sin(player.a)*forward+Math.cos(player.a)*strafe;
+    const mag=Math.hypot(mx,my);if(mag>1){mx/=mag;my/=mag;}
+    const maxSpeed=keys.ShiftLeft?248:166;
+    const targetVX=mx*maxSpeed,targetVY=my*maxSpeed;
+    const moving=mag>0;
+    const blend=1-Math.exp(-dt*(moving?9.5:12.5));
+    player.vx+=(targetVX-player.vx)*blend;
+    player.vy+=(targetVY-player.vy)*blend;
+    const nx=player.x+player.vx*dt,ny=player.y+player.vy*dt;
+    // Axis-separated collision gives a forgiving slide along building edges.
+    if(!rectHitsBuilding(nx,player.y,10,9))player.x=clamp(nx,18,5775);else player.vx=0;
+    if(!rectHitsBuilding(player.x,ny,10,9))player.y=clamp(ny,18,WORLD.h-18);else player.vy=0;
+    if(moving)footBobTime+=dt*(keys.ShiftLeft?12.5:9.2);
   }
 }
 // Pointer lock gives true first-person mouse look. Clicking the viewport reacquires it.
