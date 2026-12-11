@@ -1,0 +1,55 @@
+// Campaign progression is data-driven and separate from simulation mechanics.
+import { normalizeCitySeed } from './index.js';
+export const CAMPAIGN_ID = 'the-blackout';
+export const CAMPAIGN_VERSION = 1;
+
+export function createCampaignProgress(seed, saved = null) {
+  const worldSeed = normalizeCitySeed(seed);
+  if (saved && saved.version === CAMPAIGN_VERSION && saved.seed === worldSeed) {
+    return {
+      ...saved,
+      completed: Array.isArray(saved.completed) ? [...saved.completed] : [],
+      access: Array.isArray(saved.access) ? [...saved.access] : [],
+      equipment: Array.isArray(saved.equipment) ? [...saved.equipment] : [],
+      relationships: Array.isArray(saved.relationships) ? [...saved.relationships] : [],
+      influence: saved.influence || { restoredDistricts: [], serviceAccess: [] }
+    };
+  }
+  return {
+    version: CAMPAIGN_VERSION, id: CAMPAIGN_ID, seed: worldSeed,
+    step: 'restore-civic-relay', completed: [],
+    access: ['public-streets'], equipment: ['basic-commlink'], relationships: [],
+    influence: { restoredDistricts: [], serviceAccess: [] }
+  };
+}
+
+export function advanceCampaignProgress(progress, event) {
+  if (!progress || event !== 'civic-relay-restored' || progress.completed.includes(event)) return false;
+  progress.completed.push(event);
+  progress.step = 'trace-regional-feeder';
+  if (!progress.access.includes('municipal-network')) progress.access.push('municipal-network');
+  if (!progress.equipment.includes('basic-grid-interface')) progress.equipment.push('basic-grid-interface');
+  if (!progress.influence.serviceAccess.includes('emergency-radio')) progress.influence.serviceAccess.push('emergency-radio');
+  progress.influence.restoredDistricts = ['civic-quarter'];
+  return true;
+}
+
+export function campaignSummary(progress, power) {
+  if (!progress || !power) return null;
+  const firstStep = progress.step === 'restore-civic-relay';
+  return {
+    id: CAMPAIGN_ID, title: 'THE BLACKOUT', step: progress.step,
+    objective: firstStep
+      ? 'Reach the municipal relay terminal and restore the emergency circuit.'
+      : 'The relay is alive. Use the municipal network to find a technician who can trace the regional feeder.',
+    hint: firstStep ? 'Follow the relay marker and press E at the terminal.'
+      : 'Emergency services have limited power. The wider city and transit network remain dark.',
+    target: firstStep && power.relay && !power.relay.restored
+      ? { id: power.relay.id, label: power.relay.label, x: power.relay.x, y: power.relay.y, radius: power.relay.radius }
+      : null,
+    powerState: power.state, powerLabel: power.label,
+    access: [...progress.access], equipment: [...progress.equipment],
+    relationships: [...progress.relationships],
+    restoredDistricts: [...progress.influence.restoredDistricts], completed: [...progress.completed]
+  };
+}
