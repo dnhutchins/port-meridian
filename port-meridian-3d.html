@@ -183,9 +183,16 @@ function baseTerrainHeight(x,y){
   z=z*(1-airportBlend)+18*airportBlend;
   return clamp(z,-20,380);
 }
+const terrainHeightCache=new Map();
 function terrainHeight(x,y){
-  if(x>=riverShoreX(y))return -34;
-  return baseTerrainHeight(x,y);
+  // Terrain is static. Road ribbons, curbs, buildings and the ground mesh ask
+  // for many of the same sample points each frame, so memoize centimetre-ish
+  // world coordinates instead of repeating the trigonometric height function.
+  const ix=Math.round(x*10),iy=Math.round(y*10),key=ix*1000000+iy;
+  const cached=terrainHeightCache.get(key);if(cached!==undefined)return cached;
+  const h=x>=riverShoreX(y)?-34:baseTerrainHeight(x,y);
+  if(terrainHeightCache.size>240000)terrainHeightCache.clear();
+  terrainHeightCache.set(key,h);return h;
 }
 function cubicPath(a,b,c,d,steps=50){
   const pts=[];for(let i=0;i<=steps;i++){const t=i/steps,u=1-t;pts.push({x:u*u*u*a.x+3*u*u*t*b.x+3*u*t*t*c.x+t*t*t*d.x,y:u*u*u*a.y+3*u*u*t*b.y+3*u*t*t*c.y+t*t*t*d.y});}return pts;
@@ -636,19 +643,114 @@ function projectCameraPoint(p,c){
   const f=WORLD_FOCAL(),horizon=ch*.405+c.pitch*f;
   return {x:cw*.5+p.r*f/p.d,y:horizon-(p.z-c.z)*f/p.d};
 }
-function projectWorldPoint(p,c){const q=cameraPoint(p,c);return q.d>PROJECTION_NEAR?projectCameraPoint(q,c):null;}
+// Shared software Z-buffer. Every world polygon, including terrain and road
+// ribbons, writes to the same per-pixel depth surface. This replaces the old
+// painter-only ordering that allowed a distant tree or road segment to be
+// painted over nearer ground geometry.
+let activeCamera=null;
+let depthCanvas=null,depthCtx=null,depthImage=null,depthPixels=null,depthValues=null;
+let depthW=0,depthH=0;
+const colorCache=new Map();
+const DEPTH_RENDER_SCALE=.80; // Keep the software Z-buffer responsive, then upscale with Canvas smoothing.
+function ensureDepthFrame(){
+  const w=Math.max(1,Math.floor(cw*DEPTH_RENDER_SCALE)),h=Math.max(1,Math.floor(ch*DEPTH_RENDER_SCALE));
+  if(!depthCanvas)depthCanvas=document.createElement('canvas');
+  if(w!==depthW||h!==depthH){
+    depthW=w;depthH=h;depthCanvas.width=w;depthCanvas.height=h;
+    depthCtx=depthCanvas.getContext('2d',{alpha:true});
+    depthImage=depthCtx.createImageData(w,h);depthPixels=depthImage.data;depthValues=new Float32Array(w*h);
+  }
+  depthPixels.fill(0);depthValues.fill(Infinity);
+}
+function finishDepthFrame(){
+  if(!depthCtx||!depthImage)return;
+  depthCtx.putImageData(depthImage,0,0);
+  // Main context uses CSS-pixel coordinates with the DPR transform active.
+  ctx.drawImage(depthCanvas,0,0,cw,ch);
+}
+function rgbaColor(value){
+  if(colorCache.has(value))return colorCache.get(value);
+  let out=[255,255,255,1],m;
+  if((m=/^#([0-9a-f]{3,8})$/i.exec(value))){
+    let h=m[1];if(h.length===3||h.length===4)h=[...h].map(c=>c+c).join('');
+    if(h.length===6||h.length===8)out=[parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16),h.length===8?parseInt(h.slice(6,8),16)/255:1];
+  }else if((m=/^rgba?\(\s*([\d.]+)[, ]+([\d.]+)[, ]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i.exec(value))){
+    const alpha=m[4]===undefined?1:(m[4].endsWith('%')?parseFloat(m[4])/100:parseFloat(m[4]));
+    out=[+m[1],+m[2],+m[3],clamp(alpha,0,1)];
+  }else{
+    const probe=document.createElement('canvas');probe.width=probe.height=1;
+    const pc=probe.getContext('2d');pc.fillStyle=value;pc.fillRect(0,0,1,1);const d=pc.getImageData(0,0,1,1).data;out=[d[0],d[1],d[2],d[3]/255];
+  }
+  colorCache.set(value,out);return out;
+}
+function blendDepthPixel(x,y,z,color,depthTolerance=0){
+  if(x<0||y<0||x>=depthW||y>=depthH||!Number.isFinite(z))return;
+  const idx=y*depthW+x,old=depthValues[idx],rgba=color;
+  if(z>old+depthTolerance)return;
+  const a=rgba[3];if(a<=0)return;
+  const k=idx*4,inv=1-a;
+  if(a>=.985){depthPixels[k]=rgba[0];depthPixels[k+1]=rgba[1];depthPixels[k+2]=rgba[2];depthPixels[k+3]=255;depthValues[idx]=Math.min(old,z);}
+  else{
+    // Alpha surfaces (glass, subtle paint wear and foliage highlights) blend
+    // only when they are at or immediately in front of the nearest solid face.
+    const da=depthPixels[k+3]/255,oa=a+da*(1-a);
+    if(oa>0){depthPixels[k]=(rgba[0]*a+depthPixels[k]*da*inv)/oa;depthPixels[k+1]=(rgba[1]*a+depthPixels[k+1]*da*inv)/oa;depthPixels[k+2]=(rgba[2]*a+depthPixels[k+2]*da*inv)/oa;depthPixels[k+3]=oa*255;}
+  }
+}
+function rasterTriangle(a,b,c,color,depthBias=0){
+  const sx=depthW/cw,sy=depthH/ch,ax=a.x*sx,ay=a.y*sy,bx=b.x*sx,by=b.y*sy,cx=c.x*sx,cy=c.y*sy;
+  const area=(bx-ax)*(cy-ay)-(by-ay)*(cx-ax);if(Math.abs(area)<.0001)return;
+  const minX=Math.max(0,Math.floor(Math.min(ax,bx,cx))),maxX=Math.min(depthW-1,Math.ceil(Math.max(ax,bx,cx)));
+  const minY=Math.max(0,Math.floor(Math.min(ay,by,cy))),maxY=Math.min(depthH-1,Math.ceil(Math.max(ay,by,cy)));
+  if(maxX<minX||maxY<minY)return;
+  const rgba=rgbaColor(color),invArea=1/area,da=rgba[3],opaque=da>=.985,tolerance=opaque?.035:5.5;
+  const waDx=(by-cy)*invArea,waDy=(cx-bx)*invArea,wbDx=(cy-ay)*invArea,wbDy=(ax-cx)*invArea;
+  const waStart=((bx-(minX+.5))*(cy-(minY+.5))-(by-(minY+.5))*(cx-(minX+.5)))*invArea;
+  const wbStart=((cx-(minX+.5))*(ay-(minY+.5))-(cy-(minY+.5))*(ax-(minX+.5)))*invArea;
+  const invA=1/a.d,invB=1/b.d,invC=1/c.d;
+  for(let y=minY;y<=maxY;y++){
+    let wa=waStart+(y-minY)*waDy,wb=wbStart+(y-minY)*wbDy;
+    for(let x=minX;x<=maxX;x++,wa+=waDx,wb+=wbDx){
+      const wc=1-wa-wb;if(wa<-.0005||wb<-.0005||wc<-.0005)continue;
+      const invD=wa*invA+wb*invB+wc*invC;if(invD<=0)continue;
+      const z=1/invD-depthBias,idx=y*depthW+x,old=depthValues[idx];if(z>old+tolerance)continue;
+      const k=idx*4;
+      if(opaque){depthPixels[k]=rgba[0];depthPixels[k+1]=rgba[1];depthPixels[k+2]=rgba[2];depthPixels[k+3]=255;if(z<old)depthValues[idx]=z;}
+      else{
+        const inv=1-da,db=depthPixels[k+3]/255,oa=da+db*inv;
+        if(oa>0){depthPixels[k]=(rgba[0]*da+depthPixels[k]*db*inv)/oa;depthPixels[k+1]=(rgba[1]*da+depthPixels[k+1]*db*inv)/oa;depthPixels[k+2]=(rgba[2]*da+depthPixels[k+2]*db*inv)/oa;depthPixels[k+3]=oa*255;}
+      }
+    }
+  }
+}
+function rasterDepthLine(a,b,color,width,depthBias=0){
+  const sx=depthW/cw,sy=depthH/ch,ax=a.x*sx,ay=a.y*sy,bx=b.x*sx,by=b.y*sy;
+  const dx=bx-ax,dy=by-ay,len2=dx*dx+dy*dy;if(len2<.001)return;
+  const radius=Math.max(.55,width*(depthW/cw)*.5),minX=Math.max(0,Math.floor(Math.min(ax,bx)-radius)),maxX=Math.min(depthW-1,Math.ceil(Math.max(ax,bx)+radius));
+  const minY=Math.max(0,Math.floor(Math.min(ay,by)-radius)),maxY=Math.min(depthH-1,Math.ceil(Math.max(ay,by)+radius));
+  const rgba=rgbaColor(color);
+  for(let y=minY;y<=maxY;y++)for(let x=minX;x<=maxX;x++){
+    const t=clamp(((x+.5-ax)*dx+(y+.5-ay)*dy)/len2,0,1),qx=ax+dx*t,qy=ay+dy*t;
+    if(Math.hypot(x+.5-qx,y+.5-qy)>radius)continue;
+    const invD=(1-t)/a.d+t/b.d,z=1/invD-depthBias;
+    blendDepthPixel(x,y,z,rgba,rgba[3]<.985?5.5:.035);
+  }
+}
+function rasterDepthPolygon(points,fill,stroke=null,lineWidth=1,depthBias=0){
+  if(points.length<3)return;
+  const q=points.map(p=>projectCameraPoint(p,activeCamera));
+  if(q.some(p=>!Number.isFinite(p.x)||!Number.isFinite(p.y)))return;
+  for(let i=1;i<q.length-1;i++)rasterTriangle({ ...q[0],d:points[0].d},{ ...q[i],d:points[i].d},{ ...q[i+1],d:points[i+1].d},fill,depthBias);
+  if(stroke){for(let i=0;i<q.length;i++)rasterDepthLine({...q[i],d:points[i].d},{...q[(i+1)%q.length],d:points[(i+1)%points.length].d},stroke,lineWidth,depthBias+.15);}
+}
 function polyCommand(commands,pts,fill,stroke=null,lineWidth=1,depthBias=0){
   const clipped=clipNear(pts.map(p=>p.r===undefined?null:p));
   if(clipped.length<3)return;
-  const depth=clipped.reduce((s,p)=>s+p.d,0)/clipped.length-depthBias;
-  commands.push({depth,draw(){
-    const q=clipped.map(p=>projectCameraPoint(p,activeCamera));
-    if(q.some(p=>!Number.isFinite(p.x)||!Number.isFinite(p.y)))return;
-    ctx.beginPath();ctx.moveTo(q[0].x,q[0].y);for(let i=1;i<q.length;i++)ctx.lineTo(q[i].x,q[i].y);ctx.closePath();
-    ctx.fillStyle=fill;ctx.fill();if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=lineWidth;ctx.stroke();}
-  }});
+  // Rasterize immediately into the shared Z-buffer. Avoiding thousands of
+  // per-frame draw closures and depth-sort arrays keeps this software renderer
+  // responsive while preserving true per-pixel visibility.
+  rasterDepthPolygon(clipped,fill,stroke,lineWidth,depthBias);
 }
-let activeCamera=null;
 function worldPoly(commands,points,color,stroke=null,lw=1,depthBias=0){polyCommand(commands,points.map(p=>cameraPoint(p,activeCamera)),color,stroke,lw,depthBias);}
 function worldRect(commands,x,y,w,h,z,color){worldPoly(commands,[{x,y,z},{x:x+w,y,z},{x:x+w,y:y+h,z},{x,y:y+h,z}],color);}
 function shade(hex,amount){
@@ -697,8 +799,7 @@ function facadeWindows(commands,x,y,len,H,axis,side,base=0){
     let pts;
     if(axis==='x')pts=[{x:a.x-bw/2,y:a.y,z:zz},{x:a.x+bw/2,y:a.y,z:zz},{x:a.x+bw/2,y:a.y,z:zz+bh},{x:a.x-bw/2,y:a.y,z:zz+bh}];
     else pts=[{x:a.x,y:a.y-bw/2,z:zz},{x:a.x,y:a.y+bw/2,z:zz},{x:a.x,y:a.y+bw/2,z:zz+bh},{x:a.x,y:a.y-bw/2,z:zz+bh}];
-    const before=commands.length;worldPoly(commands,pts,row%3===0?'rgba(170,211,215,.48)':'rgba(34,58,67,.62)');
-    if(commands.length>before)commands[commands.length-1].depth+=2.5;
+    worldPoly(commands,pts,row%3===0?'rgba(170,211,215,.48)':'rgba(34,58,67,.62)',null,1,2.5);
   }
 }
 function worldBox(commands,center,heading,length,width,z0,z1,color,topColor=null){
@@ -778,17 +879,23 @@ function vehicleCommands(commands,v,c){
 }
 function treeCommands(commands,t,c){
   const rightX=-Math.sin(c.yaw),rightY=Math.cos(c.yaw),r=t.r||14;
-  // Trunk as a small vertical face turned toward the player.
   const cx=t.x,cy=t.y,base=terrainHeight(cx,cy);
+  // A subtle ground shadow is a shallow billboard, so nearby roads and terrain
+  // can correctly cover it instead of it being painted directly in screen space.
+  const shadow=[];
+  for(let i=0;i<16;i++){const a=i*Math.PI*2/16;shadow.push({x:cx+Math.cos(a)*r*1.15,y:cy+Math.sin(a)*r*.8,z:terrainHeight(cx+Math.cos(a)*r*1.15,cy+Math.sin(a)*r*.8)+1.1});}
+  worldPoly(commands,shadow,'rgba(20,38,28,.20)');
+  // Trunk and canopy are real scene polygons and share the same pixel depth test.
   worldPoly(commands,[{x:cx-rightX*3,y:cy-rightY*3,z:base},{x:cx+rightX*3,y:cy+rightY*3,z:base},{x:cx+rightX*3,y:cy+rightY*3,z:base+48},{x:cx-rightX*3,y:cy-rightY*3,z:base+48}],'#604c37');
-  const q=projectWorldPoint({x:cx,y:cy,z:base+76},c);if(!q)return;
-  const d=cameraPoint({x:cx,y:cy,z:base+76},c).d,rad=r*WORLD_FOCAL()/d;
-  const depth=d;commands.push({depth,draw(){
-    ctx.fillStyle='rgba(20,38,28,.25)';ctx.beginPath();ctx.ellipse(q.x+rad*.16,q.y+rad*.28,rad*1.08,rad*.77,0,0,Math.PI*2);ctx.fill();
-    ctx.fillStyle='#315e43';ctx.beginPath();ctx.ellipse(q.x,q.y,rad,rad*.82,0,0,Math.PI*2);ctx.fill();
-    ctx.fillStyle='#5c8a56';ctx.beginPath();ctx.ellipse(q.x-rad*.22,q.y-rad*.18,rad*.61,rad*.5,0,0,Math.PI*2);ctx.fill();
-    ctx.fillStyle='rgba(164,190,111,.23)';ctx.beginPath();ctx.ellipse(q.x-rad*.36,q.y-rad*.32,rad*.25,rad*.2,0,0,Math.PI*2);ctx.fill();
-  }});
+  const canopy=[];
+  for(let i=0;i<20;i++){const a=i*Math.PI*2/20,side=Math.cos(a)*r*1.05,up=Math.sin(a)*r*.82;canopy.push({x:cx+rightX*side,y:cy+rightY*side,z:base+76+up});}
+  worldPoly(commands,canopy,'#315e43','#244b37',.7);
+  const highlight=[];
+  for(let i=0;i<14;i++){const a=i*Math.PI*2/14,side=-r*.2+Math.cos(a)*r*.60,up=12+Math.sin(a)*r*.48;highlight.push({x:cx+rightX*side,y:cy+rightY*side,z:base+76+up});}
+  worldPoly(commands,highlight,'#5c8a56');
+  const glint=[];
+  for(let i=0;i<12;i++){const a=i*Math.PI*2/12,side=-r*.34+Math.cos(a)*r*.24,up=22+Math.sin(a)*r*.18;glint.push({x:cx+rightX*side,y:cy+rightY*side,z:base+76+up});}
+  worldPoly(commands,glint,'rgba(164,190,111,.23)');
 }
 function terrainColor(h,x,y){
   const variation=Math.sin(x*.011+y*.017)*.025;
@@ -813,29 +920,32 @@ function terrainRect(commands,x,y,w,h,offset,color){
 function roadStrip(commands,a,b,width,offset,color,depthBias=0,lateral=0,crossfall=0){
   const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);if(len<.01||width<=0)return;
   const nx=-dy/len,ny=dx/len,half=width*.5;
-  const pieces=Math.max(1,Math.ceil(len/26));
+  const pieces=Math.max(1,Math.ceil(len/70));
   for(let i=0;i<pieces;i++){
     const t0=i/pieces,t1=(i+1)/pieces;
     const ax=a.x+dx*t0,ay=a.y+dy*t0,bx=a.x+dx*t1,by=a.y+dy*t1;
-    const za=terrainHeight(ax,ay)+offset,zb=terrainHeight(bx,by)+offset;
-    const p0={x:ax+nx*(lateral+half),y:ay+ny*(lateral+half),z:za-crossfall};
-    const p1={x:bx+nx*(lateral+half),y:by+ny*(lateral+half),z:zb-crossfall};
-    const p2={x:bx+nx*(lateral-half),y:by+ny*(lateral-half),z:zb+crossfall};
-    const p3={x:ax+nx*(lateral-half),y:ay+ny*(lateral-half),z:za+crossfall};
+    const x0=ax+nx*(lateral+half),y0=ay+ny*(lateral+half),x1=bx+nx*(lateral+half),y1=by+ny*(lateral+half);
+    const x2=bx+nx*(lateral-half),y2=by+ny*(lateral-half),x3=ax+nx*(lateral-half),y3=ay+ny*(lateral-half);
+    const p0={x:x0,y:y0,z:terrainHeight(x0,y0)+offset-crossfall};
+    const p1={x:x1,y:y1,z:terrainHeight(x1,y1)+offset-crossfall};
+    const p2={x:x2,y:y2,z:terrainHeight(x2,y2)+offset+crossfall};
+    const p3={x:x3,y:y3,z:terrainHeight(x3,y3)+offset+crossfall};
     worldPoly(commands,[p0,p1,p2,p3],color,null,1,depthBias);
   }
 }
 function roadCurbFace(commands,a,b,roadWidth,side){
   const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);if(len<.01)return;
   const nx=-dy/len,ny=dx/len,edge=side*(roadWidth*.5-1.8);
-  const pieces=Math.max(1,Math.ceil(len/26));
+  const pieces=Math.max(1,Math.ceil(len/70));
   for(let i=0;i<pieces;i++){
     const t0=i/pieces,t1=(i+1)/pieces;
     const ax=a.x+dx*t0,ay=a.y+dy*t0,bx=a.x+dx*t1,by=a.y+dy*t1;
     const za=terrainHeight(ax,ay),zb=terrainHeight(bx,by);
-    const lowA=za+0.8,lowB=zb+0.8,highA=za+2.5,highB=zb+2.5;
-    const p0={x:ax+nx*edge,y:ay+ny*edge,z:lowA};
-    const p1={x:bx+nx*edge,y:by+ny*edge,z:lowB};
+    const ex0=ax+nx*edge,ey0=ay+ny*edge,ex1=bx+nx*edge,ey1=by+ny*edge;
+    const edgeA=terrainHeight(ex0,ey0),edgeB=terrainHeight(ex1,ey1);
+    const lowA=edgeA+0.8,lowB=edgeB+0.8,highA=edgeA+2.5,highB=edgeB+2.5;
+    const p0={x:ex0,y:ey0,z:lowA};
+    const p1={x:ex1,y:ey1,z:lowB};
     const p2={...p1,z:highB},p3={...p0,z:highA};
     worldPoly(commands,[p0,p1,p2,p3],side<0?'#727a79':'#858b85',null,1,7);
   }
@@ -844,21 +954,9 @@ function roadSegmentVisible(a,b,c){
   const mx=(a.x+b.x)*.5,my=(a.y+b.y)*.5,base=terrainHeight(mx,my);
   const q=cameraPoint({x:mx,y:my,z:base+4.5},c);
   const reserved=inRect(mx,my,airport)||parks.some(p=>inRect(mx,my,p))||(mx>4100&&mx<4650&&my>1750&&my<2300);
-  // Test the actual road crown against terrain between camera and segment.
-  // Roads are emitted in a dedicated surface pass after the ground mesh, so
-  // this visibility test prevents that overlay pass from drawing through hills.
-  return !reserved&&q.d>-180&&q.d<5200&&Math.abs(q.r)<Math.max(520,q.d*1.9+180)
-    &&!terrainOccludes(mx,my,base+0.8,base+2.5,c);
-}
-function terrainOccludes(x,y,baseZ,topZ,c){
-  const dx=x-c.x,dy=y-c.y,d=Math.hypot(dx,dy);if(d<120)return false;
-  const steps=Math.min(22,Math.max(6,Math.ceil(d/170)));
-  for(let i=2;i<steps-1;i++){
-    const t=i/steps,px=c.x+dx*t,py=c.y+dy*t;
-    const rayZ=c.z+(topZ-c.z)*t;
-    if(terrainHeight(px,py)>rayZ+5)return true;
-  }
-  return false;
+  // Keep only broad frustum/distance rejection here. Per-pixel depth testing
+  // below decides whether terrain or a nearer road actually hides this piece.
+  return !reserved&&q.d>-180&&q.d<5200&&Math.abs(q.r)<Math.max(520,q.d*1.9+180);
 }
 function addRoadSurface(terrainCommands){
   const c=activeCamera;
@@ -867,7 +965,7 @@ function addRoadSurface(terrainCommands){
   // into separate ordered layers and composited AFTER this mesh; sorting flat
   // asphalt quads together with huge terrain triangles was the source of the
   // intermittent clipping/flicker seen while moving the camera.
-  const step=220;
+  const step=140;
   const x0=Math.max(0,Math.floor((c.x-3500)/step)*step),x1=Math.min(WORLD.w,Math.ceil((c.x+3500)/step)*step);
   const y0=Math.max(0,Math.floor((c.y-3500)/step)*step),y1=Math.min(WORLD.h,Math.ceil((c.y+3500)/step)*step);
   for(let x=x0;x<x1;x+=step)for(let y=y0;y<y1;y+=step){
@@ -902,7 +1000,7 @@ function addRoadSurface(terrainCommands){
       if(len<2)continue;
       // Subdivide long source segments so a crest or dip can hide the correct
       // short section rather than making an entire road span pop in/out.
-      const pieces=Math.max(1,Math.ceil(len/26));
+      const pieces=Math.max(1,Math.ceil(len/70));
       for(let j=0;j<pieces;j++){
         const t0=j/pieces,t1=(j+1)/pieces;
         const p0={x:a.x+dx*t0,y:a.y+dy*t0},p1={x:a.x+dx*t1,y:a.y+dy*t1};
@@ -983,27 +1081,19 @@ function drawFirstPersonOverlay(c){
 function render(){
   ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,cw,ch);
   const c=cameraState();activeCamera=c;camera.x=c.x;camera.y=c.y;
+  ensureDepthFrame();
   // Sky and distant atmospheric horizon.
   const sky=ctx.createLinearGradient(0,0,0,ch*.56);sky.addColorStop(0,'#69a0bd');sky.addColorStop(.62,'#a7c6ca');sky.addColorStop(1,'#d4d3b7');ctx.fillStyle=sky;ctx.fillRect(0,0,cw,ch);
   const horizon=ch*.405+c.pitch*WORLD_FOCAL();
   const ground=ctx.createLinearGradient(0,horizon,0,ch);ground.addColorStop(0,'#91a17f');ground.addColorStop(.35,'#718b69');ground.addColorStop(1,'#50634f');ctx.fillStyle=ground;ctx.fillRect(0,horizon,cw,ch-horizon);
   ctx.fillStyle='rgba(198,220,215,.28)';ctx.fillRect(0,horizon-8,cw,18);
 
-  // Pass 1: terrain mesh, sorted only against itself. Road surfaces are not
-  // depth-sorted against giant ground triangles; that caused the road flicker.
+  // Pass 1: terrain mesh seeds the shared per-pixel depth buffer.
   const terrainCommands=[];
-  const roadLayers=addRoadSurface(terrainCommands);
-  terrainCommands.sort((a,b)=>b.depth-a.depth);
-  for(const item of terrainCommands)item.draw();
+  addRoadSurface(terrainCommands);
 
-  // Pass 2: engineered surfaces over the terrain, in deliberate material order.
-  for(const layer of roadLayers){
-    layer.sort((a,b)=>b.depth-a.depth);
-    for(const item of layer)item.draw();
-  }
-
-  // Pass 3: vertical world objects. Fully hidden objects are rejected by the
-  // terrain line-of-sight test; visible models retain a far-to-near painter pass.
+  // Pass 2/3: the shared rasterizer has already depth-tested terrain and road
+  // surfaces; vertical objects are emitted into that same per-pixel buffer.
   const inView=(x,y,radius=100)=>{
     const q=cameraPoint({x,y,z:0},c);
     return q.d+radius>PROJECTION_NEAR&&q.d<5100&&Math.abs(q.r)<Math.max(500,q.d*1.85+radius);
@@ -1013,22 +1103,20 @@ function render(){
     const x=b.x+b.w/2,y=b.y+b.h/2;
     if(!inView(x,y,Math.max(b.w,b.h)))continue;
     const H=Math.max(42,b.levels*(b.kind==='tower'?38:29));
-    const top=Math.max(terrainHeight(b.x,b.y),terrainHeight(b.x+b.w,b.y),terrainHeight(b.x+b.w,b.y+b.h),terrainHeight(b.x,b.y+b.h))+H;
-    if(!terrainOccludes(x,y,terrainHeight(x,y),top,c))buildingCommands(objectCommands,b,c);
+    buildingCommands(objectCommands,b,c);
   }
   for(const t of trees){
     if(!inView(t.x,t.y,90))continue;
-    const base=terrainHeight(t.x,t.y);
-    if(!terrainOccludes(t.x,t.y,base,base+105,c))treeCommands(objectCommands,t,c);
+    treeCommands(objectCommands,t,c);
   }
   for(const v of vehicles){
     if(!inView(v.x,v.y,150))continue;
-    const base=terrainHeight(v.x,v.y);
-    const top=v.type==='plane'?base+v.alt+24:base+(v.type==='bus'?36:v.type==='truck'?41:v.type==='van'?29:24);
-    if(!terrainOccludes(v.x,v.y,base,top,c))vehicleCommands(objectCommands,v,c);
+    vehicleCommands(objectCommands,v,c);
   }
-  objectCommands.sort((a,b)=>b.depth-a.depth);
-  for(const item of objectCommands)item.draw();
+
+  // Composite the depth-tested world over the sky/atmosphere background.
+  // Draw order is no longer used for visibility; the pixel Z-buffer decides it.
+  finishDepthFrame();
 
   // Small moving cloud wisps and distant skyline glow.
   ctx.fillStyle='rgba(244,249,241,.12)';
