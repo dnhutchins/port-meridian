@@ -5905,7 +5905,7 @@ function nearbyVehicle() {
 function shouldOpenRailMenu() {
   if (!status.station || currentVehicle || riding || nearbyVehicle()) return false;
   if (W.doorAt(me.x, me.y, 16, me.z)) return false;
-  const target = status.campaign?.target;
+  const target = campaignRelayTarget();
   if (target && Math.hypot(target.x - me.x, target.y - me.y) <= (target.radius || 250)) return false;
   return true;
 }
