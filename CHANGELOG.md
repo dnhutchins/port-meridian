@@ -1,5 +1,16 @@
 # Changelog
 
+## v21.0 — The Blackout (transition branch)
+
+- Established separate campaign progression and regional power-network modules. The procedural world remains deterministic; campaign infrastructure state is stored separately by world seed.
+- Port Meridian begins in a blackout. The first objective is to reach the municipal relay and restore its emergency circuit. The relay powers emergency radio and limited workshop access, moves the civic district to emergency power and Old Town to partial power, and leaves transit and commercial feeders offline.
+- The regional plant is modeled as operational with power diverted to a concealed corporate destination. Those facts remain server-side and are not included in the normal client-facing power summary.
+- Campaign state persists in SQLite or the JSON fallback online, and in the browser's per-seed solo save.
+- Campaign mode retires races, getaways, derby, taxi, courier/diner delivery, hold-ups, and wanted stars from the default player path. The world, vehicles, people, interiors, repair/recovery, map, transit, aircraft, networking, and multiplayer foundations remain.
+- The client HUD communicates grid state and the current directive; the rendered world dims during blackout and brightens to emergency-power levels after relay restoration.
+- Protocol 43 and generator 34 remain unchanged: the binary snapshot format and procedural world fingerprint are not changed by this first slice.
+
+
 ## v20.4 — The Interceptor, tamed
 
 - **The Meridian Interceptor tops out at 2,048 km/h** (was 7,200).
