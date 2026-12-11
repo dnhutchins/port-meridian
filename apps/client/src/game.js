@@ -279,7 +279,9 @@ function updateRemoteVehicles(dt) {
     const lead = clamp(tNow - n.t, 0, .25), tx = n.x + Math.cos(n.a) * n.speed * lead, ty = n.y + Math.sin(n.a) * n.speed * lead;
     v.x += (tx - v.x) * k; v.y += (ty - v.y) * k; v.a = angleWrap(v.a + angleWrap(n.a - v.a) * k);
     v.speed = n.speed; v.vx = Math.cos(v.a) * v.speed; v.vy = Math.sin(v.a) * v.speed; v.air = n.air;
-    if (isAir(v.type)) v.alt += (n.z - (v.alt || 0)) * k;
+    if (isAir(v.type)) {   // (v20.3) eased in its true height (alt is over the land below the server's place for it, not ours)
+      const tz = groundZ(n.x, n.y) + n.z, g = groundZ(v.x, v.y); v.absZ = v.absZ === undefined || Math.abs(tz - v.absZ) > 400 ? tz : v.absZ + (tz - v.absZ) * k; v.alt = Math.max(0, v.absZ - g);
+    }
     else {
       v.z = v.z === undefined ? n.z : v.z + (n.z - v.z) * k;
       const so = surfaceOffset(v.x, v.y); v.surf = v.surf === undefined ? so : v.surf + (so - v.surf) * k;
@@ -326,7 +328,7 @@ function reconcileSelf(s) {
   for (const c of pendingCmds) { curQ = c.q; stepPlayer(me, c, c.dt, silentHooks); }
   const ax = v ? v.x : me.x, ay = v ? v.y : me.y, err = Math.hypot(bx - ax, by - ay);
   netStats.err = netStats.err * .9 + err * .1;
-  if (!hard && err < 300) { predOffset.x += bx - ax; predOffset.y += by - ay; }
+  if (!hard && err < Math.max(300, Math.abs(v ? v.speed || 0 : 0) * .12)) { predOffset.x += bx - ax; predOffset.y += by - ay; }   // (a fast aircraft's corrections are eased in too, not snapped)
   else { predOffset.x = predOffset.y = 0; if (hard) snapCamera(); }
   syncRefs();
 }
@@ -5082,7 +5084,7 @@ const camCarry={v:null,x:0,y:0,z:0};
 function updateCamera(dt){
   // (v20.2) carried along by a fast vehicle's own motion (the Interceptor does 2 km/s): the smoothing
   // below then only has the turns to follow, so the camera doesn't fall kilometres behind
-  {const v=viewVeh(),vz=v?(v.z??0)+(v.alt||0):0;
+  {const v=viewVeh(),vz=v?vehBaseRaw(v):0;   // (its true height: an aircraft's alt is over the land below it, and changes as that does)
     if(v&&camCarry.v===v){const w=smooth01((Math.abs(v.speed)-600)/1500);camera.x+=(v.x-camCarry.x)*w;camera.y+=(v.y-camCarry.y)*w;camera.z+=(vz-camCarry.z)*w;}
     camCarry.v=v;if(v){camCarry.x=v.x;camCarry.y=v.y;camCarry.z=vz;}}
   const pose=desiredCameraPose();
@@ -6489,10 +6491,16 @@ function updateSlowmo(dt) {
   if (slowmoT > 0) { slowmoT -= dt; timeScale += (.33 - timeScale) * (1 - Math.exp(-dt * 12)); }
   else timeScale += (1 - timeScale) * (1 - Math.exp(-dt * 6));
 }
+let predAlt = 0;
 function applyPredOffset(sign) {
   const v = me.vehicle, ox = predOffset.x * sign, oy = predOffset.y * sign;
   if (!ox && !oy) return;
-  if (v) { v.x += ox; v.y += oy; } else { me.x += ox; me.y += oy; }
+  if (v) {
+    // (v20.3) an aircraft's alt is over the land below it: shifted to where it's drawn, it keeps its
+    // true height (so a correction from the server doesn't bob it with the ground underneath)
+    if (isAir(v.type) && v.alt) { if (sign > 0) { predAlt = groundZ(v.x, v.y) - groundZ(v.x + ox, v.y + oy); v.alt += predAlt; } else { v.alt -= predAlt; predAlt = 0; } }
+    v.x += ox; v.y += oy;
+  } else { me.x += ox; me.y += oy; }
 }
 let stepMode = false;   // debug: __pm.step(dt) renders exactly one frame
 function frame(ts) {
