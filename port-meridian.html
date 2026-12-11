@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>PORT MERIDIAN — Open City</title>
+<style>
+  :root{--panel:rgba(9,15,24,.82);--line:rgba(255,255,255,.13);--muted:#91a1b5;--white:#f4f7fb;--cyan:#64e4e8;--gold:#f5c56b}
+  *{box-sizing:border-box} html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#0a111a;color:var(--white);font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+  canvas#game{position:absolute;inset:0;width:100%;height:100%;display:block;background:#718b67;cursor:crosshair}
+  .ui{position:absolute;inset:0;pointer-events:none}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:13px;box-shadow:0 12px 32px rgba(0,0,0,.28);backdrop-filter:blur(12px)}
+  .brand{position:absolute;left:18px;top:18px;padding:12px 15px;min-width:214px}
+  .brandline{display:flex;align-items:center;gap:9px;font-weight:850;letter-spacing:.15em;font-size:13px}
+  .brandmark{width:25px;height:25px;border-radius:8px;background:linear-gradient(135deg,#66e1e2,#2681a8);display:grid;place-items:center;color:#06141a;font-size:14px;font-weight:900;box-shadow:0 0 20px rgba(79,220,221,.25)}
+  .subtitle{font-size:9px;color:#8da0b6;letter-spacing:.2em;margin:4px 0 0 34px}
+  .district{margin-top:10px;padding-top:9px;border-top:1px solid var(--line);font-size:11px;color:#c7d2df;display:flex;justify-content:space-between;gap:14px}
+  .district strong{color:var(--cyan);font-weight:700}
+  .mapbox{position:absolute;right:18px;top:18px;width:204px;padding:9px}
+  .maphead{display:flex;justify-content:space-between;align-items:center;padding:1px 2px 7px;font-size:9px;letter-spacing:.18em;color:#a7b8ca;font-weight:800}
+  #minimap{width:184px;height:145px;display:block;border-radius:7px;background:#263b36;border:1px solid rgba(255,255,255,.1)}
+  .mapfoot{display:flex;justify-content:space-between;margin:7px 2px 0;font-size:9px;color:#899bad;letter-spacing:.08em}
+  .bottomleft{position:absolute;left:18px;bottom:18px;padding:11px 13px;width:246px}
+  .eyebrow{font-size:9px;letter-spacing:.18em;color:#91a4b8;font-weight:800;margin-bottom:8px}
+  .keys{display:grid;grid-template-columns:1fr 1fr;gap:7px 12px}
+  .keyrow{display:flex;align-items:center;gap:7px;font-size:10px;color:#c1ccd8;white-space:nowrap}
+  kbd{font-family:inherit;display:inline-grid;place-items:center;min-width:22px;height:20px;padding:0 5px;border:1px solid rgba(255,255,255,.22);border-bottom-width:2px;border-radius:5px;background:rgba(255,255,255,.07);font-size:9px;color:#eef6fb}
+  .bottomright{position:absolute;right:18px;bottom:18px;width:252px;padding:12px 14px}
+  .vehrow{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+  .vehname{font-size:15px;font-weight:800;letter-spacing:.02em}
+  .vehsub{font-size:9px;color:#91a4b8;letter-spacing:.13em;margin-top:3px;text-transform:uppercase}
+  .speed{text-align:right;font-weight:800;font-size:28px;line-height:1;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+  .speed small{font-size:9px;color:#94a6b8;letter-spacing:.1em;margin-left:3px}
+  .meter{height:4px;background:rgba(255,255,255,.1);border-radius:4px;margin-top:11px;overflow:hidden}
+  .meterfill{height:100%;width:0;background:linear-gradient(90deg,#42c8c9,#f4c66b);border-radius:4px;transition:width .12s}
+  .radio{display:flex;align-items:center;gap:9px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+  .radioicon{width:28px;height:28px;border-radius:8px;background:rgba(100,228,232,.12);color:var(--cyan);display:grid;place-items:center;font-size:14px}
+  .radiotext{min-width:0;flex:1}.station{font-size:11px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.track{font-size:9px;color:#92a4b8;margin-top:2px}
+  .radiobutton{pointer-events:auto;border:1px solid var(--line);background:rgba(255,255,255,.07);color:#dce8f1;border-radius:7px;width:26px;height:25px;cursor:pointer;font-size:12px}
+  .radiobutton:hover{background:rgba(255,255,255,.15)}
+  .toast{position:absolute;left:50%;bottom:28px;transform:translate(-50%,14px);opacity:0;padding:9px 14px;border-radius:9px;background:rgba(8,14,22,.9);border:1px solid rgba(255,255,255,.16);font-size:11px;color:#e7eff7;letter-spacing:.02em;transition:opacity .2s,transform .2s;white-space:nowrap}
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+  .objective{position:absolute;left:50%;top:18px;transform:translateX(-50%);padding:8px 13px;font-size:10px;color:#ced9e5;letter-spacing:.08em}
+  .objective b{color:var(--gold)}
+  .overlay{position:absolute;inset:0;display:grid;place-items:center;background:linear-gradient(135deg,rgba(5,11,18,.84),rgba(8,17,26,.69));backdrop-filter:blur(8px);pointer-events:auto;transition:opacity .35s}
+  .overlay.hidden{opacity:0;pointer-events:none}
+  .intro{width:min(560px,calc(100vw - 34px));padding:34px 36px 29px;border:1px solid rgba(255,255,255,.18);border-radius:20px;background:linear-gradient(145deg,rgba(19,31,43,.96),rgba(10,18,28,.96));box-shadow:0 28px 90px rgba(0,0,0,.5);position:relative;overflow:hidden}
+  .intro:after{content:"";position:absolute;width:330px;height:330px;right:-180px;top:-180px;border-radius:50%;background:radial-gradient(circle,rgba(83,213,218,.18),transparent 68%);pointer-events:none}
+  .intro-kicker{font-size:10px;letter-spacing:.28em;font-weight:800;color:var(--cyan)}
+  h1{font-size:clamp(34px,7vw,54px);line-height:.95;letter-spacing:-.065em;margin:13px 0 12px;font-weight:900}
+  .intro p{color:#aebdcb;font-size:13px;line-height:1.65;max-width:430px;margin:0 0 20px}
+  .featuregrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:18px 0 22px}
+  .feature{border:1px solid rgba(255,255,255,.1);border-radius:9px;padding:9px 10px;background:rgba(255,255,255,.035);font-size:10px;color:#c7d3df}
+  .feature b{display:block;color:#f3f7fb;font-size:11px;margin-bottom:3px}
+  .start{border:0;border-radius:9px;padding:13px 18px;background:linear-gradient(90deg,#6de5e2,#4db6c7);color:#061a20;font-weight:900;font-size:11px;letter-spacing:.14em;cursor:pointer;box-shadow:0 8px 24px rgba(74,204,211,.18)}
+  .start:hover{filter:brightness(1.08);transform:translateY(-1px)}
+  .footnote{font-size:9px;color:#6f8295;margin-top:16px;letter-spacing:.05em}
+  .pausecard{text-align:center;width:min(360px,calc(100vw - 34px));padding:28px;border-radius:16px;background:rgba(11,19,29,.96);border:1px solid var(--line)}
+  .pausecard h2{margin:0 0 8px;font-size:28px;letter-spacing:-.04em}.pausecard p{font-size:11px;color:#9babbc;margin:0 0 18px}
+  .smallbtn{pointer-events:auto;background:rgba(255,255,255,.08);border:1px solid var(--line);color:#eff6fb;border-radius:8px;padding:10px 15px;font-size:10px;font-weight:800;letter-spacing:.12em;cursor:pointer}
+  .smallbtn:hover{background:rgba(255,255,255,.14)}
+  .cornerhint{position:absolute;right:18px;top:183px;color:rgba(226,238,247,.58);font-size:9px;letter-spacing:.12em;text-align:right;line-height:1.7}
+  @media(max-width:700px){.brand{left:10px;top:10px;min-width:0;padding:9px 11px}.subtitle,.district{display:none}.mapbox{right:10px;top:10px;width:148px;padding:7px}#minimap{width:130px;height:104px}.maphead{font-size:8px}.mapfoot{font-size:8px}.bottomleft{left:10px;bottom:10px;width:200px;padding:9px}.keys{gap:5px}.keyrow{font-size:9px}.bottomright{right:10px;bottom:10px;width:210px;padding:10px}.toast{bottom:150px}.objective{top:120px}.cornerhint{display:none}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div class="ui">
+  <div class="brand panel">
+    <div class="brandline"><span class="brandmark">◆</span><span>PORT MERIDIAN</span></div>
+    <div class="subtitle">A CITY THAT DOESN'T SLEEP</div>
+    <div class="district"><span id="districtName">OLD TOWN</span><strong id="clock">14:32</strong></div>
+  </div>
+  <div class="mapbox panel">
+    <div class="maphead"><span>LOCAL AREA</span><span>PM&nbsp; / &nbsp;N</span></div>
+    <canvas id="minimap" width="368" height="290"></canvas>
+    <div class="mapfoot"><span>PORT MERIDIAN</span><span id="mapCoords">—</span></div>
+  </div>
+  <div class="objective panel"><b>FREE ROAM</b>&nbsp;&nbsp; Explore the city. Find a ride. Make your own route.</div>
+  <div class="cornerhint">E&nbsp; ENTER / EXIT<br>R&nbsp; CHANGE RADIO<br>F&nbsp; FULLSCREEN</div>
+  <div class="bottomleft panel">
+    <div class="eyebrow">FIELD CONTROLS</div>
+    <div class="keys" id="controlList">
+      <div class="keyrow"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>Move / steer</span></div>
+      <div class="keyrow"><kbd>E</kbd><span>Enter / exit</span></div>
+      <div class="keyrow"><kbd>SHIFT</kbd><span>Run / handbrake</span></div>
+      <div class="keyrow"><kbd>R</kbd><span>Next station</span></div>
+      <div class="keyrow"><kbd>M</kbd><span>Radio mute</span></div>
+      <div class="keyrow"><kbd>SPACE</kbd><span id="spaceHint">Climb (plane)</span></div>
+      <div class="keyrow"><kbd>X</kbd><span>Descend (plane)</span></div>
+      <div class="keyrow"><kbd>ESC</kbd><span>Pause</span></div>
+    </div>
+  </div>
+  <div class="bottomright panel">
+    <div class="vehrow">
+      <div><div class="vehname" id="vehName">ON FOOT</div><div class="vehsub" id="vehSub">PEDESTRIAN · EXPLORE</div></div>
+      <div class="speed" id="speedReadout">0<small>KM/H</small></div>
+    </div>
+    <div class="meter"><div class="meterfill" id="speedMeter"></div></div>
+    <div class="radio">
+      <div class="radioicon">♫</div>
+      <div class="radiotext"><div class="station" id="stationName">MERIDIAN FM</div><div class="track" id="stationGenre">Low-key beats · ON AIR</div></div>
+      <button class="radiobutton" id="prevStation" title="Previous station">‹</button>
+      <button class="radiobutton" id="nextStation" title="Next station">›</button>
+    </div>
+  </div>
+  <div class="toast" id="toast">Welcome to Port Meridian.</div>
+  <div class="overlay" id="startOverlay">
+    <div class="intro">
+      <div class="intro-kicker">WELCOME TO THE COAST</div>
+      <h1>PORT<br>MERIDIAN.</h1>
+      <p>A sprawling waterfront city of glass towers, quiet neighborhoods, busy avenues and a little airport out by the bay. Walk the streets, borrow a set of wheels, or take the scenic route from above.</p>
+      <div class="featuregrid">
+        <div class="feature"><b>01 / OPEN CITY</b>Explore a large, hand-built urban map.</div>
+        <div class="feature"><b>02 / GET AROUND</b>Cars, pickups, trucks, buses and a plane.</div>
+        <div class="feature"><b>03 / THE AIRWAVES</b>Three original procedural radio stations.</div>
+        <div class="feature"><b>04 / YOUR VIEW</b>Minimap, speed readout and vehicle HUD.</div>
+      </div>
+      <button class="start" id="startButton">ENTER THE CITY&nbsp; →</button>
+      <div class="footnote">WASD TO MOVE / E TO ENTER VEHICLES / R TO TUNE THE RADIO / ESC TO PAUSE</div>
+    </div>
+  </div>
+  <div class="overlay hidden" id="pauseOverlay">
+    <div class="pausecard"><div class="intro-kicker">PORT MERIDIAN</div><h2>PAUSED</h2><p>The city can wait. Your radio can't.</p><button class="smallbtn" id="resumeButton">BACK TO THE CITY</button></div>
+  </div>
+</div>
+<script>
+(() => {
+'use strict';
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const mini = document.getElementById('minimap');
+const mctx = mini.getContext('2d');
+const $ = id => document.getElementById(id);
+const WORLD = {w:6400,h:5200};
+const ROAD_W = 104, STEP = 500;
+let cw=innerWidth,ch=innerHeight,dpr=Math.min(devicePixelRatio||1,2);
+let last=0, running=false, paused=false, gameStarted=false, elapsed=0;
+let camera={x:3200,y:2600}, toastTimer=0;
+let keys=Object.create(null);
+const randSeed = 20261130;
+function rngFactory(seed){let s=seed>>>0;return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296;};}
+const rand=rngFactory(randSeed);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const roadXs=Array.from({length:12},(_,i)=>250+i*STEP);
+const roadYs=Array.from({length:10},(_,i)=>250+i*STEP);
+const buildings=[],trees=[],props=[],vehicles=[];
+const parks=[{x:3000,y:1500,w:1000,h:1000,name:'HARBOR PARK'},{x:4500,y:3000,w:500,h:1000,name:'EAST GARDENS'}];
+const airport={x:550,y:560,w:1650,h:1000};
+function inRect(x,y,r,pad=0){return x>=r.x-pad&&x<=r.x+r.w+pad&&y>=r.y-pad&&y<=r.y+r.h+pad;}
+function nearRect(x,y,r,pad=0){return inRect(x,y,{x:r.x,y:r.y,w:r.w,h:r.h},pad);}
+function overlapsReserved(x,y,w,h){
+  const r={x,y,w,h};
+  if(x<airport.x+airport.w&&x+w>airport.x&&y<airport.y+airport.h&&y+h>airport.y)return true;
+  if(parks.some(p=>x<p.x+p.w&&x+w>p.x&&y<p.y+p.h&&y+h>p.y))return true;
+  // civic plaza / stadium grounds
+  if(x<4650&&x+w>4100&&y<2300&&y+h>1750)return true;
+  return false;
+}
+function roadXNearest(x){return roadXs.reduce((a,b)=>Math.abs(b-x)<Math.abs(a-x)?b:a,roadXs[0]);}
+function roadYNearest(y){return roadYs.reduce((a,b)=>Math.abs(b-y)<Math.abs(a-y)?b:a,roadYs[0]);}
+function buildCity(){
+  const palettes=['#78858a','#8c9694','#9a8d7d','#6f8289','#a19a8c','#727c80','#8a887e','#67777a'];
+  for(let ix=0;ix<roadXs.length-1;ix++) for(let iy=0;iy<roadYs.length-1;iy++){
+    const x=roadXs[ix]+ROAD_W/2+12,y=roadYs[iy]+ROAD_W/2+12,w=STEP-ROAD_W-24,h=STEP-ROAD_W-24;
+    if(overlapsReserved(x,y,w,h)) continue;
+    const downtown = x>2050&&x<4200&&y>1750&&y<3700;
+    const industrial = x<2050&&y>3000;
+    const lotCount=1+Math.floor(rand()*(downtown?3:2));
+    for(let n=0;n<lotCount;n++){
+      let bw,bh,bx,by;
+      if(lotCount===1){bw=w*(.55+rand()*.25);bh=h*(.55+rand()*.25);}
+      else {bw=w*(.3+rand()*.28);bh=h*(.3+rand()*.28);}
+      bx=x+18+rand()*Math.max(2,w-bw-36);by=y+18+rand()*Math.max(2,h-bh-36);
+      if(overlapsReserved(bx,by,bw,bh))continue;
+      const height=(downtown?2.2:1)*(0.5+rand()*1.8);
+      buildings.push({x:bx,y:by,w:bw,h:bh,color:palettes[Math.floor(rand()*palettes.length)],levels:Math.round(height*3)+1,roof:rand(),kind:industrial?'warehouse':(downtown?'tower':'block')});
+    }
+    // Small planted courtyards.
+    if(rand()>.52){for(let j=0;j<3;j++){trees.push({x:x+35+rand()*(w-70),y:y+35+rand()*(h-70),r:9+rand()*8});}}
+  }
+  // Roadside trees and street furniture.
+  for(let i=0;i<120;i++){
+    const rx=roadXs[Math.floor(rand()*roadXs.length)],ry=roadYs[Math.floor(rand()*roadYs.length)];
+    const alongX=rand()>.5;
+    const x=alongX?rx+(rand()-.5)*320:rx+(rand()>.5?1:-1)*76;
+    const y=alongX?ry+(rand()>.5?1:-1)*76:ry+(rand()-.5)*320;
+    if(x>0&&y>0&&x<WORLD.w&&y<WORLD.h&&!inRect(x,y,airport)) props.push({x,y,kind:rand()>.5?'lamp':'hydrant'});
+  }
+}
+function districtAt(x,y){
+  if(inRect(x,y,airport))return 'MERIDIAN AIRFIELD';
+  if(x>5600)return 'THE WATERFRONT';
+  if(x<2100&&y>2800)return 'IRONWORKS';
+  if(x>2000&&x<4300&&y>1700&&y<3700)return 'DOWNTOWN';
+  if(x>2850&&x<4200&&y>1450&&y<2600)return 'HARBOR PARK';
+  if(y<1500)return 'NORTH SHORE';
+  if(x>4300)return 'EAST MERIDIAN';
+  return 'OLD TOWN';
+}
+const TYPES={
+  compact:{label:'Compact',class:'CITY CAR',max:290,acc:235,turn:2.55,mass:1,color:'#d6dce0',length:42,width:23},
+  sport:{label:'Sports Coupe',class:'SPORT',max:410,acc:330,turn:2.9,mass:.8,color:'#e36a50',length:47,width:23},
+  pickup:{label:'Pickup',class:'PICKUP TRUCK',max:270,acc:205,turn:2.05,mass:1.25,color:'#c79b5c',length:49,width:25},
+  van:{label:'Delivery Van',class:'VAN',max:255,acc:190,turn:1.95,mass:1.35,color:'#e9e2d1',length:51,width:26},
+  truck:{label:'Box Truck',class:'HEAVY TRUCK',max:205,acc:135,turn:1.45,mass:2.2,color:'#7ca8a0',length:68,width:29},
+  bus:{label:'City Bus',class:'TRANSIT',max:190,acc:125,turn:1.25,mass:2.6,color:'#d6b25c',length:76,width:30},
+  plane:{label:'Meridian Airliner',class:'SINGLE-ENGINE AIRCRAFT',max:520,acc:170,turn:1.15,mass:1.5,color:'#e2e7e8',length:72,width:62}
+};
+function addVehicle(type,x,y,a=0,parked=true){const spec=TYPES[type];const v={type,x,y,a,speed:0,alt:0,parked,occupied:false,color:spec.color,damage:0};vehicles.push(v);return v;}
+function seedVehicles(){
+  const kinds=['compact','compact','sport','pickup','van','truck','bus'];
+  for(let i=0;i<66;i++){
+    const vertical=rand()>.5;
+    const rx=roadXs[1+Math.floor(rand()*(roadXs.length-2))],ry=roadYs[1+Math.floor(rand()*(roadYs.length-2))];
+    let x,y,a;
+    if(vertical){x=rx+(rand()>.5?1:-1)*(ROAD_W/2+35);y=ry+100+rand()*300;a=Math.PI/2;}
+    else{x=rx+100+rand()*300;y=ry+(rand()>.5?1:-1)*(ROAD_W/2+35);a=0;}
+    if(inRect(x,y,airport)||parks.some(p=>inRect(x,y,p)))continue;
+    const kind=kinds[Math.floor(rand()*kinds.length)];
+    const v=addVehicle(kind,x,y,a,true);v.color=['#e0e4e0','#b5c2c2','#d16b58','#5c8490','#d3b66e','#738b82','#a2a5ab'][Math.floor(rand()*7)];
+  }
+  // Small waterfront parking row and industrial yard vehicles.
+  for(let i=0;i<8;i++)addVehicle(i%3===0?'truck':'van',4800+i*75,3900+(i%2)*65,0,true);
+  // The plane is deliberately parked on the airfield runway.
+  addVehicle('plane',1320,875,0,true);
+}
+buildCity();seedVehicles();
+const player={x:3260,y:2830,a:-Math.PI/2};
+let currentVehicle=null;
+function toast(msg){const el=$('toast');el.textContent=msg;el.classList.add('show');toastTimer=2.4;}
+function nearestVehicle(){let best=null,bd=94;for(const v of vehicles){if(v.type==='plane'&&v.alt>10)continue;const d=dist(player,v);if(d<bd){best=v;bd=d;}}return best;}
+function enterExit(){
+  if(currentVehicle){
+    const v=currentVehicle;
+    if(v.type==='plane'&&v.alt>12){toast('Land the aircraft before exiting.');return;}
+    if(Math.abs(v.speed)>38){toast('Slow down before getting out.');return;}
+    const side={x:Math.cos(v.a+Math.PI/2)*48,y:Math.sin(v.a+Math.PI/2)*48};
+    player.x=clamp(v.x+side.x,30,WORLD.w-30);player.y=clamp(v.y+side.y,30,WORLD.h-30);player.a=v.a;
+    v.occupied=false;v.parked=false;currentVehicle=null;toast('Back on foot.');updateVehicleHUD();return;
+  }
+  const v=nearestVehicle();
+  if(!v){toast('No vehicle nearby.');return;}
+  if(Math.abs(v.speed)>25){toast('Wait for the vehicle to stop.');return;}
+  currentVehicle=v;v.occupied=true;v.parked=false;player.x=v.x;player.y=v.y;player.a=v.a;
+  toast(v.type==='plane'?'Aircraft ready. Build speed, then hold SPACE to climb.':`You got into a ${TYPES[v.type].label}.`);updateVehicleHUD();
+}
+function rectHitsBuilding(x,y,halfL=12,halfW=10){
+  for(const b of buildings){
+    if(x<b.x- halfL-5||x>b.x+b.w+halfL+5||y<b.y-halfL-5||y>b.y+b.h+halfL+5)continue;
+    // Oriented vehicles use a conservative circle against building boxes.
+    const cx=clamp(x,b.x,b.x+b.w),cy=clamp(y,b.y,b.y+b.h);
+    if(Math.hypot(x-cx,y-cy)<Math.max(halfL,halfW)*.78)return true;
+  }
+  return false;
+}
+function updatePlayer(dt){
+  const f=(keys.KeyW?1:0)-(keys.KeyS?1:0),turn=(keys.KeyD?1:0)-(keys.KeyA?1:0);
+  if(currentVehicle){
+    const v=currentVehicle,s=TYPES[v.type];
+    if(v.type==='plane'){
+      if(f>0)v.speed=clamp(v.speed+s.acc*dt,0,s.max);else if(f<0)v.speed=clamp(v.speed-260*dt,-45,s.max);
+      v.speed*=Math.pow(keys.Space?.999:.998,dt*60);
+      const steerFactor=.25+Math.min(1,Math.abs(v.speed)/190)*.75;
+      v.a+=turn*s.turn*steerFactor*dt*(v.speed<0?-1:1);
+      if(keys.Space&&v.speed>110)v.alt=clamp(v.alt+85*dt,0,230);
+      if(keys.KeyX||keys.ControlLeft||keys.ControlRight)v.alt=clamp(v.alt-95*dt,0,230);
+      else if(v.alt>0&&!keys.Space)v.alt=clamp(v.alt-10*dt,0,230);
+      const nx=v.x+Math.cos(v.a)*v.speed*dt,ny=v.y+Math.sin(v.a)*v.speed*dt;
+      if(v.alt<36&&rectHitsBuilding(nx,ny,32,25)){v.speed*= -.22;v.damage+=.1;toast('Careful — the aircraft needs room.');}else{v.x=clamp(nx,25,v.alt>35?WORLD.w-25:5775);v.y=clamp(ny,25,WORLD.h-25);}
+      if(v.alt>0&&v.speed<90)v.alt=Math.max(0,v.alt-38*dt);
+    }else{
+      if(f>0)v.speed=clamp(v.speed+s.acc*dt, -70,s.max);
+      else if(f<0)v.speed=clamp(v.speed- s.acc*1.28*dt,-95,s.max);
+      else v.speed*=Math.pow(keys.ShiftLeft?.965:.982,dt*60);
+      if(keys.ShiftLeft&&Math.abs(v.speed)>60)v.speed*=Math.pow(.88,dt*60);
+      if(keys.Space)v.speed*=Math.pow(.88,dt*60);
+      const steer=.24+Math.min(1,Math.abs(v.speed)/150)*.76;
+      v.a+=turn*s.turn*steer*dt*(v.speed<0?-1:1);
+      const nx=v.x+Math.cos(v.a)*v.speed*dt,ny=v.y+Math.sin(v.a)*v.speed*dt;
+      if(rectHitsBuilding(nx,ny,s.length*.42,s.width*.45)){v.speed*= -.18;toast('Blocked. Find another way.');}
+      else{v.x=clamp(nx,20,v.type==='plane'&&v.alt>35?WORLD.w-20:5775);v.y=clamp(ny,20,WORLD.h-20);}
+    }
+    player.x=v.x;player.y=v.y;player.a=v.a;
+  }else{
+    const speed=keys.ShiftLeft?250:158;
+    const dx=((keys.KeyD?1:0)-(keys.KeyA?1:0))*speed*dt;
+    const dy=((keys.KeyS?1:0)-(keys.KeyW?1:0))*speed*dt;
+    const mag=Math.hypot(dx,dy)||1;
+    const nx=player.x+dx/Math.max(1,mag/ (speed*dt||1));
+    const ny=player.y+dy/Math.max(1,mag/ (speed*dt||1));
+    if(dx||dy)player.a=Math.atan2(dy,dx);
+    if(!rectHitsBuilding(nx,ny,9,8)){player.x=clamp(nx,18,5775);player.y=clamp(ny,18,WORLD.h-18);}
+  }
+}
+function updateVehicleHUD(){
+  const v=currentVehicle;
+  if(!v){$('vehName').textContent='ON FOOT';$('vehSub').textContent='PEDESTRIAN · EXPLORE';$('spaceHint').textContent='Climb (plane)';return;}
+  $('vehName').textContent=TYPES[v.type].label.toUpperCase();$('vehSub').textContent=TYPES[v.type].class;
+  $('spaceHint').textContent=v.type==='plane'?'Climb':'Handbrake';
+}
+function resize(){cw=innerWidth;ch=innerHeight;dpr=Math.min(devicePixelRatio||1,2);canvas.width=Math.floor(cw*dpr);canvas.height=Math.floor(ch*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);}
+addEventListener('resize',resize);resize();
+function visible(x,y,pad=100){return x>camera.x-cw/2-pad&&x<camera.x+cw/2+pad&&y>camera.y-ch/2-pad&&y<camera.y+ch/2+pad;}
+function drawRoads(){
+  ctx.fillStyle='#78906e';ctx.fillRect(0,0,WORLD.w,WORLD.h);
+  // Coastal water and seawall.
+  ctx.fillStyle='#315b68';ctx.fillRect(5820,0,WORLD.w-5820,WORLD.h);
+  ctx.fillStyle='#4c777c';ctx.fillRect(5795,0,25,WORLD.h);
+  for(let y=60;y<WORLD.h;y+=95){ctx.fillStyle='rgba(205,231,220,.12)';ctx.fillRect(5840,y,500,2);}
+  // Park ground.
+  for(const p of parks){ctx.fillStyle='#73976d';ctx.fillRect(p.x,p.y,p.w,p.h);ctx.fillStyle='rgba(234,220,164,.32)';ctx.fillRect(p.x+55,p.y+55,p.w-110,13);ctx.fillRect(p.x+55,p.y+55,13,p.h-110);ctx.fillStyle='rgba(39,92,73,.2)';ctx.fillRect(p.x+120,p.y+125,p.w-240,p.h-250);}
+  // Civic square.
+  ctx.fillStyle='#a3a99d';ctx.fillRect(4100,1750,550,550);ctx.fillStyle='#89968a';ctx.fillRect(4160,1810,430,430);ctx.fillStyle='#bac0ad';ctx.beginPath();ctx.arc(4375,2025,72,0,Math.PI*2);ctx.fill();
+  // Airport apron, runway and taxiway.
+  ctx.fillStyle='#858d8b';ctx.fillRect(airport.x,airport.y,airport.w,airport.h);
+  ctx.fillStyle='#303a3e';ctx.fillRect(650,790,1450,170);
+  ctx.fillStyle='#d9dcd3';ctx.fillRect(685,812,1380,3);ctx.fillRect(685,935,1380,3);
+  for(let x=720;x<2050;x+=85){ctx.fillStyle='#e9e8d9';ctx.fillRect(x,868,42,5);}
+  ctx.fillStyle='#40494a';ctx.fillRect(785,1010,1230,72);ctx.fillStyle='#b7c2ba';ctx.fillRect(790,1044,1218,3);
+  ctx.fillStyle='#b4b9b2';ctx.fillRect(600,1120,470,230);ctx.fillStyle='#737f7e';ctx.fillRect(640,1160,390,145);
+  ctx.fillStyle='#c0c7bd';ctx.fillRect(1100,1165,310,155);ctx.fillStyle='#657b80';ctx.fillRect(1125,1190,260,105);
+  // Industrial yard apron.
+  ctx.fillStyle='#9a9b8d';ctx.fillRect(300,3650,1250,950);
+  // Streets.
+  ctx.fillStyle='#4a5153';
+  for(const x of roadXs)ctx.fillRect(x-ROAD_W/2,0,ROAD_W,WORLD.h);
+  for(const y of roadYs)ctx.fillRect(0,y-ROAD_W/2,WORLD.w,ROAD_W);
+  // Curb / sidewalk lips.
+  ctx.strokeStyle='rgba(219,220,201,.25)';ctx.lineWidth=2;
+  for(const x of roadXs){ctx.beginPath();ctx.moveTo(x-ROAD_W/2+2,0);ctx.lineTo(x-ROAD_W/2+2,WORLD.h);ctx.moveTo(x+ROAD_W/2-2,0);ctx.lineTo(x+ROAD_W/2-2,WORLD.h);ctx.stroke();}
+  for(const y of roadYs){ctx.beginPath();ctx.moveTo(0,y-ROAD_W/2+2);ctx.lineTo(WORLD.w,y-ROAD_W/2+2);ctx.moveTo(0,y+ROAD_W/2-2);ctx.lineTo(WORLD.w,y+ROAD_W/2-2);ctx.stroke();}
+  // Lane dashes, clipped naturally by world viewport.
+  ctx.strokeStyle='rgba(232,225,190,.42)';ctx.lineWidth=2;ctx.setLineDash([24,24]);
+  for(const x of roadXs){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,WORLD.h);ctx.stroke();}
+  for(const y of roadYs){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(WORLD.w,y);ctx.stroke();}
+  ctx.setLineDash([]);
+  // Crosswalk strips at major intersections.
+  ctx.fillStyle='rgba(238,238,218,.45)';
+  for(const x of roadXs)for(const y of roadYs){
+    if(!visible(x,y,80)||inRect(x,y,airport))continue;
+    for(let i=-3;i<=3;i++){ctx.fillRect(x-ROAD_W/2+8+i*10,y-ROAD_W/2+5,5,20);ctx.fillRect(x-ROAD_W/2+8+i*10,y+ROAD_W/2-25,5,20);ctx.fillRect(x-ROAD_W/2+5,y-ROAD_W/2+8+i*10,20,5);ctx.fillRect(x+ROAD_W/2-25,y-ROAD_W/2+8+i*10,20,5);}
+  }
+  // Airfield is layered above the road grid: broad apron, runway, taxiway and terminal.
+  ctx.fillStyle='#858d8b';ctx.fillRect(airport.x,airport.y,airport.w,airport.h);
+  ctx.fillStyle='#303a3e';ctx.fillRect(650,790,1450,170);
+  ctx.fillStyle='#d9dcd3';ctx.fillRect(685,812,1380,3);ctx.fillRect(685,935,1380,3);
+  for(let x=720;x<2050;x+=85){ctx.fillStyle='#e9e8d9';ctx.fillRect(x,868,42,5);}
+  ctx.fillStyle='#40494a';ctx.fillRect(785,1010,1230,72);ctx.fillStyle='#b7c2ba';ctx.fillRect(790,1044,1218,3);
+  ctx.fillStyle='#b4b9b2';ctx.fillRect(600,1120,470,230);ctx.fillStyle='#737f7e';ctx.fillRect(640,1160,390,145);
+  ctx.fillStyle='#c0c7bd';ctx.fillRect(1100,1165,310,155);ctx.fillStyle='#657b80';ctx.fillRect(1125,1190,260,105);
+}
+function drawBuildings(){
+  for(const b of buildings){if(!visible(b.x+b.w/2,b.y+b.h/2,Math.max(b.w,b.h)))continue;
+    ctx.fillStyle='rgba(0,0,0,.23)';ctx.fillRect(b.x+9,b.y+10,b.w,b.h);
+    ctx.fillStyle='#4e595b';ctx.fillRect(b.x-4,b.y-4,b.w+8,b.h+8);
+    ctx.fillStyle=b.color;ctx.fillRect(b.x,b.y,b.w,b.h);
+    ctx.fillStyle='rgba(255,255,255,.13)';ctx.fillRect(b.x+4,b.y+4,b.w-8,4);ctx.fillRect(b.x+4,b.y+4,4,b.h-8);
+    ctx.fillStyle='rgba(25,37,42,.22)';ctx.fillRect(b.x+b.w-8,b.y+8,4,b.h-16);ctx.fillRect(b.x+8,b.y+b.h-8,b.w-16,4);
+    // Rooftop equipment and skylights.
+    if(b.w>90&&b.h>75){ctx.fillStyle='rgba(35,48,53,.2)';ctx.fillRect(b.x+b.w*.23,b.y+b.h*.24,b.w*.36,b.h*.22);ctx.fillStyle='rgba(224,230,220,.16)';ctx.fillRect(b.x+b.w*.27,b.y+b.h*.28,b.w*.28,4);}
+    if(b.levels>5){ctx.fillStyle='rgba(35,48,53,.25)';ctx.fillRect(b.x+b.w*.62,b.y+b.h*.18,b.w*.22,b.h*.26);}
+  }
+}
+function drawTrees(){
+  for(const t of trees){if(!visible(t.x,t.y,30))continue;ctx.fillStyle='rgba(0,0,0,.18)';ctx.beginPath();ctx.arc(t.x+4,t.y+5,t.r,0,Math.PI*2);ctx.fill();ctx.fillStyle='#3d684b';ctx.beginPath();ctx.arc(t.x,t.y,t.r,0,Math.PI*2);ctx.fill();ctx.fillStyle='#6b9862';ctx.beginPath();ctx.arc(t.x-3,t.y-3,t.r*.6,0,Math.PI*2);ctx.fill();}
+  for(const p of props){if(!visible(p.x,p.y,20))continue;ctx.fillStyle=p.kind==='lamp'?'#d4caa1':'#bb6753';ctx.beginPath();ctx.arc(p.x,p.y,3,0,Math.PI*2);ctx.fill();}
+}
+function drawLabels(){
+  const labels=[['MERIDIAN AIRFIELD',1380,690],['HARBOR PARK',3500,1970],['IRONWORKS',1100,3450],['CIVIC CENTER',4375,1710],['EAST PIER',5480,2450],['OLD TOWN',1800,2200],['DOWNTOWN',3150,1850]];
+  ctx.textAlign='center';ctx.font='800 20px system-ui';
+  for(const [s,x,y] of labels){if(!visible(x,y,100))continue;ctx.fillStyle='rgba(10,22,25,.27)';ctx.fillText(s,x+1,y+2);ctx.fillStyle='rgba(236,241,220,.55)';ctx.fillText(s,x,y);}
+  ctx.textAlign='left';
+}
+function drawVehicle(v){
+  if(!visible(v.x,v.y,100))return;
+  const spec=TYPES[v.type],isPlane=v.type==='plane';
+  ctx.save();ctx.translate(v.x,v.y);ctx.rotate(v.a);
+  if(isPlane){
+    const shadowY=v.alt*.12;ctx.fillStyle=`rgba(0,0,0,${.2-Math.min(.12,v.alt/2000)})`;ctx.beginPath();ctx.ellipse(0,shadowY+15,38,18,0,0,Math.PI*2);ctx.fill();
+    ctx.save();ctx.translate(0,-v.alt*.09);ctx.fillStyle='#647278';ctx.beginPath();ctx.moveTo(-26,-5);ctx.lineTo(-5,-8);ctx.lineTo(-8,-30);ctx.lineTo(1,-32);ctx.lineTo(9,-8);ctx.lineTo(28,-4);ctx.lineTo(30,4);ctx.lineTo(7,8);ctx.lineTo(1,26);ctx.lineTo(-7,27);ctx.lineTo(-5,8);ctx.lineTo(-27,5);ctx.closePath();ctx.fill();
+    ctx.fillStyle=v.color;ctx.beginPath();ctx.moveTo(-34,0);ctx.lineTo(-9,-5);ctx.lineTo(-5,-10);ctx.lineTo(26,-4);ctx.lineTo(36,0);ctx.lineTo(26,4);ctx.lineTo(-5,10);ctx.lineTo(-9,5);ctx.closePath();ctx.fill();ctx.fillStyle='#315969';ctx.fillRect(2,-4,11,8);ctx.fillStyle='#d9eff0';ctx.fillRect(25,-2,6,4);ctx.restore();
+  }else{
+    const l=spec.length,w=spec.width;
+    ctx.fillStyle='rgba(0,0,0,.28)';roundRect(ctx,-l/2+3,-w/2+5,l,w,6);ctx.fill();
+    // Wheels
+    ctx.fillStyle='#151b1d';ctx.fillRect(-l*.32,-w/2-3,l*.18,6);ctx.fillRect(l*.17,-w/2-3,l*.18,6);ctx.fillRect(-l*.32,w/2-3,l*.18,6);ctx.fillRect(l*.17,w/2-3,l*.18,6);
+    ctx.fillStyle=v.color;roundRect(ctx,-l/2,-w/2,l,w,6);ctx.fill();ctx.strokeStyle='rgba(0,0,0,.28)';ctx.lineWidth=1.5;roundRect(ctx,-l/2,-w/2,l,w,6);ctx.stroke();
+    ctx.fillStyle='#243b45';
+    if(v.type==='truck'||v.type==='bus'){ctx.fillRect(l*.1,-w*.37,l*.32,w*.74);ctx.fillStyle='rgba(200,231,233,.55)';for(let xx=l*.16;xx<l*.39;xx+=9)ctx.fillRect(xx,-w*.31,5,w*.62);}
+    else{roundRect(ctx,-l*.13,-w*.36,l*.43,w*.72,4);ctx.fill();ctx.fillStyle='rgba(175,218,224,.66)';ctx.fillRect(-l*.09,-w*.28,l*.19,w*.56);ctx.fillRect(l*.14,-w*.28,l*.15,w*.56);}
+    ctx.fillStyle='#f2e8bb';ctx.fillRect(l/2-5,-w*.34,4,5);ctx.fillRect(l/2-5,w*.14,4,5);ctx.fillStyle='#b95747';ctx.fillRect(-l/2+1,-w*.34,3,5);ctx.fillRect(-l/2+1,w*.14,3,5);
+  }
+  if(v.occupied){ctx.strokeStyle='rgba(100,228,232,.8)';ctx.lineWidth=2;ctx.beginPath();ctx.arc(0,0,isPlane?42:spec.length*.62,0,Math.PI*2);ctx.stroke();}
+  ctx.restore();
+}
+function roundRect(c,x,y,w,h,r){c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath();}
+function drawPlayer(){if(currentVehicle)return;ctx.save();ctx.translate(player.x,player.y);ctx.rotate(player.a);ctx.fillStyle='rgba(0,0,0,.3)';ctx.beginPath();ctx.ellipse(2,5,9,6,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='#e7c28a';ctx.beginPath();ctx.arc(0,0,6,0,Math.PI*2);ctx.fill();ctx.fillStyle='#274a59';ctx.fillRect(-5,3,10,8);ctx.fillStyle='#e9f1e7';ctx.fillRect(2,-2,7,3);ctx.restore();}
+function render(){
+  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,cw,ch);
+  ctx.save();ctx.translate(cw/2-camera.x,ch/2-camera.y);
+  drawRoads();drawBuildings();drawTrees();drawLabels();
+  for(const v of vehicles)drawVehicle(v);
+  drawPlayer();
+  // Subtle edge vignette in world-space viewport.
+  ctx.restore();
+  drawMinimap();
+}
+function drawMinimap(){
+  const w=mini.width,h=mini.height; mctx.clearRect(0,0,w,h);
+  mctx.fillStyle='#6e8868';mctx.fillRect(0,0,w,h);
+  mctx.fillStyle='#315a67';mctx.fillRect(5820/WORLD.w*w,0,w-(5820/WORLD.w*w),h);
+  mctx.fillStyle='#485154';
+  for(const x of roadXs)mctx.fillRect((x-ROAD_W/2)/WORLD.w*w,0,ROAD_W/WORLD.w*w,h);
+  for(const y of roadYs)mctx.fillRect(0,(y-ROAD_W/2)/WORLD.h*h,w,ROAD_W/WORLD.h*h);
+  mctx.fillStyle='#8b9692';mctx.fillRect(airport.x/WORLD.w*w,airport.y/WORLD.h*h,airport.w/WORLD.w*w,airport.h/WORLD.h*h);
+  mctx.fillStyle='#303a3e';mctx.fillRect(650/WORLD.w*w,790/WORLD.h*h,1450/WORLD.w*w,170/WORLD.h*h);
+  mctx.fillStyle='rgba(128,175,117,.9)';for(const p of parks)mctx.fillRect(p.x/WORLD.w*w,p.y/WORLD.h*h,p.w/WORLD.w*w,p.h/WORLD.h*h);
+  mctx.fillStyle='rgba(30,43,47,.46)';for(const b of buildings)mctx.fillRect(b.x/WORLD.w*w,b.y/WORLD.h*h,b.w/WORLD.w*w,b.h/WORLD.h*h);
+  const target=currentVehicle||player;const px=target.x/WORLD.w*w,py=target.y/WORLD.h*h;
+  mctx.fillStyle='#e9c46e';mctx.beginPath();mctx.arc(px,py,6,0,Math.PI*2);mctx.fill();mctx.strokeStyle='#fff';mctx.lineWidth=2;mctx.beginPath();mctx.moveTo(px,py);mctx.lineTo(px+Math.cos(target.a)*14,py+Math.sin(target.a)*14);mctx.stroke();
+  mctx.strokeStyle='rgba(255,255,255,.16)';mctx.lineWidth=2;mctx.strokeRect(1,1,w-2,h-2);
+  $('mapCoords').textContent=`${Math.round(target.x)} / ${Math.round(target.y)}`;
+}
+function updateHUD(dt){
+  const target=currentVehicle||player;
+  $('districtName').textContent=districtAt(target.x,target.y);
+  const minutes=(14*60+32+Math.floor(elapsed*0.22))%(24*60);$('clock').textContent=String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0');
+  let speed=currentVehicle?Math.round(Math.abs(currentVehicle.speed)*.22):0;
+  $('speedReadout').innerHTML=`${speed}<small>KM/H</small>`;
+  const max=currentVehicle?TYPES[currentVehicle.type].max*.22:100;
+  $('speedMeter').style.width=`${clamp(speed/max*100,0,100)}%`;
+  $('vehSub').textContent=currentVehicle?(TYPES[currentVehicle.type].class+(currentVehicle.type==='plane'?` · ALT ${Math.round(currentVehicle.alt)}M`:'')):'PEDESTRIAN · EXPLORE';
+  if(toastTimer>0){toastTimer-=dt;if(toastTimer<=0)$('toast').classList.remove('show');}
+}
+function updateCamera(dt){const t=currentVehicle||player;const look=currentVehicle?Math.min(100,Math.abs(currentVehicle.speed)*.17):0;const tx=clamp(t.x+Math.cos(t.a)*look,cw/2,WORLD.w-cw/2),ty=clamp(t.y+Math.sin(t.a)*look,ch/2,WORLD.h-ch/2);camera.x+=(tx-camera.x)*Math.min(1,dt*4.5);camera.y+=(ty-camera.y)*Math.min(1,dt*4.5);}
+// Procedural radio: each station is an original, generated synth loop.
+const stations=[
+  {name:'MERIDIAN FM',genre:'Low-key beats · 88.4',bpm:82,wave:'sine',scale:[0,3,5,7,10,12],root:110,volume:.13},
+  {name:'COASTLINE RADIO',genre:'After-dark synth · 101.2',bpm:112,wave:'triangle',scale:[0,2,4,7,9,12],root:82.41,volume:.11},
+  {name:'WXRK CITY BEAT',genre:'Uptown funk · 104.7',bpm:102,wave:'square',scale:[0,2,5,7,9,12],root:98,volume:.075}
+];
+let stationIndex=0,audioCtx=null,radioTimer=null,radioStep=0,muted=false;
+function tone(freq,duration,wave,gain,when=0){if(!audioCtx||muted)return;const t=audioCtx.currentTime+when;const osc=audioCtx.createOscillator(),amp=audioCtx.createGain();osc.type=wave;osc.frequency.setValueAtTime(freq,t);amp.gain.setValueAtTime(.0001,t);amp.gain.exponentialRampToValueAtTime(Math.max(.0002,gain),t+.018);amp.gain.exponentialRampToValueAtTime(.0001,t+duration);osc.connect(amp);amp.connect(audioCtx.destination);osc.start(t);osc.stop(t+duration+.03);}
+function kick(){if(!audioCtx||muted)return;const t=audioCtx.currentTime,o=audioCtx.createOscillator(),g=audioCtx.createGain();o.type='sine';o.frequency.setValueAtTime(110,t);o.frequency.exponentialRampToValueAtTime(42,t+.12);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.3,t+.008);g.gain.exponentialRampToValueAtTime(.0001,t+.16);o.connect(g);g.connect(audioCtx.destination);o.start(t);o.stop(t+.18);}
+function hat(){if(!audioCtx||muted)return;const n=audioCtx.createBuffer(1,2205,audioCtx.sampleRate),d=n.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/d.length,3);const s=audioCtx.createBufferSource(),g=audioCtx.createGain();s.buffer=n;g.gain.value=.045;s.connect(g);g.connect(audioCtx.destination);s.start();}
+function radioTick(){if(!audioCtx)return;const st=stations[stationIndex],step=radioStep%16,beat=60/st.bpm/2;const scale=st.scale;const note=scale[(step*3+Math.floor(step/4))%scale.length];
+  if(step%4===0)tone(st.root/2,beat*1.7,'sine',st.volume*.9);
+  if(step%2===0){const f=st.root*Math.pow(2,scale[(step+2)%scale.length]/12);tone(f,beat*.72,st.wave,st.volume*(stationIndex===2?.65:.42));}
+  if(step%4===0)kick();else if(step%4===2&&stationIndex!==0)hat();
+  if(step===4||step===12){tone(st.root*1.5,.08,'triangle',st.volume*.28);if(stationIndex===2)hat();}
+  if(step===7||step===15)tone(st.root*Math.pow(2,(note+12)/12),beat*.9,'sine',st.volume*.22);
+  radioStep++;
+}
+function startRadio(){try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;audioCtx=audioCtx||new AC();audioCtx.resume();if(radioTimer)clearInterval(radioTimer);radioStep=0;radioTick();radioTimer=setInterval(radioTick,60/stations[stationIndex].bpm*500);}catch(e){console.warn('Audio unavailable',e);}}
+function setStation(index){stationIndex=(index+stations.length)%stations.length;const st=stations[stationIndex];$('stationName').textContent=st.name;$('stationGenre').textContent=muted?'Radio muted':st.genre;startRadio();}
+function toggleMute(){muted=!muted;$('stationGenre').textContent=muted?'Radio muted':stations[stationIndex].genre;if(!muted)startRadio();}
+$('nextStation').addEventListener('click',()=>setStation(stationIndex+1));$('prevStation').addEventListener('click',()=>setStation(stationIndex-1));
+function startGame(){gameStarted=true;running=true;paused=false;$('startOverlay').classList.add('hidden');startRadio();toast('Welcome to Port Meridian. Take your time.');}
+function pauseGame(){if(!gameStarted)return;paused=!paused;$('pauseOverlay').classList.toggle('hidden',!paused);}
+$('startButton').addEventListener('click',startGame);$('resumeButton').addEventListener('click',()=>{paused=false;$('pauseOverlay').classList.add('hidden');});
+function toggleFullscreen(){if(!document.fullscreenElement)document.documentElement.requestFullscreen?.().catch(()=>{});else document.exitFullscreen?.();}
+addEventListener('keydown',e=>{
+  if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();
+  if(e.repeat&&['KeyE','KeyR','KeyM','Escape','KeyF','Digit1','Digit2','Digit3'].includes(e.code))return;
+  keys[e.code]=true;
+  if(e.code==='KeyE'&&gameStarted&&!paused)enterExit();
+  if(e.code==='KeyR'&&gameStarted&&!paused)setStation(stationIndex+1);
+  if(e.code==='KeyM'&&gameStarted)toggleMute();
+  if(e.code==='Escape'&&gameStarted)pauseGame();
+  if(e.code==='KeyF'&&gameStarted)toggleFullscreen();
+  if(e.code==='Digit1')setStation(0);if(e.code==='Digit2')setStation(1);if(e.code==='Digit3')setStation(2);
+});
+addEventListener('keyup',e=>{keys[e.code]=false;});
+addEventListener('blur',()=>{keys=Object.create(null);});
+function frame(ts){requestAnimationFrame(frame);if(!last)last=ts;const dt=Math.min(.04,(ts-last)/1000);last=ts;if(!gameStarted||paused){render();return;}elapsed+=dt;updatePlayer(dt);updateCamera(dt);updateHUD(dt);render();}
+requestAnimationFrame(frame);
+updateVehicleHUD();setStation(0);
+// Friendly proximity hint is shown through the same compact toast channel.
+let hintCooldown=0;
+const originalHUD=updateHUD;
+updateHUD=function(dt){originalHUD(dt);hintCooldown-=dt;if(!currentVehicle&&hintCooldown<=0){const v=nearestVehicle();if(v){$('vehName').textContent='VEHICLE NEARBY';$('vehSub').textContent=`E · ENTER ${TYPES[v.type].label.toUpperCase()}`;}else{$('vehName').textContent='ON FOOT';$('vehSub').textContent='PEDESTRIAN · EXPLORE';}}};
+})();
+</script>
+</body>
+</html>
