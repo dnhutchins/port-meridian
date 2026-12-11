@@ -345,6 +345,7 @@ export function createSim(opts = {}) {
   }
   function railAction(id, a) {
     const P = players.get(id); if (!P || P.isBot) return;
+    if (campaignMode && powerState.services.publicTransit !== 'online') return toast(P, 'TRANSIT NETWORK OFFLINE · The regional feeder has not been restored.');
     if (a.op === 'go') {
       if (P.rail) return toast(P, 'You already have a ticket.');
       if (P.vehicle || P.riding || P.act || P.taxi) return toast(P, 'Tickets are sold from the machines inside the station.');
@@ -745,6 +746,7 @@ export function createSim(opts = {}) {
   function updateMechanics(P, dt) {
     const v = P.vehicle;
     const m = v && !W.AIR.has(v.type) && !v.towed && !(P.act && P.act.kind === 'derby') ? mechanicFor(v) : null;
+    if (campaignMode && powerState.services.workshop === 'offline') { P.repairT = 0; return; }
     if (!m || (v.damage < .02 && (v.body || 0) < .05) || Math.abs(v.speed) > 25) { P.repairT = 0; return; }
     P.repairT += dt;
     if (P.repairT > 1.8) { toast(P, repairAt(P, m, v)); chime(P); P.repairT = 0; }
@@ -928,7 +930,7 @@ export function createSim(opts = {}) {
     const post = W.doorPost(b);
     P.inside = { id: b.id, b, I }; P.x = post.inX; P.y = post.inY; P.vx = P.vy = 0;
     P.ix = I.spawn.x; P.iy = I.spawn.y; P.ia = I.spawn.a; P.ivx = P.ivy = 0; hop(P);
-    toast(P, I.shop ? `${I.label} · E at the counter holds up the till. Walk out the door to leave.` : `${I.label} · Walk out the door to leave.`);
+    toast(P, I.shop ? (campaignMode ? `${I.label} · The counter is closed. Walk out the door to leave.` : `${I.label} · E at the counter holds up the till. Walk out the door to leave.`) : `${I.label} · Walk out the door to leave.`);
   }
   function leaveBuilding(P) {
     const b = P.inside.b, post = W.doorPost(b);
@@ -1645,7 +1647,7 @@ export function createSim(opts = {}) {
     if (!campaignMode && P.job.state === 'active') st.job = { x: P.job.target.x, y: P.job.target.y, district: P.job.district, time: Math.max(0, Math.ceil(P.job.time)), reward: P.job.reward, kind: P.job.kind || 'courier' };
     if (v && v.sale && v.owner !== P.id) st.sale = { price: v.sale, label: TYPES[v.type].label };
     if (tow) st.tow = { phase: tow.phase, truck: tow.truck.id, car: tow.car.id, mech: tow.mech ? tow.mech.name : null, mx: tow.mech?.cx, my: tow.mech?.cy };
-    if (m) st.mech = { name: m.name, cost: v.damage >= .02 || (v.body || 0) >= .05 ? repairCost(v) : 0, price: TYPE_PRICE[v.type] || 0, owned: v.owner === P.id, wheel: v.wheel | 0, canGarage: ROAD_TYPES.has(v.type) };
+    if (m && (!campaignMode || powerState.services.workshop !== 'offline')) st.mech = { name: m.name, cost: v.damage >= .02 || (v.body || 0) >= .05 ? repairCost(v) : 0, price: TYPE_PRICE[v.type] || 0, owned: v.owner === P.id, wheel: v.wheel | 0, canGarage: ROAD_TYPES.has(v.type) };
     if (tx) { const p = pedById.get(tx.pedId); st.taxi = { phase: tx.phase, t: Math.max(0, Math.ceil(tx.t)), fare: tx.fare || 0, x: tx.phase === 'ride' ? tx.dest.x : p?.x, y: tx.phase === 'ride' ? tx.dest.y : p?.y, district: tx.district || '' }; }
     if (act) {
       const a = { id: act.id, kind: act.kind, phase: act.phase, t: Math.max(0, Math.ceil(act.t)), name: act.name || '' };

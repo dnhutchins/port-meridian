@@ -5719,8 +5719,10 @@ function objectiveHTML() {
       : `<b>TICKET · ${esc(R.toName)}</b>&nbsp;&nbsp; Platform ${R.plat} · ${R.standing ? `train in, leaves in ${mmss(R.dep - t)}` : `train in ${mmss(Math.max(0, R.arrives - t))}, leaves in ${mmss(R.dep - t)}`} · J: ticket menu`;
     if (R.phase === 'aboard') return `<b>${esc(R.name)}</b>&nbsp;&nbsp; To ${esc(R.toName)} · doors close in ${mmss(R.dep - t)} · J: skip`;
     return `<b>${esc(R.name)}</b>&nbsp;&nbsp; To ${esc(R.toName)} · ${rc && rc.run ? Math.round(rc.run.v * KMH_PER_WORLD_SPEED) : 0} km/h · arrives in ${mmss(R.arr - t)} · J: skip`; }
-  if (s.station && !currentVehicle) return `<b>TICKET MACHINE · ${esc(s.station.name)}</b>&nbsp;&nbsp; E: buy a ticket to ${s.station.to.map(o => esc(o.name)).join(', ') || '—'}`;
-  if (s.platform && !currentVehicle) { const t = sigTime(); return `<b>PLATFORM ${s.platform.plat}</b>&nbsp;&nbsp; ${s.platform.next.map(o => `<i class="sw" style="background:${esc(o.col)}"></i> ${esc(o.to)} ${o.in ? 'in now, leaves ' + mmss(o.dep - t) : mmss(o.dep - t)}`).join(' · ') || 'No trains from this platform'}${s.rail ? '' : ' · tickets from the machine'}`; }
+  if (s.station && !currentVehicle) return s.campaign && s.campaign.services.publicTransit !== 'online'
+    ? `<b>STATION · TRANSIT NETWORK OFFLINE</b>&nbsp;&nbsp; The regional feeder has not been restored.`
+    : `<b>TICKET MACHINE · ${esc(s.station.name)}</b>&nbsp;&nbsp; E: buy a ticket to ${s.station.to.map(o => esc(o.name)).join(', ') || '—'}`;
+  if (s.platform && !currentVehicle) { if (s.campaign && s.campaign.services.publicTransit !== 'online') return '<b>PLATFORM · NO POWER</b>&nbsp;&nbsp; The regional transit feeder is still offline.'; const t = sigTime(); return `<b>PLATFORM ${s.platform.plat}</b>&nbsp;&nbsp; ${s.platform.next.map(o => `<i class="sw" style="background:${esc(o.col)}"></i> ${esc(o.to)} ${o.in ? 'in now, leaves ' + mmss(o.dep - t) : mmss(o.dep - t)}`).join(' · ') || 'No trains from this platform'}${s.rail ? '' : ' · tickets from the machine'}`; }
   if (s.vote) return `<b>CLOCK VOTE</b>&nbsp;&nbsp; ${esc(s.vote.by)} wants to skip an hour · ${s.vote.yes}/${s.vote.need} · T to agree · ${s.vote.t}s`;
   if (s.campaign) {
     const c = s.campaign, target = c.target;
@@ -5792,7 +5794,7 @@ function updateHUD(dt) {
     setText('vehSub', eHold ? `HOLD E · BAILING OUT ${bar}` : v.air ? `AIRBORNE · ${(v.airT || 0).toFixed(1)}s` : (v.type === 'interceptor' ? (planeHeight(v) < W.AIR_SPEC.interceptor.low.h ? 'WARP FIELD FURLED · BELOW 200M' : 'WARP FIELD OPEN') : W.specOf(v).class) + (isAir(v.type) ? ` · ALT ${Math.round(v.alt * WORLD_TO_METERS)}M` + (W.WINGS.has(v.type) ? ` · THR ${Math.round((v.thr || 0) * 100)}%` : '') : ` · ENGINE ${Math.round(clamp(1 - v.damage, 0, 1) * 100)}% · BODY ${Math.round(clamp(1 - (v.body || 0), 0, 1) * 100)}%`));
   } else if (me.inside && me.inside.I) {   // (v20.0) inside: what's here, and what E does
     const I = me.inside.I, till = W.atTill(I, me.ix, me.iy), out = W.atExit(I, me.ix, me.iy);
-    setText('vehName', I.label); setText('vehSub', till ? 'E · HOLD UP THE TILL (2 STARS)' : out ? 'E OR WALK OUT · LEAVE' : 'WASD TO WALK · OUT BY THE DOOR');
+    setText('vehName', I.label); setText('vehSub', till ? (campaign ? 'COUNTER CLOSED · THE CITY NEEDS SUPPLIES' : 'E · HOLD UP THE TILL (2 STARS)') : out ? 'E OR WALK OUT · LEAVE' : 'WASD TO WALK · OUT BY THE DOOR');
   } else {
     const n = nearbyVehicle();
     const target = campaign?.target;
@@ -6460,7 +6462,7 @@ function pressKey(code, repeat = false, raw = code) {
   if (code === 'Escape') { if (performance.now() - lastUnlock < 450) return; setPaused(!paused); return; }
   if (paused) return;
   switch (code) {
-    case 'KeyE': if (airborneCraft()) eHold = { t: 0, t0: performance.now() }; else if (status.station && !currentVehicle && !riding) openMenu('rail'); else sendAction({ t: 'e' }); break;   // in the air: hold to bail out; at a station door: the departures
+    case 'KeyE': if (airborneCraft()) eHold = { t: 0, t0: performance.now() }; else if (status.station && !currentVehicle && !riding) { if (status.campaign && status.campaign.services.publicTransit !== 'online') toast('TRANSIT NETWORK OFFLINE · Restore the regional feeder first.'); else openMenu('rail'); } else sendAction({ t: 'e' }); break;   // hold in air to bail; open station menu only when powered
     case 'KeyR': setStation(stationIndex + 1); break;
     case 'KeyM': toggleMute(); break;
     case 'KeyF': toggleFullscreen(); break;

@@ -16,6 +16,8 @@ test('regional power is deterministic and keeps the corporate diversion private'
   assert.equal(visible.state, 'blackout');
   assert.equal(JSON.stringify(visible).includes('meridian-research-annex'), false);
   assert.equal(visible.districts.find(d => d.id === 'hospital').state, 'backup');
+  const ground = W.playerGround(a.relay.x, a.relay.y).g;
+  assert.equal(W.solidAt(a.relay.x, a.relay.y, 10, 9, ground, 6), false, 'relay is placed on walkable ground');
 });
 
 test('restoring the civic relay changes only local emergency circuits', () => {

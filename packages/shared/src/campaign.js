@@ -47,7 +47,7 @@ export function campaignSummary(progress, power) {
     target: firstStep && power.relay && !power.relay.restored
       ? { id: power.relay.id, label: power.relay.label, x: power.relay.x, y: power.relay.y, radius: power.relay.radius }
       : null,
-    powerState: power.state, powerLabel: power.label,
+    powerState: power.state, powerLabel: power.label, services: { ...(power.services || {}) },
     access: [...progress.access], equipment: [...progress.equipment],
     relationships: [...progress.relationships],
     restoredDistricts: [...progress.influence.restoredDistricts], completed: [...progress.completed]

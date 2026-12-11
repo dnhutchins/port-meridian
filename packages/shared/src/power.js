@@ -1,16 +1,31 @@
 // Regional infrastructure state. Keep electrical behavior abstract and deterministic.
 import { hashSeed, normalizeCitySeed } from './index.js';
+import * as W from './world.js';
 const clone = value => JSON.parse(JSON.stringify(value));
 
 export function createRegionalPowerState(seed, spawn = { x: 0, y: 0 }, saved = null) {
   const worldSeed = normalizeCitySeed(seed);
   if (saved && saved.version === 1 && saved.seed === worldSeed && saved.relay && Array.isArray(saved.districts)) return clone(saved);
   const roll = hashSeed(worldSeed), offset = Math.floor(roll * 4);
+  const preferredX = (spawn.x || 0) + 1120 + offset * 55;
+  const preferredY = (spawn.y || 0) + 640 - offset * 35;
+  // Put the terminal on a safe roadside verge near the intended civic area.
+  let relayX = preferredX, relayY = preferredY;
+  const sample = W.nearestRoadSample(preferredX, preferredY, 2200);
+  if (sample && W.roadPaths[sample.ri]) {
+    const road = W.roadPaths[sample.ri], p = W.sampleRoad(road, sample.s);
+    const shoulder = W.halfAt(road, sample.s) + 55;
+    const firstSide = (roll & 1) ? 1 : -1;
+    for (const side of [firstSide, -firstSide]) {
+      const x = p.x - p.ty * shoulder * side, y = p.y + p.tx * shoulder * side;
+      const ground = W.playerGround(x, y).g;
+      if (!W.solidAt(x, y, 10, 9, ground, 6)) { relayX = x; relayY = y; break; }
+    }
+  }
   return {
     version: 1, seed: worldSeed, revision: 0,
     relay: { id: 'civic-relay', label: 'Municipal relay terminal',
-      x: Math.round((spawn.x || 0) + 1120 + offset * 55),
-      y: Math.round((spawn.y || 0) + 640 - offset * 35), radius: 250, restored: false },
+      x: Math.round(relayX), y: Math.round(relayY), radius: 250, restored: false },
     nodes: [
       { id: 'regional-plant', kind: 'generation', state: 'operational', capacityMw: 640 },
       { id: 'regional-bus', kind: 'transmission', state: 'energized', capacityMw: 640 },
