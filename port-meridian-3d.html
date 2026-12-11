@@ -698,7 +698,7 @@ function facadeWindows(commands,x,y,len,H,axis,side,base=0){
     if(axis==='x')pts=[{x:a.x-bw/2,y:a.y,z:zz},{x:a.x+bw/2,y:a.y,z:zz},{x:a.x+bw/2,y:a.y,z:zz+bh},{x:a.x-bw/2,y:a.y,z:zz+bh}];
     else pts=[{x:a.x,y:a.y-bw/2,z:zz},{x:a.x,y:a.y+bw/2,z:zz},{x:a.x,y:a.y+bw/2,z:zz+bh},{x:a.x,y:a.y-bw/2,z:zz+bh}];
     const before=commands.length;worldPoly(commands,pts,row%3===0?'rgba(170,211,215,.48)':'rgba(34,58,67,.62)');
-    if(commands.length>before)commands[commands.length-1].depth-=2.5;
+    if(commands.length>before)commands[commands.length-1].depth+=2.5;
   }
 }
 function worldBox(commands,center,heading,length,width,z0,z1,color,topColor=null){
@@ -922,17 +922,44 @@ function render(){
   const ground=ctx.createLinearGradient(0,horizon,0,ch);ground.addColorStop(0,'#91a17f');ground.addColorStop(.35,'#718b69');ground.addColorStop(1,'#50634f');ctx.fillStyle=ground;ctx.fillRect(0,horizon,cw,ch-horizon);
   // Waterline haze.
   ctx.fillStyle='rgba(198,220,215,.28)';ctx.fillRect(0,horizon-8,cw,18);
-  const terrainCommands=[];
-  const groundLayers=addRoadSurface(terrainCommands);
-  terrainCommands.sort((a,b)=>b.depth-a.depth);
-  for(const item of terrainCommands)item.draw();
-  for(const layer of groundLayers){layer.sort((a,b)=>b.depth-a.depth);for(const item of layer)item.draw();}
+  // Build ONE world-space draw list. Previously the ground/roads were rendered
+  // in a background pass and every building/vehicle was drawn afterward. That
+  // made the ground incapable of hiding anything, even when a hill was between
+  // the camera and the object. A unified far-to-near painter pass lets nearer
+  // ground, terrain, buildings and vehicles cover geometry behind them.
   const commands=[];
-  const inView=(x,y,radius=100)=>{const q=cameraPoint({x,y,z:0},c);return q.d+radius>PROJECTION_NEAR&&q.d<3800&&Math.abs(q.r)<Math.max(500,q.d*1.65+radius);};
-  for(const b of buildings)if(inView(b.x+b.w/2,b.y+b.h/2,Math.max(b.w,b.h)))buildingCommands(commands,b,c);
-  for(const t of trees)if(inView(t.x,t.y,90))treeCommands(commands,t,c);
-  for(const v of vehicles)if(inView(v.x,v.y,130))vehicleCommands(commands,v,c);
-  // Sort distant geometry first; nearer surfaces naturally cover them.
+  const groundLayers=addRoadSurface(commands);
+  // Preserve the intentional surface stack (parks -> sidewalks -> asphalt ->
+  // markings) for equal-depth polygons; modern JS sorting is stable.
+  for(const layer of groundLayers)commands.push(...layer);
+
+  const inView=(x,y,radius=100)=>{
+    const q=cameraPoint({x,y,z:0},c);
+    return q.d+radius>PROJECTION_NEAR&&q.d<5100&&Math.abs(q.r)<Math.max(500,q.d*1.85+radius);
+  };
+  // Coarse hill-line rejection avoids submitting objects whose highest point
+  // is already hidden by intervening terrain. Partial silhouettes are left to
+  // the unified polygon depth order below.
+  for(const b of buildings){
+    const x=b.x+b.w/2,y=b.y+b.h/2;
+    if(!inView(x,y,Math.max(b.w,b.h)))continue;
+    const H=Math.max(42,b.levels*(b.kind==='tower'?38:29));
+    const top=Math.max(terrainHeight(b.x,b.y),terrainHeight(b.x+b.w,b.y),terrainHeight(b.x+b.w,b.y+b.h),terrainHeight(b.x,b.y+b.h))+H;
+    if(!terrainOccludes(x,y,terrainHeight(x,y),top,c))buildingCommands(commands,b,c);
+  }
+  for(const t of trees){
+    if(!inView(t.x,t.y,90))continue;
+    const base=terrainHeight(t.x,t.y);
+    if(!terrainOccludes(t.x,t.y,base,base+105,c))treeCommands(commands,t,c);
+  }
+  for(const v of vehicles){
+    if(!inView(v.x,v.y,150))continue;
+    const base=terrainHeight(v.x,v.y);
+    const top=v.type==='plane'?base+v.alt+24:base+(v.type==='bus'?36:v.type==='truck'?41:v.type==='van'?29:24);
+    if(!terrainOccludes(v.x,v.y,base,top,c))vehicleCommands(commands,v,c);
+  }
+  // Every world polygon now competes in the same depth order. Smaller terrain
+  // cells keep the painter's depth approximation tight around hill crests.
   commands.sort((a,b)=>b.depth-a.depth);
   for(const item of commands)item.draw();
   // Small moving cloud wisps and distant skyline glow.
