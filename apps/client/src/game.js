@@ -20,6 +20,7 @@ import { createRadioController, RADIO_STATIONS } from './audio/radio.js';
 import { createSfx } from './audio/sfx.js';
 import { createGLBackend } from './gl-renderer.js';
 import { buildMaterials } from './textures.js';
+import { createRelayPuzzle, rotateRelayTile, relayCircuitComplete } from '@port-meridian/shared/relayPuzzle';
 import { farTownData } from './far-data.js';
 
 (() => {
@@ -73,6 +74,7 @@ const towTruck = () => status.tow ? vehicleById.get(status.tow.truck) : null;
 const viewVeh = () => currentVehicle || (riding ? towTruck() : null);
 let orbitRest = 0, orbitE = 0, viewPitch = .06, lookYaw = 0, lookIdle = 9, footLookYaw = 0, footLookTouched = false, fovScale = 1, shake = 0, footBobTime = 0, cameraMode = 'third';
 let menuOpen = null, chatOpen = false;
+let relayPuzzleUI = null;
 const playerToken = (() => { let t = store.get('pm.token.v9', null); if (!/^[a-f0-9]{32}$/.test(t || '')) { const a = new Uint8Array(16); crypto.getRandomValues(a); t = [...a].map(b => b.toString(16).padStart(2, '0')).join(''); store.set('pm.token.v9', t); } return t; })();
 
 // ===========================================================================
@@ -95,7 +97,7 @@ let cmdSeq = 0;
 const pendingCmds = [];
 const predOffset = { x: 0, y: 0 };
 let lastTp = -1;
-const inputBlocked = () => paused || chatOpen || !!menuOpen || !gameStarted || mapOpen;
+const inputBlocked = () => paused || chatOpen || !!menuOpen || !!relayPuzzleUI || !gameStarted || mapOpen;
 function readInput() {
   if (inputBlocked()) return { ...NEUTRAL_CMD, h: currentVehicle ? currentVehicle.a : footLookYaw, hb: !!currentVehicle };
   return {
@@ -454,6 +456,13 @@ function onServerMessage(m) {
   switch (m.t) {
     case 'toast': if (m.quiet) addChat('', '', m.text, true); else toast(m.text); break;
     case 'fx': onFx(m); break;
+    case 'relay-puzzle': openRelayPuzzle(m); break;
+    case 'relay-puzzle-error':
+      if (relayPuzzleUI) { relayPuzzleUI.awaiting = false; relayPuzzleUI.feedback = m.text || 'SIGNAL OPEN'; renderRelayPuzzle(); }
+      else toast(m.text || 'Relay connection failed.');
+      break;
+    case 'relay-puzzle-solved':
+      closeRelayPuzzle(true); bigText('CIRCUIT RESTORED', 'go', 1.8); sfx.chime(true); break;
     case 'stunt':
       bigText(m.ramp ? `${m.ramp}` : 'STUNT JUMP', 'gold', 1.8);
       toast(`STUNT JUMP!  ${m.airT.toFixed(1)}s · ${m.d} m · ${m.h} m high  +$${m.bonus}`); sfx.chime(true);
@@ -462,7 +471,7 @@ function onServerMessage(m) {
     case 'chat': addChat(m.name, m.color, m.text); bubbles.set(m.from, { text: m.text, t: 6 }); break;
     case 'emote': bubbles.set(m.from, { text: EMOTES[m.e] || '👋', t: 3, big: true }); { const n = m.from === myPid || m.from === 'local' ? 'You' : roster.get(m.from)?.name || 'Driver'; addChat(n, roster.get(m.from)?.color || '#fff', EMOTES[m.e] || ''); } break;
     case 'ping': pings.push({ x: m.x, y: m.y, color: m.color || '#55d7d6', name: m.name, t: 12 }); sfx.beep(false); addChat('', '', `📍 ${m.name} pinged ${m.label}`, true); break;
-    case 'me': status = m.s || status; me.cash = status.cash; break;
+    case 'me': status = m.s || status; me.cash = status.cash; if (status.campaign?.relay?.restored) closeRelayPuzzle(true); break;
     case 'acts': publicActs = m.a || []; break;
     case 'heli': onHeliMsg(m); break;
     case 'roster':
@@ -6193,12 +6202,90 @@ function sendAction(msg) {
   if (mode === 'online') { net.send(msg); return; }
   const id = 'local';
   switch (msg.t) {
-    case 'e': sim.interact(id); break; case 'bail': sim.bail(id); break; case 'horn': sim.horn(id); break; case 'tow': sim.callTow(id); break;
+    case 'e': sim.interact(id); break; case 'relay-solve': sim.solveRelay(id, msg.rotations); status = sim.statusFor(id) || status; break; case 'bail': sim.bail(id); break; case 'horn': sim.horn(id); break; case 'tow': sim.callTow(id); break;
     case 'act': sim.activity(id, { kind: msg.kind }); break; case 'garage': sim.garage(id, msg); break; case 'rail': sim.rail(id, msg); break;
     case 'chat': sim.chat(id, msg.text); break; case 'emote': sim.emote(id, msg.e); break;
     case 'ping': sim.ping(id, msg.x, msg.y); break; case 'vote': sim.voteHour(id); break;
   }
 }
+function openRelayPuzzle(message) {
+  const seed = String(message.seed || W.worldSeed()), buildingId = Number(message.buildingId);
+  const puzzle = createRelayPuzzle(seed, buildingId);
+  relayPuzzleUI = {
+    seed, buildingId, puzzle, rotations: puzzle.tiles.map(tile => tile.rotation),
+    selected: puzzle.tiles.findIndex(tile => tile.kind !== 'blank'), awaiting: false, feedback: ''
+  };
+  keys = Object.create(null);
+  $('relayPuzzle').classList.remove('hidden');
+  renderRelayPuzzle();
+}
+function closeRelayPuzzle() {
+  if (!relayPuzzleUI) return;
+  relayPuzzleUI = null;
+  $('relayPuzzle').classList.add('hidden');
+  keys = Object.create(null);
+}
+function relayPuzzleIsSolved() {
+  return !!relayPuzzleUI && relayCircuitComplete(relayPuzzleUI.puzzle, relayPuzzleUI.rotations);
+}
+function renderRelayPuzzle() {
+  if (!relayPuzzleUI) return;
+  const { puzzle, rotations, selected, awaiting } = relayPuzzleUI;
+  const start = puzzle.start[1] * puzzle.size + puzzle.start[0], end = puzzle.end[1] * puzzle.size + puzzle.end[0];
+  $('relayPuzzleGrid').innerHTML = puzzle.tiles.map((tile, index) => {
+    if (tile.kind === 'blank') return '<div class="relay-tile relay-blank" aria-hidden="true"><i></i></div>';
+    const shape = tile.kind === 'line'
+      ? '<path d="M28 28 L28 6 M28 28 L28 50"/>'
+      : '<path d="M28 28 L28 6 M28 28 L50 28"/>';
+    const terminal = index === start ? '<span class="relay-terminal">IN</span>' : index === end ? '<span class="relay-terminal">OUT</span>' : '';
+    return `<button class="relay-tile relay-${tile.kind}${index === selected ? ' selected' : ''}${index === start || index === end ? ' terminal' : ''}" data-i="${index}" aria-label="Connector ${index + 1}, rotated ${rotations[index] * 90} degrees" aria-pressed="${index === selected}" ${awaiting ? 'disabled' : ''}>
+      <svg viewBox="0 0 56 56" aria-hidden="true" style="--rot:${rotations[index]}"><g>${shape}<circle cx="28" cy="28" r="4.5"/></g></svg>${terminal}
+    </button>`;
+  }).join('');
+  const solved = relayPuzzleIsSolved();
+  $('relayPuzzleStatus').textContent = awaiting ? 'VERIFYING CONNECTION…' : solved ? 'CONTINUITY ESTABLISHED' : relayPuzzleUI.feedback || 'SIGNAL OPEN · ROUTE THE EMERGENCY FEED';
+  $('relayPuzzleHint').textContent = solved
+    ? 'Clean connection detected. Energize the municipal emergency circuit.'
+    : 'Rotate the couplers until every live end mates from IN to OUT. Loose ends create a fault.';
+  $('relayPuzzleConfirm').disabled = !solved || awaiting;
+  $('relayPuzzleConfirm').textContent = awaiting ? 'VERIFYING…' : 'ENERGIZE CIRCUIT';
+}
+function rotateRelaySelection() {
+  if (!relayPuzzleUI || relayPuzzleUI.awaiting) return;
+  const i = relayPuzzleUI.selected;
+  relayPuzzleUI.rotations = rotateRelayTile(relayPuzzleUI.puzzle, relayPuzzleUI.rotations, i);
+  relayPuzzleUI.feedback = '';
+  renderRelayPuzzle();
+}
+function moveRelaySelection(dx, dy) {
+  if (!relayPuzzleUI) return;
+  const { puzzle } = relayPuzzleUI, n = puzzle.size;
+  let x = relayPuzzleUI.selected % n, y = Math.floor(relayPuzzleUI.selected / n);
+  for (let tries = 0; tries < n * n; tries++) {
+    x = (x + dx + n) % n; y = (y + dy + n) % n;
+    const index = y * n + x;
+    if (puzzle.tiles[index].kind !== 'blank') {
+      relayPuzzleUI.selected = index;
+      renderRelayPuzzle();
+      return;
+    }
+  }
+}
+function submitRelayPuzzle() {
+  if (!relayPuzzleUI || relayPuzzleUI.awaiting || !relayPuzzleIsSolved()) return;
+  relayPuzzleUI.awaiting = true;
+  relayPuzzleUI.feedback = '';
+  renderRelayPuzzle();
+  sendAction({ t: 'relay-solve', rotations: relayPuzzleUI.rotations.slice() });
+}
+$('relayPuzzleGrid').addEventListener('click', e => {
+  const tile = e.target.closest('button[data-i]');
+  if (!tile || !relayPuzzleUI || relayPuzzleUI.awaiting) return;
+  relayPuzzleUI.selected = Number(tile.dataset.i);
+  rotateRelaySelection();
+});
+$('relayPuzzleConfirm').addEventListener('click', submitRelayPuzzle);
+$('relayPuzzleClose').addEventListener('click', closeRelayPuzzle);
 const mmss = t => { t = Math.max(0, Math.round(t)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
 function menuItems() {
   const s = status, v = currentVehicle, items = [];
@@ -6507,6 +6594,16 @@ function updateEHold() {
 }
 function pressKey(code, repeat = false, raw = code) {
   if (repeat && ONE_SHOT.has(code)) return;
+  if (relayPuzzleUI) {
+    if (code === 'Escape') closeRelayPuzzle();
+    else if (code === 'ArrowLeft') moveRelaySelection(-1, 0);
+    else if (code === 'ArrowRight') moveRelaySelection(1, 0);
+    else if (code === 'ArrowUp') moveRelaySelection(0, -1);
+    else if (code === 'ArrowDown') moveRelaySelection(0, 1);
+    else if (code === 'Space' || code === 'KeyR') rotateRelaySelection();
+    else if (code === 'Enter') submitRelayPuzzle();
+    return;
+  }
   if (menuOpen) { menuKey(raw.startsWith('Arrow') ? raw : code); return; }
   if (mapOpen) { if (code === 'Escape' || code === 'KeyN' || code === 'Tab') closeBigMap(); else if (code === 'Equal' || code === 'NumpadAdd') bmZoom(1.6); else if (code === 'Minus' || code === 'NumpadSubtract') bmZoom(1 / 1.6); return; }
   keys[code] = true;
@@ -6533,7 +6630,7 @@ function pressKey(code, repeat = false, raw = code) {
 }
 addEventListener('keydown', e => { if (e.target && e.target.tagName === 'INPUT') return; if (PREVENT.has(e.code)) e.preventDefault(); pressKey(KEYMAP[e.code] || e.code, e.repeat, e.code); });
 addEventListener('keyup', e => { keys[KEYMAP[e.code] || e.code] = false; });
-addEventListener('blur', () => { keys = Object.create(null); if (gameStarted && !paused && !chatOpen) setPaused(true); });
+addEventListener('blur', () => { keys = Object.create(null); if (gameStarted && !paused && !chatOpen && !relayPuzzleUI) setPaused(true); });
 addEventListener('beforeunload', saveOfflineProfile);
 
 (function setupTouch() {
