@@ -48,6 +48,28 @@ test('campaign progression grants network access after relay restoration', () =>
   assert.equal(campaignSummary(p, { ...network, state: 'emergency', label: 'EMERGENCY POWER' }).target, null);
 });
 
+test('campaign relay interaction does not block nearby vehicle entry', () => {
+  W.buildWorld('blackout-interaction-21', { render: false });
+  const sim = createSim({ offline: true, campaignMode: true });
+  const player = sim.addPlayer({ id: 'local', name: 'Tester' });
+  const target = sim.statusFor('local').campaign.target;
+  const car = W.vehicles.find(v => !W.AIR.has(v.type) && !v.driver && !v.ai && !v.bot && !v.towed && !v.service);
+  assert.ok(car, 'world should provide a parked road vehicle for the interaction test');
+
+  // Put a normal parked car inside the relay's broad 25 m interaction radius.
+  Object.assign(car, {
+    x: target.x + 80, y: target.y + 20, z: undefined,
+    driver: null, ai: null, bot: false, occupied: false,
+    towed: false, service: false, speed: 0, vx: 0, vy: 0, hidden: false
+  });
+  player.x = car.x; player.y = car.y; player.z = undefined;
+  sim.interact('local');
+
+  assert.equal(player.vehicle, car, 'E should enter the nearby car before activating the relay');
+  assert.equal(sim.statusFor('local').campaign.powerState, 'blackout',
+    'the relay should remain untouched when a nearby vehicle is the active interaction');
+});
+
 test('campaign simulation restores the relay and disables legacy recreational activities', () => {
   W.buildWorld('blackout-sim-21', { render: false });
   const sim = createSim({ offline: true, campaignMode: true });

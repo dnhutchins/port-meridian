@@ -5831,6 +5831,13 @@ function nearbyVehicle() {
   }
   return best;
 }
+function shouldOpenRailMenu() {
+  if (!status.station || currentVehicle || riding || nearbyVehicle()) return false;
+  if (W.doorAt(me.x, me.y, 16, me.z)) return false;
+  const target = status.campaign?.target;
+  if (target && Math.hypot(target.x - me.x, target.y - me.y) <= (target.radius || 250)) return false;
+  return true;
+}
 const remoteDriverOf = v => [...remotePlayers.values()].some(p => p.vehicleId === v.id);
 
 
@@ -6463,7 +6470,7 @@ function pressKey(code, repeat = false, raw = code) {
   if (code === 'Escape') { if (performance.now() - lastUnlock < 450) return; setPaused(!paused); return; }
   if (paused) return;
   switch (code) {
-    case 'KeyE': if (airborneCraft()) eHold = { t: 0, t0: performance.now() }; else if (status.station && !currentVehicle && !riding) { if (status.campaign && status.campaign.services.publicTransit !== 'online') toast('TRANSIT NETWORK OFFLINE · Restore the regional feeder first.'); else openMenu('rail'); } else sendAction({ t: 'e' }); break;   // hold in air to bail; open station menu only when powered
+    case 'KeyE': if (airborneCraft()) eHold = { t: 0, t0: performance.now() }; else if (shouldOpenRailMenu()) { if (status.campaign && status.campaign.services.publicTransit !== 'online') toast('TRANSIT NETWORK OFFLINE · Restore the regional feeder first.'); else openMenu('rail'); } else sendAction({ t: 'e' }); break;   // context priority: bail, nearby door/car/relay, then station menu
     case 'KeyR': setStation(stationIndex + 1); break;
     case 'KeyM': toggleMute(); break;
     case 'KeyF': toggleFullscreen(); break;

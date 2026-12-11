@@ -444,9 +444,11 @@ export function createSim(opts = {}) {
       return;
     }
     if (P.inside) { insideInteract(P); return; }
-    if (tryCampaignInteraction(P)) return;
     const door = W.doorAt(P.x, P.y, 16, P.z), v = nearestVehicle(P);
     if (door && (!v || Math.hypot(v.x - P.x, v.y - P.y) > 30)) { enterBuilding(P, door); return; }
+    // Preserve ordinary world interactions: a nearby door or vehicle takes priority
+    // over the campaign terminal, whose larger radius is only an interaction fallback.
+    if (!v && tryCampaignInteraction(P)) return;
     if (!v) { toast(P, 'No vehicle nearby.'); return; }
     if (!v.ai && Math.abs(v.speed) > 25) { toast(P, 'Wait for the vehicle to stop.'); return; }
     const jacked = !!v.ai, fromCop = copAtWheel(v), fromCops = fromCop || !!v.roadblock;
