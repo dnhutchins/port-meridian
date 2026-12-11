@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as W from '../src/world.js';
 import { createRegionalPowerState, restoreCivicRelay, powerSummary } from '../src/power.js';
 import { createCampaignProgress, advanceCampaignProgress, campaignSummary } from '../src/campaign.js';
+import { createSim } from '../src/sim.js';
 
 test('regional power is deterministic and keeps the corporate diversion private', () => {
   W.buildWorld('blackout-seed-21', { render: false });
@@ -41,4 +42,21 @@ test('campaign progression grants network access after relay restoration', () =>
   assert.ok(p.access.includes('municipal-network'));
   assert.ok(p.equipment.includes('basic-grid-interface'));
   assert.equal(campaignSummary(p, { ...network, state: 'emergency', label: 'EMERGENCY POWER' }).target, null);
+});
+
+test('campaign simulation restores the relay and disables legacy recreational activities', () => {
+  W.buildWorld('blackout-sim-21', { render: false });
+  const sim = createSim({ offline: true, campaignMode: true });
+  const player = sim.addPlayer({ id: 'local', name: 'Tester' });
+  const initial = sim.statusFor('local');
+  assert.equal(initial.campaign.powerState, 'blackout');
+  assert.equal(initial.campaign.step, 'restore-civic-relay');
+  player.x = initial.campaign.target.x; player.y = initial.campaign.target.y;
+  sim.interact('local');
+  const restored = sim.statusFor('local');
+  assert.equal(restored.campaign.powerState, 'emergency');
+  assert.equal(restored.campaign.step, 'trace-regional-feeder');
+  sim.activity('local', { kind: 'getaway' });
+  assert.equal(sim.bots.filter(bot => bot.mode === 'pursuit').length, 0);
+  assert.equal(player.wanted.level, 0);
 });
