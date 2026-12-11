@@ -5,8 +5,15 @@ const clone = value => JSON.parse(JSON.stringify(value));
 
 export function createRegionalPowerState(seed, spawn = { x: 0, y: 0 }, saved = null) {
   const worldSeed = normalizeCitySeed(seed);
-  if (saved && saved.version === 1 && saved.seed === worldSeed && saved.relay && Array.isArray(saved.districts)) return clone(saved);
-  const roll = hashSeed(worldSeed), offset = Math.floor(roll * 4);
+  const savedShape = saved && saved.version === 1 && saved.seed === worldSeed && saved.relay && Array.isArray(saved.districts);
+  const savedDistance = savedShape && Number.isFinite(saved.relay.x) && Number.isFinite(saved.relay.y)
+    ? Math.hypot(saved.relay.x - (spawn.x || 0), saved.relay.y - (spawn.y || 0))
+    : Infinity;
+  // Old v21.0 builds multiplied the full 32-bit hash by four, placing relays
+  // billions of world units away. Reject those coordinates and rebase the
+  // saved relay while preserving its restored/service state.
+  if (savedShape && savedDistance <= 5000) return clone(saved);
+  const roll = hashSeed(worldSeed), offset = roll % 4;
   const preferredX = (spawn.x || 0) + 1120 + offset * 55;
   const preferredY = (spawn.y || 0) + 640 - offset * 35;
   // Put the terminal on a safe roadside verge near the intended civic area.
@@ -22,7 +29,7 @@ export function createRegionalPowerState(seed, spawn = { x: 0, y: 0 }, saved = n
       if (!W.solidAt(x, y, 10, 9, ground, 6)) { relayX = x; relayY = y; break; }
     }
   }
-  return {
+  const fresh = {
     version: 1, seed: worldSeed, revision: 0,
     relay: { id: 'civic-relay', label: 'Municipal relay terminal',
       x: Math.round(relayX), y: Math.round(relayY), radius: 250, restored: false },
@@ -48,6 +55,13 @@ export function createRegionalPowerState(seed, spawn = { x: 0, y: 0 }, saved = n
       diversion: { active: true, destination: 'meridian-research-annex', divertedMw: 586, discovered: false }
     }
   };
+  if (savedShape) {
+    const rebased = clone(saved);
+    rebased.relay.x = Math.round(relayX);
+    rebased.relay.y = Math.round(relayY);
+    return rebased;
+  }
+  return fresh;
 }
 
 export function restoreCivicRelay(state) {

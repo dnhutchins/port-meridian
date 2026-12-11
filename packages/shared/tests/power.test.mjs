@@ -10,6 +10,8 @@ test('regional power is deterministic and keeps the corporate diversion private'
   const a = createRegionalPowerState('blackout-seed-21', W.SPAWN);
   const b = createRegionalPowerState('BLACKOUT-SEED-21', W.SPAWN);
   assert.deepEqual(a, b);
+  assert.ok(Math.hypot(a.relay.x - W.SPAWN.x, a.relay.y - W.SPAWN.y) < 3000,
+    'relay must be placed within 3000 world units of the Port Meridian spawn');
   assert.equal(a.hidden.generation.operational, true);
   assert.equal(a.hidden.diversion.active, true);
   const visible = powerSummary(a);
@@ -61,4 +63,18 @@ test('campaign simulation restores the relay and disables legacy recreational ac
   sim.activity('local', { kind: 'getaway' });
   assert.equal(sim.bots.filter(bot => bot.mode === 'pursuit').length, 0);
   assert.equal(player.wanted.level, 0);
+});
+
+test('out-of-range saved relay coordinates are rebased without losing restored progress', () => {
+  W.buildWorld('blackout-seed-21', { render: false });
+  const original = createRegionalPowerState('blackout-seed-21', W.SPAWN);
+  restoreCivicRelay(original);
+  const staleSave = structuredClone(original);
+  staleSave.relay.x += 4_790_355_205;
+  staleSave.relay.y -= 4_790_355_205;
+  const migrated = createRegionalPowerState('blackout-seed-21', W.SPAWN, staleSave);
+  assert.ok(Math.hypot(migrated.relay.x - W.SPAWN.x, migrated.relay.y - W.SPAWN.y) < 3000,
+    'stale relay coordinates are rebased near Port Meridian');
+  assert.equal(migrated.relay.restored, true, 'relay completion is preserved');
+  assert.equal(powerSummary(migrated).state, 'emergency', 'regional services retain their restored state');
 });
