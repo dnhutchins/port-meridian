@@ -49,13 +49,13 @@ float litG(ivec2 ci,int L,int sty,float pm){ivec2 g=ivec2(ci.x>>L,ci.y>>max(L-1,
 // The facade textures repeat their lit windows every 4×4; a few lit windows are switched off
 // per window across the whole wall (near texture and far facade alike) so the pattern doesn't show.
 // Light tones (aMat.y bits 3-6; bit 7: "mixed", each window its own): 0 the classic warm, then
-// incandescent, warm white, soft white, neutral, cool white, daylight LED, office fluorescent,
-// bluish; and for street lights sodium, white LED, warm LED.
+// incandescent, warm white, soft white, neutral, then (v21.1, neon noir) cyan, violet, mint, magenta;
+// and for street lights sodium, cyan LED, pink LED.
 const vec3 TONES[12]=vec3[12](vec3(1.0,0.84,0.59),vec3(1.0,0.72,0.42),vec3(1.0,0.81,0.56),vec3(1.0,0.89,0.70),vec3(1.0,0.95,0.84),
-  vec3(0.89,0.95,1.0),vec3(0.78,0.88,1.0),vec3(0.86,1.0,0.86),vec3(0.72,0.83,1.0),vec3(1.0,0.6,0.24),vec3(0.86,0.92,1.0),vec3(1.0,0.87,0.66));
+  vec3(0.45,0.96,1.0),vec3(0.62,0.58,1.0),vec3(0.50,1.0,0.80),vec3(1.0,0.38,0.82),vec3(1.0,0.6,0.24),vec3(0.55,0.94,1.0),vec3(1.0,0.45,0.78));
 // a window's (or a group of windows') light: the building's tone, or in a "mixed" building
 // (flats, houses) about 40% of windows pick their own
-vec3 winCol(int tone,bool mixed,ivec2 g){int t=min(tone,11);if(mixed&&hi3(g.x,g.y,131)<0.4)t=1+int(hi3(g.x,g.y,137)*7.99);return TONES[t];}
+vec3 winCol(int tone,bool mixed,ivec2 g){int t=min(tone,11);if(mixed&&hi3(g.x,g.y,131)<0.6)t=1+int(hi3(g.x,g.y,137)*7.99);return TONES[t];}
 float winOn(ivec2 ci){return step(hi3(ci.x,ci.y,191),0.7);}   // off for the top 30%: a broken hash (≈0) leaves windows lit, not dark
 float bayer2(vec2 a){a=floor(a);return fract(dot(a,vec2(0.5,a.y*0.75)));}
 float bayer8(vec2 a){return (bayer2(0.25*a)*0.25+bayer2(0.5*a))*0.25+bayer2(a);}

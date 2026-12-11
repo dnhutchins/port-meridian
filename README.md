@@ -1,6 +1,8 @@
-# Port Meridian v21.0
+# Port Meridian v21.1
 
 A procedurally generated, GTA III–style world in the browser, playable solo or with friends. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world, on the server and in every browser.
+
+**v21.1 — Neon Noir.** The look is turning cyberpunk: a terminal-style HUD with scanlines, a violet night, and neon-coloured lights and shop signs.
 
 **v21.0 — The Blackout.** The game is turning from a crime sandbox into a cyberpunk power-grid story. You start in a blacked-out Port Meridian, and the regional plant isn't broken: someone is diverting its power. Early missions bring the city back one feeder at a time, and each feeder switches services back on (the radio, workshops, fuel pumps, the trains). Version 21.0 is the baseplate: the grid, a data-driven mission list, the first mission with its hacking console, and the removal of the old crime-sandbox systems.
 
@@ -127,7 +129,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v21.0` | Local image tags |
+| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v21.1` | Local image tags |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | Containers are `<prefix>-server` and `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Client and server ports (host mode listens on them directly) |
@@ -167,6 +169,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 - **From 20.0 to 20.1:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `41` (the furniture you walk round inside changed): client and server must both be 20.1. Nothing to clear.
 - **From 20.1 to 20.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `42` (a new aircraft, and vehicle speeds in snapshots are now whole units/s): client and server must both be 20.2. Nothing to clear.
 - **From 20.2 to 20.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only (smooth camera in flight); protocol still `42`. Nothing to clear.
+- **From 21.0 to 21.1:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only (neon look): protocol `44` and generator `34` are unchanged, so servers, worlds and campaigns carry over.
 - **From 20.4 to 21.0:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `44`: client and server must both be 21.0. The world is unchanged (generator `34`), so there is nothing to clear. Each seed starts a fresh campaign, and the old scores and ghosts tables are no longer read (they stay in the database, harmlessly). Your cash and garage carry over.
 - **From 20.3 to 20.4:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `43` (the Interceptor's flight model changed): client and server must both be 20.4. Nothing to clear.
 - **From 19.4 to 19.5:** extract into a fresh folder, copy `.env.docker` (and music), build, run. The world and protocol (`38`) are unchanged: nothing to clear. New keys: **N** or **Tab** opens the map.

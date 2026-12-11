@@ -1,5 +1,17 @@
 # Changelog
 
+## v21.1 — Neon Noir (first pass)
+
+The cyberpunk look starts here: Blade Runner rain-and-neon by way of Shadowrun screens. It is a client-only change, so the protocol (44) and the world (generator 34) are unchanged.
+
+- **The HUD is a terminal.** Monospace type, uppercase labels with `//` markers, thin cyan edges with magenta corner brackets, angled buttons, and a neon glow on the numbers that matter (speed, clock, cash, the grid chip). A faint scanline layer and a vignette sit over the whole screen, and the radar is tinted into a cyan hologram.
+- **The title screen** has a glitching chromatic-aberration logo ("ZONE 01 // GRID OFFLINE"). The pause card, journal and relay console share the skin. The console's couplers are now neon: cyan when powered, violet when dead.
+- **Night is violet.** The night sky and haze are deep indigo into magenta (dusk burns pink), the ambient light is cool, and the glow round a city is magenta instead of teal.
+- **Lights have colour.** Window lights now include cyan, violet, mint and magenta (more mixed-colour windows in flats and houses). Street lamps are sodium, cyan or pink instead of sodium, white or warm. Shop fascias are neon signs: each shop's sign colour is brighter and casts its own coloured glow at night.
+- All of it still follows the grid: a dark feeder means no neon at all, which is the point.
+- Respects `prefers-reduced-motion` (no logo glitch, no chip flicker).
+- Not yet (ideas for next passes): rain-slick streets that mirror the neon by default, holographic billboards, a night-time default for the title scene, and distinct districts (corporate towers vs. the undercity).
+
 ## v21.0 — The Blackout (baseplate)
 
 The game's direction changes: from a crime sandbox to a cyberpunk power-grid story. You start in a blacked-out Port Meridian. The regional plant is not broken, someone is diverting its power, and missions restore it a feeder at a time. This release is the baseplate: the grid, a data-driven campaign, the first mission, and the removal of the old assumptions.

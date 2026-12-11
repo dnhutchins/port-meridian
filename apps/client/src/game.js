@@ -454,12 +454,12 @@ function clockString() { const m = Math.floor(clockMinutes()); return String(Mat
 function environment() {
   const sun = -Math.cos(clockMinutes() / 1440 * Math.PI * 2);
   const day = smooth01((sun + .1) / .45), dusk = clamp(1 - Math.abs(sun + .03) / .28, 0, 1);
-  const top = mix3([8, 14, 30], [98, 154, 188], day);
-  let hor = mix3([28, 38, 60], [200, 212, 200], day); hor = mix3(hor, [234, 150, 98], dusk * .55);
+  const top = mix3([10, 6, 34], [98, 154, 188], day);   // (v21.1 neon noir) a violet night
+  let hor = mix3([66, 20, 84], [200, 212, 200], day); hor = mix3(hor, [255, 84, 150], dusk * .6);
   const L = .24 + .76 * day, m = clockMinutes(), el = Math.asin(clamp(sun, -1, 1)) * .72, az = (m - 360) / 720 * Math.PI;
   const sunDir = [Math.cos(az) * Math.cos(el), Math.sin(az) * Math.cos(el), Math.sin(el)];
   return { day, night: 1 - day, dusk, top, hor, sunDir, fog: hor, fogStart: 760, fogEnd: 8200 + 2200 * day,
-    light: [clamp(L + dusk * .1, 0, 1), clamp(L + dusk * .02, 0, 1), clamp(L - dusk * .05, 0, 1)], ground: mix3([20, 28, 27], [80, 99, 79], day), starK: 1 - day };
+    light: [clamp(L + dusk * .1 - .06 * (1 - day), 0, 1), clamp(L + dusk * .0 - .03 * (1 - day), 0, 1), clamp(L - dusk * .02 + .1 * (1 - day), 0, 1)], ground: mix3([22, 22, 36], [80, 99, 79], day), starK: 1 - day };
 }
 // ===========================================================================
 // WEATHER — the shared weatherAt() timeline, applied to sky, light, fog,
@@ -792,7 +792,7 @@ function lightToneOf(b){
 }
 // Street lights by area (2.4 km squares): orange sodium, white LED or warm LED, with the odd
 // replacement that doesn't match its neighbours. Lot lamps are white. [tone, head colour]
-const LAMP_TYPES=[[9,'#ffa64e'],[10,'#e6efff'],[11,'#ffe3a6']],LAMP_RGB=LAMP_TYPES.map(t=>rgbaColor(t[1]));
+const LAMP_TYPES=[[9,'#ff9a3c'],[10,'#8cf0ff'],[11,'#ff73c8']],LAMP_RGB=LAMP_TYPES.map(t=>rgbaColor(t[1]));
 function lampType(hx,hy,lot){
   if(lot)return 1;
   const a=hash3(Math.floor(hx/2400),Math.floor(hy/2400),717),k=hash3(Math.round(hx),Math.round(hy),719);
@@ -2159,7 +2159,7 @@ function buildingStyle(b){
 // stretch or squeeze a little so each wall holds a whole number, symmetrical from corner to corner,
 // instead of being cut off anywhere.
 const BAY1=BAY/4,baysOf=L=>Math.max(1,Math.round(L/BAY1)),bayFit=L=>16*baysOf(L)/Math.max(L,1);
-const UNIT_SIGNS=['#b0453a','#2f6f8f','#d9a441','#3f7a52','#7b4f9a','#c96f3a','#1f6f5a','#a83a5a'];
+const UNIT_SIGNS=['#e0355f','#19c9e8','#ffb23e','#39d98a','#9b6bff','#ff6a3a','#19e0b4','#ff2bd6'],NEON_TONES=[8,5,1,7,6,1,7,8];   // (v21.1 neon noir) the fascia colours and the light tone each one casts at night
 function facadeSection(b,c,night,near,sec,lowest){
   const{x,y,w,h,z0,z1}=sec,{base}=b,col=rgbaColor(b.color),st=b.style||buildingStyle(b);
   const ftex=facadeOf(b),floorH=b.kind==='tower'?38:29,fsv=64/(4*floorH),emitMul=clamp(b.litRatio*2,0,1);
@@ -2335,9 +2335,9 @@ function shopfront(b,c,night,x0,y0,ux,uy,wl,nx,ny,mul,si){
     // fascia with the name, picked from the sign rows; the letters light at night
     const row=Math.floor(hu(2)*16),scol=UNIT_SIGNS[Math.floor(hu(3)*UNIT_SIGNS.length)];
     fp([P(a0,.6,base+24),P(a1,.6,base+24),P(a1,.6,base+24.6),P(a0,.6,base+24.6)],FASCIA_TRIM,mul,1.4);
-    emitLevel=night?(open?230:90):0;
+    emitLevel=night?(open?250:110):0;if(night)toneLevel=NEON_TONES[UNIT_SIGNS.indexOf(scol)]<<3;
     worldPolyT([{...P(a0+1.5,.9,base+24.6),u:uw-3,v:0},{...P(a1-1.5,.9,base+24.6),u:0,v:0},{...P(a1-1.5,.9,base+28.4),u:0,v:3.8},{...P(a0+1.5,.9,base+28.4),u:uw-3,v:3.8}],scol,mul,T.signText,1.5,64/(uw-3),4/3.8,0,row*4,1);
-    emitLevel=0;
+    emitLevel=0;toneLevel=0;
     shopExtras(b,c,night,P,a0,a1,uw,da,row,scol,ux,uy,nx,ny,mul,hu,open);
     // a pier between this unit and the next, and at the ends
     for(const a of i?[a0]:[0,wl])worldBox(P(a,.9,0),Math.atan2(uy,ux),3.2,1.8,base,base+29,b.cornice,null,T.concrete,64/40);
@@ -4767,7 +4767,7 @@ function drawSky(c){
 // the land's edge never cuts it off: far away it rises off the horizon, close by it wraps the town.
 // Bigger towns glow brighter and wider; overcast skies throw back more light, fog and rain
 // smother it at range. Inside a town the haze is all round you.
-const GLOW_R=140000,GLOW_RGB=[58,176,170],GLOW_KIND={city:1,town:.55,village:.22,airfield:.38};
+const GLOW_R=140000,GLOW_RGB=[176,64,210],GLOW_KIND={city:1,town:.55,village:.22,airfield:.38};
 let glowList=[],glowAt=null,glowMs=0;
 function cityGlows(c){
   const dark=smooth01(((1-env.day)-.45)/.4);
@@ -5975,22 +5975,22 @@ function drawConsole() {
   const C = consoleUI; if (!C) return;
   const cv = $('consoleCanvas'), g = cv.getContext('2d'), P = C.puzzle, n = P.size, T = CON_TILE;
   const live = relayPoweredCells(P, C.rot), ok = C.done || (relayCircuitComplete(P, C.rot));
-  g.clearRect(0, 0, cv.width, cv.height); g.fillStyle = '#06090d'; g.fillRect(0, 0, cv.width, cv.height);
+  g.clearRect(0, 0, cv.width, cv.height); g.fillStyle = '#04050c'; g.fillRect(0, 0, cv.width, cv.height);
   const port = (i, p) => { const cx = (i % n) * T + T / 2, cy = Math.floor(i / n) * T + T / 2, d = CON_DIRS[p]; return [cx + d[0] * T / 2, cy + d[1] * T / 2]; };
   for (let i = 0; i < n * n; i++) {
     const x = (i % n) * T, y = Math.floor(i / n) * T, t = P.tiles[i], cx = x + T / 2, cy = y + T / 2;
-    g.fillStyle = i === C.sel ? '#142230' : '#0b1118'; g.strokeStyle = i === C.sel ? 'rgba(100,228,232,.7)' : 'rgba(255,255,255,.07)'; g.lineWidth = 1.5;
+    g.fillStyle = i === C.sel ? '#1b1038' : '#080a16'; g.strokeStyle = i === C.sel ? 'rgba(255,43,214,.85)' : 'rgba(25,243,255,.10)'; g.lineWidth = 1.5;
     g.beginPath(); g.roundRect(x + 3, y + 3, T - 6, T - 6, 7); g.fill(); g.stroke();
     if (t.kind === 'blank') { g.fillStyle = 'rgba(255,255,255,.07)'; g.beginPath(); g.arc(cx, cy, 2, 0, 7); g.fill(); continue; }
     const base = t.kind === 'line' ? [0, 2] : [0, 1], r = C.rot[i] | 0, lit = live.has(i);
-    g.strokeStyle = lit ? '#64e4e8' : '#4b5a68'; g.lineWidth = 9; g.lineCap = 'round'; g.shadowColor = lit ? '#64e4e8' : 'transparent'; g.shadowBlur = lit ? 12 : 0;
+    g.strokeStyle = lit ? '#19f3ff' : '#4a3d78'; g.lineWidth = 9; g.lineCap = 'round'; g.shadowColor = lit ? '#19f3ff' : '#8a5cff'; g.shadowBlur = lit ? 16 : 5;
     g.beginPath();
     for (const b of base) { const [px, py] = port(i, (b + r) & 3); g.moveTo(cx, cy); g.lineTo(cx + (px - cx) * .86, cy + (py - cy) * .86); }
-    g.stroke(); g.shadowBlur = 0; g.fillStyle = lit ? '#bff7f9' : '#7c8c9a'; g.beginPath(); g.arc(cx, cy, 6, 0, 7); g.fill();
+    g.stroke(); g.shadowBlur = 0; g.fillStyle = lit ? '#e6fdff' : '#8a5cff'; g.beginPath(); g.arc(cx, cy, 6, 0, 7); g.fill();
   }
   // the feed (left) and the output (right)
   const fy = P.start[1] * T + T / 2, oy = P.end[1] * T + T / 2;
-  g.fillStyle = '#f5c56b'; g.fillRect(0, fy - 5, 6, 10); g.fillStyle = ok ? '#6be38f' : '#ff6b5f'; g.fillRect(cv.width - 6, oy - 5, 6, 10);
+  g.shadowBlur = 10; g.shadowColor = '#ffb23e'; g.fillStyle = '#ffb23e'; g.fillRect(0, fy - 5, 6, 10); g.shadowColor = ok ? '#39ff9c' : '#ff2bd6'; g.fillStyle = ok ? '#39ff9c' : '#ff2bd6'; g.fillRect(cv.width - 6, oy - 5, 6, 10); g.shadowBlur = 0;
   const feed = $('consoleFeed'); feed.classList.toggle('live', ok);
   feed.textContent = C.done ? 'CIRCUIT CLOSED · RELAY ONLINE' : C.awaiting ? 'VERIFYING…' : C.fault || (ok ? 'CIRCUIT CLOSED' : 'SIGNAL OPEN');
 }

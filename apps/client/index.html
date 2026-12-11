@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>PORT MERIDIAN — v10.2</title>
+<title>PORT MERIDIAN — Neon Noir</title>
 <link rel="stylesheet" href="/src/style.css">
 </head>
 <body>
@@ -22,7 +22,7 @@
     <canvas id="minimap" width="368" height="290" title="Open the map (N)"></canvas>
     <div class="mapfoot"><span id="mapSeed">PORT MERIDIAN</span><span id="mapCoords">—</span></div>
   </div>
-  <div class="objective panel" id="objective"><b>FREE ROAM</b>&nbsp;&nbsp; Grab a car (E) · J opens activities</div>
+  <div class="objective panel" id="objective"><b>FREE ROAM</b>&nbsp;&nbsp; Grab a car (E) · J opens your journal</div>
   <div class="cornerhint">E ENTER · J JOURNAL · C TOW<br>Q PING · ENTER CHAT · T CLOCK<br>V CAMERA · R RADIO · ESC MENU</div>
   <div class="bigtext" id="bigText"></div>
 
@@ -83,15 +83,15 @@
 
   <div class="touch" id="touch">
     <div class="stick" id="stick"><div class="knob" id="knob"></div></div>
-    <div class="tbtns"><button class="tbtn" data-k="KeyE">ENTER</button><button class="tbtn" data-k="Space">BRAKE</button><button class="tbtn" data-k="KeyJ">ACTS</button><button class="tbtn" data-k="KeyH">HORN</button><button class="tbtn" data-k="KeyC">TOW</button><button class="tbtn" data-k="KeyQ">PING</button><button class="tbtn" data-k="KeyV">VIEW</button><button class="tbtn" data-k="KeyR">RADIO</button></div>
+    <div class="tbtns"><button class="tbtn" data-k="KeyE">ENTER</button><button class="tbtn" data-k="Space">BRAKE</button><button class="tbtn" data-k="KeyJ">LOG</button><button class="tbtn" data-k="KeyH">HORN</button><button class="tbtn" data-k="KeyC">TOW</button><button class="tbtn" data-k="KeyQ">PING</button><button class="tbtn" data-k="KeyV">VIEW</button><button class="tbtn" data-k="KeyR">RADIO</button></div>
     <button class="tbtn tpause" data-k="Escape">II</button>
   </div>
   <div class="toast" id="toast">Welcome to Port Meridian.</div>
 
   <div class="overlay" id="startOverlay">
     <div class="intro">
-      <div class="intro-kicker">WELCOME TO THE COAST <span class="version" id="versionTag"></span></div>
-      <h1>PORT MERIDIAN.</h1>
+      <div class="intro-kicker">ZONE 01 // GRID OFFLINE <span class="version" id="versionTag"></span></div>
+      <h1 class="glitch" data-t="PORT MERIDIAN">PORT MERIDIAN</h1>
       <p>The power is out across Port Meridian, and nobody will say why. Find the municipal relay, bring the city back one circuit at a time, and follow the current to wherever it is going. An endless procedurally generated world of cities, towns and airfields, alone or with friends in the same seed.</p>
       <div class="featuregrid">
         <div class="feature"><b>⚡ THE BLACKOUT</b>Restore power district by district; each feeder you bring up wakes more of the city.</div>
@@ -123,9 +123,9 @@
       <div class="pausebtns"><button class="smallbtn" id="resumeButton">BACK TO THE CITY</button><button class="smallbtn" id="copySeed">COPY SHARE LINK</button><button class="smallbtn" id="newCity">NEW CITY…</button></div>
       <div class="pausekeys">
         <span><kbd>WASD</kbd> drive / walk</span><span><kbd>SHIFT</kbd> run / brake</span><span><kbd>SPACE</kbd> handbrake / climb</span><span><kbd>X</kbd> descend</span><span><kbd>W</kbd><kbd>S</kbd> throttle lever (planes, jets)</span><span>hold <kbd>E</kbd> bail out</span>
-        <span><kbd>E</kbd> enter / jack</span><span><kbd>J</kbd> activities</span><span><kbd>C</kbd> tow</span><span><kbd>H</kbd> horn</span>
+        <span><kbd>E</kbd> enter / use</span><span><kbd>J</kbd> journal</span><span><kbd>C</kbd> tow</span><span><kbd>H</kbd> horn</span>
         <span><kbd>Q</kbd> ping</span><span><kbd>ENTER</kbd> chat</span><span><kbd>T</kbd> skip hour (vote)</span><span><kbd>V</kbd> camera</span>
-        <span><kbd>R</kbd>/<kbd>1-3</kbd> radio</span><span><kbd>M</kbd> mute</span><span><kbd>G</kbd> ground textures</span><span><kbd>F</kbd> fullscreen</span><span><kbd>🎮</kbd> RT/LT drive · A enter · B handbrake/run</span><span><kbd>🎮</kbd> Y camera · X horn · RB ping · Back activities</span>
+        <span><kbd>R</kbd>/<kbd>1-3</kbd> radio</span><span><kbd>M</kbd> mute</span><span><kbd>G</kbd> ground textures</span><span><kbd>F</kbd> fullscreen</span><span><kbd>🎮</kbd> RT/LT drive · A enter · B handbrake/run</span><span><kbd>🎮</kbd> Y camera · X horn · RB ping · Back journal</span>
       </div>
       <div class="renderrow">RENDERER <b id="rendererName">—</b> <button class="smallbtn" id="rendererToggle">SWITCH</button> &nbsp; LOOK <b id="postName">FULL</b> <button class="smallbtn" id="postToggle">CHANGE</button></div>
       <div class="renderrow">WEATHER <b id="weatherName">LIVE</b> <button class="smallbtn" id="weatherToggle">CHANGE</button> &nbsp; CITY DENSITY <b id="densityName">FULL</b> <button class="smallbtn" id="densityToggle">CHANGE</button></div>
