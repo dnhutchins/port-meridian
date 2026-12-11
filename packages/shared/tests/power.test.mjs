@@ -10,8 +10,11 @@ test('regional power is deterministic and keeps the corporate diversion private'
   const a = createRegionalPowerState('blackout-seed-21', W.SPAWN);
   const b = createRegionalPowerState('BLACKOUT-SEED-21', W.SPAWN);
   assert.deepEqual(a, b);
-  assert.ok(Math.hypot(a.relay.x - W.SPAWN.x, a.relay.y - W.SPAWN.y) < 3000,
-    'relay must be placed within 3000 world units of the Port Meridian spawn');
+  const relayDistance = Math.hypot(a.relay.x - W.SPAWN.x, a.relay.y - W.SPAWN.y);
+  assert.ok(relayDistance >= 4200 && relayDistance <= 14000,
+    'relay must be placed several blocks from the Port Meridian spawn, not beside the player');
+  assert.ok(Number.isFinite(a.relay.a), 'relay has a stable roadside facing');
+  assert.equal(a.relay.radius, 95, 'relay interaction should be local to the physical cabinet');
   assert.equal(a.hidden.generation.operational, true);
   assert.equal(a.hidden.diversion.active, true);
   const visible = powerSummary(a);
@@ -39,7 +42,9 @@ test('restoring the civic relay changes only local emergency circuits', () => {
 test('campaign progression grants network access after relay restoration', () => {
   const p = createCampaignProgress('blackout-seed-21');
   const network = { state: 'blackout', label: 'BLACKOUT', relay: { id: 'civic-relay', x: 100, y: 200, radius: 250, restored: false } };
-  assert.equal(campaignSummary(p, network).target.id, 'civic-relay');
+  const initial = campaignSummary(p, network);
+  assert.equal(initial.target.id, 'civic-relay');
+  assert.equal(initial.relay.id, 'civic-relay', 'the physical site remains available to the renderer after the objective completes');
   assert.equal(advanceCampaignProgress(p, 'civic-relay-restored'), true);
   assert.equal(advanceCampaignProgress(p, 'civic-relay-restored'), false);
   assert.equal(p.step, 'trace-regional-feeder');
@@ -97,6 +102,7 @@ test('out-of-range saved relay coordinates are rebased without losing restored p
   const migrated = createRegionalPowerState('blackout-seed-21', W.SPAWN, staleSave);
   assert.ok(Math.hypot(migrated.relay.x - W.SPAWN.x, migrated.relay.y - W.SPAWN.y) < 3000,
     'stale relay coordinates are rebased near Port Meridian');
+  assert.equal(migrated.version, 2, 'legacy placements migrate to the v2 site format');
   assert.equal(migrated.relay.restored, true, 'relay completion is preserved');
   assert.equal(powerSummary(migrated).state, 'emergency', 'regional services retain their restored state');
 });

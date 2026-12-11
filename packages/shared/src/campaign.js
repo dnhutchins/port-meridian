@@ -44,8 +44,12 @@ export function campaignSummary(progress, power) {
       : 'The relay is alive. Use the municipal network to find a technician who can trace the regional feeder.',
     hint: firstStep ? 'Follow the relay marker and press E at the terminal.'
       : 'Emergency services have limited power. The wider city and transit network remain dark.',
+    relay: power.relay ? {
+      id: power.relay.id, label: power.relay.label, x: power.relay.x, y: power.relay.y,
+      a: power.relay.a || 0, radius: power.relay.radius || 95, restored: !!power.relay.restored
+    } : null,
     target: firstStep && power.relay && !power.relay.restored
-      ? { id: power.relay.id, label: power.relay.label, x: power.relay.x, y: power.relay.y, radius: power.relay.radius }
+      ? { id: power.relay.id, label: power.relay.label, x: power.relay.x, y: power.relay.y, radius: power.relay.radius || 95 }
       : null,
     powerState: power.state, powerLabel: power.label, services: { ...(power.services || {}) },
     access: [...progress.access], equipment: [...progress.equipment],

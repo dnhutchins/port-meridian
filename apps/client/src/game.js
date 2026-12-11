@@ -4601,6 +4601,40 @@ function drawPropEffects(){
       prismW({x:p.x,y:p.y,z:g+1.4},{x:p.x+Math.sin(elapsed*7)*.8,y:p.y+Math.cos(elapsed*9)*.8,z:g+1.4+h},1.1,2.6+f,8,[1,0,0],[200,226,242,.5]);}
   });
 }
+// ---- campaign infrastructure ------------------------------------------------
+function drawCampaignRelay(c, night) {
+  const R = status.campaign?.relay;
+  if (!R) return;
+  const dx = R.x - c.x, dy = R.y - c.y, d2 = dx * dx + dy * dy;
+  if (d2 > 3200 * 3200 || !inFrustum(R.x, R.y, 90)) return;
+
+  const a = Number.isFinite(R.a) ? R.a : 0, nx = -Math.sin(a), ny = Math.cos(a);
+  const g = groundZ(R.x, R.y), live = !!R.restored;
+  // A roadside cabinet on a poured plinth, with a recessed service panel and
+  // mast-mounted status beacon. This is geometry, not just the GPS objective beam.
+  worldBox({ x: R.x, y: R.y }, a, 38, 30, g, g + 3, '#343d40', '#788184');
+  worldBox({ x: R.x, y: R.y }, a, 31, 24, g + 3, g + 7, '#414b4f', '#667176');
+  worldBox({ x: R.x, y: R.y }, a, 25, 20, g + 7, g + 38, '#26353b', '#506169');
+  worldBox({ x: R.x, y: R.y }, a, 28, 23, g + 38, g + 42, '#3d4b50', '#7a8588');
+
+  const fx = R.x + nx * 10.4, fy = R.y + ny * 10.4;
+  worldBox({ x: fx, y: fy }, a + Math.PI / 2, 13.5, 1.2, g + 17, g + 34, '#10191d', '#18272d');
+  worldBox({ x: fx + Math.cos(a) * 3.9, y: fy + Math.sin(a) * 3.9 }, a + Math.PI / 2, .7, 1.3, g + 17, g + 34, '#718087');
+  worldBox({ x: fx - Math.cos(a) * 3.9, y: fy - Math.sin(a) * 3.9 }, a + Math.PI / 2, .7, 1.3, g + 17, g + 34, '#718087');
+
+  // Status display and service indicators remain legible in the blackout.
+  emitLevel = live ? 190 : 75;
+  worldBox({ x: fx + Math.cos(a) * 1.8, y: fy + Math.sin(a) * 1.8 }, a + Math.PI / 2, 5.5, 1.35, g + 28, g + 31, live ? '#54f0c3' : '#ff5b4d');
+  worldBox({ x: fx + Math.cos(a) * 1.8, y: fy + Math.sin(a) * 1.8 }, a + Math.PI / 2, 2.2, 1.45, g + 21, g + 23, live ? '#4bd7b3' : '#f2a34a');
+  emitLevel = 0;
+
+  const ax = R.x - nx * 8, ay = R.y - ny * 8;
+  matLevel = 4;
+  prismW({ x: ax, y: ay, z: g + 40 }, { x: ax, y: ay, z: g + 61 }, 1.15, .8, 8, [1, 0, 0], '#89979b', null, 0, true);
+  emitLevel = live ? 170 : (night ? 105 : 30);
+  prismW({ x: ax, y: ay, z: g + 59 }, { x: ax, y: ay, z: g + 64 }, 2.4, 1.8, 8, [1, 0, 0], live ? '#55f2c8' : '#ff554b', null, 0, true);
+  emitLevel = 0; matLevel = 0;
+}
 // ---- props: race start flags, pursuit light bars, objective beams -----------
 function drawRaceFlag(R, c) {
   const nx = -Math.sin(R.a), ny = Math.cos(R.a), x = R.x + nx * 62, y = R.y + ny * 62, base = groundZ(x, y);
@@ -4695,6 +4729,7 @@ function drawObjects(c) {
   drawFences(c); drawWrecks(c); drawLotItems(c, night);
   for (const R of RACES) if (inFrustum(R.x, R.y, 120) && dist2(R.x, R.y) < 4000 * 4000) drawRaceFlag(R, c);
   drawStreetProps(c, night);
+  drawCampaignRelay(c, night);
   drawSigns(c, night);
   const tt = riding ? towTruck() : null;
   for (const v of vehicles) {
@@ -5797,10 +5832,10 @@ function updateHUD(dt) {
     setText('vehName', I.label); setText('vehSub', till ? (campaign ? 'COUNTER CLOSED · THE CITY NEEDS SUPPLIES' : 'E · HOLD UP THE TILL (2 STARS)') : out ? 'E OR WALK OUT · LEAVE' : 'WASD TO WALK · OUT BY THE DOOR');
   } else {
     const n = nearbyVehicle();
-    const target = campaign?.target;
-    const atRelay = !!target && !currentVehicle && Math.hypot(target.x - me.x, target.y - me.y) <= (target.radius || 250);
+    const target = campaign?.target, relay = campaign?.relay;
     const door = !n || Math.hypot(n.x - me.x, n.y - me.y) > 30 ? W.doorAt(me.x, me.y, 16, me.z) : null, dk = door && W.interiorKindOf(door);
-    if (atRelay) { setText('vehName', 'MUNICIPAL RELAY'); setText('vehSub', 'E · RESTORE EMERGENCY CIRCUIT'); }
+    const atRelay = !!relay && !n && !door && Math.hypot(relay.x - me.x, relay.y - me.y) <= (relay.radius || 95);
+    if (atRelay) { setText('vehName', 'MUNICIPAL RELAY'); setText('vehSub', relay.restored ? 'EMERGENCY CIRCUIT ONLINE' : 'E · RESTORE EMERGENCY CIRCUIT'); }
     else if (door) { setText('vehName', (W.INTERIOR_KINDS[dk]?.label || 'BUILDING')); setText('vehSub', status.wanted ? 'NOT WITH THE COPS ON YOUR TAIL' : 'E · GO INSIDE'); }
     else if (n) { setText('vehName', n.sale && !n.owned ? 'FOR SALE' : 'VEHICLE NEARBY'); setText('vehSub', n.sale && !n.owned ? `E · TEST DRIVE ${TYPES[n.type].label.toUpperCase()} · $${n.sale}` : `E · ${n.ai || n.occupied ? 'JACK' : 'ENTER'} ${n.police ? 'POLICE ' : ''}${TYPES[n.type].label.toUpperCase()}`); }
     else { setText('vehName', 'ON FOOT'); setText('vehSub', 'PEDESTRIAN · EXPLORE'); }
