@@ -47,7 +47,7 @@ test('detail cross-fades through a screen door instead of switching', () => {
   // the shader discards outside [z,w) of the Bayer threshold, and both ends travel per vertex
   assert.match(gl, /float th=bayer8\(gl_FragCoord\.xy\); if\(th<vMat\.z\*\(1\.0\/255\.0\) \|\| th>=vMat\.w\*\(1\.0\/255\.0\)\) discard;/);
   assert.match(gl, /u\[ob \+ 34\] = d0; u\[ob \+ 35\] = d1;/);
-  assert.match(game, /matLevel,dith0,dith1,toneLevel\);return;\}/);
+  assert.match(game, /GLR\.tri\(q\[0\],q\[i\],q\[i\+1\],R,G,B,A,tex,depthBias,emitLevel,ne,matLevel,dith0,dith1,toneLevel\)/);
 });
 
 test('the screen door splits the screen without gaps or overlap', () => {

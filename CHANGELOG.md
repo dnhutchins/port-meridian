@@ -1,5 +1,16 @@
 # Changelog
 
+## v21.3 — GPU projection; software renderer removed
+
+First of the foundational render-and-engine releases (the lessons and combat work is on hold). It is client-only: the protocol (45) and the world (generator 34) are unchanged.
+
+- **Projection moved to the GPU.** The CPU used to rotate, near-clip and project every polygon into screen space, then pack screen-space vertices every frame. Now the scene code only does a cheap frustum cull and writes camera-relative world positions; the vertex shader does the yaw, pitch and perspective (interior ISO view included). Profiled under SwiftShader, JS projection time went from 6.2 ms to 0 per frame in the street scene and from 8.9 ms to 0 in the 600 m over-town scene (the new cull costs 4–5 ms, so the net is about 2 ms and 4 ms), and garbage-collector time in the over-town scene fell from 23.8 ms to 1.6 ms.
+- **The software renderer is gone.** No more `?renderer=software`, no renderer switch on the pause card, no CPU depth buffer or CPU fog and finish. If the browser has no WebGL2 the page shows a "GRID OFFLINE // WEBGL2 REQUIRED" message. About 600 lines went.
+- **Near plane.** The GPU clips at 0.4 m where the CPU path clipped at 1 m, so geometry between the two now draws. In one rooftop night shot large translucent light polygons became visible on the ground; everything else compared within about 1% mean difference.
+- Verified: 35 client tests, `node --check`, an undefined-identifier scan, and pixel comparison of eight fixed camera shots against v21.2 (`v21.3-diff-sheet.png`).
+- Caveat: SwiftShader has no GPU, so real frame-time gains must be measured on a real machine (F3 readout).
+- Next on the renderer track: retained per-unit meshes with shader lighting (no more per-polygon lighting bakes), instancing for cars and people, per-mesh culling and LOD.
+
 ## v21.2 — The Society of Watt
 
 The first story beat after the relay. It changes the protocol (45: the `scene` action) but not the world (generator 34).

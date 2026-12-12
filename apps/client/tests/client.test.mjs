@@ -39,16 +39,18 @@ test('third-person camera boom and first-person toggle are preserved', () => {
   assert.match(source, /case 'KeyV': setCameraMode\(\)/);
   assert.match(fn('drawObjects'), /cameraMode === 'first' && v === currentVehicle/);
 });
-test('GPU renderer is wired in with a software fallback', () => {
-  assert.match(fn('rasterTriangle'), /if\(GLR\)\{GLR\.tri\(/);
+test('GPU renderer is the only renderer', () => {
+  assert.match(fn('worldPolyT'), /GLR\.tri\(/);
+  assert.doesNotMatch(source, /rasterTriangle|renderer=software/);
   assert.match(fn('setupRenderer'), /createGLBackend/);
   assert.match(fn('render'), /GLR\.setLayer\(1\)/);
 });
-test('renderer hardening: guard-band clipping and persistent GPU buffers', () => {
+test('renderer hardening: the GPU projects and clips, and buffers are persistent', () => {
   const game = source;
   const gl = readFileSync(new URL('../src/gl-renderer.js', import.meta.url), 'utf8');
-  assert.match(game, /clipGuard\(arr,-gx,cw\+gx,-gy,ch\+gy\)/, 'projected polygons are clipped to a one-screen guard band');
-  assert.match(game, /p\.tu=d\*\(a\.tu\*ia\+\(b\.tu\*ib-a\.tu\*ia\)\*t\)/, 'texture coordinates are interpolated perspective-correctly at the guard band');
+  assert.match(gl, /gl_Position=vec4\(cx, cy, cz, d\)/, 'the vertex shader projects (camera-relative world vertices in)');
+  assert.match(game, /function viewPoly\(/, 'polygons are only culled on the CPU, not projected');
+  assert.doesNotMatch(game, /function camPoly|function screenPoly|function clipGuard/, 'no CPU projection or clipping');
   assert.match(gl, /gl\.bufferSubData\(gl\.ARRAY_BUFFER, 0, L\.u8, 0, bytes\)/, 'vertex lists are written into persistent buffers');
   assert.doesNotMatch(gl, /bufferData\(gl\.ARRAY_BUFFER, L\.u8\.subarray/, 'no per-draw buffer re-creation');
   const drawFn = gl.slice(gl.indexOf('function draw(L)'), gl.indexOf('function draw(L)') + 900);
@@ -80,7 +82,7 @@ test('finishing pass: smoothed edges, shape from depth, distance softening that 
     const zn = (F + N) / (F - N) - 2 * F * N / ((F - N) * d), z = (zn + 1) / 2, back = 2 * F * N / ((F + N) - (z * 2 - 1) * (F - N));
     assert.ok(Math.abs(back - d) / d < 1e-9, `distance ${d} comes back as ${back}`);
   }
-  assert.equal(gl.match(/const float N=4\.0, F=70000\.0;/g).length, 2, 'both shaders share the projection');
+  assert.match(gl, /const float N=4\.0, F=70000\.0, ZA=/, 'the vertex shader projects with the near and far planes'); assert.match(gl, /const float N=4\.0, F=70000\.0;/, 'the finishing pass linearises depth with the same planes');
   assert.match(gl, /antialias: false/, 'MSAA lives in the offscreen target, not the canvas');
   assert.match(gl, /renderbufferStorageMultisample\(gl\.RENDERBUFFER, samples, fmt, w, h\)/);
   assert.match(gl, /for \(const samples of \[Math\.min\(4, max\), 0\]\)/, 'falls back to no MSAA, then to drawing straight to the canvas');

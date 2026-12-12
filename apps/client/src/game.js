@@ -767,8 +767,7 @@ const unitFade=(u,t)=>u&&u.loadedAt!==undefined?smooth01((t-u.loadedAt)/FADE_MS)
 // share of the screen door the detailed world keeps as it nears DRAW_FAR (the far layer has the rest)
 const farBand=d=>1-smooth01((d-(DRAW_FAR-900))/800);
 let skipPresent=false;   // __pm.skipPresent: profiling only (draw everything, don't show it)
-let depthCanvas=null,depthCtx=null,depthImage=null,depthPixels=null,depthValues=null,emitBuf=null,depthW=0,depthH=0,depthScale=.8;
-let gridK=1,pixWorld=1,texNightEmit=0,highQuality=true,curLodK=1,SL=[0,0,1],AMB=.6,DIF=.45,deferredTrans=[];
+let gridK=1,texNightEmit=0,highQuality=true,SL=[0,0,1],AMB=.6,DIF=.45,deferredTrans=[];
 const camera={x:0,y:0,z:40};
 const TEX_BIAS=1048576,WARM=[255,214,150];
 const shadeN=(nx,ny,nz)=>{const d=nx*SL[0]+ny*SL[1]+nz*SL[2];return AMB+DIF*(d>0?d:0);};
@@ -810,206 +809,39 @@ function beaconOn(id,t){const h=hash3(id,14,71);if(h<.3)return true;const per=1.
 const CROWN_COLS=['#cfe6ff','#cfe6ff','#9cc8ff','#7fe3d2','#ffcf7a','#e2a6ff','#ffffff','#ff9a8a'];
 const crownCol=id=>CROWN_COLS[Math.floor(hash3(id,13,71)*CROWN_COLS.length)];
 // ---- frame buffers ------------------------------------------------------------
-function ensureDepthFrame(){
-  if(GLR){GLR.begin(cw,ch,glScale);return;}
-  const w=Math.max(1,Math.floor(cw*depthScale)),h=Math.max(1,Math.floor(ch*depthScale));
-  if(!depthCanvas)depthCanvas=document.createElement('canvas');
-  if(w!==depthW||h!==depthH){
-    depthW=w;depthH=h;depthCanvas.width=w;depthCanvas.height=h;
-    depthCtx=depthCanvas.getContext('2d');depthImage=depthCtx.createImageData(w,h);depthPixels=depthImage.data;
-    depthValues=new Float32Array(w*h);emitBuf=new Uint8Array(w*h);
-  }
-  depthPixels.fill(0);depthValues.fill(Infinity);emitBuf.fill(0);
-}
-const FOGN=256,fogCurve=new Int32Array(FOGN+1),mulR=new Int32Array(256),mulG=new Int32Array(256),mulB=new Int32Array(256);
-for(let k=0;k<=FOGN;k++){const f=k/FOGN;fogCurve[k]=(f*(2-f)*256)|0;}
-// Post pass: night darkening (except where the emissive buffer says "lit"), then distance fog.
-function finishDepthFrame(e){
-  if(GLR){e.wave=waveU;const g=GLR.end(e,glFrame);if(!skipPresent)ctx.drawImage(g,0,0,cw,ch);return;}
-  const px=depthPixels,dv=depthValues,eb=emitBuf,n=depthW*depthH;
-  const lr=e.light[0],lg=e.light[1],lb=e.light[2],fr=e.fog[0]|0,fg=e.fog[1]|0,fb=e.fog[2]|0,fs=e.fogStart,fsc=FOGN/(e.fogEnd-e.fogStart);
-  const lit=lr>=.999&&lg>=.999&&lb>=.999;
-  for(let k=0;k<256;k++){const t=k/255;mulR[k]=((lr+(1-lr)*t)*256)|0;mulG[k]=((lg+(1-lg)*t)*256)|0;mulB[k]=((lb+(1-lb)*t)*256)|0;}
-  for(let i=0;i<n;i++){
-    const k=i<<2;if(px[k+3]===0)continue;
-    const z=dv[i];let fi=z===Infinity?0:((z-fs)*fsc)|0;if(fi<0)fi=0;else if(fi>FOGN)fi=FOGN;
-    const em=eb[i];if(fi===0&&(lit||em===255))continue;
-    const f=fogCurve[fi],inv=256-f;
-    px[k]=(((px[k]*mulR[em])>>8)*inv+fr*f)>>8;px[k+1]=(((px[k+1]*mulG[em])>>8)*inv+fg*f)>>8;px[k+2]=(((px[k+2]*mulB[em])>>8)*inv+fb*f)>>8;
-  }
-  depthCtx.putImageData(depthImage,0,0);ctx.drawImage(depthCanvas,0,0,cw,ch);
-}
-function blendDepthPixel(x,y,z,rgba,tol){
-  if(x<0||y<0||x>=depthW||y>=depthH||!Number.isFinite(z))return;
-  const idx=y*depthW+x,old=depthValues[idx];if(z>old+tol)return;
-  const a=rgba[3];if(a<=0)return;const k=idx*4;
-  if(a>=.985){depthPixels[k]=rgba[0];depthPixels[k+1]=rgba[1];depthPixels[k+2]=rgba[2];depthPixels[k+3]=255;if(z<old)depthValues[idx]=z;emitBuf[idx]=emitLevel;}
-  else{
-    const da=depthPixels[k+3]/255,oa=a+da*(1-a),inv=1-a;
-    if(oa>0){depthPixels[k]=(rgba[0]*a+depthPixels[k]*da*inv)/oa;depthPixels[k+1]=(rgba[1]*a+depthPixels[k+1]*da*inv)/oa;depthPixels[k+2]=(rgba[2]*a+depthPixels[k+2]*da*inv)/oa;depthPixels[k+3]=oa*255;}
-    if(emitLevel){const e=emitBuf[idx]+emitLevel;emitBuf[idx]=e>255?255:e;}
-  }
-}
-// Triangle rasterizer. Flat path is unchanged; the textured path interpolates
-// u/d, v/d and 1/d (perspective-correct) and picks a mip level per pixel from depth.
-function rasterTriangle(a,b,c,rgba,mul,tex,depthBias,emitMul){
-  if(GLR){GLR.tri(a,b,c,rgba[0]*mul,rgba[1]*mul,rgba[2]*mul,tex?1:rgba[3],tex,depthBias,emitLevel,tex?texNightEmit*emitMul:0,matLevel,dith0,dith1,toneLevel);return;}
-  const sx=depthW/cw,sy=depthH/ch,ax=a.x*sx,ay=a.y*sy,bx=b.x*sx,by=b.y*sy,cx=c.x*sx,cy=c.y*sy;
-  const area=(bx-ax)*(cy-ay)-(by-ay)*(cx-ax);if(Math.abs(area)<.0001)return;
-  const minX=Math.max(0,Math.floor(Math.min(ax,bx,cx))),maxX=Math.min(depthW-1,Math.ceil(Math.max(ax,bx,cx)));
-  const minY=Math.max(0,Math.floor(Math.min(ay,by,cy))),maxY=Math.min(depthH-1,Math.ceil(Math.max(ay,by,cy)));
-  if(maxX<minX||maxY<minY)return;
-  const invArea=1/area,da=rgba[3],opaque=da>=.985||!!tex,tolerance=opaque?.035:1.5;
-  const R=rgba[0]*mul,G=rgba[1]*mul,B=rgba[2]*mul,em=emitLevel,px=depthPixels,dv=depthValues,eb=emitBuf;
-  const waDx=(by-cy)*invArea,waDy=(cx-bx)*invArea,wbDx=(cy-ay)*invArea,wbDy=(ax-cx)*invArea;
-  const waStart=((bx-(minX+.5))*(cy-(minY+.5))-(by-(minY+.5))*(cx-(minX+.5)))*invArea;
-  const wbStart=((cx-(minX+.5))*(ay-(minY+.5))-(cy-(minY+.5))*(ax-(minX+.5)))*invArea;
-  const invA=1/a.d,invB=1/b.d,invC=1/c.d;
-  if(!tex){
-    for(let y=minY;y<=maxY;y++){
-      let wa=waStart+(y-minY)*waDy,wb=wbStart+(y-minY)*wbDy,idx=y*depthW+minX;
-      for(let x=minX;x<=maxX;x++,wa+=waDx,wb+=wbDx,idx++){
-        const wc=1-wa-wb;if(wa<-.0005||wb<-.0005||wc<-.0005)continue;
-        const invD=wa*invA+wb*invB+wc*invC;if(invD<=0)continue;
-        const zt=1/invD,old=dv[idx];if(zt-depthBias>old+tolerance)continue;
-        const k=idx<<2;
-        if(opaque){px[k]=R;px[k+1]=G;px[k+2]=B;px[k+3]=255;dv[idx]=zt;eb[idx]=em;}
-        else{
-          const inv=1-da,db=px[k+3]/255,oa=da+db*inv;
-          if(oa>0){px[k]=(R*da+px[k]*db*inv)/oa;px[k+1]=(G*da+px[k+1]*db*inv)/oa;px[k+2]=(B*da+px[k+2]*db*inv)/oa;px[k+3]=oa*255;}
-          if(em){const e=eb[idx]+em;eb[idx]=e>255?255:e;}
-        }
-      }
-    }
-    return;
-  }
-  const mips=tex.mips,maxL=tex.maxL,cut=tex.cutout,lodK=curLodK;
-  const ua=a.tu*invA,ub=b.tu*invB,uc=c.tu*invC,va=a.tv*invA,vb=b.tv*invB,vc=c.tv*invC;
-  const nightE=texNightEmit*emitMul/255,WR=WARM[0],WG=WARM[1],WB=WARM[2];
-  for(let y=minY;y<=maxY;y++){
-    let wa=waStart+(y-minY)*waDy,wb=wbStart+(y-minY)*wbDy,idx=y*depthW+minX;
-    for(let x=minX;x<=maxX;x++,wa+=waDx,wb+=wbDx,idx++){
-      const wc=1-wa-wb;if(wa<-.0005||wb<-.0005||wc<-.0005)continue;
-      const invD=wa*invA+wb*invB+wc*invC;if(invD<=0)continue;
-      const iz=1/invD,old=dv[idx];if(iz-depthBias>old+.035)continue;
-      const fp=iz*lodK;let L=fp<1?0:31-Math.clz32(fp);if(L>maxL)L=maxL;
-      const m=mips[L],ti=(((wa*va+wb*vb+wc*vc)*iz|0)>>L&m.mask)*m.size+((((wa*ua+wb*ub+wc*uc)*iz)|0)>>L&m.mask);
-      if(cut&&!m.a[ti])continue;
-      const t3=ti*3;let r=R*m.c[t3],g=G*m.c[t3+1],bl=B*m.c[t3+2],e=em;
-      if(nightE>0&&m.e){const ev=m.e[ti];if(ev){const t=ev*nightE;r+=(WR-r)*t;g+=(WG-g)*t;bl+=(WB-bl)*t;const ee=t*255;if(ee>e)e=ee;}}
-      const k=idx<<2;px[k]=r;px[k+1]=g;px[k+2]=bl;px[k+3]=255;dv[idx]=iz;eb[idx]=e;
-    }
-  }
-}
-// Lines are clipped to the viewport (Liang–Barsky) and walked pixel by pixel.
-function rasterDepthLine(a,b,color,width,depthBias){
-  if(GLR){const q=rgbaColor(color);GLR.line(a,b,q[0],q[1],q[2],q[3],width,depthBias,emitLevel);return;}
-  const sx=depthW/cw,sy=depthH/ch,ax=a.x*sx,ay=a.y*sy,dx=b.x*sx-ax,dy=b.y*sy-ay;
-  let t0=0,t1=1;
-  const clip=(p,q)=>{if(p===0)return q>=0;const r=q/p;if(p<0){if(r>t1)return false;if(r>t0)t0=r;}else{if(r<t0)return false;if(r<t1)t1=r;}return true;};
-  if(!clip(-dx,ax+1)||!clip(dx,depthW+1-ax)||!clip(-dy,ay+1)||!clip(dy,depthH+1-ay))return;
-  const len=Math.hypot(dx,dy)*(t1-t0);if(len<.25)return;
-  const steps=Math.ceil(len),rgba=rgbaColor(color),tol=rgba[3]<.985?1.5:.035;
-  const rad=Math.max(.5,width*sx*.5),ir=rad<=.75?0:Math.ceil(rad-.5),iA=1/a.d,iB=1/b.d;
-  for(let i=0;i<=steps;i++){
-    const t=t0+(t1-t0)*i/steps,x=Math.floor(ax+dx*t),y=Math.floor(ay+dy*t),z=1/((1-t)*iA+t*iB)-depthBias;
-    if(ir===0)blendDepthPixel(x,y,z,rgba,tol);
-    else for(let oy=-ir;oy<=ir;oy++)for(let ox=-ir;ox<=ir;ox++)blendDepthPixel(x+ox,y+oy,z,rgba,tol);
-  }
-}
-// Polygon pipeline scratch. Camera-space and screen-space points are reused from these pools
-// rather than allocated per vertex (a frame projects 100k+ vertices; allocating them was a large
-// share of the frame and of the garbage collector's work). Nothing keeps a projected point past
-// the call that made it: rasterTriangle copies them out at once.
-const PJ_A=[],PJ_B=[],PJ_S=[];let pjS=PJ_A,pjQ=PJ_S;
-function pjGrow(arr,n){while(arr.length<n)arr.push({r:0,d:0,z:0,x:0,y:0,tu:0,tv:0});}
-// world points → camera space, clipped at the near plane: the vertex count (0: all behind), points in pjS
-function camPoly(points,tex,su,sv,ou,ov){
-  const c=activeCamera,n=points.length,cs=c.cos,sn=c.sin,cx=c.x,cy=c.y,cz=c.z;
+function ensureDepthFrame(){GLR.begin(cw,ch,glScale);}
+// The finishing pass (night, fog, shape, anti-aliasing) runs on the GPU; this only shows the result.
+function finishDepthFrame(e){e.wave=waveU;const g=GLR.end(e,glFrame);if(!skipPresent)ctx.drawImage(g,0,0,cw,ch);}
+// Polygon pipeline scratch. (v21.3) The GPU projects and clips: a polygon only becomes camera-relative
+// world vertices here (the camera is subtracted in double precision) after a cheap test that drops
+// polygons wholly outside the view. The vertices are reused from this pool rather than allocated.
+const PJ_A=[];
+function pjGrow(arr,n){while(arr.length<n)arr.push({x:0,y:0,z:0,tu:0,tv:0});}
+// world points → camera-relative vertices in PJ_A (and texture coordinates): the vertex count, or 0 when the
+// polygon lies wholly behind the near plane or wholly outside one side of the view (homogeneous plane tests)
+function viewPoly(points,tex,su,sv,ou,ov){
+  const c=activeCamera,n=points.length,cs=c.cos,sn=c.sin,cx=c.x,cy=c.y,cz=c.z,F=frameFocal,Hz=frameCenter,hw=cw*.5,hb=ch-Hz;
   if(PJ_A.length<n)pjGrow(PJ_A,n);
-  let front=0;
+  let out=31;
   for(let i=0;i<n;i++){
-    const p=points[i],dx=p.x-cx,dy=p.y-cy,dh=dx*cs+dy*sn,u=p.z-cz,d=dh*fPC+u*fPS,o=PJ_A[i];
-    o.r=-dx*sn+dy*cs;o.d=d;o.z=cz+u*fPC-dh*fPS;
+    const p=points[i],dx=p.x-cx,dy=p.y-cy,u=p.z-cz,dh=dx*cs+dy*sn,d=dh*fPC+u*fPS,r=-dx*sn+dy*cs,zc=u*fPC-dh*fPS,o=PJ_A[i];
+    if(d!==d||r!==r||zc!==zc)return 0;
+    o.x=dx;o.y=dy;o.z=u;
     if(tex){o.tu=(p.u??p.x)*su+ou+TEX_BIAS;o.tv=(p.v??p.y)*sv+ov+TEX_BIAS;}
-    if(d>PROJECTION_NEAR)front++;
+    out&=(d<=PROJECTION_NEAR?1:0)|(r*F+hw*d<0?2:0)|(hw*d-r*F<0?4:0)|(Hz*d-zc*F<0?8:0)|(zc*F+hb*d<0?16:0);
   }
-  if(!front)return 0;
-  if(front===n){pjS=PJ_A;return n;}
-  if(PJ_B.length<2*n)pjGrow(PJ_B,2*n);
-  let m=0;
-  for(let i=0;i<n;i++){
-    const a=PJ_A[i],b=PJ_A[i+1<n?i+1:0],ai=a.d>PROJECTION_NEAR,bi=b.d>PROJECTION_NEAR;
-    if(ai){const o=PJ_B[m++];o.r=a.r;o.d=a.d;o.z=a.z;if(tex){o.tu=a.tu;o.tv=a.tv;}}
-    if(ai!==bi){
-      const t=(PROJECTION_NEAR-a.d)/(b.d-a.d),o=PJ_B[m++];o.r=a.r+(b.r-a.r)*t;o.d=PROJECTION_NEAR;o.z=a.z+(b.z-a.z)*t;
-      if(tex){o.tu=a.tu+(b.tu-a.tu)*t;o.tv=a.tv+(b.tv-a.tv)*t;}
-    }
-  }
-  pjS=PJ_B;return m;
-}
-// camera space → screen: the vertex count (0: off screen), points in pjQ
-function screenPoly(src,n,tex){
-  if(n<3)return 0;
-  const cz=activeCamera.z,hw=cw*.5,F=frameFocal,Hz=frameCenter;
-  if(PJ_S.length<n)pjGrow(PJ_S,n);
-  let minx=Infinity,maxx=-Infinity,miny=Infinity,maxy=-Infinity;
-  for(let i=0;i<n;i++){
-    const p=src[i],x=hw+p.r*F/p.d,y=Hz-(p.z-cz)*F/p.d;
-    if(!Number.isFinite(x)||!Number.isFinite(y))return 0;
-    const q=PJ_S[i];q.x=x;q.y=y;q.d=p.d;if(tex){q.tu=p.tu;q.tv=p.tv;}
-    if(x<minx)minx=x;if(x>maxx)maxx=x;if(y<miny)miny=y;if(y>maxy)maxy=y;
-  }
-  if(maxx<0||minx>cw||maxy<0||miny>ch)return 0;
-  // guard band: a polygon clipped at the near plane can have corners projected
-  // 10⁵+ px off-screen. That is correct maths, but GPUs only clip robustly inside a few
-  // thousand px; beyond it some drivers fire one-frame slivers off the polygon. Clip to a
-  // one-screen margin here (1/d, u/d, v/d interpolate linearly in screen space).
-  const gx=cw,gy=ch;
-  if(minx<-gx||maxx>cw+gx||miny<-gy||maxy>ch+gy){
-    const arr=new Array(n);for(let i=0;i<n;i++){const q=PJ_S[i];arr[i]={x:q.x,y:q.y,d:q.d,tu:tex?q.tu:undefined,tv:tex?q.tv:undefined};}
-    const r=clipGuard(arr,-gx,cw+gx,-gy,ch+gy);if(!r)return 0;pjQ=r;return r.length;
-  }
-  pjQ=PJ_S;return n;
-}
-function clipGuard(poly,x0,x1,y0,y1){
-  const tex=poly[0].tu!==undefined;
-  for(const[axis,lim,keepLess]of[['x',x0,false],['x',x1,true],['y',y0,false],['y',y1,true]]){
-    const out=[],n=poly.length;if(!n)return null;
-    for(let i=0;i<n;i++){
-      const a=poly[i],b=poly[(i+1)%n],av=a[axis],bv=b[axis],ain=keepLess?av<=lim:av>=lim,bin=keepLess?bv<=lim:bv>=lim;
-      if(ain)out.push(a);
-      if(ain!==bin){
-        const t=(lim-av)/(bv-av),ia=1/a.d,ib=1/b.d,id=ia+(ib-ia)*t,d=1/id;
-        const p={x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,d};p[axis]=lim;
-        if(tex){p.tu=d*(a.tu*ia+(b.tu*ib-a.tu*ia)*t);p.tv=d*(a.tv*ia+(b.tv*ib-a.tv*ia)*t);}
-        out.push(p);
-      }
-    }
-    poly=out;
-  }
-  return poly.length>=3?poly:null;
+  return out?0:n;
 }
 // Static geometry recorder: while REC is set, polygons are appended to it (10 slots each, the
 // arguments of worldPolyT) instead of drawn, to be replayed on later frames with recReplay.
 let REC=null;
-function worldPoly(points,color,stroke=null,lw=1,depthBias=0){
-  if(REC&&!stroke){REC.push(points,color,1,null,depthBias,1,1,0,0,1);return;}
-  const n0=camPoly(points,null);if(!n0)return;
-  const n=screenPoly(pjS,n0,false);if(!n)return;
-  const q=pjQ,rgba=rgbaColor(color);
-  for(let i=1;i<n-1;i++)rasterTriangle(q[0],q[i],q[i+1],rgba,1,null,depthBias,1);
-  if(stroke)for(let i=0;i<n;i++)rasterDepthLine(q[i],q[(i+1)%n],stroke,lw,depthBias+.15);
-}
+function worldPoly(points,color,stroke=null,lw=1,depthBias=0){worldPolyT(points,color,1,null,depthBias);}
 // Shaded (and optionally textured) polygon. u/v come from p.u/p.v, or world x/y.
 function worldPolyT(points,color,mul,tex,depthBias=0,su=1,sv=1,ou=0,ov=0,emitMul=1){
   if(REC){REC.push(points,color,mul,tex,depthBias,su,sv,ou,ov,emitMul);return;}
-  if(tex&&tex.proc&&!GLR)tex=null;   // the procedural far facade is GPU-only
-  const n0=camPoly(points,tex,su,sv,ou,ov);if(!n0)return;
-  const n=screenPoly(pjS,n0,!!tex);if(!n)return;
-  const q=pjQ,rgba=typeof color==='string'?rgbaColor(color):color;
-  if(tex)curLodK=pixWorld*Math.max(Math.abs(su),Math.abs(sv))*1.5;
-  for(let i=1;i<n-1;i++)rasterTriangle(q[0],q[i],q[i+1],rgba,mul,tex,depthBias,emitMul);
+  const n=viewPoly(points,tex,su,sv,ou,ov);if(!n)return;
+  const q=PJ_A,rgba=typeof color==='string'?rgbaColor(color):color,R=rgba[0]*mul,G=rgba[1]*mul,B=rgba[2]*mul,A=tex?1:rgba[3],ne=tex?texNightEmit*emitMul:0;
+  for(let i=1;i<n-1;i++)GLR.tri(q[0],q[i],q[i+1],R,G,B,A,tex,depthBias,emitLevel,ne,matLevel,dith0,dith1,toneLevel);
 }
 // Record what draw() draws (a list for recReplay); nothing is drawn.
 function recDraw(draw){const prev=REC,L=REC=[];try{draw();}finally{REC=prev;}return L;}
@@ -4673,7 +4505,6 @@ function setupFrameLighting(){
   else{SL=[-s[0],-s[1],-s[2]];AMB=.72;DIF=.2;}
   const shK=env.shadowK??1;DIF*=.3+.7*shK;AMB+=(1-shK)*.14;
   {const k=`${Math.round(AMB*200)},${Math.round(DIF*200)},${Math.round(SL[0]*100)},${Math.round(SL[1]*100)},${Math.round(SL[2]*100)},${highQuality},${gridK>.5}`;if(k!==lightKey){lightKey=k;lightVer++;}recBudget=REC_BUDGET;}
-  pixWorld=cw/(frameFocal*depthW);
   texNightEmit=smooth01((env.night-.3)/.4)*gridK;   // (v21) the lit windows follow the grid
   deferredTrans=[];
   {const sd=env.sunDir,k=1/Math.max(sd[2],.2);shadowDir={x:-sd[0]*k,y:-sd[1]*k,k:smooth01((sd[2]-.05)/.14)*shK};}
@@ -5402,19 +5233,20 @@ function snapCamera() { const pose = desiredCameraPose(); camera.x = pose.x; cam
 // ===========================================================================
 // FRAME
 // ===========================================================================
-let rendererPref = store.get('pm.renderer.v9', 'gpu');
 // the GPU renderer's finishing pass: 'on' smooth edges + atmospheric softening and heat shimmer,
 // 'aa' smooth edges only, 'off' neither
 const POST_ORDER = ['on', 'aa', 'off'], POST_NAME = { on: 'FULL', aa: 'SMOOTH EDGES', off: 'SHARP' };
 let postPref = store.get('pm.post.v16', 'on'), postDebug = 0;   // postDebug: __pm.postDebug, 2 shape factor, 3 depth (harness only) if (!POST_ORDER.includes(postPref)) postPref = 'on';
-try { const q = new URLSearchParams(location.search).get('renderer'); if (q === 'software' || q === 'gpu') rendererPref = q; } catch { /* ignore */ }
 let GLR = null, glScale = 1, scaleLock = false;   // scaleLock: __pm.scaleLock, holds the render scale for comparisons
 function setupRenderer() {
   GLR = null;
-  if (rendererPref === 'gpu') { try { GLR = createGLBackend(Object.values(T)); } catch (e) { console.warn('WebGL renderer unavailable', e); GLR = null; } }
+  try { GLR = createGLBackend(Object.values(T)); } catch (e) { console.warn('WebGL2 renderer unavailable', e); GLR = null; }
+  if (!GLR) {   // (v21.3) there is no software fallback any more
+    document.body.innerHTML = '<div style="position:fixed;inset:0;display:grid;place-items:center;background:#05060f;color:#19f3ff;font:14px/1.6 ui-monospace,monospace;text-align:center;padding:24px"><div><b style="letter-spacing:.2em">GRID OFFLINE // WEBGL2 REQUIRED</b><br><br>Port Meridian needs a browser with WebGL2 and hardware acceleration enabled.<br>Try a current Chrome, Edge, Firefox or Safari.</div></div>';
+    throw new Error('WebGL2 is required');
+  }
   if (GLR && GLR.setFacadeLayers) GLR.setFacadeLayers(T.facadeBrick.glIndex, T.facadeTower.glIndex, T.facadeIndustrial.glIndex, T.facadeHouse.glIndex);
   if (GLR && GLR.setGroundLayers) GLR.setGroundLayers(T.grass.glIndex, T.gravel.glIndex, [T.grass, T.gravel, T.rock, T.asphalt, T.concrete, T.slabs, T.tiles].reduce((m, t) => m | (1 << t.glIndex), 0));
-  $('rendererName').textContent = GLR ? 'GPU · WebGL2' : 'SOFTWARE';
   if (GLR) console.info('Port Meridian renderer:', GLR.renderer);
 }
 // ===========================================================================
@@ -6340,7 +6172,6 @@ $('postToggle').addEventListener('click', () => {
   postPref = POST_ORDER[(POST_ORDER.indexOf(postPref) + 1) % POST_ORDER.length]; store.set('pm.post.v16', postPref); refreshSettingsUI();
   toast({ on: 'Look: shaded creases and edges, smooth edges, distant haze.', aa: 'Look: smooth edges, no distance softening.', off: 'Look: sharp, unfiltered.' }[postPref] + (GLR ? '' : ' (GPU renderer only)'));
 });
-$('rendererToggle').addEventListener('click', () => { rendererPref = GLR ? 'software' : 'gpu'; store.set('pm.renderer.v9', rendererPref); setupRenderer(); toast(`Renderer: ${GLR ? 'GPU (WebGL2)' : 'software'}`); });
 const KEYMAP = { ArrowUp: 'KeyW', ArrowDown: 'KeyS', ArrowLeft: 'KeyA', ArrowRight: 'KeyD', ShiftRight: 'ShiftLeft', ControlRight: 'ControlLeft' };
 const PREVENT = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'F3']);
 const ONE_SHOT = new Set(['KeyN', 'Tab', 'KeyC', 'KeyG', 'KeyE', 'KeyR', 'KeyM', 'Escape', 'KeyF', 'KeyH', 'KeyT', 'KeyV', 'KeyJ', 'KeyQ', 'Enter', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit0']);
@@ -6412,9 +6243,7 @@ function adaptQuality(ms, dt) {
   // Tree detail is the first thing to give back on slow machines.
   if (stepMode) treeLod = 1;
   else if (perfEMA > 24) treeLod = Math.max(.45, treeLod - .1); else if (perfEMA < 14) treeLod = Math.min(1, treeLod + .05);
-  if (GLR) { if (scaleLock) return; if (perfEMA > 22 && glScale > .55) glScale = Math.max(.55, glScale - .1); else if (perfEMA < 11 && glScale < dpr) glScale = Math.min(dpr, glScale + .1); return; }
-  if (perfEMA > 24 && depthScale > .5) depthScale = Math.max(.5, depthScale - .06);
-  else if (perfEMA < 12 && depthScale < .9) depthScale = Math.min(.9, depthScale + .04);
+  if (scaleLock) return; if (perfEMA > 22 && glScale > .55) glScale = Math.max(.55, glScale - .1); else if (perfEMA < 11 && glScale < dpr) glScale = Math.min(dpr, glScale + .1);
 }
 function updateSlowmo(dt) {
   const v = currentVehicle;

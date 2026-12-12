@@ -11,21 +11,25 @@
 // screen-door range: the polygon shows only where the 8×8 Bayer threshold falls in [z,w), so two
 // levels of detail can cross-fade with opaque geometry (no sorting, no double-blended seams).
 const VS = `#version 300 es
-layout(location=0) in vec2 aPos; layout(location=1) in float aD; layout(location=2) in vec2 aUV;
+// (v21.3) The vertex shader projects. aPos is the vertex in world space relative to the camera (the
+// CPU subtracts the camera in double precision, so float32 is plenty); yaw, pitch and focal length
+// arrive as uniforms. The old pipeline sent screen-space x, y and view depth d and divided on the CPU.
+layout(location=0) in vec3 aPos;
+layout(location=2) in vec2 aUV;
 layout(location=3) in vec4 aCol; layout(location=4) in vec4 aEx; layout(location=5) in float aBias; layout(location=6) in vec4 aMat;
 uniform vec2 uScreen; uniform float uBiasOn; uniform vec2 uYaw; uniform vec2 uProj; uniform vec2 uPitch;
 out vec2 vUV; out vec4 vCol; flat out vec4 vEx; flat out vec4 vMat; out float vD; out vec3 vP;
-const float N=4.0, F=70000.0;
+const float N=4.0, F=70000.0, ZA=(F+N)/(F-N), ZB=2.0*F*N/(F-N);
 void main(){
-  float d=max(aD,0.5);
+  float dh=aPos.x*uYaw.x+aPos.y*uYaw.y, r=aPos.y*uYaw.x-aPos.x*uYaw.y;     // forward and right of the camera, level
+  float d=dh*uPitch.x+aPos.z*uPitch.y, zc=aPos.z*uPitch.x-dh*uPitch.y;      // view depth, and height on the pitched view plane
+  // clip space written out linearly (this is x/d, y/d times d): the GPU clips against the near plane and the sides
+  float cx=2.0*uProj.x*r/uScreen.x;
+  float cy=(1.0-2.0*uProj.y/uScreen.y)*d+2.0*uProj.x*zc/uScreen.y;
   float db=max(d-aBias*uBiasOn, 1.0);
-  float zn=(F+N)/(F-N)-2.0*F*N/((F-N)*db);
-  vec2 ndc=vec2(aPos.x/uScreen.x*2.0-1.0, 1.0-aPos.y/uScreen.y*2.0);
-  gl_Position=vec4(ndc*d, zn*d, d);
-  float r=(aPos.x-uScreen.x*0.5)*aD/uProj.x, u=(uProj.y-aPos.y)*aD/uProj.x;
-  float h=aD*uPitch.x-u*uPitch.y, z=aD*uPitch.y+u*uPitch.x;   // (the camera pitched: back to level forward and up)
-  vP=vec3(h*uYaw.x-r*uYaw.y, h*uYaw.y+r*uYaw.x, z);
-  vUV=aUV; vCol=aCol; vEx=aEx; vD=aD; vMat=aMat*255.0;
+  float cz=d>=N ? ZA*d-ZB*d/db : ZA*d-ZB;   // depth bias only where the vertex is in front of the near plane
+  gl_Position=vec4(cx, cy, cz, d);
+  vP=aPos; vUV=aUV; vCol=aCol; vEx=aEx; vD=d; vMat=aMat*255.0;
 }`;
 const FS = `#version 300 es
 precision highp float; precision highp int; precision mediump sampler2DArray;   // highp int: the window hashes need 32 bits (mediump ints can be 16-bit on Apple/mobile GPUs)
@@ -440,8 +444,7 @@ export function createGLBackend(textureList) {
     L.gpuBytes = verts * STRIDE;
     gl.bindVertexArray(L.vao); gl.bindBuffer(gl.ARRAY_BUFFER, L.vbo);
     gl.bufferData(gl.ARRAY_BUFFER, L.gpuBytes, gl.DYNAMIC_DRAW);
-    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, STRIDE, 0);
-    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 1, gl.FLOAT, false, STRIDE, 8);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, STRIDE, 0);
     gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, STRIDE, 12);
     gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.UNSIGNED_BYTE, true, STRIDE, 20);
     gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 4, gl.UNSIGNED_BYTE, true, STRIDE, 24);
@@ -459,7 +462,7 @@ export function createGLBackend(textureList) {
 
   function put(L, p, r, g, b, a, li, mode, emit, nightE, bias, mat, sty, d0, d1) {
     const o = L.n * FLOATS, f = L.f32, u = L.u8, ob = L.n * STRIDE;
-    f[o] = p.x; f[o + 1] = p.y; f[o + 2] = p.d;
+    f[o] = p.x; f[o + 1] = p.y; f[o + 2] = p.z;
     if (mode) { f[o + 3] = (p.tu - TEX_BIAS) / 64; f[o + 4] = (p.tv - TEX_BIAS) / 64; } else { f[o + 3] = 0; f[o + 4] = 0; }
     u[ob + 20] = r; u[ob + 21] = g; u[ob + 22] = b; u[ob + 23] = a;
     u[ob + 24] = li; u[ob + 25] = mode; u[ob + 26] = emit; u[ob + 27] = nightE;
@@ -477,12 +480,6 @@ export function createGLBackend(textureList) {
     const li = t ? t.glIndex : 0, mode = t ? (t.proc ? 4 : t.cutout ? 2 : t.mips[0].e ? 3 : 1) : 0, sty = (t && t.proc ? t.sty : 0) | tone, ne = Math.max(0, Math.min(255, Math.round(nightE * 255))), em = Math.max(0, Math.min(255, emit | 0));
     put(L, A, r, g, b, a, li, mode, em, ne, bias, mat, sty, d0, d1); put(L, B, r, g, b, a, li, mode, em, ne, bias, mat, sty, d0, d1); put(L, C, r, g, b, a, li, mode, em, ne, bias, mat, sty, d0, d1);
     tris++;
-  }
-  function line(A, B, R, G, Bc, alpha, width, bias, emit) {
-    const dx = B.x - A.x, dy = B.y - A.y, len = Math.hypot(dx, dy); if (len < .2) return;
-    const hw = Math.max(.5, width * .5), nx = -dy / len * hw, ny = dx / len * hw;
-    const p0 = { x: A.x + nx, y: A.y + ny, d: A.d }, p1 = { x: B.x + nx, y: B.y + ny, d: B.d }, p2 = { x: B.x - nx, y: B.y - ny, d: B.d }, p3 = { x: A.x - nx, y: A.y - ny, d: A.d };
-    tri(p0, p1, p2, R, G, Bc, alpha, null, bias, emit, 0); tri(p0, p2, p3, R, G, Bc, alpha, null, bias, emit, 0);
   }
   function begin(cssW, cssH, pixelScale) {
     W = cssW; H = cssH;
@@ -575,7 +572,7 @@ export function createGLBackend(textureList) {
     setGroundLayers(grass, dirt, anti) { gl.useProgram(prog); gl.uniform1i(U.uGrassL, grass); gl.uniform1i(U.uDirtL, dirt); gl.uniform1i(U.uAnti, anti); },
     // texture layers of the brick, tower and shed facades (their lit windows get winOn)
     setFacadeLayers(brick, tower, shed, house = -1) { gl.useProgram(prog); gl.uniform4i(U.uFacL, brick, tower, shed, house); },
-    canvas, tri, line, begin, end,
+    canvas, tri, begin, end,
     setLayer(l) { layer = l ? 1 : 0; },
     set detail(v) { detail = v; }, get detail() { return detail; },
     get triangles() { return tris; },
