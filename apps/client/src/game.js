@@ -812,25 +812,42 @@ const crownCol=id=>CROWN_COLS[Math.floor(hash3(id,13,71)*CROWN_COLS.length)];
 function ensureDepthFrame(){GLR.begin(cw,ch,glScale);}
 // The finishing pass (night, fog, shape, anti-aliasing) runs on the GPU; this only shows the result.
 function finishDepthFrame(e){e.wave=waveU;const g=GLR.end(e,glFrame);if(!skipPresent)ctx.drawImage(g,0,0,cw,ch);}
-// Polygon pipeline scratch. (v21.3) The GPU projects and clips: a polygon only becomes camera-relative
+// Polygon pipeline scratch. (v21.3) The GPU projects and clips (bar polygons that cross the near plane,
+// trimmed in viewPoly): a polygon only becomes camera-relative
 // world vertices here (the camera is subtracted in double precision) after a cheap test that drops
 // polygons wholly outside the view. The vertices are reused from this pool rather than allocated.
-const PJ_A=[];
+const PJ_A=[];let pjQ=PJ_A;
 function pjGrow(arr,n){while(arr.length<n)arr.push({x:0,y:0,z:0,tu:0,tv:0});}
-// world points → camera-relative vertices in PJ_A (and texture coordinates): the vertex count, or 0 when the
+// world points → camera-relative vertices in pjQ (and texture coordinates): the vertex count, or 0 when the
 // polygon lies wholly behind the near plane or wholly outside one side of the view (homogeneous plane tests)
 function viewPoly(points,tex,su,sv,ou,ov){
   const c=activeCamera,n=points.length,cs=c.cos,sn=c.sin,cx=c.x,cy=c.y,cz=c.z,F=frameFocal,Hz=frameCenter,hw=cw*.5,hb=ch-Hz;
   if(PJ_A.length<n)pjGrow(PJ_A,n);
-  let out=31;
+  let out=31,front=0;
   for(let i=0;i<n;i++){
     const p=points[i],dx=p.x-cx,dy=p.y-cy,u=p.z-cz,dh=dx*cs+dy*sn,d=dh*fPC+u*fPS,r=-dx*sn+dy*cs,zc=u*fPC-dh*fPS,o=PJ_A[i];
     if(d!==d||r!==r||zc!==zc)return 0;
-    o.x=dx;o.y=dy;o.z=u;
+    o.x=dx;o.y=dy;o.z=u;if(d>PROJECTION_NEAR)front++;
     if(tex){o.tu=(p.u??p.x)*su+ou+TEX_BIAS;o.tv=(p.v??p.y)*sv+ov+TEX_BIAS;}
     out&=(d<=PROJECTION_NEAR?1:0)|(r*F+hw*d<0?2:0)|(hw*d-r*F<0?4:0)|(Hz*d-zc*F<0?8:0)|(zc*F+hb*d<0?16:0);
   }
-  return out?0:n;
+  if(out)return 0;
+  if(front===n){pjQ=PJ_A;return n;}
+  // The few polygons that cross the near plane are cut here, and trimmed to one screen past each edge:
+  // the depth bias is worked out per vertex, so a vertex behind the camera (or far off to the side, hard
+  // by the near plane) spoils it, and road markings underfoot sank into the road.
+  const D=o=>(o.x*cs+o.y*sn)*fPC+o.z*fPS,X=o=>(o.y*cs-o.x*sn)*F,Y=o=>(o.z*fPC-(o.x*cs+o.y*sn)*fPS)*F;
+  let q=PJ_A.slice(0,n);
+  for(const f of [o=>D(o)-PROJECTION_NEAR,o=>X(o)+1.5*cw*D(o),o=>1.5*cw*D(o)-X(o),o=>(Hz+ch)*D(o)-Y(o),o=>Y(o)+(2*ch-Hz)*D(o)]){
+    const r=[];
+    for(let i=0;i<q.length;i++){
+      const a=q[i],b=q[(i+1)%q.length],fa=f(a),fb=f(b);
+      if(fa>=0)r.push(a);
+      if((fa>=0)!==(fb>=0)){const t=fa/(fa-fb),L=k=>a[k]+(b[k]-a[k])*t;r.push({x:L('x'),y:L('y'),z:L('z'),tu:L('tu'),tv:L('tv')});}
+    }
+    q=r;if(q.length<3)return 0;
+  }
+  pjQ=q;return q.length;
 }
 // Static geometry recorder: while REC is set, polygons are appended to it (10 slots each, the
 // arguments of worldPolyT) instead of drawn, to be replayed on later frames with recReplay.
@@ -840,7 +857,7 @@ function worldPoly(points,color,stroke=null,lw=1,depthBias=0){worldPolyT(points,
 function worldPolyT(points,color,mul,tex,depthBias=0,su=1,sv=1,ou=0,ov=0,emitMul=1){
   if(REC){REC.push(points,color,mul,tex,depthBias,su,sv,ou,ov,emitMul);return;}
   const n=viewPoly(points,tex,su,sv,ou,ov);if(!n)return;
-  const q=PJ_A,rgba=typeof color==='string'?rgbaColor(color):color,R=rgba[0]*mul,G=rgba[1]*mul,B=rgba[2]*mul,A=tex?1:rgba[3],ne=tex?texNightEmit*emitMul:0;
+  const q=pjQ,rgba=typeof color==='string'?rgbaColor(color):color,R=rgba[0]*mul,G=rgba[1]*mul,B=rgba[2]*mul,A=tex?1:rgba[3],ne=tex?texNightEmit*emitMul:0;
   for(let i=1;i<n-1;i++)GLR.tri(q[0],q[i],q[i+1],R,G,B,A,tex,depthBias,emitLevel,ne,matLevel,dith0,dith1,toneLevel);
 }
 // Record what draw() draws (a list for recReplay); nothing is drawn.

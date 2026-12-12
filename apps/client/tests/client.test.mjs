@@ -45,6 +45,19 @@ test('GPU renderer is the only renderer', () => {
   assert.match(fn('setupRenderer'), /createGLBackend/);
   assert.match(fn('render'), /GLR\.setLayer\(1\)/);
 });
+test('a polygon that crosses the near plane is trimmed before its depth bias is worked out', () => {
+  // the bias is per vertex: left behind the camera, a vertex loses it and road markings underfoot sink into the road
+  const i = source.indexOf('const PJ_A=[]'), code = source.slice(i, source.indexOf('// Static geometry recorder', i));
+  const view = new Function('activeCamera', 'frameFocal', 'frameCenter', 'cw', 'ch', 'fPC', 'fPS', 'PROJECTION_NEAR', 'TEX_BIAS', `${code};return (p,tex)=>{const n=viewPoly(p,tex,1,1,0,0);return pjQ.slice(0,n).map(o=>({...o}));};`)(
+    { x: 1000, y: 2000, z: 17, cos: 1, sin: 0 }, 780, 290, 1280, 720, 1, 0, 10, 0);
+  const strip = (x0, x1) => [[x0, -1], [x1, -1], [x1, 1], [x0, 1]].map(([x, y]) => ({ x: 1000 + x, y: 2000 + y, z: 0 }));
+  assert.equal(view(strip(50, 90), {}).length, 4, 'in front: passed through whole');
+  assert.equal(view(strip(-90, -50), {}).length, 0, 'behind: dropped');
+  const cut = view(strip(-40, 90), {});
+  assert.ok(cut.length >= 3 && cut.every(p => p.x >= 10 - 1e-9), 'crossing: no vertex nearer than the near plane');
+  assert.ok(cut.every(p => 290 + 17 * 780 / p.x <= 2 * 720 + 1e-6), 'and none further than a screen past the edge');
+  assert.ok(Math.max(...cut.map(p => p.x)) === 90 && cut.every(p => Math.abs(p.tu - 1000 - p.x) < 1e-6 && Math.abs(p.tv - 2000 - p.y) < 1e-6), 'the rest stays put, texture and all');
+});
 test('renderer hardening: the GPU projects and clips, and buffers are persistent', () => {
   const game = source;
   const gl = readFileSync(new URL('../src/gl-renderer.js', import.meta.url), 'utf8');
