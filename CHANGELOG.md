@@ -1,5 +1,18 @@
 # Changelog
 
+## v21.2 — The Society of Watt
+
+The first story beat after the relay. It changes the protocol (45: the `scene` action) but not the world (generator 34).
+
+- **Harold.** Step out of the relay office and a lineman in a hi-vis vest runs up the street. The conversation is data (`packages/shared/src/dialogue.js`): a graph of nodes with choices, remembered flags and effects. The sim walks it and the client just draws the current node, so it survives a reconnect. A closed game that had already thrown the switch resumes after it.
+- **The walkie-talkie line.** "All circuits closed — switch now." A radio voice answers, the city lights up as a neon wave sweeping out of the relay door (a shader front: lights outside it stay dark until it passes), and the sim emits a surge sound.
+- **Borrowed power.** The grid now runs on a lease of three game days (5760 s of sim time, about 96 minutes of play). The HUD chip shows the countdown ("BORROWED POWER · 2d 14h"), it pulses at the last quarter day, the journal has a row for it, and warnings come at one day and two hours. When it runs out the live feeders fall back to emergency, not to dead. Skipping hours with T does not spend it; it is saved every 15 s.
+- **Missions.** `meet-harold` replaces the old placeholder, and `continuity` (Lesson 1) is the next stop. Old saves waiting on the placeholder are moved to `meet-harold`.
+- **Dialog box.** A neon terminal panel with a glyph portrait, typewriter text and numbered choices (keys 1–3, or click; E/Space/Enter to advance or finish the line).
+- **Online play is parked.** The title screen shows only the name field and PLAY SOLO. The server code, protocol and tests are all still there; `?online=1` brings the controls back.
+- Tests: `scene.test.mjs` (dialogue graph, lease, scene, wave, save resume, migration).
+- Not yet: lessons 1–2 (v21.3), turn-based combat and lessons 3–5 (v22.0), the transcripts journal.
+
 ## v21.1 — Neon Noir (first pass)
 
 The cyberpunk look starts here: Blade Runner rain-and-neon by way of Shadowrun screens. It is a client-only change, so the protocol (44) and the world (generator 34) are unchanged.

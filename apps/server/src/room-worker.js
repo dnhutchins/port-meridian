@@ -156,6 +156,7 @@ parentPort.on('message', msg => {
       case 'ping': sim.ping(pid, d.x, d.y); break;
       case 'vote': sim.voteHour(pid); break;
       case 'rtt': sendTo([pid], { t: 'rtt', time: d.time }); break;
+      case 'scene': sim.sceneChoose(pid, d.i | 0); break;
       case 'console': sim.consoleSolve(pid, d.id, Array.isArray(d.rot) ? d.rot.slice(0, 64) : []); break;
     }
     return;

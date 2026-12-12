@@ -31,7 +31,7 @@ const FS = `#version 300 es
 precision highp float; precision highp int; precision mediump sampler2DArray;   // highp int: the window hashes need 32 bits (mediump ints can be 16-bit on Apple/mobile GPUs)
 uniform sampler2DArray uTex; uniform sampler2DArray uMatTex;
 uniform vec3 uLight; uniform vec3 uFog; uniform vec2 uFogRange; uniform vec3 uWarm; uniform int uGlow;
-uniform vec3 uSun; uniform vec2 uAmbDif; uniform vec3 uSky; uniform vec3 uHor; uniform vec3 uSunCol; uniform vec2 uCamXY; uniform float uTime; uniform float uDetail;
+uniform vec3 uSun; uniform vec2 uAmbDif; uniform vec3 uSky; uniform vec3 uHor; uniform vec3 uSunCol; uniform vec2 uCamXY; uniform vec4 uWave; uniform float uTime; uniform float uDetail;
 uniform int uGrassL; uniform int uDirtL; uniform int uAnti; uniform vec2 uWet; uniform float uFogLin; uniform ivec4 uFacL;
 in vec2 vUV; in vec4 vCol; flat in vec4 vEx; flat in vec4 vMat; in float vD; in vec3 vP;
 out vec4 outColor;
@@ -62,6 +62,10 @@ float bayer8(vec2 a){return (bayer2(0.25*a)*0.25+bayer2(0.5*a))*0.25+bayer2(a);}
 void main(){
   if(vMat.w>0.5){ float th=bayer8(gl_FragCoord.xy); if(th<vMat.z*(1.0/255.0) || th>=vMat.w*(1.0/255.0)) discard; }
   vec3 c=vCol.rgb*2.0; float a=vCol.a; float emit=vEx.z;
+  // (v21.2) the light wave: inside the front the city is lit as the grid says; outside it is still as dark as it was
+  float wm=1.0, wring=0.0;
+  if(uWave.z>=0.0){ float wd=length(vP.xy+uCamXY-uWave.xy); wm=mix(uWave.w,1.0,1.0-smoothstep(uWave.z-70.0,uWave.z+70.0,wd));
+    float q=(wd-uWave.z)/60.0; wring=exp(-q*q)*(1.0-smoothstep(14000.0,24000.0,uWave.z)); emit*=wm; }
   int mode=int(vEx.y*255.0+0.5), mat=int(vMat.x+0.5);
   float fog=clamp((vD-uFogRange.x)/(uFogRange.y-uFogRange.x),0.0,1.0); fog=mix(fog*(2.0-fog),fog,uFogLin);   // high up: an even haze, so the far horizon reads
   if(uGlow==1){
@@ -112,7 +116,7 @@ void main(){
     ivec2 gq=L==0?ci:ivec2(ci.x>>L,ci.y>>max(L-1,0));
     vec3 wc=winCol(tone,mixed,gq);   // as the near facade colours each window
     float ev=min(0.92,glass*lit*(1.0+1.1*smoothstep(0.5,3.0,px)))*vEx.w*(0.8+0.2*hi3(gq.x,gq.y,139));   // a lit group fills its pixel
-    if(ev>0.003){ c=mix(c,wc,ev); emit=max(emit,ev); }
+    ev*=wm; if(ev>0.003){ c=mix(c,wc,ev); emit=max(emit,ev); }
   }else if(mode>0){
     float lay=floor(vEx.x*255.0+0.5); int li=int(lay);
     vec3 uvl=vec3(vUV, lay);
@@ -146,8 +150,9 @@ void main(){
     if(mode==3){ float ev=t.a*vEx.w; int tb=int(vMat.y+0.5); vec3 wc=TONES[min((tb>>3)&15,11)];
       if(li==uFacL.x||li==uFacL.y||li==uFacL.z||li==uFacL.w){ ivec2 wi=ivec2(floor(vUV*vec2(li==uFacL.y?8.0:4.0,4.0)));
         ev*=winOn(wi)*(0.8+0.2*hi3(wi.x,wi.y,139)); wc=winCol((tb>>3)&15,(tb&128)!=0,wi); }
-      if(ev>0.003){ c=mix(c,wc,ev); emit=max(emit,ev); } }
+      ev*=wm; if(ev>0.003){ c=mix(c,wc,ev); emit=max(emit,ev); } }
   }
+  if(wring>0.003){ c=mix(c,vec3(0.25,0.95,1.0),min(wring*0.7,0.8)); emit=max(emit,wring*0.9); }
   vec2 wp=vP.xy+uCamXY;
   float refl=gloss*gloss*0.5;
   if(mat==1){ gloss=0.93; refl=0.55; }
@@ -344,7 +349,7 @@ export function createGLBackend(textureList) {
   gl.linkProgram(prog);
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { console.warn('WebGL link error', gl.getProgramInfoLog(prog)); return null; }
   gl.useProgram(prog);
-  const U = {}; for (const n of ['uFacL', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uPitch', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uAnti', 'uWet', 'uFogLin']) U[n] = gl.getUniformLocation(prog, n);
+  const U = {}; for (const n of ['uFacL', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uPitch', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uWave', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uAnti', 'uWet', 'uFogLin']) U[n] = gl.getUniformLocation(prog, n);
   gl.uniform1i(U.uGrassL, -1); gl.uniform1i(U.uDirtL, 0); gl.uniform1i(U.uAnti, 0); gl.uniform4i(U.uFacL, -1, -1, -1, -1);
   gl.uniform1i(gl.getUniformLocation(prog, 'uTex'), 0); gl.uniform1i(gl.getUniformLocation(prog, 'uMatTex'), 1);
 
@@ -516,7 +521,7 @@ export function createGLBackend(textureList) {
     gl.uniform3f(U.uFog, env.fog[0] / 255, env.fog[1] / 255, env.fog[2] / 255);
     gl.uniform2f(U.uFogRange, env.fogStart, env.fogEnd);
     gl.uniform3f(U.uWarm, 1.0, 214 / 255, 150 / 255);
-    gl.uniform2f(U.uYaw, f.cos, f.sin); gl.uniform2f(U.uProj, f.focal, f.center ?? f.horizon); gl.uniform2f(U.uPitch, f.pcos ?? 1, f.psin ?? 0); gl.uniform2f(U.uCamXY, f.x, f.y);
+    gl.uniform2f(U.uYaw, f.cos, f.sin); gl.uniform2f(U.uProj, f.focal, f.center ?? f.horizon); gl.uniform2f(U.uPitch, f.pcos ?? 1, f.psin ?? 0); gl.uniform2f(U.uCamXY, f.x, f.y); { const wv = env.wave; if (wv) gl.uniform4f(U.uWave, wv[0], wv[1], wv[2], wv[3]); else gl.uniform4f(U.uWave, 0, 0, -1, 1); }
     gl.uniform3f(U.uSun, f.sun[0], f.sun[1], f.sun[2]); gl.uniform2f(U.uAmbDif, f.amb, f.dif);
     gl.uniform3f(U.uSky, env.top[0] / 255, env.top[1] / 255, env.top[2] / 255); gl.uniform3f(U.uHor, env.hor[0] / 255, env.hor[1] / 255, env.hor[2] / 255);
     gl.uniform3f(U.uSunCol, f.sunCol[0], f.sunCol[1], f.sunCol[2]); gl.uniform1f(U.uTime, f.time % 1000); gl.uniform1f(U.uDetail, detail);

@@ -15,7 +15,7 @@
     <div class="subtitle" id="townName">PORT MERIDIAN</div>
     <div class="district"><span id="districtName">OLD TOWN</span><span class="wxtag" id="weatherTag">☀ CLEAR</span><strong id="clock">14:32</strong></div>
     <div class="cashrow"><span>CASH</span><strong id="cash">$0</strong></div>
-    <div class="gridchip" id="gridChip" data-level="dark"><span class="gridicon">⚡</span><span id="gridLabel">BLACKOUT</span></div>
+    <div class="gridchip" id="gridChip" data-level="dark"><span class="gridicon">⚡</span><span id="gridLabel">BLACKOUT</span><span class="gridlease" id="gridLease"></span></div>
   </div>
   <div class="mapbox panel">
     <div class="maphead"><span>RADAR</span><span id="mapDistrict">PM</span></div>
@@ -67,6 +67,15 @@
     <div class="bmzoom"><button id="bmIn" aria-label="Zoom in">+</button><button id="bmOut" aria-label="Zoom out">−</button><button id="bmMe" aria-label="Centre on me">◎</button></div>
   </div>
 
+  <div class="dialog hidden" id="dialog" role="dialog" aria-label="Conversation">
+    <div class="dlgportrait" id="dlgPortrait"><span id="dlgGlyph">H</span></div>
+    <div class="dlgbody">
+      <div class="dlgname"><b id="dlgName">HAROLD</b><i id="dlgTag">SOCIETY OF WATT</i></div>
+      <div class="dlgtext" id="dlgText"></div>
+      <div class="dlgchoices" id="dlgChoices"></div>
+      <div class="dlgfoot" id="dlgFoot"><kbd>E</kbd> CONTINUE</div>
+    </div>
+  </div>
   <div class="console hidden" id="consoleOverlay" role="dialog" aria-label="Municipal relay console">
     <div class="consolebox panel">
       <div class="consolehead"><b>MUNICIPAL RELAY · CABINET 4</b><button class="smallbtn" id="consoleClose" title="Esc">✕</button></div>
@@ -97,7 +106,7 @@
         <div class="feature"><b>⚡ THE BLACKOUT</b>Restore power district by district; each feeder you bring up wakes more of the city.</div>
         <div class="feature"><b>🏢 WAY INSIDE</b>Walk into almost any building: offices, shops, homes, plants.</div>
         <div class="feature"><b>🚗 ANY WHEELS</b>Cars, trucks, trains, planes and a helicopter; tow, repair and paint.</div>
-        <div class="feature"><b>🌐 SHARED CITY</b>Same seed, same streets, same grid: chat, pings and radar.</div>
+        <div class="feature"><b>🎓 SOCIETY OF WATT</b>A lineman called Harold needs one more Electron. The lease on the lights is short.</div>
       </div>
       <div class="seedrow"><label for="seedInput">CITY SEED</label><input id="seedInput" spellcheck="false" autocomplete="off" maxlength="40" aria-label="City seed"><button class="smallbtn" id="seedRandom" title="Roll a new city">🎲</button><button class="smallbtn" id="seedDaily" title="Today's city — the same for everyone">📅 DAILY<span class="dailybadge" id="dailyBadge">●</span></button></div>
       <div class="netpanel">

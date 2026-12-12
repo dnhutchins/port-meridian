@@ -30,8 +30,8 @@ test('campaign: a fresh game starts dark on the first mission; saves load only f
   const c = createCampaign(SEED);
   assert.equal(c.mission, 'dark-city'); assert.equal(c.grid.feeders.civic, 'dead');
   assert.equal(c.plot.plant, 'running', 'the plant is up; the power is being taken');
-  const saved = JSON.parse(JSON.stringify(c)); saved.mission = 'trace-feeder'; saved.done = ['dark-city'];
-  assert.equal(createCampaign(SEED, saved).mission, 'trace-feeder');
+  const saved = JSON.parse(JSON.stringify(c)); saved.mission = 'continuity'; saved.done = ['dark-city'];
+  assert.equal(createCampaign(SEED, saved).mission, 'continuity');
   assert.equal(createCampaign('another-seed', saved).mission, 'dark-city', 'a different city starts over');
   assert.equal(createCampaign(SEED, { ...saved, version: CAMPAIGN_VERSION - 1 }).mission, 'dark-city', 'an old save format starts over');
   assert.equal(createCampaign(SEED, { ...saved, mission: 'made-up' }).mission, 'dark-city');
@@ -39,14 +39,14 @@ test('campaign: a fresh game starts dark on the first mission; saves load only f
 
 test('campaign: finishing the relay mission grants and changes exactly what it says, once', () => {
   const c = createCampaign(SEED);
-  assert.equal(completeMission(c, 'trace-feeder'), null, 'only the current mission can be completed');
+  assert.equal(completeMission(c, 'continuity'), null, 'only the current mission can be completed');
   const text = completeMission(c, 'dark-city');
   assert.match(text, /RELAY ONLINE/);
   assert.equal(c.grid.feeders.civic, 'emergency'); assert.equal(c.grid.feeders.transit, 'dead');
   assert.deepEqual(c.access, ['municipal-network']); assert.deepEqual(c.equipment, ['commlink']);
-  assert.equal(c.mission, 'trace-feeder'); assert.deepEqual(c.done, ['dark-city']);
+  assert.equal(c.mission, 'meet-harold'); assert.deepEqual(c.done, ['dark-city']);
   assert.equal(completeMission(c, 'dark-city'), null, 'and not twice');
-  assert.equal(MISSIONS['trace-feeder'].open, true);
+  assert.equal(MISSIONS['continuity'].open, true);
 });
 
 test('campaign: a client summary never carries the hidden plot', () => {
@@ -104,11 +104,11 @@ test('relay: E at the cabinet opens the console; only the sim decides whether th
   P.ix = c.x; P.iy = c.y;
   sim.consoleSolve(1, 'relay', solution);
   assert.equal(last(out, 'console-result').ok, true);
-  assert.equal(sim.campaign.grid.feeders.civic, 'emergency'); assert.equal(sim.campaign.mission, 'trace-feeder');
+  assert.equal(sim.campaign.grid.feeders.civic, 'emergency'); assert.equal(sim.campaign.mission, 'meet-harold');
   assert.equal(saves.length, 1, 'saved once'); assert.equal(saves[0].grid.feeders.civic, 'emergency');
   sim.consoleSolve(1, 'relay', solution); assert.equal(saves.length, 1, 'a repeat changes and saves nothing');
   const st = sim.statusFor(1).campaign;
-  assert.equal(st.mission, 'trace-feeder'); assert.equal(st.grid.label, 'EMERGENCY POWER'); assert.equal(st.target, null);
+  assert.equal(st.mission, 'meet-harold'); assert.equal(st.grid.label, 'EMERGENCY POWER'); assert.equal(st.target, null);
 });
 
 test('blackout: no repairs, no pumps and no trains until their feeders are up', () => {

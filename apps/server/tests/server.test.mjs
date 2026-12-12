@@ -116,7 +116,7 @@ test('campaign: the store keeps it per seed (sqlite and json), and a room starts
     const a = await client(s.port, { token: 'd'.repeat(32) }).ready;
     await wait(700);
     const me = [...a.msgs].reverse().find(m => m.t === 'me');
-    assert.equal(me.s.campaign.mission, 'trace-feeder', 'the room resumed the saved campaign');
+    assert.equal(me.s.campaign.mission, 'meet-harold', 'the room resumed the saved campaign');
     assert.equal(me.s.campaign.grid.feeders.civic, 'emergency'); assert.equal(me.s.campaign.grid.services.radio, 'online');
     assert.ok(!JSON.stringify(me.s.campaign).includes('annex'), 'the hidden plot never goes over the wire');
     await a.close();

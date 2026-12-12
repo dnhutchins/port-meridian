@@ -5,12 +5,13 @@
 import * as W from './world.js';
 import {
   stepPlayer, collidePair, pushFootOutOfVehicles, applyCrash, crashDamage, initVehicleZ, updateAttitude,
-  WORLD_TO_METERS, CMD_MAX_DT, NEUTRAL_CMD, KMH_PER_WORLD_SPEED
+  WORLD_TO_METERS, CMD_MAX_DT, NEUTRAL_CMD, KMH_PER_WORLD_SPEED, FOOT_RUN
 , strideRate, setWetness, planeHeight, planeFloor, footZ, vehicleFloorZ } from './physics.js';
 import { weatherAt, fixedWeather, WEATHER_KINDS } from './weather.js';
 import { sanitizePlayerName } from './index.js';
 import { serviceState } from './grid.js';
-import { createCampaign, completeMission, campaignSummary, CONSOLE_REACH } from './campaign.js';
+import { createCampaign, completeMission, campaignSummary, CONSOLE_REACH, MISSIONS, LEASE_DAYS, grantLease, tickLease, expireLease, hasFlag, setFlag } from './campaign.js';
+import { DIALOGUES, dialogueNode, nodeView } from './dialogue.js';
 import { createRelayPuzzle, relayCircuitComplete } from './relayPuzzle.js';
 import { PROP_SPEC, PROP_RESPAWN, vehiclePropContacts, vehicleHitProp, footPropContacts, makeKnock, FENCE_SPEC, FENCE_RESPAWN, vehicleFenceContacts, vehicleHitFence, makeFenceBreak } from './props.js';
 
@@ -54,6 +55,7 @@ export function createSim(opts = {}) {
   const campaign = createCampaign(W.worldSeed(), opts.campaign);
   const grid = campaign.grid;
   const saveCampaign = () => opts.onCampaign?.(JSON.parse(JSON.stringify(campaign)));
+  let scene = null, harold = null, wave = null, leaseSaveT = 0;   // (v21.2) the conversation, Harold's body, the light wave
   let clock = CLOCK_START, elapsed = 0, vote = null, voteCooldown = 0, respawnT = 0;
 
   const toast = (P, text) => emit(P.id, { t: 'toast', text });
@@ -883,6 +885,98 @@ export function createSim(opts = {}) {
     emit(P.id, { t: 'console-result', ok: true });
     return true;
   }
+  // ---------------------------------------------------------------- the scene (v21.2)
+  // Leaving the relay office with the circuit closed starts the current mission's scene: Harold runs
+  // up and talks. The sim walks the dialogue graph; the client draws the node it is sent.
+  const LEASE_SECONDS = LEASE_DAYS * 1440 / CLOCK_RATE;
+  const WAVE_SPEED = 500, WAVE_TIME = 14;   // the front leaves the relay door and speeds up: R = speed·age·(1 + age/6), about 2.3 km by the end
+  const clearLine = (x0, y0, x1, y1) => {   // no building or water between two points (a coarse walk)
+    const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 40);
+    for (let i = 0; i <= n; i++) {
+      const x = x0 + (x1 - x0) * i / n, y = y0 + (y1 - y0) * i / n; let hit = W.waterAt(x, y, 10);
+      if (!hit) W.buildingsNear(x, y, 60, b => { if (x > b.x - 8 && x < b.x + b.w + 8 && y > b.y - 8 && y < b.y + b.h + 8) hit = true; });
+      if (hit) return false;
+    }
+    return true;
+  };
+  function startScene(P) {
+    const M = MISSIONS[campaign.mission], D = M && DIALOGUES[M.scene]; if (!D) return;
+    // where Harold comes from: the first direction with a clear run to the player, starting from the street
+    let from = null;
+    for (const dist of [800, 500, 280]) {
+      for (let k = 0; k < 8 && !from; k++) {
+        const ang = (P.a || 0) + Math.PI / 2 + k * Math.PI / 4 * (k % 2 ? -1 : 1), x = P.x + Math.cos(ang) * dist, y = P.y + Math.sin(ang) * dist;
+        if (clearLine(P.x, P.y, x, y)) from = { x, y, ang };
+      }
+      if (from) break;
+    }
+    if (!from) from = { x: P.x + 200, y: P.y, ang: 0 };
+    harold = { x: from.x, y: from.y, a: Math.atan2(P.y - from.y, P.x - from.x), sp: FOOT_RUN, mode: 'run', home: { x: from.x, y: from.y } };
+    scene = { id: M.scene, pid: P.id, node: null, t: 0 };
+  }
+  function enterNode(nodeId) {
+    const n = dialogueNode(scene.id, nodeId); if (!n) return endScene();
+    scene.node = nodeId; scene.t = 0;
+    if (n.effect === 'power-on') powerOn();
+    emit(scene.pid, { t: 'scene', node: nodeView(scene.id, nodeId) });
+  }
+  function powerOn() {
+    const R = relayTarget();
+    if (!grantLease(campaign, LEASE_SECONDS)) return;
+    wave = { x: R ? R.x : 0, y: R ? R.y : 0, age: 0 };
+    saveCampaign(); emit(scene.pid, { t: 'fx', k: 'surge' });
+  }
+  function endScene() {
+    const id = scene && scene.id; scene = null;
+    if (harold) harold.mode = 'leave';
+    const M = MISSIONS[campaign.mission];
+    if (M && M.scene === id) {
+      const text = completeMission(campaign, campaign.mission);
+      saveCampaign(); if (text) notice(text);
+    }
+    broadcast({ t: 'scene', end: true });
+  }
+  function sceneChoose(id, i) {
+    if (!scene || scene.pid !== id || !scene.node) return false;
+    const n = dialogueNode(scene.id, scene.node); if (!n || n.wait) return false;
+    let next = n.next;
+    if (n.choices) {
+      const c = n.choices[i | 0]; if (!c) return false;
+      if (c.set) setFlag(campaign, c.set);
+      next = c.next; saveCampaign();
+    }
+    if (next) enterNode(next); else endScene();
+    return true;
+  }
+  function updateScene(dt) {
+    if (wave) { wave.age += dt; if (wave.age > WAVE_TIME) wave = null; }
+    // the lease: counted in the sim's own seconds, so the T key's hour skips don't spend it
+    const ev = tickLease(campaign, dt);
+    if (ev === 'expired') { expireLease(campaign); saveCampaign(); notice('THE LEASE HAS RUN OUT · The Society\'s backup trickle is all that is left. The lights are going down.'); }
+    else if (ev === 'warn-day') { saveCampaign(); notice('BORROWED POWER · One game day left on the lease.'); }
+    else if (ev === 'warn-hours') { saveCampaign(); notice('BORROWED POWER · Six hours left. The corporation is closing in.'); }
+    else if (campaign.lease && (leaseSaveT -= dt) <= 0) { leaseSaveT = 15; saveCampaign(); }
+    const M = MISSIONS[campaign.mission];
+    if (!scene && !harold && M && M.scene) {   // on the street, on foot, with the circuit closed: Harold comes
+      for (const P of players.values()) if (!P.inside && !P.vehicle && !P.riding && !P.dead && !P.rail) { startScene(P); break; }
+    }
+    if (!harold) return;
+    const P = scene ? players.get(scene.pid) : null;
+    if (scene && !P) { scene = null; harold.mode = 'leave'; }
+    if (harold.mode === 'run' && P) {
+      const dx = P.x - harold.x, dy = P.y - harold.y, d = Math.hypot(dx, dy);
+      if (d < 70) { harold.mode = 'talk'; harold.sp = 0; const D = DIALOGUES[scene.id]; enterNode(hasFlag(campaign, 'powered') ? D.resume : D.start); }
+      else { const s = Math.min(d, FOOT_RUN * dt); harold.x += dx / d * s; harold.y += dy / d * s; harold.a = Math.atan2(dy, dx); harold.sp = FOOT_RUN; }
+    } else if (harold.mode === 'talk' && P) {
+      harold.a = Math.atan2(P.y - harold.y, P.x - harold.x);
+      const n = scene && dialogueNode(scene.id, scene.node);
+      if (n && n.wait) { scene.t += dt; if (scene.t >= n.wait) { if (n.next) enterNode(n.next); else endScene(); } }
+    } else if (harold.mode === 'leave') {
+      const dx = harold.home.x - harold.x, dy = harold.home.y - harold.y, d = Math.hypot(dx, dy);
+      if (d < 30) harold = null; else { const s = FOOT_RUN * dt; harold.x += dx / d * s; harold.y += dy / d * s; harold.a = Math.atan2(dy, dx); harold.sp = FOOT_RUN; }
+    }
+  }
+
   function leaveBuilding(P) {
     const b = P.inside.b, post = W.doorPost(b);
     P.inside = null; P.x = post.x; P.y = post.y; P.a = post.a; P.vx = P.vy = 0; hop(P);
@@ -984,6 +1078,7 @@ export function createSim(opts = {}) {
       v.xpT = (v.xpT || 0) + dt;
       if (v.xpT > 120) { Object.assign(v, { x: v.xp.x, y: v.xp.y, a: v.xp.a, speed: 0, vx: 0, vy: 0, thr: 0, throttle: 0, alt: 0, pitch: 0, roll: 0, damage: 0, body: 0, xpT: 0 }); v.z = undefined; initVehicleZ(v); v.reset = ((v.reset || 0) + 1) & 255; }
     }
+    updateScene(dt);
     updateTraffic(dt); updatePeds(dt); updateLooseVehicles(dt);
     // traffic more than 400 m from every player tilts every fourth tick (staggered); its height still follows the ground each tick
     tiltTick = (tiltTick + 1) & 3;
@@ -1006,6 +1101,9 @@ export function createSim(opts = {}) {
     const v = P.vehicle, m = v && !W.AIR.has(v.type) ? mechanicFor(v) : null, tow = P.tow;
     const st = { cash: P.cash, stats: P.stats, riding: P.riding, garage: P.garage, owned: P.ownedCarId, vid: v ? v.id : null };
     st.campaign = campaignSummary(campaign, relayTarget());
+    if (wave) st.campaign.wave = { x: wave.x, y: wave.y, age: +wave.age.toFixed(2), speed: WAVE_SPEED, time: WAVE_TIME };
+    if (harold) st.actors = [{ id: 'harold', x: Math.round(harold.x), y: Math.round(harold.y), a: +harold.a.toFixed(3), sp: Math.round(harold.sp) }];
+    if (scene && scene.node && scene.pid === id) st.scene = nodeView(scene.id, scene.node);
     if (P.rail) { st.rail = { ...P.rail, fare: RAIL_FARE }; if (P.rail.phase === 'ticket') { const L = railLineOf(P.rail); if (L) { const T = trainAt(L, P.rail); st.rail.standing = T.standing; st.rail.arrives = T.arrives; st.rail.board = canBoard(P, P.rail, L); } } }
     if (!v && !P.riding) {
       const M = !P.rail && W.ticketMachineNear(P.x, P.y, P.z, 30);   // at a ticket machine: where you can go, from which platform, and when
@@ -1036,7 +1134,7 @@ export function createSim(opts = {}) {
     get weatherFix() { return weatherFix; },
     setWeather(kind) { weatherFix = WEATHER_KINDS[kind] ? kind : null; weather = currentWeather(); setWetness(weather.wet); },
     addPlayer, removePlayer, queueCmds, tick, interact, bail, horn, callTow,
-    consoleSolve, get campaign() { return campaign; },
+    consoleSolve, sceneChoose, get campaign() { return campaign; },
     garage: (id, a) => { const P = players.get(id); if (P) garageAction(P, a || {}); },
     rail: (id, a) => railAction(id, a || {}),
     chat, emote, ping, voteHour, statusFor, catalog, vehicleInfo, repairCost, mechanicFor
