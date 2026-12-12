@@ -270,6 +270,8 @@ npm run dev                 # Vite client on :5173
 npm run check               # shared, client and server test suites
 ```
 
+`dev-tools/` has the rest (each file's header says how to run it): lint config, a story run-through (`story.mjs`), fixed-camera shots and their comparison between two builds (`camera-shots.mjs`, `shots-diff.py`), frame times (`perf.mjs`, `frames.py`) and the world-identity check (`world-sig.mjs`). The browser ones need Playwright and Chrome. `docs/RENDERER-DESIGN.md` is the plan for the renderer.
+
 The tests cover generator determinism (the starting city, and every piece whatever order it's built in), the endless world (places, routes between towns, unloading, terrain, countryside, tracks), physics replay, snapshots, the grid and campaign (missions, persistence, the hidden plot staying server-side), the relay puzzle, street props, pedestrians, weather, roofs, real scale, and the server's handshake, limits and persistence.
 
 ## Known limitations
