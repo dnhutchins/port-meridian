@@ -22,6 +22,8 @@ import { createNetClient, httpEndpoint } from './net.js';
 import { createRadioController, RADIO_STATIONS } from './audio/radio.js';
 import { createSfx } from './audio/sfx.js';
 import { createGLBackend } from './gl-renderer.js';
+import { packMesh } from './mesh.js';
+import { createGroundChunks, CHUNK } from './ground-chunks.js';
 import { buildMaterials } from './textures.js';
 import { farTownData } from './far-data.js';
 
@@ -770,7 +772,10 @@ let skipPresent=false;   // __pm.skipPresent: profiling only (draw everything, d
 let gridK=1,texNightEmit=0,highQuality=true,SL=[0,0,1],AMB=.6,DIF=.45,deferredTrans=[];
 const camera={x:0,y:0,z:40};
 const TEX_BIAS=1048576,WARM=[255,214,150];
-const shadeN=(nx,ny,nz)=>{const d=nx*SL[0]+ny*SL[1]+nz*SL[2];return AMB+DIF*(d>0?d:0);};
+// While a mesh is being recorded (meshN: its list of normals) the shade isn't worked out: a marker for the
+// normal comes back instead, and the shader applies this same formula with the light of the moment.
+let meshN=null;
+const shadeN=(nx,ny,nz)=>{if(meshN){if(nz===1)return -1;meshN.push(nx,ny,nz);return -meshN.length/3;}const d=nx*SL[0]+ny*SL[1]+nz*SL[2];return AMB+DIF*(d>0?d:0);};
 const gtex=t=>highQuality?t:null;   // ground textures can be switched off with G
 // ---- procedural textures ----------------------------------------------------
 // Each texture is a 64×64 tile of RGB multipliers (≈1.0 on average) applied on
@@ -1460,7 +1465,7 @@ function keepFarRecord(rec){
 // and every town you have been to keeps its real record.
 let farWorker=null,farGen=0,farSeeded=-1,farDensity='full',farWantKey='',farWantAt=0,farMissing=0,farMs=0;
 function farReset(density){FAR_REC.clear();SKYLINE.clear();URB_K.clear();MOIST_Q.clear();TERR_REC.clear();CITY_STYLE.clear();glowAt=null;   // (all by place: a city built in the same page must not show the last one's ground or styles)
-  worldVer++;farGen++;farDensity=density||'full';farWantKey='';}
+  GROUND.reset();worldVer++;farGen++;farDensity=density||'full';farWantKey='';}
 function farWorkerUp(){
   if(farWorker===null){
     try{
@@ -1785,10 +1790,12 @@ function terrainCellRec(x,y,s){
   rc.f=frameNo;recReplay(rc.L);
 }
 function drawTerrain(c){
+  if(++terrSweep>240){terrSweep=0;for(const[k,rc]of TERR_REC)if(frameNo-rc.f>200)TERR_REC.delete(k);GROUND.sweep(c,DRAW_FAR);}
+  if(groundMeshes&&GLR){groundMissing=GROUND.frame(c,DRAW_FAR,DRAW_FAR+200,inFrustum,GROUND_MS);for(const C of groundMissing.terrain)drawTerrainArea(c,C.x,C.y,C.x+CHUNK,C.y+CHUNK);return;}
+  drawTerrainArea(c,Math.floor((c.x-DRAW_FAR)/280)*280,Math.floor((c.y-DRAW_FAR)/280)*280,c.x+DRAW_FAR,c.y+DRAW_FAR);
+}
+function drawTerrainArea(c,x0,y0,x1,y1){
   const FINE=140,COARSE=280;
-  if(++terrSweep>240){terrSweep=0;for(const[k,rc]of TERR_REC)if(frameNo-rc.f>200)TERR_REC.delete(k);}
-  const x0=Math.floor((c.x-DRAW_FAR)/COARSE)*COARSE,x1=c.x+DRAW_FAR;
-  const y0=Math.floor((c.y-DRAW_FAR)/COARSE)*COARSE,y1=c.y+DRAW_FAR;
   for(let x=x0;x<x1;x+=COARSE)for(let y=y0;y<y1;y+=COARSE){
     const mx=x+COARSE/2,my=y+COARSE/2;if(!inFrustum(mx,my,COARSE))continue;
     const dd=Math.hypot(mx-c.x,my-c.y);if(dd>DRAW_FAR+200)continue;
@@ -1899,17 +1906,41 @@ function drawJoint(pc,near,far){
 }
 // Road pieces are static: each is recorded once per detail band (the distances below at which
 // pavements, kerbs, verges and markings come and go) and replayed after that.
+// (v21.4) That is now the stand-in, for chunks whose mesh isn't built yet: see GROUND.
 const ROAD_REC=new WeakMap();
+function recordPiece(pc,d){RH=pc.road.ist?deckH:terrainHeight;deckDir=pc.road.dir;try{drawRoadPiece(pc,d);}finally{RH=terrainHeight;}}
 function drawRoads(c){
-  for(const pc of visible('pieces',roadPieces,DRAW_FAR,posPiece)){
+  if(groundMeshes&&GLR){for(const C of groundMissing.roads)drawRoadList(c,C.pieces);return;}
+  drawRoadList(c,visible('pieces',roadPieces,DRAW_FAR,posPiece));
+}
+function drawRoadList(c,list){
+  for(const pc of list){
     if(!inFrustum(pc.mx,pc.my,80))continue;
     const d=Math.hypot(pc.mx-c.x,pc.my-c.y);if(d>DRAW_FAR)continue;
     const band=d<1600?0:d<2400?1:d<3000?2:d<3600?3:d<3800?4:5;
     let rc=ROAD_REC.get(pc);
-    if(!rc||rc.band!==band||recStale(rc)){rc={band,lv:lightVer,L:recDraw(()=>{RH=pc.road.ist?deckH:terrainHeight;deckDir=pc.road.dir;drawRoadPiece(pc,d);RH=terrainHeight;})};ROAD_REC.set(pc,rc);}
+    if(!rc||rc.band!==band||recStale(rc)){rc={band,lv:lightVer,L:recDraw(()=>recordPiece(pc,d))};ROAD_REC.set(pc,rc);}
     recReplay(rc.L);
   }
 }
+// ---- the ground as GPU meshes (v21.4) ------------------------------------------------------
+// Terrain and roads are recorded once per 140 m chunk and kept on the GPU (ground-chunks.js decides
+// which and when, mesh.js packs them, the renderer draws them in a few calls). The light of the moment
+// is applied in the shader, so the sun moving or the power going costs nothing here.
+const GROUND_MS=3;   // building time per frame, at most (a slice can run a little over)
+let groundMeshes=true,groundMissing={terrain:[],roads:[]};
+function intoMesh(M,draw){const n=meshN,q=REC;meshN=M.normals;REC=M.rec;try{draw();}finally{meshN=n;REC=q;}}
+const GROUND=createGroundChunks({
+  now:()=>performance.now(),
+  startMesh:()=>({rec:[],normals:[0,0,1]}),   // (normal 0 is straight up)
+  terrain(M,x,y,size){intoMesh(M,()=>{for(let i=0;i<size;i+=140)for(let j=0;j<size;j+=140)terrainCell(x+i,y+j,140);});},
+  // Where roads meet, their pavements overlap at exactly the same height: which one shows would flip from
+  // pixel to pixel as the camera moves. A hair of extra bias by road (under half the gap between layers)
+  // always puts the same one on top.
+  piece(M,pc,d){const i0=M.rec.length,tie=(pc.road.index*7&15)*.015;intoMesh(M,()=>recordPiece(pc,d));for(let i=i0;i<M.rec.length;i+=10)M.rec[i+4]+=tie;},
+  finish:(M,ox,oy)=>M.rec.length?GLR.meshCreate(packMesh(M.rec,M.normals,ox,oy,rgbaColor)):null,
+  free:m=>GLR.meshFree(m),draw:(m,near,reach)=>GLR.mesh(m,near,reach)
+});
 // a knocked-about car's paint: duller the more its body is dented (quantised, so colours cache)
 const dentCol=v=>{const b=Math.max(v.body||0,v.damage>=1?.8:0);return b<.15?v.color:shade(v.color,1-Math.round(b*4)/4*.32);};
 function drawRoadPiece(pc,d){
@@ -3865,6 +3896,7 @@ function updateAmbient(dt){
   }
 }
 function onClientUnit(kind,u){
+  if(u.pieces&&u.pieces.length)GROUND[kind==='load'?'add':'remove'](u.pieces);
   visUnit(kind,u);   // the spatial index (visible) takes the unit's items in or out
   if(kind==='load'){
     if(u.S&&!FAR_REC.has(u.key))keepFarRecord(farRecord(farTownData(W,u),performance.now()));
@@ -4526,7 +4558,7 @@ function setupFrameLighting(){
   deferredTrans=[];
   {const sd=env.sunDir,k=1/Math.max(sd[2],.2);shadowDir={x:-sd[0]*k,y:-sd[1]*k,k:smooth01((sd[2]-.05)/.14)*shK};}
   const c=activeCamera,up=env.sunDir[2]>-.02,du=env.dusk;
-  glFrame={cos:c.cos,sin:c.sin,focal:frameFocal,horizon:frameHorizon,center:frameCenter,pcos:fPC,psin:fPS,x:c.x,y:c.y,sun:SL,amb:AMB,dif:DIF,time:elapsed,
+  glFrame={nightE:texNightEmit,cos:c.cos,sin:c.sin,focal:frameFocal,horizon:frameHorizon,center:frameCenter,pcos:fPC,psin:fPS,x:c.x,y:c.y,z:c.z,sun:SL,amb:AMB,dif:DIF,time:elapsed,
     sunCol:mix3(up?[1.06+.1*du,1.0-.05*du,.9-.14*du]:[.86,.93,1.1],[.92,.96,1.02],1-shK),
     // finishing pass: the far softening in CSS pixels; heat shimmer only with the sun well up in clear air
     post:{aa:postPref!=='off',ao:postPref==='on'?.8*(1-.4*smooth01((env.night-.2)/.5)):0,aoR:55,edge:postPref==='on'?.5:0,shapeFar:2500,debug:postDebug,blur:postPref==='on'?1.1*(1-.5*smooth01((env.night-.2)/.5)):0,near:4000,far:30000,
@@ -5254,6 +5286,7 @@ function snapCamera() { const pose = desiredCameraPose(); camera.x = pose.x; cam
 // 'aa' smooth edges only, 'off' neither
 const POST_ORDER = ['on', 'aa', 'off'], POST_NAME = { on: 'FULL', aa: 'SMOOTH EDGES', off: 'SHARP' };
 let postPref = store.get('pm.post.v16', 'on'), postDebug = 0;   // postDebug: __pm.postDebug, 2 shape factor, 3 depth (harness only) if (!POST_ORDER.includes(postPref)) postPref = 'on';
+let gfxLost = false;
 let GLR = null, glScale = 1, scaleLock = false;   // scaleLock: __pm.scaleLock, holds the render scale for comparisons
 function setupRenderer() {
   GLR = null;
@@ -5264,7 +5297,12 @@ function setupRenderer() {
   }
   if (GLR && GLR.setFacadeLayers) GLR.setFacadeLayers(T.facadeBrick.glIndex, T.facadeTower.glIndex, T.facadeIndustrial.glIndex, T.facadeHouse.glIndex);
   if (GLR && GLR.setGroundLayers) GLR.setGroundLayers(T.grass.glIndex, T.gravel.glIndex, [T.grass, T.gravel, T.rock, T.asphalt, T.concrete, T.slabs, T.tiles].reduce((m, t) => m | (1 << t.glIndex), 0));
-  if (GLR) console.info('Port Meridian renderer:', GLR.renderer);
+  console.info('Port Meridian renderer:', GLR.renderer);
+  // The graphics driver can reset (a crash, a laptop changing GPU, a long sleep): everything on the GPU is
+  // gone. Nothing is drawn until the browser gives graphics back, then a fresh renderer takes over.
+  const cv = GLR.canvas;
+  cv.addEventListener('webglcontextlost', e => { e.preventDefault(); gfxLost = true; console.warn('[gl] graphics context lost'); });
+  cv.addEventListener('webglcontextrestored', () => { GROUND.lost(); setupRenderer(); gfxLost = false; console.info('[gl] graphics context restored'); });
 }
 // ===========================================================================
 // INTERIORS (v20.0; in 3D since v20.1): inside a building, an isometric cutaway. The rooms are
@@ -5400,6 +5438,7 @@ function drawFade(dt) {
   if (ISO.fade > 0) { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = `rgba(0,0,0,${Math.min(1, ISO.fade * 1.4).toFixed(3)})`; ctx.fillRect(0, 0, cw, ch); ISO.fade = Math.max(0, ISO.fade - dt / .45); }
 }
 function render(dt) {
+  if (gfxLost) return;
   if (me && me.inside && me.inside.I) { renderInterior(dt); drawFade(dt); return; }
   env = applyWeather(environment());
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -6219,7 +6258,7 @@ function pressKey(code, repeat = false, raw = code) {
     case 'KeyV': setCameraMode(); break;
     case 'KeyH': if (currentVehicle && !isAir(currentVehicle.type)) { sfx.honk(); sendAction({ t: 'horn' }); } break;
     case 'F3': if (!repeat) perfShow = !perfShow; break;
-    case 'KeyG': highQuality = !highQuality; toast(highQuality ? 'Ground textures on.' : 'Ground textures off — faster on slow machines.'); break;
+    case 'KeyG': highQuality = !highQuality; GROUND.restyle(); toast(highQuality ? 'Ground textures on.' : 'Ground textures off — faster on slow machines.'); break;
     case 'KeyC': sendAction({ t: 'tow' }); break;
     case 'KeyT': sendAction({ t: 'vote' }); break;
     case 'KeyJ': keys = Object.create(null); openMenu('main'); break;
@@ -6340,7 +6379,7 @@ function perfFrame(raw, stream, simMs, rend, all) {
   perfEl.textContent = `${(1000 / Math.max(1, avg('raw'))).toFixed(0)} fps   frame ${f(avg('raw'))} ms (worst ${mx('raw').toFixed(0)})\n` +
     `cpu   ${f(avg('all'))}  worst ${f(mx('all'))}\nsim   ${f(avg('sim'))}  stream ${f(avg('stream'))} (worst ${mx('stream').toFixed(0)})\n` +
     `draw  ${f(avg('render'))}  ground ${f(avg('ground'))}  far ${f(avg('far'))}  objects ${f(avg('objects'))}  gpu-sync ${f(avg('finish'))}\n` +
-    `${(r.tris / 1000).toFixed(1)}k tris  scale ${glScale.toFixed(2)}  ${(W.unitStats ? '' : '')}F3 hides this`;
+    `${(r.tris / 1000).toFixed(1)}k tris  scale ${glScale.toFixed(2)}\nmeshes ${GLR.meshes.drawn} of ${GLR.meshes.n}  ${(GLR.meshes.bytes / 1048576).toFixed(1)} MB  to build ${GROUND.info.pending}   F3 hides this`;
 }
 
 // ===========================================================================
@@ -6394,5 +6433,5 @@ requestAnimationFrame(frame);
 // Exposed for automated play-tests and debugging in the console.
 let stepDt = 1 / 30;
 window.__pmRP = () => remotePlayers.values();   // (the test harness: who else is about)
-window.__pm = { get consoleUI() { return consoleUI; }, get waveU() { return waveU; }, get haroldPed() { return haroldPed; }, turnTile, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR ? GLR.postInfo : 'software'; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR ? GLR.triangles : 0; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
+window.__pm = { get consoleUI() { return consoleUI; }, get waveU() { return waveU; }, get haroldPed() { return haroldPed; }, turnTile, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR ? GLR.postInfo : 'software'; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, set meshes(v) { groundMeshes = !!v; }, get ground() { return { ...GROUND.info, buffers: GLR.meshes.n, drawn: GLR.meshes.drawn, mb: +(GLR.meshes.bytes / 1048576).toFixed(1) }; }, clearGroundWorst() { GROUND.clearWorst(); }, loseContext() { GLR.loseContext(); }, get gfxLost() { return gfxLost; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR ? GLR.triangles : 0; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
 })();

@@ -1,5 +1,19 @@
 # Changelog
 
+## v21.4 — The ground lives on the GPU
+
+Step 1 of `docs/RENDERER-DESIGN.md`. Client-only: the protocol (45) and the world (generator 34) are unchanged.
+
+- **Terrain and roads are built once.** They are packed into meshes of 140 m square chunks and kept in graphics memory, instead of every polygon being rewritten every frame. Building takes about 3 ms of a frame at most, what's in view and nearest first; until a chunk is ready it is drawn the old way, so there are no holes. 5–12 MB in the places tested. New files: `mesh.js` (packing) and `ground-chunks.js` (what to build, keep and free).
+- **Light in the shader.** The sun's shading of the ground is worked out on the GPU, so time passing, the blackout and the light wave no longer cause it to be recorded again.
+- **Road markings near the camera are whole.** Their depth offset is now per pixel near the camera. Centre lines, lane dashes and crosswalks used to be cut short just ahead of you at some spots.
+- **Pavement corners don't flicker.** Where two roads' pavements overlap, one of them is now always on top.
+- **The game survives a graphics reset** (driver crash, switching GPU, long sleep): it rebuilds its textures and meshes instead of staying black.
+- **Detail by chunk:** pavements and markings switch off per chunk rather than per piece, so from the air some carry on a little further than before.
+- **F3** shows meshes drawn and held, their memory, and chunks still to build. `__pm.meshes = false` draws the ground the old way, for comparison; it goes in a later release.
+- CPU per frame without graphics calls, middle of three runs, v21.3 → v21.4: standing downtown 29.2 → 23.9 ms, driving 20.8 → 18.5 ms, flying low 37.2 → 34.9 ms (far towns, the next step, dominate there). Measured on a software GPU: the real gain needs F3 on a real machine.
+- `dev-tools/ground-check.mjs` draws the same frame both ways in 15 situations; `camera-shots.mjs` gives every build the same time to settle.
+
 ## v21.3 — GPU projection; software renderer removed
 
 First of the foundational render-and-engine releases (the lessons and combat work is on hold). It is client-only: the protocol (45) and the world (generator 34) are unchanged.

@@ -1,7 +1,7 @@
 # Per-frame CPU from dev-tools/perf.mjs profiles: python3 dev-tools/frames.py <TAG> [<TAG2> ...]
 # Per-frame CPU from a harness cpuprofile: each frame = samples between idle gaps; GPU = time under GL calls.
 import json, os, sys
-GL = {'drawImage', 'bufferSubData', 'drawArrays', 'clear', 'bufferData', 'texSubImage3D', 'readPixels', 'getError'}
+GL = {'drawImage', 'bufferSubData', 'drawArrays', 'drawElements', 'clear', 'bufferData', 'texSubImage3D', 'readPixels', 'getError'}
 def frames(path):
     p = json.load(open(path)); nodes = {n['id']: n for n in p['nodes']}; par = {}
     for n in p['nodes']:

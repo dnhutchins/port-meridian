@@ -10,7 +10,8 @@
 // procedurally (same bays, floors and lit windows), filtered for distance. aMat.zw is a
 // screen-door range: the polygon shows only where the 8×8 Bayer threshold falls in [z,w), so two
 // levels of detail can cross-fade with opaque geometry (no sorting, no double-blended seams).
-const VS = `#version 300 es
+import { MESH_STRIDE } from './mesh.js';
+const VS = `
 // (v21.3) The vertex shader projects. aPos is the vertex in world space relative to the camera (the
 // CPU subtracts the camera in double precision, so float32 is plenty); yaw, pitch and focal length
 // arrive as uniforms. The old pipeline sent screen-space x, y and view depth d and divided on the CPU.
@@ -31,7 +32,30 @@ void main(){
   gl_Position=vec4(cx, cy, cz, d);
   vP=aPos; vUV=aUV; vCol=aCol; vEx=aEx; vD=d; vMat=aMat*255.0;
 }`;
-const FS = `#version 300 es
+// Static meshes (see mesh.js): the same projection, from positions relative to the mesh's corner (uOff
+// is that corner relative to the camera), and the sun shading the CPU bakes in for everything else.
+// MESH_NEAR, for meshes the camera stands in or by: the depth bias is applied per pixel (in the
+// fragment shader). Per vertex it goes wrong on a polygon that passes behind the camera, which the CPU
+// trims for moving geometry (viewPoly) but can't here. Writing depth costs the early depth test, so
+// meshes further off keep the vertex bias, which is exact enough at that size on screen.
+const MESH_VS = `
+layout(location=0) in vec3 aPos; layout(location=1) in vec4 aNrm; layout(location=2) in vec2 aUV;
+layout(location=3) in vec4 aCol; layout(location=4) in vec4 aEx; layout(location=5) in float aBias; layout(location=6) in vec4 aMat;
+uniform vec2 uScreen; uniform float uBiasOn; uniform vec2 uYaw; uniform vec2 uProj; uniform vec2 uPitch; uniform vec3 uOff; uniform vec3 uSun; uniform vec2 uAmbDif; uniform float uNightE;
+out vec2 vUV; out vec4 vCol; flat out vec4 vEx; flat out vec4 vMat; flat out float vB; out float vD; out vec3 vP;
+const float N=4.0, F=70000.0, ZA=(F+N)/(F-N), ZB=2.0*F*N/(F-N);
+void main(){
+  vec3 p=aPos+uOff;
+  float dh=p.x*uYaw.x+p.y*uYaw.y, r=p.y*uYaw.x-p.x*uYaw.y, d=dh*uPitch.x+p.z*uPitch.y, zc=p.z*uPitch.x-dh*uPitch.y;
+  float cz=ZA*d-ZB;
+#ifndef MESH_NEAR
+  if(d>=N) cz=ZA*d-ZB*d/max(d-aBias*uBiasOn,1.0);
+#endif
+  gl_Position=vec4(2.0*uProj.x*r/uScreen.x, (1.0-2.0*uProj.y/uScreen.y)*d+2.0*uProj.x*zc/uScreen.y, cz, d);
+  float k=aNrm.w>0.5?1.0:uAmbDif.x+uAmbDif.y*max(dot(aNrm.xyz,uSun),0.0);
+  vP=p; vUV=aUV; vCol=vec4(aCol.rgb*k*0.5,aCol.a); vEx=vec4(aEx.xyz,aEx.w*uNightE); vMat=aMat*255.0; vB=aBias*uBiasOn; vD=d;
+}`;
+const FS = `
 precision highp float; precision highp int; precision mediump sampler2DArray;   // highp int: the window hashes need 32 bits (mediump ints can be 16-bit on Apple/mobile GPUs)
 uniform sampler2DArray uTex; uniform sampler2DArray uMatTex;
 uniform vec3 uLight; uniform vec3 uFog; uniform vec2 uFogRange; uniform vec3 uWarm; uniform int uGlow;
@@ -39,6 +63,12 @@ uniform vec3 uSun; uniform vec2 uAmbDif; uniform vec3 uSky; uniform vec3 uHor; u
 uniform int uGrassL; uniform int uDirtL; uniform int uAnti; uniform vec2 uWet; uniform float uFogLin; uniform ivec4 uFacL;
 in vec2 vUV; in vec4 vCol; flat in vec4 vEx; flat in vec4 vMat; in float vD; in vec3 vP;
 out vec4 outColor;
+#ifdef MESH_NEAR
+flat in float vB;
+#endif
+#ifdef MESH_EDGE
+uniform float uReach;
+#endif
 float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y);}
 // textures.js hash(a,b,c), bit for bit, so far windows light up where the near ones do
@@ -64,6 +94,13 @@ float winOn(ivec2 ci){return step(hi3(ci.x,ci.y,191),0.7);}   // off for the top
 float bayer2(vec2 a){a=floor(a);return fract(dot(a,vec2(0.5,a.y*0.75)));}
 float bayer8(vec2 a){return (bayer2(0.25*a)*0.25+bayer2(0.5*a))*0.25+bayer2(a);}
 void main(){
+#ifdef MESH_EDGE
+  if(dot(vP.xy,vP.xy)>uReach*uReach) discard;   // the far layer takes over from here
+#endif
+#ifdef MESH_NEAR
+  if(vD<10.0) discard;   // the 1 m near cut everything else gets on the CPU
+  gl_FragDepth=0.5+0.5*((70004.0-560000.0/max(vD-vB,1.0))/69996.0);
+#endif
   if(vMat.w>0.5){ float th=bayer8(gl_FragCoord.xy); if(th<vMat.z*(1.0/255.0) || th>=vMat.w*(1.0/255.0)) discard; }
   vec3 c=vCol.rgb*2.0; float a=vCol.a; float emit=vEx.z;
   // (v21.2) the light wave: inside the front the city is lit as the grid says; outside it is still as dark as it was
@@ -218,6 +255,18 @@ void main(){
   outColor=vec4(c*a,a);
 }`;
 
+// Depth only, for laying down the ground's true depth.
+const MESH_DEPTH_FS = `
+precision highp float; in vec3 vP;
+#ifdef MESH_EDGE
+uniform float uReach;
+#endif
+void main(){
+#ifdef MESH_EDGE
+  if(dot(vP.xy,vP.xy)>uReach*uReach) discard;
+#endif
+}`;
+
 // Post pass. The scene renders into an offscreen 4× multisampled target; its colour and depth are
 // resolved into textures and one full-screen pass finishes the frame:
 //  · FXAA on top of the multisampling: it smooths what MSAA can't (cut-out edges of trees and
@@ -347,15 +396,24 @@ export function createGLBackend(textureList) {
   const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: true, stencil: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
   if (!gl) return null;
   const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
-  const prog = gl.createProgram();
-  try { gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); }
-  catch (e) { console.warn('WebGL shader error — using software renderer.', e); return null; }
-  gl.linkProgram(prog);
-  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { console.warn('WebGL link error', gl.getProgramInfoLog(prog)); return null; }
+  const UNIFORMS = ['uFacL', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uPitch', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uWave', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uAnti', 'uWet', 'uFogLin', 'uOff', 'uNightE', 'uReach'];
+  // one scene program: its uniforms, with the settings that hardly change given their defaults
+  function sceneProgram(vs, fs, defs = []) {
+    const head = '#version 300 es\n' + defs.map(d => `#define ${d}\n`).join(''), p = gl.createProgram();
+    gl.attachShader(p, sh(gl.VERTEX_SHADER, head + vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, head + fs)); gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    const U = {}; for (const n of UNIFORMS) U[n] = gl.getUniformLocation(p, n);
+    gl.useProgram(p); gl.uniform1i(U.uGrassL, -1); gl.uniform1i(U.uDirtL, 0); gl.uniform1i(U.uAnti, 0); gl.uniform4i(U.uFacL, -1, -1, -1, -1);
+    gl.uniform1i(gl.getUniformLocation(p, 'uTex'), 0); gl.uniform1i(gl.getUniformLocation(p, 'uMatTex'), 1);
+    return { p, U };
+  }
+  let main, MP;   // MP: the mesh programs, [near][edge], and depth-only [edge]
+  try {
+    main = sceneProgram(VS, FS);
+    MP = { near: [['MESH_NEAR'], ['MESH_NEAR', 'MESH_EDGE']].map(d => sceneProgram(MESH_VS, FS, d)), far: [[], ['MESH_EDGE']].map(d => sceneProgram(MESH_VS, FS, d)), depth: [[], ['MESH_EDGE']].map(d => sceneProgram(MESH_VS, MESH_DEPTH_FS, d)) };
+  } catch (e) { console.warn('WebGL shader error', e); return null; }
+  const prog = main.p, U = main.U, meshPrograms = [...MP.near, ...MP.far, ...MP.depth];
   gl.useProgram(prog);
-  const U = {}; for (const n of ['uFacL', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uPitch', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uWave', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uAnti', 'uWet', 'uFogLin']) U[n] = gl.getUniformLocation(prog, n);
-  gl.uniform1i(U.uGrassL, -1); gl.uniform1i(U.uDirtL, 0); gl.uniform1i(U.uAnti, 0); gl.uniform4i(U.uFacL, -1, -1, -1, -1);
-  gl.uniform1i(gl.getUniformLocation(prog, 'uTex'), 0); gl.uniform1i(gl.getUniformLocation(prog, 'uMatTex'), 1);
 
   // ---- materials → two RGBA8 texture arrays (colour/mask and normal/gloss/cavity)
   textureList.forEach((t, i) => { t.glIndex = i; });
@@ -481,12 +539,39 @@ export function createGLBackend(textureList) {
     put(L, A, r, g, b, a, li, mode, em, ne, bias, mat, sty, d0, d1); put(L, B, r, g, b, a, li, mode, em, ne, bias, mat, sty, d0, d1); put(L, C, r, g, b, a, li, mode, em, ne, bias, mat, sty, d0, d1);
     tris++;
   }
+  // ---- static meshes: built once (mesh.js), drawn in the ground layer with a call or two each
+  const queue = [], pool = { n: 0, bytes: 0, drawn: 0 };
+  function meshCreate(m) {
+    const vao = gl.createVertexArray(), vbo = gl.createBuffer(), ibo = gl.createBuffer(), S = MESH_STRIDE;
+    gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferData(gl.ARRAY_BUFFER, m.verts, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.idx, gl.STATIC_DRAW);
+    for (const [loc, n, type, norm, off] of [[0, 3, gl.FLOAT, false, 0], [2, 2, gl.FLOAT, false, 12], [3, 4, gl.UNSIGNED_BYTE, true, 20], [4, 4, gl.UNSIGNED_BYTE, true, 24], [6, 4, gl.UNSIGNED_BYTE, true, 28], [1, 4, gl.INT_2_10_10_10_REV, true, 32], [5, 1, gl.FLOAT, false, 36]]) { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, type, norm, S, off); }
+    gl.bindVertexArray(null);
+    const bytes = m.verts.byteLength + m.idx.byteLength; pool.n++; pool.bytes += bytes;
+    return { vao, vbo, ibo, bytes, opaque: m.opaque, trans: m.trans, ox: m.ox, oy: m.oy, box: m.box, wide: m.idx.BYTES_PER_ELEMENT === 4 };
+  }
+  function meshFree(M) { gl.deleteVertexArray(M.vao); gl.deleteBuffer(M.vbo); gl.deleteBuffer(M.ibo); pool.n--; pool.bytes -= M.bytes; }
+  // near: bias per pixel. reach: cut off at this distance (0: the mesh lies wholly inside it)
+  function mesh(M, near, reach) { queue.push(M, near ? 1 : 0, reach); tris += (M.opaque + M.trans) / 3; pool.drawn++; }
+  // pass: 'opaque' | 'trans' | 'depth'
+  function drawMeshes(pass, f) {
+    let cur = null;
+    for (let i = 0; i < queue.length; i += 3) {
+      const M = queue[i], reach = queue[i + 2], n = pass === 'trans' ? M.trans : M.opaque; if (!n) continue;
+      const P = (pass === 'depth' ? MP.depth : queue[i + 1] ? MP.near : MP.far)[reach ? 1 : 0];
+      if (P !== cur) { gl.useProgram(P.p); cur = P; gl.uniform1f(P.U.uBiasOn, pass === 'depth' ? 0 : 1); }
+      if (reach) gl.uniform1f(P.U.uReach, reach);
+      gl.uniform3f(P.U.uOff, M.ox - f.x, M.oy - f.y, -f.z);
+      gl.bindVertexArray(M.vao); gl.drawElements(gl.TRIANGLES, n, M.wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, pass === 'trans' ? M.opaque * (M.wide ? 4 : 2) : 0);
+    }
+    if (cur) gl.useProgram(prog);
+  }
   function begin(cssW, cssH, pixelScale) {
     W = cssW; H = cssH;
     const pw = Math.max(1, Math.round(cssW * pixelScale)), ph = Math.max(1, Math.round(cssH * pixelScale));
     if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
     for (const l of lists) for (const L of l) L.n = 0;
-    layer = 0; tris = 0; frameId++;
+    layer = 0; tris = 0; frameId++; queue.length = 0; pool.drawn = 0;
     for (let i = retired.length - 1; i >= 0; i--) if (frameId - retired[i].frame > 4) { gl.deleteBuffer(retired[i].vbo); gl.deleteVertexArray(retired[i].vao); retired.splice(i, 1); }
   }
   function draw(L) {
@@ -504,15 +589,7 @@ export function createGLBackend(textureList) {
     }
     gl.drawArrays(gl.TRIANGLES, 0, L.n - L.n % 3);
   }
-  // env: day/night colours from the game; f: camera + lighting for this frame
-  function end(env, f) {
-    const P = f.post || { aa: true, blur: 0, shim: 0 }, usePost = !!post && targets(canvas.width, canvas.height);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, usePost ? (RT.ms || RT.rs) : null);
-    gl.viewport(0, 0, canvas.width, canvas.height);
-    gl.clearColor(0, 0, 0, 0); gl.clearDepth(1); gl.clearStencil(0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
-    gl.useProgram(prog);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, colorTex);
-    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D_ARRAY, matTex);
+  function frameUniforms(U, env, f) {
     gl.uniform2f(U.uScreen, W, H);
     gl.uniform3f(U.uLight, env.light[0], env.light[1], env.light[2]);
     gl.uniform3f(U.uFog, env.fog[0] / 255, env.fog[1] / 255, env.fog[2] / 255);
@@ -523,13 +600,25 @@ export function createGLBackend(textureList) {
     gl.uniform3f(U.uSky, env.top[0] / 255, env.top[1] / 255, env.top[2] / 255); gl.uniform3f(U.uHor, env.hor[0] / 255, env.hor[1] / 255, env.hor[2] / 255);
     gl.uniform3f(U.uSunCol, f.sunCol[0], f.sunCol[1], f.sunCol[2]); gl.uniform1f(U.uTime, f.time % 1000); gl.uniform1f(U.uDetail, detail);
     gl.uniform2f(U.uWet, env.wet || 0, env.rain || 0); gl.uniform1f(U.uFogLin, env.fogLin || 0);
+  }
+  // env: day/night colours from the game; f: camera + lighting for this frame
+  function end(env, f) {
+    const P = f.post || { aa: true, blur: 0, shim: 0 }, usePost = !!post && targets(canvas.width, canvas.height);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, usePost ? (RT.ms || RT.rs) : null);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.clearColor(0, 0, 0, 0); gl.clearDepth(1); gl.clearStencil(0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+    gl.useProgram(prog);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, colorTex);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D_ARRAY, matTex);
+    frameUniforms(U, env, f);
+    if (queue.length) { for (const P of meshPrograms) { gl.useProgram(P.p); frameUniforms(P.U, env, f); gl.uniform1f(P.U.uNightE, f.nightE || 0); gl.uniform1i(P.U.uGlow, 0); } gl.useProgram(prog); }
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE);
     for (let li = 0; li < 2; li++) {
       const [op, tr, gw, sd] = lists[li];
       gl.uniform1f(U.uBiasOn, 1); gl.uniform1i(U.uGlow, 0);
-      gl.disable(gl.BLEND); gl.depthMask(true); draw(op);
+      gl.disable(gl.BLEND); gl.depthMask(true); if (li === 0) drawMeshes('opaque', f); draw(op);
       gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
-      draw(tr);
+      if (li === 0) drawMeshes('trans', f); draw(tr);
       if (sd.n) {
         // shadows: each pixel darkened at most once, however many shadows overlap
         gl.enable(gl.STENCIL_TEST); gl.stencilFunc(gl.EQUAL, 0, 0xff); gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
@@ -540,7 +629,7 @@ export function createGLBackend(textureList) {
         // Ground layers were depth-tested with their decal bias; now lay down their TRUE
         // depth so cars, people and props are occluded correctly against kerbs and hills.
         gl.disable(gl.BLEND); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); gl.colorMask(false, false, false, false);
-        gl.uniform1f(U.uBiasOn, 0); draw(op); gl.colorMask(true, true, true, true);
+        gl.uniform1f(U.uBiasOn, 0); drawMeshes('depth', f); draw(op); gl.colorMask(true, true, true, true);
       }
     }
     gl.depthMask(true);
@@ -569,10 +658,11 @@ export function createGLBackend(textureList) {
     return canvas;
   }
   return {
-    setGroundLayers(grass, dirt, anti) { gl.useProgram(prog); gl.uniform1i(U.uGrassL, grass); gl.uniform1i(U.uDirtL, dirt); gl.uniform1i(U.uAnti, anti); },
+    setGroundLayers(grass, dirt, anti) { for (const { p, U } of [main, ...meshPrograms]) { gl.useProgram(p); gl.uniform1i(U.uGrassL, grass); gl.uniform1i(U.uDirtL, dirt); gl.uniform1i(U.uAnti, anti); } },
     // texture layers of the brick, tower and shed facades (their lit windows get winOn)
-    setFacadeLayers(brick, tower, shed, house = -1) { gl.useProgram(prog); gl.uniform4i(U.uFacL, brick, tower, shed, house); },
-    canvas, tri, begin, end,
+    setFacadeLayers(brick, tower, shed, house = -1) { for (const { p, U } of [main, ...meshPrograms]) { gl.useProgram(p); gl.uniform4i(U.uFacL, brick, tower, shed, house); } },
+    canvas, tri, begin, end, mesh, meshCreate, meshFree, meshes: pool,
+    loseContext() { const x = gl.getExtension('WEBGL_lose_context'); x.loseContext(); setTimeout(() => x.restoreContext(), 500); },   // (harness: a graphics reset)
     setLayer(l) { layer = l ? 1 : 0; },
     set detail(v) { detail = v; }, get detail() { return detail; },
     get triangles() { return tris; },

@@ -1,6 +1,6 @@
 # Renderer design: keep the static world on the GPU
 
-Status: **proposal, for approval.** Nothing here is built yet. Measured on v21.3 plus the near-plane fix (`73ff828`).
+Status: **approved 2026-12-12; step 1 (the ground) is built in v21.4**, the rest isn't yet. Measured on v21.3 plus the near-plane fix (`73ff828`).
 
 ## The problem
 
@@ -66,7 +66,7 @@ Each step is a release that can ship alone. The old path stays behind a debug sw
 - **Draw order.** See-through ground layers depend on the order they're drawn. Static ones will go first, then moving ones; overlaps need checking by eye.
 - **Detail switches per chunk, not per piece,** so some detail will carry on slightly further than now. A small intended difference.
 
-## Decisions needed
+## Decisions made
 
-1. **Order:** ground first, as above, or far towns first? Far towns bring the biggest gain sooner, but only when flying. I recommend the ground.
-2. **The markings change:** accept the per-pixel offset's small visual differences from v21.2, which are corrections? I recommend yes.
+1. **Order:** ground first.
+2. **The markings change:** accepted. Markings near the camera may differ from v21.2 where it cut them short.

@@ -16,6 +16,9 @@ await p.click('#startButton'); await p.waitForTimeout(1500);
 await p.addStyleTag({ content: '.ui>*{display:none!important}' });
 const cams = await p.evaluate(() => {
   const pm = __pm, W = pm.W; pm.step(1 / 30); pm.scaleLock = true; pm.setScale(1); pm.weather('clear');
+  // Let the ground meshes (v21.4), litter and weather settle, at a tiny render scale so it doesn't take forever.
+  // Every build gets at least the same 90 frames, or what appears a little at a time would differ between them.
+  pm.settle = () => { pm.setScale(.1); for (let i = 0; i < 3000 && (i < 90 || (pm.ground && pm.ground.pending)); i++) pm.step(1e-6); pm.setScale(1); pm.step(1e-6); pm.step(1e-6); };
   W.ensureAround([{ x: 0, y: 0 }], 9000);
   for (const f in pm.sim.campaign.grid.feeders) pm.sim.campaign.grid.feeders[f] = 'live';
   const rs = W.unitOf('S:0:0').roads.filter(r => r.len > 900 && !r.ring).sort((a, b) => a.index - b.index), o = [];
@@ -24,13 +27,13 @@ const cams = await p.evaluate(() => {
   return o;
 });
 for (const hour of [13, 23]) for (const { n, c } of cams) {
-  const t = await p.evaluate(async ([c, hour]) => { const pm = __pm; pm.sim.clock = hour * 60; pm.cam(...c); for (const v of pm.vehicles) if (Math.hypot(v.x - c[0], v.y - c[1]) < 250) v.x += 5000; for (let i = 0; i < 4; i++) pm.step(i < 1 ? 1 / 30 : 1e-4); return pm.tris; }, [c, hour]);
+  const t = await p.evaluate(async ([c, hour]) => { const pm = __pm; pm.sim.clock = hour * 60; pm.cam(...c); for (const v of pm.vehicles) if (Math.hypot(v.x - c[0], v.y - c[1]) < 250) v.x += 5000; for (let i = 0; i < 4; i++) pm.step(i < 1 ? 1 / 30 : 1e-4); pm.settle(); return pm.tris; }, [c, hour]);
   await p.screenshot({ path: `${out}/${hour}-${n}.png` });
 }
 // from the air, weather, then a room
 const more = [['air-day', 13, 'clear', [-12000, 2500, 3800, 3.14159, -.1]], ['air-night', 23, 'clear', [9000, -6000, 2500, 2.55, -.13]], ['roof-night', 22, 'clear', [-474, 2132, 450, 1.5708, -.38]], ['rain', 16, 'rain', [-474, 2900, null, .5, -.1]], ['fog', 13, 'fog', [-474, 2900, null, 2, -.1]], ['steep', 13, 'clear', [-474, 3032, 600, .7, -1.45]], ['up', 13, 'clear', [-474, 3032, null, .7, .7]]];
 for (const [n, hour, wx, c] of more) {
-  await p.evaluate(async ([hour, wx, c]) => { const pm = __pm; pm.weather(wx); pm.sim.clock = hour * 60; pm.W.ensureAround([{ x: c[0], y: c[1] }], 9000); pm.cam(c[0], c[1], c[2] ?? undefined, c[3], c[4]); for (let i = 0; i < 4; i++) pm.step(1 / 30); for (let k = 0; k < 400 && pm.farInfo.pending > 0; k++) await new Promise(r => setTimeout(r, 100)); await new Promise(r => setTimeout(r, 2000)); pm.step(1e-4); pm.step(1e-4); }, [hour, wx, c]);
+  await p.evaluate(async ([hour, wx, c]) => { const pm = __pm; pm.weather(wx); pm.sim.clock = hour * 60; pm.W.ensureAround([{ x: c[0], y: c[1] }], 9000); pm.cam(c[0], c[1], c[2] ?? undefined, c[3], c[4]); for (let i = 0; i < 4; i++) pm.step(1 / 30); for (let k = 0; k < 400 && pm.farInfo.pending > 0; k++) await new Promise(r => setTimeout(r, 100)); await new Promise(r => setTimeout(r, 2000)); pm.step(1e-4); pm.step(1e-4); pm.settle(); }, [hour, wx, c]);
   await p.screenshot({ path: `${out}/x-${n}.png` });
 }
 console.log(port, 'inside:', await p.evaluate(() => { const pm = __pm, d = pm.W.doorPost(pm.W.relaySite()); pm.cam(); pm.weather('clear'); Object.assign(pm.me, { x: d.x, y: d.y, vx: 0, vy: 0, z: undefined }); pm.sim.tick(1 / 30); pm.sim.interact('local'); for (let i = 0; i < 60; i++) pm.sim.tick(1 / 30); for (let i = 0; i < 30; i++) pm.step(1 / 30); return !!pm.me.inside; }));

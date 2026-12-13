@@ -1,0 +1,95 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { packMesh, MESH_STRIDE } from '../src/mesh.js';
+import { createGroundChunks, bandAt, BAND_EDGES, BAND_DIST, CHUNK } from '../src/ground-chunks.js';
+
+const rgba = s => Array.isArray(s) ? s : [200, 100, 50, s === 'faint' ? .5 : 1];
+const quad = (x, y, z = 0) => [{ x, y, z }, { x: x + 10, y, z }, { x: x + 10, y: y + 10, z }, { x, y: y + 10, z }];
+
+// a stand-in for the game and the renderer: counts what is recorded, built, freed and drawn
+function world(cost = 0) {
+  const w = { t: 0, live: new Set(), drawn: [], recorded: [], freed: 0 };
+  w.G = createGroundChunks({
+    now: () => w.t,
+    startMesh: () => ({ items: [] }),
+    terrain(M, x, y) { w.t += cost; M.items.push('terrain'); M.terrain = [x, y]; },
+    piece(M, pc, d) { w.t += cost; w.recorded.push([pc, d]); M.items.push(pc); },
+    finish(M, ox, oy) { if (!M.items.length) return null; const m = { items: M.items, ox, oy, box: [0, 0, 0, CHUNK, CHUNK, 5] }; w.live.add(m); return m; },
+    free(m) { assert.ok(w.live.delete(m), 'freed twice'); w.freed++; },
+    draw(m, near, reach) { assert.ok(w.live.has(m), 'drew a freed mesh'); w.drawn.push({ m, near, reach }); }
+  });
+  w.frame = (x, y, z = 20, o = {}) => { w.drawn = []; return w.G.frame({ x, y, z }, 8800, 9000, o.view || (() => true), o.budget ?? 3); };
+  w.settle = (x, y, z) => { for (let i = 0; i < 5000; i++) { w.frame(x, y, z); if (!w.G.info.pending) return i; } assert.fail('never finished building'); };
+  w.drawnPieces = () => w.drawn.flatMap(d => d.m.items).filter(i => i !== 'terrain');
+  return w;
+}
+
+test('mesh packing: positions relative to the corner, opaque first, normals and plain shades kept', () => {
+  const tex = { glIndex: 5, mips: [{}] };
+  const rec = [quad(1e6 + 3, -2e6), 'faint', 1, null, 9, 1, 1, 0, 0, 1, quad(1e6, -2e6, 7), 'solid', -2, tex, 5, 2, 2, 0, 0, 1];
+  const m = packMesh(rec, [0, 0, 1, 1, 0, 0], 1e6, -2e6, rgba), f = new Float32Array(m.verts.buffer), i32 = new Int32Array(m.verts.buffer), at = v => v * MESH_STRIDE / 4;
+  assert.equal(m.opaque, 6); assert.equal(m.trans, 6);
+  assert.deepEqual([...m.idx], [4, 5, 6, 4, 6, 7, 0, 1, 2, 0, 2, 3]);   // the see-through quad came first but is drawn last
+  assert.deepEqual([f[0], f[1], f[2]], [3, 0, 0]); assert.equal(f[at(4) + 2], 7);
+  assert.equal(m.verts[23], 128); assert.equal(m.verts[4 * MESH_STRIDE + 23], 255);
+  assert.equal(m.verts[4 * MESH_STRIDE + 24], 5); assert.equal(m.verts[4 * MESH_STRIDE + 25], 1);
+  assert.equal(i32[8] >> 30, 1, 'a plain shade is flagged'); assert.equal(i32[at(4) + 8] & 1023, 511, 'normal x = 1'); assert.equal(i32[at(4) + 8] >> 30, 0);
+  assert.equal(f[9], 9); assert.equal(f[at(4) + 9], 5);
+  assert.deepEqual(m.box, [0, 0, 0, 13, 10, 7]);
+  assert.throws(() => packMesh([quad(0, 0), 'solid', -1.5, null, 0, 1, 1, 0, 0, 1], [0, 0, 1], 0, 0, rgba), /shade/);
+});
+
+test('detail bands sit inside the distances the road pieces use, and do not flap at an edge', () => {
+  BAND_DIST.forEach((d, b) => assert.equal(bandAt(d), b));
+  assert.equal(bandAt(BAND_EDGES[0] + 50, 0), 0); assert.equal(bandAt(BAND_EDGES[0] + 150, 0), 1);
+  assert.equal(bandAt(BAND_EDGES[0] - 1, 1), 0, 'finer detail comes at once'); assert.equal(bandAt(5000, 0), 5);
+});
+
+test('every road piece is drawn exactly once, by its mesh or by the stand-in, while chunks are being built', () => {
+  const w = world(1), pieces = []; for (let i = 0; i < 400; i++) pieces.push({ mx: (i * 733) % 9000 - 4500, my: (i * 397) % 9000 - 4500 });
+  w.G.add(pieces);
+  let mixed = 0;
+  for (let f = 0; f < 400; f++) {
+    const miss = w.frame(f * 5, 0), got = w.drawnPieces().concat(miss.roads.flatMap(C => C.pieces));
+    assert.equal(got.length, pieces.length); assert.equal(new Set(got).size, pieces.length);
+    if (miss.roads.length && w.drawnPieces().length) mixed++;
+  }
+  assert.ok(mixed > 5, 'the hand-over was exercised');
+});
+
+test('building keeps to its time slice and starts with what is in view', () => {
+  const w = world(1); w.G.add(Array.from({ length: 300 }, (_, i) => ({ mx: 100 + i, my: 100 })));
+  for (let i = 0; i < 50; i++) { const t = w.t; w.frame(0, 0); assert.ok(w.t - t <= 4, `a frame spent ${w.t - t}`); }
+  const v = world(1); v.frame(0, 0, 20, { view: x => x > 3000, budget: 1 });
+  v.frame(0, 0, 20, { view: x => x > 3000, budget: 1 });
+  assert.ok([...v.live].every(m => m.ox > 2000));
+});
+
+test('loading and unloading roads rebuilds the chunks they touch, and only those', () => {
+  const w = world(), A = [{ mx: 100, my: 100 }, { mx: 5000, my: 100 }], B = [{ mx: 200, my: 200 }];
+  w.G.add(A); w.settle(0, 0); w.recorded = [];
+  w.G.add(B); w.settle(0, 0);
+  assert.deepEqual(w.recorded.map(r => r[0]), [A[0], B[0]]); assert.equal(w.drawnPieces().length, 3);
+  w.G.remove(B); w.settle(0, 0); assert.deepEqual(new Set(w.drawnPieces()), new Set(A));
+});
+
+test('a unit arriving half way through a build is not left out', () => {
+  const w = world(1), many = Array.from({ length: 40 }, (_, i) => ({ mx: 10 + i, my: 10 })), late = [{ mx: 60, my: 60 }];
+  w.G.add(many); for (let i = 0; i < 4; i++) w.frame(0, 0); w.G.add(late); w.settle(0, 0);
+  assert.equal(w.drawnPieces().length, 41);
+});
+
+test('buffers are freed behind a long drive, on a new city, and after a lost graphics context', () => {
+  const w = world(); let most = 0;
+  for (let x = 0; x < 200000; x += 700) { w.G.add([{ mx: x, my: 0 }]); w.frame(x, 0, 20, { budget: 1e9 }); w.G.sweep({ x, y: 0 }, 8800); most = Math.max(most, w.live.size); }
+  assert.ok(most < 420, `held ${most} meshes`);
+  w.G.reset(); assert.equal(w.live.size, 0); assert.equal(w.G.info.chunks, 0);
+  const L = world(); L.G.add([{ mx: 5, my: 5 }]); L.settle(0, 0); const before = L.freed; L.live.clear();   // the driver took them
+  L.G.lost(); assert.equal(L.freed, before, 'buffers of a dead context are not freed again'); L.settle(0, 0); assert.equal(L.drawnPieces().length, 1);
+});
+
+test('only chunks by the camera use the per-pixel bias, only those at the edge are cut off', () => {
+  const w = world(); w.settle(700, 700, 20);
+  assert.equal(w.drawn.filter(d => d.near).length, 1); assert.ok(w.drawn.some(d => d.reach) && w.drawn.some(d => !d.reach));
+  w.settle(700, 700, 3000); assert.equal(w.drawn.filter(d => d.near).length, 0, 'high up, none is near');
+});
