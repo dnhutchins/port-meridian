@@ -39,9 +39,11 @@ test('distant towns keep their stand-in until the town is actually ready, then h
 });
 
 test('detail cross-fades through a screen door instead of switching', () => {
-  const o = fn('drawObjects');
+  const o = fn('drawBuildingAt');   // (v21.6: drawObjects' building loop, shared with the meshed buildings)
+  assert.match(fn('drawObjects'), /drawBuildingAt\(b, c, lit, tNow, false\)/);
   assert.match(o, /near = uf \* farBand\(d\)/);
-  assert.match(o, /if \(doorOpen\(0, kd\)\) drawBuilding/);
+  assert.match(o, /if \(doorOpen\(0, kd\)\) draw\(b/);
+  assert.match(o, /draw = meshed \? drawBuildingExtras : drawBuilding/);
   assert.match(o, /doorOpen\(kd, top\)\) drawFarBlock/);
   assert.match(o, /if \(!town && farReach > DRAW_FAR/, 'a town\'s far blocks come from its record only');
   // the shader discards outside [z,w) of the Bayer threshold, and both ends travel per vertex

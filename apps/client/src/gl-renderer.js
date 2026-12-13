@@ -10,8 +10,9 @@
 // procedurally (same bays, floors and lit windows), filtered for distance. aMat.zw is a
 // screen-door range: the polygon shows only where the 8×8 Bayer threshold falls in [z,w), so two
 // levels of detail can cross-fade with opaque geometry (no sorting, no double-blended seams).
-import { MESH_STRIDE } from './mesh.js';
+import { MESH_STRIDE, MESH_OBJ_STRIDE } from './mesh.js';
 import { SHAPE_DATA, SHAPE_FLOATS, INST_STRIDE } from './far-instances.js';
+import { treeShapeData, TREE_VFLOATS, TREE_STRIDE, TREE_SHAPE } from './tree-instances.js';
 const VS = `
 // (v21.3) The vertex shader projects. aPos is the vertex in world space relative to the camera (the
 // CPU subtracts the camera in double precision, so float32 is plenty); yaw, pitch and focal length
@@ -45,8 +46,31 @@ layout(location=3) in vec4 aCol; layout(location=4) in vec4 aEx; layout(location
 uniform vec2 uScreen; uniform float uBiasOn; uniform vec2 uYaw; uniform vec2 uProj; uniform vec2 uPitch; uniform vec3 uOff; uniform vec3 uSun; uniform vec2 uAmbDif; uniform float uNightE; uniform vec2 uDoor;
 out vec2 vUV; out vec4 vCol; flat out vec4 vEx; flat out vec4 vMat; flat out float vB; out float vD; out vec3 vP;
 const float N=4.0, F=70000.0, ZA=(F+N)/(F-N), ZB=2.0*F*N/(F-N);
+#ifdef MESH_OBJ
+// (v21.6) A building mesh holds every version of its buildings; each vertex knows its building's centre (aObj)
+// and which version it belongs to (aTag.x, mesh.js OBJ_*). The tests drawObjects made per building are made
+// here: near detail within 1500, the lit version at night with the grid up (uObj.x), and the screen door
+// that fades a building out toward the drawing distance (uObj.y), a house into its block and a small parcel
+// building out early, all times the unit's fade-on (uObj.z).
+layout(location=13) in vec2 aObj; layout(location=14) in vec4 aTag;
+uniform vec4 uObj; uniform vec4 uHide;
+#endif
 void main(){
   vec3 p=aPos+uOff;
+#ifdef MESH_OBJ
+  float ob=0.0;
+  { float dc=length(aObj+uOff.xy); int t=int(aTag.x+0.5);
+    bool hide=((t&1)!=0&&dc>=1500.0)||((t&2)!=0&&dc<1500.0)||((t&4)!=0&&uObj.x>0.5)||((t&8)!=0&&uObj.x<0.5);
+    vec2 cc=aObj+uOff.xy; if(length(cc-uHide.xy)<0.5||length(cc-uHide.zw)<0.5) hide=true;   // drawn the old way (camera inside it)
+    int fc=int(aTag.y+0.5);   // seen from one side only (the rake boards of a gable end)
+    if(fc>0){ vec2 fn=fc==1?vec2(1.0,0.0):fc==2?vec2(-1.0,0.0):fc==3?vec2(0.0,1.0):vec2(0.0,-1.0); if(dot(-p.xy,fn)<=0.0) hide=true; }
+    float k;
+    if((t&32)!=0){ float lim=(t&64)!=0?1500.0:2400.0; k=uObj.z*(1.0-smoothstep(lim-300.0,lim,dc)); }
+    else{ k=uObj.z*(1.0-smoothstep(uObj.y-900.0,uObj.y-100.0,dc)); if((t&16)!=0) k*=1.0-smoothstep(2688.0,3200.0,dc); }
+    ob=floor(clamp(k,0.0,1.0)*255.0+0.5);
+    if(hide||ob<=0.0){ vUV=vec2(0.0); vCol=vec4(0.0); vEx=vec4(0.0); vMat=vec4(0.0); vB=0.0; vD=0.0; vP=vec3(0.0); gl_Position=vec4(0.0,0.0,-2.0,1.0); return; }
+  }
+#endif
   float dh=p.x*uYaw.x+p.y*uYaw.y, r=p.y*uYaw.x-p.x*uYaw.y, d=dh*uPitch.x+p.z*uPitch.y, zc=p.z*uPitch.x-dh*uPitch.y;
   float cz=ZA*d-ZB;
 #ifndef MESH_NEAR
@@ -55,6 +79,9 @@ void main(){
   gl_Position=vec4(2.0*uProj.x*r/uScreen.x, (1.0-2.0*uProj.y/uScreen.y)*d+2.0*uProj.x*zc/uScreen.y, cz, d);
   float k=aNrm.w>0.5?1.0:uAmbDif.x+uAmbDif.y*max(dot(aNrm.xyz,uSun),0.0);
   vP=p; vUV=aUV; vCol=vec4(aCol.rgb*k*0.5,aCol.a); vEx=vec4(aEx.xyz,aEx.w*uNightE); vMat=aMat*255.0; if(uDoor.y>0.0) vMat.zw=uDoor; vB=aBias*uBiasOn; vD=d;
+#ifdef MESH_OBJ
+  vMat.zw=ob<255.0?vec2(0.0,ob):vec2(0.0);
+#endif
 }`;
 // (v21.5) Far blocks as instances (far-instances.js): a shape vertex (corner, height, face, normal) and a
 // block (place, size, heights, colours, facade fit) make each vertex. The tests drawFarRecord made per
@@ -122,6 +149,40 @@ void main(){
   float h=q.x*uYaw.x+q.y*uYaw.y, r=q.y*uYaw.x-q.x*uYaw.y, d=h*uPitch.x+q.z*uPitch.y, zc=q.z*uPitch.x-h*uPitch.y;
   gl_Position=vec4(2.0*uProj.x*r/uScreen.x, (1.0-2.0*uProj.y/uScreen.y)*d+2.0*uProj.x*zc/uScreen.y, d>=N?ZA*d-ZB*d/max(d-2.0,1.0):ZA*d-ZB, d);
   vP=q; vD=d; vCol=vec4(iC.rgb*0.5,1.0); vEx=vec4(0.0,0.0,1.0,0.0);
+}`;
+// (v21.6) Distant trees as instances (tree-instances.js): a card point (side, up) facing the camera, or a
+// shadow point on the ground, and a tree (place, foot, size, kind, its shadow's heights). Which version a
+// tree shows at its distance is decided here as drawTree decides it (uTreeL: the 3D models' reach, near and
+// mid, for trees and woods, already scaled by the detail setting); uTreeT.x is the version this call draws
+// (1 mid card, 2 far card, 3 the mid card's shadow), uTreeT.y the unit's fade-on. They fade out from 6 km.
+const TREE_VS = `
+layout(location=0) in vec4 aG; layout(location=1) in vec4 aC; layout(location=2) in vec4 aE;
+layout(location=7) in vec4 iA; layout(location=8) in vec4 iB; layout(location=9) in vec4 iS1; layout(location=10) in vec4 iS2;
+uniform vec2 uScreen; uniform vec2 uYaw; uniform vec2 uProj; uniform vec2 uPitch; uniform vec3 uOff; uniform vec3 uSun; uniform vec2 uAmbDif;
+uniform vec4 uTreeL; uniform vec2 uTreeT;
+out vec2 vUV; out vec4 vCol; flat out vec4 vEx; flat out vec4 vMat; out float vD; out vec3 vP;
+const float N=4.0, F=70000.0, ZA=(F+N)/(F-N), ZB=2.0*F*N/(F-N);
+void main(){
+  float dc=length(iA.xy+uOff.xy);
+  int fl=int(iB.x+0.5); bool con=(fl&1)!=0, wild=(fl&2)!=0;
+  float nr=wild?uTreeL.z:uTreeL.x, md=wild?uTreeL.w:uTreeL.y, fr=wild?2400.0:3400.0;
+  int tier=dc>=6800.0?-1:dc>md?(dc>fr?2:1):(con&&dc>nr?1:0), want=int(uTreeT.x+0.5);
+  float B=floor(clamp(uTreeT.y*(1.0-smoothstep(6000.0,6800.0,dc)),0.0,1.0)*255.0+0.5);
+  vUV=vec2(0.0); vCol=vec4(0.0); vEx=vec4(0.0); vMat=vec4(0.0); vD=0.0; vP=vec3(0.0);
+  if(tier!=(want==3?1:want) || B<=0.0){ gl_Position=vec4(0.0,0.0,-2.0,1.0); return; }
+  if(B==255.0) B=0.0;
+  float r=iA.w; vec3 p;
+  if(aE.y>=0.0){
+    int i=int(aE.y+0.5); float sz=i==0?iB.y:i==1?iB.z:i==2?iB.w:i<7?iS1[i-3]:iS2[i-7];
+    p=vec3(iA.xy+aG.xy*r, iA.z+sz);
+  }else{
+    float side=aG.x+aG.y*r; p=vec3(iA.xy+vec2(-uYaw.y,uYaw.x)*side, iA.z+aG.z+aG.w*r);
+  }
+  vec3 q=p+uOff;
+  float dh=q.x*uYaw.x+q.y*uYaw.y, rt=q.y*uYaw.x-q.x*uYaw.y, d=dh*uPitch.x+q.z*uPitch.y, zc=q.z*uPitch.x-dh*uPitch.y;
+  gl_Position=vec4(2.0*uProj.x*rt/uScreen.x, (1.0-2.0*uProj.y/uScreen.y)*d+2.0*uProj.x*zc/uScreen.y, d>=N?ZA*d-ZB*d/max(d-aE.x,1.0):ZA*d-ZB, d);
+  float k=aC.w<0.0?1.0:(uAmbDif.x+uAmbDif.y*max(uSun.z,0.0))*aC.w;
+  vP=q; vD=d; vCol=vec4(aC.rgb*k*0.5, aC.w<0.0?0.2:1.0); vMat=vec4(0.0,0.0,0.0,B);
 }`;
 const FS = `
 precision highp float; precision highp int; precision mediump sampler2DArray;   // highp int: the window hashes need 32 bits (mediump ints can be 16-bit on Apple/mobile GPUs)
@@ -464,7 +525,7 @@ export function createGLBackend(textureList) {
   const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: true, stencil: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
   if (!gl) return null;
   const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
-  const UNIFORMS = ['uFacL', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uPitch', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uWave', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uAnti', 'uWet', 'uFogLin', 'uOff', 'uNightE', 'uReach', 'uFarA', 'uFarB', 'uInner', 'uDoor', 'uLampA', 'uLampB'];
+  const UNIFORMS = ['uFacL', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uPitch', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uWave', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uAnti', 'uWet', 'uFogLin', 'uOff', 'uNightE', 'uReach', 'uFarA', 'uFarB', 'uInner', 'uDoor', 'uLampA', 'uLampB', 'uTreeL', 'uTreeT', 'uObj', 'uHide'];
   // one scene program: its uniforms, with the settings that hardly change given their defaults
   function sceneProgram(vs, fs, defs = []) {
     const head = '#version 300 es\n' + defs.map(d => `#define ${d}\n`).join(''), p = gl.createProgram();
@@ -475,12 +536,13 @@ export function createGLBackend(textureList) {
     gl.uniform1i(gl.getUniformLocation(p, 'uTex'), 0); gl.uniform1i(gl.getUniformLocation(p, 'uMatTex'), 1);
     return { p, U };
   }
-  let main, MP, IP, LP;   // MP: the mesh programs, [near][edge], and depth-only [edge]; IP: far blocks; LP: far lamps
+  let main, MP, IP, LP, TP;   // MP: the mesh programs, [near][edge], and depth-only [edge]; IP: far blocks; LP: far lamps; TP: trees
   try {
-    main = sceneProgram(VS, FS); IP = sceneProgram(INST_VS, FS); LP = sceneProgram(LAMP_VS, FS);
-    MP = { near: [['MESH_NEAR'], ['MESH_NEAR', 'MESH_EDGE']].map(d => sceneProgram(MESH_VS, FS, d)), far: [[], ['MESH_EDGE']].map(d => sceneProgram(MESH_VS, FS, d)), depth: [[], ['MESH_EDGE']].map(d => sceneProgram(MESH_VS, MESH_DEPTH_FS, d)) };
+    main = sceneProgram(VS, FS); IP = sceneProgram(INST_VS, FS); LP = sceneProgram(LAMP_VS, FS); TP = sceneProgram(TREE_VS, FS);
+    MP = { near: [['MESH_NEAR'], ['MESH_NEAR', 'MESH_EDGE']].map(d => sceneProgram(MESH_VS, FS, d)), far: [[], ['MESH_EDGE']].map(d => sceneProgram(MESH_VS, FS, d)), depth: [[], ['MESH_EDGE']].map(d => sceneProgram(MESH_VS, MESH_DEPTH_FS, d)),
+      obj: [['MESH_OBJ', 'MESH_NEAR'], ['MESH_OBJ']].map(d => sceneProgram(MESH_VS, FS, d)) };
   } catch (e) { console.warn('WebGL shader error', e); return null; }
-  const prog = main.p, U = main.U, meshPrograms = [...MP.near, ...MP.far, ...MP.depth, IP, LP];
+  const prog = main.p, U = main.U, meshPrograms = [...MP.near, ...MP.far, ...MP.depth, ...MP.obj, IP, LP, TP];
   gl.useProgram(prog);
 
   // ---- materials → two RGBA8 texture arrays (colour/mask and normal/gloss/cavity)
@@ -609,11 +671,12 @@ export function createGLBackend(textureList) {
   }
   // ---- static meshes: built once (mesh.js), drawn in the ground layer with a call or two each
   const queue = [], pool = { n: 0, bytes: 0, drawn: 0 };
-  function meshCreate(m) {
-    const vao = gl.createVertexArray(), vbo = gl.createBuffer(), ibo = gl.createBuffer(), S = MESH_STRIDE;
+  function meshCreate(m, obj = false) {
+    const vao = gl.createVertexArray(), vbo = gl.createBuffer(), ibo = gl.createBuffer(), S = obj ? MESH_OBJ_STRIDE : MESH_STRIDE;
     gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferData(gl.ARRAY_BUFFER, m.verts, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.idx, gl.STATIC_DRAW);
     for (const [loc, n, type, norm, off] of [[0, 3, gl.FLOAT, false, 0], [2, 2, gl.FLOAT, false, 12], [3, 4, gl.UNSIGNED_BYTE, true, 20], [4, 4, gl.UNSIGNED_BYTE, true, 24], [6, 4, gl.UNSIGNED_BYTE, true, 28], [1, 4, gl.INT_2_10_10_10_REV, true, 32], [5, 1, gl.FLOAT, false, 36]]) { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, type, norm, S, off); }
+    if (obj) { gl.enableVertexAttribArray(13); gl.vertexAttribPointer(13, 2, gl.FLOAT, false, S, 40); gl.enableVertexAttribArray(14); gl.vertexAttribPointer(14, 4, gl.UNSIGNED_BYTE, false, S, 48); }
     gl.bindVertexArray(null);
     const bytes = m.verts.byteLength + m.idx.byteLength; pool.n++; pool.bytes += bytes;
     return { vao, vbo, ibo, bytes, opaque: m.opaque, trans: m.trans, ox: m.ox, oy: m.oy, box: m.box, wide: m.idx.BYTES_PER_ELEMENT === 4 };
@@ -622,6 +685,27 @@ export function createGLBackend(textureList) {
   // near: bias per pixel. reach: cut off at this distance (0: the mesh lies wholly inside it); inner: and
   // nearer than this. door: a screen-door range [door>>8, door&255) for the whole mesh (0: its own)
   function mesh(M, near, reach, inner = 0, door = 0) { queue.push(M, near ? 1 : 0, reach, inner, door); tris += (M.opaque + M.trans) / 3; pool.drawn++; }
+  // (v21.6) building meshes, drawn with the objects: near (bias per pixel), lit (night, grid up), the drawing
+  // distance and the unit's fade-on (see MESH_OBJ)
+  const oqueue = [];
+  function objMesh(M, near, lit, drawFar, uf) { oqueue.push(M, near ? 1 : 0, lit ? 1 : 0, drawFar, uf); tris += (M.opaque + M.trans) / 3; pool.drawn++; }
+  // (up to 2) buildings by centre, x0,y0,x1,y1, that are drawn the old way this frame
+  let ohide = [];
+  function objHide(list) { ohide = list; }
+  function drawObjMeshes(pass, f) {
+    if (!oqueue.length) return;
+    const H = [0, 1, 2, 3].map(i => i < ohide.length ? ohide[i] - (i & 1 ? f.y : f.x) : 1e9);
+    let cur = null;
+    for (let i = 0; i < oqueue.length; i += 5) {
+      const M = oqueue[i], n = pass === 'trans' ? M.trans : M.opaque; if (!n) continue;
+      const P = MP.obj[oqueue[i + 1] ? 0 : 1];
+      if (P !== cur) { gl.useProgram(P.p); cur = P; gl.uniform1f(P.U.uBiasOn, 1); gl.uniform2f(P.U.uDoor, 0, 0); gl.uniform4f(P.U.uHide, H[0], H[1], H[2], H[3]); }
+      gl.uniform4f(P.U.uObj, oqueue[i + 2], oqueue[i + 3], oqueue[i + 4], 0);
+      gl.uniform3f(P.U.uOff, M.ox - f.x, M.oy - f.y, -f.z);
+      gl.bindVertexArray(M.vao); gl.drawElements(gl.TRIANGLES, n, M.wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, pass === 'trans' ? M.opaque * (M.wide ? 4 : 2) : 0);
+    }
+    if (cur) gl.useProgram(prog);
+  }
   // pass: 'opaque' | 'trans' | 'depth'
   function drawMeshes(pass, f) {
     let cur = null;
@@ -687,7 +771,59 @@ export function createGLBackend(textureList) {
   }
   // share, ready, uf, reach: as farLight's k; px: lamps at least this many pixels across
   function lamps(I, ox, oy, share, ready, uf, reach, px) { lqueue.push(I, ox, oy, share, ready ? 1 : 0, uf, reach, px); tris += I.count * 2; ipool.drawn++; }
+  // ---- distant trees as instances (tree-instances.js): one buffer per tile of a unit's trees, conifers then
+  // broadleaves, drawn with one call per kind and version in reach.
+  const treeShapes = treeShapeData().map(S => {
+    const vbo = gl.createBuffer(), ibo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferData(gl.ARRAY_BUFFER, S.verts, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, S.idx, gl.STATIC_DRAW);
+    return { vbo, ibo, n: S.idx.length };
+  });
+  // per kind (conifer, broadleaf): the shapes of its mid card, far card and shadow
+  const TREE_KIND_SHAPES = [[TREE_SHAPE.MID_CONIFER, TREE_SHAPE.FAR_CONIFER, TREE_SHAPE.SHADOW], [TREE_SHAPE.MID_BROAD, TREE_SHAPE.FAR_BROAD, TREE_SHAPE.SHADOW]];
+  const tqueue = [], tpool = { n: 0, bytes: 0, drawn: 0, trees: 0 }, treeL = [0, 0, 0, 0];
+  function treeCreate(pk) {
+    const buf = gl.createBuffer(), S = TREE_STRIDE;
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, pk.data, gl.STATIC_DRAW);
+    const kinds = pk.groups.map((g, kind) => !g.count ? null : TREE_KIND_SHAPES[kind].map(si => {
+      const sh = treeShapes[si], vao = gl.createVertexArray();
+      gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, sh.vbo); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, sh.ibo);
+      for (let k = 0; k < 3; k++) { gl.enableVertexAttribArray(k); gl.vertexAttribPointer(k, 4, gl.FLOAT, false, TREE_VFLOATS * 4, k * 16); }
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      for (let k = 0; k < 4; k++) { gl.enableVertexAttribArray(7 + k); gl.vertexAttribPointer(7 + k, 4, gl.FLOAT, false, S, g.first * S + k * 16); gl.vertexAttribDivisor(7 + k, 1); }
+      return { vao, n: sh.n, count: g.count };
+    }));
+    gl.bindVertexArray(null);
+    tpool.n++; tpool.bytes += pk.data.byteLength;
+    return { buf, kinds, bytes: pk.data.byteLength, count: pk.n };
+  }
+  function treeFree(I) { for (const k of I.kinds) if (k) for (const v of k) gl.deleteVertexArray(v.vao); gl.deleteBuffer(I.buf); tpool.n--; tpool.bytes -= I.bytes; }
+  // this frame's reach of the 3D models (near, mid; for woods nearW, midW)
+  function treeReach(near, mid, nearW, midW) { treeL[0] = near; treeL[1] = mid; treeL[2] = nearW; treeL[3] = midW; }
+  // a tile's trees: ox, oy its corner, uf its unit's fade-on; mid, far: whether any could show as that card
+  function trees(I, ox, oy, uf, mid, far) { tqueue.push(I, ox, oy, uf, mid ? 1 : 0, far ? 1 : 0); tpool.drawn++; tpool.trees += I.count; }
+  function drawTrees(f, shadow) {
+    if (!tqueue.length) return;
+    const P = TP; gl.useProgram(P.p); gl.uniform4f(P.U.uTreeL, treeL[0], treeL[1], treeL[2], treeL[3]);
+    for (let i = 0; i < tqueue.length; i += 6) {
+      const I = tqueue[i], mid = tqueue[i + 4], far = tqueue[i + 5];
+      if (shadow && !mid) continue;
+      gl.uniform3f(P.U.uOff, tqueue[i + 1] - f.x, tqueue[i + 2] - f.y, -f.z);
+      for (const K of I.kinds) {
+        if (!K) continue;
+        for (let v = shadow ? 2 : 0; v < (shadow ? 3 : 2); v++) {
+          if (!shadow && !(v ? far : mid)) continue;
+          gl.uniform2f(P.U.uTreeT, shadow ? 3 : v + 1, tqueue[i + 3]);
+          gl.bindVertexArray(K[v].vao); gl.drawElementsInstanced(gl.TRIANGLES, K[v].n, gl.UNSIGNED_SHORT, 0, K[v].count);
+          tris += K[v].count * K[v].n / 3;
+        }
+      }
+    }
+    gl.useProgram(prog);
+  }
   function drawInst(f) {
+    drawObjMeshes('opaque', f);
+    drawTrees(f, false);
     if (lqueue.length) {
       const P = LP; gl.useProgram(P.p);
       for (let i = 0; i < lqueue.length; i += 8) {
@@ -713,7 +849,7 @@ export function createGLBackend(textureList) {
     const pw = Math.max(1, Math.round(cssW * pixelScale)), ph = Math.max(1, Math.round(cssH * pixelScale));
     if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
     for (const l of lists) for (const L of l) L.n = 0;
-    layer = 0; tris = 0; frameId++; queue.length = 0; pool.drawn = 0; iqueue.length = 0; lqueue.length = 0; ipool.drawn = 0; ipool.blocks = 0;
+    layer = 0; tris = 0; frameId++; queue.length = 0; pool.drawn = 0; iqueue.length = 0; lqueue.length = 0; ipool.drawn = 0; ipool.blocks = 0; tqueue.length = 0; ohide = []; tpool.drawn = 0; tpool.trees = 0; oqueue.length = 0;
     for (let i = retired.length - 1; i >= 0; i--) if (frameId - retired[i].frame > 4) { gl.deleteBuffer(retired[i].vbo); gl.deleteVertexArray(retired[i].vao); retired.splice(i, 1); }
   }
   function draw(L) {
@@ -753,14 +889,14 @@ export function createGLBackend(textureList) {
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, colorTex);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D_ARRAY, matTex);
     frameUniforms(U, env, f);
-    if (queue.length || iqueue.length || lqueue.length) { for (const P of meshPrograms) { gl.useProgram(P.p); frameUniforms(P.U, env, f); gl.uniform1f(P.U.uNightE, f.nightE || 0); gl.uniform1i(P.U.uGlow, 0); } gl.useProgram(prog); }
+    if (queue.length || iqueue.length || lqueue.length || tqueue.length || oqueue.length) { for (const P of meshPrograms) { gl.useProgram(P.p); frameUniforms(P.U, env, f); gl.uniform1f(P.U.uNightE, f.nightE || 0); gl.uniform1i(P.U.uGlow, 0); } gl.useProgram(prog); }
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE);
     for (let li = 0; li < 2; li++) {
       const [op, tr, gw, sd] = lists[li];
       gl.uniform1f(U.uBiasOn, 1); gl.uniform1i(U.uGlow, 0);
       gl.disable(gl.BLEND); gl.depthMask(true); if (li === 0) drawMeshes('opaque', f); else drawInst(f); draw(op);
       gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
-      if (li === 0) drawMeshes('trans', f); draw(tr);
+      if (li === 0) drawMeshes('trans', f); else { drawObjMeshes('trans', f); drawTrees(f, true); } draw(tr);
       if (sd.n) {
         // shadows: each pixel darkened at most once, however many shadows overlap
         gl.enable(gl.STENCIL_TEST); gl.stencilFunc(gl.EQUAL, 0, 0xff); gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
@@ -803,7 +939,7 @@ export function createGLBackend(textureList) {
     setGroundLayers(grass, dirt, anti) { for (const { p, U } of [main, ...meshPrograms]) { gl.useProgram(p); gl.uniform1i(U.uGrassL, grass); gl.uniform1i(U.uDirtL, dirt); gl.uniform1i(U.uAnti, anti); } },
     // texture layers of the brick, tower and shed facades (their lit windows get winOn)
     setFacadeLayers(brick, tower, shed, house = -1) { for (const { p, U } of [main, ...meshPrograms]) { gl.useProgram(p); gl.uniform4i(U.uFacL, brick, tower, shed, house); } },
-    canvas, tri, begin, end, mesh, meshCreate, meshFree, meshes: pool, inst, instCreate, instFree, lamps, lampCreate, instances: ipool,
+    canvas, tri, begin, end, mesh, objMesh, objHide, meshCreate, meshFree, meshes: pool, inst, instCreate, instFree, lamps, lampCreate, instances: ipool, trees, treeCreate, treeFree, treeReach, treeInfo: tpool,
     loseContext() { const x = gl.getExtension('WEBGL_lose_context'); x.loseContext(); setTimeout(() => x.restoreContext(), 500); },   // (harness: a graphics reset)
     setLayer(l) { layer = l ? 1 : 0; },
     set detail(v) { detail = v; }, get detail() { return detail; },

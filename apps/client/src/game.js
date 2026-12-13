@@ -22,11 +22,12 @@ import { createNetClient, httpEndpoint } from './net.js';
 import { createRadioController, RADIO_STATIONS } from './audio/radio.js';
 import { createSfx } from './audio/sfx.js';
 import { createGLBackend } from './gl-renderer.js';
-import { packMesh } from './mesh.js';
+import { packMesh, REC_SLOTS, OBJ_NEAR, OBJ_FAR, OBJ_DAY, OBJ_NIGHT, OBJ_HOUSE, OBJ_PART, OBJ_SMALL } from './mesh.js';
 import { createGroundChunks, CHUNK } from './ground-chunks.js';
 import { buildMaterials } from './textures.js';
 import { farTownData } from './far-data.js';
 import { packFarItems, countAtLeast } from './far-instances.js';
+import { TREE_SHAPES, TREE_SHADOW_PTS, TREE_SHADOW_RGBA, packTrees } from './tree-instances.js';
 
 (() => {
 'use strict';
@@ -777,6 +778,10 @@ const TEX_BIAS=1048576,WARM=[255,214,150];
 // normal comes back instead, and the shader applies this same formula with the light of the moment.
 let meshN=null;
 const shadeN=(nx,ny,nz)=>{if(meshN){if(nz===1)return -1;meshN.push(nx,ny,nz);return -meshN.length/3;}const d=nx*SL[0]+ny*SL[1]+nz*SL[2];return AMB+DIF*(d>0?d:0);};
+// A shade times a factor (a darker plinth, a lighter ledge). While recording, the factor goes with a copy of
+// the normal (meshNF: factors by normal), since the marker itself can't be multiplied.
+let meshNF=null;
+const shadeK=(m,f)=>{if(!meshN||m>=0)return m*f;const q=(-m-1)*3;meshN.push(meshN[q],meshN[q+1],meshN[q+2]);const k=meshN.length/3-1;meshNF[k]=f*(meshNF[q/3]??1);return -(k+1);};
 const gtex=t=>highQuality?t:null;   // ground textures can be switched off with G
 // ---- procedural textures ----------------------------------------------------
 // Each texture is a 64×64 tile of RGB multipliers (≈1.0 on average) applied on
@@ -855,13 +860,15 @@ function viewPoly(points,tex,su,sv,ou,ov){
   }
   pjQ=q;return q.length;
 }
-// Static geometry recorder: while REC is set, polygons are appended to it (10 slots each, the
-// arguments of worldPolyT) instead of drawn, to be replayed on later frames with recReplay.
-let REC=null;
+// Static geometry recorder: while REC is set, polygons are appended to it (REC_SLOTS each: the arguments
+// of worldPolyT, then the emit, tone and material levels and recTag) instead of drawn, to be replayed
+// on later frames with recReplay or packed into a GPU mesh (mesh.js).
+// recFace: what's recorded next is seen only from one side, +x 1, -x 2, +y 3, -y 4 (a building mesh's shader drops it from behind)
+let REC=null,recTag=0,recFace=0;
 function worldPoly(points,color,stroke=null,lw=1,depthBias=0){worldPolyT(points,color,1,null,depthBias);}
 // Shaded (and optionally textured) polygon. u/v come from p.u/p.v, or world x/y.
 function worldPolyT(points,color,mul,tex,depthBias=0,su=1,sv=1,ou=0,ov=0,emitMul=1){
-  if(REC){REC.push(points,color,mul,tex,depthBias,su,sv,ou,ov,emitMul);return;}
+  if(REC){REC.push(points,color,mul,tex,depthBias,su,sv,ou,ov,emitMul,emitLevel|toneLevel<<8|matLevel<<16,recTag|recFace<<4);return;}
   const n=viewPoly(points,tex,su,sv,ou,ov);if(!n)return;
   const q=pjQ,rgba=typeof color==='string'?rgbaColor(color):color,R=rgba[0]*mul,G=rgba[1]*mul,B=rgba[2]*mul,A=tex?1:rgba[3],ne=tex?texNightEmit*emitMul:0;
   for(let i=1;i<n-1;i++)GLR.tri(q[0],q[i],q[i+1],R,G,B,A,tex,depthBias,emitLevel,ne,matLevel,dith0,dith1,toneLevel);
@@ -869,8 +876,9 @@ function worldPolyT(points,color,mul,tex,depthBias=0,su=1,sv=1,ou=0,ov=0,emitMul
 // Record what draw() draws (a list for recReplay); nothing is drawn.
 function recDraw(draw){const prev=REC,L=REC=[];try{draw();}finally{REC=prev;}return L;}
 function recReplay(L,color){
-  if(color===undefined)for(let i=0;i<L.length;i+=10)worldPolyT(L[i],L[i+1],L[i+2],L[i+3],L[i+4],L[i+5],L[i+6],L[i+7],L[i+8],L[i+9]);
-  else for(let i=0;i<L.length;i+=10)worldPolyT(L[i],color,L[i+2],L[i+3],L[i+4],L[i+5],L[i+6],L[i+7],L[i+8],L[i+9]);
+  const e=emitLevel,t=toneLevel,m=matLevel;
+  for(let i=0;i<L.length;i+=REC_SLOTS){const st=L[i+10];emitLevel=st&255;toneLevel=st>>8&255;matLevel=st>>16&255;worldPolyT(L[i],color===undefined?L[i+1]:color,L[i+2],L[i+3],L[i+4],L[i+5],L[i+6],L[i+7],L[i+8],L[i+9]);}
+  emitLevel=e;toneLevel=t;matLevel=m;
 }
 // Recorded geometry bakes in the sun shading (shadeN). lightVer changes when the lighting has moved
 // enough to see (or ground textures are toggled); stale recordings are then re-recorded a few per
@@ -897,11 +905,11 @@ function prismW(A,B,rA,rB,sides,S,col,tex=null,dens=0,cap=false,aspect=1){
   for(let i=0;i<sides;i++){
     const j=(i+1)%sides,am=(i+.5)/sides*Math.PI*2,cs=Math.cos(am),sn=Math.sin(am)/aspect,nl=Math.hypot(cs,sn);
     const nx=(sx*cs+tx*sn)/nl,ny=(sy*cs+ty*sn)/nl,nz=(sz*cs+tz*sn)/nl,p=ra[i];
-    if((c.x-p.x)*nx+(c.y-p.y)*ny+(c.z-p.z)*nz<=0)continue;
+    if(!camFree&&(c.x-p.x)*nx+(c.y-p.y)*ny+(c.z-p.z)*nz<=0)continue;
     const pts=tex?[{...ra[i],u:i*seg,v:0},{...ra[j],u:(i+1)*seg,v:0},{...rb[j],u:(i+1)*seg,v:al},{...rb[i],u:i*seg,v:al}]:[ra[i],ra[j],rb[j],rb[i]];
     worldPolyT(pts,rgba,shadeN(nx,ny,nz),tex,0,dens,dens);
   }
-  if(cap&&(c.x-B.x)*dx+(c.y-B.y)*dy+(c.z-B.z)*dz>0)worldPolyT(rb,rgba,shadeN(dx,dy,dz),null,0);
+  if(cap&&(camFree||(c.x-B.x)*dx+(c.y-B.y)*dy+(c.z-B.z)*dz>0))worldPolyT(rb,rgba,shadeN(dx,dy,dz),null,0);
 }
 // Ellipsoid (or a latitude/longitude patch of one): fw/rt are horizontal forward/right unit vectors.
 function ellipsoidW(C,fw,rt,rx,ry,rz,nu,nv,col,lat0=-Math.PI/2,lat1=Math.PI/2,lon0=0,lon1=Math.PI*2){
@@ -912,12 +920,16 @@ function ellipsoidW(C,fw,rt,rx,ry,rz,nu,nv,col,lat0=-Math.PI/2,lat1=Math.PI/2,lo
     const la0=lat0+(lat1-lat0)*j/nv,la1=lat0+(lat1-lat0)*(j+1)/nv;
     for(let i=0;i<nu;i++){
       const lo0=lon0+(lon1-lon0)*i/nu,lo1=lon0+(lon1-lon0)*(i+1)/nu,m=P((la0+la1)/2,(lo0+lo1)/2);
-      if((c.x-m.x)*m.nx+(c.y-m.y)*m.ny+(c.z-m.z)*m.nz<=0)continue;
+      if(!camFree&&(c.x-m.x)*m.nx+(c.y-m.y)*m.ny+(c.z-m.z)*m.nz<=0)continue;
       worldPolyT([P(la0,lo0),P(la0,lo1),P(la1,lo1),P(la1,lo0)],rgba,shadeN(m.nx,m.ny,m.nz),null,0);
     }
   }
 }
-const faceTowardCamera=(x,y,nx,ny,c)=>(c.x-x)*nx+(c.y-y)*ny>0;
+// camFree (v21.6): a building being recorded for a GPU mesh, seen from every side at once: every face is kept
+// (the depth test hides the far ones), and both the top and the underside of a ledge.
+let camFree=false;
+const faceTowardCamera=(x,y,nx,ny,c)=>camFree||(c.x-x)*nx+(c.y-y)*ny>0;
+const camAbove=(c,z)=>camFree||c.z>z,camBelow=(c,z)=>camFree||c.z<z;
 // Oriented box, sun-shaded per face; optional texture on the four sides.
 function worldBox(center,heading,length,width,z0,z1,color,topColor=null,tex=null,dens=0){
   const cs=Math.cos(heading),sn=Math.sin(heading),L=length/2,W=width/2;
@@ -1555,7 +1567,7 @@ function keepFarRecord(rec){
 // and every town you have been to keeps its real record.
 let farWorker=null,farGen=0,farSeeded=-1,farDensity='full',farWantKey='',farWantAt=0,farMissing=0,farMs=0;
 function farReset(density){FAR_REC.clear();SKYLINE.clear();URB_K.clear();MOIST_Q.clear();TERR_REC.clear();CITY_STYLE.clear();glowAt=null;   // (all by place: a city built in the same page must not show the last one's ground or styles)
-  GROUND.reset();farGroundReset();worldVer++;farGen++;farDensity=density||'full';farWantKey='';}
+  GROUND.reset();farGroundReset();treeReset();bldReset();worldVer++;farGen++;farDensity=density||'full';farWantKey='';}
 function farWorkerUp(){
   if(farWorker===null){
     try{
@@ -2048,7 +2060,7 @@ function drawRoadList(c,list){
 // is applied in the shader, so the sun moving or the power going costs nothing here.
 const GROUND_MS=3;   // building time per frame, at most (a slice can run a little over)
 let groundMeshes=true,groundMissing={terrain:[],roads:[]};
-function intoMesh(M,draw){const n=meshN,q=REC;meshN=M.normals;REC=M.rec;try{draw();}finally{meshN=n;REC=q;}}
+function intoMesh(M,draw){const n=meshN,q=REC,nf=meshNF;meshN=M.normals;meshNF=M.factors||(M.factors=[]);REC=M.rec;try{draw();}finally{meshN=n;meshNF=nf;REC=q;}}
 const GROUND=createGroundChunks({
   now:()=>performance.now(),
   startMesh:()=>({rec:[],normals:[0,0,1]}),   // (normal 0 is straight up)
@@ -2056,7 +2068,7 @@ const GROUND=createGroundChunks({
   // Where roads meet, their pavements overlap at exactly the same height: which one shows would flip from
   // pixel to pixel as the camera moves. A hair of extra bias by road (under half the gap between layers)
   // always puts the same one on top.
-  piece(M,pc,d){const i0=M.rec.length,tie=(pc.road.index*7&15)*.015;intoMesh(M,()=>recordPiece(pc,d));for(let i=i0;i<M.rec.length;i+=10)M.rec[i+4]+=tie;},
+  piece(M,pc,d){const i0=M.rec.length,tie=(pc.road.index*7&15)*.015;intoMesh(M,()=>recordPiece(pc,d));for(let i=i0;i<M.rec.length;i+=REC_SLOTS)M.rec[i+4]+=tie;},
   finish:(M,ox,oy)=>M.rec.length?GLR.meshCreate(packMesh(M.rec,M.normals,ox,oy,rgbaColor)):null,
   free:m=>GLR.meshFree(m),draw:(m,near,reach)=>GLR.mesh(m,near,reach)
 });
@@ -2141,7 +2153,7 @@ function drawTank(cx,cy,z,r,c){
     const a0=i/N*Math.PI*2,a1=(i+1)/N*Math.PI*2,am=(a0+a1)/2,nx=Math.cos(am),ny=Math.sin(am);
     const p0={x:cx+Math.cos(a0)*r,y:cy+Math.sin(a0)*r},p1={x:cx+Math.cos(a1)*r,y:cy+Math.sin(a1)*r};
     worldPolyT([{...p0,z:zt},{...p1,z:zt},{x:cx,y:cy,z:zt+6}],'#3e3530',shadeN(nx*.6,ny*.6,.8),null,0);
-    if((c.x-(cx+nx*r))*nx+(c.y-(cy+ny*r))*ny<=0)continue;
+    if(!camFree&&(c.x-(cx+nx*r))*nx+(c.y-(cy+ny*r))*ny<=0)continue;
     const u0=i*r*.77,u1=u0+r*.77;
     worldPolyT([{...p0,z:zb,u:u0,v:zb},{...p1,z:zb,u:u1,v:zb},{...p1,z:zt,u:u1,v:zt},{...p0,z:zt,u:u0,v:zt}],'#7a5a3e',shadeN(nx,ny,0),T.bark,0,64/18,64/18);
   }
@@ -2180,26 +2192,26 @@ function facadeSection(b,c,night,near,sec,lowest){
     const qcol=rgbaColor(shade(b.color,.95)),corners=[[x,y,-1,-1,b.g00],[x+w,y,1,-1,b.g10],[x+w,y+h,1,1,b.g11],[x,y+h,-1,1,b.g01]];
     for(const[cx,cy,sx,sy,g]of corners){
       const A={x:cx,y:cy-sy*k},B={x:cx-sx*k,y:cy},nx=sx*Math.SQRT1_2,ny=sy*Math.SQRT1_2;   // from the side wall's end to the front wall's start
-      if((c.x-A.x)*nx+(c.y-A.y)*ny<=0)continue;
+      if(!camFree&&(c.x-A.x)*nx+(c.y-A.y)*ny<=0)continue;
       const mul=shadeN(nx,ny,0);
-      if(lowest&&base-g>.4)worldPolyT([{...A,z:g,u:0,v:g},{...B,z:g,u:k,v:g},{...B,z:base,u:k,v:base},{...A,z:base,u:0,v:base}],col,mul*.72,T.concrete,0,64/60,64/60);
+      if(lowest&&base-g>.4)worldPolyT([{...A,z:g,u:0,v:g},{...B,z:g,u:k,v:g},{...B,z:base,u:k,v:base},{...A,z:base,u:0,v:base}],col,shadeK(mul,.72),T.concrete,0,64/60,64/60);
       worldPolyT([{...A,z:z0,u:0,v:z0},{...B,z:z0,u:k*1.41,v:z0},{...B,z:z1,u:k*1.41,v:z1},{...A,z:z1,u:0,v:z1}],qcol,mul,T.concrete,0,64/60,64/60);
       if(plinth){const o=.7,PA=zz=>({x:A.x+sx*o,y:A.y+sy*o*.41,z:zz}),PB=zz=>({x:B.x+sx*o*.41,y:B.y+sy*o,z:zz});
-        worldPolyT([PA(base-.5),PB(base-.5),PB(base+4.5),PA(base+4.5)],stone,mul*.95,T.concrete,0,64/40,64/40);}
+        worldPolyT([PA(base-.5),PB(base-.5),PB(base+4.5),PA(base+4.5)],stone,shadeK(mul,.95),T.concrete,0,64/40,64/40);}
       if(lowest&&b.kind==='block'&&!b.house)for(let fl=1;fl<b.levels;fl++){   // the string courses, round the corner
         // the walls' courses stand 1.1 out; the corner piece joins them where their outer lines meet its own
         const z=base+fl*29-.6,PA=zz=>({x:A.x+sx*1.1,y:A.y+sy*.456,z:zz}),PB=zz=>({x:B.x+sx*.456,y:B.y+sy*1.1,z:zz});
-        fp([PA(z),PB(z),PB(z+1.8),PA(z+1.8)],b.cornice,mul*1.06,.4);
-        if(c.z>z+1.8)fp([{...A,z:z+1.8},{...B,z:z+1.8},PB(z+1.8),PA(z+1.8)],b.cornice,shadeN(0,0,1),.4);
+        fp([PA(z),PB(z),PB(z+1.8),PA(z+1.8)],b.cornice,shadeK(mul,1.06),.4);
+        if(camAbove(c,z+1.8))fp([{...A,z:z+1.8},{...B,z:z+1.8},PB(z+1.8),PA(z+1.8)],b.cornice,shadeN(0,0,1),.4);
       }
     }
   }
   for(let si=0;si<4;si++){const sd=sides[si],[nx,ny,x0,y0,x1,y1,ga,gb]=sd;
-    if((c.x-x0)*nx+(c.y-y0)*ny<=0)continue;
+    if(!camFree&&(c.x-x0)*nx+(c.y-y0)*ny<=0)continue;
     // u runs from the wall's own corner, and the bays are fitted to the wall
     const Lf=si<2?w:h,fsu=bayFit(Lf),u0=si===0?x0-x:si===1?x+w-x0:si===2?y+h-y0:y0-y,u1=si===0?x1-x:si===1?x+w-x1:si===2?y+h-y1:y1-y;
     const mul=shadeN(nx,ny,0),shop=!!(shops&&shops[si]),zf=shop?Math.max(z0,base+29):z0;
-    if(lowest&&base-Math.min(ga,gb)>.4)worldPolyT([{x:x0,y:y0,z:ga,u:u0,v:ga},{x:x1,y:y1,z:gb,u:u1,v:gb},{x:x1,y:y1,z:base,u:u1,v:base},{x:x0,y:y0,z:base,u:u0,v:base}],col,mul*.72,T.concrete,0,64/60,64/60);
+    if(lowest&&base-Math.min(ga,gb)>.4)worldPolyT([{x:x0,y:y0,z:ga,u:u0,v:ga},{x:x1,y:y1,z:gb,u:u1,v:gb},{x:x1,y:y1,z:base,u:u1,v:base},{x:x0,y:y0,z:base,u:u0,v:base}],col,shadeK(mul,.72),T.concrete,0,64/60,64/60);
     toneLevel=lightToneOf(b);worldPolyT([{x:x0,y:y0,z:zf,u:u0,v:zf-base},{x:x1,y:y1,z:zf,u:u1,v:zf-base},{x:x1,y:y1,z:z1,u:u1,v:z1-base},{x:x0,y:y0,z:z1,u:u0,v:z1-base}],col,mul,ftex,0,fsu,fsv,b.fou,b.fov,emitMul);toneLevel=0;
     if(!lowest)continue;
     const wl=Math.hypot(x1-x0,y1-y0)||1,ux=(x1-x0)/wl,uy=(y1-y0)/wl;
@@ -2208,15 +2220,15 @@ function facadeSection(b,c,night,near,sec,lowest){
       const ee=k?.46:1.1,ex=ux*ee,ey=uy*ee,ox=nx*1.1,oy=ny*1.1;   // (chamfered: meet the corner piece's course)
       for(let fl=shop?2:1;fl<b.levels;fl++){
         const z=base+fl*29-.6,A={x:x0-ex+ox,y:y0-ey+oy},Bp={x:x1+ex+ox,y:y1+ey+oy};
-        fp([{...A,z},{...Bp,z},{...Bp,z:z+1.8},{...A,z:z+1.8}],b.cornice,mul*1.06,.4);
-        if(c.z>z+1.8)fp([{x:x0-ex,y:y0-ey,z:z+1.8},{x:x1+ex,y:y1+ey,z:z+1.8},{...Bp,z:z+1.8},{...A,z:z+1.8}],b.cornice,shadeN(0,0,1),.4);
-        else if(c.z<z)fp([{x:x0-ex,y:y0-ey,z},{x:x1+ex,y:y1+ey,z},{...Bp,z},{...A,z}],b.cornice,mul*.55,.4);
+        fp([{...A,z},{...Bp,z},{...Bp,z:z+1.8},{...A,z:z+1.8}],b.cornice,shadeK(mul,1.06),.4);
+        if(camAbove(c,z+1.8))fp([{x:x0-ex,y:y0-ey,z:z+1.8},{x:x1+ex,y:y1+ey,z:z+1.8},{...Bp,z:z+1.8},{...A,z:z+1.8}],b.cornice,shadeN(0,0,1),.4);
+        if(camBelow(c,z))fp([{x:x0-ex,y:y0-ey,z},{x:x1+ex,y:y1+ey,z},{...Bp,z},{...A,z}],b.cornice,shadeK(mul,.55),.4);
       }
     }
     // a stone plinth along the foot of the wall (a shopfront has its own stall riser)
     if(plinth&&!shop){const o=.7,P=(px,py,z)=>({x:px+nx*o,y:py+ny*o,z,u:px*Math.abs(ny)+py*Math.abs(nx),v:z});
-      worldPolyT([P(x0,y0,base-.5),P(x1,y1,base-.5),P(x1,y1,base+4.5),P(x0,y0,base+4.5)],stone,mul*.95,T.concrete,0,64/40,64/40);
-      if(c.z>base+4.5)fp([{x:x0,y:y0,z:base+4.5},{x:x1,y:y1,z:base+4.5},P(x1,y1,base+4.5),P(x0,y0,base+4.5)],stone,shadeN(0,0,1),.3);}
+      worldPolyT([P(x0,y0,base-.5),P(x1,y1,base-.5),P(x1,y1,base+4.5),P(x0,y0,base+4.5)],stone,shadeK(mul,.95),T.concrete,0,64/40,64/40);
+      if(camAbove(c,base+4.5))fp([{x:x0,y:y0,z:base+4.5},{x:x1,y:y1,z:base+4.5},P(x1,y1,base+4.5),P(x0,y0,base+4.5)],stone,shadeN(0,0,1),.3);}
     if(b.kind==='garage'&&b.mech&&si===b.mech.doorSide){
       const ox=nx*.5,oy=ny*.5;
       const P=(a,z,o=1)=>({x:x0+ux*a+ox*o,y:y0+uy*a+oy*o,z,u:a,v:z-base});
@@ -2322,6 +2334,17 @@ function drawTags(b,c){
 // fascia with the shop's name (lit at night) and, on some, a fabric awning at 2.1-2.4 m with a
 // valance. Stone piers part the units and a cornice caps the ground floor.
 const SHOP_DOOR='#3b4044',FASCIA_TRIM='#2a2d30',SHOP_TONES=[0,2,3,4,11,0,3,2,5];
+// shopExtrasPass: only the shops' close-up extras (shopExtras), for a building drawn from its mesh
+let shopExtrasPass=false;
+function shopExtrasOf(b,c,night){
+  const{x,y,w,h}=b,st=b.style||buildingStyle(b),k=clamp(Math.min(w,h)*.03,2,5.5);   // (near: chamfered, as facadeSection)
+  const sides=[[0,-1,x+k,y,x+w-k,y],[0,1,x+w-k,y+h,x+k,y+h],[-1,0,x,y+h-k,x,y+k],[1,0,x+w,y+k,x+w,y+h-k]];
+  shopExtrasPass=true;
+  try{for(let si=0;si<4;si++){if(!st.shops[si])continue;const[nx,ny,x0,y0,x1,y1]=sides[si];
+    if((c.x-x0)*nx+(c.y-y0)*ny<=0)continue;
+    const wl=Math.hypot(x1-x0,y1-y0)||1;shopfront(b,c,night,x0,y0,(x1-x0)/wl,(y1-y0)/wl,wl,nx,ny,shadeN(nx,ny,0),si);}}
+  finally{shopExtrasPass=false;}
+}
 function shopfront(b,c,night,x0,y0,ux,uy,wl,nx,ny,mul,si){
   const base=b.base,hs=k=>hash3(b.id,k*7+si,173);
   const n=b.units>1&&b.fill?b.units:clamp(Math.round(wl/(64+hs(1)*20)),1,8),uw=wl/n;
@@ -2330,21 +2353,21 @@ function shopfront(b,c,night,x0,y0,ux,uy,wl,nx,ny,mul,si){
   for(let i=0;i<n;i++){
     const a0=i*uw,a1=a0+uw,hu=k=>hash3(b.id,i*13+k+si*101,177);
     // the unit's display glass: most shops are lit after dark, warm inside (the odd one cool white)
-    const open=night&&hu(6)<.85;
+    const open=night&&hu(6)<.85,row=Math.floor(hu(2)*16),scol=UNIT_SIGNS[Math.floor(hu(3)*UNIT_SIGNS.length)];
+    const dw=10,da=a0+(hu(1)<.5?uw*.22:uw*.78),dz=base+.6,dh=21.5;
+    if(shopExtrasPass){shopExtras(b,c,night,P,a0,a1,uw,da,row,scol,ux,uy,nx,ny,mul,hu,open);continue;}
     toneLevel=SHOP_TONES[Math.floor(hu(7)*SHOP_TONES.length)]<<3;worldPolyT(Q(a0,a1,.5,base,base+24),SHOP_COL,mul,T.shopfront,1,64/48,64/24,(b.id%4)*16,0,open?1:.1);toneLevel=0;
     // recessed door near one end of the unit: a dark reveal, then the glazed door in its frame
-    const dw=10,da=a0+(hu(1)<.5?uw*.22:uw*.78),dz=base+.6,dh=21.5;
     fp([P(da-dw/2-1,1.1,dz),P(da+dw/2+1,1.1,dz),P(da+dw/2+1,1.1,dz+dh+1),P(da-dw/2-1,1.1,dz+dh+1)],SHOP_DOOR,mul,1.6);
     emitLevel=night&&open?150:0;
     fp([P(da-dw/2+1,1.3,dz+1.5),P(da+dw/2-1,1.3,dz+1.5),P(da+dw/2-1,1.3,dz+dh-1.2),P(da-dw/2+1,1.3,dz+dh-1.2)],night&&open?'#f3dfb4':'#55626b',mul,1.8);emitLevel=0;
     fp([P(da-dw/2+1.5,1.5,dz+10),P(da+dw/2-1.5,1.5,dz+10),P(da+dw/2-1.5,1.5,dz+10.8),P(da-dw/2+1.5,1.5,dz+10.8)],'#b9bcbd',mul,2);   // push bar
     // fascia with the name, picked from the sign rows; the letters light at night
-    const row=Math.floor(hu(2)*16),scol=UNIT_SIGNS[Math.floor(hu(3)*UNIT_SIGNS.length)];
     fp([P(a0,.6,base+24),P(a1,.6,base+24),P(a1,.6,base+24.6),P(a0,.6,base+24.6)],FASCIA_TRIM,mul,1.4);
     emitLevel=night?(open?250:110):0;if(night)toneLevel=NEON_TONES[UNIT_SIGNS.indexOf(scol)]<<3;
     worldPolyT([{...P(a0+1.5,.9,base+24.6),u:uw-3,v:0},{...P(a1-1.5,.9,base+24.6),u:0,v:0},{...P(a1-1.5,.9,base+28.4),u:0,v:3.8},{...P(a0+1.5,.9,base+28.4),u:uw-3,v:3.8}],scol,mul,T.signText,1.5,64/(uw-3),4/3.8,0,row*4,1);
     emitLevel=0;toneLevel=0;
-    shopExtras(b,c,night,P,a0,a1,uw,da,row,scol,ux,uy,nx,ny,mul,hu,open);
+    if(!camFree)shopExtras(b,c,night,P,a0,a1,uw,da,row,scol,ux,uy,nx,ny,mul,hu,open);
     // a pier between this unit and the next, and at the ends
     for(const a of i?[a0]:[0,wl])worldBox(P(a,.9,0),Math.atan2(uy,ux),3.2,1.8,base,base+29,b.cornice,null,T.concrete,64/40);
     if(i===n-1)worldBox(P(wl,.9,0),Math.atan2(uy,ux),3.2,1.8,base,base+29,b.cornice,null,T.concrete,64/40);
@@ -2352,15 +2375,15 @@ function shopfront(b,c,night,x0,y0,ux,uy,wl,nx,ny,mul,si){
     if(hu(4)<.55){
       const acol=b.awning||['#a8473b','#2f5f6f','#3f6a46','#c49a3e','#5b4a7a','#7a2f3a'][Math.floor(hu(5)*6)],e0=a0+2,e1=a1-2,zt=base+24,zb=base+21,o=14;
       fp([P(e0,1,zt),P(e1,1,zt),P(e1,o,zb),P(e0,o,zb)],acol,shadeN(nx*.55,ny*.55,.83),1.6);
-      if(c.z<zb)fp([P(e0,o,zb),P(e1,o,zb),P(e1,1,zt),P(e0,1,zt)],shade(acol,.6),.55,1.6);   // its underside
+      if(camBelow(c,zb)){const u=camFree?.3:0;fp([P(e0,o,zb-u),P(e1,o,zb-u),P(e1,1,zt-u),P(e0,1,zt-u)],shade(acol,.6),.55,1.6);}   // its underside (in a mesh, 3 cm under the top so the depth test shows the side faced)
       fp([P(e0,o,zb-2.6),P(e1,o,zb-2.6),P(e1,o,zb),P(e0,o,zb)],shade(acol,.85),mul,1.7);       // valance
       for(const e of[e0,e1])fp([P(e,1,zt),P(e,o,zb),P(e,o,zb-2.6),P(e,1,zb-2.6+.4)],shade(acol,.78),shadeN(ux*(e===e0?-1:1),uy*(e===e0?-1:1),0),1.6);
     }
   }
   // the cornice over the ground floor
-  const e=1.6;fp([P(-e,2.2,base+28.6),P(wl+e,2.2,base+28.6),P(wl+e,2.2,base+30.4),P(-e,2.2,base+30.4)],b.cornice,mul*1.05,1.2);
-  if(c.z>base+30.4)fp([P(-e,0,base+30.4),P(wl+e,0,base+30.4),P(wl+e,2.2,base+30.4),P(-e,2.2,base+30.4)],b.cornice,shadeN(0,0,1),1.2);
-  else if(c.z<base+28.6)fp([P(-e,0,base+28.6),P(wl+e,0,base+28.6),P(wl+e,2.2,base+28.6),P(-e,2.2,base+28.6)],b.cornice,mul*.5,1.2);
+  const e=1.6;fp([P(-e,2.2,base+28.6),P(wl+e,2.2,base+28.6),P(wl+e,2.2,base+30.4),P(-e,2.2,base+30.4)],b.cornice,shadeK(mul,1.05),1.2);
+  if(camAbove(c,base+30.4))fp([P(-e,0,base+30.4),P(wl+e,0,base+30.4),P(wl+e,2.2,base+30.4),P(-e,2.2,base+30.4)],b.cornice,shadeN(0,0,1),1.2);
+  if(camBelow(c,base+28.6))fp([P(-e,0,base+28.6),P(wl+e,0,base+28.6),P(wl+e,2.2,base+28.6),P(-e,2.2,base+28.6)],b.cornice,shadeK(mul,.5),1.2);
 }
 // Gable roof along the longer side: two tiled slopes, two gable ends in the wall colour, deep eaves.
 function pitchedRoof(b,st,c){
@@ -2371,25 +2394,27 @@ function pitchedRoof(b,st,c){
     const ym=y+h/2,sl=Math.hypot(h/2+o,rh),n1=[0,-rh/sl,(h/2+o)/sl],n2=[0,rh/sl,(h/2+o)/sl];
     worldPolyT([{x:X0,y:Y0,z,u:X0,v:0},{x:X1,y:Y0,z,u:X1,v:0},{x:X1,y:ym,z:zr,u:X1,v:sl},{x:X0,y:ym,z:zr,u:X0,v:sl}],col,shadeN(...n1),T.roofTiles,0,td,td);
     worldPolyT([{x:X1,y:Y1,z,u:X1,v:0},{x:X0,y:Y1,z,u:X0,v:0},{x:X0,y:ym,z:zr,u:X0,v:sl},{x:X1,y:ym,z:zr,u:X1,v:sl}],col,shadeN(...n2),T.roofTiles,0,td,td);
-    for(const[gx,nx]of[[x,-1],[x+w,1]])if((c.x-gx)*nx>0)worldPolyT([{x:gx,y,z:top},{x:gx,y:y+h,z:top},{x:gx,y:ym,z:zr-.5}],wall,shadeN(nx,0,0),null,0);
+    for(const[gx,nx]of[[x,-1],[x+w,1]])if(camFree||(c.x-gx)*nx>0)worldPolyT([{x:gx,y,z:top},{x:gx,y:y+h,z:top},{x:gx,y:ym,z:zr-.5}],wall,shadeN(nx,0,0),null,0);
   }else{
     const xm=x+w/2,sl=Math.hypot(w/2+o,rh),n1=[-rh/sl,0,(w/2+o)/sl],n2=[rh/sl,0,(w/2+o)/sl];
     worldPolyT([{x:X0,y:Y1,z,u:Y1,v:0},{x:X0,y:Y0,z,u:Y0,v:0},{x:xm,y:Y0,z:zr,u:Y0,v:sl},{x:xm,y:Y1,z:zr,u:Y1,v:sl}],col,shadeN(...n1),T.roofTiles,0,td,td);
     worldPolyT([{x:X1,y:Y0,z,u:Y0,v:0},{x:X1,y:Y1,z,u:Y1,v:0},{x:xm,y:Y1,z:zr,u:Y1,v:sl},{x:xm,y:Y0,z:zr,u:Y0,v:sl}],col,shadeN(...n2),T.roofTiles,0,td,td);
-    for(const[gy,ny]of[[y,-1],[y+h,1]])if((c.y-gy)*ny>0)worldPolyT([{x,y:gy,z:top},{x:x+w,y:gy,z:top},{x:xm,y:gy,z:zr-.5}],wall,shadeN(0,ny,0),null,0);
+    for(const[gy,ny]of[[y,-1],[y+h,1]])if(camFree||(c.y-gy)*ny>0)worldPolyT([{x,y:gy,z:top},{x:x+w,y:gy,z:top},{x:xm,y:gy,z:zr-.5}],wall,shadeN(0,ny,0),null,0);
   }
   // fascia under the eaves
-  if(c.z<z)worldPolyT([{x:X0,y:Y0,z},{x:X1,y:Y0,z},{x:X1,y:Y1,z},{x:X0,y:Y1,z}],shade(b.color,.55),.6,null,0);
+  if(camBelow(c,z))worldPolyT([{x:X0,y:Y0,z},{x:X1,y:Y0,z},{x:X1,y:Y1,z},{x:X0,y:Y1,z}],shade(b.color,.55),.6,null,0);
   // (v17.8) each gable end: rake boards up both slopes and a louvred vent under the apex
   const trim=b.house&&!b.terrace?'#ecebe6':shade(b.color,.86),hb=hash3(b.id,12,71);
   for(const e of[0,1]){
     const nx=alongX?(e?1:-1):0,ny=alongX?0:(e?1:-1),gx=alongX?(e?x+w:x):0,gy=alongX?0:(e?y+h:y);
-    if((c.x-(alongX?gx:x+w/2))*nx+(c.y-(alongX?y+h/2:gy))*ny<=0)continue;
+    if(!camFree&&(c.x-(alongX?gx:x+w/2))*nx+(c.y-(alongX?y+h/2:gy))*ny<=0)continue;
+    recFace=nx>0?1:nx<0?2:ny>0?3:4;   // (its rake boards stand proud of the roof: from behind they'd show over it)
     const mul=shadeN(nx,ny,0),G=(t,zz,o=.5)=>alongX?{x:gx+nx*o,y:Y0+(Y1-Y0)*t,z:zz}:{x:X0+(X1-X0)*t,y:gy+ny*o,z:zz};
     for(const[t0,t1]of[[0,.5],[1,.5]]){const za=t0===.5?zr:z,zb=t1===.5?zr:z,ro=o-.3;fp([G(t0,za-2.2,ro),G(t1,zb-2.2,ro),G(t1,zb+.2,ro),G(t0,za+.2,ro)],trim,mul,1.3);}
     const vz=top+rh*.42,vw=Math.min(rh*.5,9);
     fp([G(.5-vw/2/(alongX?h+2*o:w+2*o),vz-vw*.4,.7),G(.5+vw/2/(alongX?h+2*o:w+2*o),vz-vw*.4,.7),G(.5+vw/2/(alongX?h+2*o:w+2*o),vz+vw*.4,.7),G(.5-vw/2/(alongX?h+2*o:w+2*o),vz+vw*.4,.7)],trim,mul,1.4);
     for(let k=0;k<3;k++){const zz=vz-vw*.28+k*vw*.22,hw=(vw/2-1)/(alongX?h+2*o:w+2*o);fp([G(.5-hw,zz,.9),G(.5+hw,zz,.9),G(.5+hw,zz+vw*.1,.9),G(.5-hw,zz+vw*.1,.9)],'#3a3f43',mul,1.5);}
+    recFace=0;
   }
   // a brick chimney through the ridge near one end, on most houses
   if(b.house&&hb<.7){
@@ -2405,8 +2430,10 @@ function drawBuilding(b,c,night,near){
   const{x,y,w,h,top,H,base}=b,st=buildingStyle(b);
   if(b.deck){drawDeck(b,c,night,near);return;}
   if(b.model){drawModel(b,c,night,near);return;}
-  if(near&&b.kind!=='tower'&&b.kind!=='garage'&&(Math.hypot(x+w/2-c.x,y+h/2-c.y)<900))drawEntrance(b,c,night);
-  if(near&&Math.hypot(x+w/2-c.x,y+h/2-c.y)<420)drawTags(b,c);
+  if(!camFree){
+    if(near&&b.kind!=='tower'&&b.kind!=='garage'&&(Math.hypot(x+w/2-c.x,y+h/2-c.y)<900))drawEntrance(b,c,night);
+    if(near&&Math.hypot(x+w/2-c.x,y+h/2-c.y)<420)drawTags(b,c);
+  }
   // contact darkening where the walls meet the ground
   if(near){const g=6.5,P=(px,py)=>({x:px,y:py});
     for(const q of[[P(x-g,y-g),P(x+w+g,y-g),P(x+w,y),P(x,y)],[P(x+w,y),P(x+w+g,y-g),P(x+w+g,y+h+g),P(x+w,y+h)],[P(x,y+h),P(x+w,y+h),P(x+w+g,y+h+g),P(x-g,y+h+g)],[P(x-g,y-g),P(x,y),P(x,y+h),P(x-g,y+h+g)]])groundPoly(q,.45,'rgba(10,14,18,.24)',2);}
@@ -2420,7 +2447,7 @@ function drawBuilding(b,c,night,near){
     worldBox({x:x+w/2,y:y+h/2},0,uw+3,uh+3,top-3,top+1.2,b.cornice);
     worldPolyT([{x:ux+2,y:uy+2,z:top+1.3},{x:ux+uw-2,y:uy+2,z:top+1.3},{x:ux+uw-2,y:uy+uh-2,z:top+1.3},{x:ux+2,y:uy+uh-2,z:top+1.3}],b.roofCol,shadeN(0,0,1),T.roof,1,64/60,64/60);
     if(near)for(const p of b.props)drawRoofProp(p,inRect(p.x,p.y,{x:ux,y:uy,w:uw,h:uh})?top+1.3:zs+1.1,c);
-    if(near&&W.areaKind(x+w/2,y+h/2)==='downtown')drawRoofSign(b,c,night,{x:ux,y:uy,w:uw,h:uh});
+    if(!camFree&&near&&W.areaKind(x+w/2,y+h/2)==='downtown')drawRoofSign(b,c,night,{x:ux,y:uy,w:uw,h:uh});
     // crown: a mechanical penthouse with a lit band, or a slim spire
     if(st.crown<.5){worldBox({x:x+w/2,y:y+h/2},0,uw*.45,uh*.45,top+1,top+16,shade(b.color,.75),null,T.metal,64/30);emitLevel=night?200:0;worldBox({x:x+w/2,y:y+h/2},0,uw*.45+.6,uh*.45+.6,top+12,top+14,night?crownCol(b.id):'#8fa2ad');emitLevel=0;}
   }else{
@@ -2429,48 +2456,46 @@ function drawBuilding(b,c,night,near){
     worldBox({x:x+w/2,y:y+h/2},0,w+3,h+3,top-3,top+1.2,b.cornice);
     worldPolyT([{x:x+2,y:y+2,z:top+1.3},{x:x+w-2,y:y+2,z:top+1.3},{x:x+w-2,y:y+h-2,z:top+1.3},{x:x+2,y:y+h-2,z:top+1.3}],b.roofCol,shadeN(0,0,1),T.roof,1,64/60,64/60);
     if(near)for(const p of b.props)drawRoofProp(p,top+1.3,c);
-    if(near&&(b.kind==='tower'||b.levels>=5&&!b.house)&&W.areaKind(x+w/2,y+h/2)==='downtown')drawRoofSign(b,c,night);
+    if(!camFree&&near&&(b.kind==='tower'||b.levels>=5&&!b.house)&&W.areaKind(x+w/2,y+h/2)==='downtown')drawRoofSign(b,c,night);
   }
   if(b.kind==='tower'){
     worldBox({x:x+w/2,y:y+h/2},0,2,2,top+(st.setback&&st.crown<.5?16:1),top+(st.setback&&st.crown>=.5?60:26),'#596266');
-    const tz=top+(st.setback&&st.crown>=.5?60:26),on=night&&beaconOn(b.id,performance.now());
-    emitLevel=on?255:0;worldBox({x:x+w/2,y:y+h/2},0,3.4,3.4,tz,tz+3,on?'#ff5a48':'#7a2c24');
-    if(top-base>900){const i=(st.setback?Math.min(w,h)*.13:0)+3;   // the tallest also mark their roof corners
-      for(const[ax,ay]of[[x+i,y+i],[x+w-i,y+i],[x+i,y+h-i],[x+w-i,y+h-i]])worldBox({x:ax,y:ay},0,2.4,2.4,top+1.5,top+4,on?'#ff5a48':'#7a2c24');}
-    emitLevel=0;
+    if(!camFree)towerBeacons(b,st,night);
   }
+}
+// a tower's red warning lights (they blink, so they are never part of a mesh)
+function towerBeacons(b,st,night){
+  const{x,y,w,h,top,base}=b,tz=top+(st.setback&&st.crown>=.5?60:26),on=night&&beaconOn(b.id,performance.now());
+  emitLevel=on?255:0;worldBox({x:x+w/2,y:y+h/2},0,3.4,3.4,tz,tz+3,on?'#ff5a48':'#7a2c24');
+  if(top-base>900){const i=(st.setback?Math.min(w,h)*.13:0)+3;   // the tallest also mark their roof corners
+    for(const[ax,ay]of[[x+i,y+i],[x+w-i,y+i],[x+i,y+h-i],[x+w-i,y+h-i]])worldBox({x:ax,y:ay},0,2.4,2.4,top+1.5,top+4,on?'#ff5a48':'#7a2c24');}
+  emitLevel=0;
+}
+// What drawBuilding draws that a building mesh (v21.6) can't hold, drawn each frame for a building whose mesh
+// is drawn: what depends on where the camera is (entrance, graffiti and shop signs close up, rooftop signs
+// seen only from the front) and what changes by itself (the beacons). The same choices drawBuilding makes.
+function drawBuildingExtras(b,c,night,near){
+  const{x,y,w,h}=b,st=buildingStyle(b),dc=Math.hypot(x+w/2-c.x,y+h/2-c.y);
+  if(near&&b.kind!=='tower'&&b.kind!=='garage'&&dc<900)drawEntrance(b,c,night);
+  if(near&&dc<420)drawTags(b,c);
+  if(near&&st.shops&&dc<400+Math.hypot(w,h)/2)shopExtrasOf(b,c,night);
+  if(st.setback){
+    if(near&&W.areaKind(x+w/2,y+h/2)==='downtown'){const ins=Math.min(w,h)*.13;drawRoofSign(b,c,night,{x:x+ins,y:y+ins,w:w-2*ins,h:h-2*ins});}
+  }else{
+    if(st.pitched)return;
+    if(near&&(b.kind==='tower'||b.levels>=5&&!b.house)&&W.areaKind(x+w/2,y+h/2)==='downtown')drawRoofSign(b,c,night);
+  }
+  if(b.kind==='tower')towerBeacons(b,st,night);
 }
 
 // ---- trees, lamps -------------------------------------------------------------
+// Distant trees are cards facing the camera, drawn from the same table as the GPU's tree instances
+// (tree-instances.js): far ones a handful of triangles, the nearer ones with a crown and a soft shadow.
 function drawTreeBillboard(t,c,near,far=false){
   if(t.kind===undefined)t.kind=hash3(t.x|0,t.y|0,5)<.28?1:0;
-  const rightX=-c.sin,rightY=c.cos,r=(t.r||14)*TREE_GROW,cx=t.x,cy=t.y,base=terrainHeight(cx,cy);
-  const bill=(side,up)=>({x:cx+rightX*side,y:cy+rightY*side,z:base+up,u:side,v:up});
-  if(far){   // distant trees: a handful of triangles each (woods can hold thousands)
-    const lt=shadeN(0,0,1),zc=t.kind?30:34+r*1.25;
-    if(t.kind){worldPolyT([bill(-r*1.6,6),bill(r*1.6,6),bill(0,zc+44)],'#2e5a3f',lt*.9,null,0);return;}
-    worldPolyT([bill(-2.4,0),bill(2.4,0),bill(1.4,zc),bill(-1.4,zc)],'#5f4a36',lt*.9,null,0);
-    const pts=[];for(let i=0;i<8;i++){const a=i*Math.PI/4;pts.push(bill(Math.cos(a)*r*1.5,zc+Math.sin(a)*r*1.2));}
-    worldPolyT(pts,'#3a6a4b',lt*.9,null,0);return;
-  }
-  const shadow=[];
-  for(let i=0;i<10;i++){const a=i*Math.PI*2/10,px=cx+Math.cos(a)*r*1.5,py=cy+Math.sin(a)*r*1.1;shadow.push({x:px,y:py,z:groundZ(px,py)+.3});}
-  worldPoly(shadow,'rgba(20,38,28,.20)');
-  const lt=shadeN(0,0,1),leaves=near?T.leaves:null,ld=64/(r*2.4);
-  const zc=t.kind?30:34+r*1.25;
-  const trunkR=Math.max(1.8,r*.17),B0={x:cx,y:cy,z:base},B1={x:cx,y:cy,z:base+zc+4};
-  if(near){
-    prismW(B0,B1,trunkR,trunkR*.6,9,[1,0,0],'#5f4a36',T.bark,64/12);
-    if(!t.kind){const ha=hash3(cx|0,cy|0,9)*6.28;for(const k of[0,2.3]){const a=ha+k,M={x:cx,y:cy,z:base+zc*.55};prismW(M,{x:cx+Math.cos(a)*r*.7,y:cy+Math.sin(a)*r*.7,z:base+zc+2},trunkR*.5,trunkR*.25,7,[0,0,1],'#5f4a36');}}
-  }else worldPolyT([bill(-2.6,0),bill(2.6,0),bill(1.5,zc+4),bill(-1.5,zc+4)],'#5f4a36',lt*.9,null,0);
-  if(t.kind){
-    for(let k=0;k<5;k++){const w=r*(1.65-k*.29),z0=11+k*14,z1=z0+31;worldPolyT([bill(-w,z0),bill(w,z0),bill(0,z1)],k===3?'#3a6b4a':'#2e5a3f',lt*(.88+k*.05),leaves,0,ld,ld,k*20,0);}
-    return;
-  }
-  const ring=(n,ox,oz,rr,rz)=>{const pts=[];for(let i=0;i<n;i++){const a=i*Math.PI*2/n;pts.push(bill(ox+Math.cos(a)*rr,zc+oz+Math.sin(a)*rz));}return pts;};
-  worldPolyT(ring(24,0,0,r*1.5,r*1.2),'#34634a',lt*.86,leaves,0,ld,ld);
-  worldPolyT(ring(18,-r*.3,r*.45,r*.95,r*.75),'#4d7d52',lt,leaves,-.5,ld,ld,17,9);
-  worldPolyT(ring(16,r*.45,-r*.2,r*.72,r*.6),'#3f7049',lt*.94,leaves,-.3,ld,ld,31,23);
+  const rightX=-c.sin,rightY=c.cos,r=(t.r||14)*TREE_GROW,cx=t.x,cy=t.y,base=terrainHeight(cx,cy),lt=shadeN(0,0,1);
+  if(!far){const shadow=[];for(const[sx,sy]of TREE_SHADOW_PTS){const px=cx+sx*r,py=cy+sy*r;shadow.push({x:px,y:py,z:groundZ(px,py)+.3});}worldPolyT(shadow,TREE_SHADOW_RGBA,1,null,0);}
+  for(const P of TREE_SHAPES[(far?0:2)+(t.kind?0:1)])worldPolyT(P.pts.map(p=>{const side=p[0]+p[1]*r,up=p[2]+p[3]*r;return{x:cx+rightX*side,y:cy+rightY*side,z:base+up,u:side,v:up};}),P.col,lt*P.k,null,P.bias);
 }
 
 // ---- trees: seeded recursive (fractal) branching ---------------------------------
@@ -2537,13 +2562,14 @@ function drawLeafClump(l,c,cx,cy,baseZ,top,detail){
   const mul=(AMB+DIF*Math.max(0,SL[2]))*(.66+.3*clamp((l.z-baseZ)/(top||1),0,1)+.16*sun)*(.92+.16*l.seed);
   worldPolyT(pts,l.col,mul,detail?T.leaves:null,0,64/(l.r*2.2),64/(l.r*2.2),l.seed*61,l.seed*37);
 }
-function drawTree(t,c,d2){
+// inst: its cards are drawn as GPU instances (drawTrees), only the 3D model and its sun shadow are drawn here
+function drawTree(t,c,d2,inst=false){
   const wild=t.wild||t.hedge,near=(GLR?(wild?750:1100):550)*treeLod,mid=(GLR?(wild?1700:2600):1400)*treeLod;   // woods thin out to cards sooner
-  if(d2>mid*mid){drawTreeBillboard(t,c,false,d2>(wild?2400:3400)**2);return;}
+  if(d2>mid*mid){if(!inst)drawTreeBillboard(t,c,false,d2>(wild?2400:3400)**2);return;}
   const M=treeModel(t),r=(t.r||14)*TREE_GROW,cx=t.x,cy=t.y,b=M.base;
   if(d2<(wild?1200:2000)**2){const n=d2<600*600?14:8,ox=shadowDir.x*M.top*.6,oy=shadowDir.y*M.top*.6,ol=Math.hypot(ox,oy),of=ol>r*4?r*4/ol:1,sx=cx+ox*of,sy=cy+oy*of,shadow=[];for(let i=0;i<n;i++){const a=i*Math.PI*2/n,px=sx+Math.cos(a)*r*1.6,py=sy+Math.sin(a)*r*1.25;shadow.push({x:px,y:py,z:groundZ(px,py)+.3});}worldPoly(shadow,`rgba(20,38,28,${(.12+.14*shadowDir.k).toFixed(3)})`);}
   if(d2>near*near){
-    if(t.kind){drawTreeBillboard(t,c,false);return;}
+    if(t.kind){if(!inst)drawTreeBillboard(t,c,false);return;}
     const s0=M.segs[0];prismW(s0.a,s0.b,s0.r0,s0.r1,6,[1,0,0],'#5f4a36');
     for(const m of M.mids)drawLeafClump(m,c,cx,cy,b.z,M.top,false);
     return;
@@ -2556,6 +2582,59 @@ function drawTree(t,c,d2){
     prismW(sg.a,sg.b,sg.r0,sg.r1,sg.depth===0?8:sg.depth===1?6:4,vertical?[1,0,0]:[0,0,1],sg.depth<2?'#5f4a36':'#6a5440',sg.depth===0?T.bark:null,64/12);
   }
   for(const l of M.leaves)drawLeafClump(l,c,cx,cy,b.z,M.top,true);
+}
+// ---- distant trees as GPU instances (v21.6) ---------------------------------------------------------
+// Each unit's trees are kept in tiles; a tile's cards (tree-instances.js) are packed once, with the foot's
+// and the shadow's heights worked out then, and drawn with a call or two per frame. The tests drawTree
+// makes per tree (which version at what distance, the fade at 6 km and the unit's fade-on) are made on the
+// GPU. Packing takes up to TREE_MS a frame, nearest first; until a tile is packed it is drawn the old way.
+// The 3D models (near trees) are still drawn here, tree by tree.
+const TREE_TILE=1600,TREE_MS=1.5,TREE_UNITS=new Map();   // unit → its tiles
+let treeInst=true,treeTodo=0;
+function treeUnit(kind,u){
+  if(kind!=='load'){const L=TREE_UNITS.get(u);if(L)for(const T of L)if(T.gpu)GLR.treeFree(T.gpu);TREE_UNITS.delete(u);return;}
+  if(!u.trees||!u.trees.length)return;
+  const m=new Map();
+  for(const t of u.trees){const ix=Math.floor(t.x/TREE_TILE),iy=Math.floor(t.y/TREE_TILE),k=ix*65536+iy;let T=m.get(k);if(!T)m.set(k,T={u,x:ix*TREE_TILE,y:iy*TREE_TILE,trees:[],pk:null,gpu:null,job:null,dmin:0});T.trees.push(t);}
+  TREE_UNITS.set(u,[...m.values()]);
+}
+function treeReset(){for(const L of TREE_UNITS.values())for(const T of L)if(T.gpu&&GLR)GLR.treeFree(T.gpu);TREE_UNITS.clear();}
+function treeGPULost(){for(const L of TREE_UNITS.values())for(const T of L)T.gpu=null;}   // (packed data kept: only the buffers went)
+// pack some more of a tile; true when it is done
+function treePack(T,until){
+  const J=T.job||(T.job={i:0,items:[]});
+  while(J.i<T.trees.length){
+    const t=T.trees[J.i++],r=(t.r||14)*TREE_GROW,sz=[];
+    if(t.kind===undefined)t.kind=hash3(t.x|0,t.y|0,5)<.28?1:0;
+    for(const[sx,sy]of TREE_SHADOW_PTS)sz.push(groundZ(t.x+sx*r,t.y+sy*r)+.3);
+    J.items.push({x:t.x,y:t.y,z:terrainHeight(t.x,t.y),r,kind:t.kind,wild:!!(t.wild||t.hedge),sz});
+    if(performance.now()>=until&&J.i<T.trees.length)return false;
+  }
+  T.pk=packTrees(J.items,T.x,T.y);T.job=null;return true;
+}
+function drawOneTree(t,c,tNow,inst){const d2=(t.x-c.x)**2+(t.y-c.y)**2;if(inFrustum(t.x,t.y,90)&&d2<6800*6800&&doorOpen(0,unitFade(t._u,tNow)*(1-smooth01((Math.sqrt(d2)-6000)/800))))drawTree(t,c,d2,inst);}
+function drawTrees(c,tNow){
+  if(!(GLR&&groundMeshes&&treeInst)){for(const t of visible('trees',trees,6800,posXY))drawOneTree(t,c,tNow,false);doorClose();return;}
+  const near=1100*treeLod,mid=2600*treeLod,nearW=750*treeLod,midW=1700*treeLod,cpu=Math.max(mid,midW),todo=[];
+  GLR.treeReach(near,mid,nearW,midW);
+  for(const L of TREE_UNITS.values())for(const T of L){
+    const ex=Math.max(T.x-c.x,0,c.x-T.x-TREE_TILE),ey=Math.max(T.y-c.y,0,c.y-T.y-TREE_TILE),dmin=Math.hypot(ex,ey);
+    if(dmin>=6800)continue;
+    T.dmin=dmin;const view=inFrustumFar(T.x+TREE_TILE/2,T.y+TREE_TILE/2,TREE_TILE*.71+90,6800);
+    if(!T.pk){todo.push(T);T.view=view;if(view)for(const t of T.trees)drawOneTree(t,c,tNow,false);continue;}
+    if(!view)continue;
+    if(!T.gpu)T.gpu=GLR.treeCreate(T.pk);
+    const dmax=Math.hypot(Math.max(Math.abs(T.x-c.x),Math.abs(T.x+TREE_TILE-c.x)),Math.max(Math.abs(T.y-c.y),Math.abs(T.y+TREE_TILE-c.y)));
+    GLR.trees(T.gpu,T.x,T.y,unitFade(T.u,tNow),dmax>Math.min(near,nearW)&&dmin<=3400,dmax>2400);
+    if(dmin<=cpu)for(const t of T.trees)drawOneTree(t,c,tNow,true);
+  }
+  doorClose();
+  treeTodo=todo.length;
+  if(todo.length){
+    todo.sort((a,b)=>a.dmin+(a.view?0:20000)-b.dmin-(b.view?0:20000));
+    const until=performance.now()+TREE_MS;
+    for(const T of todo){const done=treePack(T,until);if(done)treeTodo--;if(!done||performance.now()>=until)break;}
+  }
 }
 const lampTypeOf=l=>l._lt??(l._lt=lampType(l.x+l.dx*12.5,l.y+l.dy*12.5,l.lot));
 const lampHead=l=>LAMP_RGB[lampTypeOf(l)];
@@ -4017,6 +4096,7 @@ function updateAmbient(dt){
 function onClientUnit(kind,u){
   if(u.pieces&&u.pieces.length)GROUND[kind==='load'?'add':'remove'](u.pieces);
   visUnit(kind,u);   // the spatial index (visible) takes the unit's items in or out
+  treeUnit(kind,u);bldUnit(kind,u);
   if(kind==='load'){
     if(u.S&&!FAR_REC.has(u.key))keepFarRecord(farRecord(farTownData(W,u),performance.now()));
     addStreetDetail(u);addLitterFor(u);addAmbientFor(u);
@@ -4558,38 +4638,142 @@ function objectiveTarget() {
 }
 let curHub = [168, 176, 178, 1];
 const HUBS = [[168, 176, 178, 1], [232, 238, 240, 1], [36, 40, 44, 1], [217, 178, 74, 1]];
+// ---- near buildings as GPU meshes (v21.6) ---------------------------------------------------------------
+// A unit's buildings are kept in chunks (CHUNK square, by their centre). A chunk has two meshes: its buildings'
+// far detail, built within the drawing distance, and their near detail, built only within BLD_NEAR (they show
+// it within 1500). Each holds a building by day and lit (only what differs between the two is kept twice),
+// recorded camera-free (camFree), and the shader shows the right one (gl-renderer MESH_OBJ). Recording takes
+// up to BLD_MS a frame, nearest first; until a chunk has what it needs it is drawn the old way. Meshes are
+// freed some way beyond where they are needed.
+// Models, decks, turbines and piers are drawn as before, and so are, for meshed buildings, what depends on
+// where the camera is or changes by itself (drawBuildingExtras) and the far block they fade into.
+const BLD_MS=3,BLD_NEAR=1800,BLD_NEAR_KEEP=2600,BLD_KEEP=2800,BLD_UNITS=new Map(),CAMFREE={x:NaN,y:NaN,z:NaN,cos:1,sin:0};
+let bldMeshes=true,bldTodo=0;
+const meshable=b=>!b.turbine&&b.kind!=='pier'&&!b.model&&!b.deck;
+function bldUnit(kind,u){
+  if(kind!=='load'){const L=BLD_UNITS.get(u);if(L)for(const C of L)bldDrop(C);BLD_UNITS.delete(u);return;}
+  if(!u.buildings||!u.buildings.length)return;
+  const m=new Map(),town=!!u.S;
+  for(const b of u.buildings){
+    const ix=Math.floor((b.x+b.w/2)/CHUNK),iy=Math.floor((b.y+b.h/2)/CHUNK),k=ix*65536+iy;let C=m.get(k);
+    if(!C)m.set(k,C={u,x:ix*CHUNK,y:iy*CHUNK,mb:[],fx:[],cpu:[],rad:0,top:0,far:null,near:null,dmin:0,view:false});
+    if(!meshable(b)){C.cpu.push(b);continue;}
+    C.mb.push(b);C.rad=Math.max(C.rad,b.w,b.h);C.top=Math.max(C.top,b.top+80);
+    // drawn each frame even past 1500: a tower's beacons, a house's or a country building's far block
+    if(b.kind==='tower'||b.house||!town&&(b.top-b.base>55||b.w*b.h>9000))C.fx.push(b);
+  }
+  BLD_UNITS.set(u,[...m.values()]);
+}
+// C.far, C.near: { mesh (null when empty), done } or a job under way, or null
+function bldDrop(C,which){for(const k of which?[which]:['far','near']){const B=C[k];if(B&&B.mesh&&GLR)GLR.meshFree(B.mesh);C[k]=null;}}
+function bldReset(){for(const L of BLD_UNITS.values())for(const C of L)bldDrop(C);BLD_UNITS.clear();}
+function bldGPULost(){for(const L of BLD_UNITS.values())for(const C of L){C.far=C.near=null;}}
+// one version of a building (near or far detail, lit or not), recorded camera-free into L
+function recOneBuilding(M,L,b,lit,near,tag){
+  const q=M.rec,e=emitLevel,t=toneLevel,m=matLevel;M.rec=L;camFree=true;recTag=tag;
+  try{intoMesh(M,()=>drawBuilding(b,CAMFREE,lit,near));}finally{M.rec=q;camFree=false;recTag=0;recFace=0;emitLevel=e;toneLevel=t;matLevel=m;}
+}
+// the same polygon in two recordings (shades compared by their normal and factor, not their marker)
+function recSame(M,A,i,B){
+  if(A[i].length!==B[i].length)return false;
+  for(let s=1;s<REC_SLOTS-1;s++){
+    const a=A[i+s],b=B[i+s];if(a===b)continue;
+    if(s===2&&a<0&&b<0){const qa=(-a-1)*3,qb=(-b-1)*3,N=M.normals;if(N[qa]===N[qb]&&N[qa+1]===N[qb+1]&&N[qa+2]===N[qb+2]&&(M.factors[qa/3]??1)===(M.factors[qb/3]??1))continue;return false;}
+    if(s===1&&typeof a!=='string'&&typeof b!=='string'&&a.length===b.length&&a.every((v,k)=>v===b[k]))continue;
+    return false;
+  }
+  const P=A[i],Q=B[i];for(let k=0;k<P.length;k++){const p=P[k],q=Q[k];if(p.x!==q.x||p.y!==q.y||p.z!==q.z||p.u!==q.u||p.v!==q.v)return false;}
+  return true;
+}
+function recordBuildingMesh(M,b,objs,near){
+  const i=objs.length;
+  objs.push({cx:b.x+b.w/2,cy:b.y+b.h/2,flags:b.part?OBJ_PART|(b.w*b.h<1600?OBJ_SMALL:0):b.house?OBJ_HOUSE:0});
+  {
+    const tag=i<<8|(near?OBJ_NEAR:OBJ_FAR),D=[],Nt=[];
+    recOneBuilding(M,D,b,false,near,tag);recOneBuilding(M,Nt,b,true,near,tag);
+    const same=[],aligned=D.length===Nt.length;
+    for(let j=0;j<D.length;j+=REC_SLOTS){const sm=aligned&&recSame(M,D,j,Nt);same.push(sm);for(let k=0;k<REC_SLOTS;k++)M.rec.push(k===11&&!sm?D[j+k]|OBJ_DAY:D[j+k]);}
+    for(let j=0;j<Nt.length;j+=REC_SLOTS){if(same[j/REC_SLOTS])continue;for(let k=0;k<REC_SLOTS;k++)M.rec.push(k===11?Nt[j+k]|OBJ_NIGHT:Nt[j+k]);}
+  }
+}
+// some more of a chunk's near or far mesh; true when it is done
+function bldWork(C,which,until){
+  const J=C[which]||(C[which]={done:false,mesh:null,i:0,M:{rec:[],normals:[0,0,1],factors:[]},objs:[]});
+  while(J.i<C.mb.length){recordBuildingMesh(J.M,C.mb[J.i++],J.objs,which==='near');if(performance.now()>=until&&J.i<C.mb.length)return false;}
+  J.mesh=J.M.rec.length?GLR.meshCreate(packMesh(J.M.rec,J.M.normals,C.x,C.y,rgbaColor,J.M.factors,J.objs),true):null;
+  J.done=true;J.M=J.objs=null;return true;
+}
+function drawBuildingChunks(c,lit,tNow){
+  const R=Math.max(DRAW_FAR,farReach),todo=[],hide=[],ok=B=>B&&B.done;
+  for(const L of BLD_UNITS.values())for(const C of L){
+    const dmin=Math.hypot(Math.max(C.x-c.x,0,c.x-C.x-CHUNK),Math.max(C.y-c.y,0,c.y-C.y-CHUNK));
+    if(C.near&&dmin>BLD_NEAR_KEEP)bldDrop(C,'near');
+    if(C.far&&dmin>DRAW_FAR+C.rad+BLD_KEEP)bldDrop(C,'far');
+    if(dmin>R+C.rad)continue;
+    C.dmin=dmin;C.view=inFrustumFar(C.x+CHUNK/2,C.y+CHUNK/2,CHUNK*.71+C.rad,R+C.rad);
+    const wantFar=dmin<DRAW_FAR+C.rad,wantNear=dmin<BLD_NEAR;
+    if(wantFar&&!ok(C.far))todo.push([C,'far']);
+    if(wantNear&&!ok(C.near))todo.push([C,'near']);
+    if(!C.view)continue;
+    for(const b of C.cpu)drawBuildingAt(b,c,lit,tNow,false);
+    // drawn from meshes only when it has all the detail it shows (near detail within 1500)
+    const ready=!wantFar||ok(C.far)&&(dmin>=1500||ok(C.near));
+    if(!ready){for(const b of C.mb)drawBuildingAt(b,c,lit,tNow,false);continue;}
+    if(wantFar){
+      const near=Math.hypot(dmin,Math.max(0,c.z-C.top))<400,uf=unitFade(C.u,tNow);
+      if(C.far.mesh)GLR.objMesh(C.far.mesh,near,lit,DRAW_FAR,uf);
+      if(dmin<1500&&C.near.mesh)GLR.objMesh(C.near.mesh,near,lit,DRAW_FAR,uf);
+    }
+    for(const b of dmin<1500?C.mb:C.fx){
+      // the camera over, in or by its footprint, under the awnings and cornices (its chunk is by centre, so it may be the next one): the mesh
+      // would show its walls from inside, so the old way
+      if(dmin<=C.rad&&hide.length<4&&c.x>b.x-24&&c.x<b.x+b.w+24&&c.y>b.y-24&&c.y<b.y+b.h+24){hide.push(b.x+b.w/2,b.y+b.h/2);drawBuildingAt(b,c,lit,tNow,false);}
+      else drawBuildingAt(b,c,lit,tNow,true);
+    }
+  }
+  GLR.objHide(hide);
+  bldTodo=todo.length;
+  if(todo.length){
+    const pri=([C,w])=>C.dmin+(C.view?0:20000)+(w==='near'?0:300);
+    todo.sort((a,b)=>pri(a)-pri(b));
+    const until=performance.now()+BLD_MS;
+    for(const[C,w]of todo){const done=bldWork(C,w,until);if(done)bldTodo--;if(!done||performance.now()>=until)break;}
+  }
+}
+// One building as drawObjects draws it (meshed: its mesh is drawn, so only what the mesh can't hold).
+function drawBuildingAt(b, c, lit, tNow, meshed) {
+  const x = b.x + b.w / 2, y = b.y + b.h / 2, rad = Math.max(b.w, b.h), d2 = (x - c.x) ** 2 + (y - c.y) ** 2, u = b._u, town = !!(u && u.S), uf = unitFade(u, tNow);
+  const bigFar = b.top - b.base > 55 || b.w * b.h > 9000, draw = meshed ? drawBuildingExtras : drawBuilding;
+  if (b.turbine) { if (d2 <= DRAW_FAR * DRAW_FAR && inFrustum(x, y, W.TURBINE.blade)) drawModel(b, c, env.night > .3, true); return; }   // past DRAW_FAR: drawFarTurbines
+  if (b.kind === 'pier') { if (d2 <= RAIL_PIER_NEAR * RAIL_PIER_NEAR && inFrustum(x, y, 140)) drawModel(b, c, env.night > .3, true); return; }   // past that: drawRail's far piers
+  if (d2 > (DRAW_FAR + rad) ** 2) {
+    // a town's blocks out here are drawn by drawFarTowns from its far record; country buildings here
+    if (!town && farReach > DRAW_FAR && bigFar && d2 < farReach * farReach && inFrustumFar(x, y, rad, farReach) && doorOpen(0, uf)) { drawFarBlock(b); doorClose(); }
+    return;
+  }
+  if (!inFrustum(x, y, rad)) return;
+  // Distance detail, faded rather than switched: the screen door gives the detail [0,kd), its far
+  // block [kd,top) and the town's far record (drawFarTowns) the rest, so they never double up.
+  const d = Math.sqrt(d2), near = uf * farBand(d);
+  if (b.part) {   // small parcel buildings drop out
+    const lim = b.w * b.h < 1600 ? 1500 : 2400, k = uf * (1 - smooth01((d - lim + 300) / 300));
+    if (doorOpen(0, k)) { draw(b, c, lit, d2 < 1500 * 1500); doorClose(); }
+    return;
+  }
+  // models and then houses become blocks over the last sixth of their range
+  if (b.model === 'stack' || b.model === 'flare') STACK_SRC(b, x, y);   // its smoke or flame, whichever way it's drawn
+  const swap = INDUSTRY_MODELS.has(b.model) ? 4000 : b.model && b.model !== 'church' && b.model !== 'steeple' ? 1000 : b.house ? 3200 : 0;
+  const kd = swap ? near * (1 - smooth01((d - swap * .84) / (swap * .16))) : near, top = town || !bigFar ? near : uf;
+  if (doorOpen(0, kd)) draw(b, c, lit, d2 < 1500 * 1500);
+  if ((swap || !town) && doorOpen(kd, top)) drawFarBlock(b);
+  doorClose();
+}
 function drawObjects(c) {
   const night = env.night > .3, lit = night && gridK > .5, dist2 = (x, y) => (x - c.x) ** 2 + (y - c.y) ** 2;   // lit: night AND the grid is up (lamps, signs, shopfronts)
   const tNow = performance.now();
-  for (const b of visible('buildings', buildings, Math.max(DRAW_FAR, farReach), posBox)) {
-    const x = b.x + b.w / 2, y = b.y + b.h / 2, rad = Math.max(b.w, b.h), d2 = dist2(x, y), u = b._u, town = !!(u && u.S), uf = unitFade(u, tNow);
-    const bigFar = b.top - b.base > 55 || b.w * b.h > 9000;
-    if (b.turbine) { if (d2 <= DRAW_FAR * DRAW_FAR && inFrustum(x, y, W.TURBINE.blade)) drawModel(b, c, night, true); continue; }   // past DRAW_FAR: drawFarTurbines
-    if (b.kind === 'pier') { if (d2 <= RAIL_PIER_NEAR * RAIL_PIER_NEAR && inFrustum(x, y, 140)) drawModel(b, c, night, true); continue; }   // past that: drawRail's far piers
-    if (d2 > (DRAW_FAR + rad) ** 2) {
-      // a town's blocks out here are drawn by drawFarTowns from its far record; country buildings here
-      if (!town && farReach > DRAW_FAR && bigFar && d2 < farReach * farReach && inFrustumFar(x, y, rad, farReach) && doorOpen(0, uf)) { drawFarBlock(b); doorClose(); }
-      continue;
-    }
-    if (!inFrustum(x, y, rad)) continue;
-    // Distance detail, faded rather than switched: the screen door gives the detail [0,kd), its far
-    // block [kd,top) and the town's far record (drawFarTowns) the rest, so they never double up.
-    const d = Math.sqrt(d2), near = uf * farBand(d);
-    if (b.part) {   // small parcel buildings drop out
-      const lim = b.w * b.h < 1600 ? 1500 : 2400, k = uf * (1 - smooth01((d - lim + 300) / 300));
-      if (doorOpen(0, k)) { drawBuilding(b, c, lit, d2 < 1500 * 1500); doorClose(); }
-      continue;
-    }
-    // models and then houses become blocks over the last sixth of their range
-    if (b.model === 'stack' || b.model === 'flare') STACK_SRC(b, x, y);   // its smoke or flame, whichever way it's drawn
-    const swap = INDUSTRY_MODELS.has(b.model) ? 4000 : b.model && b.model !== 'church' && b.model !== 'steeple' ? 1000 : b.house ? 3200 : 0;
-    const kd = swap ? near * (1 - smooth01((d - swap * .84) / (swap * .16))) : near, top = town || !bigFar ? near : uf;
-    if (doorOpen(0, kd)) drawBuilding(b, c, lit, d2 < 1500 * 1500);
-    if ((swap || !town) && doorOpen(kd, top)) drawFarBlock(b);
-    doorClose();
-  }
-  for (const t of visible('trees', trees, 6800, posXY)) { const d2 = dist2(t.x, t.y); if (inFrustum(t.x, t.y, 90) && d2 < 6800 * 6800 && doorOpen(0, unitFade(t._u, tNow) * (1 - smooth01((Math.sqrt(d2) - 6000) / 800)))) drawTree(t, c, d2); }
-  doorClose();
+  if (GLR && groundMeshes && bldMeshes) drawBuildingChunks(c, lit, tNow);
+  else for (const b of visible('buildings', buildings, Math.max(DRAW_FAR, farReach), posBox)) drawBuildingAt(b, c, lit, tNow, false);
+  drawTrees(c, tNow);
   // lamps hand over to the far layer's points of light from 3600 out
   { const tt = sigTime(), vl = visible('lamps', lamps, 4200, posXY); for (let i = 0; i < vl.length; i++) { const l = vl[i], d2 = dist2(l.x, l.y); if (!inFrustum(l.x, l.y, 70) || d2 > 4200 * 4200 || !doorOpen(0, unitFade(l._u, tNow) * (1 - smooth01((Math.sqrt(d2) - 3600) / 600)))) continue; const lp = l.pid !== undefined ? W.propOf(l.pid) : null, k = lp && knockOf(lp.id); if (k) drawProp(lp, propPose(lp, k, tt), lit); else drawLamp(l, c, lit); } }
   doorClose();
@@ -5421,7 +5605,7 @@ function setupRenderer() {
   // gone. Nothing is drawn until the browser gives graphics back, then a fresh renderer takes over.
   const cv = GLR.canvas;
   cv.addEventListener('webglcontextlost', e => { e.preventDefault(); gfxLost = true; console.warn('[gl] graphics context lost'); });
-  cv.addEventListener('webglcontextrestored', () => { GROUND.lost(); farGPULost(); farGroundReset(true); setupRenderer(); gfxLost = false; console.info('[gl] graphics context restored'); });
+  cv.addEventListener('webglcontextrestored', () => { GROUND.lost(); farGPULost(); treeGPULost(); bldGPULost(); farGroundReset(true); setupRenderer(); gfxLost = false; console.info('[gl] graphics context restored'); });
 }
 // ===========================================================================
 // INTERIORS (v20.0; in 3D since v20.1): inside a building, an isometric cutaway. The rooms are
@@ -6498,7 +6682,7 @@ function perfFrame(raw, stream, simMs, rend, all) {
   perfEl.textContent = `${(1000 / Math.max(1, avg('raw'))).toFixed(0)} fps   frame ${f(avg('raw'))} ms (worst ${mx('raw').toFixed(0)})\n` +
     `cpu   ${f(avg('all'))}  worst ${f(mx('all'))}\nsim   ${f(avg('sim'))}  stream ${f(avg('stream'))} (worst ${mx('stream').toFixed(0)})\n` +
     `draw  ${f(avg('render'))}  ground ${f(avg('ground'))}  far ${f(avg('far'))}  objects ${f(avg('objects'))}  gpu-sync ${f(avg('finish'))}\n` +
-    `${(r.tris / 1000).toFixed(1)}k tris  scale ${glScale.toFixed(2)}\nmeshes ${GLR.meshes.drawn} of ${GLR.meshes.n}  ${(GLR.meshes.bytes / 1048576).toFixed(1)} MB  to build ${GROUND.info.pending}\nfar blocks ${GLR.instances.blocks} in ${GLR.instances.drawn} calls  ${(GLR.instances.bytes / 1048576).toFixed(1)} MB   F3 hides this`;
+    `${(r.tris / 1000).toFixed(1)}k tris  scale ${glScale.toFixed(2)}\nmeshes ${GLR.meshes.drawn} of ${GLR.meshes.n}  ${(GLR.meshes.bytes / 1048576).toFixed(1)} MB  to build ${GROUND.info.pending}\nfar blocks ${GLR.instances.blocks} in ${GLR.instances.drawn} calls  ${(GLR.instances.bytes / 1048576).toFixed(1)} MB\ntree cards ${GLR.treeInfo.trees} in ${GLR.treeInfo.drawn} tiles  ${(GLR.treeInfo.bytes / 1048576).toFixed(1)} MB  to pack ${treeTodo}\nbuilding chunks to build ${bldTodo}   F3 hides this`;
 }
 
 // ===========================================================================
@@ -6552,5 +6736,5 @@ requestAnimationFrame(frame);
 // Exposed for automated play-tests and debugging in the console.
 let stepDt = 1 / 30;
 window.__pmRP = () => remotePlayers.values();   // (the test harness: who else is about)
-window.__pm = { get consoleUI() { return consoleUI; }, get waveU() { return waveU; }, get haroldPed() { return haroldPed; }, turnTile, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR ? GLR.postInfo : 'software'; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, set meshes(v) { groundMeshes = !!v; }, set farInst(v) { farInst = !!v; }, get ground() { return { ...GROUND.info, buffers: GLR.meshes.n, drawn: GLR.meshes.drawn, mb: +(GLR.meshes.bytes / 1048576).toFixed(1) }; }, clearGroundWorst() { GROUND.clearWorst(); }, get farGPU() { const I = GLR.instances; return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, blocks: I.blocks, records: FAR_GPU.size }; }, loseContext() { GLR.loseContext(); }, get gfxLost() { return gfxLost; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR ? GLR.triangles : 0; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
+window.__pm = { get consoleUI() { return consoleUI; }, get waveU() { return waveU; }, get haroldPed() { return haroldPed; }, turnTile, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR ? GLR.postInfo : 'software'; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, set meshes(v) { groundMeshes = !!v; }, set farInst(v) { farInst = !!v; }, set treeInst(v) { treeInst = !!v; }, set bldMeshes(v) { bldMeshes = !!v; }, get bldGPU() { let chunks = 0, far = 0, near = 0, bytes = 0; for (const L of BLD_UNITS.values()) for (const C of L) { chunks++; for (const k of ['far', 'near']) { const B = C[k]; if (B && B.done) { if (k === 'far') far++; else near++; if (B.mesh) bytes += B.mesh.bytes; } } } return { chunks, far, near, pending: bldTodo, mb: +(bytes / 1048576).toFixed(1) }; }, get treeGPU() { const I = GLR.treeInfo; let tiles = 0, packed = 0; for (const L of TREE_UNITS.values()) for (const T of L) { tiles++; if (T.pk) packed++; } return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, trees: I.trees, tiles, packed, pending: treeTodo }; }, get ground() { return { ...GROUND.info, buffers: GLR.meshes.n, drawn: GLR.meshes.drawn, mb: +(GLR.meshes.bytes / 1048576).toFixed(1) }; }, clearGroundWorst() { GROUND.clearWorst(); }, get farGPU() { const I = GLR.instances; return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, blocks: I.blocks, records: FAR_GPU.size }; }, loseContext() { GLR.loseContext(); }, get gfxLost() { return gfxLost; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR ? GLR.triangles : 0; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
 })();

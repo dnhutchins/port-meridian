@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { packMesh, MESH_STRIDE } from '../src/mesh.js';
+import { packMesh, MESH_STRIDE, MESH_OBJ_STRIDE, OBJ_NEAR, OBJ_NIGHT, OBJ_HOUSE } from '../src/mesh.js';
 import { createGroundChunks, bandAt, BAND_EDGES, BAND_DIST, CHUNK } from '../src/ground-chunks.js';
 
 const rgba = s => Array.isArray(s) ? s : [200, 100, 50, s === 'faint' ? .5 : 1];
@@ -26,7 +26,7 @@ function world(cost = 0) {
 
 test('mesh packing: positions relative to the corner, opaque first, normals and plain shades kept', () => {
   const tex = { glIndex: 5, mips: [{}] };
-  const rec = [quad(1e6 + 3, -2e6), 'faint', 1, null, 9, 1, 1, 0, 0, 1, quad(1e6, -2e6, 7), 'solid', -2, tex, 5, 2, 2, 0, 0, 1];
+  const rec = [quad(1e6 + 3, -2e6), 'faint', 1, null, 9, 1, 1, 0, 0, 1, 0, 0, quad(1e6, -2e6, 7), 'solid', -2, tex, 5, 2, 2, 0, 0, 1, 0, 0];
   const m = packMesh(rec, [0, 0, 1, 1, 0, 0], 1e6, -2e6, rgba), f = new Float32Array(m.verts.buffer), i32 = new Int32Array(m.verts.buffer), at = v => v * MESH_STRIDE / 4;
   assert.equal(m.opaque, 6); assert.equal(m.trans, 6);
   assert.deepEqual([...m.idx], [4, 5, 6, 4, 6, 7, 0, 1, 2, 0, 2, 3]);   // the see-through quad came first but is drawn last
@@ -36,7 +36,21 @@ test('mesh packing: positions relative to the corner, opaque first, normals and 
   assert.equal(i32[8] >> 30, 1, 'a plain shade is flagged'); assert.equal(i32[at(4) + 8] & 1023, 511, 'normal x = 1'); assert.equal(i32[at(4) + 8] >> 30, 0);
   assert.equal(f[9], 9); assert.equal(f[at(4) + 9], 5);
   assert.deepEqual(m.box, [0, 0, 0, 13, 10, 7]);
-  assert.throws(() => packMesh([quad(0, 0), 'solid', -1.5, null, 0, 1, 1, 0, 0, 1], [0, 0, 1], 0, 0, rgba), /shade/);
+  assert.throws(() => packMesh([quad(0, 0), 'solid', -1.5, null, 0, 1, 1, 0, 0, 1, 0, 0], [0, 0, 1], 0, 0, rgba), /shade/);
+});
+
+test('mesh packing (v21.6): emit, tone and material levels, scaled shades, and building tags', () => {
+  // state: emit 200, tone 5<<3, material 4; the shade is normal 1 times .5 (a darker plinth)
+  const rec = [quad(10, 20), 'solid', -2, null, 0, 1, 1, 0, 0, 1, 200 | (5 << 3) << 8 | 4 << 16, 1 << 8 | OBJ_NEAR | OBJ_NIGHT];
+  const objs = [{ cx: 0, cy: 0, flags: 0 }, { cx: 15, cy: 26, flags: OBJ_HOUSE }];
+  const m = packMesh(rec, [0, 0, 1, 1, 0, 0], 10, 20, rgba, [undefined, .5], objs), f = new Float32Array(m.verts.buffer);
+  assert.equal(m.verts.byteLength, 4 * MESH_OBJ_STRIDE);
+  assert.deepEqual([...m.verts.slice(20, 23)], [100, 50, 25], 'the colour carries the factor');
+  assert.equal(m.verts[26], 200); assert.equal(m.verts[28], 4); assert.equal(m.verts[29], 5 << 3);
+  assert.deepEqual([f[10], f[11]], [5, 6], 'the building centre, from the corner');
+  assert.equal(m.verts[48], OBJ_NEAR | OBJ_NIGHT | OBJ_HOUSE);
+  // a ground mesh (no objs) keeps its 40-byte vertices
+  assert.equal(packMesh(rec, [0, 0, 1, 1, 0, 0], 10, 20, rgba).verts.byteLength, 4 * MESH_STRIDE);
 });
 
 test('detail bands sit inside the distances the road pieces use, and do not flap at an edge', () => {
