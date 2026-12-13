@@ -1,6 +1,6 @@
 # Renderer design: keep the static world on the GPU
 
-Status: **approved 2026-12-12; step 1 (the ground) is built in v21.4**, the rest isn't yet. Measured on v21.3 plus the near-plane fix (`73ff828`).
+Status: **approved 2026-12-12; step 1 (the ground) is built in v21.4, step 2 (far towns) in v21.5**, the rest isn't yet. Measured on v21.3 plus the near-plane fix (`73ff828`).
 
 ## The problem
 
@@ -47,6 +47,8 @@ Each step is a release that can ship alone. The old path stays behind a debug sw
 **Step 1 (v21.4): the ground.** Chunks, shader lighting, per-pixel offset and context recovery, then terrain and roads. Within 880 m of downtown that's 10,738 road pieces: 235,000 triangles at full detail, 22,000 at the furthest level, with full detail only needed for the nearest few hundred pieces. Estimated at about 20 MB there even at full detail throughout. Up to about 5 ms saved downtown and driving. It goes first because it proves every hard part.
 
 **Step 2 (v21.5): far towns.** One box drawn thousands of times with per-building data (position, size, style, tone, colours). Port Meridian's core is 6,934 blocks and 5,995 lamps, roughly half a megabyte. The size and distance tests move to the vertex shader. Far terrain and far streets come along. The biggest win when flying: up to about 12 ms for the towns alone.
+
+   *Built (v21.5):* four shapes (box, house with its ridge either way, round tank; a setback tower is two boxes), one call per shape per 4 km tile of a record, and the CPU only works out how many of each tile's blocks (kept largest first) are big enough to send. Street lamps are instances too. Far terrain is meshes in blocks of 16×16 of each ring's cells, far highways in 11.2 km blocks and a record's streets one mesh per tile, all cut to their ring per pixel; ground meshes gained an inner cut and a screen-door range per draw for this. `__pm.farInst = false` draws all of it the old way.
 
 **Step 3 (v21.6): trees and near buildings.** Trees as instances of a few dozen shapes, with today's distance versions kept. Near buildings join the chunks (about 144 triangles each, up to double once faces are no longer dropped by camera side). Up to about 9 ms downtown. The most work, because the building code decides a lot by camera position and needs a camera-free mode.
 

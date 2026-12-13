@@ -26,6 +26,7 @@ import { packMesh } from './mesh.js';
 import { createGroundChunks, CHUNK } from './ground-chunks.js';
 import { buildMaterials } from './textures.js';
 import { farTownData } from './far-data.js';
+import { packFarItems, countAtLeast } from './far-instances.js';
 
 (() => {
 'use strict';
@@ -1023,30 +1024,98 @@ const FAR_RINGS=[[700,DRAW_FAR-500,17000],[1400,16000,29000],[2800,27500,45000],
 function farHeight(x,y){const k=x*1e-3*100003+y*1e-3;let h=farH.get(k);if(h===undefined){if(farH.size>120000)farH.clear();h=terrainHeight(x,y)-4;farH.set(k,h);}return h;}
 function drawFarTerrain(c){
   if(farReach<DRAW_FAR+300)return;
-  for(const[S,r0,r1]of FAR_RINGS){
+  const mesh=GLR&&groundMeshes&&farInst;
+  for(let k=0;k<FAR_RINGS.length;k++){
+    const[S,r0,r1]=FAR_RINGS[k];
     if(r0>farReach)break;
-    const R=Math.min(r1,farReach+S),x0=Math.floor((c.x-R)/S)*S,y0=Math.floor((c.y-R)/S)*S;
-    for(let x=x0;x<c.x+R;x+=S)for(let y=y0;y<c.y+R;y+=S){
-      const mx=x+S/2,my=y+S/2,d=Math.hypot(mx-c.x,my-c.y);
-      if(d<r0||d>R||!inFrustumFar(mx,my,S,R))continue;
-      const a={x,y,z:farHeight(x,y)},b={x:x+S,y,z:farHeight(x+S,y)},dd={x,y:y+S,z:farHeight(x,y+S)},e={x:x+S,y:y+S,z:farHeight(x+S,y+S)},h=(a.z+b.z+dd.z+e.z)*.25;
-      terrainTri(a,b,e,terrainColor(h,mx,my));terrainTri(a,e,dd,terrainColor(h+4,mx+50,my+30));
-    }
+    const R=Math.min(r1,farReach+S);
+    if(mesh){farGroundRing(c,k,S,r0,R);continue;}
+    farTerrainCells(c,S,r0,R,c.x-R,c.y-R,c.x+R,c.y+R);
   }
 }
+// the ring's cells whose middles lie between r0 and R and in [x0,x1)×[y0,y1)
+function farTerrainCells(c,S,r0,R,x0,y0,x1,y1){
+  const gx0=Math.floor(Math.max(x0,c.x-R)/S)*S,gy0=Math.floor(Math.max(y0,c.y-R)/S)*S,gx1=Math.min(x1,c.x+R),gy1=Math.min(y1,c.y+R);
+  for(let x=gx0;x<gx1;x+=S)for(let y=gy0;y<gy1;y+=S){
+    const mx=x+S/2,my=y+S/2,d=Math.hypot(mx-c.x,my-c.y);
+    if(d<r0||d>R||!inFrustumFar(mx,my,S,R))continue;
+    farCell(x,y,S);
+  }
+}
+function farCell(x,y,S){
+  const a={x,y,z:farHeight(x,y)},b={x:x+S,y,z:farHeight(x+S,y)},dd={x,y:y+S,z:farHeight(x,y+S)},e={x:x+S,y:y+S,z:farHeight(x+S,y+S)},h=(a.z+b.z+dd.z+e.z)*.25,mx=x+S/2,my=y+S/2;
+  terrainTri(a,b,e,terrainColor(h,mx,my));terrainTri(a,e,dd,terrainColor(h+4,mx+50,my+30));
+}
+// (v21.5) The far ground as GPU meshes: each ring of far terrain in blocks of 16×16 of its cells, and the
+// highways' far strips in blocks of FAR_HW_BLOCK, built once (a few a frame, nearest first) and cut to
+// their ring per pixel. A block not built yet is drawn the old way.
+const FAR_BLOCK_CELLS=16,FAR_HW_BLOCK=11200,FAR_GROUND=new Map(),FAR_GROUND_MS=2;
+let farGroundBuilt=0,farGroundSpent=0,farGroundHQ=true;
+function farBlockMesh(key,ox,oy,record){
+  let B=FAR_GROUND.get(key);
+  if(B){B.used=frameNo;return B.mesh;}
+  if(farGroundSpent>=FAR_GROUND_MS)return undefined;   // not this frame
+  const t0=performance.now(),M={rec:[],normals:[0,0,1]};
+  intoMesh(M,record);
+  FAR_GROUND.set(key,B={mesh:M.rec.length?GLR.meshCreate(packMesh(M.rec,M.normals,ox,oy,rgbaColor)):null,used:frameNo});
+  farGroundSpent+=performance.now()-t0;farGroundBuilt++;
+  return B.mesh;
+}
+function farGroundRing(c,k,S,r0,R){
+  const BS=S*FAR_BLOCK_CELLS,bx0=Math.floor((c.x-R)/BS),by0=Math.floor((c.y-R)/BS),bx1=Math.floor((c.x+R)/BS),by1=Math.floor((c.y+R)/BS),todo=[];
+  for(let bx=bx0;bx<=bx1;bx++)for(let by=by0;by<=by1;by++){
+    const x=bx*BS,y=by*BS,cx=x+BS/2,cy=y+BS/2,near=Math.hypot(Math.max(0,Math.abs(c.x-cx)-BS/2),Math.max(0,Math.abs(c.y-cy)-BS/2)),far=Math.hypot(Math.abs(c.x-cx)+BS/2,Math.abs(c.y-cy)+BS/2);
+    if(near>R+S||far<r0-S||!inFrustumFar(cx,cy,BS*.71,R))continue;
+    todo.push([near,bx,by,x,y]);
+  }
+  todo.sort((a,b)=>a[0]-b[0]);
+  for(const[,bx,by,x,y]of todo){
+    const M=farBlockMesh(`t${k}:${bx}:${by}`,x,y,()=>{for(let i=0;i<FAR_BLOCK_CELLS;i++)for(let j=0;j<FAR_BLOCK_CELLS;j++)farCell(x+i*S,y+j*S,S);});
+    if(M===undefined)farTerrainCells(c,S,r0,R,x,y,x+BS,y+BS);
+    else if(M)GLR.mesh(M,false,R+S*.5,r0-S*.5);
+  }
+}
+function farGroundFrame(){
+  farGroundSpent=0;
+  if(highQuality!==farGroundHQ){farGroundHQ=highQuality;for(const[k,B]of FAR_GROUND)if(k[0]==='t'){if(B.mesh)GLR.meshFree(B.mesh);FAR_GROUND.delete(k);}}   // (ground textures switched)
+  if(frameNo%240===0)for(const[k,B]of FAR_GROUND)if(frameNo-B.used>600){if(B.mesh)GLR.meshFree(B.mesh);FAR_GROUND.delete(k);}
+}
+function farGroundReset(lost){if(!lost&&GLR)for(const B of FAR_GROUND.values())if(B.mesh)GLR.meshFree(B.mesh);FAR_GROUND.clear();}
 // Highways and country roads as plain strips, so you can follow them to the next town.
 function drawFarRoads(c){
   if(farReach<DRAW_FAR+300)return;
-  const R=farReach,col=rgbaColor('#4b4f52'),mul=shadeN(0,0,1);
-  for(const H of W.highwaysNear({x:c.x-R,y:c.y-R,w:2*R,h:2*R},0)){
+  const R=farReach;
+  if(GLR&&groundMeshes&&farInst){   // (v21.5) in blocks, every point (see farGroundRing)
+    const BS=FAR_HW_BLOCK,bx0=Math.floor((c.x-R)/BS),by0=Math.floor((c.y-R)/BS),bx1=Math.floor((c.x+R)/BS),by1=Math.floor((c.y+R)/BS),todo=[];
+    for(let bx=bx0;bx<=bx1;bx++)for(let by=by0;by<=by1;by++){
+      const x=bx*BS,y=by*BS,cx=x+BS/2,cy=y+BS/2,near=Math.hypot(Math.max(0,Math.abs(c.x-cx)-BS/2),Math.max(0,Math.abs(c.y-cy)-BS/2)),far=Math.hypot(Math.abs(c.x-cx)+BS/2,Math.abs(c.y-cy)+BS/2);
+      if(near>R||far<DRAW_FAR-400||!inFrustumFar(cx,cy,BS*.71,R))continue;
+      todo.push([near,bx,by,x,y]);
+    }
+    todo.sort((a,b)=>a[0]-b[0]);
+    for(const[,bx,by,x,y]of todo){
+      const M=farBlockMesh(`h${bx}:${by}`,x,y,()=>farRoadStrips(null,Infinity,x,y,x+BS,y+BS));
+      if(M===undefined)farRoadStrips(c,R,x,y,x+BS,y+BS);
+      else if(M)GLR.mesh(M,false,R,DRAW_FAR-400);
+    }
+    return;
+  }
+  farRoadStrips(c,R,c.x-R,c.y-R,c.x+R,c.y+R);
+}
+// Far strips of the highways with their segments' middles in [x0,x1)×[y0,y1). With a camera c: coarser
+// with distance and only what's in view between DRAW_FAR-400 and R; without (a mesh): every point.
+function farRoadStrips(c,R,x0,y0,x1,y1){
+  const col=rgbaColor('#4b4f52'),mul=shadeN(0,0,1);
+  for(const H of W.highwaysNear({x:x0,y:y0,w:x1-x0,h:y1-y0},0)){
     if(H.ramp)continue;
     for(const lo of H.ist?[-W.IST.off,W.IST.off]:[0]){   // (an interstate: its two carriageways)
     const P=H.pts,n=P.length,hw=H.ist?W.IST.cw*.5:H.width*.5;
     let k=0;while(k<n-1){
-      const a=P[k],d=Math.hypot(a.x-c.x,a.y-c.y),step=Math.max(1,Math.min(24,Math.floor(d/1400)));
+      const a=P[k],step=c?Math.max(1,Math.min(24,Math.floor(Math.hypot(a.x-c.x,a.y-c.y)/1400))):1;
       const j=Math.min(n-1,k+step),b=P[j];k=j;
-      const mx=(a.x+b.x)/2,my=(a.y+b.y)/2,dm=Math.hypot(mx-c.x,my-c.y);
-      if(dm<DRAW_FAR-400||dm>R||!inFrustumFar(mx,my,Math.hypot(b.x-a.x,b.y-a.y),R))continue;
+      const mx=(a.x+b.x)/2,my=(a.y+b.y)/2;
+      if(mx<x0||mx>=x1||my<y0||my>=y1)continue;
+      if(c){const dm=Math.hypot(mx-c.x,my-c.y);if(dm<DRAW_FAR-400||dm>R||!inFrustumFar(mx,my,Math.hypot(b.x-a.x,b.y-a.y),R))continue;}
       const l=Math.hypot(b.x-a.x,b.y-a.y)||1,ux=-(b.y-a.y)/l,uy=(b.x-a.x)/l,nx=ux*hw,ny=uy*hw,za=farHeight(a.x,a.y)+7,zb=farHeight(b.x,b.y)+7,ox=ux*lo,oy=uy*lo;
       worldPolyT([{x:a.x+ox+nx,y:a.y+oy+ny,z:za},{x:b.x+ox+nx,y:b.y+oy+ny,z:zb},{x:b.x+ox-nx,y:b.y+oy-ny,z:zb},{x:a.x+ox-nx,y:a.y+oy-ny,z:za}],col,mul,null,3);
     }
@@ -1455,6 +1524,27 @@ function farRecord(data,at){
   const lampT=new Uint8Array(data.lamps.length/4);for(let i=0;i<lampT.length;i++)lampT[i]=lampType(data.lamps[i*4],data.lamps[i*4+1],data.lamps[i*4+3]);
   return{key:data.key,items,stacks,lamps:data.lamps,lampT,roads:data.roads,tiles:tileList,beacons,crowns,ap,cx:(x0+x1)/2,cy:(y0+y1)/2,rad:Math.hypot(x1-x0,y1-y0)/2+60,at,used:at};
 }
+// (v21.5) A tile's blocks on the GPU (far-instances.js), made when first drawn and freed once its record
+// has gone (sweepFarGPU) or the graphics context was lost (farGPULost).
+const FAR_GPU=new Map();let farSweep=0,farInst=true;   // farInst: __pm.farInst=false draws them the old way (as does __pm.meshes=false)
+function farTileGPU(L,T){
+  if(!T.pack)T.pack=packFarItems(T.items,Math.floor(T.x0),Math.floor(T.y0));
+  T.gpu=GLR.instCreate(T.pack);farTrack(L,T);
+}
+function farLampGPU(L,T){
+  const n=T.lamps.length,buf=new ArrayBuffer(n*20),F=new Float32Array(buf),U=new Uint8Array(buf),ox=Math.floor(T.x0),oy=Math.floor(T.y0),Lp=L.lamps;
+  T.lamps.forEach((i,k)=>{const o=k*5,col=LAMP_RGB[L.lampT[i>>2]];F[o]=Lp[i]-ox;F[o+1]=Lp[i+1]-oy;F[o+2]=Lp[i+2];F[o+3]=hash3(i,L.items.length,5);U[k*20+16]=col[0];U[k*20+17]=col[1];U[k*20+18]=col[2];});
+  T.lampGPU=GLR.lampCreate(U);farTrack(L,T);
+}
+function farTrack(L,T){if(T.tracked)return;T.tracked=true;let list=FAR_GPU.get(L);if(!list)FAR_GPU.set(L,list=[]);list.push(T);}
+function sweepFarGPU(){
+  for(const[L,list]of FAR_GPU){
+    if(FAR_REC.get(L.key)===L||SKYLINE.get(L.key)===L)continue;
+    for(const T of list){if(T.gpu)GLR.instFree(T.gpu);if(T.lampGPU)GLR.instFree(T.lampGPU);if(T.streets)GLR.meshFree(T.streets);T.gpu=T.lampGPU=null;T.streets=undefined;T.tracked=false;}
+    FAR_GPU.delete(L);
+  }
+}
+function farGPULost(){for(const list of FAR_GPU.values())for(const T of list){T.gpu=T.lampGPU=null;T.streets=undefined;T.tracked=false;}FAR_GPU.clear();}
 function keepFarRecord(rec){
   FAR_REC.set(rec.key,rec);
   if(FAR_REC.size<=FAR_REC_MAX)return;
@@ -1465,7 +1555,7 @@ function keepFarRecord(rec){
 // and every town you have been to keeps its real record.
 let farWorker=null,farGen=0,farSeeded=-1,farDensity='full',farWantKey='',farWantAt=0,farMissing=0,farMs=0;
 function farReset(density){FAR_REC.clear();SKYLINE.clear();URB_K.clear();MOIST_Q.clear();TERR_REC.clear();CITY_STYLE.clear();glowAt=null;   // (all by place: a city built in the same page must not show the last one's ground or styles)
-  GROUND.reset();worldVer++;farGen++;farDensity=density||'full';farWantKey='';}
+  GROUND.reset();farGroundReset();worldVer++;farGen++;farDensity=density||'full';farWantKey='';}
 function farWorkerUp(){
   if(farWorker===null){
     try{
@@ -1527,13 +1617,43 @@ const FAR_BEACON=rgbaColor('#e0402f'),FAR_STREET=rgbaColor('#4f5356');
 // Draw one record. Its share of the screen door is [lo,hi) (a stand-in fading out has the top
 // part); when the town is loaded, the detailed world owns [0,near) of each block and each lamp
 // (near grows as you close in and as freshly loaded detail fades on), so nothing doubles up.
+// A far record tile's streets as strips: with a camera c, coarser with distance and only what's in reach
+// and view (and, the town loaded, outside DRAW_FAR-400); without, every point (for its mesh).
+function farStreets(T,c,R,ready){
+  for(const r of T.roads){
+    const P=r.pts,n=P.length/3,hw=r.w*.5;
+    for(let k=0;k<n-1;){
+      const ka=k,ax=P[k*3],ay=P[k*3+1],step=c?Math.max(1,Math.min(12,Math.floor(Math.hypot(ax-c.x,ay-c.y)/2500))):1,j=Math.min(n-1,k+step);
+      const bx=P[j*3],by=P[j*3+1],mx=(ax+bx)/2,my=(ay+by)/2,l=Math.hypot(bx-ax,by-ay)||1;k=j;
+      if(c){const dm=Math.hypot(mx-c.x,my-c.y);if((ready&&dm<DRAW_FAR-400)||dm>R||!inFrustumFar(mx,my,l,R))continue;}
+      const nx=-(by-ay)/l*hw,ny=(bx-ax)/l*hw,za=P[ka*3+2]+5,zb=P[j*3+2]+5;
+      worldPolyT([{x:ax+nx,y:ay+ny,z:za},{x:bx+nx,y:by+ny,z:zb},{x:bx-nx,y:by-ny,z:zb},{x:ax-nx,y:ay-ny,z:za}],FAR_STREET,shadeN(0,0,1),null,4);
+    }
+  }
+}
+// the tile's streets mesh: made when first wanted (within the far ground's time a frame; undefined until
+// then), null when it has none
+function farStreetMesh(L,T){
+  if(T.streets!==undefined)return T.streets;
+  farTrack(L,T);
+  if(farGroundSpent>=FAR_GROUND_MS)return undefined;
+  const t0=performance.now(),M={rec:[],normals:[0,0,1]},ox=Math.floor(T.x0),oy=Math.floor(T.y0);
+  intoMesh(M,()=>farStreets(T,null,0,false));
+  T.streets=M.rec.length?GLR.meshCreate(packMesh(M.rec,M.normals,ox,oy,rgbaColor)):null;
+  farGroundSpent+=performance.now()-t0;
+  return T.streets;
+}
 function drawFarRecord(L,c,R,lo,hi,ready,uf,lights){
   const share=hi-lo;
   for(const T of L.tiles){   // 4 km tiles: whole tiles out of reach or view are skipped
     const dt=Math.hypot(T.cx-c.x,T.cy-c.y);
     if(dt-T.rad>R||!inFrustumFar(T.cx,T.cy,T.rad,R))continue;
     const dmin=Math.max(1,dt-T.rad);
-    for(const f of T.items){
+    if(GLR&&groundMeshes&&farInst){   // (v21.5) the same tests, per block on the GPU: only how many are big enough is decided here
+      if(!T.gpu)farTileGPU(L,T);
+      const P=T.pack,thr=FAR_PX*dmin/frameFocal;
+      for(let g=0;g<P.groups.length;g++){const n=countAtLeast(P.groups[g].ms,thr);if(n)GLR.inst(T.gpu,g,n,P.ox,P.oy,lo,share,ready?uf:0,ready,R,DRAW_FAR);}
+    }else for(const f of T.items){
       if(f.m*frameFocal<FAR_PX*dmin)break;   // sorted by size: the rest are smaller still
       const d=Math.hypot(f.cx-c.x,f.cy-c.y),px=f.m*frameFocal/d;
       if(d>R+f.rad||px<FAR_PX)continue;
@@ -1543,23 +1663,21 @@ function drawFarRecord(L,c,R,lo,hi,ready,uf,lights){
       drawFarBox(f,c,px<6);
     }
     doorClose();
-    // streets: strips, coarser with distance
-    for(const r of T.roads){
-      if(ready&&dt+T.rad<DRAW_FAR-400)break;
-      const P=r.pts,n=P.length/3,hw=r.w*.5;
-      for(let k=0;k<n-1;){
-        const ka=k,ax=P[k*3],ay=P[k*3+1],d=Math.hypot(ax-c.x,ay-c.y),step=Math.max(1,Math.min(12,Math.floor(d/2500))),j=Math.min(n-1,k+step);
-        const bx=P[j*3],by=P[j*3+1],mx=(ax+bx)/2,my=(ay+by)/2,dm=Math.hypot(mx-c.x,my-c.y),l=Math.hypot(bx-ax,by-ay)||1;k=j;
-        if((ready&&dm<DRAW_FAR-400)||dm>R||!inFrustumFar(mx,my,l,R))continue;
-        const nx=-(by-ay)/l*hw,ny=(bx-ax)/l*hw,za=P[ka*3+2]+5,zb=P[j*3+2]+5;
-        if(doorOpen(lo,hi))worldPolyT([{x:ax+nx,y:ay+ny,z:za},{x:bx+nx,y:by+ny,z:zb},{x:bx-nx,y:by-ny,z:zb},{x:ax-nx,y:ay-ny,z:za}],FAR_STREET,shadeN(0,0,1),null,4);
-      }
+    // streets: strips, coarser with distance ((v21.5) or the tile's mesh, every point, cut per pixel)
+    if(!(ready&&dt+T.rad<DRAW_FAR-400)&&doorOpen(lo,hi)){
+      const M=GLR&&groundMeshes&&farInst?farStreetMesh(L,T):undefined;
+      if(M)GLR.mesh(M,false,R,ready?DRAW_FAR-400:0,dith1?dith0<<8|dith1:0);
+      else if(M===undefined)farStreets(T,c,R,ready);
     }
     doorClose();
     if(!lights)continue;
     // street lamps after dark (the real ones are drawn out to 4200, fading from 3600)
-    emitLevel=255;
     const Lp=L.lamps,lampPx=GLR?Math.max(1.1,1.15/glScale):1.1;   // at least one rendered pixel, whatever the resolution scale
+    if(GLR&&groundMeshes&&farInst){   // (v21.5) as instances, the same tests per lamp on the GPU
+      if(T.lamps.length){if(!T.lampGPU)farLampGPU(L,T);GLR.lamps(T.lampGPU,Math.floor(T.x0),Math.floor(T.y0),share,ready,uf,R,lampPx);}
+      continue;
+    }
+    emitLevel=255;
     for(const i of T.lamps){
       const x=Lp[i],y=Lp[i+1],d=Math.hypot(x-c.x,y-c.y);if(d>R||d<300)continue;
       const thin=d>6000?Math.pow(6000/d,.95):1;if(thin<1&&hash3(i,L.items.length,5)>thin)continue;   // far out, fewer
@@ -1604,6 +1722,7 @@ function drawFarTowns(c){
     if(rf<1)drawFarRecord(standinOf(S),c,R,rf,1,ready,uf,lights);
   }
   if(high)farWant(want);else farMissing=0;
+  if(GLR&&++farSweep>120){farSweep=0;sweepFarGPU();}
 }
 // ---- airports ------------------------------------------------------------------------------
 // An airport is drawn from its town's far record at every distance, the same rects near and far
@@ -5302,7 +5421,7 @@ function setupRenderer() {
   // gone. Nothing is drawn until the browser gives graphics back, then a fresh renderer takes over.
   const cv = GLR.canvas;
   cv.addEventListener('webglcontextlost', e => { e.preventDefault(); gfxLost = true; console.warn('[gl] graphics context lost'); });
-  cv.addEventListener('webglcontextrestored', () => { GROUND.lost(); setupRenderer(); gfxLost = false; console.info('[gl] graphics context restored'); });
+  cv.addEventListener('webglcontextrestored', () => { GROUND.lost(); farGPULost(); farGroundReset(true); setupRenderer(); gfxLost = false; console.info('[gl] graphics context restored'); });
 }
 // ===========================================================================
 // INTERIORS (v20.0; in 3D since v20.1): inside a building, an isometric cutaway. The rooms are
@@ -5454,7 +5573,7 @@ function render(dt) {
   drawSky(c);
   if (GLR) GLR.setLayer(0);
   let rt = performance.now();
-  drawFarTerrain(c); drawTerrain(c); drawFarRoads(c); drawWater(c); drawSurfaces(c); drawAirportGround(c); drawRoads(c); drawStreetGround(c); drawSkids(c); drawBuildingShadows(c);
+  if (GLR) farGroundFrame(); drawFarTerrain(c); drawTerrain(c); drawFarRoads(c); drawWater(c); drawSurfaces(c); drawAirportGround(c); drawRoads(c); drawStreetGround(c); drawSkids(c); drawBuildingShadows(c);
   if (GLR) GLR.setLayer(1);
   let rt1 = performance.now(); perfParts.ground = rt1 - rt; rt = rt1;
   STACKS_DRAWN.length = 0; FAR_STACKS.length = 0;
@@ -6379,7 +6498,7 @@ function perfFrame(raw, stream, simMs, rend, all) {
   perfEl.textContent = `${(1000 / Math.max(1, avg('raw'))).toFixed(0)} fps   frame ${f(avg('raw'))} ms (worst ${mx('raw').toFixed(0)})\n` +
     `cpu   ${f(avg('all'))}  worst ${f(mx('all'))}\nsim   ${f(avg('sim'))}  stream ${f(avg('stream'))} (worst ${mx('stream').toFixed(0)})\n` +
     `draw  ${f(avg('render'))}  ground ${f(avg('ground'))}  far ${f(avg('far'))}  objects ${f(avg('objects'))}  gpu-sync ${f(avg('finish'))}\n` +
-    `${(r.tris / 1000).toFixed(1)}k tris  scale ${glScale.toFixed(2)}\nmeshes ${GLR.meshes.drawn} of ${GLR.meshes.n}  ${(GLR.meshes.bytes / 1048576).toFixed(1)} MB  to build ${GROUND.info.pending}   F3 hides this`;
+    `${(r.tris / 1000).toFixed(1)}k tris  scale ${glScale.toFixed(2)}\nmeshes ${GLR.meshes.drawn} of ${GLR.meshes.n}  ${(GLR.meshes.bytes / 1048576).toFixed(1)} MB  to build ${GROUND.info.pending}\nfar blocks ${GLR.instances.blocks} in ${GLR.instances.drawn} calls  ${(GLR.instances.bytes / 1048576).toFixed(1)} MB   F3 hides this`;
 }
 
 // ===========================================================================
@@ -6433,5 +6552,5 @@ requestAnimationFrame(frame);
 // Exposed for automated play-tests and debugging in the console.
 let stepDt = 1 / 30;
 window.__pmRP = () => remotePlayers.values();   // (the test harness: who else is about)
-window.__pm = { get consoleUI() { return consoleUI; }, get waveU() { return waveU; }, get haroldPed() { return haroldPed; }, turnTile, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR ? GLR.postInfo : 'software'; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, set meshes(v) { groundMeshes = !!v; }, get ground() { return { ...GROUND.info, buffers: GLR.meshes.n, drawn: GLR.meshes.drawn, mb: +(GLR.meshes.bytes / 1048576).toFixed(1) }; }, clearGroundWorst() { GROUND.clearWorst(); }, loseContext() { GLR.loseContext(); }, get gfxLost() { return gfxLost; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR ? GLR.triangles : 0; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
+window.__pm = { get consoleUI() { return consoleUI; }, get waveU() { return waveU; }, get haroldPed() { return haroldPed; }, turnTile, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR ? GLR.postInfo : 'software'; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, set meshes(v) { groundMeshes = !!v; }, set farInst(v) { farInst = !!v; }, get ground() { return { ...GROUND.info, buffers: GLR.meshes.n, drawn: GLR.meshes.drawn, mb: +(GLR.meshes.bytes / 1048576).toFixed(1) }; }, clearGroundWorst() { GROUND.clearWorst(); }, get farGPU() { const I = GLR.instances; return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, blocks: I.blocks, records: FAR_GPU.size }; }, loseContext() { GLR.loseContext(); }, get gfxLost() { return gfxLost; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR ? GLR.triangles : 0; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return GLR ? 'gpu' : 'software'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
 })();

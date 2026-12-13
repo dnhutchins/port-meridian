@@ -1,5 +1,17 @@
 # Changelog
 
+## v21.5 — Far towns on the GPU
+
+Step 2 of `docs/RENDERER-DESIGN.md`. Client-only: the protocol (45) and the world (generator 34) are unchanged.
+
+- **Far blocks are instances.** Every distant building is one 64-byte instance of four shapes (box, two house ridges, round tower), kept in graphics memory per 4 km tile. The CPU only picks how many of the largest are big enough to see; the vertex shader does the rest per block: the distance cut, the fade into the near town, the screen-door blend, window bays and sun light. Setback towers are two boxes.
+- **Far street lamps are instances** too: camera-facing points with the same thinning, fade and minimum size as before, worked out on the GPU.
+- **Far terrain, highways and town streets are meshes,** built a little at a time (2 ms of a frame at most, nearest first) and freed when unused for a while. Until a piece is ready it is drawn the old way. Distant streets are now drawn whole instead of thinned, so a few far street edges show slightly more.
+- **Fix:** mesh packing turned array colours white, which would have made far streets and highways white.
+- **F3** shows far blocks, draw calls and memory. `__pm.farInst = false` draws far content the old way, for comparison; it goes in a later release.
+- CPU per frame without graphics calls, middle of three alternating runs, v21.4 → v21.5: standing downtown 24.7 → 23.8 ms, driving 17.5 → 16.8 ms, flying low 34.2 → 18.3 ms, flying high at night 25.6 → 15.1 ms. Far-town, far-terrain and far-road code together went from 15.2 to 0.7 ms a frame flying low, and 12.8 to 0.8 ms at night. Measured on a software GPU: the real gain needs F3 on a real machine.
+- `dev-tools/far-check.mjs` draws ten scenes both ways (day, dusk, night, blackout, above town, after a graphics reset); the worst difference is 0.11%. The 56 camera shots match v21.4 (none over 0.1%).
+
 ## v21.4 — The ground lives on the GPU
 
 Step 1 of `docs/RENDERER-DESIGN.md`. Client-only: the protocol (45) and the world (generator 34) are unchanged.

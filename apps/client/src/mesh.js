@@ -7,7 +7,8 @@ const REC_SLOTS = 10;            // points, colour, mul, tex, bias, su, sv, ou, 
 const n10 = v => Math.round(Math.max(-1, Math.min(1, v)) * 511) & 1023;
 // rec: the recording. A negative mul is -(k+1): shade with the k-th normal in normals (x,y,z triples);
 // otherwise it is a plain factor. Opaque triangles come first in the index list, then see-through ones.
-export function packMesh(rec, normals, ox, oy, rgbaColor) {
+export function packMesh(rec, normals, ox, oy, parse) {
+  const rgbaColor = c => typeof c === 'string' ? parse(c) : c;   // (a colour is a string or, as worldPolyT takes it too, [r, g, b, a])
   let nv = 0, nt = 0, nTrans = 0;
   const trans = i => !rec[i + 3] && rgbaColor(rec[i + 1])[3] < .985;
   for (let i = 0; i < rec.length; i += REC_SLOTS) { const n = rec[i].length; if (n < 3) continue; nv += n; nt += n - 2; if (trans(i)) nTrans += n - 2; }
