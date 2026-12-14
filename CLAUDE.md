@@ -1,0 +1,69 @@
+# Port Meridian: project notes
+
+Read this first. It says what the project is, where things are, how to check a change and the rules a change must follow. `CHANGELOG.md` has the history; `docs/` has the plans.
+
+## What it is
+
+A browser game in plain JavaScript: a procedurally generated open world (WebGL2) with a cyberpunk blackout story. The same seed always builds the same world, in the browser and on the server. There is no engine and no runtime library in the client; the server's one dependency is `ws`.
+
+- Units: 1 world unit = 0.1 m.
+- Versions live in `packages/shared/src/index.js`: `GAME_VERSION`, `PROTOCOL_VERSION` (client and server must match) and `GENERATOR_VERSION` (bump only when the generated world or the simulation changes).
+- The story is built for solo play first. The multiplayer server still ships and its tests still run.
+
+## Layout
+
+| Path | What it holds |
+| --- | --- |
+| `packages/shared/src/` | World generator (`world.js`), simulation (`sim.js`), campaign and dialogue. Shared by client and server; must stay deterministic. |
+| `apps/client/src/game.js` | The client: input, drawing code for everything, HUD. One very large file. |
+| `apps/client/src/gl-renderer.js` | The WebGL2 renderer: shaders, retained meshes, instances, the finishing pass. |
+| `apps/client/src/mesh.js`, `ground-chunks.js`, `far-instances.js`, `tree-instances.js`, `far-worker.js` | Packing recorded polygons into GPU meshes and instance tables. |
+| `apps/client/src/textures.js` | The 25 procedural materials (256 by 256, with bump, gloss and crevice maps). |
+| `apps/server/src/` | Authoritative multiplayer server (rooms in worker threads, SQLite store). |
+| `dev-tools/` | Review scripts: camera shots and their comparison, picture checks, CPU profile, story run-through, lint config. Each file's header says how to run it. |
+| `docs/RENDERER-DESIGN.md` | The plan the GPU renderer work followed (v21.4 to v21.6). |
+| `docs/DETAIL-PLAN.md` | The current plan: more detailed models, meshes and textures, release by release. |
+
+## How drawing works
+
+- Scene code describes polygons in world space. The vertex shader projects them; there is no CPU projection and no software renderer. WebGL2 is required.
+- The static world (ground, roads, far towns, tree cards, buildings) is recorded once per chunk and kept on the GPU. Until a chunk is ready it is drawn the old way, so both ways must look the same.
+- Vehicles, people, props, near trees and building extras are still rebuilt polygon by polygon every frame. `docs/DETAIL-PLAN.md` moves them to the GPU next.
+- Debug switches on `window.__pm` turn each retained path off for comparison: `meshes`, `farInst`, `treeInst`, `bldMeshes`.
+
+## Checking a change
+
+```
+npm ci --prefix apps/server     # once: the server's ws dependency
+npm run check                   # shared, client and server tests
+```
+
+- The shared tests are heavy: about 3 minutes on a 16-core machine, about 7 on two cores, around 2 GB per test process. Do not run a browser beside them on a small machine.
+- Every pull request runs `npm run check` through `.github/workflows/check.yml`.
+- Lint by hand with the command in the header of `dev-tools/eslint.config.mjs` (ESLint is not a dependency yet).
+- Anything that changes the picture needs a before-and-after comparison: `dev-tools/camera-shots.mjs` with `shots-diff.py`, or the picture checks (`ground-check.mjs`, `far-check.mjs`). A change that should not alter the picture stays within 0.1% of pixels.
+- Headless Chrome without a GPU (SwiftShader) can only measure JavaScript time. Real frame times come from F3 on a machine with a GPU; `PM_GPU=1` makes the dev scripts use one.
+- In a headless page, `__pm.sim.tick(1/30)` advances the game without drawing and `__pm.step(1/30)` draws a frame. `__pm.status` only updates inside `step`.
+
+## Rules for a change
+
+- **Branches:** work on a branch named for the release (`port-meridian-vX.Y-name`). Never push to `main`; the owner merges. Push only when asked.
+- **Design first:** discuss a large feature's design before writing code. Renderer and model work gets a section in the design document first.
+- **One release per change**, with a version bump. The checklist:
+  - `GAME_VERSION` (and `PROTOCOL_VERSION` or `GENERATOR_VERSION` when they apply) in `packages/shared/src/index.js`;
+  - the `VERSION` file;
+  - `version` in the three `package.json` files (`0.X.Y`);
+  - image tags in `.env.docker.example`, `scripts/build-docker.sh` and `scripts/run-docker.sh`;
+  - the version assertion in `apps/client/tests/world-scale.test.mjs`;
+  - a `CHANGELOG.md` entry, and in `README.md` the title, a top paragraph, the image tag and an upgrade note ("From X to Y").
+- **Every change is reported** with what changed, what was verified, upgrade notes and caveats. Say plainly what was not checked.
+- **Release zips** are named `port-meridian-vX.Y-bare-docker.zip` with one top folder `port-meridian-vX.Y/`. They never contain `.env.docker`, `node_modules`, `dist`, `data`, music files, `apps/client/public/music/index.json`, `apps/client/package-lock.json` or `.git`.
+- **No real brands and no copyrighted characters** in names, models or art.
+- **Determinism:** nothing in `packages/shared` may depend on time, random numbers without the seed, or the order chunks are built in. The shared tests enforce this.
+
+## State at v21.7
+
+- Protocol 45, generator 34.
+- The deployed site may run an older version than `main`; it only changes when its images are rebuilt.
+- Story so far: the blackout start, restore-power missions, the relay puzzle, Harold and the Society of Watt (v21.2). Lessons and turn-based combat are on hold behind the detail work.
+- Next: v21.8, vehicles as instanced models. See `docs/DETAIL-PLAN.md`.

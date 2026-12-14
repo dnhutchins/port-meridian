@@ -2,7 +2,7 @@
 // parts of the world that don't change are built once and drawn many times.
 // Positions are relative to the mesh's own corner (ox, oy), so float32 stays exact however far out it
 // lies. Sun shading isn't baked in: a vertex carries its normal and the shader applies shadeN's formula.
-export const MESH_STRIDE = 40;   // pos 3f · uv 2f · colour 4u8 · layer/mode/emit/night 4u8 · material/style·tone/door 4u8 · normal 10:10:10:2 · bias f
+export const MESH_STRIDE = 40;   // pos 3f · uv 2f · colour 4u8 · layer/mode/emit/night 4u8 · material/style·tone/door 4u8 · normal 4i8 (x, y, z, w = 127 for not shaded) · bias f
 // (v21.6) a building mesh's vertices add the building's centre (2f, from the mesh's corner) and its tag (4u8, see OBJ_*)
 export const MESH_OBJ_STRIDE = 52;
 // points, colour, mul, tex, bias, su, sv, ou, ov, emitMul, state (emit | tone << 8 | material << 16), tag (see packMesh)
@@ -42,7 +42,7 @@ export function packMesh(rec, normals, ox, oy, parse, factors = null, objs = nul
     const col = rgbaColor(rec[i + 1]), mul = rec[i + 2], tex = rec[i + 3], su = rec[i + 5], sv = rec[i + 6], ou = rec[i + 7], ov = rec[i + 8];
     let k = 1, nrm = 127 << 24;   // w = 1: not shaded
     if (mul < 0) { const q = (-mul - 1) * 3; if (!(q + 2 < normals.length) || q % 3) throw new Error('mesh: a shade was changed after it was taken'); nrm = n8(normals[q]) | n8(normals[q + 1]) << 8 | n8(normals[q + 2]) << 16; if (factors && factors[q / 3] !== undefined) k = factors[q / 3]; } else k = mul;
-    const c8 = q => Math.max(0, Math.min(255, Math.round(q * k))), mode = tex ? (tex.proc ? 4 : tex.cutout ? 2 : tex.mips[0].e ? 3 : 1) : 0;
+    const c8 = q => Math.max(0, Math.min(255, Math.round(q * k))), mode = tex ? (tex.proc ? 4 : tex.cutout ? 2 : tex.emit ? 3 : 1) : 0;
     const tr = trans(i), a = tr ? Math.round(col[3] * 255) : 255, r = c8(col[0]), g = c8(col[1]), b = c8(col[2]), ne = tex ? Math.max(0, Math.min(255, Math.round(rec[i + 9] * 255))) : 0, base = v;
     const st = rec[i + 10] | 0, sty = (tex && tex.proc ? tex.sty : 0) | (st >> 8 & 255), tag = rec[i + 11] | 0, ob0 = objs ? objs[tag >> 8] : null, face = tag >> 4 & 7, po = ob0 && face >= 5 ? planeOct(pts, face === 5) : null;
     for (const p of pts) {

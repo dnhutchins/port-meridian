@@ -25,7 +25,7 @@ function world(cost = 0) {
 }
 
 test('mesh packing: positions relative to the corner, opaque first, normals and plain shades kept', () => {
-  const tex = { glIndex: 5, mips: [{}] };
+  const tex = { glIndex: 5, emit: false };
   const rec = [quad(1e6 + 3, -2e6), 'faint', 1, null, 9, 1, 1, 0, 0, 1, 0, 0, quad(1e6, -2e6, 7), 'solid', -2, tex, 5, 2, 2, 0, 0, 1, 0, 0];
   const m = packMesh(rec, [0, 0, 1, 1, 0, 0], 1e6, -2e6, rgba), f = new Float32Array(m.verts.buffer), i32 = new Int32Array(m.verts.buffer), at = v => v * MESH_STRIDE / 4;
   assert.equal(m.opaque, 6); assert.equal(m.trans, 6);

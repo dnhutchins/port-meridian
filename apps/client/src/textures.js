@@ -3,8 +3,7 @@
 //   colour multiplier (≈1.0 average, applied over the polygon's own colour),
 //   height (→ tangent-space normal map), gloss, and an optional cutout/emission mask.
 // The GPU renderer uploads colour + "material" (normal.xy, gloss, cavity AO) arrays.
-// The software renderer gets the colour mips box-filtered down to the original 64×64.
-const SIZE = 256, SOFT = 64;
+const SIZE = 256;
 
 function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -75,27 +74,7 @@ function material(fn, { cutout = false, emit = false, bump = 1 } = {}) {
     mat[o] = clamp((-dx / l * .5 + .5) * 255, 0, 255); mat[o + 1] = clamp((-dy / l * .5 + .5) * 255, 0, 255);
     mat[o + 2] = clamp(gls[i] * 255, 0, 255); mat[o + 3] = cav * 255;
   }
-  // ---- software mips: box-filter to 64×64, then halve down to 1×1 
-  const mips = []; const f = SIZE / SOFT;
-  let size = SOFT, cc = new Float32Array(SOFT * SOFT * 3), aa = cutout ? new Float32Array(SOFT * SOFT) : null, ee = emit ? new Float32Array(SOFT * SOFT) : null;
-  for (let y = 0; y < SOFT; y++) for (let x = 0; x < SOFT; x++) {
-    let r = 0, g = 0, b = 0, m = 0;
-    for (let j = 0; j < f; j++) for (let k = 0; k < f; k++) { const i = (y * f + j) * SIZE + x * f + k; r += col[i * 3]; g += col[i * 3 + 1]; b += col[i * 3 + 2]; m += msk[i]; }
-    const n = f * f, o = y * SOFT + x; cc[o * 3] = r / n; cc[o * 3 + 1] = g / n; cc[o * 3 + 2] = b / n; if (aa) aa[o] = m / n; if (ee) ee[o] = m / n;
-  }
-  for (;;) {
-    mips.push({ size, mask: size - 1, c: cc, a: aa ? Uint8Array.from(aa, v => v >= .5 ? 1 : 0) : null, e: ee ? Uint8Array.from(ee, v => Math.round(clamp(v, 0, 1) * 255)) : null });
-    if (size === 1) break;
-    const ns = size >> 1, nc = new Float32Array(ns * ns * 3), na = aa ? new Float32Array(ns * ns) : null, ne = ee ? new Float32Array(ns * ns) : null;
-    for (let y = 0; y < ns; y++) for (let x = 0; x < ns; x++) {
-      const o = y * ns + x, q0 = 2 * y * size + 2 * x, q = [q0, q0 + 1, q0 + size, q0 + size + 1];
-      for (let k = 0; k < 3; k++) nc[o * 3 + k] = (cc[q[0] * 3 + k] + cc[q[1] * 3 + k] + cc[q[2] * 3 + k] + cc[q[3] * 3 + k]) / 4;
-      if (na) na[o] = (aa[q[0]] + aa[q[1]] + aa[q[2]] + aa[q[3]]) / 4;
-      if (ne) ne[o] = (ee[q[0]] + ee[q[1]] + ee[q[2]] + ee[q[3]]) / 4;
-    }
-    size = ns; cc = nc; aa = na; ee = ne;
-  }
-  return { mips, maxL: mips.length - 1, cutout, gl: { size: SIZE, color, mat } };
+  return { emit: !!emit, cutout, gl: { size: SIZE, color, mat } };
 }
 
 export function buildMaterials() {

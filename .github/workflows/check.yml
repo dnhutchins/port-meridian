@@ -1,0 +1,23 @@
+# Runs the whole check (shared, client and server tests) on every pull request and on pushes to main.
+name: check
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # the server's one dependency (ws), from its lockfile; the shared and client tests need nothing installed
+      - run: npm ci --prefix apps/server --no-audit --no-fund
+      - run: npm run check

@@ -1,9 +1,10 @@
-// Story walk-through in headless Chrome: node dev-tools/story.mjs <outDir> [port=5199]
+// Story walk-through in headless Chrome: node dev-tools/story.mjs <port> <outDir>   (port first, like the other scripts)
 // Needs `node dev-tools/serve-src.mjs . <port>` running. Exits 1 on a page error. Shoots title, blackout street, Harold's talk, the light wave, lit city.
 // Advances with sim.tick (no rendering) and reads sim.statusFor: __pm.status only updates inside step().
 const { chromium } = await import(process.env.PLAYWRIGHT || 'playwright').catch(() => import('/opt/npm-tools/node_modules/playwright/index.mjs'));
 import fs from 'node:fs';
-const [out, port = 5199] = process.argv.slice(2);
+const [port, out] = process.argv.slice(2);
+if (!/^\d+$/.test(port || '') || !out) { console.error('usage: node dev-tools/story.mjs <port> <outDir>'); process.exit(2); }
 fs.mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: [...(process.env.PM_GPU ? ['--use-gl=angle', '--use-angle=gl-egl', '--enable-gpu'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']), '--ignore-gpu-blocklist', '--enable-webgl'] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
@@ -11,7 +12,7 @@ let errors = 0;
 page.on('pageerror', e => { errors++; console.log('PAGEERROR', e.message); });
 page.on('console', m => { if (m.type() === 'error') console.log('console:', m.text()); });
 const shot = async n => { await page.screenshot({ path: `${out}/${n}.png` }); console.log('shot', n); };
-await page.goto(`http://localhost:${port}/?renderer=gpu#seed=harbor-falcon-42`);
+await page.goto(`http://localhost:${port}/#seed=harbor-falcon-42`);
 await page.waitForFunction(() => window.__pm && document.getElementById('startButton'), null, { timeout: 120000 });
 await shot('0-title');
 await page.click('#startButton'); await page.waitForTimeout(1500);

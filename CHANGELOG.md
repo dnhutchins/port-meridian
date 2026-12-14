@@ -1,5 +1,18 @@
 # Changelog
 
+## v21.7 — Clean-up
+
+The first release of `docs/DETAIL-PLAN.md`. Client and tooling only: the protocol (45) and the world (generator 34) are unchanged.
+
+- **Checks on pull requests.** `.github/workflows/check.yml` runs `npm run check` (shared, client and server tests) on every pull request and on pushes to `main`.
+- **Project notes in the repo.** `CLAUDE.md` holds the current state, the layout, the working rules and how to run the checks. `docs/DETAIL-PLAN.md` is the plan for more detailed models, meshes and textures.
+- **Lamps only on driven vehicles.** At night a vehicle's head and tail lamps are lit when someone is driving it (the same test as its headlight pool); parked cars stay dark, which suits the blackout.
+- **Software-renderer leftovers removed.** The 64-pixel texture chains built at start-up (a material now carries a plain `emit` flag), the `'software'` answers of the debug hooks, `?renderer=` in the dev scripts, and the checks for a missing GPU renderer in `game.js`, with the software-only branches behind them.
+- **F3 shows JavaScript memory** where the browser reports it (Chrome does).
+- **`story.mjs` takes the port first**, then the output folder, like the other dev scripts, and refuses to run without both.
+- **Documentation pass:** the README's opening paragraph, the status line of `docs/RENDERER-DESIGN.md`, and stale comments in `mesh.js`, `gl-renderer.js` and `game.js`.
+- Not done here: ESLint as a dev dependency. It needs a lockfile generated where npm can be reached; `dev-tools/eslint.config.mjs` still says how to run it by hand.
+
 ## v21.6 — Trees and buildings on the GPU
 
 Step 3 of `docs/RENDERER-DESIGN.md`. Client-only: the protocol (45) and the world (generator 34) are unchanged.

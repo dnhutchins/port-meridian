@@ -8,7 +8,7 @@ const [out, port = 5199] = process.argv.slice(2); for (const d of ['old', 'new']
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: [...(process.env.PM_GPU ? ['--use-gl=angle', '--use-angle=gl-egl', '--enable-gpu'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']), '--ignore-gpu-blocklist', '--enable-webgl'] });
 const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
 p.on('pageerror', e => { process.exitCode = 1; console.log('PAGEERROR', e.message); });
-await p.goto(`http://localhost:${port}/?renderer=gpu#seed=harbor-falcon-42`);
+await p.goto(`http://localhost:${port}/#seed=harbor-falcon-42`);
 await p.waitForFunction(() => window.__pm && document.getElementById('startButton'), null, { timeout: 120000 });
 await p.click('#startButton'); await p.waitForTimeout(1500);
 await p.addStyleTag({ content: '.ui>*{display:none!important}' });
