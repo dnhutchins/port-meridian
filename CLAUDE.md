@@ -29,9 +29,9 @@ A browser game in plain JavaScript: a procedurally generated open world (WebGL2)
 
 - Scene code describes polygons in world space. The vertex shader projects them; there is no CPU projection and no software renderer. WebGL2 is required.
 - The static world (ground, roads, far towns, tree cards, buildings) is recorded once per chunk and kept on the GPU. Until a chunk is ready it is drawn the old way, so both ways must look the same.
-- Five road vehicles are drawn from loaded model files when near (v21.8), with per-pixel light; the built-in drawing remains for the far shape, the trucks, aircraft and as the fallback.
+- Five road vehicles are drawn from loaded model files when near (v21.8), with per-pixel light, steering front wheels and an opening driver's door (v21.9), and a simpler model of each beyond 40 m (`<type>-far.glb`); the built-in drawing remains for the far shape, the trucks, aircraft and as the fallback.
 - People, props, near trees and building extras are still rebuilt polygon by polygon every frame.
-- Debug switches on `window.__pm` turn each retained path off for comparison: `meshes`, `farInst`, `treeInst`, `bldMeshes`, `models`.
+- Debug switches on `window.__pm` turn each retained path off for comparison: `meshes`, `farInst`, `treeInst`, `bldMeshes`, `models`, `farModels`.
 
 ## Checking a change
 
@@ -63,9 +63,10 @@ npm run check                   # shared, client and server tests
 - **No real brands and no copyrighted characters** in names, models or art.
 - **Determinism:** nothing in `packages/shared` may depend on time, random numbers without the seed, or the order chunks are built in. The shared tests enforce this.
 
-## State at v21.8
+## State at v21.9
 
 - Protocol 45, generator 34.
 - The deployed site may run an older version than `main`; it only changes when its images are rebuilt.
 - Story so far: the blackout start, restore-power missions, the relay puzzle, Harold and the Society of Watt (v21.2). Lessons and turn-based combat are on hold behind the detail work.
-- Next: v21.9, better generated models (and textures in the reader). See `docs/DETAIL-PLAN.md`.
+- The five generated vehicles are lofted, modern bodies (v21.9); their look is tuned in the `LOFT` table and `loftBody` in `dev-tools/make-models.mjs`, and judged from `dev-tools/model-shots.mjs`.
+- Next: textures in the model reader, then the box truck and tow truck. See `docs/DETAIL-PLAN.md`.

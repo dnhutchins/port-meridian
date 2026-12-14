@@ -56,9 +56,9 @@ Each step is a release that can ship alone. The old path stays behind a debug sw
 
 **Later, if measurements say so:** building shadows, lots and fences, street furniture; instanced cars and people.
 
-## Step 4 (v21.8): loaded models
+## Step 4 (v21.8, v21.9): loaded models
 
-Status: **built in v21.8.** The order was swapped against `docs/DETAIL-PLAN.md` as first written: the first model files came before, and in place of, moving the built-in cars to the GPU.
+Status: **built in v21.8; the models were redesigned and gained steering, an opening door and a simpler model for distant vehicles in v21.9.** The order was swapped against `docs/DETAIL-PLAN.md` as first written: the first model files came before, and in place of, moving the built-in cars to the GPU.
 
 ### Why the order changed
 
@@ -71,7 +71,16 @@ So the built-in vehicle drawing is left exactly as it was, as the fallback, and 
 
 They are generated: `dev-tools/make-models.mjs` builds each vehicle from the same body profiles the built-in drawing uses (`apps/client/src/vehicle-shapes.js`) and writes binary glTF files into `apps/client/public/models/`, with an `index.json` naming one file per vehicle type and a `CREDITS.md`. The game only reads the files, so a hand-made `.glb` that follows the naming below drops in. A client test fails when the files and the generator disagree.
 
-What the generated models add over the built-in drawing: round 24-sided wheels with shoulders, a dished rim and a hub cap; rounded shoulders on body and roof; side glass set into its frame; every side present at once.
+**v21.9: lofted bodies.** The first generated models were the built-in designs again, extruded profiles with rectangular windows. They are now lofted: every station along the length gets a cross-section through nine control points (floor, sill, widest point, shoulder, glass base, roof rail, roof), blended between a bonnet shape and a glasshouse shape by how far the roofline stands above the belt line, with a spline through the points. The profile still gives the proportions, so the collision box and the driver's seat fit. What that gives:
+
+- a continuous curved body with a crowned bonnet and roof, sides that lean in, and domed ends;
+- side glass as one band under the roof rail, so windows follow the roofline and pillars rake with the screens;
+- wheel arches cut into the flank (vertices inside an arch move to its edge), with a dark liner behind;
+- lamps that wrap the corners onto the end faces, grilles, plates, tail pipes, sills, shut lines, handles;
+- alloy or steel wheels with a brake disc behind the spokes;
+- the driver's door as its own part.
+
+The per-type choices (how much the ends narrow, wheel style, door count, the bus's row of windows) are the `LOFT` table in the generator.
 
 ### The file
 
@@ -86,7 +95,9 @@ Names the game looks for:
 
 | Name | Meaning |
 | --- | --- |
-| node `wheel…` | Keeps its own origin, the wheel's centre, and is spun there. Every other node is baked into the body. |
+| node `wheel_<axle>_<l or r>` | Keeps its own origin, the wheel's centre, and is spun there. The highest-numbered axle is the front one and steers. |
+| node `door_driver` | Keeps its own origin, the hinge at its front edge, and swings about the vertical there. |
+| any other node | Baked into the body. |
 | material `paint`, `shade` | Takes the vehicle's colour (darkened by dents). `shade` is the same, darker, for arches and shut lines. |
 | material `hub` | Takes the vehicle's wheel style. |
 | material `glass` | The glass look; see-through when the cabin is drawn behind it. |
@@ -100,8 +111,24 @@ Names the game looks for:
 - One more shader program: its own vertex shader (`MODEL_VS`) and the scene's fragment shader compiled with `MODEL`, which takes the interpolated normal in place of the triangle's own and applies the sun and ambient terms per pixel. Fog, night, reflections, highlights and the finishing pass are shared, so a model sits in the picture like everything else.
 - A vertex is 20 bytes: position, normal (four signed bytes), colour. A model is uploaded once and again after a graphics reset.
 - Each primitive of each vehicle is one draw with uniforms: its origin relative to the camera (subtracted in double precision on the CPU), its three axes from `vehAxes`, a colour, a glow level and a material. That is about 15 draws a vehicle, more than the five first estimated.
-- Wheels roll with the distance travelled. They do not steer.
-- Up close (the built-in drawing's own distance test) the glass turns see-through and the built-in cabin and driver are drawn inside the model.
+- Wheels roll with the distance travelled, and the front pair turn with the vehicle's steering (half a radian at full lock).
+- The driver's door swings with the same angle the built-in drawing uses when someone gets in or out. `__pm.door = 1` holds every door open for review shots.
+- Up close (the built-in drawing's own distance test) the glass turns see-through and the built-in cabin and driver are drawn inside the model. `index.json` says how that cabin is fitted to a model whose body narrows: its width, how far its ends are drawn in, and whether the rear bench is drawn.
+
+### Distant vehicles: a simpler model (v21.9)
+
+Measured on a real GPU (Intel HD 4600, 1600×900, the starting car park): the v21.8 models made a frame about 9 ms faster than the built-in drawing, but the v21.9 bodies send 840,000 triangles there against 272,000 and gave all of that back (124 ms with models, 124 without, against 116 for v21.8). The JavaScript saving stayed; the GPU paid for the triangles. Most of them are on vehicles too far away for a shut line, a handle or a spoke to cover a pixel.
+
+So each vehicle gets a second file from the same generator, built from the same body at lower detail:
+
+- the loft gets about a quarter of the stations along the length and one row per control point instead of three, and the wheel arches four steps instead of twelve;
+- no shut lines, handles, aerial, tail pipes or grille bars; the plate, lamps, glass, sills and mirrors stay, since they still read at a distance;
+- 10-sided wheels with a plain hub disc in place of the alloy or steel wheel; their nodes keep the same names and centres, so they still roll and steer;
+- no separate door: the door only opens close up, where the full model is drawn.
+
+That is about 1,200 triangles a vehicle (1,800 for the bus) against 7,500 to 9,000. `index.json` names it per vehicle with the distance it takes over from, in metres (`"far": { "file": "compact-far.glb", "from": 40 }`). The game draws the full model when the vehicle is nearer than that, and always when the built-in cabin is drawn inside it (the see-through glass needs the full body), so the switch happens beyond the cabin's own distance for a vehicle in use. Past 105 m the built-in far shape takes over as before. `__pm.farModels = false` draws the full model at every distance for comparison. A missing far file just means the full model everywhere.
+
+A switch by distance can pop. It is placed where a vehicle is about 150 pixels long at 1600×900, and both models share the silhouette, colours and lamps; the shots below are the check.
 
 ### What stays on the built-in drawing
 
@@ -113,13 +140,16 @@ Names the game looks for:
 
 ### Known gaps
 
-- Doors do not open on a loaded model: a driver gets in through a closed door.
+- Only the driver's door opens. The rear bench is not drawn inside the lofted cars.
 - A wreck is only darker paint.
+- The pickup's bed is a flat cover, not an open bed.
 - No viewer page. `dev-tools/model-shots.mjs` shoots each model from four sides by day, at night, and beside the built-in drawing.
 
 ### Measured
 
-Sandbox, no GPU, at the starting car park with about a hundred vehicles in view: drawing objects took 19.6 ms a frame with the built-in vehicles and 10.1 ms with the models (1,564 model draws), while triangles sent rose from 126,000 to 271,000. Frame time on a real GPU is not measured.
+Real GPU (Intel HD 4600, 1600×900, frame time with a pixel read back each frame, middle of four runs), the starting car park: v21.8 models 116 ms against 125 with the built-in drawing; v21.9 with full detail at every distance 122 ms (849,000 triangles), with the far models 119 ms (469,000 triangles). Looking along the parked rows: v21.8 112 ms, v21.9 full detail 114 ms, with far models 108 ms. Many cars stand within 40 m of the starting spot, so there the far models take back about half of what the new bodies cost.
+
+Sandbox, no GPU, at the starting car park with about a hundred vehicles in view. v21.8: drawing objects took 17 to 20 ms a frame with the built-in vehicles and about 10 ms with the models (1,564 model draws), while triangles sent rose from 126,000 to 271,000. v21.9: about 7 ms against 16 ms, with 2,556 model draws and about 840,000 triangles; a model is now 7,500 to 9,000 triangles and about 240 KB. Frame time on a real GPU is not measured, and the triangle count is where a weak GPU would feel it.
 
 ## How each step is checked
 

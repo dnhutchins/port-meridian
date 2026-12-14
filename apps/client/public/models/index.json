@@ -4,23 +4,67 @@
   "vehicles": {
     "compact": {
       "file": "compact.glb",
-      "length": 4.2
+      "length": 4.2,
+      "cabin": {
+        "width": 0.84,
+        "inset": 2.5,
+        "rear": false
+      },
+      "far": {
+        "file": "compact-far.glb",
+        "from": 40
+      }
     },
     "sport": {
       "file": "sport.glb",
-      "length": 4.6
+      "length": 4.6,
+      "cabin": {
+        "width": 0.84,
+        "inset": 2.5,
+        "rear": false
+      },
+      "far": {
+        "file": "sport-far.glb",
+        "from": 40
+      }
     },
     "pickup": {
       "file": "pickup.glb",
-      "length": 5.3
+      "length": 5.3,
+      "cabin": {
+        "width": 0.84,
+        "inset": 2.5,
+        "rear": false
+      },
+      "far": {
+        "file": "pickup-far.glb",
+        "from": 40
+      }
     },
     "van": {
       "file": "van.glb",
-      "length": 5.5
+      "length": 5.5,
+      "cabin": {
+        "width": 0.84,
+        "inset": 2.5,
+        "rear": false
+      },
+      "far": {
+        "file": "van-far.glb",
+        "from": 40
+      }
     },
     "bus": {
       "file": "bus.glb",
-      "length": 12
+      "length": 12,
+      "cabin": {
+        "width": 0.93,
+        "inset": 1.5
+      },
+      "far": {
+        "file": "bus-far.glb",
+        "from": 40
+      }
     }
   }
 }
