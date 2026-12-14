@@ -1,0 +1,47 @@
+// Turntable shots of the loaded vehicle models, to judge them by eye:
+//   node dev-tools/model-shots.mjs <port> <outDir>
+// Needs `node dev-tools/serve-src.mjs . <port>` running. For each vehicle type with a model it finds the nearest
+// one in the starting city and shoots it from four sides by day, once at night, and once with the models off
+// (the built-in drawing, for comparison). Prints the drawing time for objects with the models on and off.
+const { chromium } = await import(process.env.PLAYWRIGHT || 'playwright').catch(() => import('/opt/npm-tools/node_modules/playwright/index.mjs'));
+import fs from 'node:fs';
+const [port, out] = process.argv.slice(2);
+if (!/^\d+$/.test(port || '') || !out) { console.error('usage: node dev-tools/model-shots.mjs <port> <outDir>'); process.exit(2); }
+fs.mkdirSync(out, { recursive: true });
+const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: [...(process.env.PM_GPU ? ['--use-gl=angle', '--use-angle=gl-egl', '--enable-gpu'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']), '--ignore-gpu-blocklist', '--enable-webgl'] });
+const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+let errors = 0; page.on('pageerror', e => { errors++; console.log('PAGEERROR', e.message); });
+await page.goto(`http://localhost:${port}/#seed=harbor-falcon-42`);
+await page.waitForFunction(() => window.__pm && document.getElementById('startButton'), null, { timeout: 120000 });
+await page.click('#startButton'); await page.waitForTimeout(1500);
+await page.addStyleTag({ content: '.ui>*:not(.overlay){display:none!important}.overlay{display:none!important}' });
+const settle = async (n = 6) => { for (let i = 0; i < n; i++) { await page.evaluate(() => __pm.step(1 / 30)); await page.waitForTimeout(60); } };
+await page.evaluate(() => { __pm.sim.clock = 13 * 60; }); await settle(20);
+const info = await page.evaluate(() => __pm.modelInfo);
+console.log('models loaded:', info.loaded.join(', ') || 'none', info.notes.length ? '· notes: ' + info.notes.join('; ') : '');
+const look = (v, ang, dist, h, pitch) => page.evaluate(({ v, ang, dist, h, pitch }) => {
+  const a = v.a + ang, x = v.x + Math.cos(a) * dist, y = v.y + Math.sin(a) * dist;
+  __pm.cam(x, y, undefined, 0, 0); __pm.step(0.0001); const gz = __pm.camera.z - 40;
+  __pm.cam(x, y, gz + h, Math.atan2(v.y - y, v.x - x), pitch);
+}, { v, ang, dist, h, pitch });
+for (const type of info.loaded) {
+  const v = await page.evaluate(type => { const me = __pm.me, c = __pm.W.vehicles.filter(v => v.type === type).sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y))[0]; return c && Math.hypot(c.x - me.x, c.y - me.y) < 1800 ? { x: c.x, y: c.y, a: c.a, len: __pm.W.TYPES[type].length } : null; }, type);
+  if (!v) { console.log(type, ': none near the start, skipped'); continue; }
+  const d = v.len * 1.1 + 16, shot = async name => { await page.evaluate(() => __pm.step(0.0001)); await page.locator('canvas#game').screenshot({ path: `${out}/${type}-${name}.png` }); };
+  let i = 0; for (const ang of [.7, 2.4, -2.4, -.7]) { await look(v, ang, d, 13 + v.len * .1, -.16); await settle(4); await shot("day" + i++); }
+  await page.evaluate(() => { __pm.models = false; }); await settle(3); await shot('builtin');
+  await page.evaluate(() => { __pm.models = true; __pm.sim.clock = 21.5 * 60; }); await look(v, .7, d, 13 + v.len * .1, -.16); await settle(8); await shot("night");
+  await page.evaluate(() => { __pm.sim.clock = 13 * 60; }); await settle(6);
+  console.log(type, 'shot');
+}
+// drawing time for objects, models on and off, at the start (a car park full of vehicles)
+await page.evaluate(() => __pm.cam());
+const time = async on => { await page.evaluate(on => { __pm.models = on; }, on); await settle(8); return page.evaluate(() => { const r = __pm.perf.slice(-6); return { objects: r.reduce((a, q) => a + q.objects, 0) / r.length, draws: __pm.modelInfo.drawn, tris: __pm.tris }; }); };
+const a = await time(true), b = await time(false);
+console.log(`objects per frame: models on ${a.objects.toFixed(2)} ms (${a.draws} model draws, ${a.tris | 0} triangles) · off ${b.objects.toFixed(2)} ms (${b.tris | 0} triangles)`);
+// a graphics reset: the models must come back
+await page.evaluate(() => { __pm.models = true; __pm.loseContext(); }); await page.waitForTimeout(1500); await settle(10);
+const back = await page.evaluate(() => ({ lost: __pm.gfxLost, loaded: __pm.modelInfo.loaded.length, drawn: __pm.modelInfo.drawn }));
+console.log(`after a graphics reset: ${back.loaded} models loaded, ${back.drawn} draws` + (back.lost || !back.drawn ? '  — NOT RECOVERED' : ''));
+if (back.lost || back.loaded !== info.loaded.length || !back.drawn) errors++;
+await browser.close(); process.exit(errors ? 1 : 0);

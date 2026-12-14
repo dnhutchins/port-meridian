@@ -11,6 +11,7 @@
 // screen-door range: the polygon shows only where the 8×8 Bayer threshold falls in [z,w), so two
 // levels of detail can cross-fade with opaque geometry (no sorting, no double-blended seams).
 import { MESH_STRIDE, MESH_OBJ_STRIDE } from './mesh.js';
+import { MODEL_STRIDE } from './gltf.js';
 import { SHAPE_DATA, SHAPE_FLOATS, INST_STRIDE } from './far-instances.js';
 import { treeShapeData, TREE_VFLOATS, TREE_STRIDE, TREE_SHAPE } from './tree-instances.js';
 const VS = `
@@ -85,6 +86,21 @@ void main(){
 #ifdef MESH_OBJ
   vMat.zw=ob<255.0?vec2(0.0,ob):vec2(0.0);
 #endif
+}`;
+// (v21.8) Loaded models (gltf.js): a vertex in the model's own frame, placed per draw by the part's origin
+// relative to the camera (uOff) and its three axes in the world (forward, right, up). The normal goes to
+// the fragment shader, which lights per pixel (MODEL), so round shapes shade smoothly.
+const MODEL_VS = `
+layout(location=0) in vec3 aPos; layout(location=1) in vec4 aNrm; layout(location=3) in vec4 aCol;
+uniform vec2 uScreen; uniform vec2 uYaw; uniform vec2 uProj; uniform vec2 uPitch; uniform vec3 uOff; uniform vec3 uAxF; uniform vec3 uAxR; uniform vec3 uAxU; uniform vec4 uTint; uniform vec4 uMP;
+out vec2 vUV; out vec4 vCol; flat out vec4 vEx; flat out vec4 vMat; out float vD; out vec3 vP; out vec3 vN;
+const float N=4.0, F=70000.0, ZA=(F+N)/(F-N), ZB=2.0*F*N/(F-N);
+void main(){
+  vec3 p=uOff+uAxF*aPos.x+uAxR*aPos.y+uAxU*aPos.z;
+  float dh=p.x*uYaw.x+p.y*uYaw.y, r=p.y*uYaw.x-p.x*uYaw.y, d=dh*uPitch.x+p.z*uPitch.y, zc=p.z*uPitch.x-dh*uPitch.y;
+  gl_Position=vec4(2.0*uProj.x*r/uScreen.x, (1.0-2.0*uProj.y/uScreen.y)*d+2.0*uProj.x*zc/uScreen.y, ZA*d-ZB, d);
+  vN=uAxF*aNrm.x+uAxR*aNrm.y+uAxU*aNrm.z;
+  vP=p; vUV=vec2(0.0); vCol=vec4(aCol.rgb*uTint.rgb*0.5,uTint.a); vEx=vec4(0.0,0.0,uMP.x,0.0); vMat=vec4(uMP.y,0.0,0.0,0.0); vD=d;
 }`;
 // (v21.5) Far blocks as instances (far-instances.js): a shape vertex (corner, height, face, normal) and a
 // block (place, size, heights, colours, facade fit) make each vertex. The tests drawFarRecord made per
@@ -198,6 +214,9 @@ out vec4 outColor;
 #ifdef MESH_NEAR
 flat in float vB;
 #endif
+#ifdef MODEL
+in vec3 vN;
+#endif
 #ifdef MESH_EDGE
 uniform float uReach; uniform float uInner;
 #endif
@@ -251,6 +270,10 @@ void main(){
   vec3 dpx=dFdx(vP), dpy=dFdy(vP), cr=cross(dpx,dpy);
   vec3 Nf=dot(cr,cr)>1e-24?normalize(cr):vec3(0.0,0.0,1.0);
   if(dot(Nf,vP)>0.0) Nf=-Nf;
+#ifdef MODEL
+  // a loaded model brings its own normals: light it here, per pixel, with the formula the CPU bakes in elsewhere
+  { vec3 n=normalize(vN); c*=uAmbDif.x+uAmbDif.y*max(dot(n,uSun),0.0); Nf=dot(n,vP)>0.0?-n:n; }
+#endif
   vec3 N=Nf; float gloss=0.04, cav=1.0, wetK=1.0;
   if(mode==4){
     // uv are the facade textures' own coordinates (tiles of 4 floors; 4 bays, a tower 8 columns)
@@ -528,7 +551,7 @@ export function createGLBackend(textureList) {
   const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: true, stencil: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
   if (!gl) return null;
   const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
-  const UNIFORMS = ['uFacL', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uPitch', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uWave', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uAnti', 'uWet', 'uFogLin', 'uOff', 'uNightE', 'uReach', 'uFarA', 'uFarB', 'uInner', 'uDoor', 'uLampA', 'uLampB', 'uTreeL', 'uTreeT', 'uObj', 'uHide'];
+  const UNIFORMS = ['uFacL', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uPitch', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uWave', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uAnti', 'uWet', 'uFogLin', 'uOff', 'uNightE', 'uReach', 'uFarA', 'uFarB', 'uInner', 'uDoor', 'uLampA', 'uLampB', 'uTreeL', 'uTreeT', 'uObj', 'uHide', 'uAxF', 'uAxR', 'uAxU', 'uTint', 'uMP'];
   // one scene program: its uniforms, with the settings that hardly change given their defaults
   function sceneProgram(vs, fs, defs = []) {
     const head = '#version 300 es\n' + defs.map(d => `#define ${d}\n`).join(''), p = gl.createProgram();
@@ -539,13 +562,13 @@ export function createGLBackend(textureList) {
     gl.uniform1i(gl.getUniformLocation(p, 'uTex'), 0); gl.uniform1i(gl.getUniformLocation(p, 'uMatTex'), 1);
     return { p, U };
   }
-  let main, MP, IP, LP, TP;   // MP: the mesh programs, [near][edge], and depth-only [edge]; IP: far blocks; LP: far lamps; TP: trees
+  let main, MP, IP, LP, TP, MDP;   // MP: the mesh programs, [near][edge], and depth-only [edge]; IP: far blocks; LP: far lamps; TP: trees
   try {
-    main = sceneProgram(VS, FS); IP = sceneProgram(INST_VS, FS); LP = sceneProgram(LAMP_VS, FS); TP = sceneProgram(TREE_VS, FS);
+    main = sceneProgram(VS, FS); IP = sceneProgram(INST_VS, FS); LP = sceneProgram(LAMP_VS, FS); TP = sceneProgram(TREE_VS, FS); MDP = sceneProgram(MODEL_VS, FS, ['MODEL']);
     MP = { near: [['MESH_NEAR'], ['MESH_NEAR', 'MESH_EDGE']].map(d => sceneProgram(MESH_VS, FS, d)), far: [[], ['MESH_EDGE']].map(d => sceneProgram(MESH_VS, FS, d)), depth: [[], ['MESH_EDGE']].map(d => sceneProgram(MESH_VS, MESH_DEPTH_FS, d)),
       obj: [['MESH_OBJ', 'MESH_NEAR'], ['MESH_OBJ']].map(d => sceneProgram(MESH_VS, FS, d)) };
   } catch (e) { console.warn('WebGL shader error', e); return null; }
-  const prog = main.p, U = main.U, meshPrograms = [...MP.near, ...MP.far, ...MP.depth, ...MP.obj, IP, LP, TP];
+  const prog = main.p, U = main.U, meshPrograms = [...MP.near, ...MP.far, ...MP.depth, ...MP.obj, IP, LP, TP, MDP];
   gl.useProgram(prog);
 
   // ---- materials → two RGBA8 texture arrays (colour/mask and normal/gloss/cavity)
@@ -723,6 +746,37 @@ export function createGLBackend(textureList) {
     }
     if (cur) gl.useProgram(prog);
   }
+  // ---- loaded models (gltf.js): uploaded once; each part of each vehicle is one draw with its own placement.
+  // model(): o = the part's origin in the world, ax = its forward, right and up axes (9 numbers),
+  // rgb = the colour its vertex colours are multiplied by, emit 0..1, mat = the material number (see the top).
+  const mqueue = [], mtrans = [], mpool = { n: 0, bytes: 0, drawn: 0 };
+  function modelCreate(m) {
+    const vao = gl.createVertexArray(), vbo = gl.createBuffer(), ibo = gl.createBuffer();
+    gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferData(gl.ARRAY_BUFFER, m.verts, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.idx, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, MODEL_STRIDE, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.BYTE, true, MODEL_STRIDE, 12);
+    gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.UNSIGNED_BYTE, true, MODEL_STRIDE, 16);
+    gl.bindVertexArray(null);
+    const bytes = m.verts.byteLength + m.idx.byteLength; mpool.n++; mpool.bytes += bytes;
+    return { vao, vbo, ibo, bytes, wide: m.idx.BYTES_PER_ELEMENT === 4 };
+  }
+  function modelFree(M) { gl.deleteVertexArray(M.vao); gl.deleteBuffer(M.vbo); gl.deleteBuffer(M.ibo); mpool.n--; mpool.bytes -= M.bytes; }
+  // alpha under 1 (see-through glass) is drawn with the other translucent things, after everything solid
+  function model(M, first, count, o, ax, r, g, b, emit, mat, alpha = 1) { (alpha < .985 ? mtrans : mqueue).push(M, first, count, o[0], o[1], o[2], ax[0], ax[1], ax[2], ax[3], ax[4], ax[5], ax[6], ax[7], ax[8], r, g, b, emit, mat, alpha); tris += count / 3; mpool.drawn++; }
+  function drawModels(f, trans) {
+    const P = MDP, Q = trans ? mtrans : mqueue; let cur = null;
+    if (!Q.length) return;
+    gl.useProgram(P.p);
+    for (let i = 0; i < Q.length; i += 21) {
+      const M = Q[i]; if (M !== cur) { gl.bindVertexArray(M.vao); cur = M; }
+      gl.uniform3f(P.U.uOff, Q[i + 3] - f.x, Q[i + 4] - f.y, Q[i + 5] - f.z);
+      gl.uniform3f(P.U.uAxF, Q[i + 6], Q[i + 7], Q[i + 8]); gl.uniform3f(P.U.uAxR, Q[i + 9], Q[i + 10], Q[i + 11]); gl.uniform3f(P.U.uAxU, Q[i + 12], Q[i + 13], Q[i + 14]);
+      gl.uniform4f(P.U.uTint, Q[i + 15], Q[i + 16], Q[i + 17], Q[i + 20]); gl.uniform4f(P.U.uMP, Q[i + 18], Q[i + 19], 0, 0);
+      gl.drawElements(gl.TRIANGLES, Q[i + 2], M.wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, Q[i + 1] * (M.wide ? 4 : 2));
+    }
+    gl.bindVertexArray(null); gl.useProgram(prog);
+  }
   // ---- far blocks as instances (far-instances.js): one buffer of blocks per far record tile, drawn
   // with one call per shape. The shapes are made once.
   const shapes = SHAPE_DATA.map(S => {
@@ -852,7 +906,7 @@ export function createGLBackend(textureList) {
     const pw = Math.max(1, Math.round(cssW * pixelScale)), ph = Math.max(1, Math.round(cssH * pixelScale));
     if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
     for (const l of lists) for (const L of l) L.n = 0;
-    layer = 0; tris = 0; frameId++; queue.length = 0; pool.drawn = 0; iqueue.length = 0; lqueue.length = 0; ipool.drawn = 0; ipool.blocks = 0; tqueue.length = 0; ohide = []; tpool.drawn = 0; tpool.trees = 0; oqueue.length = 0;
+    layer = 0; tris = 0; frameId++; queue.length = 0; pool.drawn = 0; iqueue.length = 0; lqueue.length = 0; ipool.drawn = 0; ipool.blocks = 0; tqueue.length = 0; ohide = []; tpool.drawn = 0; tpool.trees = 0; oqueue.length = 0; mqueue.length = 0; mtrans.length = 0; mpool.drawn = 0;
     for (let i = retired.length - 1; i >= 0; i--) if (frameId - retired[i].frame > 4) { gl.deleteBuffer(retired[i].vbo); gl.deleteVertexArray(retired[i].vao); retired.splice(i, 1); }
   }
   function draw(L) {
@@ -892,14 +946,14 @@ export function createGLBackend(textureList) {
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, colorTex);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D_ARRAY, matTex);
     frameUniforms(U, env, f);
-    if (queue.length || iqueue.length || lqueue.length || tqueue.length || oqueue.length) { for (const P of meshPrograms) { gl.useProgram(P.p); frameUniforms(P.U, env, f); gl.uniform1f(P.U.uNightE, f.nightE || 0); gl.uniform1i(P.U.uGlow, 0); } gl.useProgram(prog); }
+    if (queue.length || iqueue.length || lqueue.length || tqueue.length || oqueue.length || mqueue.length || mtrans.length) { for (const P of meshPrograms) { gl.useProgram(P.p); frameUniforms(P.U, env, f); gl.uniform1f(P.U.uNightE, f.nightE || 0); gl.uniform1i(P.U.uGlow, 0); } gl.useProgram(prog); }
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE);
     for (let li = 0; li < 2; li++) {
       const [op, tr, gw, sd] = lists[li];
       gl.uniform1f(U.uBiasOn, 1); gl.uniform1i(U.uGlow, 0);
-      gl.disable(gl.BLEND); gl.depthMask(true); if (li === 0) drawMeshes('opaque', f); else drawInst(f); draw(op);
+      gl.disable(gl.BLEND); gl.depthMask(true); if (li === 0) drawMeshes('opaque', f); else { drawInst(f); drawModels(f, false); } draw(op);
       gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
-      if (li === 0) drawMeshes('trans', f); else { drawObjMeshes('trans', f); drawTrees(f, true); } draw(tr);
+      if (li === 0) drawMeshes('trans', f); else { drawObjMeshes('trans', f); drawTrees(f, true); } draw(tr); if (li === 1) drawModels(f, true);
       if (sd.n) {
         // shadows: each pixel darkened at most once, however many shadows overlap
         gl.enable(gl.STENCIL_TEST); gl.stencilFunc(gl.EQUAL, 0, 0xff); gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
@@ -942,7 +996,7 @@ export function createGLBackend(textureList) {
     setGroundLayers(grass, dirt, anti) { for (const { p, U } of [main, ...meshPrograms]) { gl.useProgram(p); gl.uniform1i(U.uGrassL, grass); gl.uniform1i(U.uDirtL, dirt); gl.uniform1i(U.uAnti, anti); } },
     // texture layers of the brick, tower and shed facades (their lit windows get winOn)
     setFacadeLayers(brick, tower, shed, house = -1) { for (const { p, U } of [main, ...meshPrograms]) { gl.useProgram(p); gl.uniform4i(U.uFacL, brick, tower, shed, house); } },
-    canvas, tri, begin, end, mesh, objMesh, objHide, meshCreate, meshFree, meshes: pool, inst, instCreate, instFree, lamps, lampCreate, instances: ipool, trees, treeCreate, treeFree, treeReach, treeInfo: tpool,
+    canvas, tri, begin, end, mesh, objMesh, objHide, meshCreate, meshFree, meshes: pool, inst, instCreate, instFree, lamps, lampCreate, instances: ipool, trees, treeCreate, treeFree, treeReach, treeInfo: tpool, model, modelCreate, modelFree, modelInfo: mpool,
     loseContext() { const x = gl.getExtension('WEBGL_lose_context'); x.loseContext(); setTimeout(() => x.restoreContext(), 500); },   // (harness: a graphics reset)
     setLayer(l) { layer = l ? 1 : 0; },
     set detail(v) { detail = v; }, get detail() { return detail; },

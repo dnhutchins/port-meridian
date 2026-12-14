@@ -1,0 +1,127 @@
+// A small reader for binary glTF 2.0 (.glb), written for the game: no library.
+// readModel(arrayBuffer, { scale }) returns one vertex buffer and one index buffer for the whole model,
+// in the game's vehicle frame (x forward, y right, z up, 1 unit = 0.1 m), split into parts:
+//   { verts: ArrayBuffer (MODEL_STRIDE bytes a vertex: position 3f · normal 4i8 · colour 4u8),
+//     idx: Uint16Array | Uint32Array, parts: [{ name, origin: [x, y, z], prims: [{ material, kind, first, count, alpha, emissive }] }],
+//     box: [x0, y0, z0, x1, y1, z1], triangles, notes: [...] }
+// A node whose name starts with "wheel" keeps its own origin (the game turns it there); every other node
+// is baked into the model's frame. What a primitive is for comes from its material's name (KINDS), else from
+// its values: see-through is glass, fully metallic is metal.
+// Read: meshes (POSITION, NORMAL, COLOR_0, indices), the node tree, materials' base colour, alpha and
+// emissive colour. Not read: textures (noted, the base colour is used), animation. Refused: files that
+// require an extension (compressed geometry and the like), skins, morph targets, sparse accessors.
+export const MODEL_STRIDE = 20;
+export const KINDS = { paint: 'paint', shade: 'paint', hub: 'hub', glass: 'glass', lamp_head: 'lamp_head', lamp_tail: 'lamp_tail', sign: 'sign', chrome: 'metal' };
+const COMPONENTS = { 5120: [Int8Array, 1], 5121: [Uint8Array, 1], 5122: [Int16Array, 2], 5123: [Uint16Array, 2], 5125: [Uint32Array, 4], 5126: [Float32Array, 4] };
+const WIDTH = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
+const srgb = c => { c = Math.max(0, Math.min(1, c)); return c <= .0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - .055; };
+const fail = m => { throw new Error('model: ' + m); };
+
+function mul(a, b) { const o = new Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3]; return o; }
+function local(n) {   // a node's own matrix, column-major
+  if (n.matrix) return n.matrix.slice();
+  const [x, y, z, w] = n.rotation || [0, 0, 0, 1], [sx, sy, sz] = n.scale || [1, 1, 1], [tx, ty, tz] = n.translation || [0, 0, 0];
+  return [(1 - 2 * (y * y + z * z)) * sx, 2 * (x * y + z * w) * sx, 2 * (x * z - y * w) * sx, 0, 2 * (x * y - z * w) * sy, (1 - 2 * (x * x + z * z)) * sy, 2 * (y * z + x * w) * sy, 0,
+    2 * (x * z + y * w) * sz, 2 * (y * z - x * w) * sz, (1 - 2 * (x * x + y * y)) * sz, 0, tx, ty, tz, 1];
+}
+
+export function parseGlb(buffer) {
+  const dv = new DataView(buffer);
+  if (buffer.byteLength < 20 || dv.getUint32(0, true) !== 0x46546c67) fail('not a binary glTF file');
+  if (dv.getUint32(4, true) !== 2) fail('glTF version ' + dv.getUint32(4, true) + ' is not supported (2 is)');
+  const total = dv.getUint32(8, true); if (total > buffer.byteLength) fail('the file is cut short');
+  let off = 12, json = null, bin = null;
+  while (off + 8 <= total) {
+    const len = dv.getUint32(off, true), type = dv.getUint32(off + 4, true); off += 8;
+    if (off + len > total) fail('the file is cut short');
+    if (type === 0x4e4f534a) { try { json = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, off, len))); } catch { fail('its JSON does not parse'); } }
+    else if (type === 0x004e4942 && !bin) bin = new Uint8Array(buffer, off, len);
+    off += len + (4 - len % 4) % 4;
+  }
+  if (!json) fail('no JSON chunk');
+  if (json.asset?.version && !String(json.asset.version).startsWith('2')) fail('glTF version ' + json.asset.version + ' is not supported');
+  if (json.extensionsRequired?.length) fail('it requires ' + json.extensionsRequired.join(', ') + ', which this reader does not have');
+  return { json, bin };
+}
+
+export function readModel(buffer, { scale = 1 } = {}) {
+  const { json, bin } = parseGlb(buffer), notes = [];
+  const accessor = (i, want) => {
+    const a = json.accessors?.[i]; if (!a) fail('accessor ' + i + ' is missing');
+    if (a.sparse) fail('sparse accessors are not supported');
+    const v = json.bufferViews?.[a.bufferView]; if (!v || !bin) fail('accessor ' + i + ' has no data');
+    if ((v.buffer || 0) !== 0) fail('only the embedded buffer is read');
+    const [Arr, size] = COMPONENTS[a.componentType] || fail('component type ' + a.componentType), w = WIDTH[a.type] || fail('accessor type ' + a.type);
+    if (want && !want.includes(a.type)) fail('expected ' + want.join(' or ') + ', found ' + a.type);
+    const stride = v.byteStride || size * w, start = (v.byteOffset || 0) + (a.byteOffset || 0);
+    if (start + stride * (a.count - 1) + size * w > bin.byteLength) fail('accessor ' + i + ' runs past the end of the data');
+    const out = new Float64Array(a.count * w), dv = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
+    const get = { 5120: 'getInt8', 5121: 'getUint8', 5122: 'getInt16', 5123: 'getUint16', 5125: 'getUint32', 5126: 'getFloat32' }[a.componentType];
+    const k = a.normalized ? { 5120: 127, 5121: 255, 5122: 32767, 5123: 65535 }[a.componentType] || 1 : 1;
+    for (let n = 0; n < a.count; n++) for (let c = 0; c < w; c++) out[n * w + c] = dv[get](start + n * stride + c * size, true) / k;
+    return { data: out, count: a.count, width: w };
+  };
+  if (json.skins?.length) notes.push('skins are not read: the model is drawn in its rest pose');
+  if (json.animations?.length) notes.push('animations are not read');
+  if (json.textures?.length) notes.push('textures are not read: base colours are used');
+
+  // glTF (metres, Y up, front +Z) → the game's vehicle frame (x forward, y right, z up, 0.1 m)
+  const K = 10 * scale, toGame = (X, Y, Z) => [Z * K, -X * K, Y * K], dirGame = (X, Y, Z) => [Z, -X, Y];
+  const V = [], I = [], parts = [], box = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9];
+  let nv = 0;
+  const visit = (ni, parent) => {
+    const node = json.nodes?.[ni]; if (!node) fail('node ' + ni + ' is missing');
+    const M = mul(parent, local(node));
+    if (node.mesh !== undefined) {
+      const mesh = json.meshes?.[node.mesh] || fail('mesh ' + node.mesh + ' is missing'), own = /^wheel/i.test(node.name || '');
+      const o = own ? [M[12], M[13], M[14]] : [0, 0, 0], og = toGame(o[0], o[1], o[2]), part = { name: node.name || mesh.name || 'part' + parts.length, origin: own ? og : [0, 0, 0], prims: [] };
+      for (const pr of mesh.primitives || []) {
+        if (pr.mode !== undefined && pr.mode !== 4) fail('only triangle lists are read');
+        if (pr.targets?.length) fail('morph targets are not supported');
+        if (pr.attributes?.POSITION === undefined) fail('a primitive has no POSITION');
+        const P = accessor(pr.attributes.POSITION, ['VEC3']), n = P.count;
+        const ix = pr.indices !== undefined ? accessor(pr.indices, ['SCALAR']).data : Float64Array.from({ length: n }, (_, k) => k);
+        if (ix.length % 3) fail('an index count is not a multiple of three');
+        let Nn = pr.attributes.NORMAL !== undefined ? accessor(pr.attributes.NORMAL, ['VEC3']).data : null;
+        if (!Nn) {   // no normals in the file: smooth ones from the faces
+          Nn = new Float64Array(n * 3);
+          for (let t = 0; t < ix.length; t += 3) {
+            const a = ix[t] * 3, b = ix[t + 1] * 3, c = ix[t + 2] * 3, d = P.data;
+            const e = [d[b] - d[a], d[b + 1] - d[a + 1], d[b + 2] - d[a + 2]], f = [d[c] - d[a], d[c + 1] - d[a + 1], d[c + 2] - d[a + 2]], g = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
+            for (const q of [a, b, c]) { Nn[q] += g[0]; Nn[q + 1] += g[1]; Nn[q + 2] += g[2]; }
+          }
+        }
+        const C = pr.attributes.COLOR_0 !== undefined ? accessor(pr.attributes.COLOR_0, ['VEC3', 'VEC4']) : null;
+        const mat = json.materials?.[pr.material] || {}, pbr = mat.pbrMetallicRoughness || {}, bc = pbr.baseColorFactor || [1, 1, 1, 1], name = mat.name || '';
+        const alpha = mat.alphaMode === 'BLEND' ? bc[3] ?? 1 : 1;
+        const kind = KINDS[name] || (alpha < .999 ? 'glass' : (pbr.metallicFactor ?? 1) > .9 && pbr.baseColorTexture === undefined && name ? 'metal' : 'plain');
+        const tinted = kind === 'paint' || kind === 'hub';   // these take a colour from the game; the file's is only a shade
+        for (let k = 0; k < n; k++) {
+          const x = P.data[k * 3], y = P.data[k * 3 + 1], z = P.data[k * 3 + 2];
+          const w = [M[0] * x + M[4] * y + M[8] * z + M[12] - o[0], M[1] * x + M[5] * y + M[9] * z + M[13] - o[1], M[2] * x + M[6] * y + M[10] * z + M[14] - o[2]], g = toGame(w[0], w[1], w[2]);
+          const a = Nn[k * 3], b = Nn[k * 3 + 1], c = Nn[k * 3 + 2], m = dirGame(M[0] * a + M[4] * b + M[8] * c, M[1] * a + M[5] * b + M[9] * c, M[2] * a + M[6] * b + M[10] * c), l = Math.hypot(m[0], m[1], m[2]) || 1;
+          const col = [0, 1, 2].map(q => srgb((tinted ? 1 : bc[q]) * (C ? C.data[k * C.width + q] : 1)));
+          V.push(g[0], g[1], g[2], m[0] / l, m[1] / l, m[2] / l, col[0], col[1], col[2]);
+          for (let q = 0; q < 3; q++) { box[q] = Math.min(box[q], g[q] + part.origin[q]); box[3 + q] = Math.max(box[3 + q], g[q] + part.origin[q]); }
+        }
+        const first = I.length; for (let t = 0; t < ix.length; t++) { if (ix[t] >= n) fail('an index points past its vertices'); I.push(nv + ix[t]); }
+        nv += n;
+        part.prims.push({ material: name, kind, first, count: ix.length, alpha, emissive: (mat.emissiveFactor || [0, 0, 0]).map(srgb) });
+      }
+      if (part.prims.length) parts.push(part);
+    }
+    for (const c of node.children || []) visit(c, M);
+  };
+  const scene = json.scenes?.[json.scene ?? 0] || fail('no scene');
+  const ID = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  for (const r of scene.nodes || []) visit(r, ID);
+  if (!nv) fail('no triangles');
+  const verts = new ArrayBuffer(nv * MODEL_STRIDE), f32 = new Float32Array(verts), i8 = new Int8Array(verts), u8 = new Uint8Array(verts);
+  for (let k = 0; k < nv; k++) {
+    const s = k * 9, o = k * MODEL_STRIDE;
+    f32[o / 4] = V[s]; f32[o / 4 + 1] = V[s + 1]; f32[o / 4 + 2] = V[s + 2];
+    i8[o + 12] = Math.round(V[s + 3] * 127); i8[o + 13] = Math.round(V[s + 4] * 127); i8[o + 14] = Math.round(V[s + 5] * 127); i8[o + 15] = 0;
+    u8[o + 16] = Math.round(V[s + 6] * 255); u8[o + 17] = Math.round(V[s + 7] * 255); u8[o + 18] = Math.round(V[s + 8] * 255); u8[o + 19] = 255;
+  }
+  return { verts, idx: nv > 65535 ? Uint32Array.from(I) : Uint16Array.from(I), parts, box, triangles: I.length / 3, notes };
+}

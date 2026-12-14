@@ -56,6 +56,71 @@ Each step is a release that can ship alone. The old path stays behind a debug sw
 
 **Later, if measurements say so:** building shadows, lots and fences, street furniture; instanced cars and people.
 
+## Step 4 (v21.8): loaded models
+
+Status: **built in v21.8.** The order was swapped against `docs/DETAIL-PLAN.md` as first written: the first model files came before, and in place of, moving the built-in cars to the GPU.
+
+### Why the order changed
+
+- **Vehicles were cheap in the profiled scenes.** Standing downtown and driving through the metro on v21.6, vehicle drawing did not reach the profile's list, which ends at about 1 ms a frame.
+- **Converting the built-in cars was the risky part.** Their drawing code decides what to draw by where the camera is (14 tests of the camera's side). Recording them camera-free is the job that made buildings the hardest step, and it would have been done for models that files replace.
+
+So the built-in vehicle drawing is left exactly as it was, as the fallback, and loaded files have their own path.
+
+### Where the models come from
+
+They are generated: `dev-tools/make-models.mjs` builds each vehicle from the same body profiles the built-in drawing uses (`apps/client/src/vehicle-shapes.js`) and writes binary glTF files into `apps/client/public/models/`, with an `index.json` naming one file per vehicle type and a `CREDITS.md`. The game only reads the files, so a hand-made `.glb` that follows the naming below drops in. A client test fails when the files and the generator disagree.
+
+What the generated models add over the built-in drawing: round 24-sided wheels with shoulders, a dished rim and a hub cap; rounded shoulders on body and roof; side glass set into its frame; every side present at once.
+
+### The file
+
+Binary glTF 2.0 (`.glb`), read by `apps/client/src/gltf.js`, no library.
+
+- Read: meshes (position, normal, vertex colour, indices), the node tree with its transforms, and each material's base colour, alpha and emissive colour.
+- Not read yet: textures (noted; the base colour is used), skins and animation.
+- Refused with a reason, falling back to the built-in drawing: a file that requires an extension (compressed geometry and the like), morph targets, sparse accessors.
+- On load, glTF's metres with Y up and the front along +Z become the game's vehicle frame: 0.1 m units, x forward, y right, z up. The model is scaled so that the length in `index.json` matches the type's length.
+
+Names the game looks for:
+
+| Name | Meaning |
+| --- | --- |
+| node `wheel…` | Keeps its own origin, the wheel's centre, and is spun there. Every other node is baked into the body. |
+| material `paint`, `shade` | Takes the vehicle's colour (darkened by dents). `shade` is the same, darker, for arches and shut lines. |
+| material `hub` | Takes the vehicle's wheel style. |
+| material `glass` | The glass look; see-through when the cabin is drawn behind it. |
+| material `lamp_head`, `lamp_tail` | Glow at night on a driven vehicle (the v21.7 rule). |
+| material `sign` | Glows at night (the bus's destination sign). |
+| material `chrome` | The metal look. |
+| anything else | Its own colour. A see-through material counts as glass. |
+
+### Drawing
+
+- One more shader program: its own vertex shader (`MODEL_VS`) and the scene's fragment shader compiled with `MODEL`, which takes the interpolated normal in place of the triangle's own and applies the sun and ambient terms per pixel. Fog, night, reflections, highlights and the finishing pass are shared, so a model sits in the picture like everything else.
+- A vertex is 20 bytes: position, normal (four signed bytes), colour. A model is uploaded once and again after a graphics reset.
+- Each primitive of each vehicle is one draw with uniforms: its origin relative to the camera (subtracted in double precision on the CPU), its three axes from `vehAxes`, a colour, a glow level and a material. That is about 15 draws a vehicle, more than the five first estimated.
+- Wheels roll with the distance travelled. They do not steer.
+- Up close (the built-in drawing's own distance test) the glass turns see-through and the built-in cabin and driver are drawn inside the model.
+
+### What stays on the built-in drawing
+
+- The box truck and the tow truck. The truck's load box is corrugated metal, which needs textures.
+- Any file that fails to load, and every vehicle until its file has arrived.
+- The simple far shape of every vehicle, ground shadows, headlight pools, aircraft.
+
+`__pm.models = false` turns loaded models off for comparison, and F3 shows how many are loaded and drawn.
+
+### Known gaps
+
+- Doors do not open on a loaded model: a driver gets in through a closed door.
+- A wreck is only darker paint.
+- No viewer page. `dev-tools/model-shots.mjs` shoots each model from four sides by day, at night, and beside the built-in drawing.
+
+### Measured
+
+Sandbox, no GPU, at the starting car park with about a hundred vehicles in view: drawing objects took 19.6 ms a frame with the built-in vehicles and 10.1 ms with the models (1,564 model draws), while triangles sent rose from 126,000 to 271,000. Frame time on a real GPU is not measured.
+
 ## How each step is checked
 
 - **Picture:** `camera-shots.mjs` before and after, limit 0.1% of pixels. Anything above is looked at and either fixed or listed in the changelog as intended. Step 1 adds shots at dawn and dusk, during the light wave, and while moving.
