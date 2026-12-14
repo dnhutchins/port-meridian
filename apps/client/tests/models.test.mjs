@@ -1,0 +1,71 @@
+// Loaded vehicle models (v21.8): the files in public/models match their generator, and the reader
+// (src/gltf.js) reads them into the game's frame and refuses what it cannot read.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { parseGlb, readModel, MODEL_STRIDE } from '../src/gltf.js';
+import { buildModel, MODEL_TYPES } from '../../../dev-tools/make-models.mjs';
+import { PROFILES } from '../src/vehicle-shapes.js';
+import { specOf } from '../../../packages/shared/src/world.js';
+
+const dir = new URL('../public/models/', import.meta.url);
+const ab = b => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+
+test('the model files are what the generator writes, and the index lists them', () => {
+  const index = JSON.parse(fs.readFileSync(new URL('index.json', dir), 'utf8'));
+  assert.deepEqual(Object.keys(index.vehicles).sort(), [...MODEL_TYPES].sort());
+  for (const type of MODEL_TYPES) {
+    const file = fs.readFileSync(new URL(index.vehicles[type].file, dir));
+    assert.ok(file.equals(buildModel(type)), `${type}.glb is out of date: run node dev-tools/make-models.mjs`);
+    assert.equal(index.vehicles[type].length, specOf({ type }).length / 10);
+  }
+  const credits = fs.readFileSync(new URL('CREDITS.md', dir), 'utf8');
+  for (const f of fs.readdirSync(dir)) if (f.endsWith('.glb')) assert.ok(credits.includes('`' + f + '`'), f + ' is not in CREDITS.md');
+});
+
+test('the reader puts a model in the vehicle frame: forward along x, wheels on the ground, parts by name', () => {
+  for (const type of MODEL_TYPES) {
+    const m = readModel(ab(fs.readFileSync(new URL(type + '.glb', dir)))), P = PROFILES[type], sp = specOf({ type });
+    assert.equal(m.verts.byteLength % MODEL_STRIDE, 0); assert.equal(m.idx.length, m.triangles * 3); assert.deepEqual(m.notes, []);
+    const [x0, y0, z0, x1, y1, z1] = m.box;
+    assert.ok(Math.abs((x1 - x0) - sp.length) < 2.5, `${type}: length ${x1 - x0} against ${sp.length}`);       // (bumpers stand a little proud)
+    assert.ok(Math.abs(y0 + y1) < .01 && (y1 - y0) >= sp.width && (y1 - y0) < sp.width + 6, `${type}: width`);   // (mirrors)
+    assert.ok(Math.abs(z0) < .01, `${type}: the wheels touch the ground`);
+    const wheels = m.parts.filter(p => p.name.startsWith('wheel'));
+    assert.equal(wheels.length, P.axles.length * 2);
+    for (const w of wheels) { assert.ok(Math.abs(w.origin[2] - P.wheel) < .01); assert.ok(P.axles.some(a => Math.abs(a * sp.length - w.origin[0]) < .01)); }
+    const kinds = new Set(m.parts.flatMap(p => p.prims.map(q => q.kind)));
+    for (const k of ['paint', 'glass', 'lamp_head', 'lamp_tail', 'hub', 'plain']) assert.ok(kinds.has(k), `${type} has no ${k}`);
+    const top = Math.max(...m.idx); assert.ok(top < m.verts.byteLength / MODEL_STRIDE);
+    // normals are unit length (stored as signed bytes)
+    const n = new Int8Array(m.verts); for (let v = 0; v < 50; v++) { const o = v * MODEL_STRIDE + 12, l = Math.hypot(n[o], n[o + 1], n[o + 2]) / 127; assert.ok(l > .97 && l < 1.03); }
+  }
+});
+
+test('a scale makes the model that much bigger', () => {
+  const b = ab(fs.readFileSync(new URL('sport.glb', dir))), a = readModel(b), c = readModel(b, { scale: 2 });
+  assert.ok(Math.abs((c.box[3] - c.box[0]) - 2 * (a.box[3] - a.box[0])) < .01);
+  assert.ok(Math.abs(c.parts.find(p => p.name === 'wheel_0_l').origin[0] - 2 * a.parts.find(p => p.name === 'wheel_0_l').origin[0]) < .01);
+});
+
+test('files it cannot read are refused with a reason', () => {
+  const good = fs.readFileSync(new URL('sport.glb', dir));
+  assert.throws(() => readModel(ab(good.subarray(0, 400))), /cut short/);
+  assert.throws(() => readModel(ab(Buffer.from('not a model file at all, just text'))), /not a binary glTF/);
+  const v1 = Buffer.from(good); v1.writeUInt32LE(1, 4); assert.throws(() => readModel(ab(v1)), /version 1/);
+  // the same file, but saying it needs an extension
+  const { json } = parseGlb(ab(good)), dv = new DataView(ab(good)), jl = dv.getUint32(12, true), bin = good.subarray(20 + jl);
+  json.extensionsRequired = ['KHR_draco_mesh_compression'];
+  let js = Buffer.from(JSON.stringify(json)); js = Buffer.concat([js, Buffer.alloc((4 - js.length % 4) % 4, 0x20)]);
+  const head = Buffer.alloc(20); head.writeUInt32LE(0x46546c67, 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(20 + js.length + bin.length, 8); head.writeUInt32LE(js.length, 12); head.writeUInt32LE(0x4e4f534a, 16);
+  assert.throws(() => readModel(ab(Buffer.concat([head, js, bin]))), /requires KHR_draco_mesh_compression/);
+});
+
+test('the game draws a loaded model when near, and keeps the built-in drawing as the fallback', () => {
+  const src = fs.readFileSync(new URL('../src/game.js', import.meta.url), 'utf8'), gl = fs.readFileSync(new URL('../src/gl-renderer.js', import.meta.url), 'utf8');
+  assert.match(src, /if\(!near\)\{drawVehicleSimple\(v,F,L,W,night\);return;\}\n  const MD=modelsOn\?MODELS\[v\.type\]:null;/);
+  assert.match(src, /set models\(v\) \{ modelsOn = !!v; \}/);
+  assert.match(src, /modelsGPU\(\);/);   // back on the GPU after a graphics reset
+  assert.match(gl, /sceneProgram\(MODEL_VS, FS, \['MODEL'\]\)/);
+  assert.match(gl, /#ifdef MODEL\n  \/\/ a loaded model brings its own normals/);
+});

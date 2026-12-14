@@ -1,5 +1,18 @@
 # Changelog
 
+## v21.8 — Loaded vehicle models
+
+Step 4 of `docs/RENDERER-DESIGN.md`. Client only: the protocol (45) and the world (generator 34) are unchanged.
+
+- **Vehicles from model files.** The compact, sports coupe, pickup, van and bus are drawn from binary glTF files when near: round wheels with a rim and hub cap, rounded shoulders on body and roof, side glass set into its frame. Paint colours, dents, wheel styles and the night lamp rule work as before. Wheels now roll.
+- **A model reader** (`apps/client/src/gltf.js`), written for the game with no library: meshes, the node tree, base colours, alpha and emissive. It refuses what it cannot read (required extensions, morph targets) and the built-in drawing takes over. Textures are not read yet.
+- **Per-pixel light for models.** A model's own normals reach the pixel shader, so round shapes shade smoothly and highlights move across them. The rest of the world is lit as before.
+- **The models are generated** by `dev-tools/make-models.mjs` from the same body profiles the built-in drawing uses (now in `apps/client/src/vehicle-shapes.js`), about 70 KB each, 360 KB in all. A test fails if the files and the generator disagree.
+- **The built-in drawing stays** for the box truck and tow truck, aircraft, the far shape of every vehicle, and whenever a model is missing. Up close the built-in cabin and driver are drawn inside the model, behind see-through glass.
+- `__pm.models = false` turns the models off; F3 shows models loaded and drawn. `dev-tools/model-shots.mjs` shoots each model from four sides, at night and beside the built-in drawing.
+- Measured without a GPU at the starting car park (about a hundred vehicles): drawing objects fell from 19.6 to 10.1 ms a frame, and triangles sent rose from 126,000 to 271,000. Not measured on a real GPU.
+- Known gaps: doors do not open on a loaded model, wheels do not steer, a wreck is only darker paint.
+
 ## v21.7 — Clean-up
 
 The first release of `docs/DETAIL-PLAN.md`. Client and tooling only: the protocol (45) and the world (generator 34) are unchanged.

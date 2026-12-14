@@ -18,6 +18,7 @@ A browser game in plain JavaScript: a procedurally generated open world (WebGL2)
 | `apps/client/src/game.js` | The client: input, drawing code for everything, HUD. One very large file. |
 | `apps/client/src/gl-renderer.js` | The WebGL2 renderer: shaders, retained meshes, instances, the finishing pass. |
 | `apps/client/src/mesh.js`, `ground-chunks.js`, `far-instances.js`, `tree-instances.js`, `far-worker.js` | Packing recorded polygons into GPU meshes and instance tables. |
+| `apps/client/src/gltf.js`, `vehicle-shapes.js`, `public/models/` | The model reader, the vehicle body profiles, and the generated vehicle models (`dev-tools/make-models.mjs` writes them; never edit a `.glb` by hand without updating `CREDITS.md`). |
 | `apps/client/src/textures.js` | The 25 procedural materials (256 by 256, with bump, gloss and crevice maps). |
 | `apps/server/src/` | Authoritative multiplayer server (rooms in worker threads, SQLite store). |
 | `dev-tools/` | Review scripts: camera shots and their comparison, picture checks, CPU profile, story run-through, lint config. Each file's header says how to run it. |
@@ -28,8 +29,9 @@ A browser game in plain JavaScript: a procedurally generated open world (WebGL2)
 
 - Scene code describes polygons in world space. The vertex shader projects them; there is no CPU projection and no software renderer. WebGL2 is required.
 - The static world (ground, roads, far towns, tree cards, buildings) is recorded once per chunk and kept on the GPU. Until a chunk is ready it is drawn the old way, so both ways must look the same.
-- Vehicles, people, props, near trees and building extras are still rebuilt polygon by polygon every frame. `docs/DETAIL-PLAN.md` moves them to the GPU next.
-- Debug switches on `window.__pm` turn each retained path off for comparison: `meshes`, `farInst`, `treeInst`, `bldMeshes`.
+- Five road vehicles are drawn from loaded model files when near (v21.8), with per-pixel light; the built-in drawing remains for the far shape, the trucks, aircraft and as the fallback.
+- People, props, near trees and building extras are still rebuilt polygon by polygon every frame.
+- Debug switches on `window.__pm` turn each retained path off for comparison: `meshes`, `farInst`, `treeInst`, `bldMeshes`, `models`.
 
 ## Checking a change
 
@@ -41,7 +43,7 @@ npm run check                   # shared, client and server tests
 - The shared tests are heavy: about 3 minutes on a 16-core machine, about 7 on two cores, around 2 GB per test process. Do not run a browser beside them on a small machine.
 - Every pull request runs `npm run check` through `.github/workflows/check.yml`.
 - Lint by hand with the command in the header of `dev-tools/eslint.config.mjs` (ESLint is not a dependency yet).
-- Anything that changes the picture needs a before-and-after comparison: `dev-tools/camera-shots.mjs` with `shots-diff.py`, or the picture checks (`ground-check.mjs`, `far-check.mjs`). A change that should not alter the picture stays within 0.1% of pixels.
+- Anything that changes the picture needs a before-and-after comparison: `dev-tools/camera-shots.mjs` with `shots-diff.py`, or the picture checks (`ground-check.mjs`, `far-check.mjs`). Vehicle models are judged from `dev-tools/model-shots.mjs`. A change that should not alter the picture stays within 0.1% of pixels.
 - Headless Chrome without a GPU (SwiftShader) can only measure JavaScript time. Real frame times come from F3 on a machine with a GPU; `PM_GPU=1` makes the dev scripts use one.
 - In a headless page, `__pm.sim.tick(1/30)` advances the game without drawing and `__pm.step(1/30)` draws a frame. `__pm.status` only updates inside `step`.
 
@@ -61,9 +63,9 @@ npm run check                   # shared, client and server tests
 - **No real brands and no copyrighted characters** in names, models or art.
 - **Determinism:** nothing in `packages/shared` may depend on time, random numbers without the seed, or the order chunks are built in. The shared tests enforce this.
 
-## State at v21.7
+## State at v21.8
 
 - Protocol 45, generator 34.
 - The deployed site may run an older version than `main`; it only changes when its images are rebuilt.
 - Story so far: the blackout start, restore-power missions, the relay puzzle, Harold and the Society of Watt (v21.2). Lessons and turn-based combat are on hold behind the detail work.
-- Next: v21.8, vehicles as instanced models. See `docs/DETAIL-PLAN.md`.
+- Next: v21.9, better generated models (and textures in the reader). See `docs/DETAIL-PLAN.md`.

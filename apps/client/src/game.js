@@ -25,6 +25,8 @@ import { createGLBackend } from './gl-renderer.js';
 import { packMesh, REC_SLOTS, OBJ_NEAR, OBJ_FAR, OBJ_DAY, OBJ_NIGHT, OBJ_HOUSE, OBJ_PART, OBJ_SMALL } from './mesh.js';
 import { createGroundChunks, CHUNK } from './ground-chunks.js';
 import { buildMaterials } from './textures.js';
+import { PROFILES } from './vehicle-shapes.js';
+import { readModel } from './gltf.js';
 import { farTownData } from './far-data.js';
 import { packFarItems, countAtLeast } from './far-instances.js';
 import { TREE_SHAPES, TREE_SHADOW_PTS, TREE_SHADOW_RGBA, packTrees } from './tree-instances.js';
@@ -2657,17 +2659,6 @@ function drawLamp(l,c,night){
 // Bodies are side profiles (x as a fraction of length, z in world units)
 // extruded across the width, with a narrower glasshouse above the belt line.
 const GLASS=[36,60,72,1],GLASS_LIT=[250,226,170,1],TIRE=[26,30,32,1],TRIM=[30,34,36,1],PLATE=[232,228,208,1];
-const PROFILES={
-  compact:{belt:11,pts:[[-.5,8.5],[-.48,10.2],[-.42,10.8],[-.30,11],[-.18,15],[.08,15.5],[.24,11],[.46,10],[.5,8.5]],glass:[3,5],side:[4],lz:[5.5,7.8,5.6,7.6],mirror:.2,axles:[-.31,.31],wheel:3.4},
-  sport:{belt:9.4,gb:.3,gt:.8,pts:[[-.5,7.5],[-.48,9],[-.38,9.4],[-.16,13.5],[.02,13.5],[.22,9.4],[.46,8.6],[.5,7.2]],glass:[2,4],side:[3],lz:[4.8,6.6,5,6.8],mirror:.18,axles:[-.32,.32],wheel:3.4,taper:.78},
-  pickup:{belt:11.5,pts:[[-.5,11.5],[-.1,11.5],[-.1,18],[.05,18.5],[.18,11.5],[.46,11],[.5,10]],glass:[1,3],side:[2],bed:[0],lz:[6,9,7,10],mirror:.15,axles:[-.32,.3],wheel:4},
-  van:{belt:13,pts:[[-.5,24],[-.45,25.5],[.06,25.5],[.18,25.5],[.30,17],[.48,13],[.5,11]],glass:[3],side:[2],lz:[6.5,9.5,7,10],mirror:.27,axles:[-.3,.31],wheel:3.8,taper:.92},
-  bus:{belt:15,bottom:3,taper:1,pts:[[-.5,33],[-.48,34.5],[.47,34.5],[.5,32]],glass:[],side:[1],frontGlass:true,gb:2.5,gt:4,litGlass:true,lz:[6,10,7,11],mirror:.49,axles:[-.3,.3],wheel:5},
-  truck:{belt:18,bottom:4,pts:[[.16,31],[.40,31],[.46,22],[.5,18]],glass:[1],side:[0],lz:[6,10,8,11],mirror:.42,axles:[-.36,-.22,.33],wheel:5},
-  tow:{belt:15,bottom:4,pts:[[.04,26],[.28,26],[.37,19],[.5,15.5]],glass:[1],side:[0],lz:[6.5,10,7,10],mirror:.34,axles:[-.3,.3],wheel:4.6},
-  jet:{belt:16,bottom:7,taper:.7,chamfer:1,pts:[[-.5,20],[-.5,24],[-.3,25],[.24,25],[.34,22],[.44,17],[.5,13]],glass:[3],side:[],gb:.4,gt:.8},
-  plane:{belt:13,bottom:3,taper:.75,chamfer:.8,pts:[[-.5,9],[-.5,12],[-.36,12.5],[-.06,13],[.08,17],[.22,17],[.32,13.2],[.45,11.5],[.5,9.5]],glass:[3,5],side:[4],gb:.3,gt:.6}
-};
 // Body frame: local x forward, y right, z up — pitched and rolled with the vehicle.
 function vehicleFrame(v,base){
   const{f,r,u}=vehAxes(v),c=activeCamera,dx=c.x-v.x,dy=c.y-v.y,dz=c.z-base;
@@ -3038,6 +3029,51 @@ function drawTowTruck(v,F,L,W,night){
   for(const s of[-1,1])localBox(F,L*.34,s*(W/2+1.1),1.3,1.9,17,18.6,body);
   for(const lx of PROFILES.tow.axles)for(const s of[-1,1])drawWheel(F,lx*L,s,W/2,4.6,4);
 }
+// ---- (v21.8) loaded vehicle models --------------------------------------------------------------
+// public/models/index.json names a .glb per vehicle type (dev-tools/make-models.mjs writes them). A type
+// with a loaded model is drawn from it when near; everything else (a type without a file, a file that
+// failed, the far shape, aircraft, the driver and cabin) stays on the drawing below. __pm.models = false
+// turns the models off for comparison.
+const MODELS={},MODEL_NOTES=[];let modelsOn=true;
+const MODEL_MAT={paint:2,hub:4,metal:4,glass:1};
+function loadModels(){
+  return fetch('/models/index.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(ix=>{
+    if(!ix||!ix.vehicles)return;
+    return Promise.all(Object.entries(ix.vehicles).map(([type,e])=>{
+      const sp=TYPES[type];if(!sp||!e||!e.file)return null;
+      return fetch('/models/'+e.file).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.arrayBuffer();}).then(buf=>{
+        const data=readModel(buf,{scale:e.length?sp.length/(e.length*10):1});
+        for(const n of data.notes)MODEL_NOTES.push(type+': '+n);
+        MODELS[type]={data,gpu:GLR&&!gfxLost?GLR.modelCreate(data):null};
+      }).catch(err=>{MODEL_NOTES.push(type+': '+err.message);console.warn('[models] '+type+' not loaded: '+err.message);});
+    }));
+  }).catch(err=>console.warn('[models] no index: '+err.message));
+}
+function modelsGPU(){for(const t in MODELS)MODELS[t].gpu=GLR.modelCreate(MODELS[t].data);}   // (after a graphics reset)
+const wheelTurn=new WeakMap();   // vehicle → {x, y, a}: how far its wheels have rolled
+function drawVehicleModel(v,F,night,M,see){
+  const sp=TYPES[v.type],P=PROFILES[v.type],body=rgbaColor(dentCol(v)),hub=curHub,lit=night&&lampsOn(v),{f,r,u}=F,ax=[f[0],f[1],f[2],r[0],r[1],r[2],u[0],u[1],u[2]];
+  let w=wheelTurn.get(v);if(!w)wheelTurn.set(v,w={x:v.x,y:v.y,a:(v.id%7)*.9});
+  w.a=(w.a+((v.x-w.x)*f[0]+(v.y-w.y)*f[1])/(P?P.wheel:4))%(Math.PI*2);w.x=v.x;w.y=v.y;
+  const c=Math.cos(w.a),s=Math.sin(w.a),wax=[f[0]*c-u[0]*s,f[1]*c-u[1]*s,f[2]*c-u[2]*s,r[0],r[1],r[2],u[0]*c+f[0]*s,u[1]*c+f[1]*s,u[2]*c+f[2]*s];
+  for(const part of M.data.parts){
+    const wheel=part.name.startsWith('wheel'),o=part.origin,q=F.at(o[0],o[1],o[2]),at=[q.x,q.y,q.z];
+    for(const pr of part.prims){
+      let R=1,G=1,B=1,emit=0;
+      if(pr.kind==='paint'){R=body[0]/255;G=body[1]/255;B=body[2]/255;}
+      else if(pr.kind==='hub'){R=hub[0]/255;G=hub[1]/255;B=hub[2]/255;}
+      else if(pr.kind==='lamp_head'&&lit){emit=1;R=1.09;G=1.08;B=1.11;}        // lit: the built-in drawing's '#fff4d0' over the lens colour
+      else if(pr.kind==='lamp_tail'&&lit){emit=170/255;R=1.52;G=1.08;B=1.03;}  // '#ff5040'
+      else if(pr.kind==='sign'&&night){emit=1;R=1.27;G=1.29;B=1.69;}           // '#ffb347'
+      let alpha=1;
+      if(pr.kind==='glass'){   // as the built-in drawing: lit from inside on a bus at night, see-through when the cabin is drawn behind it
+        if(night&&P&&P.litGlass){emit=200/255;R=6.94;G=3.77;B=2.36;if(see)alpha=.82;}
+        else if(see){R=1.72;G=1.4;B=1.36;alpha=.68;}
+      }
+      GLR.model(M.gpu,pr.first,pr.count,at,wheel?wax:ax,R,G,B,emit,MODEL_MAT[pr.kind]||0,alpha);
+    }
+  }
+}
 function drawVehicle(v,night,c,near){
   matLevel=2;try{drawVehicleBody(v,night,c,near);}finally{matLevel=0;}
 }
@@ -3049,6 +3085,13 @@ function drawVehicleBody(v,night,c,near){
   const sp=TYPES[v.type],L=sp.length,W=sp.width,fresh=v.z!==undefined||isAir(v.type),base=fresh?vehBaseRaw(v):groundZ(v.x,v.y);
   const F=vehicleFrame(fresh?v:{x:v.x,y:v.y,a:v.a},base);curHub=HUBS[v.wheel|0]||HUBS[0];
   if(!near){drawVehicleSimple(v,F,L,W,night);return;}
+  const MD=modelsOn?MODELS[v.type]:null;
+  if(MD&&MD.gpu){   // (v21.8) a loaded model; the built-in cabin and driver are still drawn inside it up close
+    const P=PROFILES[v.type],cab0=cabinOf(v.type),reach=v.dormant&&!v.occupied&&v!==currentVehicle?320:600,close=!!cab0&&(v.x-c.x)**2+(v.y-c.y)**2<reach*reach;
+    drawVehicleModel(v,F,night,MD,close);
+    if(close){drawCabin(v,P,F,{...cab0,inside:true,ang:0},rgbaColor(dentCol(v)),(v.type==='truck'?W*.94:W)/2*(P.taper||.8),night);drawDriver(v,F,cab0);}
+    return;
+  }
   if(v.type==='tow'){drawTowTruck(v,F,L,W,night);return;}
   const P=PROFILES[v.type],body=rgbaColor(dentCol(v)),truck=v.type==='truck';
   if(truck){localBox(F,0,0,L*.98,W*.7,3,6.5,'#22282a');localBox(F,-L*.17,0,L*.66,W*.96,6.5,40,'#a9b4b2','#bcc5c2',T.metal,64/24);}
@@ -5603,6 +5646,7 @@ function setupRenderer() {
   GLR.setFacadeLayers(T.facadeBrick.glIndex, T.facadeTower.glIndex, T.facadeIndustrial.glIndex, T.facadeHouse.glIndex);
   GLR.setGroundLayers(T.grass.glIndex, T.gravel.glIndex, [T.grass, T.gravel, T.rock, T.asphalt, T.concrete, T.slabs, T.tiles].reduce((m, t) => m | (1 << t.glIndex), 0));
   console.info('Port Meridian renderer:', GLR.renderer);
+  modelsGPU();   // (loaded models go back up after a graphics reset)
   // The graphics driver can reset (a crash, a laptop changing GPU, a long sleep): everything on the GPU is
   // gone. Nothing is drawn until the browser gives graphics back, then a fresh renderer takes over.
   const cv = GLR.canvas;
@@ -6684,7 +6728,7 @@ function perfFrame(raw, stream, simMs, rend, all) {
   perfEl.textContent = `${(1000 / Math.max(1, avg('raw'))).toFixed(0)} fps   frame ${f(avg('raw'))} ms (worst ${mx('raw').toFixed(0)})\n` +
     `cpu   ${f(avg('all'))}  worst ${f(mx('all'))}\nsim   ${f(avg('sim'))}  stream ${f(avg('stream'))} (worst ${mx('stream').toFixed(0)})\n` +
     `draw  ${f(avg('render'))}  ground ${f(avg('ground'))}  far ${f(avg('far'))}  objects ${f(avg('objects'))}  gpu-sync ${f(avg('finish'))}\n` +
-    `${(r.tris / 1000).toFixed(1)}k tris  scale ${glScale.toFixed(2)}\nmeshes ${GLR.meshes.drawn} of ${GLR.meshes.n}  ${(GLR.meshes.bytes / 1048576).toFixed(1)} MB  to build ${GROUND.info.pending}\nfar blocks ${GLR.instances.blocks} in ${GLR.instances.drawn} calls  ${(GLR.instances.bytes / 1048576).toFixed(1)} MB\ntree cards ${GLR.treeInfo.trees} in ${GLR.treeInfo.drawn} tiles  ${(GLR.treeInfo.bytes / 1048576).toFixed(1)} MB  to pack ${treeTodo}\nbuilding chunks to build ${bldTodo}\n${performance.memory ? `js memory ${(performance.memory.usedJSHeapSize / 1048576).toFixed(0)} MB` : 'js memory: not reported by this browser'}   F3 hides this`;
+    `${(r.tris / 1000).toFixed(1)}k tris  scale ${glScale.toFixed(2)}\nmeshes ${GLR.meshes.drawn} of ${GLR.meshes.n}  ${(GLR.meshes.bytes / 1048576).toFixed(1)} MB  to build ${GROUND.info.pending}\nfar blocks ${GLR.instances.blocks} in ${GLR.instances.drawn} calls  ${(GLR.instances.bytes / 1048576).toFixed(1)} MB\ntree cards ${GLR.treeInfo.trees} in ${GLR.treeInfo.drawn} tiles  ${(GLR.treeInfo.bytes / 1048576).toFixed(1)} MB  to pack ${treeTodo}\nbuilding chunks to build ${bldTodo}\nmodels ${GLR.modelInfo.n} loaded  ${GLR.modelInfo.drawn} draws  ${(GLR.modelInfo.bytes / 1024).toFixed(0)} KB\n${performance.memory ? `js memory ${(performance.memory.usedJSHeapSize / 1048576).toFixed(0)} MB` : 'js memory: not reported by this browser'}   F3 hides this`;
 }
 
 // ===========================================================================
@@ -6732,11 +6776,12 @@ $('newCity').addEventListener('click', () => {
 addEventListener('hashchange', () => { const s = seedFromURL(); if (s && normalizeCitySeed(s) !== W.worldSeed() && !gameStarted && mode === 'offline') newOfflineSession(s); });
 $('versionTag').textContent = `v${GAME_VERSION}`;
 setupRenderer();
+loadModels();
 newOfflineSession(seedFromURL() || randomSeedName());
 setStation(0);
 requestAnimationFrame(frame);
 // Exposed for automated play-tests and debugging in the console.
 let stepDt = 1 / 30;
 window.__pmRP = () => remotePlayers.values();   // (the test harness: who else is about)
-window.__pm = { get consoleUI() { return consoleUI; }, get waveU() { return waveU; }, get haroldPed() { return haroldPed; }, turnTile, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR.postInfo; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, set meshes(v) { groundMeshes = !!v; }, set farInst(v) { farInst = !!v; }, set treeInst(v) { treeInst = !!v; }, set bldMeshes(v) { bldMeshes = !!v; }, get bldGPU() { let chunks = 0, far = 0, near = 0, bytes = 0; for (const L of BLD_UNITS.values()) for (const C of L) { chunks++; for (const k of ['far', 'near']) { const B = C[k]; if (B && B.done) { if (k === 'far') far++; else near++; if (B.mesh) bytes += B.mesh.bytes; } } } return { chunks, far, near, pending: bldTodo, mb: +(bytes / 1048576).toFixed(1) }; }, get treeGPU() { const I = GLR.treeInfo; let tiles = 0, packed = 0; for (const L of TREE_UNITS.values()) for (const T of L) { tiles++; if (T.pk) packed++; } return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, trees: I.trees, tiles, packed, pending: treeTodo }; }, get ground() { return { ...GROUND.info, buffers: GLR.meshes.n, drawn: GLR.meshes.drawn, mb: +(GLR.meshes.bytes / 1048576).toFixed(1) }; }, clearGroundWorst() { GROUND.clearWorst(); }, get farGPU() { const I = GLR.instances; return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, blocks: I.blocks, records: FAR_GPU.size }; }, loseContext() { GLR.loseContext(); }, get gfxLost() { return gfxLost; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR.triangles; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return 'gpu'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
+window.__pm = { get consoleUI() { return consoleUI; }, get waveU() { return waveU; }, get haroldPed() { return haroldPed; }, turnTile, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR.postInfo; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, set meshes(v) { groundMeshes = !!v; }, set farInst(v) { farInst = !!v; }, set treeInst(v) { treeInst = !!v; }, set bldMeshes(v) { bldMeshes = !!v; }, get models() { return modelsOn; }, set models(v) { modelsOn = !!v; }, get modelInfo() { return { loaded: Object.keys(MODELS).filter(t => MODELS[t].gpu), notes: MODEL_NOTES, ...GLR.modelInfo }; }, get bldGPU() { let chunks = 0, far = 0, near = 0, bytes = 0; for (const L of BLD_UNITS.values()) for (const C of L) { chunks++; for (const k of ['far', 'near']) { const B = C[k]; if (B && B.done) { if (k === 'far') far++; else near++; if (B.mesh) bytes += B.mesh.bytes; } } } return { chunks, far, near, pending: bldTodo, mb: +(bytes / 1048576).toFixed(1) }; }, get treeGPU() { const I = GLR.treeInfo; let tiles = 0, packed = 0; for (const L of TREE_UNITS.values()) for (const T of L) { tiles++; if (T.pk) packed++; } return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, trees: I.trees, tiles, packed, pending: treeTodo }; }, get ground() { return { ...GROUND.info, buffers: GLR.meshes.n, drawn: GLR.meshes.drawn, mb: +(GLR.meshes.bytes / 1048576).toFixed(1) }; }, clearGroundWorst() { GROUND.clearWorst(); }, get farGPU() { const I = GLR.instances; return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, blocks: I.blocks, records: FAR_GPU.size }; }, loseContext() { GLR.loseContext(); }, get gfxLost() { return gfxLost; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR.triangles; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return 'gpu'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
 })();
