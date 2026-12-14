@@ -1,7 +1,7 @@
 # Per-frame CPU from dev-tools/perf.mjs profiles: python3 dev-tools/frames.py <TAG> [<TAG2> ...]
 # Per-frame CPU from a harness cpuprofile: each frame = samples between idle gaps; GPU = time under GL calls.
-import json, sys
-GL = {'drawImage', 'bufferSubData', 'drawArrays', 'clear', 'bufferData', 'texSubImage3D', 'readPixels', 'getError'}
+import json, os, sys
+GL = {'drawImage', 'bufferSubData', 'drawArrays', 'drawElements', 'clear', 'bufferData', 'texSubImage3D', 'readPixels', 'getError'}
 def frames(path):
     p = json.load(open(path)); nodes = {n['id']: n for n in p['nodes']}; par = {}
     for n in p['nodes']:
@@ -29,6 +29,7 @@ def frames(path):
 for tag in sys.argv[1:]:
     row = []
     for sc in ['stand_downtown', 'drive_metro', 'fly_low', 'fly_high_night']:
+        if not os.path.exists(f'/tmp/prof-{tag}-{sc}.cpuprofile'): continue   # perf.mjs can run a subset
         f = sorted(frames(f'/tmp/prof-{tag}-{sc}.cpuprofile')); n = len(f)
         row.append(f"{sc}: p50 {f[n//2]:.1f} p95 {f[int(n*.95)]:.1f} worst {f[-1]:.0f} ms (n{n})")
     print(tag); print('\n'.join('  ' + r for r in row))

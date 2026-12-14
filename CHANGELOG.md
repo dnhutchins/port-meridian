@@ -1,5 +1,99 @@
 # Changelog
 
+## v21.6 — Trees and buildings on the GPU
+
+Step 3 of `docs/RENDERER-DESIGN.md`. Client-only: the protocol (45) and the world (generator 34) are unchanged.
+
+- **Tree cards are instances.** The flat mid- and far-distance trees and their shadows are five shapes drawn thousands of times from per-tree data kept in graphics memory (1.6 km tiles, packed about 1.5 ms a frame at most, nearest first). The vertex shader picks each tree's version by distance as the CPU did; one shape table feeds both, so they match. 3D trees near the camera are still drawn on the CPU. Card shadows no longer look up the ground height ten times per tree per frame.
+- **Buildings are meshes.** Each 1.4 km chunk's buildings are recorded once without a camera, into a far-detail mesh (within the drawing distance) and a near-detail one (within 1.8 km), freed again when far away. The shader picks day or lit windows, near or far detail and the fade toward the drawing distance per vertex. Until a chunk is ready it is drawn the old way. Models, decks, turbines and piers stay on the CPU, as do entrances, tags, shop details, roof signs and tower beacons.
+- **Camera-free building code.** Faces that used to be dropped by which side the camera was on are now kept, and the depth test hides them. A gable's rake boards remember which side they face, an awning's top and underside are each seen only from their own side of its plane, and a building the camera is over, inside or within 2.4 m of (standing on a roof, under an awning) is drawn the old way.
+- **Fix: lighting on real GPUs.** Mesh normals were packed in a 10-bit format (`INT_2_10_10_10_REV`) that at least one driver (VirtualBox's 3D) reads wrongly: meshed buildings came out 15–25% too dark or bright, and v21.4/v21.5's ground meshes were slightly off too (their normals point nearly straight up, so it showed less). Normals are now four signed bytes, which every driver reads alike. SwiftShader read both correctly, which is why the earlier checks missed it.
+- **Fix: awnings from across the street.** The old drawing chose the underside whenever the camera was below the awning's lower edge, but out there the camera is usually above its sloping plane and sees the top; which one showed depended on the driver. Both paths now use the plane.
+- **Fix:** the far worker could take an empty slot from its queue after a reset and log `[far] could not build undefined`.
+- **F3** shows tree cards, tiles and memory, and building chunks still to build. `__pm.treeInst = false` and `__pm.bldMeshes = false` draw them the old way, for comparison; they go in a later release.
+- Frame time on a software GPU, mean of three alternating runs (p50, frames over 33 ms), v21.5 → v21.6: standing downtown 23.7 → 14.8 ms (21 → 6), driving 16.3 → 15.2 ms, flying low 18.5 → 17.9 ms, flying high at night 15.4 → 15.7 ms (9 → 12). Downtown the objects pass went from 15.4 to 6.6 ms. Triangles sent rise 8–57%, since meshes carry vertices the shader hides; a software GPU pays for those, a real one should not much. F3 on a real machine decides.
+- **Checks on a real GPU.** With `PM_GPU=1` the dev-tools browser scripts use the GPU (`--use-angle=gl-egl`; in the sandbox run them with `sudo -g render`) instead of SwiftShader, which stays the default. `perf.mjs` gains `PM_SCALE` (render scale) and, on the GPU, reads a pixel back each frame so the GPU's work is timed (`PM_SYNC`); it prints the renderer it got. `ground-check.mjs` now waits for building and tree meshes and for a new town's fade-on, which on a fast GPU it used to shoot halfway through.
+- `dev-tools/far-check.mjs` takes a switch to compare (`treeInst`, `bldMeshes`) and has four street-level scenes and two low ones; it now moves the player under the camera, so the world loads around it. Both ways, 16 scenes each: trees at most 0.01%, buildings at most 0.03%. The 56 camera shots match v21.5 (none over 0.1%, worst 0.02%).
+
+## v21.5 — Far towns on the GPU
+
+Step 2 of `docs/RENDERER-DESIGN.md`. Client-only: the protocol (45) and the world (generator 34) are unchanged.
+
+- **Far blocks are instances.** Every distant building is one 64-byte instance of four shapes (box, two house ridges, round tower), kept in graphics memory per 4 km tile. The CPU only picks how many of the largest are big enough to see; the vertex shader does the rest per block: the distance cut, the fade into the near town, the screen-door blend, window bays and sun light. Setback towers are two boxes.
+- **Far street lamps are instances** too: camera-facing points with the same thinning, fade and minimum size as before, worked out on the GPU.
+- **Far terrain, highways and town streets are meshes,** built a little at a time (2 ms of a frame at most, nearest first) and freed when unused for a while. Until a piece is ready it is drawn the old way. Distant streets are now drawn whole instead of thinned, so a few far street edges show slightly more.
+- **Fix:** mesh packing turned array colours white, which would have made far streets and highways white.
+- **F3** shows far blocks, draw calls and memory. `__pm.farInst = false` draws far content the old way, for comparison; it goes in a later release.
+- CPU per frame without graphics calls, middle of three alternating runs, v21.4 → v21.5: standing downtown 24.7 → 23.8 ms, driving 17.5 → 16.8 ms, flying low 34.2 → 18.3 ms, flying high at night 25.6 → 15.1 ms. Far-town, far-terrain and far-road code together went from 15.2 to 0.7 ms a frame flying low, and 12.8 to 0.8 ms at night. Measured on a software GPU: the real gain needs F3 on a real machine.
+- `dev-tools/far-check.mjs` draws ten scenes both ways (day, dusk, night, blackout, above town, after a graphics reset); the worst difference is 0.11%. The 56 camera shots match v21.4 (none over 0.1%).
+
+## v21.4 — The ground lives on the GPU
+
+Step 1 of `docs/RENDERER-DESIGN.md`. Client-only: the protocol (45) and the world (generator 34) are unchanged.
+
+- **Terrain and roads are built once.** They are packed into meshes of 140 m square chunks and kept in graphics memory, instead of every polygon being rewritten every frame. Building takes about 3 ms of a frame at most, what's in view and nearest first; until a chunk is ready it is drawn the old way, so there are no holes. 5–12 MB in the places tested. New files: `mesh.js` (packing) and `ground-chunks.js` (what to build, keep and free).
+- **Light in the shader.** The sun's shading of the ground is worked out on the GPU, so time passing, the blackout and the light wave no longer cause it to be recorded again.
+- **Road markings near the camera are whole.** Their depth offset is now per pixel near the camera. Centre lines, lane dashes and crosswalks used to be cut short just ahead of you at some spots.
+- **Pavement corners don't flicker.** Where two roads' pavements overlap, one of them is now always on top.
+- **The game survives a graphics reset** (driver crash, switching GPU, long sleep): it rebuilds its textures and meshes instead of staying black.
+- **Detail by chunk:** pavements and markings switch off per chunk rather than per piece, so from the air some carry on a little further than before.
+- **F3** shows meshes drawn and held, their memory, and chunks still to build. `__pm.meshes = false` draws the ground the old way, for comparison; it goes in a later release.
+- CPU per frame without graphics calls, middle of three runs, v21.3 → v21.4: standing downtown 29.2 → 23.9 ms, driving 20.8 → 18.5 ms, flying low 37.2 → 34.9 ms (far towns, the next step, dominate there). Measured on a software GPU: the real gain needs F3 on a real machine.
+- `dev-tools/ground-check.mjs` draws the same frame both ways in 15 situations; `camera-shots.mjs` gives every build the same time to settle.
+
+## v21.3 — GPU projection; software renderer removed
+
+First of the foundational render-and-engine releases (the lessons and combat work is on hold). It is client-only: the protocol (45) and the world (generator 34) are unchanged.
+
+- **Projection moved to the GPU.** The CPU used to rotate, near-clip and project every polygon into screen space, then pack screen-space vertices every frame. Now the scene code only does a cheap frustum cull and writes camera-relative world positions; the vertex shader does the yaw, pitch and perspective (interior ISO view included). Profiled under SwiftShader, JS projection time went from 6.2 ms to 0 per frame in the street scene and from 8.9 ms to 0 in the 600 m over-town scene (the new cull costs 4–5 ms, so the net is about 2 ms and 4 ms), and garbage-collector time in the over-town scene fell from 23.8 ms to 1.6 ms.
+- **The software renderer is gone.** No more `?renderer=software`, no renderer switch on the pause card, no CPU depth buffer or CPU fog and finish. If the browser has no WebGL2 the page shows a "GRID OFFLINE // WEBGL2 REQUIRED" message. About 600 lines went.
+- **Near plane.** Polygons that cross the near plane (1 m, as before) are still trimmed on the CPU; everything else is clipped by the GPU. The depth bias that keeps road markings on top of the road is worked out per vertex, and without the trim the markings just ahead of you at eye level sank into the road.
+- Verified: 35 client tests, `node --check`, an undefined-identifier scan, and pixel comparison of eight fixed camera shots against v21.2 (`v21.3-diff-sheet.png`).
+- Caveat: SwiftShader has no GPU, so real frame-time gains must be measured on a real machine (F3 readout).
+- Next on the renderer track: retained per-unit meshes with shader lighting (no more per-polygon lighting bakes), instancing for cars and people, per-mesh culling and LOD.
+
+## v21.2 — The Society of Watt
+
+The first story beat after the relay. It changes the protocol (45: the `scene` action) but not the world (generator 34).
+
+- **Harold.** Step out of the relay office and a lineman in a hi-vis vest runs up the street. The conversation is data (`packages/shared/src/dialogue.js`): a graph of nodes with choices, remembered flags and effects. The sim walks it and the client just draws the current node, so it survives a reconnect. A closed game that had already thrown the switch resumes after it.
+- **The walkie-talkie line.** "All circuits closed — switch now." A radio voice answers, the city lights up as a neon wave sweeping out of the relay door (a shader front: lights outside it stay dark until it passes), and the sim emits a surge sound.
+- **Borrowed power.** The grid now runs on a lease of three game days (5760 s of sim time, about 96 minutes of play). The HUD chip shows the countdown ("BORROWED POWER · 2d 14h"), it pulses at the last quarter day, the journal has a row for it, and warnings come at one day and two hours. When it runs out the live feeders fall back to emergency, not to dead. Skipping hours with T does not spend it; it is saved every 15 s.
+- **Missions.** `meet-harold` replaces the old placeholder, and `continuity` (Lesson 1) is the next stop. Old saves waiting on the placeholder are moved to `meet-harold`.
+- **Dialog box.** A neon terminal panel with a glyph portrait, typewriter text and numbered choices (keys 1–3, or click; E/Space/Enter to advance or finish the line).
+- **Online play is parked.** The title screen shows only the name field and PLAY SOLO. The server code, protocol and tests are all still there; `?online=1` brings the controls back.
+- Tests: `scene.test.mjs` (dialogue graph, lease, scene, wave, save resume, migration).
+- Not yet: lessons 1–2 (v21.3), turn-based combat and lessons 3–5 (v22.0), the transcripts journal.
+
+## v21.1 — Neon Noir (first pass)
+
+The cyberpunk look starts here: Blade Runner rain-and-neon by way of Shadowrun screens. It is a client-only change, so the protocol (44) and the world (generator 34) are unchanged.
+
+- **The HUD is a terminal.** Monospace type, uppercase labels with `//` markers, thin cyan edges with magenta corner brackets, angled buttons, and a neon glow on the numbers that matter (speed, clock, cash, the grid chip). A faint scanline layer and a vignette sit over the whole screen, and the radar is tinted into a cyan hologram.
+- **The title screen** has a glitching chromatic-aberration logo ("ZONE 01 // GRID OFFLINE"). The pause card, journal and relay console share the skin. The console's couplers are now neon: cyan when powered, violet when dead.
+- **Night is violet.** The night sky and haze are deep indigo into magenta (dusk burns pink), the ambient light is cool, and the glow round a city is magenta instead of teal.
+- **Lights have colour.** Window lights now include cyan, violet, mint and magenta (more mixed-colour windows in flats and houses). Street lamps are sodium, cyan or pink instead of sodium, white or warm. Shop fascias are neon signs: each shop's sign colour is brighter and casts its own coloured glow at night.
+- All of it still follows the grid: a dark feeder means no neon at all, which is the point.
+- Respects `prefers-reduced-motion` (no logo glitch, no chip flicker).
+- Not yet (ideas for next passes): rain-slick streets that mirror the neon by default, holographic billboards, a night-time default for the title scene, and distinct districts (corporate towers vs. the undercity).
+
+## v21.0 — The Blackout (baseplate)
+
+The game's direction changes: from a crime sandbox to a cyberpunk power-grid story. You start in a blacked-out Port Meridian. The regional plant is not broken, someone is diverting its power, and missions restore it a feeder at a time. This release is the baseplate: the grid, a data-driven campaign, the first mission, and the removal of the old assumptions.
+
+- **The grid** (`grid.js`). Five feeders (civic, residential, commerce, transit, industrial), each `dead`, `emergency` or `live`. The HUD chip reads BLACKOUT, EMERGENCY POWER, PARTIAL POWER or POWER RESTORED. A dark feeder means dark street lamps, windows, shopfronts, signs and traffic signals, and no city glow.
+- **Power has consequences.** The radio needs civic power, fuel pumps need commerce, trains need transit. Workshops (mechanic pads, garage actions) are off when dead and half speed on emergency power.
+- **The campaign** (`campaign.js`). Missions are plain data: brief, hint, grid changes, access and gear granted, next mission. The first is **DARK CITY**: find the marked office in the spawn city, reach its back-room utility closet, and wire the relay console. It brings the civic feeder up on emergency power and grants the municipal-network access and a commlink. **TRACE THE FEEDER** is a stub that marks where the campaign continues.
+- **The hidden plot.** The plant is running; its power goes to a secret facility. That truth lives on the server and is never put in a client summary (a test checks that it never crosses the wire).
+- **The relay console.** A 7×7 couplers puzzle (the wiring puzzle from the ChatGPT `trans` branch, with live power highlighting added). It opens on **E** at the cabinet; the sim alone checks the answer, so it's the same online and solo.
+- **The relay site is deterministic**: an office in the spawn settlement, chosen from the seed (not from whatever has streamed in), verified by generating its interior with the closet. Interiors take a `feature` option that is part of how they're generated, so client and server always agree.
+- **Journal (J)** replaces the activities menu: mission, power, access and gear, and the garage.
+- **Removed.** Wanted stars, police, helicopters and roadblocks; busts and fines; hold-ups (the till is just furniture); races, getaway, demolition derby, taxi, courier and diner jobs; stunt rewards; records, leaderboards and ghosts (and the `/scores` and `/ghost` endpoints). Carjacking is no longer a crime, and dealer cars can be driven away freely for now.
+- **Kept untouched on purpose:** the world generator, including data these systems used (race routes, ramps, police data). `GENERATOR_VERSION` stays 34 and the world fingerprint is unchanged, so no existing world shifts. Pruning that data is a later, separate generator bump.
+- **Persistence.** The server store has a `campaigns` table (JSON fallback too), one row per seed; the room resumes from it. Solo play keeps the campaign in this browser per seed. The old `scores` and `ghosts` tables are left alone and unread.
+- **Fixed on the way:** opening a console used to release pointer lock and pause the game behind it.
+- Protocol 44 (client and server must match). Tests: `campaign.test.mjs` 8, `relay-puzzle.test.mjs` 4; the tests for removed systems are gone and the rest run on a powered city.
+
 ## v20.4 — The Interceptor, tamed
 
 - **The Meridian Interceptor tops out at 2,048 km/h** (was 7,200).

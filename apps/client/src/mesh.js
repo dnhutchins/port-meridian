@@ -1,0 +1,63 @@
+// Packs recorded polygons (the recorder's lists, see REC in game.js) into one static GPU mesh: the
+// parts of the world that don't change are built once and drawn many times.
+// Positions are relative to the mesh's own corner (ox, oy), so float32 stays exact however far out it
+// lies. Sun shading isn't baked in: a vertex carries its normal and the shader applies shadeN's formula.
+export const MESH_STRIDE = 40;   // pos 3f · uv 2f · colour 4u8 · layer/mode/emit/night 4u8 · material/style·tone/door 4u8 · normal 10:10:10:2 · bias f
+// (v21.6) a building mesh's vertices add the building's centre (2f, from the mesh's corner) and its tag (4u8, see OBJ_*)
+export const MESH_OBJ_STRIDE = 52;
+// points, colour, mul, tex, bias, su, sv, ou, ov, emitMul, state (emit | tone << 8 | material << 16), tag (see packMesh)
+export const REC_SLOTS = 12;
+// A building mesh holds every version of its buildings, and the shader shows the right one (gl-renderer MESH_OBJ):
+export const OBJ_NEAR = 1, OBJ_FAR = 2, OBJ_DAY = 4, OBJ_NIGHT = 8;   // near only (in 1500), far only, day only (not lit), lit only
+export const OBJ_HOUSE = 16, OBJ_PART = 32, OBJ_SMALL = 64;           // how the building fades: a house gives way to its block; a parcel building drops out (a small one sooner)
+// a polygon's plane normal (Newell), turned to the side it is seen from (up: z >= 0), octahedral in two bytes
+function planeOct(pts, up) {
+  let x = 0, y = 0, z = 0;
+  for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; x += (a.y - b.y) * (a.z + b.z); y += (a.z - b.z) * (a.x + b.x); z += (a.x - b.x) * (a.y + b.y); }
+  if ((z >= 0) !== up) { x = -x; y = -y; z = -z; }
+  const l = Math.abs(x) + Math.abs(y) + Math.abs(z) || 1; let u = x / l, v = y / l;
+  if (z < 0) { const pu = u; u = (1 - Math.abs(v)) * (pu >= 0 ? 1 : -1); v = (1 - Math.abs(pu)) * (v >= 0 ? 1 : -1); }
+  return [Math.round((u * .5 + .5) * 255), Math.round((v * .5 + .5) * 255)];
+}
+// a normal is four signed bytes, read normalized: x, y, z, and w = 1 (127) for not shaded
+const n8 = v => Math.round(Math.max(-1, Math.min(1, v)) * 127) & 255;
+// rec: the recording. A negative mul is -(k+1): shade with the k-th normal in normals (x,y,z triples), times
+// factors[k] if there is one (a shade taken and then scaled, see shadeK in game.js); otherwise it is a plain
+// factor. Opaque triangles come first in the index list, then see-through ones.
+// objs (building meshes): a polygon's tag is objs index << 8 | facing << 4 | version bits, objs[i] = { cx, cy, flags };
+// facing (1 +x, 2 -x, 3 +y, 4 -y): seen from that side only; 5, 6: from the upper or lower side of its own plane,
+// whose normal goes in the tag's last two bytes (octahedral).
+export function packMesh(rec, normals, ox, oy, parse, factors = null, objs = null) {
+  const S = objs ? MESH_OBJ_STRIDE : MESH_STRIDE, FW = S / 4;
+  const rgbaColor = c => typeof c === 'string' ? parse(c) : c;   // (a colour is a string or, as worldPolyT takes it too, [r, g, b, a])
+  let nv = 0, nt = 0, nTrans = 0;
+  const trans = i => !rec[i + 3] && rgbaColor(rec[i + 1])[3] < .985;
+  for (let i = 0; i < rec.length; i += REC_SLOTS) { const n = rec[i].length; if (n < 3) continue; nv += n; nt += n - 2; if (trans(i)) nTrans += n - 2; }
+  const buf = new ArrayBuffer(nv * S), f = new Float32Array(buf), u8 = new Uint8Array(buf), u32 = new Uint32Array(buf);
+  const idx = new (nv > 65535 ? Uint32Array : Uint16Array)(nt * 3);
+  let v = 0, io = 0, it = (nt - nTrans) * 3;
+  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+  for (let i = 0; i < rec.length; i += REC_SLOTS) {
+    const pts = rec[i], n = pts.length; if (n < 3) continue;
+    const col = rgbaColor(rec[i + 1]), mul = rec[i + 2], tex = rec[i + 3], su = rec[i + 5], sv = rec[i + 6], ou = rec[i + 7], ov = rec[i + 8];
+    let k = 1, nrm = 127 << 24;   // w = 1: not shaded
+    if (mul < 0) { const q = (-mul - 1) * 3; if (!(q + 2 < normals.length) || q % 3) throw new Error('mesh: a shade was changed after it was taken'); nrm = n8(normals[q]) | n8(normals[q + 1]) << 8 | n8(normals[q + 2]) << 16; if (factors && factors[q / 3] !== undefined) k = factors[q / 3]; } else k = mul;
+    const c8 = q => Math.max(0, Math.min(255, Math.round(q * k))), mode = tex ? (tex.proc ? 4 : tex.cutout ? 2 : tex.mips[0].e ? 3 : 1) : 0;
+    const tr = trans(i), a = tr ? Math.round(col[3] * 255) : 255, r = c8(col[0]), g = c8(col[1]), b = c8(col[2]), ne = tex ? Math.max(0, Math.min(255, Math.round(rec[i + 9] * 255))) : 0, base = v;
+    const st = rec[i + 10] | 0, sty = (tex && tex.proc ? tex.sty : 0) | (st >> 8 & 255), tag = rec[i + 11] | 0, ob0 = objs ? objs[tag >> 8] : null, face = tag >> 4 & 7, po = ob0 && face >= 5 ? planeOct(pts, face === 5) : null;
+    for (const p of pts) {
+      const o = v * FW, ob = v * S, x = p.x - ox, y = p.y - oy;
+      f[o] = x; f[o + 1] = y; f[o + 2] = p.z;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (p.z < z0) z0 = p.z; if (p.z > z1) z1 = p.z;
+      if (tex) { f[o + 3] = ((p.u ?? p.x) * su + ou) / 64; f[o + 4] = ((p.v ?? p.y) * sv + ov) / 64; }
+      u8[ob + 20] = r; u8[ob + 21] = g; u8[ob + 22] = b; u8[ob + 23] = a;
+      u8[ob + 24] = tex ? tex.glIndex : 0; u8[ob + 25] = mode; u8[ob + 26] = st & 255; u8[ob + 27] = ne;
+      u8[ob + 28] = st >> 16 & 255; u8[ob + 29] = sty;
+      u32[o + 8] = nrm; f[o + 9] = rec[i + 4];
+      if (ob0) { f[o + 10] = ob0.cx - ox; f[o + 11] = ob0.cy - oy; u8[ob + 48] = (tag & 15) | ob0.flags; u8[ob + 49] = face; if (po) { u8[ob + 50] = po[0]; u8[ob + 51] = po[1]; } }
+      v++;
+    }
+    for (let t = 1; t < n - 1; t++) { if (tr) { idx[it++] = base; idx[it++] = base + t; idx[it++] = base + t + 1; } else { idx[io++] = base; idx[io++] = base + t; idx[io++] = base + t + 1; } }
+  }
+  return { verts: u8, idx, opaque: (nt - nTrans) * 3, trans: nTrans * 3, ox, oy, box: [x0, y0, z0, x1, y1, z1] };
+}

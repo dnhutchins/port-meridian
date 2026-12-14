@@ -17,7 +17,7 @@ test('map: opened with N or Tab or the radar; places to pick; a GPS route on map
   assert.match(game, /case 'KeyN': case 'Tab': openBigMap\(\); break;/);
   assert.match(game, /mini\.addEventListener\('click'/);
   for (const id of ['bigMap', 'bigMapCanvas', 'bmList', 'bmSel', 'bmCats', 'gpsBar']) assert.ok(html.includes(`id="${id}"`), id);
-  for (const k of ['garage', 'gas', 'dealer', 'diner', 'station', 'airport', 'race', 'jump']) assert.ok(new RegExp(`\\b${k}: \\{ label:`).test(game), k);
+  for (const k of ['garage', 'gas', 'dealer', 'diner', 'station', 'airport', 'relay']) assert.ok(new RegExp(`\\b${k}: \\{ label:`).test(game), k);
   assert.match(game, /W\.findRoute\(a\.ri, a\.s, b\.ri, b\.s\)/, 'routed over the road network');
   assert.match(game, /if \(gps\) return \{ x: gps\.x, y: gps\.y/, 'the destination is the objective (HUD arrow, beam)');
   assert.match(game, /drawGpsRibbon\(c\)/, 'and laid on the road ahead');

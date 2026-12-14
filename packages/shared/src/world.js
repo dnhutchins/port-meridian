@@ -3863,7 +3863,7 @@ export function buildWorld(seed,options={}){
   for(const m of[SETTLE,HWAYS,terrainHeightCache,hwCells,LAKES,RIVERS,RIVER_CELLS,TOWN_FP,METROS,REGION_HUB,LANE_SK,WINDS,STATIONS,RAILNB,RAILLINES,RAILPATHS,railCells,STNGEOM,STNCELLS,ISTN,ISTS,ISTD])m.clear();
   for(const a of[buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,PROPS,SIGNALS,parks,RUNWAYS,LANES,vehicles,peds])a.length=0;
   for(const m of[roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,FGRID,fenceByKey,surfCache,vehicleById,propById,rampById,raceById,signalById])m.clear();
-  roadGraph=null;nextVehicleId=1;Object.assign(SPAWN,{x:0,y:0,a:0,pk:-1});INTERIORS.clear();
+  roadGraph=null;nextVehicleId=1;Object.assign(SPAWN,{x:0,y:0,a:0,pk:-1});INTERIORS.clear();RELAY=undefined;
   const S0=settlement(0,0),u={key:S0.key,num:S0.num,box:S0.box,S:S0,spawn:true,spawnPin:!!options.pinSpawn,kind:'settlement',state:'pending'};
   units.set(u.key,u);
   while(u.state!=='ready')stepUnit(u);
@@ -3954,12 +3954,30 @@ export function doorAt(x,y,reach=16,z){
 }
 // A building's inside, built once and kept (keyed by its id) for as long as this world stands.
 const INTERIORS=new Map();
+// (v21.0) The Blackout's municipal relay: one downtown office near the spawn, picked by the seed,
+// whose back rooms hold a network cabinet. It is a fixed fact of the world, not an option of the
+// call, so the client, the server and a test all see the same interior whoever asks first.
+let RELAY=undefined;
+export function relaySite(){
+  if(RELAY!==undefined)return RELAY;
+  // only the spawn settlement's own buildings: it is always loaded, so the pick can't depend on
+  // what else has streamed in around it
+  const pool=buildings.filter(b=>b._u&&b._u.spawn&&interiorKindOf(b)==='office'&&!b.store&&!b.mall&&!b.bank&&!b.hall&&!b.shop&&!b.gasShop).sort((p,q)=>p.id-q.id);
+  const down=pool.filter(b=>areaKind(b.x+b.w/2,b.y+b.h/2)==='downtown'),rest=pool.filter(b=>!down.includes(b));
+  const k=down.length?Math.floor(hash3(SEED_NUM,77,21)*down.length):0;
+  RELAY=null;
+  for(const b of [...down.slice(k),...down.slice(0,k),...rest])if(genOf(b,'relay').utilityCloset){RELAY=b;break;}
+  return RELAY;
+}
+function genOf(b,feature){
+  const kind=interiorKindOf(b),E=entranceOf(b),along=E.along,depth=E.si<2?b.h:b.w;
+  const I=genInterior({kind,L:along,D:depth,seed:hash3(Math.round(b.x),Math.round(b.y),SEED_NUM)*4294967296,exit:.5+E.shift/along,feature});
+  I.id=b.id;return I;
+}
 export function interiorFor(b){
   let I=INTERIORS.get(b.id);if(I)return I;
   const kind=interiorKindOf(b);if(!kind)return null;
-  const E=entranceOf(b),along=E.along,depth=E.si<2?b.h:b.w;
-  I=genInterior({kind,L:along,D:depth,seed:hash3(Math.round(b.x),Math.round(b.y),SEED_NUM)*4294967296,exit:.5+E.shift/along});
-  I.id=b.id;
+  I=genOf(b,kind==='office'&&relaySite()===b?'relay':null);
   if(INTERIORS.size>400)INTERIORS.delete(INTERIORS.keys().next().value);
   INTERIORS.set(b.id,I);return I;
 }

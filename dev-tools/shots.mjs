@@ -10,7 +10,7 @@ import fs from 'node:fs';
 const [specFile, outDir, port = 5199] = process.argv.slice(2);
 const shots = JSON.parse(fs.readFileSync(specFile, 'utf8'));
 fs.mkdirSync(outDir, { recursive: true });
-const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl'] });
+const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: [...(process.env.PM_GPU ? ['--use-gl=angle', '--use-angle=gl-egl', '--enable-gpu'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']), '--ignore-gpu-blocklist', '--enable-webgl'] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 const logs = [];
 page.on('console', m => { const t = m.text(); if (/error|warn|far|gl\]/i.test(t)) logs.push(m.type() + ': ' + t); });

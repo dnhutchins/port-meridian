@@ -1,6 +1,20 @@
-# Port Meridian v20.4
+# Port Meridian v21.6
 
 A procedurally generated, GTA III–style world in the browser, playable solo or with friends. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world, on the server and in every browser.
+
+**v21.6 — Trees and buildings on the GPU.** Tree cards and their shadows are drawn as instances, and buildings are kept as meshes in graphics memory instead of being drawn polygon by polygon every frame, so standing in town is much lighter on the CPU. No gameplay changes.
+
+**v21.5 — Far towns on the GPU.** Distant towns, their street lamps and streets, and the far land and highways are kept in graphics memory and sized and faded by the GPU, so flying is much lighter on the CPU. No gameplay changes.
+
+**v21.4 — The ground lives on the GPU.** Terrain and roads are built once and kept in graphics memory instead of being rewritten every frame, and the game now recovers when the graphics driver resets. No gameplay changes.
+
+**v21.3 — GPU projection.** A foundation release: polygons are now projected in the vertex shader instead of on the CPU, and the software renderer is removed (WebGL2 is required). No gameplay changes.
+
+**v21.2 — The Society of Watt.** Walk out of the relay office and a lineman named Harold runs up: the power isn't gone, it was diverted, and your closed circuit was the last one his Electrons needed. He talks, a radio says "switch now", and the city lights up in a wave from the office. It's borrowed power: a three-day lease (about 96 minutes of play) counted on the HUD. Online play is parked for now (solo only).
+
+**v21.1 — Neon Noir.** The look is turning cyberpunk: a terminal-style HUD with scanlines, a violet night, and neon-coloured lights and shop signs.
+
+**v21.0 — The Blackout.** The game is turning from a crime sandbox into a cyberpunk power-grid story. You start in a blacked-out Port Meridian, and the regional plant isn't broken: someone is diverting its power. Early missions bring the city back one feeder at a time, and each feeder switches services back on (the radio, workshops, fuel pumps, the trains). Version 21.0 is the baseplate: the grid, a data-driven mission list, the first mission with its hacking console, and the removal of the old crime-sandbox systems.
 
 ```bash
 # in a fresh folder with this package extracted
@@ -45,7 +59,7 @@ Coming from 12.x, that's all. From an older version, see [Upgrading](#upgrading)
 - **Shape, soft edges and distant haze (GPU renderer).** Each frame is finished in a couple of cheap full-screen passes. Near the camera (out to about 250 m) the depth buffer adds **ambient occlusion**: creases, the undersides of awnings and ledges, and the line where walls meet the ground darken softly. It also adds **edge shading**: convex edges catch a little light and concave ones darken, so box corners and kerbs read as slightly rounded instead of knife-cut. Edges are smoothed (4× multisampling plus FXAA, which also catches tree and fence cut-outs and fine window lines). Past about 400 m the view softens a little more with distance, up to about a pixel from 3 km out, as through real air. It only mixes distant pixels with each other, so a near building never smears into the skyline, and lamps and lit windows keep their sharpness (the softening is halved at night). On a sunny, clear day a faint heat shimmer rises toward the horizon. The start menu's **LOOK** setting cycles FULL (default), SMOOTH EDGES (no shading or distance softening) and SHARP (none of it).
 - **Bevelled buildings.** Near buildings have chamfered vertical corners, a plain strip that catches the light like a stone corner pilaster, and the ledges between floors wrap around them.
 - **Airports from the air.** An airport's pavement, runway, taxiway and helipads are drawn at every distance, so you can pick out the field from 5 km away instead of watching it build itself as you come in. After dark and in fog or storms the runway lights up the way a real one does: white edge lights; threshold bars that show green from the approach and red from the runway; a centreline that turns red/white and then red toward the far end; touchdown-zone bars; an approach light system on posts reaching 240 m out, with a crossbar, red side rows and sequenced flashers running in toward the runway; PAPI (four lights left of the runway that show white or red by your glide angle: two and two is on the slope, and they're lit by day too); blue taxiway edges; green helipad rings; floodlit aprons and a rotating white/green beacon on the control tower. Airfield lights carry through fog much further than anything else.
-- **No popping.** Going from far to near, detail fades on rather than switching: the far blocks hand over to the detailed buildings around 800–880 m, houses and roadside buildings to their blocks further in, and trees, lamps, ramps and cars fade out at the end of their range. A town that has just finished loading fades its detail on over about a second and a half. (The software renderer switches instead.)
+- **No popping.** Going from far to near, detail fades on rather than switching: the far blocks hand over to the detailed buildings around 800–880 m, houses and roadside buildings to their blocks further in, and trees, lamps, ramps and cars fade out at the end of their range. A town that has just finished loading fades its detail on over about a second and a half.
 - **Airport car parks.** Where a downtown street runs out toward a city's airport, it carries on as the airport drive into a car park on the airport grounds, half full.
 - **Country lanes, hamlets, poles and wind farms.** Between the highways, about three in four squares of the settlement lattice have one or two **country lanes**: narrow two-lane roads (6.4 m) named like *Ferry Road* or *Chapel Run* that tee off one highway, wander across the farmland and join the next. They never cross each other, keep 40 m outside towns' built-up edges and off their airport sites, go round lakes (rivers they cross on an embankment) and are graded into the land like the highways, their ends level with the highway they join. Traffic on them is light. Where a lane meets a highway there's often a **hamlet**: a few houses along both roads and perhaps a chapel, a gas station or a diner on the corner. **Utility poles** with three sagging wires run beside every lane, most country routes and some highways. Now and then a square away from the metros carries a **wind farm**: one or two rows of turbines (80 m to the hub, 45 m blades, turning; red lights blinking on top at night), solid towers up close and visible on the horizon from far off. Cut hay fields (and some harvested wheat) have round bales lying in them.
 - **Airports by region.** Every 12 km region has one jet airport. A metro's core has an **international airport**: two staggered parallel runways of 840–920 m, each with its own taxiway, a terminal hall with a taller centre block and two to four piers out across the apron (airliners parked down both sides), a tall control tower, cargo and maintenance sheds with a small-aircraft apron, helipads and a big car park. A region without a metro has one city with a **regional airport**: a 600–680 m runway with a full taxiway, terminal and tower, two to four hangars, sometimes a cargo shed or fire station, and helipads. Every other city and every airfield has a **small field**: a 340–560 m strip with a part taxiway, a club house, one to five hangars (sometimes a row of T-hangars), perhaps a small tower and a helipad. Each airport is laid out from its own roll (runway length, which end the buildings start from, their order, number and sizes), so no two look alike. Small fields have runway edge, threshold and PAPI lights only; the jet runways also have centreline, touchdown-zone and approach lights.
@@ -65,7 +79,7 @@ Coming from 12.x, that's all. From an older version, see [Upgrading](#upgrading)
 
 **Online** (`PLAY ONLINE`): you join the server's world for the seed in the seed box. Your cash and garage live on the server, keyed by a random token stored in your browser. Friends can be in different towns at once.
 
-**📅 DAILY** picks `daily-YYYY-MM-DD`: one world for everyone, all day, with its own leaderboards.
+**📅 DAILY** picks `daily-YYYY-MM-DD`: one world for everyone, all day, with its own campaign.
 
 ### Controls
 
@@ -73,13 +87,13 @@ Coming from 12.x, that's all. From an older version, see [Upgrading](#upgrading)
 |---|---|---|---|
 | WASD / arrows | drive / walk | Shift | run / brake |
 | Space | handbrake / climb (aircraft) | X | descend (aircraft) |
-| E | enter / jack / exit, ride along with a tow; **go into a building at its door**; **hold in the air to bail out** | **J** | **activities menu** |
-| C | call / cancel tow | H | horn (police car: siren) |
+| E | enter / exit, ride along with a tow, **use a console**; **go into a building at its door**; **hold in the air to bail out** | **J** | **journal** |
+| C | call / cancel tow | H | horn |
 | **Q** | **ping where you're looking** | **Enter** | **chat** (`/1`–`/6` emotes) |
 | T | skip an hour (online: majority vote) | V | first / third person |
 | R, 1–3 | radio station | M | mute radio |
 | G | ground textures | F | fullscreen |
-| Esc | pause / menu (records, stats, renderer, look, weather, density) | F3 | performance readout (also `?perf` in the URL) |
+| Esc | pause / menu (stats, look, weather, density) | F3 | performance readout (also `?perf` in the URL) |
 
 **Gamepad** (the browser's standard mapping; plug in and press a button):
 
@@ -87,52 +101,35 @@ Coming from 12.x, that's all. From an older version, see [Upgrading](#upgrading)
 |---|---|---|---|
 | RT / LT | throttle / brake & reverse | Left stick | steer / walk |
 | Right stick | look | A | enter / jack / exit (hold in the air: bail out) |
-| B | handbrake (driving) · run (on foot) | X | horn (police car: siren) |
+| B | handbrake (driving) · run (on foot) | X | horn |
 | Y | camera | LB | radio station (aircraft: descend) |
-| RB | ping | Back / View | activities menu |
+| RB | ping | Back / View | journal |
 | Start / Menu | pause | D-pad ↑ / ↓ | tow · skip hour (in menus: move, A select, B back) |
 | D-pad ← / → | mute · next station | | |
 
-### Things to do (J)
+### The Blackout (J)
 
-- **🏁 Races.** Named 1–2.6 km routes (about two per city), shown as checkered flags on the radar. Others join at the flag during a 15 s lobby, then grid up and race the checkpoints. Best times go on the seed's leaderboard.
-- **👻 Ghosts.** Every race records your line; next time you race against a translucent ghost of your best (online: the server's fastest, for finishes it timed itself).
-- **🛹 Stunt jumps.** Every ramp has a name ("MILL LEAP"). Land a jump for cash; the longest per ramp is a seed record.
-- **🚨 Getaway.** Three AI interceptors chase you for 2:30. Other players can join as pursuers.
-- **💥 Demolition derby** in the nearest industrial yard: last car running wins. AI rammers fill empty slots.
-- **🚕 Taxi.** Pick up a pedestrian who flags you down, beat the meter, earn tips.
-- **🔧 Garage.** On a mechanic's pad: buy the car you're in, respray it, swap wheels. Anywhere: have an owned car delivered to the kerb.
-- **🚗 Car dealers.** Get into a car on a dealer's forecourt for a test drive (the prompt shows the price). Buy it from the garage menu (J, then 5) wherever you are on the drive; take it more than about 70 m from the lot without paying and the dealer calls the police.
-- **⛽ Gas stations.** Stop under the canopy for a second and a half: a quick patch-up takes off up to 35% damage for a few dollars (a mechanic does the rest).
-- **🍔 Diner drive-thru.** Stop by a diner's door and you're handed an order: get it to someone's drive (marked like a courier job) before it goes cold. The faster, the bigger the tip.
-- **🚪 Inside buildings.** Walk up to almost any building's front door (a shop: anywhere along its shopfront) and press **E** to go in. Inside, the view becomes an isometric cutaway (drawn by the same 3D renderer as the street, with the same people): the walls between you and the camera drop to their footings so you always see your room. WASD walks in screen directions (W up the screen; S+A walks straight out), Shift runs, the mouse wheel zooms. Each door always opens on the same generated rooms, for everyone: a house has its hall, living room, kitchen, bedrooms and bathroom; offices have desks, meeting rooms and a reception; stores have aisles, fridges, a counter and a stockroom; diners have booths and a counter; banks have tellers and a vault; warehouses have racking and forklifts; factories, barns, churches, city halls, motels, cabins, garages and sheds each have their own insides. Walk back out of the door (or press E by it) to leave. You can't go in with the police after you, and activities and car deliveries wait until you're outside.
-- **💰 Hold-ups.** Inside a gas station shop, store or diner, go up to the counter and press E to empty the till: $120–380 and two stars (the alarm always reports it). Each shop needs about 5 minutes to refill. With stars you're stuck inside: while a police unit is near the door the search clock stops, and if one pulls up and stops at the door for a few seconds they come in and arrest you.
-- **🚄 Trains.** Walk into a station's glass hall (its entrances are in the long sides, under the platforms) and press **E** at a ticket machine: each destination shows its **platform**, the line, next train, distance and journey time (**$30**). Ride the escalator or take the stairs up to the island platform, wait on the benches or in a windscreen shelter (the HUD shows that platform's departures), and when your train pulls in, stand beside it and press **E** to board. Miss it and the ticket moves to the next one. J: cancel for a refund, or skip the trip. The camera rides behind the train at up to 360 km/h, and you step out on the next metro's platform; escalators take you down to the street. A ride takes about 3½–5 minutes.
-- **Courier jobs, towing and repairs.**
+The **journal** shows your current mission, the grid's state, the access and gear you've earned, and your garage.
 
-### The law
+- **The grid.** The city has five feeders: civic, residential, commerce, transit and industrial. Each is `dead`, on `emergency` power, or `live`. The HUD chip shows the city's state: BLACKOUT, EMERGENCY POWER, PARTIAL POWER, POWER RESTORED. A dark feeder means dark lamps, windows, shopfronts, signs and signals.
+- **What power gets you.** Civic power brings the radio back. Commerce power runs fuel pumps. Transit power runs the trains. Workshops (the mechanic's pad and the garage) work at half speed on emergency power and fully when live.
+- **Mission 1, DARK CITY.** Find the marked office in the spawn city, search the back rooms for the utility closet, press **E** at the cabinet and turn the couplers (click or Space) until the feed on the left reaches the output on the right. The city's civic feeder comes up on emergency power, and you earn the municipal-network access and a commlink.
+- **Mission 2, TRACE THE FEEDER** is a stub: the campaign continues from here. The missions are plain data in `packages/shared/src/campaign.js`, and the grid's tables are in `grid.js`.
+- **Progress** lives in the room (online, per seed, in the server's store) or in your browser (solo, per seed). The truth about where the power is going (`plot`) stays on the server and is never sent to clients.
 
-Crimes raise **heat** and heat becomes **wanted stars** (up to five), but only when someone sees the crime.
+### Still here
 
-| Crime | Who has to see it |
-|---|---|
-| Carjacking | a pedestrian or a cop nearby |
-| Hitting a pedestrian | always counts |
-| Stealing or ramming a police car | always counts |
-| Holding up a shop, driving off a dealer's car | always counts (alarm, the dealer) |
-| Knocking down iron railings or a brick wall | a cop |
-| Reckless driving, running a red light, knocking things over | a cop |
-
-- **Response.** Police are dispatched along the roads, more per star. They chase, box you in and pull alongside. At four stars they set **roadblocks** ahead of you; at five a **police helicopter** keeps its searchlight on you (it can't bust you; outrun the beam or hide under a roof).
-- **Stealing a cruiser.** When a unit pulls up beside you while you're on foot, press E before they cuff you: you drag the officer out and take the car (a lot of heat, usually two stars or more). Roadblock cars can be taken too. In a police car, H switches the siren and lights on and off, and traffic pulls over for it; getting out switches it off. Getting back into a cruiser you've already stolen isn't a new crime, but driving one doesn't fool the police.
-- **Losing them.** Break line of sight and stay hidden while the search clock runs down; the radar shows where they're looking. Switching cars where nobody sees you drops a star.
-- **Indoors.** You can't go inside with stars. Rob a till and you're stuck inside: police near the door stop the search clock, and a unit that pulls up at the door comes in after you.
-- **Busted.** Stopped with a cop against you for 2.6 s, or caught on foot: a 10% fine (at least $100), and you're released outside the nearest City Hall.
+- **🔧 Garage.** On a mechanic's pad (needs workshop power): buy the car you're in, respray it, swap wheels. Anywhere: have an owned car delivered to the kerb.
+- **🚗 Car dealers.** Get into a car on a dealer's forecourt (the prompt shows the price). Buy it from the garage menu (J, then 1) wherever you are on the drive.
+- **⛽ Gas stations.** Stop under the canopy for a second and a half (the commerce feeder must be up): a quick patch-up takes off up to 35% damage for a few dollars.
+- **🚪 Inside buildings.** Walk up to almost any building's front door (a shop: anywhere along its shopfront) and press **E** to go in. Inside, the view becomes an isometric cutaway drawn by the same renderer as the street.
+- **🚄 Trains.** Walk into a station's glass hall and press **E** at a ticket machine (the transit feeder must be up). Each destination shows its platform, the line, and the fare.
+- **Towing and repairs.**
 
 ### Weather and feel
 
 - Each world has its own seeded weather (clear, overcast, rain, fog, storms; spells of 3–6 minutes), the same for every player. Rain and fog change the light; storms bring lightning and thunder; **wet roads cost grip** for a couple of minutes after the rain. The pause menu can pin the weather solo; online the server decides (`PM_WEATHER`).
-- Engine sounds per vehicle, tyre squeal and smoke, skid marks, sun shadows, speed lines and a camera kick, slow motion at the top of big jumps (solo), sirens, and a CC0 radio muffled when you're on foot.
+- Engine sounds per vehicle, tyre squeal and smoke, skid marks, sun shadows, speed lines and a camera kick, and a CC0 radio muffled when you're on foot.
 
 ---
 
@@ -142,7 +139,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v20.4` | Local image tags |
+| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v21.6` | Local image tags |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | Containers are `<prefix>-server` and `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Client and server ports (host mode listens on them directly) |
@@ -156,8 +153,8 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 | `PM_WEATHER` | `live` | `live` (seeded cycle) or pinned: `clear`, `cloudy`, `rain`, `fog`, `storm` |
 | `PM_FILL_DENSITY` | `full` | City fill: `full`, `medium`, `light`, `off` |
 
-- **Endpoints:** `GET /health` (rooms, players, snapshot size, kbit/s, tick ms), `GET /scores?seed=…`, `GET /ghost?seed=…&race=N`, `WS /ws/<room>`.
-- **Reverse proxy:** forward `/ws/` (WebSocket upgrade) to the server port; optionally `GET /scores` and `GET /ghost` too, so online leaderboards and ghosts show (without them the browser uses its local records).
+- **Endpoints:** `GET /health` (rooms, players, snapshot size, kbit/s, tick ms), ``WS /ws/<room>`.
+- **Reverse proxy:** forward `/ws/` (WebSocket upgrade) to the server port.
 - **Data:** the server writes to the named volume, mounted at `/data`; `stop-docker.sh` keeps it. Back it up with `docker run --rm -v port-meridian-data:/d -v "$PWD":/b alpine tar czf /b/pm-data.tgz -C /d .`
 - **No registry access?** Build elsewhere and `docker save` / `docker load` the two images.
 - **Two versions side by side** (say an old release as "classic"): give the second copy its own folder and `.env.docker` with a different `PM_CONTAINER_PREFIX`, ports, image tags and data volume, e.g.
@@ -182,6 +179,13 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 - **From 20.0 to 20.1:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `41` (the furniture you walk round inside changed): client and server must both be 20.1. Nothing to clear.
 - **From 20.1 to 20.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `42` (a new aircraft, and vehicle speeds in snapshots are now whole units/s): client and server must both be 20.2. Nothing to clear.
 - **From 20.2 to 20.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only (smooth camera in flight); protocol still `42`. Nothing to clear.
+- **From 21.5 to 21.6:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `45` and generator `34` are unchanged, so servers, worlds and saves carry over.
+- **From 21.4 to 21.5:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `45` and generator `34` are unchanged, so servers, worlds and saves carry over.
+- **From 21.3 to 21.4:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `45` and generator `34` are unchanged, so servers, worlds and saves carry over.
+- **From 21.2 to 21.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `45` and generator `34` are unchanged, so servers, worlds and saves carry over. The software renderer is gone (`?renderer=software` does nothing); the browser must support WebGL2.
+- **From 21.1 to 21.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `45` (a new `scene` message): client and server must both be 21.2. The world is unchanged (generator `34`). Saves migrate: a game that was waiting on the old placeholder mission picks up at the Harold scene. Online play is hidden in the title screen (open `/?online=1` to bring the server controls back for development).
+- **From 21.0 to 21.1:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only (neon look): protocol `44` and generator `34` are unchanged, so servers, worlds and campaigns carry over.
+- **From 20.4 to 21.0:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `44`: client and server must both be 21.0. The world is unchanged (generator `34`), so there is nothing to clear. Each seed starts a fresh campaign, and the old scores and ghosts tables are no longer read (they stay in the database, harmlessly). Your cash and garage carry over.
 - **From 20.3 to 20.4:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `43` (the Interceptor's flight model changed): client and server must both be 20.4. Nothing to clear.
 - **From 19.4 to 19.5:** extract into a fresh folder, copy `.env.docker` (and music), build, run. The world and protocol (`38`) are unchanged: nothing to clear. New keys: **N** or **Tab** opens the map.
 - **From 19.3 to 19.4:** extract into a fresh folder, copy `.env.docker` (and music), build, run. The countryside beside the interstates changed (generator `34`, protocol `38`): client and server must both be 19.4. Clear jump and race records and ghosts once with the sqlite one-liner below (a few verge ramps moved).
@@ -243,7 +247,10 @@ packages/shared/src/
   parcels.js   the parcel recipes (homes, gas stations, container yards …) laid out facing a street
   interiors.js building interiors: rooms, furniture and people, generated per door from the seed
   physics.js   vehicle and on-foot physics: one input command = one deterministic step
-  sim.js       traffic, pedestrians, police, tow, mechanics, jobs and every activity
+  sim.js       traffic, pedestrians, tow, mechanics, the grid and consoles
+  grid.js      the power grid: feeders, levels, what each service needs
+  campaign.js  the Blackout: missions as data, progress, the hidden plot
+  relayPuzzle.js the relay console's wiring puzzle
   props.js     street furniture knocks; weather.js the seeded weather timeline
   protocol.js  binary snapshot encode/decode
 apps/server/src/
@@ -261,7 +268,7 @@ apps/client/src/
 - **One world, built everywhere.** The server and every browser run the same generator, physics and simulation code (`packages/shared`). The server builds the starting city, then streams pieces in around each player; browsers do the same around their camera and check the starting city's fingerprint against the server's.
 - **Netcode.** The client turns input into commands (`{seq, dt ≤ 50 ms, throttle, steer, heading, brake, handbrake, descend}`), applies them to its own car at once and sends them on a 30 Hz timer. The server runs the same step per command, no faster than real time. Each snapshot carries the last command it processed and your full state; the client restores it, replays what's unacknowledged and smooths the difference. A teleport counter forces a clean snap for respawns, race grids and tow rides.
 - **Snapshots.** Each is relative to an origin near you, so precision is 2.5 cm however far you drive. You get vehicles within 350 m every snapshot and 650 m every third, pedestrians within 260 m, and every player. Parked cars nobody has touched aren't sent: every client already knows where they are.
-- **Renderer.** Scene code culls and projects polygons on the CPU; triangles go to WebGL2 (or a software rasterizer with `?renderer=software`). Textures are procedural; night, windows, wet roads and fog are done in the shader, and so is the far facade (the facade textures' window grid drawn without a texture, filtered for distance). Levels of detail cross-fade with a screen door: each triangle carries a slice of an 8×8 Bayer pattern, and two versions of a building with complementary slices share the pixels between them.
+- **Renderer.** Scene code culls polygons on the CPU and writes camera-relative world vertices; the WebGL2 vertex shader does the camera rotation and perspective projection (WebGL2 is required; there is no software fallback). Textures are procedural; night, windows, wet roads and fog are done in the shader, and so is the far facade (the facade textures' window grid drawn without a texture, filtered for distance). Levels of detail cross-fade with a screen door: each triangle carries a slice of an 8×8 Bayer pattern, and two versions of a building with complementary slices share the pixels between them.
 
 ## Development
 
@@ -272,7 +279,9 @@ npm run dev                 # Vite client on :5173
 npm run check               # shared, client and server test suites
 ```
 
-The tests cover generator determinism (the starting city, and every piece whatever order it's built in), the endless world (places, routes between towns, unloading, terrain, countryside, tracks), physics replay, snapshots, every activity, police and wanted levels, street props, pedestrians, weather, the helicopter, roofs, real scale, and the server's handshake, limits, persistence, scores and ghosts.
+`dev-tools/` has the rest (each file's header says how to run it): lint config, a story run-through (`story.mjs`), fixed-camera shots and their comparison between two builds (`camera-shots.mjs`, `shots-diff.py`), frame times (`perf.mjs`, `frames.py`) and the world-identity check (`world-sig.mjs`). The browser ones need Playwright and Chrome. `docs/RENDERER-DESIGN.md` is the plan for the renderer.
+
+The tests cover generator determinism (the starting city, and every piece whatever order it's built in), the endless world (places, routes between towns, unloading, terrain, countryside, tracks), physics replay, snapshots, the grid and campaign (missions, persistence, the hidden plot staying server-side), the relay puzzle, street props, pedestrians, weather, roofs, real scale, and the server's handshake, limits and persistence.
 
 ## Known limitations
 
@@ -280,7 +289,7 @@ The tests cover generator determinism (the starting city, and every piece whatev
 - **No water**: no harbour, rivers or bridges, and highways meet at level junctions. Places only connect to their four lattice neighbours, so a route can be longer than the crow flies.
 - **Streaming.** The radar shows what's been built around you. After a teleport or a fast drive, the distance beyond about 1 km fills in over the first frames. The server keeps about 1.5 km built around each online player, so players far apart cost it more.
 - **On foot** you can't climb onto ordinary roofs by yourself (walk or drive up a car park, or fly, then step out), and steps are scenery.
-- **Car parks.** Traffic and police don't drive into them, so a car park is somewhere to lie low. Big vehicles (buses, trucks) don't fit through the gate.
+- **Car parks.** Traffic doesn't drive into them. Big vehicles (buses, trucks) don't fit through the gate.
 - **Scenery.** Fences, hedges and walls break only for vehicles (on foot you still pass through them); the gas-station canopy posts, crane masts, pools, washing lines, flower beds, wrecks and ground clutter are scenery. Sheds, garages, containers, pump islands, tanks, silos and the other small buildings are solid. Traffic AI never hits props or fences, and doesn't slow down in the rain.
 - **Neighbourhood life** (people in gardens, at playgrounds and courts, outside diners) is drawn by each browser on its own: other players see the same people in the same places, but not where they ran to. They never get hit (they always get out of the way), and they stay indoors at night and in the rain.
 - **Rendering.** Wet-road gloss and puddles are GPU-only, and so are the far facade's windows and the detail fades. Far towns show their buildings as blocks (no roof furniture, spires or crowns). Rain falls inside car parks. Litter isn't shared between players.

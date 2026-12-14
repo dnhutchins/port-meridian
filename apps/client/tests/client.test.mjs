@@ -39,16 +39,31 @@ test('third-person camera boom and first-person toggle are preserved', () => {
   assert.match(source, /case 'KeyV': setCameraMode\(\)/);
   assert.match(fn('drawObjects'), /cameraMode === 'first' && v === currentVehicle/);
 });
-test('GPU renderer is wired in with a software fallback', () => {
-  assert.match(fn('rasterTriangle'), /if\(GLR\)\{GLR\.tri\(/);
+test('GPU renderer is the only renderer', () => {
+  assert.match(fn('worldPolyT'), /GLR\.tri\(/);
+  assert.doesNotMatch(source, /rasterTriangle|renderer=software/);
   assert.match(fn('setupRenderer'), /createGLBackend/);
   assert.match(fn('render'), /GLR\.setLayer\(1\)/);
 });
-test('renderer hardening: guard-band clipping and persistent GPU buffers', () => {
+test('a polygon that crosses the near plane is trimmed before its depth bias is worked out', () => {
+  // the bias is per vertex: left behind the camera, a vertex loses it and road markings underfoot sink into the road
+  const i = source.indexOf('const PJ_A=[]'), code = source.slice(i, source.indexOf('// Static geometry recorder', i));
+  const view = new Function('activeCamera', 'frameFocal', 'frameCenter', 'cw', 'ch', 'fPC', 'fPS', 'PROJECTION_NEAR', 'TEX_BIAS', `${code};return (p,tex)=>{const n=viewPoly(p,tex,1,1,0,0);return pjQ.slice(0,n).map(o=>({...o}));};`)(
+    { x: 1000, y: 2000, z: 17, cos: 1, sin: 0 }, 780, 290, 1280, 720, 1, 0, 10, 0);
+  const strip = (x0, x1) => [[x0, -1], [x1, -1], [x1, 1], [x0, 1]].map(([x, y]) => ({ x: 1000 + x, y: 2000 + y, z: 0 }));
+  assert.equal(view(strip(50, 90), {}).length, 4, 'in front: passed through whole');
+  assert.equal(view(strip(-90, -50), {}).length, 0, 'behind: dropped');
+  const cut = view(strip(-40, 90), {});
+  assert.ok(cut.length >= 3 && cut.every(p => p.x >= 10 - 1e-9), 'crossing: no vertex nearer than the near plane');
+  assert.ok(cut.every(p => 290 + 17 * 780 / p.x <= 2 * 720 + 1e-6), 'and none further than a screen past the edge');
+  assert.ok(Math.max(...cut.map(p => p.x)) === 90 && cut.every(p => Math.abs(p.tu - 1000 - p.x) < 1e-6 && Math.abs(p.tv - 2000 - p.y) < 1e-6), 'the rest stays put, texture and all');
+});
+test('renderer hardening: the GPU projects and clips, and buffers are persistent', () => {
   const game = source;
   const gl = readFileSync(new URL('../src/gl-renderer.js', import.meta.url), 'utf8');
-  assert.match(game, /clipGuard\(arr,-gx,cw\+gx,-gy,ch\+gy\)/, 'projected polygons are clipped to a one-screen guard band');
-  assert.match(game, /p\.tu=d\*\(a\.tu\*ia\+\(b\.tu\*ib-a\.tu\*ia\)\*t\)/, 'texture coordinates are interpolated perspective-correctly at the guard band');
+  assert.match(gl, /gl_Position=vec4\(cx, cy, cz, d\)/, 'the vertex shader projects (camera-relative world vertices in)');
+  assert.match(game, /function viewPoly\(/, 'polygons are only culled on the CPU, not projected');
+  assert.doesNotMatch(game, /function camPoly|function screenPoly|function clipGuard/, 'no CPU projection or clipping');
   assert.match(gl, /gl\.bufferSubData\(gl\.ARRAY_BUFFER, 0, L\.u8, 0, bytes\)/, 'vertex lists are written into persistent buffers');
   assert.doesNotMatch(gl, /bufferData\(gl\.ARRAY_BUFFER, L\.u8\.subarray/, 'no per-draw buffer re-creation');
   const drawFn = gl.slice(gl.indexOf('function draw(L)'), gl.indexOf('function draw(L)') + 900);
@@ -64,7 +79,8 @@ test('weather, helicopter, shadows and density are wired into the client', () =>
   assert.match(game, /if \(mode !== 'offline' \|\| wxForce\) setWetness\(wx\.wet\)/, 'online prediction uses the same road grip as the server');
   assert.match(game, /env = applyWeather\(environment\(\)\)/);
   assert.match(gl, /uniform vec2 uWet;/); assert.match(gl, /gl\.uniform2f\(U\.uWet, env\.wet \|\| 0, env\.rain \|\| 0\)/, 'wet-road shading');
-  assert.match(game, /case 'heli': onHeliMsg\(m\); break;/, 'helicopter state from the server');
+  assert.match(game, /function updateHeliViews\(\)/, 'the rotor sound follows the nearest turning helicopter');
+  assert.doesNotMatch(game, /onHeliMsg|heliNet|drawSearchlight/, 'the police helicopter is gone (v21)');
   assert.match(game, /drawSunShadows\(c\);/, 'sun shadows for moving things');
   assert.match(game, /W\.buildWorld\(seed \|\| randomSeedName\(\), \{ fill: density \}\)/, 'city density reaches the generator');
   assert.match(game, /buildClientWorld\(w\.seed, w\.density \|\| 'full'\)/, 'online, the server decides the density');
@@ -79,7 +95,7 @@ test('finishing pass: smoothed edges, shape from depth, distance softening that 
     const zn = (F + N) / (F - N) - 2 * F * N / ((F - N) * d), z = (zn + 1) / 2, back = 2 * F * N / ((F + N) - (z * 2 - 1) * (F - N));
     assert.ok(Math.abs(back - d) / d < 1e-9, `distance ${d} comes back as ${back}`);
   }
-  assert.equal(gl.match(/const float N=4\.0, F=70000\.0;/g).length, 2, 'both shaders share the projection');
+  assert.match(gl, /const float N=4\.0, F=70000\.0, ZA=/, 'the vertex shader projects with the near and far planes'); assert.match(gl, /const float N=4\.0, F=70000\.0;/, 'the finishing pass linearises depth with the same planes');
   assert.match(gl, /antialias: false/, 'MSAA lives in the offscreen target, not the canvas');
   assert.match(gl, /renderbufferStorageMultisample\(gl\.RENDERBUFFER, samples, fmt, w, h\)/);
   assert.match(gl, /for \(const samples of \[Math\.min\(4, max\), 0\]\)/, 'falls back to no MSAA, then to drawing straight to the canvas');

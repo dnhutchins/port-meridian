@@ -1,4 +1,4 @@
-// Port Meridian game server: HTTP (health, scores) + WebSocket gateway.
+// Port Meridian game server: HTTP (health) + WebSocket gateway.
 // Each (room, seed) pair runs in its own worker thread; this thread only routes
 // messages, enforces limits and owns persistence.
 import http from 'node:http';
@@ -34,8 +34,7 @@ const rooms = new Map();    // key → room
 
 function createRoom(roomId, seed) {
   const key = `${roomId}|${seed}`;
-  const records = Object.entries(store.topScores(seed, 1)).map(([board, list]) => [board, { name: list[0].name, value: list[0].value }]);
-  const worker = new Worker(new URL('./room-worker.js', import.meta.url), { workerData: { seed, records, weather: WEATHER, density: DENSITY } });
+  const worker = new Worker(new URL('./room-worker.js', import.meta.url), { workerData: { seed, campaign: store.getCampaign(seed), weather: WEATHER, density: DENSITY } });
   const room = { key, roomId, seed, worker, sockets: new Map(), tokens: new Map(), nextPid: 1, ready: false, fingerprint: null, idleTimer: null, stats: null, pending: [], created: Date.now() };
   worker.on('message', msg => onWorkerMessage(room, msg));
   worker.on('error', error => { console.error(`[room ${key}] worker error`, error); closeRoom(room, 'The city crashed — please reconnect.'); });
@@ -79,13 +78,8 @@ function onWorkerMessage(room, msg) {
       if (msg.final) room.tokens.delete(msg.pid);
       break;
     }
-    case 'score': {
-      const token = room.tokens.get(msg.playerId); if (!token) break;
-      try { store.submitScore(room.seed, msg.board, token.token, msg.name, msg.value, msg.better); } catch (e) { console.warn('[store] score failed', e.message); }
-      break;
-    }
-    case 'ghost': {
-      try { store.saveGhost(msg.seed, msg.race, msg.name, msg.time, msg.data); } catch (e) { console.warn('[store] ghost failed', e.message); }
+    case 'campaign': {
+      try { store.saveCampaign(room.seed, msg.state); } catch (e) { console.warn('[store] campaign save failed', e.message); }
       break;
     }
     case 'stats': room.stats = msg; break;
@@ -112,17 +106,7 @@ const server = http.createServer(async (req, res) => {
       rooms: [...rooms.values()].map(r => ({ room: r.roomId, seed: r.seed, players: r.sockets.size, ready: r.ready, ...(r.stats || {}) }))
     });
   }
-  if (url.pathname === '/scores') {
-    const seed = normalizeCitySeed(url.searchParams.get('seed'));
-    try { return json(res, 200, { seed, boards: store.topScores(seed, 5) }); } catch (e) { return json(res, 500, { error: e.message }); }
-  }
-  if (url.pathname === '/ghost') {
-    const seed = normalizeCitySeed(url.searchParams.get('seed')), race = Number(url.searchParams.get('race'));
-    if (!Number.isSafeInteger(race)) return json(res, 400, { error: 'Bad race' });
-    const g = store.getGhost(seed, race);
-    return g ? json(res, 200, { seed, race, ...g }) : json(res, 404, { error: 'No ghost yet' });
-  }
-  if (url.pathname === '/') return json(res, 200, { service: 'Port Meridian game server', version: GAME_VERSION, health: '/health', scores: '/scores?seed=…', websocket: '/ws/port_meridian' });
+  if (url.pathname === '/') return json(res, 200, { service: 'Port Meridian game server', version: GAME_VERSION, health: '/health', websocket: '/ws/port_meridian' });
   json(res, 404, { error: 'Not found' });
 });
 

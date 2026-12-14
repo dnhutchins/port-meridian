@@ -18,12 +18,17 @@ const SC = [
   { name: 'fly_low', frames: 400, from: [-30000, 3000], a: 0, v: 28, cam: [1800, -0.12], hour: 14 },
   { name: 'fly_high_night', frames: 400, from: [-20000, -30000], a: 1.2, v: 40, cam: [6000, -0.25], hour: 22.5 },
 ].filter(s => !only || only.split(',').includes(s.name));
-const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl'] });
+// PM_GPU=1: a real GPU (see the launch below). Its work runs after step() returns, so PM_SYNC (on with PM_GPU)
+// reads a pixel back each frame to time the frame finished; PM_SCALE: render scale (default .2, for SwiftShader).
+const SCALE = +(process.env.PM_SCALE || .2), SYNC = process.env.PM_SYNC ? process.env.PM_SYNC === '1' : !!process.env.PM_GPU;
+for (const s of SC) Object.assign(s, { scale: SCALE, sync: SYNC });
+const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: [...(process.env.PM_GPU ? ['--use-gl=angle', '--use-angle=gl-egl', '--enable-gpu'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']), '--ignore-gpu-blocklist', '--enable-webgl'] });
 const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
 page.on('pageerror', e => console.log('PAGEERROR', e.message));
 await page.goto(`http://localhost:${port}/?renderer=gpu#seed=harbor-falcon-42`);
 await page.waitForFunction(() => window.__pm && document.getElementById('startButton'), null, { timeout: 120000 });
 await page.click('#startButton');
+console.log('renderer:', await page.evaluate(() => { const g = document.createElement('canvas').getContext('webgl2'), e = g && g.getExtension('WEBGL_debug_renderer_info'); return e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : 'unknown'; }), 'scale', SCALE, SYNC ? 'sync' : 'no sync');
 await page.waitForTimeout(1500);
 const cdp = await page.context().newCDPSession(page);
 await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 200 });
@@ -36,19 +41,19 @@ for (const s of SC) {
     if (s.cam !== 'player') pm.cam(s.from[0], s.from[1], s.cam[0], s.a, s.cam[1]); else pm.cam();
     pm.skipPresent = !!s.skip;
     const wait = ms => new Promise(r => setTimeout(r, ms));
-    pm.setScale(.2); for (let i = 0; i < 150; i++) { pm.step(1 / 30); await wait(0); }
+    pm.setScale(s.scale); for (let i = 0; i < 150; i++) { pm.step(1 / 30); await wait(0); }
     for (let k = 0; k < 300 && pm.farInfo && pm.farInfo.pending > 0; k++) await wait(100);
     for (let i = 0; i < 20; i++) pm.step(1 / 30);
   }, s);
   await cdp.send('Profiler.start');
   const r = await page.evaluate(async s => {
-    const pm = window.__pm, P = pm.me, times = [], gc0 = performance.memory ? performance.memory.usedJSHeapSize : 0;
+    const pm = window.__pm, P = pm.me, sx = document.getElementById('game').getContext('2d'), times = [], gc0 = performance.memory ? performance.memory.usedJSHeapSize : 0;
     let x = s.from[0], y = s.from[1], a = s.a;
     for (let i = 0; i < s.frames; i++) {
       a += Math.sin(i / 70) * .004; x += Math.cos(a) * s.v; y += Math.sin(a) * s.v;
       P.x = x; P.y = y; P.a = a;
       if (s.cam !== 'player') pm.cam(x, y, s.cam[0], a, s.cam[1]);
-      pm.setScale(.2); const t = performance.now(); pm.step(1 / 30); times.push(performance.now() - t);
+      pm.setScale(s.scale); const t = performance.now(); pm.step(1 / 30); if (s.sync) sx.getImageData(0, 0, 1, 1); times.push(performance.now() - t);
       await new Promise(r => setTimeout(r, 0));   // let the far worker post; one frame per task
     }
     const so = [...times].sort((p, q) => p - q), q = f => so[Math.min(so.length - 1, Math.floor(so.length * f))];
