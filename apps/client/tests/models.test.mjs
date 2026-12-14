@@ -32,7 +32,7 @@ test('the reader puts a model in the vehicle frame: forward along x, wheels on t
     assert.equal(m.verts.byteLength % MODEL_STRIDE, 0); assert.equal(m.idx.length, m.triangles * 3); assert.deepEqual(m.notes, []);
     const [x0, y0, z0, x1, y1, z1] = m.box;
     assert.ok(Math.abs((x1 - x0) - sp.length) < 2.5, `${type}: length ${x1 - x0} against ${sp.length}`);       // (bumpers stand a little proud)
-    assert.ok(Math.abs(y0 + y1) < .01 && (y1 - y0) >= sp.width - .01 && (y1 - y0) < sp.width + 6, `${type}: width`);   // (mirrors)
+    assert.ok(Math.abs(y0 + y1) < .01 && (y1 - y0) >= sp.width - .01 && (y1 - y0) < sp.width + 8, `${type}: width`);   // (mirrors: a truck's stand out about 0.35 m a side)
     assert.ok(Math.abs(z0) < .01, `${type}: the wheels touch the ground`);
     const wheels = m.parts.filter(p => p.name.startsWith('wheel'));
     assert.equal(wheels.length, P.axles.length * 2);
@@ -117,8 +117,8 @@ const half = h => (h & 0x8000 ? -1 : 1) * (((h >> 10) & 31) === 0 ? (h & 1023) /
 
 test('the truck\'s box and the tow truck\'s deck name the game\'s materials; their coordinates are read in tiles', () => {
   const lib = new Set([...fs.readFileSync(new URL('../src/textures.js', import.meta.url), 'utf8').matchAll(/T\.(\w+) = material\(/g)].map(m => m[1]));
-  assert.ok(lib.has('metal') && lib.has('plate'), 'the diamond plate is in the library');
-  const want = { truck: { cargo: 'metal', cargo_top: 'metal', shutter: 'metal' }, tow: { deck: 'plate' } };
+  assert.ok(lib.has('metal') && lib.has('plate') && lib.has('liner'), 'the diamond plate and the bed liner are in the library');
+  const want = { truck: { cargo: 'metal', cargo_top: 'metal', shutter: 'metal' }, tow: { deck: 'plate' }, pickup: { liner: 'liner' } };
   for (const type of MODEL_TYPES) {
     const m = readModel(ab(fs.readFileSync(new URL(type + '.glb', dir)))), got = {}, u = new Uint16Array(m.verts);
     for (const p of m.parts) for (const q of p.prims) if (q.texture) {
@@ -169,4 +169,33 @@ test('the box truck turns its dual rear tyres as one, and the tow truck\'s light
   assert.deepEqual(lens, ['beacon_l', 'beacon_r']);
   const src = fs.readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
   assert.match(src, /else if\(pr\.kind==='beacon'\)\{[^]*?const on=v\.service&&\(pr\.material\.endsWith\('_r'\)===\(Math\.sin\(elapsed\*11\)>0\)\);/);   // as the built-in light bar
+});
+
+// ---- (v21.11) the pickup's open bed, and mirrors on every vehicle
+test('the pickup\'s bed is open: a liner floor at 0.75 m, walls, humps over the wheels, near and far', () => {
+  const P = PROFILES.pickup, L = specOf({ type: 'pickup' }).length, [b0, b1] = [P.pts[P.bed[0]][0] * L, P.pts[P.bed[0] + 1][0] * L];
+  for (const far of [false, true]) {
+    const m = readModel(ab(fs.readFileSync(new URL(far ? 'pickup-far.glb' : 'pickup.glb', dir)))), f = new Float32Array(m.verts), F = MODEL_STRIDE / 4;
+    let over = 0, floor = 0, hump = 0;
+    for (const p of m.parts) for (const q of p.prims) for (let t = q.first; t < q.first + q.count; t += 3) {
+      const c = [0, 1, 2].map(j => [0, 1, 2].reduce((a, k) => a + f[m.idx[t + k] * F + j] + p.origin[j], 0) / 3);
+      if (c[0] < b0 + 2 || c[0] > b1 - 2 || Math.abs(c[1]) > 6) continue;   // the middle of the bed
+      if (c[2] > 9.7) over++;                                                // nothing covers it
+      else if (q.material === 'liner' && Math.abs(c[2] - 7.5) < .01) floor++;
+      else if (q.material === 'liner') hump++;
+    }
+    assert.equal(over, 0, (far ? 'far: ' : '') + 'the bed is open');
+    assert.ok(floor >= 4, 'a floor at 0.75 m in liner');
+    assert.ok(far ? hump === 0 : hump > 0, far ? 'no humps far' : 'humps over the rear wheels');
+  }
+});
+
+test('every vehicle has mirrors, their glass facing back', () => {
+  for (const type of MODEL_TYPES) {
+    const m = readModel(ab(fs.readFileSync(new URL(type + '.glb', dir)))), n = new Int8Array(m.verts), f = new Float32Array(m.verts);
+    const g = m.parts.flatMap(p => p.prims).filter(q => q.material === 'mirror');
+    assert.equal(g.length, 1, type); assert.equal(g[0].kind, 'metal', 'shiny, and never see-through as glass is');
+    const ys = new Set(); for (let t = g[0].first; t < g[0].first + g[0].count; t++) { const v = m.idx[t]; assert.ok(n[v * MODEL_STRIDE + 12] < -100, 'faces back'); ys.add(Math.sign(f[v * MODEL_STRIDE / 4 + 1])); }
+    assert.deepEqual([...ys].sort(), [-1, 1], type + ': both sides');
+  }
 });

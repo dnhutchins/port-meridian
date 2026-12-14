@@ -32,7 +32,9 @@ const MATERIALS = {
   sign: { c: hex('#c98b2a'), m: 0, r: .5, e: hex('#ffb347') },
   cargo: { c: hex('#a9b4b2'), m: .2, r: .6, tex: 'metal' }, cargo_top: { c: hex('#bcc5c2'), m: .2, r: .6, tex: 'metal' }, chassis: { c: hex('#22282a'), m: 0, r: .9 },
   shutter: { c: hex('#b4bdbb'), m: .2, r: .6, tex: 'metal' }, deck: { c: hex('#7d8386'), m: .6, r: .45, tex: 'plate' },
-  boom: { c: hex('#c9a23a'), m: 0, r: .55 }, rail: { c: hex('#9aa3a6'), m: .7, r: .4 }, beacon_l: { c: hex('#7a5410'), m: 0, r: .3 }, beacon_r: { c: hex('#7a5410'), m: 0, r: .3 },
+  boom: { c: hex('#c9a23a'), m: 0, r: .55 }, rail: { c: hex('#9aa3a6'), m: .7, r: .4 },
+  liner: { c: hex('#26292b'), m: 0, r: .9, tex: 'liner' }, mirror: { c: hex('#9fb3bd'), m: 1, r: .05 },   // (v21.11) the pickup's bed; mirror glass (shiny, not see-through)
+  beacon_l: { c: hex('#7a5410'), m: 0, r: .3 }, beacon_r: { c: hex('#7a5410'), m: 0, r: .3 },
   well: { c: hex('#101315'), m: 0, r: 1 }, disc: { c: hex('#3a3f43'), m: .6, r: .5 },
   shade: { c: [1, 1, 1], m: .35, r: .5 }   // paint, darker: the arches and shut lines take the vehicle's colour times this part's own
 };
@@ -338,7 +340,8 @@ function loftBody(type, P, L, W, far = false) {
   };
   const S = xs.map(section), nr = S[0].rows.length, G = xs.map((x, i) => S[i].rows.map(q => [x, q[0], q[1]]));
   // round the two ends: the last section drawn in toward its middle
-  for (const i of [0, xs.length - 1]) { const zc = (bot + top(xs[i])) / 2; for (const v of G[i]) { v[1] *= .86; v[2] = zc + (v[2] - zc) * .88; } }
+  // (v21.11: not the tail of an open bed, which stays square for its tailgate)
+  for (const i of [0, xs.length - 1]) { if (i === 0 && bedR.length) continue; const zc = (bot + top(xs[i])) / 2; for (const v of G[i]) { v[1] *= .86; v[2] = zc + (v[2] - zc) * .88; } }
   // the wheel arches: vertices of the flank that fall inside an arch move out to its edge
   const snap = G.map(g => g.map(() => false));
   for (let i = 0; i < xs.length; i++) for (let r = K; r <= 4 * K; r++) for (const ax of P.axles) {
@@ -359,7 +362,8 @@ function loftBody(type, P, L, W, far = false) {
     for (let r = 0; r < nr - 1; r++) {
       if (snap[i][r] && snap[i + 1][r] && snap[i][r + 1] && snap[i + 1][r + 1]) continue;   // inside an arch
       const sg = Math.floor(r / K), last = i === xs.length - 2, first = i === 0;
-      let mat = sg === 0 ? 'trim' : sg === 5 && side ? 'glass' : sg === 7 && scr && some ? 'glass' : bed && sg >= 5 ? 'trim'
+      if (bed && sg >= 5) continue;   // (v21.11) over an open bed there is no top: the bed is built below
+      let mat = sg === 0 ? 'trim' : sg === 5 && side ? 'glass' : sg === 7 && scr && some ? 'glass'
         : last && sg === 4 ? 'lamp_head' : first && !St.cab && (St.lightbar ? sg >= 3 : sg === 3 || sg === 4) ? 'lamp_tail' : 'paint';   // lamps wrap round the corners in the rounded ends
       let k = 1;
       if (mat === 'paint') {
@@ -390,6 +394,42 @@ function loftBody(type, P, L, W, far = false) {
       }
     }
   }
+  // (v21.11) the open bed: from the top of the flank a rim, then inner walls and a floor in bed liner (ribs along
+  // the floor, up the walls), the cab's back as its front wall, the tailgate's inside, humps over the rear wheels
+  if (bedR.length) {
+    const [bx0, bx1] = bedR[0], fl = 7.5, wall = 1, tile = 12, R5 = 5 * K;
+    const iB = xs.map((x, i) => i).filter(i => xs[i] >= bx0 - 1e-6 && xs[i] <= bx1 + .05), yin = i => G[i][R5][1] - wall;
+    const liner = (pts, n, uv) => B.poly('liner', pts, n, 1, pts.map(uv));
+    for (let k = 0; k < iB.length - 1; k++) {
+      const i = iB[k], j = iB[k + 1], a = G[i][R5], b = G[j][R5];
+      for (const s of [1, -1]) {
+        const ai = [a[0], s * yin(i), a[2]], bi = [b[0], s * yin(j), b[2]];
+        B.poly('paint', [[a[0], s * a[1], a[2]], [b[0], s * b[1], b[2]], bi, ai], [0, 0, 1]);                                     // the rim
+        liner([ai, bi, [b[0], bi[1], fl], [a[0], ai[1], fl]], [0, -s, 0], q => [q[0] / tile, (a[2] - q[2]) / tile]);              // the inner wall
+      }
+      liner([[a[0], -yin(i), fl], [b[0], -yin(j), fl], [b[0], yin(j), fl], [a[0], yin(i), fl]], [0, 0, 1], q => [q[1] / tile, q[0] / tile]);   // the floor
+    }
+    // the front wall (the cab's back, up to the cab's outline there) and the tailgate's inside, with its top
+    const outline = (i, x) => { const up = []; for (let r = R5 + 1; r < nr; r++) up.push([x, Math.min(G[i][r][1], yin(i)), G[i][r][2]]); return [[x, -yin(i), fl], [x, yin(i), fl], [x, yin(i), G[i][R5][2]], ...up, ...up.slice(0, -1).reverse().map(q => [x, -q[1], q[2]]), [x, -yin(i), G[i][R5][2]]]; };
+    const iF = iB[iB.length - 1], i0 = iB[0], xt = xs[i0] + wall;
+    liner(outline(iF, xs[iF]), [-1, 0, 0], q => [q[1] / tile, (G[iF][R5][2] - q[2]) / tile]);
+    liner(outline(i0, xt), [1, 0, 0], q => [q[1] / tile, (G[i0][R5][2] - q[2]) / tile]);
+    for (let r = R5; r < nr - 1; r++) for (const s of [1, -1]) {
+      const a = G[i0][r], b = G[i0][r + 1], m = (q, x) => [x, s * q[1], q[2]];
+      B.poly('paint', [m(a, xs[i0]), m(b, xs[i0]), m(b, xt), m(a, xt)], [0, 0, 1]);
+    }
+    // humps over the rear wheels, standing 4.5 in from the walls
+    const ax = P.axles[0] * L, Rh = R + .4, t0 = Math.asin(Math.min(1, (fl - P.wheel) / Rh));
+    if (!far && ax > bx0 && ax < bx1) {
+      const iA = iB.reduce((p, i) => Math.abs(xs[i] - ax) < Math.abs(xs[p] - ax) ? i : p, iB[0]), N = 8, arc = [];
+      for (let k = 0; k <= N; k++) { const t = t0 + (Math.PI - 2 * t0) * k / N; arc.push([ax + Math.cos(t) * Rh, P.wheel + Math.sin(t) * Rh, t]); }
+      for (const s of [1, -1]) {
+        const y0 = s * (yin(iA) + .05), y1 = s * (yin(iA) - 4.5);
+        for (let k = 0; k < N; k++) { const p = arc[k], q = arc[k + 1]; liner([[p[0], y0, p[1]], [q[0], y0, q[1]], [q[0], y1, q[1]], [p[0], y1, p[1]]], [[Math.cos(p[2]), 0, Math.sin(p[2])], [Math.cos(q[2]), 0, Math.sin(q[2])], [Math.cos(q[2]), 0, Math.sin(q[2])], [Math.cos(p[2]), 0, Math.sin(p[2])]], c => [c[1] / tile, (c[0] - ax) / tile]); }
+        liner(arc.map(p => [p[0], y1, p[1]]), [0, -s, 0], c => [c[0] / tile, c[2] / tile]);
+      }
+    }
+  }
   // wheel wells: a dark liner just inside the flank, following the body's width
   for (const s of [-1, 1]) for (const ax of P.axles) {
     const cx = ax * L, yo = x => s * half(x) * .95, yi = s * (half(cx) - 5.8), Rw = R - .05, out = [[cx + Rw, bot]], NW = far ? 5 : 14;
@@ -417,7 +457,29 @@ function loftBody(type, P, L, W, far = false) {
   for (const s of [-1, 1]) for (let d = 1; d < (far ? 0 : St.doors === 2 ? 3 : St.doors ? 2 : 0); d++) { const hx = flankSeams[d] + 1.9, w = half(hx), zh = Math.min(belt, top(hx) - 1.5) - 1.5; (D && s < 0 && d === 1 ? D : B).box('bumper', hx, s * (w * .985 + .12), 2.3, .45, zh, zh + .5); }
   if (gs.length > 1 && !far) { const ax = gs[0][1] + 1.2; B.poly('bumper', [[ax - 1.1, 0, top(ax - 1.1) - .05], [ax + .8, 0, top(ax + .8) - .05], [ax - .9, 0, top(ax - .9) + .7]], [0, 1, 0]); }
   // door mirrors on the shoulder at the foot of the windscreen pillar
-  { const mx = P.mirror * L, w = half(mx); for (const s of [-1, 1]) { B.box('paint', mx, s * (w + .5), 1.2, 1.5, belt + .5, belt + 1.5); if (!far) B.box('bumper', mx + .1, s * (w - .2), .6, .9, belt + .4, belt + 1); } }
+  // (v21.11) a car's: a housing in the body colour on a short arm, lofted from four rounded sections outward, the
+  // glass on its back face. The bus's and the trucks': a tall dark mirror on a tubular arm. Far: a plain box.
+  { const mx = P.mirror * L, w = half(mx), big = !!St.cab || type === 'bus';
+    for (const s of [-1, 1]) {
+      if (far) { B.box(big ? 'bumper' : 'paint', mx, s * (w + (big ? 2 : 1.4)), 1.2, big ? 1.8 : 2, belt + (big ? 1.5 : .6), belt + (big ? 5.5 : 2)); continue; }
+      if (big) {
+        const y = s * (w + 2.4), cx = mx - .4;
+        B.beam('bumper', [mx, s * (w - .2), belt + 1.2], [cx, y, belt + 1.6], .35, .35); B.beam('bumper', [mx, s * (w - .2), belt + 5.2], [cx, y, belt + 5.4], .35, .35);
+        B.box('bumper', cx, y, 1, 1.8, belt + 1.4, belt + 5.8);
+        B.poly('mirror', [[cx - .52, y - .75, belt + 1.6], [cx - .52, y + .75, belt + 1.6], [cx - .52, y + .75, belt + 5.6], [cx - .52, y - .75, belt + 5.6]], [-1, 0, 0]);
+        continue;
+      }
+      const cx = mx - .3, cz = belt + 1.3, N = 8;
+      B.beam('bumper', [mx + .2, s * (w - .1), belt + .6], [cx, s * (w + 1), cz - .3], .5, .4);
+      // sections outward: y, half depth (x), half height (z); the back is flat (the glass), the front rounded
+      const S2 = [[w + .8, .5, .62], [w + 1.5, .62, .78], [w + 2.3, .6, .82], [w + 2.9, .42, .68]];
+      const ring = ([y, d, h]) => Array.from({ length: N }, (_, k) => { const t = (k + .5) / N * 2 * Math.PI, c = Math.cos(t), sn = Math.sin(t);
+        return { p: [cx + Math.max(-.75, Math.sign(c) * Math.abs(c) ** .6) * d, s * y, cz + Math.sign(sn) * Math.abs(sn) ** .6 * h], n: norm([c / d, 0, sn / h]) }; });
+      const R = S2.map(ring);
+      for (let a = 0; a < R.length - 1; a++) for (let k = 0; k < N; k++) { const j = (k + 1) % N, A = R[a], C = R[a + 1]; B.poly('paint', [A[k].p, A[j].p, C[j].p, C[k].p], [A[k].n, A[j].n, C[j].n, C[k].n]); }
+      B.poly('paint', R[R.length - 1].map(q => q.p), [0, s, 0]); B.poly('paint', R[0].map(q => q.p), [0, -s, 0]);
+      const gx = cx - .75 * .6 - .03; B.poly('mirror', [[gx, s * (w + 1.6), cz - .6], [gx, s * (w + 2.7), cz - .52], [gx, s * (w + 2.7), cz + .52], [gx, s * (w + 1.6), cz + .65]], [-1, 0, 0]);
+    } }
   return { B, D, half };
 }
 
