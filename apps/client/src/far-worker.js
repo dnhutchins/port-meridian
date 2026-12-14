@@ -13,6 +13,7 @@ function pump() {
   busy = true;
   setTimeout(() => {
     const key = queue.shift(), g = gen;
+    if (key === undefined) { busy = false; return; }   // a new seed or wish list emptied the queue since
     try {
       if (!done.has(key)) {
         const [, i, j] = key.split(':').map(Number), S = W.settlement(i, j);

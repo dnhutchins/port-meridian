@@ -33,7 +33,7 @@ test('mesh packing: positions relative to the corner, opaque first, normals and 
   assert.deepEqual([f[0], f[1], f[2]], [3, 0, 0]); assert.equal(f[at(4) + 2], 7);
   assert.equal(m.verts[23], 128); assert.equal(m.verts[4 * MESH_STRIDE + 23], 255);
   assert.equal(m.verts[4 * MESH_STRIDE + 24], 5); assert.equal(m.verts[4 * MESH_STRIDE + 25], 1);
-  assert.equal(i32[8] >> 30, 1, 'a plain shade is flagged'); assert.equal(i32[at(4) + 8] & 1023, 511, 'normal x = 1'); assert.equal(i32[at(4) + 8] >> 30, 0);
+  assert.equal(i32[8] >> 24, 127, 'a plain shade is flagged'); assert.equal(i32[at(4) + 8] & 255, 127, 'normal x = 1'); assert.equal(i32[at(4) + 8] >> 24, 0);   // (signed bytes: x, y, z, w)
   assert.equal(f[9], 9); assert.equal(f[at(4) + 9], 5);
   assert.deepEqual(m.box, [0, 0, 0, 13, 10, 7]);
   assert.throws(() => packMesh([quad(0, 0), 'solid', -1.5, null, 0, 1, 1, 0, 0, 1, 0, 0], [0, 0, 1], 0, 0, rgba), /shade/);
@@ -51,6 +51,25 @@ test('mesh packing (v21.6): emit, tone and material levels, scaled shades, and b
   assert.equal(m.verts[48], OBJ_NEAR | OBJ_NIGHT | OBJ_HOUSE);
   // a ground mesh (no objs) keeps its 40-byte vertices
   assert.equal(packMesh(rec, [0, 0, 1, 1, 0, 0], 10, 20, rgba).verts.byteLength, 4 * MESH_STRIDE);
+});
+
+test('building meshes: a polygon seen from one side of its own plane carries that side\'s normal', () => {
+  // decoded as the shader does (octahedral, two bytes)
+  const dec = (u, v) => { let x = u * 2 / 255 - 1, y = v * 2 / 255 - 1; const z = 1 - Math.abs(x) - Math.abs(y);
+    if (z < 0) { const px = x; x = (1 - Math.abs(y)) * (px >= 0 ? 1 : -1); y = (1 - Math.abs(px)) * (y >= 0 ? 1 : -1); } const l = Math.hypot(x, y, z); return [x / l, y / l, z / l]; };
+  const objs = [{ cx: 0, cy: 0, flags: 0 }];
+  const one = (pts, face) => { const m = packMesh([pts, 'solid', 1, null, 0, 1, 1, 0, 0, 1, 0, face << 4 | OBJ_NEAR], [], 0, 0, rgba, null, objs); return { face: m.verts[49], n: dec(m.verts[50], m.verts[51]) }; };
+  const flat = quad(0, 0, 5), back = [...flat].reverse();
+  for (const pts of [flat, back]) {   // either winding
+    const up = one(pts, 5), down = one(pts, 6);
+    assert.equal(up.face, 5); assert.ok(up.n[2] > .99, 'upper side: up'); assert.equal(down.face, 6); assert.ok(down.n[2] < -.99, 'lower side: down');
+  }
+  // an awning: 13 out from a wall facing +y, down 3 over it; its top's normal leans out from the wall
+  const awn = one([{ x: 0, y: 0, z: 24 }, { x: 20, y: 0, z: 24 }, { x: 20, y: 13, z: 21 }, { x: 0, y: 13, z: 21 }], 5).n;
+  const want = [0, 3, 13].map(v => v / Math.hypot(3, 13));
+  awn.forEach((v, i) => assert.ok(Math.abs(v - want[i]) < .02, `awning normal ${awn} vs ${want}`));
+  // the other faces leave those bytes alone
+  assert.equal(packMesh([flat, 'solid', 1, null, 0, 1, 1, 0, 0, 1, 0, OBJ_NEAR], [], 0, 0, rgba, null, objs).verts[50], 0);
 });
 
 test('detail bands sit inside the distances the road pieces use, and do not flap at an edge', () => {

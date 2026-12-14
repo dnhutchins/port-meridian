@@ -5,7 +5,7 @@
 const { chromium } = await import(process.env.PLAYWRIGHT || 'playwright').catch(() => import('/opt/npm-tools/node_modules/playwright/index.mjs'));
 import fs from 'node:fs';
 const [out, port = 5199] = process.argv.slice(2); for (const d of ['old', 'new']) fs.mkdirSync(`${out}/${d}`, { recursive: true });
-const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl'] });
+const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: [...(process.env.PM_GPU ? ['--use-gl=angle', '--use-angle=gl-egl', '--enable-gpu'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']), '--ignore-gpu-blocklist', '--enable-webgl'] });
 const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
 p.on('pageerror', e => { process.exitCode = 1; console.log('PAGEERROR', e.message); });
 await p.goto(`http://localhost:${port}/?renderer=gpu#seed=harbor-falcon-42`);
@@ -13,7 +13,11 @@ await p.waitForFunction(() => window.__pm && document.getElementById('startButto
 await p.click('#startButton'); await p.waitForTimeout(1500);
 await p.addStyleTag({ content: '.ui>*{display:none!important}' });
 await p.evaluate(() => { const pm = __pm; pm.step(1 / 30); pm.scaleLock = true; pm.setScale(1); pm.weather('clear'); });
-const settle = () => p.evaluate(() => { const pm = __pm; pm.meshes = true; pm.setScale(.1); pm.step(1e-6); for (let i = 0; i < 3000 && pm.ground.pending; i++) pm.step(1e-6); pm.setScale(1); pm.step(1e-6); return pm.ground; });
+// (v21.6) also the building and tree meshes, then past a new town's fade-on (1.4 s of real time: on a real GPU
+// the frames here take next to none, and the two shots would catch it at different points)
+const settle = () => p.evaluate(async () => { const pm = __pm; pm.meshes = true; pm.setScale(.1); pm.step(1e-6);
+  for (let i = 0; i < 3000 && (pm.ground.pending || (pm.bldGPU && pm.bldGPU.pending) || (pm.treeGPU && pm.treeGPU.pending)); i++) pm.step(1e-6);
+  await new Promise(r => setTimeout(r, 1600)); pm.setScale(1); pm.step(1e-6); return pm.ground; });
 async function both(name) {
   const g = await settle();
   for (const [dir, on] of [['new', true], ['old', false]]) { await p.evaluate(on => { __pm.meshes = on; for (let i = 0; i < 12; i++) __pm.step(1e-6); }, on); await p.screenshot({ path: `${out}/${dir}/${name}.png` }); }

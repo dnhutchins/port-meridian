@@ -863,7 +863,8 @@ function viewPoly(points,tex,su,sv,ou,ov){
 // Static geometry recorder: while REC is set, polygons are appended to it (REC_SLOTS each: the arguments
 // of worldPolyT, then the emit, tone and material levels and recTag) instead of drawn, to be replayed
 // on later frames with recReplay or packed into a GPU mesh (mesh.js).
-// recFace: what's recorded next is seen only from one side, +x 1, -x 2, +y 3, -y 4 (a building mesh's shader drops it from behind)
+// recFace: what's recorded next is seen only from one side, +x 1, -x 2, +y 3, -y 4, or of its own plane: the
+// upper side 5, the lower 6 (a building mesh's shader drops it from behind)
 let REC=null,recTag=0,recFace=0;
 function worldPoly(points,color,stroke=null,lw=1,depthBias=0){worldPolyT(points,color,1,null,depthBias);}
 // Shaded (and optionally textured) polygon. u/v come from p.u/p.v, or world x/y.
@@ -2374,8 +2375,12 @@ function shopfront(b,c,night,x0,y0,ux,uy,wl,nx,ny,mul,si){
     // awning: fabric from 2.4 m at the wall out 1.4 m and down to 2.1 m, a valance, closed ends
     if(hu(4)<.55){
       const acol=b.awning||['#a8473b','#2f5f6f','#3f6a46','#c49a3e','#5b4a7a','#7a2f3a'][Math.floor(hu(5)*6)],e0=a0+2,e1=a1-2,zt=base+24,zb=base+21,o=14;
-      fp([P(e0,1,zt),P(e1,1,zt),P(e1,o,zb),P(e0,o,zb)],acol,shadeN(nx*.55,ny*.55,.83),1.6);
-      if(camBelow(c,zb)){const u=camFree?.3:0;fp([P(e0,o,zb-u),P(e1,o,zb-u),P(e1,1,zt-u),P(e0,1,zt-u)],shade(acol,.6),.55,1.6);}   // its underside (in a mesh, 3 cm under the top so the depth test shows the side faced)
+      // one sheet, so the side of its plane the camera is on (out from the wall it carries on down 3 in 13): from
+      // across the street at eye level that's still the top. In a mesh both, each seen from its own side only.
+      const oc=(c.x-x0)*nx+(c.y-y0)*ny,up=camFree||c.z>zt+(zb-zt)*(oc-1)/(o-1),down=camFree||!up;
+      recFace=5;if(up)fp([P(e0,1,zt),P(e1,1,zt),P(e1,o,zb),P(e0,o,zb)],acol,shadeN(nx*.55,ny*.55,.83),1.6);
+      recFace=6;if(down)fp([P(e0,o,zb),P(e1,o,zb),P(e1,1,zt),P(e0,1,zt)],shade(acol,.6),.55,1.6);   // its underside
+      recFace=0;
       fp([P(e0,o,zb-2.6),P(e1,o,zb-2.6),P(e1,o,zb),P(e0,o,zb)],shade(acol,.85),mul,1.7);       // valance
       for(const e of[e0,e1])fp([P(e,1,zt),P(e,o,zb),P(e,o,zb-2.6),P(e,1,zb-2.6+.4)],shade(acol,.78),shadeN(ux*(e===e0?-1:1),uy*(e===e0?-1:1),0),1.6);
     }
