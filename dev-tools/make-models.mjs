@@ -231,8 +231,112 @@ function cabinSpan(P, L) {
   const cx0 = Math.min(...xs), cx1 = Math.max(...xs); return { d0: cx0 + (cx1 - cx0) * .28 };
 }
 
+// ---- (v21.9) a lofted body: smooth cross-sections along the length, in place of the extruded profile ----
+// The profile still gives the proportions (the roofline along the centre, the belt line, where the glass is),
+// so the built-in cabin and driver fit inside. Every station along the length gets a cross-section through nine
+// control points (floor, rocker, widest point, shoulder, glass base, roof rail, roof), blended between a bonnet
+// shape and a glasshouse shape by how far the roofline stands above the belt; a spline through them makes
+// the rows. Rows between glass base and rail are side glass, so the windows follow the roofline and the
+// pillars rake with the screens; the centre rows are windscreen and back light where the profile says so.
+const LOFT = {
+  sport: { nose: .24, spokes: 5, exhausts: 2, lightbar: true, crown: 1 }, compact: { nose: .2, spokes: 5, exhausts: 1, lightbar: false, crown: 1 },
+  van: { nose: .12, spokes: 0, exhausts: 1, crown: .6 }, pickup: { nose: .12, spokes: 6, exhausts: 1, crown: .7 }
+};
+const sstep = t => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
+function loftBody(type, P, L, W) {
+  const B = new Part('body'), St = LOFT[type], hw = W / 2, belt = P.belt, bot = P.bottom ?? 2, taper = P.taper || .8, R = P.wheel + ARCH, K = 3;
+  const pts = P.pts.map(p => [p[0] * L, p[1]]), raw = x => { if (x <= pts[0][0]) return pts[0][1]; for (let i = 0; i < pts.length - 1; i++) if (x <= pts[i + 1][0]) { const [x0, z0] = pts[i], [x1, z1] = pts[i + 1]; return x1 - x0 < .01 ? z1 : z0 + (z1 - z0) * (x - x0) / (x1 - x0); } return pts[pts.length - 1][1]; };
+  const top = x => (raw(x - 1.6) + 2 * raw(x) + raw(x + 1.6)) / 4;   // the roofline, its corners eased
+  const seg = i => [pts[i][0], pts[i + 1][0]], glassR = P.glass.map(seg), sideR = P.side.map(seg), bedR = (P.bed || []).map(seg);
+  const inR = (rs, x, m = 0) => rs.some(([a, b]) => x >= a + m && x <= b - m);
+  const pillars = sideR.filter(([a, b]) => b - a > 15).map(([a, b]) => (a + b) / 2 - 1);   // a B-pillar in the middle of a long side window
+  const half = x => hw * (1 - St.nose * Math.abs(x / (L / 2)) ** 3);
+  // stations: evenly spaced, plus the profile's own corners, the glass and pillar edges and the wheel arches
+  const xs0 = []; for (let k = 0; k <= 40; k++) xs0.push(-L / 2 + L * k / 40);
+  for (const p of pts) xs0.push(p[0]); for (const [a, b] of [...glassR, ...sideR, ...bedR]) xs0.push(a, b); for (const bp of pillars) xs0.push(bp - .7, bp + .7);
+  for (const ax of P.axles) for (let k = 0; k <= 12; k++) xs0.push(ax * L + Math.cos(k / 12 * Math.PI) * R);
+  xs0.push(-L / 2 + 1.1, L / 2 - 1.1);
+  const xs = xs0.filter(x => x >= -L / 2 && x <= L / 2).sort((a, b) => a - b).filter((x, i, a) => !i || x - a[i - 1] > .2);
+  // one cross-section (the right half, floor centre to roof centre) at x
+  const section = x => {
+    const t = Math.abs(x / (L / 2)), w = half(x), zt = top(x), g = sstep((zt - belt - .4) / 2.2), zb = bot + 1.1 * t ** 4, hn = w * taper;
+    const zsh = Math.min(zt - .7, zt - 1.5 + (belt - (zt - 1.5)) * g), cr = St.crown;
+    const C = [[0, zb], [w * .8, zb], [w * .96, zb + .9], [w, zb + (zsh - zb) * .5], [w * .975, zsh],
+      [w * .9 + (hn - w * .9) * g, zsh + (zt - zsh) * .5 + (belt + .5 - zsh - (zt - zsh) * .5) * g], [w * .72 + (hn * .86 - w * .72) * g, zt - .5 * cr - (.9 - .5 * cr) * g],
+      [w * .4 + (hn * .78 - w * .4) * g, zt - .18 * cr - .3 * g], [0, zt]];
+    const out = [], n = C.length;
+    for (let i = 0; i < n - 1; i++) for (let k = 0; k < K; k++) {   // Catmull-Rom through the control points
+      const p0 = C[Math.max(0, i - 1)], p1 = C[i], p2 = C[i + 1], p3 = C[Math.min(n - 1, i + 2)], u = k / K, u2 = u * u, u3 = u2 * u;
+      out.push([0, 1].map(q => .5 * (2 * p1[q] + (-p0[q] + p2[q]) * u + (2 * p0[q] - 5 * p1[q] + 4 * p2[q] - p3[q]) * u2 + (-p0[q] + 3 * p1[q] - 3 * p2[q] + p3[q]) * u3)));
+    }
+    out.push(C[n - 1]); out[0][0] = 0; out[out.length - 1][0] = 0;
+    return { rows: out.map(q => [Math.max(0, q[0]), q[1]]), g, glassH: C[6][1] - C[5][1] };
+  };
+  const S = xs.map(section), nr = S[0].rows.length, G = xs.map((x, i) => S[i].rows.map(q => [x, q[0], q[1]]));
+  // round the two ends: the last section drawn in toward its middle
+  for (const i of [0, xs.length - 1]) { const zc = (bot + top(xs[i])) / 2; for (const v of G[i]) { v[1] *= .86; v[2] = zc + (v[2] - zc) * .88; } }
+  // the wheel arches: vertices of the flank that fall inside an arch move out to its edge
+  const snap = G.map(g => g.map(() => false));
+  for (let i = 0; i < xs.length; i++) for (let r = K; r <= 4 * K; r++) for (const ax of P.axles) {
+    const v = G[i][r], dx = v[0] - ax * L, dz = v[2] - P.wheel, d = Math.hypot(dx, dz);
+    if (d < R - 1e-6) { const k = d < 1e-6 ? [0, 1] : [dx / d, dz / d]; v[0] = ax * L + k[0] * R; v[2] = Math.max(bot, P.wheel + k[1] * R); snap[i][r] = true; }
+  }
+  // smooth normals from the faces round each vertex
+  const Nn = G.map(g => g.map(() => [0, 0, 0]));
+  for (let i = 0; i < xs.length - 1; i++) for (let r = 0; r < nr - 1; r++) {
+    const a = G[i][r], b = G[i + 1][r], c = G[i + 1][r + 1], d = G[i][r + 1], e = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], f = [d[0] - b[0], d[1] - b[1], d[2] - b[2]];
+    const n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
+    for (const q of [[i, r], [i + 1, r], [i + 1, r + 1], [i, r + 1]]) { const m = Nn[q[0]][q[1]]; m[0] += n[0]; m[1] += n[1]; m[2] += n[2]; }
+  }
+  for (const row of Nn) { row[0][1] = 0; row[nr - 1][1] = 0; }   // on the centre line a normal has no sideways part
+  for (let i = 0; i < xs.length - 1; i++) {
+    const xm = (xs[i] + xs[i + 1]) / 2, some = S[i].g > .06 && S[i + 1].g > .06, tall = S[i].glassH > 1.3 && S[i + 1].glassH > 1.3;
+    const bed = inR(bedR, xm), scr = inR(glassR, xm, .25), side = (inR(sideR, xm) || inR(glassR, xm)) && tall && S[i].g > .25 && S[i + 1].g > .25 && !pillars.some(bp => Math.abs(xm - bp) < .7);
+    for (let r = 0; r < nr - 1; r++) {
+      if (snap[i][r] && snap[i + 1][r] && snap[i][r + 1] && snap[i + 1][r + 1]) continue;   // inside an arch
+      const sg = Math.floor(r / K), last = i === xs.length - 2, first = i === 0;
+      const mat = sg === 0 ? 'trim' : sg === 5 && side ? 'glass' : sg === 7 && scr && some ? 'glass' : bed && sg >= 5 ? 'trim'
+        : last && (sg === 3 || sg === 4) ? 'lamp_head' : first && (St.lightbar ? sg >= 3 : sg === 3 || sg === 4) ? 'lamp_tail' : 'paint';   // lamps wrap round the corners in the rounded ends
+      for (const s of [1, -1]) {
+        const q = [[i, r], [i + 1, r], [i + 1, r + 1], [i, r + 1]];
+        B.poly(mat, q.map(([a, b]) => [G[a][b][0], s * G[a][b][1], G[a][b][2]]), q.map(([a, b]) => { const m = Nn[a][b]; return [m[0], s * m[1], m[2]]; }));
+      }
+    }
+  }
+  // the end faces
+  for (const [i, nx] of [[0, -1], [xs.length - 1, 1]]) { const ring = [...G[i].map(v => [v[0], v[1], v[2]]), ...G[i].slice(1, -1).reverse().map(v => [v[0], -v[1], v[2]])], c = [G[i][0][0], 0, (bot + top(xs[i])) / 2]; for (let k = 0; k < ring.length; k++) B.poly('paint', [c, ring[k], ring[(k + 1) % ring.length]], [nx, 0, 0]); }
+  // wheel wells: a dark liner just inside the flank, following the body's width
+  for (const s of [-1, 1]) for (const ax of P.axles) {
+    const cx = ax * L, yo = x => s * half(x) * .95, yi = s * (half(cx) - 5.8), Rw = R - .05, out = [[cx + Rw, bot]];
+    for (let k = 0; k <= 14; k++) { const t = k / 14 * Math.PI; out.push([cx + Math.cos(t) * Rw, P.wheel + Math.sin(t) * Rw]); }
+    out.push([cx - Rw, bot]);
+    for (let k = 0; k < out.length - 1; k++) { const a = out[k], b = out[k + 1], na = norm([cx - a[0], 0, P.wheel - a[1]]), nb = norm([cx - b[0], 0, P.wheel - b[1]]); const ta = a[1] < bot + 1.6 ? .82 : 1, tb = b[1] < bot + 1.6 ? .82 : 1;   // (the sill tucks in under the body)
+      B.poly('well', [[a[0], yo(a[0]) * ta, a[1]], [b[0], yo(b[0]) * tb, b[1]], [b[0], yi, b[1]], [a[0], yi, a[1]]], [na, nb, nb, na]); }
+    B.poly('well', out.map(q => [q[0], yi, q[1]]), [0, s, 0]);
+  }
+  // fittings on the two end faces: slim lamps, a low grille, a light bar or tail lamps, a plate, tail pipes
+  const xf = L / 2 + .06, xr = -L / 2 - .06, wf = G[xs.length - 1][4 * K][1], wr = G[0][4 * K][1], zf = G[xs.length - 1][4 * K][2], zr = G[0][4 * K][2];
+  const face = (mat, x, nx, y0, y1, z0, z1) => B.poly(mat, [[x, y0, z0], [x, y1, z0], [x, y1, z1], [x, y0, z1]], [nx, 0, 0]);
+  face('trim', xf, 1, -wf * .62, wf * .62, bot + .7, zf - 2.5); for (let k = 0; k < 3; k++) { const z = bot + 1.1 + k * ((zf - 3.4 - bot) / 3); face('chrome', xf + .04, 1, -wf * .56, wf * .56, z, z + .16); }
+  face('trim', xr, -1, -wr * .7, wr * .7, bot + .5, bot + 2.2); face('plate', xr - .04, -1, -2.6, 2.6, zr - 3.9, zr - 2.2);
+  for (let k = 0; k < (St.exhausts || 0); k++) {
+    const y = St.exhausts === 1 ? -wr * .55 : (k ? 1 : -1) * wr * .5, rad = .6, z = bot + 1.2, N = 10, ring = x => Array.from({ length: N }, (_, j) => { const t = j / N * 2 * Math.PI; return [x, y + Math.cos(t) * rad, z + Math.sin(t) * rad]; });
+    const A = ring(xr + .3), C = ring(xr - .7), nn = Array.from({ length: N }, (_, j) => { const t = j / N * 2 * Math.PI; return [0, Math.cos(t), Math.sin(t)]; });
+    for (let j = 0; j < N; j++) { const q = (j + 1) % N; B.poly('chrome', [A[j], A[q], C[q], C[j]], [nn[j], nn[q], nn[q], nn[j]]); }
+    B.poly('well', ring(xr - .5).map(p => [p[0], y + (p[1] - y) * .8, z + (p[2] - z) * .8]), [-1, 0, 0]);
+  }
+  // door mirrors on the shoulder at the foot of the windscreen pillar
+  { const mx = P.mirror * L, w = half(mx); for (const s of [-1, 1]) { B.box('paint', mx, s * (w + .5), 1.2, 1.5, belt + .5, belt + 1.5); B.box('bumper', mx + .1, s * (w - .2), .6, .9, belt + .4, belt + 1); } }
+  return { B, half };
+}
+
 function vehicle(type) {
   const P = PROFILES[type], sp = specOf({ type }), L = sp.length, W = sp.width, truck = type === 'truck', St = STYLE[type] || {};
+  if (LOFT[type]) {
+    const { B, half } = loftBody(type, P, L, W), parts = [B];
+    P.axles.forEach((ax, i) => { for (const s of [-1, 1]) parts.push(wheel(`wheel_${i}_${s < 0 ? 'l' : 'r'}`, ax * L, s, half(ax * L) - .35, P.wheel, LOFT[type].spokes)); });
+    return parts;
+  }
   const B = profileBody(P, L, truck ? W * .94 : W);
   if (truck) { B.box('chassis', 0, 0, L * .98, W * .7, 3, 6.5); B.box('cargo', -L * .17, 0, L * .66, W * .96, 6.5, 40, 'cargo_top'); }
   fittings(B, type, P, L, W);
