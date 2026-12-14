@@ -4,7 +4,7 @@
 //   { verts: ArrayBuffer (MODEL_STRIDE bytes a vertex: position 3f · normal 4i8 · colour 4u8),
 //     idx: Uint16Array | Uint32Array, parts: [{ name, origin: [x, y, z], prims: [{ material, kind, first, count, alpha, emissive }] }],
 //     box: [x0, y0, z0, x1, y1, z1], triangles, notes: [...] }
-// A node whose name starts with "wheel" keeps its own origin (the game turns it there); every other node
+// A node whose name starts with "wheel" or "door" keeps its own origin (the game turns it there); every other node
 // is baked into the model's frame. What a primitive is for comes from its material's name (KINDS), else from
 // its values: see-through is glass, fully metallic is metal.
 // Read: meshes (POSITION, NORMAL, COLOR_0, indices), the node tree, materials' base colour, alpha and
@@ -73,7 +73,7 @@ export function readModel(buffer, { scale = 1 } = {}) {
     const node = json.nodes?.[ni]; if (!node) fail('node ' + ni + ' is missing');
     const M = mul(parent, local(node));
     if (node.mesh !== undefined) {
-      const mesh = json.meshes?.[node.mesh] || fail('mesh ' + node.mesh + ' is missing'), own = /^wheel/i.test(node.name || '');
+      const mesh = json.meshes?.[node.mesh] || fail('mesh ' + node.mesh + ' is missing'), own = /^(wheel|door)/i.test(node.name || '');
       const o = own ? [M[12], M[13], M[14]] : [0, 0, 0], og = toGame(o[0], o[1], o[2]), part = { name: node.name || mesh.name || 'part' + parts.length, origin: own ? og : [0, 0, 0], prims: [] };
       for (const pr of mesh.primitives || []) {
         if (pr.mode !== undefined && pr.mode !== 4) fail('only triangle lists are read');

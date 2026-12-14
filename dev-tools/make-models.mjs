@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PROFILES } from '../apps/client/src/vehicle-shapes.js';
+import { PROFILES, doorSpan } from '../apps/client/src/vehicle-shapes.js';
 import { specOf } from '../packages/shared/src/world.js';
 
 const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../apps/client/public/models');
@@ -250,17 +250,20 @@ function loftBody(type, P, L, W) {
   const top = x => (raw(x - 1.6) + 2 * raw(x) + raw(x + 1.6)) / 4;   // the roofline, its corners eased
   const seg = i => [pts[i][0], pts[i + 1][0]], glassR = P.glass.map(seg), sideR = P.side.map(seg), bedR = (P.bed || []).map(seg);
   const inR = (rs, x, m = 0) => rs.some(([a, b]) => x >= a + m && x <= b - m);
-  const doorF = P.axles[1] * L - R - 1, doorB = Math.max(P.axles[0] * L + R + .8, doorF - (St.doors === 2 ? 24 : 13.5)), SW = .13;   // the doors' front and back edges
-  const pillars = St.doors === 2 ? [(doorF + doorB) / 2] : [];   // a pillar between two doors
+  // the driver's door is where the game puts it (doorSpan); a four-door has a second door behind it
+  const cab0 = Math.min(...pts.filter((p, i) => (i < pts.length - 1 && Math.max(p[1], pts[i + 1][1]) > belt + .01)).map(p => p[0])), [dr0, dr1] = doorSpan(type, P, L, cab0), SW = .13;
+  const doorF = dr1, doorB = St.doors === 2 ? Math.max(P.axles[0] * L + R + .8, dr0 - (dr1 - dr0) * .8) : dr0;
+  const pillars = St.doors === 2 ? [dr0] : [];   // a pillar between two doors
   if (St.windows) for (const [a, b] of sideR) { const n = Math.round((b - a) / St.windows); for (let k = 1; k < n; k++) pillars.push(a + (b - a) * k / n); }   // a row of windows
   const half = x => hw * (1 - St.nose * Math.abs(x / (L / 2)) ** 3);
+  const D = St.doors ? new Part('door_driver', [dr1, -half(dr1) * .975, 0]) : null;
   // stations: evenly spaced, plus the profile's own corners, the glass and pillar edges and the wheel arches
   const xs0 = []; for (let k = 0; k <= 40; k++) xs0.push(-L / 2 + L * k / 40);
   for (const p of pts) xs0.push(p[0]); for (const [a, b] of [...glassR, ...sideR, ...bedR]) xs0.push(a, b); for (const bp of pillars) xs0.push(bp - .7, bp + .7);
   for (const ax of P.axles) for (let k = 0; k <= 12; k++) xs0.push(ax * L + Math.cos(k / 12 * Math.PI) * R);
   xs0.push(-L / 2 + 1.1, L / 2 - 1.1, -L / 2 + 3.4, L / 2 - 3.4);
   // shut lines: doors down the flank (behind the front arch, then a door length apart), bonnet and boot across the top
-  const flankSeams = St.doors === 2 ? [doorF, (doorF + doorB) / 2, doorB] : St.doors ? [doorF, doorB] : [];
+  const flankSeams = St.doors === 2 ? [doorF, dr0, doorB] : St.doors ? [doorF, doorB] : [];
   if (St.slider) flankSeams.push(Math.max(P.axles[0] * L + R + .8, doorB - 13));
   const gs = glassR.slice().sort((a, b) => a[0] - b[0]), topSeams = [];
   if (gs.length) { topSeams.push(gs[gs.length - 1][1] + .7); if (gs.length > 1 && !bedR.length) topSeams.push(gs[0][0] - .7); }
@@ -314,7 +317,8 @@ function loftBody(type, P, L, W) {
       }
       for (const s of [1, -1]) {
         const q = [[i, r], [i + 1, r], [i + 1, r + 1], [i, r + 1]];
-        B.poly(mat, q.map(([a, b]) => [G[a][b][0], s * G[a][b][1], G[a][b][2]]), q.map(([a, b]) => { const m = Nn[a][b]; return [m[0], s * m[1], m[2]]; }), k);
+        const onDoor = D && s < 0 && sg >= 2 && sg <= 5 && xm > dr0 + SW && xm < dr1 - SW;   // the driver's door (left) is its own part, hinged at its front edge
+        (onDoor ? D : B).poly(mat, q.map(([a, b]) => [G[a][b][0], s * G[a][b][1], G[a][b][2]]), q.map(([a, b]) => { const m = Nn[a][b]; return [m[0], s * m[1], m[2]]; }), k);
       }
     }
   }
@@ -358,17 +362,17 @@ function loftBody(type, P, L, W) {
     B.poly('well', ring(xr - .5).map(p => [p[0], y + (p[1] - y) * .8, z + (p[2] - z) * .8]), [-1, 0, 0]);
   }
   // a handle near the back edge of each door, and an aerial fin on the roof
-  for (const s of [-1, 1]) for (let d = 1; d < (St.doors === 2 ? 3 : St.doors ? 2 : 0); d++) { const hx = flankSeams[d] + 1.9, w = half(hx), zh = Math.min(belt, top(hx) - 1.5) - 1.5; B.box('bumper', hx, s * (w * .985 + .12), 2.3, .45, zh, zh + .5); }
+  for (const s of [-1, 1]) for (let d = 1; d < (St.doors === 2 ? 3 : St.doors ? 2 : 0); d++) { const hx = flankSeams[d] + 1.9, w = half(hx), zh = Math.min(belt, top(hx) - 1.5) - 1.5; (D && s < 0 && d === 1 ? D : B).box('bumper', hx, s * (w * .985 + .12), 2.3, .45, zh, zh + .5); }
   if (gs.length > 1) { const ax = gs[0][1] + 1.2; B.poly('bumper', [[ax - 1.1, 0, top(ax - 1.1) - .05], [ax + .8, 0, top(ax + .8) - .05], [ax - .9, 0, top(ax - .9) + .7]], [0, 1, 0]); }
   // door mirrors on the shoulder at the foot of the windscreen pillar
   { const mx = P.mirror * L, w = half(mx); for (const s of [-1, 1]) { B.box('paint', mx, s * (w + .5), 1.2, 1.5, belt + .5, belt + 1.5); B.box('bumper', mx + .1, s * (w - .2), .6, .9, belt + .4, belt + 1); } }
-  return { B, half };
+  return { B, D, half };
 }
 
 function vehicle(type) {
   const P = PROFILES[type], sp = specOf({ type }), L = sp.length, W = sp.width, truck = type === 'truck', St = STYLE[type] || {};
   if (LOFT[type]) {
-    const { B, half } = loftBody(type, P, L, W), parts = [B];
+    const { B, D, half } = loftBody(type, P, L, W), parts = D && D.prims.size ? [B, D] : [B];
     P.axles.forEach((ax, i) => { for (const s of [-1, 1]) parts.push(wheel(`wheel_${i}_${s < 0 ? 'l' : 'r'}`, ax * L, s, half(ax * L) - .35, P.wheel, LOFT[type].spokes)); });
     return parts;
   }

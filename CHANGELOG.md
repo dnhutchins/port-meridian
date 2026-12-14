@@ -1,5 +1,18 @@
 # Changelog
 
+## v21.9 — Modern car bodies
+
+Client only: the protocol (45) and the world (generator 34) are unchanged. Design: step 4 of `docs/RENDERER-DESIGN.md`.
+
+- **The five vehicle models are redesigned.** The compact, sports coupe, pickup, van and bus are now lofted, curved bodies: a crowned bonnet and roof, sides that lean in, domed ends, side glass as one band that follows the roofline with raked pillars, and wheel arches cut into the flank. They replace the extruded profiles with rectangular windows.
+- **Detail:** slim lamps that wrap the corners, grilles with chrome bars, number plates, tail pipes, dark sills and valances, door, bonnet and boot shut lines, door handles, an aerial, five- and six-spoke alloys with a brake disc behind, and a light bar across the coupe's tail. The bus has a row of side windows between pillars.
+- **Front wheels steer** with the vehicle, and **the driver's door opens** when someone gets in or out, hinged at its front edge, where the built-in drawing opens it (`doorSpan` in `vehicle-shapes.js` is shared by both).
+- **The built-in cabin is fitted inside the new bodies:** drawn narrower and shorter so its trim stays inside, without the rear bench. `models/index.json` carries the fit per vehicle.
+- A model is now 7,500 to 9,000 triangles and about 240 KB (1.2 MB for the five), up from 1,800 triangles and 70 KB.
+- `__pm.door = 1` holds every model's door open for review shots.
+- Measured without a GPU at the starting car park: drawing objects takes about 7 ms a frame with the models against 16 ms with the built-in vehicles, and about 840,000 triangles are sent. Not measured on a real GPU.
+- Known gaps: only the driver's door opens; the pickup's bed is a flat cover; mirrors are small boxes; the box truck and tow truck still use the built-in drawing (they wait for textures).
+
 ## v21.8 — Loaded vehicle models
 
 Step 4 of `docs/RENDERER-DESIGN.md`. Client only: the protocol (45) and the world (generator 34) are unchanged.

@@ -18,3 +18,12 @@ export const PROFILES={
   jet:{belt:16,bottom:7,taper:.7,chamfer:1,pts:[[-.5,20],[-.5,24],[-.3,25],[.24,25],[.34,22],[.44,17],[.5,13]],glass:[3],side:[],gb:.4,gt:.8},
   plane:{belt:13,bottom:3,taper:.75,chamfer:.8,pts:[[-.5,9],[-.5,12],[-.36,12.5],[-.06,13],[.08,17],[.22,17],[.32,13.2],[.45,11.5],[.5,9.5]],glass:[3,5],side:[4],gb:.3,gt:.6}
 };
+
+// The driver's door along the length, [back edge, front edge (the hinge)]: between the front wheel arch and the
+// B-pillar (a coupe's runs further back); a cab's under its glass. cx0 is where the cabin starts at the back.
+export function doorSpan(type, P, L, cx0) {
+  const fs = P.axles[1] * L - P.wheel - 2.2, rs = P.axles[0] * L + P.wheel + 2.2, mid = (fs + rs) / 2;
+  if (type === 'truck' || type === 'tow') return [cx0 + 2, cx0 + 12.5];
+  if (type === 'bus') return [L * .36, L * .47];   // a folding door, kerb side at the front (drawn shut)
+  return [type === 'sport' ? rs + (fs - rs) * .28 : type === 'compact' ? mid - (fs - mid) * .3 : mid, fs];   // (a four-door's front door is the longer)
+}
