@@ -240,7 +240,8 @@ function cabinSpan(P, L) {
 // pillars rake with the screens; the centre rows are windscreen and back light where the profile says so.
 const LOFT = {
   sport: { nose: .24, spokes: 5, exhausts: 2, lightbar: true, crown: 1, doors: 1 }, compact: { nose: .2, spokes: 5, exhausts: 1, lightbar: false, crown: 1, doors: 2 },
-  van: { nose: .12, spokes: 0, exhausts: 1, crown: .6, doors: 1, slider: true }, pickup: { nose: .12, spokes: 6, exhausts: 1, crown: .7, doors: 2 }
+  van: { nose: .12, spokes: 0, exhausts: 1, crown: .6, doors: 1, slider: true }, pickup: { nose: .12, spokes: 6, exhausts: 1, crown: .7, doors: 2 },
+  bus: { nose: .05, spokes: 0, exhausts: 0, crown: .5, doors: 0, tumble: .97, windows: 9.5, cabin: { width: .93, inset: 1.5 } }
 };
 const sstep = t => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 function loftBody(type, P, L, W) {
@@ -251,6 +252,7 @@ function loftBody(type, P, L, W) {
   const inR = (rs, x, m = 0) => rs.some(([a, b]) => x >= a + m && x <= b - m);
   const doorF = P.axles[1] * L - R - 1, doorB = Math.max(P.axles[0] * L + R + .8, doorF - (St.doors === 2 ? 24 : 13.5)), SW = .13;   // the doors' front and back edges
   const pillars = St.doors === 2 ? [(doorF + doorB) / 2] : [];   // a pillar between two doors
+  if (St.windows) for (const [a, b] of sideR) { const n = Math.round((b - a) / St.windows); for (let k = 1; k < n; k++) pillars.push(a + (b - a) * k / n); }   // a row of windows
   const half = x => hw * (1 - St.nose * Math.abs(x / (L / 2)) ** 3);
   // stations: evenly spaced, plus the profile's own corners, the glass and pillar edges and the wheel arches
   const xs0 = []; for (let k = 0; k <= 40; k++) xs0.push(-L / 2 + L * k / 40);
@@ -258,7 +260,7 @@ function loftBody(type, P, L, W) {
   for (const ax of P.axles) for (let k = 0; k <= 12; k++) xs0.push(ax * L + Math.cos(k / 12 * Math.PI) * R);
   xs0.push(-L / 2 + 1.1, L / 2 - 1.1, -L / 2 + 3.4, L / 2 - 3.4);
   // shut lines: doors down the flank (behind the front arch, then a door length apart), bonnet and boot across the top
-  const flankSeams = St.doors === 2 ? [doorF, (doorF + doorB) / 2, doorB] : [doorF, doorB];
+  const flankSeams = St.doors === 2 ? [doorF, (doorF + doorB) / 2, doorB] : St.doors ? [doorF, doorB] : [];
   if (St.slider) flankSeams.push(Math.max(P.axles[0] * L + R + .8, doorB - 13));
   const gs = glassR.slice().sort((a, b) => a[0] - b[0]), topSeams = [];
   if (gs.length) { topSeams.push(gs[gs.length - 1][1] + .7); if (gs.length > 1 && !bedR.length) topSeams.push(gs[0][0] - .7); }
@@ -267,10 +269,10 @@ function loftBody(type, P, L, W) {
   // one cross-section (the right half, floor centre to roof centre) at x
   const section = x => {
     const t = Math.abs(x / (L / 2)), w = half(x), zt = top(x), g = sstep((zt - belt - .4) / 2.2), zb = bot + 1.1 * t ** 4, hn = w * taper;
-    const zsh = Math.min(zt - .7, zt - 1.5 + (belt - (zt - 1.5)) * g), cr = St.crown;
+    const zsh = Math.min(zt - .7, zt - 1.5 + (belt - (zt - 1.5)) * g), cr = St.crown, tb = St.tumble ?? .86, gb = Math.max(.5, P.gb ?? 0), gt = Math.max(.9, P.gt ?? 0);
     const C = [[0, zb], [w * .8, zb], [w * .96, zb + .9], [w, zb + (zsh - zb) * .5], [w * .975, zsh],
-      [w * .9 + (hn - w * .9) * g, zsh + (zt - zsh) * .5 + (belt + .5 - zsh - (zt - zsh) * .5) * g], [w * .72 + (hn * .86 - w * .72) * g, zt - .5 * cr - (.9 - .5 * cr) * g],
-      [w * .4 + (hn * .78 - w * .4) * g, zt - .18 * cr - .3 * g], [0, zt]];
+      [w * .9 + (hn - w * .9) * g, zsh + (zt - zsh) * .5 + (belt + gb - zsh - (zt - zsh) * .5) * g], [w * .72 + (hn * tb - w * .72) * g, zt - .5 * cr - (gt - .5 * cr) * g],
+      [w * .4 + (hn * (tb - .08) - w * .4) * g, zt - .18 * cr - .3 * g], [0, zt]];
     const out = [], n = C.length;
     for (let i = 0; i < n - 1; i++) for (let k = 0; k < K; k++) {   // Catmull-Rom through the control points
       const p0 = C[Math.max(0, i - 1)], p1 = C[i], p2 = C[i + 1], p3 = C[Math.min(n - 1, i + 2)], u = k / K, u2 = u * u, u3 = u2 * u;
@@ -303,7 +305,7 @@ function loftBody(type, P, L, W) {
       if (snap[i][r] && snap[i + 1][r] && snap[i][r + 1] && snap[i + 1][r + 1]) continue;   // inside an arch
       const sg = Math.floor(r / K), last = i === xs.length - 2, first = i === 0;
       let mat = sg === 0 ? 'trim' : sg === 5 && side ? 'glass' : sg === 7 && scr && some ? 'glass' : bed && sg >= 5 ? 'trim'
-        : last && (sg === 3 || sg === 4) ? 'lamp_head' : first && (St.lightbar ? sg >= 3 : sg === 3 || sg === 4) ? 'lamp_tail' : 'paint';   // lamps wrap round the corners in the rounded ends
+        : last && sg === 4 ? 'lamp_head' : first && (St.lightbar ? sg >= 3 : sg === 3 || sg === 4) ? 'lamp_tail' : 'paint';   // lamps wrap round the corners in the rounded ends
       let k = 1;
       if (mat === 'paint') {
         if (sg === 1 || ((xm > L / 2 - 3.4 || xm < -L / 2 + 3.4) && sg === 2)) mat = 'bumper';   // a dark sill, and a valance low on each end
@@ -316,8 +318,22 @@ function loftBody(type, P, L, W) {
       }
     }
   }
-  // the end faces
-  for (const [i, nx] of [[0, -1], [xs.length - 1, 1]]) { const ring = [...G[i].map(v => [v[0], v[1], v[2]]), ...G[i].slice(1, -1).reverse().map(v => [v[0], -v[1], v[2]])], c = [G[i][0][0], 0, (bot + top(xs[i])) / 2]; for (let k = 0; k < ring.length; k++) B.poly('paint', [c, ring[k], ring[(k + 1) % ring.length]], [nx, 0, 0]); }
+  // the end faces: a band that carries the lamps round onto the face and domes it, then the middle (grille or glass in
+  // front; plate and valance behind)
+  const ends = {};
+  for (const [i, nx, front] of [[0, -1, false], [xs.length - 1, 1, true]]) {
+    const zt = top(xs[i]), zc = (bot + zt) / 2, hgt = zt - bot, ring = G[i], inner = ring.map(v => [v[0] + nx * .5, v[1] * .6, zc + (v[2] - zc) * .64]), cen = [ring[0][0] + nx * .62, 0, zc];
+    ends[front ? 'f' : 'r'] = { x: cen[0], w: ring[4 * K][1] * .6, zc, hgt, zt };
+    for (let r = 0; r < nr - 1; r++) {
+      const sg = Math.floor(r / K), za = (inner[r][2] + inner[r + 1][2]) / 2;
+      const band = sg === 0 ? 'trim' : sg <= 2 ? (front ? 'well' : 'bumper') : front ? (sg === 4 ? 'lamp_head' : 'paint') : sg <= 4 || St.lightbar ? 'lamp_tail' : 'paint';
+      const mid = 'paint';
+      for (const s of [1, -1]) {
+        const m = v => [v[0], s * v[1], v[2]], a = ring[r], b = ring[r + 1], c = inner[r + 1], d = inner[r], out = norm([nx * .8, s * (a[1] + b[1]) * .02, ((a[2] + b[2]) / 2 - zc) * .06]);
+        B.poly(band, [m(a), m(b), m(c), m(d)], out); B.poly(mid, [cen, m(d), m(c)], [nx, 0, 0]);
+      }
+    }
+  }
   // wheel wells: a dark liner just inside the flank, following the body's width
   for (const s of [-1, 1]) for (const ax of P.axles) {
     const cx = ax * L, yo = x => s * half(x) * .95, yi = s * (half(cx) - 5.8), Rw = R - .05, out = [[cx + Rw, bot]];
@@ -327,11 +343,14 @@ function loftBody(type, P, L, W) {
       B.poly('well', [[a[0], yo(a[0]) * ta, a[1]], [b[0], yo(b[0]) * tb, b[1]], [b[0], yi, b[1]], [a[0], yi, a[1]]], [na, nb, nb, na]); }
     B.poly('well', out.map(q => [q[0], yi, q[1]]), [0, s, 0]);
   }
-  // fittings on the two end faces: slim lamps, a low grille, a light bar or tail lamps, a plate, tail pipes
-  const xf = L / 2 + .06, xr = -L / 2 - .06, wf = G[xs.length - 1][4 * K][1], wr = G[0][4 * K][1], zf = G[xs.length - 1][4 * K][2], zr = G[0][4 * K][2];
+  // on the faces: chrome bars across the grille, the number plate in a dark recess, the bus's destination sign
+  const xr = -L / 2 - .06, wr = G[0][4 * K][1];
   const face = (mat, x, nx, y0, y1, z0, z1) => B.poly(mat, [[x, y0, z0], [x, y1, z0], [x, y1, z1], [x, y0, z1]], [nx, 0, 0]);
-  face('trim', xf, 1, -wf * .62, wf * .62, bot + .7, zf - 2.5); for (let k = 0; k < 3; k++) { const z = bot + 1.1 + k * ((zf - 3.4 - bot) / 3); face('chrome', xf + .04, 1, -wf * .56, wf * .56, z, z + .16); }
-  face('trim', xr, -1, -wr * .7, wr * .7, bot + .5, bot + 2.2); face('plate', xr - .04, -1, -2.6, 2.6, zr - 3.9, zr - 2.2);
+  { const e = ends.f;
+    if (P.frontGlass) { face('glass', e.x + .04, 1, -e.w * 1.15, e.w * 1.15, belt + 1.5, e.zt - 3.2); face('sign', e.x + .06, 1, -e.w * .8, e.w * .8, e.zt - 2.6, e.zt - 1.1); }
+    else { const z0 = e.zc - e.hgt * .25, z1 = e.zc - e.hgt * .05; face('well', e.x + .03, 1, -e.w * .82, e.w * .82, z0, z1); for (let k = 0; k < 3; k++) { const z = z0 + (z1 - z0) * (k + .7) / 3.4; face('chrome', e.x + .07, 1, -e.w * .76, e.w * .76, z, z + .12); } } }
+  { const e = ends.r, z = P.frontGlass ? belt - 6 : e.zc - e.hgt * .1; face('trim', e.x - .04, -1, -2.9, 2.9, z - .15, z + 1.35); face('plate', e.x - .08, -1, -2.6, 2.6, z, z + 1.2);
+    if (P.frontGlass) face('glass', e.x - .04, -1, -e.w * 1.1, e.w * 1.1, belt + 4, e.zt - 3.2); }
   for (let k = 0; k < (St.exhausts || 0); k++) {
     const y = St.exhausts === 1 ? -wr * .55 : (k ? 1 : -1) * wr * .5, rad = .6, z = bot + 1.2, N = 10, ring = x => Array.from({ length: N }, (_, j) => { const t = j / N * 2 * Math.PI; return [x, y + Math.cos(t) * rad, z + Math.sin(t) * rad]; });
     const A = ring(xr + .3), C = ring(xr - .7), nn = Array.from({ length: N }, (_, j) => { const t = j / N * 2 * Math.PI; return [0, Math.cos(t), Math.sin(t)]; });
@@ -339,7 +358,7 @@ function loftBody(type, P, L, W) {
     B.poly('well', ring(xr - .5).map(p => [p[0], y + (p[1] - y) * .8, z + (p[2] - z) * .8]), [-1, 0, 0]);
   }
   // a handle near the back edge of each door, and an aerial fin on the roof
-  for (const s of [-1, 1]) for (let d = 1; d < (St.doors === 2 ? 3 : 2); d++) { const hx = flankSeams[d] + 1.9, w = half(hx), zh = Math.min(belt, top(hx) - 1.5) - 1.5; B.box('bumper', hx, s * (w * .985 + .12), 2.3, .45, zh, zh + .5); }
+  for (const s of [-1, 1]) for (let d = 1; d < (St.doors === 2 ? 3 : St.doors ? 2 : 0); d++) { const hx = flankSeams[d] + 1.9, w = half(hx), zh = Math.min(belt, top(hx) - 1.5) - 1.5; B.box('bumper', hx, s * (w * .985 + .12), 2.3, .45, zh, zh + .5); }
   if (gs.length > 1) { const ax = gs[0][1] + 1.2; B.poly('bumper', [[ax - 1.1, 0, top(ax - 1.1) - .05], [ax + .8, 0, top(ax + .8) - .05], [ax - .9, 0, top(ax - .9) + .7]], [0, 1, 0]); }
   // door mirrors on the shoulder at the foot of the windscreen pillar
   { const mx = P.mirror * L, w = half(mx); for (const s of [-1, 1]) { B.box('paint', mx, s * (w + .5), 1.2, 1.5, belt + .5, belt + 1.5); B.box('bumper', mx + .1, s * (w - .2), .6, .9, belt + .4, belt + 1); } }
@@ -422,7 +441,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const tris = parts.reduce((a, p) => a + [...p.prims.values()].reduce((b, q) => b + q.pos.length / 9, 0), 0);
     // cabin: how the built-in cabin (drawn inside the model up close) is fitted: its width as a share of the
     // vehicle's, how far its ends are drawn in, and whether its rear bench is drawn, so it stays inside a body that narrows
-    index.vehicles[type] = { file, length: specOf({ type }).length / 10, ...(LOFT[type] ? { cabin: { width: .84, inset: 2.5, rear: false } } : {}) };
+    index.vehicles[type] = { file, length: specOf({ type }).length / 10, ...(LOFT[type] ? { cabin: LOFT[type].cabin || { width: .84, inset: 2.5, rear: false } } : {}) };
     console.log(`${file.padEnd(12)} ${(data.length / 1024).toFixed(0).padStart(4)} KB  ${tris} triangles  ${parts.length} nodes`);
   }
   fs.writeFileSync(path.join(OUT, 'index.json'), JSON.stringify(index, null, 2) + '\n');

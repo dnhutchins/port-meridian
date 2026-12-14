@@ -40,7 +40,11 @@
     },
     "bus": {
       "file": "bus.glb",
-      "length": 12
+      "length": 12,
+      "cabin": {
+        "width": 0.93,
+        "inset": 1.5
+      }
     }
   }
 }
