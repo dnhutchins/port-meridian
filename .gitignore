@@ -13,3 +13,6 @@ apps/client/public/music/*
 !apps/client/public/music/.gitkeep
 data/
 apps/client/package-lock.json
+
+# Screenshot output from dev-tools runs
+5199/
