@@ -151,9 +151,9 @@ Real GPU (Intel HD 4600, 1600×900, frame time with a pixel read back each frame
 
 Sandbox, no GPU, at the starting car park with about a hundred vehicles in view. v21.8: drawing objects took 17 to 20 ms a frame with the built-in vehicles and about 10 ms with the models (1,564 model draws), while triangles sent rose from 126,000 to 271,000. v21.9: about 7 ms against 16 ms, with 2,556 model draws and about 840,000 triangles; a model is now 7,500 to 9,000 triangles and about 240 KB. Frame time on a real GPU is not measured, and the triangle count is where a weak GPU would feel it.
 
-## Step 5 (v21.10, proposed): textures on models, the two trucks, the pickup's bed
+## Step 5 (v21.10, v21.11): textures on models, the two trucks, the pickup's bed
 
-Status: **proposed, not approved; nothing is built.** It is the next row of `docs/DETAIL-PLAN.md` ("Textures and trucks").
+Status: **agreed 2026-12-14 (decisions at the end of this section); being built.** It is the next row of `docs/DETAIL-PLAN.md` ("Textures and trucks"). v21.10: textures on models, the box truck and the tow truck. v21.11: the pickup's open bed and shaped mirrors.
 
 ### What it adds
 
@@ -210,12 +210,12 @@ About 8,000 to 10,000 triangles near, about 1,500 far.
 - Draws: textured primitives are separate draws (a primitive is one material). The truck gains two or three.
 - Checks, as before: the generator test (files match), reader tests (coordinates and names read; unknown names and missing coordinates fall back), model sheets from `model-shots.mjs` for the truck and tow truck (they are found near the start by type, like the cars), GPU frame time at the car park and on a road with trucks, the far models against the full ones at the switch distance.
 
-### Questions to settle before building
+### Decisions (2026-12-14)
 
-1. Textures from the game's library by name (proposed) or pictures in the file.
-2. One release or two: textures and trucks first (v21.10), then the pickup's bed and mirrors (v21.11), or all together.
-3. The bed liner: a new `liner` material or darkened `metal`.
-4. The base: v21.9 is not on `main` yet. Branch v21.10 from the v21.9 branch now, or wait until v21.9 is merged.
+1. Textures come from the game's library, named in the file. Pictures in the file wait for a hand-made model that needs them.
+2. Two releases: v21.10 textures and the two trucks; v21.11 the pickup's open bed and shaped mirrors.
+3. The bed liner is a new procedural material, `liner`.
+4. v21.10 branches from `main`, which has v21.9.
 
 ## How each step is checked
 
