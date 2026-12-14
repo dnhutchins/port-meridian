@@ -1,5 +1,7 @@
 // Generates the vehicle model files (binary glTF 2.0) from the same profiles the built-in drawing uses:
 //   node dev-tools/make-models.mjs            writes apps/client/public/models/*.glb and index.json
+// Each lofted vehicle is written twice: <type>.glb, and <type>-far.glb, the same body at lower detail for
+// vehicles beyond FAR_FROM metres (index.json: far). See docs/RENDERER-DESIGN.md, step 4, 'Distant vehicles'.
 // The models are made by code so they can be regenerated and improved here; the game only ever reads the
 // files (apps/client/src/gltf.js), so a hand-made .glb with the same node and material names drops in.
 //
@@ -152,10 +154,16 @@ function profileBody(P, L, W) {
 }
 
 // ---- a wheel: a tyre with rounded shoulders, a dished rim, a hub. Local origin at its centre; s = side ----
-function wheel(name, cx, s, hw, r, spokes = 0, wid = 4) {
-  const yi = s * (hw - wid + .6), yo = s * (hw + .6), Wp = new Part(name, [cx, (yi + yo) / 2, r]), N = 24, sh = Math.min(.9, r * .2);
+function wheel(name, cx, s, hw, r, spokes = 0, wid = 4, far = false) {
+  const yi = s * (hw - wid + .6), yo = s * (hw + .6), Wp = new Part(name, [cx, (yi + yo) / 2, r]), N = far ? 10 : 24, sh = Math.min(.9, r * .2);
   const ring = (y, rad) => Array.from({ length: N }, (_, k) => { const t = k / N * 2 * Math.PI; return [cx + Math.cos(t) * rad, y, r + Math.sin(t) * rad]; });
   const rn = (ny, k) => Array.from({ length: N }, (_, j) => { const t = j / N * 2 * Math.PI; return norm([Math.cos(t) * k, ny, Math.sin(t) * k]); });
+  if (far) {   // the far model: one band of tread, the inner face, the sidewall and a plain hub disc
+    const A = ring(yi, r), C = ring(yo, r), tn = rn(0, 1), ro = ring(yo, r * .62);
+    for (let k = 0; k < N; k++) { const j = (k + 1) % N; Wp.poly('tyre', [A[k], A[j], C[j], C[k]], [tn[k], tn[j], tn[j], tn[k]]); Wp.poly('tyre', [C[k], C[j], ro[j], ro[k]], [0, s, 0]); }
+    Wp.poly('tyre', A, [0, -s, 0]); Wp.poly('hub', ro, [0, s, 0]);
+    return Wp;
+  }
   // across the tread: inner wall edge, inner shoulder, outer shoulder, outer wall edge
   const rows = [[yi, r - sh, rn(-s * .7, .7)], [yi + s * sh, r, rn(-s * .25, 1)], [yo - s * sh, r, rn(s * .25, 1)], [yo, r - sh, rn(s * .7, .7)]].map(([y, rad, nn]) => ({ p: ring(y, rad), n: nn }));
   for (let a = 0; a < rows.length - 1; a++) for (let k = 0; k < N; k++) { const j = (k + 1) % N, A = rows[a], C = rows[a + 1]; Wp.poly('tyre', [A.p[k], A.p[j], C.p[j], C.p[k]], [A.n[k], A.n[j], C.n[j], C.n[k]]); }
@@ -244,8 +252,10 @@ const LOFT = {
   bus: { nose: .05, spokes: 0, exhausts: 0, crown: .5, doors: 0, tumble: .97, windows: 9.5, cabin: { width: .93, inset: 1.5 } }
 };
 const sstep = t => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
-function loftBody(type, P, L, W) {
-  const B = new Part('body'), St = LOFT[type], hw = W / 2, belt = P.belt, bot = P.bottom ?? 2, taper = P.taper || .8, R = P.wheel + ARCH, K = 3;
+// far: the lower-detail body for distant vehicles (fewer stations, one row per control point, no shut lines,
+// handles, aerial, tail pipes or grille bars, and no separate door)
+function loftBody(type, P, L, W, far = false) {
+  const B = new Part('body'), St = LOFT[type], hw = W / 2, belt = P.belt, bot = P.bottom ?? 2, taper = P.taper || .8, R = P.wheel + ARCH, K = far ? 1 : 3;
   const pts = P.pts.map(p => [p[0] * L, p[1]]), raw = x => { if (x <= pts[0][0]) return pts[0][1]; for (let i = 0; i < pts.length - 1; i++) if (x <= pts[i + 1][0]) { const [x0, z0] = pts[i], [x1, z1] = pts[i + 1]; return x1 - x0 < .01 ? z1 : z0 + (z1 - z0) * (x - x0) / (x1 - x0); } return pts[pts.length - 1][1]; };
   const top = x => (raw(x - 1.6) + 2 * raw(x) + raw(x + 1.6)) / 4;   // the roofline, its corners eased
   const seg = i => [pts[i][0], pts[i + 1][0]], glassR = P.glass.map(seg), sideR = P.side.map(seg), bedR = (P.bed || []).map(seg);
@@ -256,17 +266,17 @@ function loftBody(type, P, L, W) {
   const pillars = St.doors === 2 ? [dr0] : [];   // a pillar between two doors
   if (St.windows) for (const [a, b] of sideR) { const n = Math.round((b - a) / St.windows); for (let k = 1; k < n; k++) pillars.push(a + (b - a) * k / n); }   // a row of windows
   const half = x => hw * (1 - St.nose * Math.abs(x / (L / 2)) ** 3);
-  const D = St.doors ? new Part('door_driver', [dr1, -half(dr1) * .975, 0]) : null;
+  const D = St.doors && !far ? new Part('door_driver', [dr1, -half(dr1) * .975, 0]) : null;
   // stations: evenly spaced, plus the profile's own corners, the glass and pillar edges and the wheel arches
-  const xs0 = []; for (let k = 0; k <= 40; k++) xs0.push(-L / 2 + L * k / 40);
+  const NS = far ? 10 : 40, NA = far ? 4 : 12, xs0 = []; for (let k = 0; k <= NS; k++) xs0.push(-L / 2 + L * k / NS);
   for (const p of pts) xs0.push(p[0]); for (const [a, b] of [...glassR, ...sideR, ...bedR]) xs0.push(a, b); for (const bp of pillars) xs0.push(bp - .7, bp + .7);
-  for (const ax of P.axles) for (let k = 0; k <= 12; k++) xs0.push(ax * L + Math.cos(k / 12 * Math.PI) * R);
+  for (const ax of P.axles) for (let k = 0; k <= NA; k++) xs0.push(ax * L + Math.cos(k / NA * Math.PI) * R);
   xs0.push(-L / 2 + 1.1, L / 2 - 1.1, -L / 2 + 3.4, L / 2 - 3.4);
   // shut lines: doors down the flank (behind the front arch, then a door length apart), bonnet and boot across the top
-  const flankSeams = St.doors === 2 ? [doorF, dr0, doorB] : St.doors ? [doorF, doorB] : [];
-  if (St.slider) flankSeams.push(Math.max(P.axles[0] * L + R + .8, doorB - 13));
+  const flankSeams = far ? [] : St.doors === 2 ? [doorF, dr0, doorB] : St.doors ? [doorF, doorB] : [];
+  if (St.slider && !far) flankSeams.push(Math.max(P.axles[0] * L + R + .8, doorB - 13));
   const gs = glassR.slice().sort((a, b) => a[0] - b[0]), topSeams = [];
-  if (gs.length) { topSeams.push(gs[gs.length - 1][1] + .7); if (gs.length > 1 && !bedR.length) topSeams.push(gs[0][0] - .7); }
+  if (gs.length && !far) { topSeams.push(gs[gs.length - 1][1] + .7); if (gs.length > 1 && !bedR.length) topSeams.push(gs[0][0] - .7); }
   for (const x of [...flankSeams, ...topSeams]) xs0.push(x - SW, x + SW);
   const xs = xs0.filter(x => x >= -L / 2 && x <= L / 2).sort((a, b) => a - b).filter((x, i, a) => !i || x - a[i - 1] > .2);
   // one cross-section (the right half, floor centre to roof centre) at x
@@ -340,8 +350,8 @@ function loftBody(type, P, L, W) {
   }
   // wheel wells: a dark liner just inside the flank, following the body's width
   for (const s of [-1, 1]) for (const ax of P.axles) {
-    const cx = ax * L, yo = x => s * half(x) * .95, yi = s * (half(cx) - 5.8), Rw = R - .05, out = [[cx + Rw, bot]];
-    for (let k = 0; k <= 14; k++) { const t = k / 14 * Math.PI; out.push([cx + Math.cos(t) * Rw, P.wheel + Math.sin(t) * Rw]); }
+    const cx = ax * L, yo = x => s * half(x) * .95, yi = s * (half(cx) - 5.8), Rw = R - .05, out = [[cx + Rw, bot]], NW = far ? 5 : 14;
+    for (let k = 0; k <= NW; k++) { const t = k / NW * Math.PI; out.push([cx + Math.cos(t) * Rw, P.wheel + Math.sin(t) * Rw]); }
     out.push([cx - Rw, bot]);
     for (let k = 0; k < out.length - 1; k++) { const a = out[k], b = out[k + 1], na = norm([cx - a[0], 0, P.wheel - a[1]]), nb = norm([cx - b[0], 0, P.wheel - b[1]]); const ta = a[1] < bot + 1.6 ? .82 : 1, tb = b[1] < bot + 1.6 ? .82 : 1;   // (the sill tucks in under the body)
       B.poly('well', [[a[0], yo(a[0]) * ta, a[1]], [b[0], yo(b[0]) * tb, b[1]], [b[0], yi, b[1]], [a[0], yi, a[1]]], [na, nb, nb, na]); }
@@ -352,28 +362,28 @@ function loftBody(type, P, L, W) {
   const face = (mat, x, nx, y0, y1, z0, z1) => B.poly(mat, [[x, y0, z0], [x, y1, z0], [x, y1, z1], [x, y0, z1]], [nx, 0, 0]);
   { const e = ends.f;
     if (P.frontGlass) { face('glass', e.x + .04, 1, -e.w * 1.15, e.w * 1.15, belt + 1.5, e.zt - 3.2); face('sign', e.x + .06, 1, -e.w * .8, e.w * .8, e.zt - 2.6, e.zt - 1.1); }
-    else { const z0 = e.zc - e.hgt * .25, z1 = e.zc - e.hgt * .05; face('well', e.x + .03, 1, -e.w * .82, e.w * .82, z0, z1); for (let k = 0; k < 3; k++) { const z = z0 + (z1 - z0) * (k + .7) / 3.4; face('chrome', e.x + .07, 1, -e.w * .76, e.w * .76, z, z + .12); } } }
+    else { const z0 = e.zc - e.hgt * .25, z1 = e.zc - e.hgt * .05; face('well', e.x + .03, 1, -e.w * .82, e.w * .82, z0, z1); for (let k = 0; k < (far ? 0 : 3); k++) { const z = z0 + (z1 - z0) * (k + .7) / 3.4; face('chrome', e.x + .07, 1, -e.w * .76, e.w * .76, z, z + .12); } } }
   { const e = ends.r, z = P.frontGlass ? belt - 6 : e.zc - e.hgt * .1; face('trim', e.x - .04, -1, -2.9, 2.9, z - .15, z + 1.35); face('plate', e.x - .08, -1, -2.6, 2.6, z, z + 1.2);
     if (P.frontGlass) face('glass', e.x - .04, -1, -e.w * 1.1, e.w * 1.1, belt + 4, e.zt - 3.2); }
-  for (let k = 0; k < (St.exhausts || 0); k++) {
+  for (let k = 0; k < (far ? 0 : St.exhausts || 0); k++) {
     const y = St.exhausts === 1 ? -wr * .55 : (k ? 1 : -1) * wr * .5, rad = .6, z = bot + 1.2, N = 10, ring = x => Array.from({ length: N }, (_, j) => { const t = j / N * 2 * Math.PI; return [x, y + Math.cos(t) * rad, z + Math.sin(t) * rad]; });
     const A = ring(xr + .3), C = ring(xr - .7), nn = Array.from({ length: N }, (_, j) => { const t = j / N * 2 * Math.PI; return [0, Math.cos(t), Math.sin(t)]; });
     for (let j = 0; j < N; j++) { const q = (j + 1) % N; B.poly('chrome', [A[j], A[q], C[q], C[j]], [nn[j], nn[q], nn[q], nn[j]]); }
     B.poly('well', ring(xr - .5).map(p => [p[0], y + (p[1] - y) * .8, z + (p[2] - z) * .8]), [-1, 0, 0]);
   }
   // a handle near the back edge of each door, and an aerial fin on the roof
-  for (const s of [-1, 1]) for (let d = 1; d < (St.doors === 2 ? 3 : St.doors ? 2 : 0); d++) { const hx = flankSeams[d] + 1.9, w = half(hx), zh = Math.min(belt, top(hx) - 1.5) - 1.5; (D && s < 0 && d === 1 ? D : B).box('bumper', hx, s * (w * .985 + .12), 2.3, .45, zh, zh + .5); }
-  if (gs.length > 1) { const ax = gs[0][1] + 1.2; B.poly('bumper', [[ax - 1.1, 0, top(ax - 1.1) - .05], [ax + .8, 0, top(ax + .8) - .05], [ax - .9, 0, top(ax - .9) + .7]], [0, 1, 0]); }
+  for (const s of [-1, 1]) for (let d = 1; d < (far ? 0 : St.doors === 2 ? 3 : St.doors ? 2 : 0); d++) { const hx = flankSeams[d] + 1.9, w = half(hx), zh = Math.min(belt, top(hx) - 1.5) - 1.5; (D && s < 0 && d === 1 ? D : B).box('bumper', hx, s * (w * .985 + .12), 2.3, .45, zh, zh + .5); }
+  if (gs.length > 1 && !far) { const ax = gs[0][1] + 1.2; B.poly('bumper', [[ax - 1.1, 0, top(ax - 1.1) - .05], [ax + .8, 0, top(ax + .8) - .05], [ax - .9, 0, top(ax - .9) + .7]], [0, 1, 0]); }
   // door mirrors on the shoulder at the foot of the windscreen pillar
-  { const mx = P.mirror * L, w = half(mx); for (const s of [-1, 1]) { B.box('paint', mx, s * (w + .5), 1.2, 1.5, belt + .5, belt + 1.5); B.box('bumper', mx + .1, s * (w - .2), .6, .9, belt + .4, belt + 1); } }
+  { const mx = P.mirror * L, w = half(mx); for (const s of [-1, 1]) { B.box('paint', mx, s * (w + .5), 1.2, 1.5, belt + .5, belt + 1.5); if (!far) B.box('bumper', mx + .1, s * (w - .2), .6, .9, belt + .4, belt + 1); } }
   return { B, D, half };
 }
 
-function vehicle(type) {
+function vehicle(type, far = false) {
   const P = PROFILES[type], sp = specOf({ type }), L = sp.length, W = sp.width, truck = type === 'truck', St = STYLE[type] || {};
   if (LOFT[type]) {
-    const { B, D, half } = loftBody(type, P, L, W), parts = D && D.prims.size ? [B, D] : [B];
-    P.axles.forEach((ax, i) => { for (const s of [-1, 1]) parts.push(wheel(`wheel_${i}_${s < 0 ? 'l' : 'r'}`, ax * L, s, half(ax * L) - .35, P.wheel, LOFT[type].spokes)); });
+    const { B, D, half } = loftBody(type, P, L, W, far), parts = D && D.prims.size ? [B, D] : [B];
+    P.axles.forEach((ax, i) => { for (const s of [-1, 1]) parts.push(wheel(`wheel_${i}_${s < 0 ? 'l' : 'r'}`, ax * L, s, half(ax * L) - .35, P.wheel, LOFT[type].spokes, 4, far)); });
     return parts;
   }
   const B = profileBody(P, L, truck ? W * .94 : W);
@@ -434,19 +444,22 @@ function glb(parts, name) {
 }
 
 export const MODEL_TYPES = ['compact', 'sport', 'pickup', 'van', 'bus'];   // (the box truck waits for textures: its load box is corrugated metal)
-export function buildModel(type) { return glb(vehicle(type), type); }
+export const FAR_FROM = 40;   // metres: where the far model takes over (a car is then about 150 px long at 1600×900)
+export function buildModel(type, far = false) { return glb(vehicle(type, far), type); }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   fs.mkdirSync(OUT, { recursive: true });
   const index = { version: 1, about: 'Vehicle models by type. Generated by dev-tools/make-models.mjs; see CREDITS.md.', vehicles: {} };
+  const tri = parts => parts.reduce((a, p) => a + [...p.prims.values()].reduce((b, q) => b + q.pos.length / 9, 0), 0);
   for (const type of MODEL_TYPES) {
     const parts = vehicle(type), file = `${type}.glb`, data = glb(parts, type);
     fs.writeFileSync(path.join(OUT, file), data);
-    const tris = parts.reduce((a, p) => a + [...p.prims.values()].reduce((b, q) => b + q.pos.length / 9, 0), 0);
+    const tris = tri(parts), farParts = LOFT[type] ? vehicle(type, true) : null, farFile = `${type}-far.glb`;
+    if (farParts) { const fd = glb(farParts, type); fs.writeFileSync(path.join(OUT, farFile), fd); console.log(`${farFile.padEnd(16)} ${(fd.length / 1024).toFixed(0).padStart(4)} KB  ${tri(farParts)} triangles  ${farParts.length} nodes`); }
     // cabin: how the built-in cabin (drawn inside the model up close) is fitted: its width as a share of the
     // vehicle's, how far its ends are drawn in, and whether its rear bench is drawn, so it stays inside a body that narrows
-    index.vehicles[type] = { file, length: specOf({ type }).length / 10, ...(LOFT[type] ? { cabin: LOFT[type].cabin || { width: .84, inset: 2.5, rear: false } } : {}) };
-    console.log(`${file.padEnd(12)} ${(data.length / 1024).toFixed(0).padStart(4)} KB  ${tris} triangles  ${parts.length} nodes`);
+    index.vehicles[type] = { file, length: specOf({ type }).length / 10, ...(LOFT[type] ? { cabin: LOFT[type].cabin || { width: .84, inset: 2.5, rear: false } } : {}), ...(farParts ? { far: { file: farFile, from: FAR_FROM } } : {}) };
+    console.log(`${file.padEnd(16)} ${(data.length / 1024).toFixed(0).padStart(4)} KB  ${tris} triangles  ${parts.length} nodes`);
   }
   fs.writeFileSync(path.join(OUT, 'index.json'), JSON.stringify(index, null, 2) + '\n');
 }

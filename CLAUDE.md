@@ -29,9 +29,9 @@ A browser game in plain JavaScript: a procedurally generated open world (WebGL2)
 
 - Scene code describes polygons in world space. The vertex shader projects them; there is no CPU projection and no software renderer. WebGL2 is required.
 - The static world (ground, roads, far towns, tree cards, buildings) is recorded once per chunk and kept on the GPU. Until a chunk is ready it is drawn the old way, so both ways must look the same.
-- Five road vehicles are drawn from loaded model files when near (v21.8), with per-pixel light, steering front wheels and an opening driver's door (v21.9); the built-in drawing remains for the far shape, the trucks, aircraft and as the fallback.
+- Five road vehicles are drawn from loaded model files when near (v21.8), with per-pixel light, steering front wheels and an opening driver's door (v21.9), and a simpler model of each beyond 40 m (`<type>-far.glb`); the built-in drawing remains for the far shape, the trucks, aircraft and as the fallback.
 - People, props, near trees and building extras are still rebuilt polygon by polygon every frame.
-- Debug switches on `window.__pm` turn each retained path off for comparison: `meshes`, `farInst`, `treeInst`, `bldMeshes`, `models`.
+- Debug switches on `window.__pm` turn each retained path off for comparison: `meshes`, `farInst`, `treeInst`, `bldMeshes`, `models`, `farModels`.
 
 ## Checking a change
 
