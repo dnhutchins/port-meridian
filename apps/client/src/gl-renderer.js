@@ -100,7 +100,14 @@ void main(){
   float dh=p.x*uYaw.x+p.y*uYaw.y, r=p.y*uYaw.x-p.x*uYaw.y, d=dh*uPitch.x+p.z*uPitch.y, zc=p.z*uPitch.x-dh*uPitch.y;
   gl_Position=vec4(2.0*uProj.x*r/uScreen.x, (1.0-2.0*uProj.y/uScreen.y)*d+2.0*uProj.x*zc/uScreen.y, ZA*d-ZB, d);
   vN=uAxF*aNrm.x+uAxR*aNrm.y+uAxU*aNrm.z;
+  // (v21.10) Two programs: untextured (MODEL), where the texture mode is the constant 0 so the driver drops the
+  // pixel shader's texture branch, as before v21.10; and textured (MODEL_TEX). With the mode from a uniform for
+  // every model, frames at the starting car park were 15 ms slower on an Intel HD 4600.
+#ifdef MODEL_TEX
   vP=p; vUV=aUV; vCol=vec4(aCol.rgb*uTint.rgb*0.5,uTint.a); vEx=vec4(uMP.z/255.0,uMP.w/255.0,uMP.x,0.0); vMat=vec4(uMP.y,0.0,0.0,0.0); vD=d;
+#else
+  vP=p; vUV=vec2(0.0); vCol=vec4(aCol.rgb*uTint.rgb*0.5,uTint.a); vEx=vec4(0.0,0.0,uMP.x,0.0); vMat=vec4(uMP.y,0.0,0.0,0.0); vD=d;
+#endif
 }`;
 // (v21.5) Far blocks as instances (far-instances.js): a shape vertex (corner, height, face, normal) and a
 // block (place, size, heights, colours, facade fit) make each vertex. The tests drawFarRecord made per
@@ -562,13 +569,13 @@ export function createGLBackend(textureList) {
     gl.uniform1i(gl.getUniformLocation(p, 'uTex'), 0); gl.uniform1i(gl.getUniformLocation(p, 'uMatTex'), 1);
     return { p, U };
   }
-  let main, MP, IP, LP, TP, MDP;   // MP: the mesh programs, [near][edge], and depth-only [edge]; IP: far blocks; LP: far lamps; TP: trees
+  let main, MP, IP, LP, TP, MDP, MDT;   // MP: the mesh programs, [near][edge], and depth-only [edge]; IP: far blocks; LP: far lamps; TP: trees
   try {
-    main = sceneProgram(VS, FS); IP = sceneProgram(INST_VS, FS); LP = sceneProgram(LAMP_VS, FS); TP = sceneProgram(TREE_VS, FS); MDP = sceneProgram(MODEL_VS, FS, ['MODEL']);
+    main = sceneProgram(VS, FS); IP = sceneProgram(INST_VS, FS); LP = sceneProgram(LAMP_VS, FS); TP = sceneProgram(TREE_VS, FS); MDP = sceneProgram(MODEL_VS, FS, ['MODEL']); MDT = sceneProgram(MODEL_VS, FS, ['MODEL', 'MODEL_TEX']);
     MP = { near: [['MESH_NEAR'], ['MESH_NEAR', 'MESH_EDGE']].map(d => sceneProgram(MESH_VS, FS, d)), far: [[], ['MESH_EDGE']].map(d => sceneProgram(MESH_VS, FS, d)), depth: [[], ['MESH_EDGE']].map(d => sceneProgram(MESH_VS, MESH_DEPTH_FS, d)),
       obj: [['MESH_OBJ', 'MESH_NEAR'], ['MESH_OBJ']].map(d => sceneProgram(MESH_VS, FS, d)) };
   } catch (e) { console.warn('WebGL shader error', e); return null; }
-  const prog = main.p, U = main.U, meshPrograms = [...MP.near, ...MP.far, ...MP.depth, ...MP.obj, IP, LP, TP, MDP];
+  const prog = main.p, U = main.U, meshPrograms = [...MP.near, ...MP.far, ...MP.depth, ...MP.obj, IP, LP, TP, MDP, MDT];
   gl.useProgram(prog);
 
   // ---- materials → two RGBA8 texture arrays (colour/mask and normal/gloss/cavity)
@@ -770,16 +777,19 @@ export function createGLBackend(textureList) {
     (alpha < .985 ? mtrans : mqueue).push(M, first, count, o[0], o[1], o[2], ax[0], ax[1], ax[2], ax[3], ax[4], ax[5], ax[6], ax[7], ax[8], r, g, b, emit, mat, alpha, li, mode); tris += count / 3; mpool.drawn++;
   }
   function drawModels(f, trans) {
-    const P = MDP, Q = trans ? mtrans : mqueue; let cur = null;
+    const Q = trans ? mtrans : mqueue; let cur = null;
     if (!Q.length) return;
-    gl.useProgram(P.p);
+    // untextured primitives with MDP, then the textured ones (Q[i + 22]: their mode) with MDT
+    for (const P of [MDP, MDT]) { const tex = P === MDT; let used = false;
     for (let i = 0; i < Q.length; i += 23) {
+      if ((Q[i + 22] > 0) !== tex) continue;
+      if (!used) { gl.useProgram(P.p); used = true; }
       const M = Q[i]; if (M !== cur) { gl.bindVertexArray(M.vao); cur = M; }
       gl.uniform3f(P.U.uOff, Q[i + 3] - f.x, Q[i + 4] - f.y, Q[i + 5] - f.z);
       gl.uniform3f(P.U.uAxF, Q[i + 6], Q[i + 7], Q[i + 8]); gl.uniform3f(P.U.uAxR, Q[i + 9], Q[i + 10], Q[i + 11]); gl.uniform3f(P.U.uAxU, Q[i + 12], Q[i + 13], Q[i + 14]);
       gl.uniform4f(P.U.uTint, Q[i + 15], Q[i + 16], Q[i + 17], Q[i + 20]); gl.uniform4f(P.U.uMP, Q[i + 18], Q[i + 19], Q[i + 21], Q[i + 22]);
       gl.drawElements(gl.TRIANGLES, Q[i + 2], M.wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, Q[i + 1] * (M.wide ? 4 : 2));
-    }
+    } }
     gl.bindVertexArray(null); gl.useProgram(prog);
   }
   // ---- far blocks as instances (far-instances.js): one buffer of blocks per far record tile, drawn

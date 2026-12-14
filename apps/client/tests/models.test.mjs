@@ -156,6 +156,11 @@ test('a texture the reader cannot use is noted and drawn untextured; mismatched 
   assert.match(gl, /gl\.vertexAttribPointer\(2, 2, gl\.HALF_FLOAT, false, MODEL_STRIDE, 20\)/);
   assert.match(gl, /vUV=aUV; vCol=vec4\(aCol\.rgb\*uTint\.rgb\*0\.5,uTint\.a\); vEx=vec4\(uMP\.z\/255\.0,uMP\.w\/255\.0,uMP\.x,0\.0\);/);
   assert.match(gl, /gl\.uniform4f\(P\.U\.uMP, Q\[i \+ 18\], Q\[i \+ 19\], Q\[i \+ 21\], Q\[i \+ 22\]\)/);
+  // untextured models keep a program where the texture mode is a constant 0, so the driver drops the texture branch
+  // (one program for both cost 15 ms a frame at the starting car park on an Intel HD 4600)
+  assert.match(gl, /MDP = sceneProgram\(MODEL_VS, FS, \['MODEL'\]\); MDT = sceneProgram\(MODEL_VS, FS, \['MODEL', 'MODEL_TEX'\]\);/);
+  assert.match(gl, /#else\n {2}vP=p; vUV=vec2\(0\.0\); vCol=vec4\(aCol\.rgb\*uTint\.rgb\*0\.5,uTint\.a\); vEx=vec4\(0\.0,0\.0,uMP\.x,0\.0\);/);
+  assert.match(gl, /for \(const P of \[MDP, MDT\]\) \{ const tex = P === MDT;[^]*?if \(\(Q\[i \+ 22\] > 0\) !== tex\) continue;/);
 });
 
 test('the box truck turns its dual rear tyres as one, and the tow truck\'s light bar flashes from the game', () => {
