@@ -56,6 +56,81 @@ Each step is a release that can ship alone. The old path stays behind a debug sw
 
 **Later, if measurements say so:** building shadows, lots and fences, street furniture; instanced cars and people.
 
+## Step 4 (proposed for v21.8): loaded models
+
+Status: **proposed 2026-12-14, not yet approved.** Nothing here is built.
+
+### What changed since the plan
+
+`docs/DETAIL-PLAN.md` put "vehicles as instanced models" in v21.8 and the first model file in v21.11. Two facts argue for swapping that around.
+
+- **Vehicles are cheap today.** In the CPU profile of v21.6 (standing downtown and driving through the metro), vehicle drawing does not reach the profile's list, which ends at about 1 ms a frame. Moving the built-in cars to the GPU would save well under 1 ms.
+- **Converting the built-in cars is the risky part.** Their drawing code decides what to draw by where the camera is (14 tests of the camera's side). Recording them camera-free is the same job that made buildings the hardest step, and it would be done for models that files are about to replace.
+
+So the proposal: leave the built-in vehicle drawing exactly as it is, as the fallback, and build the model path for loaded files straight away. v21.8 becomes "the first model file". The per-pixel light planned for v21.10 is no longer a precondition, because the model path has its own shader that lights per pixel from the start.
+
+### The file
+
+Binary glTF 2.0 (`.glb`), read by a small reader written for the game (`apps/client/src/gltf.js`), no library.
+
+- Read: meshes (position, normal, first UV set, indices), the node tree with its transforms, materials (base colour and texture, metal and roughness factors, emissive colour), textures embedded as PNG or JPEG.
+- Not read at first: skins and animation (people come later), morph targets, compressed geometry (Draco, meshopt), extensions. A file that needs one of these is refused with a clear message and the built-in drawing is used.
+- On load, glTF's metres with Y up become the game's 0.1 m units with x forward, y right and z up.
+
+A manifest, `apps/client/public/models/index.json`, says which file serves which vehicle type and how: scale, which way the model faces, the names of its wheel nodes, and which materials are paint, head lamps, tail lamps and glass. The model is scaled so its length matches the type's length, so the collision box still fits. `CREDITS.md` beside it names each file's source and licence.
+
+### Drawing
+
+A new shader program for models, beside the existing ones.
+
+- **Vertex:** position, normal (four signed bytes), UV and colour: 24 bytes. A model is uploaded once and rebuilt after a graphics reset.
+- **Placement:** per draw, the vehicle's position relative to the camera (subtracted in double precision on the CPU, as now) and its three body axes from `vehAxes`, the same frame the built-in drawing uses. Wheels add their spin and steer.
+- **One draw per part per vehicle, with uniforms**, not buffer instancing. A busy street is some tens of vehicles of five parts each, a few hundred draws. Instancing by buffer can follow if F3 says the draws cost too much.
+- **Light:** per pixel from the interpolated normal, with the same sun and ambient terms as `shadeN`, the same fog, night level and glow pass, and the same depth output, so the finishing pass (contact shading, edges, smoothing) treats a model like everything else.
+- **Materials:** paint takes the vehicle's own colour (darkened by dents, as now). Head and tail lamps glow at night on driven vehicles. Glass uses the existing glass look. Everything else is its base colour times its texture.
+- **Textures:** one ordinary texture per model, separate from the 25-layer material array. A model that only uses colours needs none.
+
+### What stays on the built-in drawing
+
+- Any vehicle type without a file, any file that fails to load, and every vehicle until its file has arrived.
+- The simple far shape of every vehicle. A loaded model is drawn only inside the near range.
+- Vehicle ground shadows (from the type's box, as now) and headlight pools.
+- Aircraft.
+
+`__pm.models = false` turns loaded models off for comparison.
+
+### Known gaps in the first version
+
+- No driver or cabin interior inside a loaded model. Glass is tinted instead.
+- Doors do not open on a loaded model.
+- A wreck is only darker paint.
+
+### Also in the release
+
+- A viewer page (`apps/client/viewer.html`) that turns one model under day, dusk and night light with the game's own renderer, and a dev script that shoots it.
+- A generated test model (`dev-tools/make-test-glb.mjs` writes a plain box car with four wheel nodes) so the reader and the drawing can be tested without art. The client tests read it.
+
+### How it is checked
+
+- With no model files present, fixed camera shots stay within 0.1% of v21.7. That proves the new path costs nothing when unused.
+- The reader's tests: the generated model round-trips; a truncated file, a wrong version and an unsupported feature are each refused.
+- With the test model assigned to one vehicle type: it sits on its wheels, turns and pitches with the vehicle, takes paint colours, and its lamps follow the v21.7 rule.
+- CPU profile before and after. Frame time on a real GPU from F3.
+- The first real car is judged by eye, in the viewer and on the street.
+
+### Risks
+
+- **Style.** One loaded car among built-in cars and flat-shaded buildings may look out of place. The viewer and one street shot settle that before more files are added.
+- **Fit.** A model's shape will not match the type's collision box exactly. Scaling by length keeps bumpers right; width and height can be off.
+- **Draw calls.** A few hundred extra draws are fine on a desktop GPU and unmeasured on a weak one.
+- **Licence.** Every file needs a licence that allows shipping it, recorded in `CREDITS.md`. No real brands or recognisable real designs.
+
+### Needed before building
+
+1. Agreement to swap the order: the first model file in v21.8, and the built-in cars left as they are.
+2. A first car as a `.glb` file. The sandbox this was planned in cannot download files, so the file has to be attached or committed.
+3. A size budget. Proposed: 300 KB per vehicle, 3 MB for the whole set.
+
 ## How each step is checked
 
 - **Picture:** `camera-shots.mjs` before and after, limit 0.1% of pixels. Anything above is looked at and either fixed or listed in the changelog as intended. Step 1 adds shots at dawn and dusk, during the light wave, and while moving.
