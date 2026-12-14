@@ -1,5 +1,18 @@
 # Changelog
 
+## v21.10 — Textures and trucks
+
+Client only: the protocol (45) and the world (generator 34) are unchanged. Design: step 5 of `docs/RENDERER-DESIGN.md` (agreed with two releases: this one, then the pickup's bed and mirrors in v21.11).
+
+- **Models can use the game's own materials.** A material in a model file names one of the procedural materials in `textures.js` (`"extras": { "pmTexture": "metal" }`), and its polygons carry texture coordinates in tiles. The model is drawn with that material's colour, bump, gloss and crevice maps, as the world's surfaces are. The files hold no pictures, so a textured surface costs no download. An unknown name, or a name without coordinates, is noted and drawn untextured.
+- **The model vertex grows from 20 to 24 bytes** (two half-float coordinates). The cars' files are unchanged byte for byte, and their pictures match v21.9's.
+- **The box truck is a model:** a lofted cab with an opening driver's door, a roof fairing and a step; a load box in corrugated metal (ribs up the sides, across the roof) with aluminium posts and rails, a roll-up door with slats, rear lamps, markers and a plate, its floor clear of the wheels; a fuel tank, mud flaps, and two rear axles of dual tyres. 9,000 triangles near, 1,500 far.
+- **The tow truck is a model:** the same kind of cab, a recovery deck and toolboxes in a new diamond-plate material (`plate`), a headboard, the boom with its ram, cable and hook, a wheel lift, and the light bar on the cab roof, which flashes from side to side on a call as before. 6,700 triangles near, 1,200 far.
+- The far models leave textures out (at 40 m a rib is under a pixel).
+- The reader refuses a file whose attributes disagree in length.
+- `dev-tools/model-shots.mjs` shoots a type with none near the start on a parked car that stands in for it, so every model gets its sheet.
+- Known gaps: the pickup's bed is still a flat cover and the mirrors are small boxes (v21.11); the box truck's front marker lamps and side under-run guards are not modelled.
+
 ## v21.9 — Modern car bodies
 
 Client only: the protocol (45) and the world (generator 34) are unchanged. Design: step 4 of `docs/RENDERER-DESIGN.md`.

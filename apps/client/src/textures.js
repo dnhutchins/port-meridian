@@ -411,5 +411,28 @@ export function buildMaterials() {
       return [m, m, m, .55, .5, 1];
     }, { bump: .4 });
   }
+  // (v21.10) diamond plate: raised lozenges on steel, 32 to a tile each way, turned in a chequer (a tow truck's
+  // deck at 1.2 m a tile: a lozenge about 3 cm long). The tops are worn bright; dirt sits between them.
+  {
+    const dirt = F([4, 8, 16], 151), mott = F([32, 64], 152);
+    T.plate = material((x, y) => {
+      const cx = x >> 3, cy = y >> 3, u = (x & 7) + .5 - 4, v = (y & 7) + .5 - 4, s = (cx + cy) & 1 ? 1 : -1;
+      const a = (u + s * v) * .7071, b = (v - s * u) * .7071, d = Math.abs(a) / 3.1 + Math.abs(b) / 1.05;   // a lozenge along one diagonal
+      const top = smooth(clamp((1 - d) / .35, 0, 1)), dr = clamp((dirt(x, y) - .45) * 2.2, 0, 1) * (1 - top);
+      const m = (.86 + .1 * (mott(x, y) - .5) + .12 * top) * (1 - .35 * dr);
+      return [m, m * .99, m * .97, .35 + .5 * top, .3 + .3 * top - .2 * dr, 1];
+    }, { bump: 1.2 });
+  }
+  // (v21.11) spray-on bed liner: a fine, rough grain, a few softer blotches, and flat-topped ribs every 15 cm
+  // (eight to a 1.2 m tile, across u: the pickup's floor maps u across the bed so they run along it)
+  {
+    const grain = F([128, 256], 161), blot = F([8, 16], 162);
+    T.liner = material((x, y) => {
+      const p = (x & 31) + .5, e = Math.min(smooth(clamp(p / 3, 0, 1)), smooth(clamp((14 - p) / 3, 0, 1)));   // a rib 14 texels wide, 3-texel slopes
+      const sp = hash(x, y, 163), g = grain(x, y), b = blot(x, y);
+      const m = (.92 + .22 * (g - .5) + .08 * (sp - .5) + .1 * (b - .5)) * (1 + .08 * e);
+      return [m, m, m * 1.02, .3 + .45 * e + .12 * (g - .5) + .05 * sp, .1 + .06 * e * (1 - b), 1];
+    }, { bump: 1 });
+  }
   return T;
 }

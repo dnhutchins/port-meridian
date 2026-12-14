@@ -1,17 +1,28 @@
 // A small reader for binary glTF 2.0 (.glb), written for the game: no library.
 // readModel(arrayBuffer, { scale }) returns one vertex buffer and one index buffer for the whole model,
 // in the game's vehicle frame (x forward, y right, z up, 1 unit = 0.1 m), split into parts:
-//   { verts: ArrayBuffer (MODEL_STRIDE bytes a vertex: position 3f · normal 4i8 · colour 4u8),
-//     idx: Uint16Array | Uint32Array, parts: [{ name, origin: [x, y, z], prims: [{ material, kind, first, count, alpha, emissive }] }],
+//   { verts: ArrayBuffer (MODEL_STRIDE bytes a vertex: position 3f · normal 4i8 · colour 4u8 · texture coordinates 2 half floats),
+//     idx: Uint16Array | Uint32Array, parts: [{ name, origin: [x, y, z], prims: [{ material, kind, texture, first, count, alpha, emissive }] }],
 //     box: [x0, y0, z0, x1, y1, z1], triangles, notes: [...] }
 // A node whose name starts with "wheel" or "door" keeps its own origin (the game turns it there); every other node
 // is baked into the model's frame. What a primitive is for comes from its material's name (KINDS), else from
 // its values: see-through is glass, fully metallic is metal.
-// Read: meshes (POSITION, NORMAL, COLOR_0, indices), the node tree, materials' base colour, alpha and
-// emissive colour. Not read: textures (noted, the base colour is used), animation. Refused: files that
-// require an extension (compressed geometry and the like), skins, morph targets, sparse accessors.
-export const MODEL_STRIDE = 20;
-export const KINDS = { paint: 'paint', shade: 'paint', hub: 'hub', glass: 'glass', lamp_head: 'lamp_head', lamp_tail: 'lamp_tail', sign: 'sign', chrome: 'metal' };
+// Read: meshes (POSITION, NORMAL, COLOR_0, TEXCOORD_0, indices), the node tree, materials' base colour, alpha
+// and emissive colour, and (v21.10) the name of one of the game's own materials in a material's extras
+// ({ "pmTexture": "metal" }: texture is that name; TEXCOORD_0 is in tiles, 1 = one 256-texel tile). The game
+// checks the name against its library. Not read: pictures (textures in the file: noted, the base colour is
+// used), animation. Refused: files that require an extension (compressed geometry and the like), skins,
+// morph targets, sparse accessors.
+export const MODEL_STRIDE = 24;
+export const KINDS = { paint: 'paint', shade: 'paint', hub: 'hub', glass: 'glass', lamp_head: 'lamp_head', lamp_tail: 'lamp_tail', sign: 'sign', chrome: 'metal', beacon_l: 'beacon', beacon_r: 'beacon' };   // (beacon: the tow truck's light bar, two halves)
+// a float as IEEE half (the texture coordinates: ±65504, 11 bits of precision)
+const f32b = new Float32Array(1), u32b = new Uint32Array(f32b.buffer);
+export function toHalf(v) {
+  f32b[0] = v; const x = u32b[0], sgn = (x >>> 16) & 0x8000, e = ((x >>> 23) & 0xff) - 112, m = x & 0x7fffff;
+  if (e <= 0) return e < -10 ? sgn : sgn | ((m | 0x800000) >> (1 - e) + 13);
+  if (e >= 31) return sgn | 0x7c00;
+  return sgn | (e << 10) | ((m + 0x1000) >> 13);   // (rounded; a carry into the exponent is still right)
+}
 const COMPONENTS = { 5120: [Int8Array, 1], 5121: [Uint8Array, 1], 5122: [Int16Array, 2], 5123: [Uint16Array, 2], 5125: [Uint32Array, 4], 5126: [Float32Array, 4] };
 const WIDTH = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
 const srgb = c => { c = Math.max(0, Math.min(1, c)); return c <= .0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - .055; };
@@ -63,7 +74,7 @@ export function readModel(buffer, { scale = 1 } = {}) {
   };
   if (json.skins?.length) notes.push('skins are not read: the model is drawn in its rest pose');
   if (json.animations?.length) notes.push('animations are not read');
-  if (json.textures?.length) notes.push('textures are not read: base colours are used');
+  if (json.textures?.length) notes.push('pictures in the file are not read: base colours are used');
 
   // glTF (metres, Y up, front +Z) → the game's vehicle frame (x forward, y right, z up, 0.1 m)
   const K = 10 * scale, toGame = (X, Y, Z) => [Z * K, -X * K, Y * K], dirGame = (X, Y, Z) => [Z, -X, Y];
@@ -80,6 +91,7 @@ export function readModel(buffer, { scale = 1 } = {}) {
         if (pr.targets?.length) fail('morph targets are not supported');
         if (pr.attributes?.POSITION === undefined) fail('a primitive has no POSITION');
         const P = accessor(pr.attributes.POSITION, ['VEC3']), n = P.count;
+        for (const at of ['NORMAL', 'COLOR_0', 'TEXCOORD_0']) if (pr.attributes[at] !== undefined && json.accessors?.[pr.attributes[at]]?.count !== n) fail(at + ' has a different count from POSITION');
         const ix = pr.indices !== undefined ? accessor(pr.indices, ['SCALAR']).data : Float64Array.from({ length: n }, (_, k) => k);
         if (ix.length % 3) fail('an index count is not a multiple of three');
         let Nn = pr.attributes.NORMAL !== undefined ? accessor(pr.attributes.NORMAL, ['VEC3']).data : null;
@@ -93,6 +105,9 @@ export function readModel(buffer, { scale = 1 } = {}) {
         }
         const C = pr.attributes.COLOR_0 !== undefined ? accessor(pr.attributes.COLOR_0, ['VEC3', 'VEC4']) : null;
         const mat = json.materials?.[pr.material] || {}, pbr = mat.pbrMetallicRoughness || {}, bc = pbr.baseColorFactor || [1, 1, 1, 1], name = mat.name || '';
+        const UV = pr.attributes.TEXCOORD_0 !== undefined ? accessor(pr.attributes.TEXCOORD_0, ['VEC2']) : null;
+        let texture = typeof mat.extras?.pmTexture === 'string' ? mat.extras.pmTexture : null;
+        if (texture && !UV) { notes.push(`material ${name || pr.material} names ${texture} but has no TEXCOORD_0: drawn untextured`); texture = null; }
         const alpha = mat.alphaMode === 'BLEND' ? bc[3] ?? 1 : 1;
         const kind = KINDS[name] || (alpha < .999 ? 'glass' : (pbr.metallicFactor ?? 1) > .9 && pbr.baseColorTexture === undefined && name ? 'metal' : 'plain');
         const tinted = kind === 'paint' || kind === 'hub';   // these take a colour from the game; the file's is only a shade
@@ -101,12 +116,12 @@ export function readModel(buffer, { scale = 1 } = {}) {
           const w = [M[0] * x + M[4] * y + M[8] * z + M[12] - o[0], M[1] * x + M[5] * y + M[9] * z + M[13] - o[1], M[2] * x + M[6] * y + M[10] * z + M[14] - o[2]], g = toGame(w[0], w[1], w[2]);
           const a = Nn[k * 3], b = Nn[k * 3 + 1], c = Nn[k * 3 + 2], m = dirGame(M[0] * a + M[4] * b + M[8] * c, M[1] * a + M[5] * b + M[9] * c, M[2] * a + M[6] * b + M[10] * c), l = Math.hypot(m[0], m[1], m[2]) || 1;
           const col = [0, 1, 2].map(q => srgb((tinted ? 1 : bc[q]) * (C ? C.data[k * C.width + q] : 1)));
-          V.push(g[0], g[1], g[2], m[0] / l, m[1] / l, m[2] / l, col[0], col[1], col[2]);
+          V.push(g[0], g[1], g[2], m[0] / l, m[1] / l, m[2] / l, col[0], col[1], col[2], UV ? UV.data[k * 2] : 0, UV ? UV.data[k * 2 + 1] : 0);
           for (let q = 0; q < 3; q++) { box[q] = Math.min(box[q], g[q] + part.origin[q]); box[3 + q] = Math.max(box[3 + q], g[q] + part.origin[q]); }
         }
         const first = I.length; for (let t = 0; t < ix.length; t++) { if (ix[t] >= n) fail('an index points past its vertices'); I.push(nv + ix[t]); }
         nv += n;
-        part.prims.push({ material: name, kind, first, count: ix.length, alpha, emissive: (mat.emissiveFactor || [0, 0, 0]).map(srgb) });
+        part.prims.push({ material: name, kind, texture, first, count: ix.length, alpha, emissive: (mat.emissiveFactor || [0, 0, 0]).map(srgb) });
       }
       if (part.prims.length) parts.push(part);
     }
@@ -116,12 +131,13 @@ export function readModel(buffer, { scale = 1 } = {}) {
   const ID = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
   for (const r of scene.nodes || []) visit(r, ID);
   if (!nv) fail('no triangles');
-  const verts = new ArrayBuffer(nv * MODEL_STRIDE), f32 = new Float32Array(verts), i8 = new Int8Array(verts), u8 = new Uint8Array(verts);
+  const verts = new ArrayBuffer(nv * MODEL_STRIDE), f32 = new Float32Array(verts), i8 = new Int8Array(verts), u8 = new Uint8Array(verts), u16 = new Uint16Array(verts);
   for (let k = 0; k < nv; k++) {
-    const s = k * 9, o = k * MODEL_STRIDE;
+    const s = k * 11, o = k * MODEL_STRIDE;
     f32[o / 4] = V[s]; f32[o / 4 + 1] = V[s + 1]; f32[o / 4 + 2] = V[s + 2];
     i8[o + 12] = Math.round(V[s + 3] * 127); i8[o + 13] = Math.round(V[s + 4] * 127); i8[o + 14] = Math.round(V[s + 5] * 127); i8[o + 15] = 0;
     u8[o + 16] = Math.round(V[s + 6] * 255); u8[o + 17] = Math.round(V[s + 7] * 255); u8[o + 18] = Math.round(V[s + 8] * 255); u8[o + 19] = 255;
+    u16[o / 2 + 10] = toHalf(V[s + 9]); u16[o / 2 + 11] = toHalf(V[s + 10]);
   }
   return { verts, idx: nv > 65535 ? Uint32Array.from(I) : Uint16Array.from(I), parts, box, triangles: I.length / 3, notes };
 }

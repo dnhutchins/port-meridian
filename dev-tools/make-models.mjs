@@ -8,7 +8,10 @@
 // Conventions the game reads (see apps/client/src/gltf.js and docs/RENDERER-DESIGN.md, step 4):
 //   nodes      "body" · "wheel_<axle>_<l|r>" (its origin is the wheel's centre; it spins about its local X)
 //   materials  "paint" (takes the vehicle's colour) · "hub" (takes its wheel style) · "glass" · "lamp_head" ·
-//              "lamp_tail" · "sign" · "chrome" · anything else is drawn in its own colour
+//              "lamp_tail" · "sign" · "chrome" · "beacon_l" and "beacon_r" (the tow truck's light bar) · anything
+//              else is drawn in its own colour. A material with `tex` names one of the game's materials
+//              (textures.js): its polygons carry texture coordinates in tiles, and the file says the name in
+//              the material's extras (pmTexture). The far models leave both out.
 // Built in the game's vehicle frame (x forward, y right, z up, 1 unit = 0.1 m) and written in glTF's
 // (metres, Y up, front +Z).
 import fs from 'node:fs';
@@ -27,7 +30,11 @@ const MATERIALS = {
   chrome: { c: hex('#c9d0d3'), m: 1, r: .2 }, plate: { c: [232 / 255, 228 / 255, 208 / 255], m: 0, r: .6 },
   lamp_head: { c: hex('#e9e1bb'), m: 0, r: .2, e: hex('#fff4d0') }, lamp_tail: { c: hex('#a84a3e'), m: 0, r: .3, e: hex('#ff5040') },
   sign: { c: hex('#c98b2a'), m: 0, r: .5, e: hex('#ffb347') },
-  cargo: { c: hex('#a9b4b2'), m: .2, r: .6 }, cargo_top: { c: hex('#bcc5c2'), m: .2, r: .6 }, chassis: { c: hex('#22282a'), m: 0, r: .9 },
+  cargo: { c: hex('#a9b4b2'), m: .2, r: .6, tex: 'metal' }, cargo_top: { c: hex('#bcc5c2'), m: .2, r: .6, tex: 'metal' }, chassis: { c: hex('#22282a'), m: 0, r: .9 },
+  shutter: { c: hex('#b4bdbb'), m: .2, r: .6, tex: 'metal' }, deck: { c: hex('#7d8386'), m: .6, r: .45, tex: 'plate' },
+  boom: { c: hex('#c9a23a'), m: 0, r: .55 }, rail: { c: hex('#9aa3a6'), m: .7, r: .4 },
+  liner: { c: hex('#26292b'), m: 0, r: .9, tex: 'liner' }, mirror: { c: hex('#9fb3bd'), m: 1, r: .05 },   // (v21.11) the pickup's bed; mirror glass (shiny, not see-through)
+  beacon_l: { c: hex('#7a5410'), m: 0, r: .3 }, beacon_r: { c: hex('#7a5410'), m: 0, r: .3 },
   well: { c: hex('#101315'), m: 0, r: 1 }, disc: { c: hex('#3a3f43'), m: .6, r: .5 },
   shade: { c: [1, 1, 1], m: .35, r: .5 }   // paint, darker: the arches and shut lines take the vehicle's colour times this part's own
 };
@@ -37,14 +44,49 @@ const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 // A node: triangles per material, positions relative to the node's origin.
 class Part {
   constructor(name, origin = [0, 0, 0]) { this.name = name; this.origin = origin; this.prims = new Map(); }
-  prim(mat) { if (!MATERIALS[mat]) throw new Error('no material ' + mat); let p = this.prims.get(mat); if (!p) this.prims.set(mat, p = { pos: [], nrm: [], col: [] }); return p; }
-  // a convex polygon as a fan; n is one normal or one per corner; k darkens its colour (vertex colour)
-  poly(mat, pts, n, k = 1) {
+  prim(mat) { if (!MATERIALS[mat]) throw new Error('no material ' + mat); let p = this.prims.get(mat); if (!p) this.prims.set(mat, p = { pos: [], nrm: [], col: [], uv: [] }); return p; }
+  // a convex polygon as a fan; n is one normal or one per corner; k darkens its colour (vertex colour); uv: per
+  // corner texture coordinates in tiles (a textured material needs them; v21.10)
+  poly(mat, pts, n, k = 1, uv = null) {
     const p = this.prim(mat), each = Array.isArray(n[0]);
+    if (MATERIALS[mat].tex && !uv) throw new Error(mat + ' is textured: its polygons need texture coordinates');
     for (let i = 1; i < pts.length - 1; i++) for (const j of [0, i, i + 1]) {
       const q = pts[j], m = norm(each ? n[j] : n);
       p.pos.push(q[0] - this.origin[0], q[1] - this.origin[1], q[2] - this.origin[2]); p.nrm.push(m[0], m[1], m[2]); p.col.push(k, k, k);
+      p.uv.push(uv ? uv[j][0] : 0, uv ? uv[j][1] : 0);
     }
+  }
+  // (v21.10) a box with texture coordinates projected on each face, `tile` units to a tile; `across`: the texture
+  // runs up and down the sides (a roll-up door's slats) instead of along them
+  boxT(mat, cx, cy, len, wid, z0, z1, tile, topMat = mat, faces = 'nsewtb', across = false) {
+    const x0 = cx - len / 2, x1 = cx + len / 2, y0 = cy - wid / 2, y1 = cy + wid / 2, U = (a, b) => across ? [b / tile, a / tile] : [a / tile, b / tile];
+    const f = (m, pts, n, uvf) => this.poly(m, pts, n, 1, pts.map(uvf));
+    if (faces.includes('e')) f(mat, [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]], [1, 0, 0], q => U(q[1], z1 - q[2]));
+    if (faces.includes('w')) f(mat, [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]], [-1, 0, 0], q => U(q[1], z1 - q[2]));
+    if (faces.includes('n')) f(mat, [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]], [0, 1, 0], q => U(q[0], z1 - q[2]));
+    if (faces.includes('s')) f(mat, [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], [0, -1, 0], q => U(q[0], z1 - q[2]));
+    if (faces.includes('t')) f(topMat, [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], [0, 0, 1], q => U(q[0], q[1]));
+    if (faces.includes('b')) f(mat, [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]], [0, 0, -1], q => U(q[0], q[1]));
+  }
+  // a beam of rectangular section from a to b (a boom, a cable), w across, h in the plane of a, b and up
+  beam(mat, a, b, w, h) {
+    const d = norm([b[0] - a[0], b[1] - a[1], b[2] - a[2]]), side = norm([-d[1], d[0], 0].some(v => Math.abs(v) > 1e-6) ? [-d[1], d[0], 0] : [0, 1, 0]), up = norm([d[1] * side[2] - d[2] * side[1], d[2] * side[0] - d[0] * side[2], d[0] * side[1] - d[1] * side[0]]);
+    const c = (p, s, t) => [p[0] + side[0] * s * w / 2 + up[0] * t * h / 2, p[1] + side[1] * s * w / 2 + up[1] * t * h / 2, p[2] + side[2] * s * w / 2 + up[2] * t * h / 2];
+    for (const [s0, t0, s1, t1, n] of [[-1, -1, 1, -1, up.map(v => -v)], [1, -1, 1, 1, side], [1, 1, -1, 1, up], [-1, 1, -1, -1, side.map(v => -v)]]) this.poly(mat, [c(a, s0, t0), c(b, s0, t0), c(b, s1, t1), c(a, s1, t1)], n);
+    this.poly(mat, [c(b, -1, -1), c(b, 1, -1), c(b, 1, 1), c(b, -1, 1)], d); this.poly(mat, [c(a, -1, -1), c(a, 1, -1), c(a, 1, 1), c(a, -1, 1)], d.map(v => -v));
+  }
+  // a round prism along x (a fuel tank), n sides, with its ends
+  cylX(mat, x0, x1, y, z, r, n = 12) {
+    const ring = x => Array.from({ length: n }, (_, k) => { const t = k / n * 2 * Math.PI; return [x, y + Math.cos(t) * r, z + Math.sin(t) * r]; });
+    const A = ring(x0), C = ring(x1), nn = Array.from({ length: n }, (_, k) => { const t = k / n * 2 * Math.PI; return [0, Math.cos(t), Math.sin(t)]; });
+    for (let k = 0; k < n; k++) { const j = (k + 1) % n; this.poly(mat, [A[k], A[j], C[j], C[k]], [nn[k], nn[j], nn[j], nn[k]]); }
+    this.poly(mat, A, [-1, 0, 0]); this.poly(mat, C, [1, 0, 0]);
+  }
+  // another part's triangles moved into this one (a dual wheel: two tyres that turn as one)
+  merge(b) {
+    const d = [0, 1, 2].map(k => b.origin[k] - this.origin[k]);
+    for (const [m, p] of b.prims) { const q = this.prim(m); for (let i = 0; i < p.pos.length; i += 3) q.pos.push(p.pos[i] + d[0], p.pos[i + 1] + d[1], p.pos[i + 2] + d[2]); for (const v of p.nrm) q.nrm.push(v); for (const v of p.col) q.col.push(v); for (const v of p.uv) q.uv.push(v); }
+    return this;
   }
   box(mat, cx, cy, len, wid, z0, z1, topMat = mat) {
     const x0 = cx - len / 2, x1 = cx + len / 2, y0 = cy - wid / 2, y1 = cy + wid / 2;
@@ -249,7 +291,9 @@ function cabinSpan(P, L) {
 const LOFT = {
   sport: { nose: .24, spokes: 5, exhausts: 2, lightbar: true, crown: 1, doors: 1 }, compact: { nose: .2, spokes: 5, exhausts: 1, lightbar: false, crown: 1, doors: 2 },
   van: { nose: .12, spokes: 0, exhausts: 1, crown: .6, doors: 1, slider: true }, pickup: { nose: .12, spokes: 6, exhausts: 1, crown: .7, doors: 2 },
-  bus: { nose: .05, spokes: 0, exhausts: 0, crown: .5, doors: 0, tumble: .97, windows: 9.5, cabin: { width: .93, inset: 1.5 } }
+  bus: { nose: .05, spokes: 0, exhausts: 0, crown: .5, doors: 0, tumble: .97, windows: 9.5, cabin: { width: .93, inset: 1.5 } },
+  // (v21.10) the trucks: only the cab is lofted (cab: true); the load box and the deck are built round it
+  truck: { nose: .05, spokes: 0, exhausts: 0, crown: .5, doors: 1, cab: true }, tow: { nose: .07, spokes: 0, exhausts: 0, crown: .6, doors: 1, cab: true }
 };
 const sstep = t => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 // far: the lower-detail body for distant vehicles (fewer stations, one row per control point, no shut lines,
@@ -296,7 +340,8 @@ function loftBody(type, P, L, W, far = false) {
   };
   const S = xs.map(section), nr = S[0].rows.length, G = xs.map((x, i) => S[i].rows.map(q => [x, q[0], q[1]]));
   // round the two ends: the last section drawn in toward its middle
-  for (const i of [0, xs.length - 1]) { const zc = (bot + top(xs[i])) / 2; for (const v of G[i]) { v[1] *= .86; v[2] = zc + (v[2] - zc) * .88; } }
+  // (v21.11: not the tail of an open bed, which stays square for its tailgate)
+  for (const i of [0, xs.length - 1]) { if (i === 0 && bedR.length) continue; const zc = (bot + top(xs[i])) / 2; for (const v of G[i]) { v[1] *= .86; v[2] = zc + (v[2] - zc) * .88; } }
   // the wheel arches: vertices of the flank that fall inside an arch move out to its edge
   const snap = G.map(g => g.map(() => false));
   for (let i = 0; i < xs.length; i++) for (let r = K; r <= 4 * K; r++) for (const ax of P.axles) {
@@ -317,11 +362,12 @@ function loftBody(type, P, L, W, far = false) {
     for (let r = 0; r < nr - 1; r++) {
       if (snap[i][r] && snap[i + 1][r] && snap[i][r + 1] && snap[i + 1][r + 1]) continue;   // inside an arch
       const sg = Math.floor(r / K), last = i === xs.length - 2, first = i === 0;
-      let mat = sg === 0 ? 'trim' : sg === 5 && side ? 'glass' : sg === 7 && scr && some ? 'glass' : bed && sg >= 5 ? 'trim'
-        : last && sg === 4 ? 'lamp_head' : first && (St.lightbar ? sg >= 3 : sg === 3 || sg === 4) ? 'lamp_tail' : 'paint';   // lamps wrap round the corners in the rounded ends
+      if (bed && sg >= 5) continue;   // (v21.11) over an open bed there is no top: the bed is built below
+      let mat = sg === 0 ? 'trim' : sg === 5 && side ? 'glass' : sg === 7 && scr && some ? 'glass'
+        : last && sg === 4 ? 'lamp_head' : first && !St.cab && (St.lightbar ? sg >= 3 : sg === 3 || sg === 4) ? 'lamp_tail' : 'paint';   // lamps wrap round the corners in the rounded ends
       let k = 1;
       if (mat === 'paint') {
-        if (sg === 1 || ((xm > L / 2 - 3.4 || xm < -L / 2 + 3.4) && sg === 2)) mat = 'bumper';   // a dark sill, and a valance low on each end
+        if (sg === 1 || ((xm > L / 2 - 3.4 || (xm < -L / 2 + 3.4 && !St.cab)) && sg === 2)) mat = 'bumper';   // a dark sill, and a valance low on each end (a truck's cab: the front only)
         else if (last && sg <= 2) mat = 'well';                                                 // the intake under the nose
         else if ((sg <= 4 && flankSeams.some(x => Math.abs(xm - x) < SW)) || (sg >= 4 && topSeams.some(x => Math.abs(xm - x) < SW))) { mat = 'shade'; k = .4; }
       }
@@ -340,11 +386,47 @@ function loftBody(type, P, L, W, far = false) {
     ends[front ? 'f' : 'r'] = { x: cen[0], w: ring[4 * K][1] * .6, zc, hgt, zt };
     for (let r = 0; r < nr - 1; r++) {
       const sg = Math.floor(r / K), za = (inner[r][2] + inner[r + 1][2]) / 2;
-      const band = sg === 0 ? 'trim' : sg <= 2 ? (front ? 'well' : 'bumper') : front ? (sg === 4 ? 'lamp_head' : 'paint') : sg <= 4 || St.lightbar ? 'lamp_tail' : 'paint';
+      const band = sg === 0 ? 'trim' : sg <= 2 ? (front ? 'well' : 'bumper') : front ? (sg === 4 ? 'lamp_head' : 'paint') : !St.cab && (sg <= 4 || St.lightbar) ? 'lamp_tail' : 'paint';
       const mid = 'paint';
       for (const s of [1, -1]) {
         const m = v => [v[0], s * v[1], v[2]], a = ring[r], b = ring[r + 1], c = inner[r + 1], d = inner[r], out = norm([nx * .8, s * (a[1] + b[1]) * .02, ((a[2] + b[2]) / 2 - zc) * .06]);
         B.poly(band, [m(a), m(b), m(c), m(d)], out); B.poly(mid, [cen, m(d), m(c)], [nx, 0, 0]);
+      }
+    }
+  }
+  // (v21.11) the open bed: from the top of the flank a rim, then inner walls and a floor in bed liner (ribs along
+  // the floor, up the walls), the cab's back as its front wall, the tailgate's inside, humps over the rear wheels
+  if (bedR.length) {
+    const [bx0, bx1] = bedR[0], fl = 7.5, wall = 1, tile = 12, R5 = 5 * K;
+    const iB = xs.map((x, i) => i).filter(i => xs[i] >= bx0 - 1e-6 && xs[i] <= bx1 + .05), yin = i => G[i][R5][1] - wall;
+    const liner = (pts, n, uv) => B.poly('liner', pts, n, 1, pts.map(uv));
+    for (let k = 0; k < iB.length - 1; k++) {
+      const i = iB[k], j = iB[k + 1], a = G[i][R5], b = G[j][R5];
+      for (const s of [1, -1]) {
+        const ai = [a[0], s * yin(i), a[2]], bi = [b[0], s * yin(j), b[2]];
+        B.poly('paint', [[a[0], s * a[1], a[2]], [b[0], s * b[1], b[2]], bi, ai], [0, 0, 1]);                                     // the rim
+        liner([ai, bi, [b[0], bi[1], fl], [a[0], ai[1], fl]], [0, -s, 0], q => [q[0] / tile, (a[2] - q[2]) / tile]);              // the inner wall
+      }
+      liner([[a[0], -yin(i), fl], [b[0], -yin(j), fl], [b[0], yin(j), fl], [a[0], yin(i), fl]], [0, 0, 1], q => [q[1] / tile, q[0] / tile]);   // the floor
+    }
+    // the front wall (the cab's back, up to the cab's outline there) and the tailgate's inside, with its top
+    const outline = (i, x) => { const up = []; for (let r = R5 + 1; r < nr; r++) up.push([x, Math.min(G[i][r][1], yin(i)), G[i][r][2]]); return [[x, -yin(i), fl], [x, yin(i), fl], [x, yin(i), G[i][R5][2]], ...up, ...up.slice(0, -1).reverse().map(q => [x, -q[1], q[2]]), [x, -yin(i), G[i][R5][2]]]; };
+    const iF = iB[iB.length - 1], i0 = iB[0], xt = xs[i0] + wall;
+    liner(outline(iF, xs[iF]), [-1, 0, 0], q => [q[1] / tile, (G[iF][R5][2] - q[2]) / tile]);
+    liner(outline(i0, xt), [1, 0, 0], q => [q[1] / tile, (G[i0][R5][2] - q[2]) / tile]);
+    for (let r = R5; r < nr - 1; r++) for (const s of [1, -1]) {
+      const a = G[i0][r], b = G[i0][r + 1], m = (q, x) => [x, s * q[1], q[2]];
+      B.poly('paint', [m(a, xs[i0]), m(b, xs[i0]), m(b, xt), m(a, xt)], [0, 0, 1]);
+    }
+    // humps over the rear wheels, standing 4.5 in from the walls
+    const ax = P.axles[0] * L, Rh = R + .4, t0 = Math.asin(Math.min(1, (fl - P.wheel) / Rh));
+    if (!far && ax > bx0 && ax < bx1) {
+      const iA = iB.reduce((p, i) => Math.abs(xs[i] - ax) < Math.abs(xs[p] - ax) ? i : p, iB[0]), N = 8, arc = [];
+      for (let k = 0; k <= N; k++) { const t = t0 + (Math.PI - 2 * t0) * k / N; arc.push([ax + Math.cos(t) * Rh, P.wheel + Math.sin(t) * Rh, t]); }
+      for (const s of [1, -1]) {
+        const y0 = s * (yin(iA) + .05), y1 = s * (yin(iA) - 4.5);
+        for (let k = 0; k < N; k++) { const p = arc[k], q = arc[k + 1]; liner([[p[0], y0, p[1]], [q[0], y0, q[1]], [q[0], y1, q[1]], [p[0], y1, p[1]]], [[Math.cos(p[2]), 0, Math.sin(p[2])], [Math.cos(q[2]), 0, Math.sin(q[2])], [Math.cos(q[2]), 0, Math.sin(q[2])], [Math.cos(p[2]), 0, Math.sin(p[2])]], c => [c[1] / tile, (c[0] - ax) / tile]); }
+        liner(arc.map(p => [p[0], y1, p[1]]), [0, -s, 0], c => [c[0] / tile, c[2] / tile]);
       }
     }
   }
@@ -363,7 +445,7 @@ function loftBody(type, P, L, W, far = false) {
   { const e = ends.f;
     if (P.frontGlass) { face('glass', e.x + .04, 1, -e.w * 1.15, e.w * 1.15, belt + 1.5, e.zt - 3.2); face('sign', e.x + .06, 1, -e.w * .8, e.w * .8, e.zt - 2.6, e.zt - 1.1); }
     else { const z0 = e.zc - e.hgt * .25, z1 = e.zc - e.hgt * .05; face('well', e.x + .03, 1, -e.w * .82, e.w * .82, z0, z1); for (let k = 0; k < (far ? 0 : 3); k++) { const z = z0 + (z1 - z0) * (k + .7) / 3.4; face('chrome', e.x + .07, 1, -e.w * .76, e.w * .76, z, z + .12); } } }
-  { const e = ends.r, z = P.frontGlass ? belt - 6 : e.zc - e.hgt * .1; face('trim', e.x - .04, -1, -2.9, 2.9, z - .15, z + 1.35); face('plate', e.x - .08, -1, -2.6, 2.6, z, z + 1.2);
+  if (!St.cab) { const e = ends.r, z = P.frontGlass ? belt - 6 : e.zc - e.hgt * .1; face('trim', e.x - .04, -1, -2.9, 2.9, z - .15, z + 1.35); face('plate', e.x - .08, -1, -2.6, 2.6, z, z + 1.2);
     if (P.frontGlass) face('glass', e.x - .04, -1, -e.w * 1.1, e.w * 1.1, belt + 4, e.zt - 3.2); }
   for (let k = 0; k < (far ? 0 : St.exhausts || 0); k++) {
     const y = St.exhausts === 1 ? -wr * .55 : (k ? 1 : -1) * wr * .5, rad = .6, z = bot + 1.2, N = 10, ring = x => Array.from({ length: N }, (_, j) => { const t = j / N * 2 * Math.PI; return [x, y + Math.cos(t) * rad, z + Math.sin(t) * rad]; });
@@ -375,11 +457,138 @@ function loftBody(type, P, L, W, far = false) {
   for (const s of [-1, 1]) for (let d = 1; d < (far ? 0 : St.doors === 2 ? 3 : St.doors ? 2 : 0); d++) { const hx = flankSeams[d] + 1.9, w = half(hx), zh = Math.min(belt, top(hx) - 1.5) - 1.5; (D && s < 0 && d === 1 ? D : B).box('bumper', hx, s * (w * .985 + .12), 2.3, .45, zh, zh + .5); }
   if (gs.length > 1 && !far) { const ax = gs[0][1] + 1.2; B.poly('bumper', [[ax - 1.1, 0, top(ax - 1.1) - .05], [ax + .8, 0, top(ax + .8) - .05], [ax - .9, 0, top(ax - .9) + .7]], [0, 1, 0]); }
   // door mirrors on the shoulder at the foot of the windscreen pillar
-  { const mx = P.mirror * L, w = half(mx); for (const s of [-1, 1]) { B.box('paint', mx, s * (w + .5), 1.2, 1.5, belt + .5, belt + 1.5); if (!far) B.box('bumper', mx + .1, s * (w - .2), .6, .9, belt + .4, belt + 1); } }
+  // (v21.11) a car's: a housing in the body colour on a short arm, lofted from four rounded sections outward, the
+  // glass on its back face. The bus's and the trucks': a tall dark mirror on a tubular arm. Far: a plain box.
+  { const mx = P.mirror * L, w = half(mx), big = !!St.cab || type === 'bus';
+    for (const s of [-1, 1]) {
+      if (far) { B.box(big ? 'bumper' : 'paint', mx, s * (w + (big ? 2 : 1.4)), 1.2, big ? 1.8 : 2, belt + (big ? 1.5 : .6), belt + (big ? 5.5 : 2)); continue; }
+      if (big) {
+        const y = s * (w + 2.4), cx = mx - .4;
+        B.beam('bumper', [mx, s * (w - .2), belt + 1.2], [cx, y, belt + 1.6], .35, .35); B.beam('bumper', [mx, s * (w - .2), belt + 5.2], [cx, y, belt + 5.4], .35, .35);
+        B.box('bumper', cx, y, 1, 1.8, belt + 1.4, belt + 5.8);
+        B.poly('mirror', [[cx - .52, y - .75, belt + 1.6], [cx - .52, y + .75, belt + 1.6], [cx - .52, y + .75, belt + 5.6], [cx - .52, y - .75, belt + 5.6]], [-1, 0, 0]);
+        continue;
+      }
+      const cx = mx - .3, cz = belt + 1.3, N = 8;
+      B.beam('bumper', [mx + .2, s * (w - .1), belt + .6], [cx, s * (w + 1), cz - .3], .5, .4);
+      // sections outward: y, half depth (x), half height (z); the back is flat (the glass), the front rounded
+      const S2 = [[w + .8, .5, .62], [w + 1.5, .62, .78], [w + 2.3, .6, .82], [w + 2.9, .42, .68]];
+      const ring = ([y, d, h]) => Array.from({ length: N }, (_, k) => { const t = (k + .5) / N * 2 * Math.PI, c = Math.cos(t), sn = Math.sin(t);
+        return { p: [cx + Math.max(-.75, Math.sign(c) * Math.abs(c) ** .6) * d, s * y, cz + Math.sign(sn) * Math.abs(sn) ** .6 * h], n: norm([c / d, 0, sn / h]) }; });
+      const R = S2.map(ring);
+      for (let a = 0; a < R.length - 1; a++) for (let k = 0; k < N; k++) { const j = (k + 1) % N, A = R[a], C = R[a + 1]; B.poly('paint', [A[k].p, A[j].p, C[j].p, C[k].p], [A[k].n, A[j].n, C[j].n, C[k].n]); }
+      B.poly('paint', R[R.length - 1].map(q => q.p), [0, s, 0]); B.poly('paint', R[0].map(q => q.p), [0, -s, 0]);
+      const gx = cx - .75 * .6 - .03; B.poly('mirror', [[gx, s * (w + 1.6), cz - .6], [gx, s * (w + 2.7), cz - .52], [gx, s * (w + 2.7), cz + .52], [gx, s * (w + 1.6), cz + .65]], [-1, 0, 0]);
+    } }
   return { B, D, half };
 }
 
+// ---- (v21.10) the two trucks: a lofted cab, then the load box or the recovery deck built round it ----
+// The cab is lofted on its own: the profile's cab points (from the first one forward) and the front axle,
+// rescaled to the cab's length, then the parts moved back into place. The door is where the game puts it.
+function cabLoft(type, P, L, W, far) {
+  const a = P.pts[0][0], Lc = (.5 - a) * L, dx = a * L + Lc / 2, f = q => (q - a) / (.5 - a) - .5;
+  const Q = { ...P, pts: P.pts.map(p => [f(p[0]), p[1]]), axles: [f(P.axles[P.axles.length - 1])], mirror: f(P.mirror) };
+  const r = loftBody(type, Q, Lc, W, far);
+  for (const p of [r.B, r.D]) if (p) p.origin = [p.origin[0] + dx, p.origin[1], p.origin[2]];
+  return { B: r.B, D: r.D && r.D.prims.size ? r.D : null, half: x => r.half(x - dx) };
+}
+const side = s => s < 0 ? 'l' : 'r';
+function boxTruck(far) {
+  const type = 'truck', P = PROFILES.truck, sp = specOf({ type }), L = sp.length, W = sp.width, cw = W * .94, C = cabLoft(type, P, L, cw, far), X = new Part('box');
+  const bx0 = -L / 2, bx1 = P.pts[0][0] * L - .6, bw = W * .96, h = bw / 2, z0 = 11, z1 = 40, bh = z1 - z0, mid = (bx0 + bx1) / 2, len = bx1 - bx0;
+  const q = (m, pts, n, uv) => X.poly(m, pts, n, 1, pts.map(uv));
+  // the load box: corrugated sides and front with the ribs upright, the roof's ribs across; its floor clears the wheels
+  for (const s of [-1, 1]) q('cargo', [[bx0, s * h, z0], [bx1, s * h, z0], [bx1, s * h, z1], [bx0, s * h, z1]], [0, s, 0], p => [p[0] / 24, (z1 - p[2]) / bh]);
+  q('cargo', [[bx1, -h, z0], [bx1, h, z0], [bx1, h, z1], [bx1, -h, z1]], [1, 0, 0], p => [p[1] / 24, (z1 - p[2]) / bh]);
+  q('cargo_top', [[bx0, -h, z1], [bx1, -h, z1], [bx1, h, z1], [bx0, h, z1]], [0, 0, 1], p => [p[0] / 24, p[1] / bw]);
+  X.poly('chassis', [[bx0, -h, z0], [bx1, -h, z0], [bx1, h, z0], [bx0, h, z0]], [0, 0, -1]);
+  // the back: header, sill and jambs round a roll-up door, its slats across
+  const js = 1.2, dz0 = z0 + 1.4, dz1 = z1 - 2.4, xd = bx0 + .35;
+  q('shutter', [[xd, -h + js, dz0], [xd, h - js, dz0], [xd, h - js, dz1], [xd, -h + js, dz1]], [-1, 0, 0], p => [(dz1 - p[2]) / 16, p[1] / bw]);
+  X.box('rail', bx0 + .5, 0, 1, bw + .4, dz1, z1 + .2); X.box('rail', bx0 + .5, 0, 1, bw + .4, z0, dz0);
+  for (const s of [-1, 1]) {
+    X.box('rail', bx0 + .5, s * (h - js / 2 + .1), 1, js + .2, dz0, dz1);    // the rear jambs (aluminium, as the rails and posts)
+    X.box('rail', bx1 - .5, s * (h - .3), 1, 1, z0, z1 + .2);                // the front corner posts
+    X.box('rail', mid, s * (h - .2), len, .8, z1 - 1, z1 + .2);              // the top rails
+    X.box('rail', mid, s * (h - .2), len, .8, z0, z0 + 1.6);                 // the bottom rails
+    if (!far) for (let k = 1; k < 5; k++) X.box('rail', bx0 + len * k / 5, s * (h + .05), .7, .3, z0 + 1.6, z1 - 1);   // the side posts
+  }
+  if (!far) {
+    X.box('chrome', xd - .25, 0, .4, 5, dz0 + 1.2, dz0 + 1.8);   // the door's handle
+    for (const s of [-1, 1]) X.poly('lamp_tail', [[bx0 - .03, s * (h - 1.6), z1 - 1.6], [bx0 - .03, s * (h - 2.8), z1 - 1.6], [bx0 - .03, s * (h - 2.8), z1 - .7], [bx0 - .03, s * (h - 1.6), z1 - .7]], [-1, 0, 0]);   // markers
+  }
+  // under the box: the rear crossmember with the lamps and the plate, the under-run bar, the frame
+  X.box('chassis', bx0 + .8, 0, 1.2, bw * .96, 7.6, z0); X.box('bumper', bx0 + 1, 0, 1.4, bw * .9, 3.4, 5.6);
+  const xr = bx0 + .2 - .03;
+  for (const s of [-1, 1]) X.poly('lamp_tail', [[xr, s * (h - 1.2), 8.2], [xr, s * (h - 4.4), 8.2], [xr, s * (h - 4.4), 10.4], [xr, s * (h - 1.2), 10.4]], [-1, 0, 0]);
+  X.poly('plate', [[xr, -2.6, 8.4], [xr, 2.6, 8.4], [xr, 2.6, 9.6], [xr, -2.6, 9.6]], [-1, 0, 0]);
+  for (const s of [-1, 1]) {
+    X.box('chassis', (bx0 + 1 + L * .42) / 2, s * W * .28, L * .42 - bx0 - 1, 1.6, 3.6, 7.6);   // the frame rails
+    X.box('chassis', mid, s * W * .28, len - 1, 1.6, 7.6, z0);                                   // the box's runners
+  }
+  if (!far) {
+    X.cylX('chrome', -8, 2, W * .38, 5.6, 2.2);                    // the fuel tank
+    X.box('chassis', -3, -W * .38, 6, 3.6, 3.6, 7.6);              // the battery box
+    for (const s of [-1, 1]) {
+      X.box('chassis', P.axles[0] * L - P.wheel - 1.4, s * (h - 2.6), .3, 4.8, 1.4, 10.8);   // mud flaps
+      X.box('bumper', 16.6, s * (cw / 2 - 1.2), 3.6, 2.2, 2.2, 2.8);                         // the cab step
+    }
+  }
+  // the roof fairing over the cab, in the cab's colour
+  { const xf = P.pts[1][0] * L - 2, xb = P.pts[0][0] * L + 1.2, zr = P.pts[0][1] - .4, zt = z1 - 1.6, w = cw / 2 * .66;
+    X.poly('paint', [[xf, -w, zr], [xf, w, zr], [xb, w, zt], [xb, -w, zt]], norm([zt - zr, 0, xf - xb]));
+    for (const s of [-1, 1]) X.poly('paint', [[xf, s * w, zr], [xb, s * w, zr], [xb, s * w, zt]], [0, s, 0]);
+    X.poly('paint', [[xb, -w, zr], [xb, w, zr], [xb, w, zt], [xb, -w, zt]], [-1, 0, 0]); }
+  // wheels: two rear axles of dual tyres (one node each side, so they turn as one), the front pair steering
+  const parts = [C.B, ...(C.D ? [C.D] : []), X];
+  for (const i of [0, 1]) for (const s of [-1, 1]) { const ax = P.axles[i] * L; parts.push(wheel(`wheel_${i}_${side(s)}`, ax, s, h - .9, P.wheel, 0, 4, far).merge(wheel('inner', ax, s, h - 5.3, P.wheel, 0, 4, far))); }
+  const fx = P.axles[2] * L; for (const s of [-1, 1]) parts.push(wheel(`wheel_2_${side(s)}`, fx, s, C.half(fx) - .35, P.wheel, 0, 4, far));
+  return parts;
+}
+function towTruck(far) {
+  const type = 'tow', P = PROFILES.tow, sp = specOf({ type }), L = sp.length, W = sp.width, C = cabLoft(type, P, L, W, far), X = new Part('deck');
+  const dx0 = -L / 2, dx1 = P.pts[0][0] * L - .8, dw = W * .96, h = dw / 2, dz = 10.6, mid = (dx0 + dx1) / 2, len = dx1 - dx0;
+  // the deck: diamond plate on top (1.2 m a tile), a dark fascia, the runners and frame under it
+  X.boxT('deck', mid, 0, len, dw, dz - .3, dz, 12, 'deck', 't');
+  X.box('bumper', mid, 0, len, dw, dz - 1.1, dz - .3);
+  for (const s of [-1, 1]) {
+    X.box('chassis', mid, s * W * .28, len - 1, 1.6, 6.6, dz - 1.1);
+    X.box('chassis', (dx0 + 1 + L * .42) / 2, s * W * .28, L * .42 - dx0 - 1, 1.6, 3.4, 6.6);
+    X.boxT('deck', -6.1, s * W * .355, 13.4, W * .23, 4.2, dz - 1.1, 12, 'deck', 'nsewb');   // toolboxes, in plate
+    if (!far) X.box('chrome', -6.1, s * (W * .47 + .05), 3, .2, dz - 2.6, dz - 2.1);       // their handles
+  }
+  // the headboard: two posts, a top bar, a mesh panel
+  for (const s of [-1, 1]) X.box('bumper', dx1 - .6, s * (h - 1), 1.2, 1.2, dz, 22);
+  X.box('bumper', dx1 - .6, 0, 1.2, dw - .4, 20.8, 22); X.box('chassis', dx1 - .6, 0, .3, dw - 2.6, dz, 20.8);
+  if (!far) X.box('bumper', dx1 - .6, 0, 1.2, dw - .4, 15, 16);
+  // the boom from its turret on the deck out over the tail, the ram, the cable and hook, the wheel lift
+  const b0 = [-4.4, 0, dz + 2.2], b1 = [-.47 * L, 0, 23];
+  X.box('boom', -4.4, 0, 3.6, 4.4, dz, dz + 2.8); X.beam('boom', b0, b1, 1.6, 1.3);
+  if (!far) X.beam('chrome', [-10, 0, dz + .2], [b0[0] + (b1[0] - b0[0]) * .4, 0, b0[2] + (b1[2] - b0[2]) * .4 - .6], .7, .7);
+  X.beam('trim', [b1[0] - .4, 0, b1[2] - .6], [-L / 2, 0, 9.6], .3, .3);
+  X.box('chassis', -L / 2, 0, 1.2, 1.4, 7.4, 9.6);
+  X.box('boom', -L / 2 - .2, 0, 1.6, W * .6, 3.6, 5.2); X.box('chassis', -L / 2 + 2.5, 0, 5, 2, 3.8, 5.6);
+  // the rear crossmember and its lamps
+  X.box('bumper', dx0 + .8, 0, 1.6, dw * .92, 5.2, 8.6);
+  for (const s of [-1, 1]) X.poly('lamp_tail', [[dx0 - .03, s * (h - 1.4), 5.8], [dx0 - .03, s * (h - 4.4), 5.8], [dx0 - .03, s * (h - 4.4), 8], [dx0 - .03, s * (h - 1.4), 8]], [-1, 0, 0]);
+  // the light bar on the cab roof: two lenses that flash in turn (the game drives them: material beacon_l, beacon_r)
+  const lx = .16 * L, rz = P.pts[0][1];
+  X.box('chassis', lx, 0, 4, W * .7, rz - .2, rz + 1.2);
+  for (const s of [-1, 1]) X.box(s < 0 ? 'beacon_l' : 'beacon_r', lx, s * W * .22, 3.4, W * .24, rz + 1.2, rz + 3);
+  if (!far) for (const s of [-1, 1]) {
+    X.box('chassis', P.axles[0] * L - P.wheel - 1.4, s * (h - 2.4), .3, 4.4, 1.2, dz - 1.1);   // mud flaps
+    X.box('bumper', 7.8, s * (W / 2 - 1.2), 4.4, 2.2, 2, 2.6);                                  // the cab step
+  }
+  const parts = [C.B, ...(C.D ? [C.D] : []), X], rx = P.axles[0] * L, fx = P.axles[1] * L;
+  for (const s of [-1, 1]) parts.push(wheel(`wheel_0_${side(s)}`, rx, s, h - .6, P.wheel, 0, 4.4, far));
+  for (const s of [-1, 1]) parts.push(wheel(`wheel_1_${side(s)}`, fx, s, C.half(fx) - .35, P.wheel, 0, 4, far));
+  return parts;
+}
+
 function vehicle(type, far = false) {
+  if (type === 'truck') return boxTruck(far);
+  if (type === 'tow') return towTruck(far);
   const P = PROFILES[type], sp = specOf({ type }), L = sp.length, W = sp.width, truck = type === 'truck', St = STYLE[type] || {};
   if (LOFT[type]) {
     const { B, D, half } = loftBody(type, P, L, W, far), parts = D && D.prims.size ? [B, D] : [B];
@@ -398,7 +607,8 @@ function vehicle(type, far = false) {
 
 // ---- binary glTF ----
 const lin = c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
-function glb(parts, name) {
+// far: the far model's file, written without texture coordinates or material names (at 40 m a rib is under a pixel)
+function glb(parts, name, far = false) {
   const bufs = [], views = [], accessors = [], meshes = [], nodes = [{ name, children: [] }], mats = [], matIndex = new Map();
   let off = 0;
   const view = (data, target) => { const b = Buffer.from(data.buffer, data.byteOffset, data.byteLength), pad = (4 - b.length % 4) % 4; views.push({ buffer: 0, byteOffset: off, byteLength: b.length, target }); bufs.push(b, Buffer.alloc(pad)); off += b.length + pad; return views.length - 1; };
@@ -406,6 +616,7 @@ function glb(parts, name) {
     if (matIndex.has(m)) return matIndex.get(m);
     const d = MATERIALS[m], o = { name: m, pbrMetallicRoughness: { baseColorFactor: [lin(d.c[0]), lin(d.c[1]), lin(d.c[2]), d.a ?? 1], metallicFactor: d.m, roughnessFactor: d.r } };
     if (d.a !== undefined) o.alphaMode = 'BLEND'; if (d.e) o.emissiveFactor = d.e.map(lin);
+    if (d.tex && !far) o.extras = { pmTexture: d.tex };   // one of the game's own materials (apps/client/src/gltf.js)
     mats.push(o); matIndex.set(m, mats.length - 1); return mats.length - 1;
   };
   for (const part of parts) {
@@ -413,13 +624,13 @@ function glb(parts, name) {
     for (const [m, p] of part.prims) {
       // game frame (x forward, y right, z up; 0.1 m) → glTF (metres, Y up, front +Z): X = -y, Y = z, Z = x.
       // Corners that share a place, a normal and a colour become one vertex.
-      const nt = p.pos.length / 3, seen = new Map(), P3 = [], N3 = [], C4 = [], raw = new Uint32Array(nt);
+      const nt = p.pos.length / 3, seen = new Map(), P3 = [], N3 = [], C4 = [], T2 = [], raw = new Uint32Array(nt), tex = !!MATERIALS[m].tex && !far;
       const mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
       for (let i = 0; i < nt; i++) {
         const q = [-p.pos[i * 3 + 1] * .1, p.pos[i * 3 + 2] * .1, p.pos[i * 3] * .1].map(Math.fround), m = [-p.nrm[i * 3 + 1], p.nrm[i * 3 + 2], p.nrm[i * 3]].map(Math.fround);
-        const c = [0, 1, 2].map(k => Math.round(lin(p.col[i * 3 + k]) * 255)), key = q.join() + '|' + m.join() + '|' + c.join();
+        const c = [0, 1, 2].map(k => Math.round(lin(p.col[i * 3 + k]) * 255)), uv = tex ? [p.uv[i * 2], p.uv[i * 2 + 1]].map(Math.fround) : null, key = q.join() + '|' + m.join() + '|' + c.join() + (uv ? '|' + uv.join() : '');
         let v = seen.get(key);
-        if (v === undefined) { v = P3.length / 3; seen.set(key, v); P3.push(...q); N3.push(...m); C4.push(...c, 255); for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], q[k]); mx[k] = Math.max(mx[k], q[k]); } }
+        if (v === undefined) { v = P3.length / 3; seen.set(key, v); P3.push(...q); N3.push(...m); C4.push(...c, 255); if (uv) T2.push(...uv); for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], q[k]); mx[k] = Math.max(mx[k], q[k]); } }
         raw[i] = v;
       }
       const nv = P3.length / 3, pos = new Float32Array(P3), nrm = new Float32Array(N3), col = new Uint8Array(C4), idx = nv > 65535 ? new Uint32Array(nt) : new Uint16Array(nt);
@@ -429,8 +640,8 @@ function glb(parts, name) {
         const flip = g[0] * nrm[A] + g[1] * nrm[A + 1] + g[2] * nrm[A + 2] < 0;
         idx[t] = raw[t]; idx[t + 1] = raw[flip ? t + 2 : t + 1]; idx[t + 2] = raw[flip ? t + 1 : t + 2];
       }
-      const acc = (data, type, extra = {}) => { accessors.push({ bufferView: view(data, data === idx ? 34963 : 34962), componentType: data instanceof Float32Array ? 5126 : data instanceof Uint32Array ? 5125 : data instanceof Uint8Array ? 5121 : 5123, count: data.length / (type === 'SCALAR' ? 1 : type === 'VEC4' ? 4 : 3), type, ...extra }); return accessors.length - 1; };
-      prims.push({ attributes: { POSITION: acc(pos, 'VEC3', { min: mn, max: mx }), NORMAL: acc(nrm, 'VEC3'), COLOR_0: acc(col, 'VEC4', { normalized: true }) }, indices: acc(idx, 'SCALAR'), material: matOf(m), mode: 4 });
+      const acc = (data, type, extra = {}) => { accessors.push({ bufferView: view(data, data === idx ? 34963 : 34962), componentType: data instanceof Float32Array ? 5126 : data instanceof Uint32Array ? 5125 : data instanceof Uint8Array ? 5121 : 5123, count: data.length / { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[type], type, ...extra }); return accessors.length - 1; };
+      prims.push({ attributes: { POSITION: acc(pos, 'VEC3', { min: mn, max: mx }), NORMAL: acc(nrm, 'VEC3'), COLOR_0: acc(col, 'VEC4', { normalized: true }), ...(tex ? { TEXCOORD_0: acc(new Float32Array(T2), 'VEC2') } : {}) }, indices: acc(idx, 'SCALAR'), material: matOf(m), mode: 4 });
     }
     meshes.push({ name: part.name, primitives: prims });
     const o = part.origin; nodes.push({ name: part.name, mesh: meshes.length - 1, translation: [-o[1] * .1, o[2] * .1, o[0] * .1] }); nodes[0].children.push(nodes.length - 1);
@@ -443,9 +654,9 @@ function glb(parts, name) {
   return Buffer.concat([head, h1, js, h2, bin]);
 }
 
-export const MODEL_TYPES = ['compact', 'sport', 'pickup', 'van', 'bus'];   // (the box truck waits for textures: its load box is corrugated metal)
+export const MODEL_TYPES = ['compact', 'sport', 'pickup', 'van', 'bus', 'truck', 'tow'];
 export const FAR_FROM = 40;   // metres: where the far model takes over (a car is then about 150 px long at 1600×900)
-export function buildModel(type, far = false) { return glb(vehicle(type, far), type); }
+export function buildModel(type, far = false) { return glb(vehicle(type, far), type, far); }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   fs.mkdirSync(OUT, { recursive: true });
@@ -455,7 +666,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const parts = vehicle(type), file = `${type}.glb`, data = glb(parts, type);
     fs.writeFileSync(path.join(OUT, file), data);
     const tris = tri(parts), farParts = LOFT[type] ? vehicle(type, true) : null, farFile = `${type}-far.glb`;
-    if (farParts) { const fd = glb(farParts, type); fs.writeFileSync(path.join(OUT, farFile), fd); console.log(`${farFile.padEnd(16)} ${(fd.length / 1024).toFixed(0).padStart(4)} KB  ${tri(farParts)} triangles  ${farParts.length} nodes`); }
+    if (farParts) { const fd = glb(farParts, type, true); fs.writeFileSync(path.join(OUT, farFile), fd); console.log(`${farFile.padEnd(16)} ${(fd.length / 1024).toFixed(0).padStart(4)} KB  ${tri(farParts)} triangles  ${farParts.length} nodes`); }
     // cabin: how the built-in cabin (drawn inside the model up close) is fitted: its width as a share of the
     // vehicle's, how far its ends are drawn in, and whether its rear bench is drawn, so it stays inside a body that narrows
     index.vehicles[type] = { file, length: specOf({ type }).length / 10, ...(LOFT[type] ? { cabin: LOFT[type].cabin || { width: .84, inset: 2.5, rear: false } } : {}), ...(farParts ? { far: { file: farFile, from: FAR_FROM } } : {}) };
