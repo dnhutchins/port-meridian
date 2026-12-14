@@ -382,7 +382,8 @@ function loftBody(type, P, L, W, far = false) {
   // front; plate and valance behind)
   const ends = {};
   for (const [i, nx, front] of [[0, -1, false], [xs.length - 1, 1, true]]) {
-    const zt = top(xs[i]), zc = (bot + zt) / 2, hgt = zt - bot, ring = G[i], inner = ring.map(v => [v[0] + nx * .5, v[1] * .6, zc + (v[2] - zc) * .64]), cen = [ring[0][0] + nx * .62, 0, zc];
+    // (v21.11) a tailgate is flat: the tail of an open bed is hardly domed
+    const zt = top(xs[i]), zc = (bot + zt) / 2, hgt = zt - bot, ring = G[i], flat = !front && bedR.length, inner = ring.map(v => [v[0] + nx * (flat ? .12 : .5), v[1] * .6, zc + (v[2] - zc) * .64]), cen = [ring[0][0] + nx * (flat ? .15 : .62), 0, zc];
     ends[front ? 'f' : 'r'] = { x: cen[0], w: ring[4 * K][1] * .6, zc, hgt, zt };
     for (let r = 0; r < nr - 1; r++) {
       const sg = Math.floor(r / K), za = (inner[r][2] + inner[r + 1][2]) / 2;
@@ -418,6 +419,10 @@ function loftBody(type, P, L, W, far = false) {
       const a = G[i0][r], b = G[i0][r + 1], m = (q, x) => [x, s * q[1], q[2]];
       B.poly('paint', [m(a, xs[i0]), m(b, xs[i0]), m(b, xt), m(a, xt)], [0, 0, 1]);
     }
+    // the tailgate's outside: a shut line at the floor (it hinges there) and a handle under its top
+    if (!far) { const e = ends.r, w = e.w * .95;   // (across the flat middle of the face, inside the lamps)
+      B.poly('shade', [[e.x - .03, -w, fl - .12], [e.x - .03, w, fl - .12], [e.x - .03, w, fl + .12], [e.x - .03, -w, fl + .12]], [-1, 0, 0], .4);
+      B.box('bumper', e.x - .1, 0, .4, 3.2, G[i0][R5][2] - 1.7, G[i0][R5][2] - 1.05); }
     // humps over the rear wheels, standing 4.5 in from the walls
     const ax = P.axles[0] * L, Rh = R + .4, t0 = Math.asin(Math.min(1, (fl - P.wheel) / Rh));
     if (!far && ax > bx0 && ax < bx1) {

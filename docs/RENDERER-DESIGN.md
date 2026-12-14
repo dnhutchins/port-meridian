@@ -153,7 +153,7 @@ Sandbox, no GPU, at the starting car park with about a hundred vehicles in view.
 
 ## Step 5 (v21.10, v21.11): textures on models, the two trucks, the pickup's bed
 
-Status: **agreed 2026-12-14 (decisions at the end of this section); v21.10 is built (see "As built"), v21.11 is next.** It is the next row of `docs/DETAIL-PLAN.md` ("Textures and trucks"). v21.10: textures on models, the box truck and the tow truck. v21.11: the pickup's open bed and shaped mirrors.
+Status: **agreed 2026-12-14 (decisions at the end of this section); v21.10 and v21.11 are built (see "As built").** It is the next row of `docs/DETAIL-PLAN.md` ("Textures and trucks"). v21.10: textures on models, the box truck and the tow truck. v21.11: the pickup's open bed and shaped mirrors.
 
 ### What it adds
 
@@ -229,6 +229,15 @@ As proposed, with these differences and details:
 - **`dev-tools/model-shots.mjs`:** a type with none near the start is shot on a parked car that stands in for it (its type changed in the page only, and changed back before the timing). Neither truck is parked near the start of the review seed.
 - All seven vehicles' files come to 2.1 MB.
 
+### As built (v21.11)
+
+- **The open bed:** over the bed the body has no top. From the top of the flank: a rim in the body colour, inner walls and a floor at 0.75 m (as the built-in drawing's) in `liner`, the cab's back as the front wall, the tailgate's inside and its top, and humps over the rear wheels 4.5 units in from the walls. The floor's ribs run along the bed (its texture's u is across it). The tail of a bed is not rounded or domed, so the tailgate is flat; its outside has a shut line at the floor, where it hinges, and a handle under its top. The far model has the bed without humps, shut line or handle.
+- **`liner`:** a fine, rough grain, soft blotches, flat-topped ribs every 15 cm (eight to a 1.2 m tile), gloss 0.10 to 0.16. 27 materials.
+- **Mirrors:** a car's is a housing in the body colour on a short dark arm, lofted from four rounded sections outward (8 points each), the outer end capped, the glass on its back face. The bus's and the trucks' are tall dark mirrors on two tubular arms. The glass is a new material, `mirror` (metallic, so the reader makes it shiny `metal`; never `glass`, which turns see-through when the cabin is drawn inside). The far models keep a plain box. The width check in the tests allows the trucks' mirrors (about 0.35 m a side).
+- **The v21.10 slowdown, fixed:** with the texture mode from a uniform for every model, the driver kept the pixel shader's texture branch for every model pixel: frames at the starting car park on the HD 4600 went from 119.8 ms (v21.9) to 135.2 ms with the same triangles and draws. Half floats and the wider vertex were ruled out (coordinate attribute off: 134.9 ms; 32-bit coordinates: 135.6 ms); v21.9's constant varyings alone gave 119.3 ms. The model shader is now compiled twice, `MODEL` (mode a constant 0) and `MODEL_TEX`, and textured primitives (never translucent) are drawn in a second pass. A test holds both programs and the two passes.
+
+- **Sizes:** the pickup is 7,693 triangles near (8,161 in v21.10: the cover it loses is bigger than the bed) and 1,218 far; the cars gain about 100 each for their mirrors (compact 8,253, sport 7,873, van 7,624, bus 9,094, box truck 9,010, tow truck 6,752).
+- **Measured** (Intel HD 4600, 1600×900, the starting car park, player's view, middle frame time over two rounds): v21.9 121.2 ms, v21.11 120.2 ms, with 478,000 triangles against 470,000. The built-in drawing: 122.6 and 123.0 ms.
 
 ## How each step is checked
 
