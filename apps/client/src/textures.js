@@ -423,5 +423,16 @@ export function buildMaterials() {
       return [m, m * .99, m * .97, .35 + .5 * top, .3 + .3 * top - .2 * dr, 1];
     }, { bump: 1.2 });
   }
+  // (v21.11) spray-on bed liner: a fine, rough grain, a few softer blotches, and flat-topped ribs every 15 cm
+  // (eight to a 1.2 m tile, across u: the pickup's floor maps u across the bed so they run along it)
+  {
+    const grain = F([128, 256], 161), blot = F([8, 16], 162);
+    T.liner = material((x, y) => {
+      const p = (x & 31) + .5, e = Math.min(smooth(clamp(p / 3, 0, 1)), smooth(clamp((14 - p) / 3, 0, 1)));   // a rib 14 texels wide, 3-texel slopes
+      const sp = hash(x, y, 163), g = grain(x, y), b = blot(x, y);
+      const m = (.92 + .22 * (g - .5) + .08 * (sp - .5) + .1 * (b - .5)) * (1 + .08 * e);
+      return [m, m, m * 1.02, .3 + .45 * e + .12 * (g - .5) + .05 * sp, .1 + .06 * e * (1 - b), 1];
+    }, { bump: 1 });
+  }
   return T;
 }
