@@ -4,19 +4,39 @@
   "vehicles": {
     "compact": {
       "file": "compact.glb",
-      "length": 4.2
+      "length": 4.2,
+      "cabin": {
+        "width": 0.84,
+        "inset": 2.5,
+        "rear": false
+      }
     },
     "sport": {
       "file": "sport.glb",
-      "length": 4.6
+      "length": 4.6,
+      "cabin": {
+        "width": 0.84,
+        "inset": 2.5,
+        "rear": false
+      }
     },
     "pickup": {
       "file": "pickup.glb",
-      "length": 5.3
+      "length": 5.3,
+      "cabin": {
+        "width": 0.84,
+        "inset": 2.5,
+        "rear": false
+      }
     },
     "van": {
       "file": "van.glb",
-      "length": 5.5
+      "length": 5.5,
+      "cabin": {
+        "width": 0.84,
+        "inset": 2.5,
+        "rear": false
+      }
     },
     "bus": {
       "file": "bus.glb",

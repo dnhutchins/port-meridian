@@ -239,8 +239,8 @@ function cabinSpan(P, L) {
 // the rows. Rows between glass base and rail are side glass, so the windows follow the roofline and the
 // pillars rake with the screens; the centre rows are windscreen and back light where the profile says so.
 const LOFT = {
-  sport: { nose: .24, spokes: 5, exhausts: 2, lightbar: true, crown: 1 }, compact: { nose: .2, spokes: 5, exhausts: 1, lightbar: false, crown: 1 },
-  van: { nose: .12, spokes: 0, exhausts: 1, crown: .6 }, pickup: { nose: .12, spokes: 6, exhausts: 1, crown: .7 }
+  sport: { nose: .24, spokes: 5, exhausts: 2, lightbar: true, crown: 1, doors: 1 }, compact: { nose: .2, spokes: 5, exhausts: 1, lightbar: false, crown: 1, doors: 2 },
+  van: { nose: .12, spokes: 0, exhausts: 1, crown: .6, doors: 1, slider: true }, pickup: { nose: .12, spokes: 6, exhausts: 1, crown: .7, doors: 2 }
 };
 const sstep = t => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 function loftBody(type, P, L, W) {
@@ -249,13 +249,20 @@ function loftBody(type, P, L, W) {
   const top = x => (raw(x - 1.6) + 2 * raw(x) + raw(x + 1.6)) / 4;   // the roofline, its corners eased
   const seg = i => [pts[i][0], pts[i + 1][0]], glassR = P.glass.map(seg), sideR = P.side.map(seg), bedR = (P.bed || []).map(seg);
   const inR = (rs, x, m = 0) => rs.some(([a, b]) => x >= a + m && x <= b - m);
-  const pillars = sideR.filter(([a, b]) => b - a > 15).map(([a, b]) => (a + b) / 2 - 1);   // a B-pillar in the middle of a long side window
+  const doorF = P.axles[1] * L - R - 1, doorB = Math.max(P.axles[0] * L + R + .8, doorF - (St.doors === 2 ? 24 : 13.5)), SW = .13;   // the doors' front and back edges
+  const pillars = St.doors === 2 ? [(doorF + doorB) / 2] : [];   // a pillar between two doors
   const half = x => hw * (1 - St.nose * Math.abs(x / (L / 2)) ** 3);
   // stations: evenly spaced, plus the profile's own corners, the glass and pillar edges and the wheel arches
   const xs0 = []; for (let k = 0; k <= 40; k++) xs0.push(-L / 2 + L * k / 40);
   for (const p of pts) xs0.push(p[0]); for (const [a, b] of [...glassR, ...sideR, ...bedR]) xs0.push(a, b); for (const bp of pillars) xs0.push(bp - .7, bp + .7);
   for (const ax of P.axles) for (let k = 0; k <= 12; k++) xs0.push(ax * L + Math.cos(k / 12 * Math.PI) * R);
-  xs0.push(-L / 2 + 1.1, L / 2 - 1.1);
+  xs0.push(-L / 2 + 1.1, L / 2 - 1.1, -L / 2 + 3.4, L / 2 - 3.4);
+  // shut lines: doors down the flank (behind the front arch, then a door length apart), bonnet and boot across the top
+  const flankSeams = St.doors === 2 ? [doorF, (doorF + doorB) / 2, doorB] : [doorF, doorB];
+  if (St.slider) flankSeams.push(Math.max(P.axles[0] * L + R + .8, doorB - 13));
+  const gs = glassR.slice().sort((a, b) => a[0] - b[0]), topSeams = [];
+  if (gs.length) { topSeams.push(gs[gs.length - 1][1] + .7); if (gs.length > 1 && !bedR.length) topSeams.push(gs[0][0] - .7); }
+  for (const x of [...flankSeams, ...topSeams]) xs0.push(x - SW, x + SW);
   const xs = xs0.filter(x => x >= -L / 2 && x <= L / 2).sort((a, b) => a - b).filter((x, i, a) => !i || x - a[i - 1] > .2);
   // one cross-section (the right half, floor centre to roof centre) at x
   const section = x => {
@@ -295,11 +302,17 @@ function loftBody(type, P, L, W) {
     for (let r = 0; r < nr - 1; r++) {
       if (snap[i][r] && snap[i + 1][r] && snap[i][r + 1] && snap[i + 1][r + 1]) continue;   // inside an arch
       const sg = Math.floor(r / K), last = i === xs.length - 2, first = i === 0;
-      const mat = sg === 0 ? 'trim' : sg === 5 && side ? 'glass' : sg === 7 && scr && some ? 'glass' : bed && sg >= 5 ? 'trim'
+      let mat = sg === 0 ? 'trim' : sg === 5 && side ? 'glass' : sg === 7 && scr && some ? 'glass' : bed && sg >= 5 ? 'trim'
         : last && (sg === 3 || sg === 4) ? 'lamp_head' : first && (St.lightbar ? sg >= 3 : sg === 3 || sg === 4) ? 'lamp_tail' : 'paint';   // lamps wrap round the corners in the rounded ends
+      let k = 1;
+      if (mat === 'paint') {
+        if (sg === 1 || ((xm > L / 2 - 3.4 || xm < -L / 2 + 3.4) && sg === 2)) mat = 'bumper';   // a dark sill, and a valance low on each end
+        else if (last && sg <= 2) mat = 'well';                                                 // the intake under the nose
+        else if ((sg <= 4 && flankSeams.some(x => Math.abs(xm - x) < SW)) || (sg >= 4 && topSeams.some(x => Math.abs(xm - x) < SW))) { mat = 'shade'; k = .4; }
+      }
       for (const s of [1, -1]) {
         const q = [[i, r], [i + 1, r], [i + 1, r + 1], [i, r + 1]];
-        B.poly(mat, q.map(([a, b]) => [G[a][b][0], s * G[a][b][1], G[a][b][2]]), q.map(([a, b]) => { const m = Nn[a][b]; return [m[0], s * m[1], m[2]]; }));
+        B.poly(mat, q.map(([a, b]) => [G[a][b][0], s * G[a][b][1], G[a][b][2]]), q.map(([a, b]) => { const m = Nn[a][b]; return [m[0], s * m[1], m[2]]; }), k);
       }
     }
   }
@@ -325,6 +338,9 @@ function loftBody(type, P, L, W) {
     for (let j = 0; j < N; j++) { const q = (j + 1) % N; B.poly('chrome', [A[j], A[q], C[q], C[j]], [nn[j], nn[q], nn[q], nn[j]]); }
     B.poly('well', ring(xr - .5).map(p => [p[0], y + (p[1] - y) * .8, z + (p[2] - z) * .8]), [-1, 0, 0]);
   }
+  // a handle near the back edge of each door, and an aerial fin on the roof
+  for (const s of [-1, 1]) for (let d = 1; d < (St.doors === 2 ? 3 : 2); d++) { const hx = flankSeams[d] + 1.9, w = half(hx), zh = Math.min(belt, top(hx) - 1.5) - 1.5; B.box('bumper', hx, s * (w * .985 + .12), 2.3, .45, zh, zh + .5); }
+  if (gs.length > 1) { const ax = gs[0][1] + 1.2; B.poly('bumper', [[ax - 1.1, 0, top(ax - 1.1) - .05], [ax + .8, 0, top(ax + .8) - .05], [ax - .9, 0, top(ax - .9) + .7]], [0, 1, 0]); }
   // door mirrors on the shoulder at the foot of the windscreen pillar
   { const mx = P.mirror * L, w = half(mx); for (const s of [-1, 1]) { B.box('paint', mx, s * (w + .5), 1.2, 1.5, belt + .5, belt + 1.5); B.box('bumper', mx + .1, s * (w - .2), .6, .9, belt + .4, belt + 1); } }
   return { B, half };
@@ -404,7 +420,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const parts = vehicle(type), file = `${type}.glb`, data = glb(parts, type);
     fs.writeFileSync(path.join(OUT, file), data);
     const tris = parts.reduce((a, p) => a + [...p.prims.values()].reduce((b, q) => b + q.pos.length / 9, 0), 0);
-    index.vehicles[type] = { file, length: specOf({ type }).length / 10 };
+    // cabin: how the built-in cabin (drawn inside the model up close) is fitted: its width as a share of the
+    // vehicle's, how far its ends are drawn in, and whether its rear bench is drawn, so it stays inside a body that narrows
+    index.vehicles[type] = { file, length: specOf({ type }).length / 10, ...(LOFT[type] ? { cabin: { width: .84, inset: 2.5, rear: false } } : {}) };
     console.log(`${file.padEnd(12)} ${(data.length / 1024).toFixed(0).padStart(4)} KB  ${tris} triangles  ${parts.length} nodes`);
   }
   fs.writeFileSync(path.join(OUT, 'index.json'), JSON.stringify(index, null, 2) + '\n');

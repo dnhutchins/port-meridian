@@ -3044,7 +3044,7 @@ function loadModels(){
       return fetch('/models/'+e.file).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.arrayBuffer();}).then(buf=>{
         const data=readModel(buf,{scale:e.length?sp.length/(e.length*10):1});
         for(const n of data.notes)MODEL_NOTES.push(type+': '+n);
-        MODELS[type]={data,gpu:GLR&&!gfxLost?GLR.modelCreate(data):null};
+        MODELS[type]={data,cabin:e.cabin||null,gpu:GLR&&!gfxLost?GLR.modelCreate(data):null};
       }).catch(err=>{MODEL_NOTES.push(type+': '+err.message);console.warn('[models] '+type+' not loaded: '+err.message);});
     }));
   }).catch(err=>console.warn('[models] no index: '+err.message));
@@ -3089,7 +3089,10 @@ function drawVehicleBody(v,night,c,near){
   if(MD&&MD.gpu){   // (v21.8) a loaded model; the built-in cabin and driver are still drawn inside it up close
     const P=PROFILES[v.type],cab0=cabinOf(v.type),reach=v.dormant&&!v.occupied&&v!==currentVehicle?320:600,close=!!cab0&&(v.x-c.x)**2+(v.y-c.y)**2<reach*reach;
     drawVehicleModel(v,F,night,MD,close);
-    if(close){drawCabin(v,P,F,{...cab0,inside:true,ang:0},rgbaColor(dentCol(v)),(v.type==='truck'?W*.94:W)/2*(P.taper||.8),night);drawDriver(v,F,cab0);}
+    if(close){   // the cabin's trim is drawn in to fit a model whose body narrows (index.json: cabin)
+      const k=MD.cabin,cab=k?{...cab0,inside:true,ang:0,W:cab0.W*k.width,cx0:cab0.cx0+k.inset,cx1:cab0.cx1-k.inset,rear:k.rear===false?null:cab0.rear}:{...cab0,inside:true,ang:0};
+      drawCabin(v,P,F,cab,rgbaColor(dentCol(v)),(v.type==='truck'?W*.94:W)/2*(P.taper||.8)*(k?k.width:1),night);drawDriver(v,F,cab0);
+    }
     return;
   }
   if(v.type==='tow'){drawTowTruck(v,F,L,W,night);return;}
