@@ -411,5 +411,17 @@ export function buildMaterials() {
       return [m, m, m, .55, .5, 1];
     }, { bump: .4 });
   }
+  // (v21.10) diamond plate: raised lozenges on steel, 32 to a tile each way, turned in a chequer (a tow truck's
+  // deck at 1.2 m a tile: a lozenge about 3 cm long). The tops are worn bright; dirt sits between them.
+  {
+    const dirt = F([4, 8, 16], 151), mott = F([32, 64], 152);
+    T.plate = material((x, y) => {
+      const cx = x >> 3, cy = y >> 3, u = (x & 7) + .5 - 4, v = (y & 7) + .5 - 4, s = (cx + cy) & 1 ? 1 : -1;
+      const a = (u + s * v) * .7071, b = (v - s * u) * .7071, d = Math.abs(a) / 3.1 + Math.abs(b) / 1.05;   // a lozenge along one diagonal
+      const top = smooth(clamp((1 - d) / .35, 0, 1)), dr = clamp((dirt(x, y) - .45) * 2.2, 0, 1) * (1 - top);
+      const m = (.86 + .1 * (mott(x, y) - .5) + .12 * top) * (1 - .35 * dr);
+      return [m, m * .99, m * .97, .35 + .5 * top, .3 + .3 * top - .2 * dr, 1];
+    }, { bump: 1.2 });
+  }
   return T;
 }

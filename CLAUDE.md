@@ -19,7 +19,7 @@ A browser game in plain JavaScript: a procedurally generated open world (WebGL2)
 | `apps/client/src/gl-renderer.js` | The WebGL2 renderer: shaders, retained meshes, instances, the finishing pass. |
 | `apps/client/src/mesh.js`, `ground-chunks.js`, `far-instances.js`, `tree-instances.js`, `far-worker.js` | Packing recorded polygons into GPU meshes and instance tables. |
 | `apps/client/src/gltf.js`, `vehicle-shapes.js`, `public/models/` | The model reader, the vehicle body profiles, and the generated vehicle models (`dev-tools/make-models.mjs` writes them; never edit a `.glb` by hand without updating `CREDITS.md`). |
-| `apps/client/src/textures.js` | The 25 procedural materials (256 by 256, with bump, gloss and crevice maps). |
+| `apps/client/src/textures.js` | The 26 procedural materials (256 by 256, with bump, gloss and crevice maps). Models use them by name. |
 | `apps/server/src/` | Authoritative multiplayer server (rooms in worker threads, SQLite store). |
 | `dev-tools/` | Review scripts: camera shots and their comparison, picture checks, CPU profile, story run-through, lint config. Each file's header says how to run it. |
 | `docs/RENDERER-DESIGN.md` | The plan the GPU renderer work followed (v21.4 to v21.6). |
@@ -29,7 +29,8 @@ A browser game in plain JavaScript: a procedurally generated open world (WebGL2)
 
 - Scene code describes polygons in world space. The vertex shader projects them; there is no CPU projection and no software renderer. WebGL2 is required.
 - The static world (ground, roads, far towns, tree cards, buildings) is recorded once per chunk and kept on the GPU. Until a chunk is ready it is drawn the old way, so both ways must look the same.
-- Five road vehicles are drawn from loaded model files when near (v21.8), with per-pixel light, steering front wheels and an opening driver's door (v21.9), and a simpler model of each beyond 40 m (`<type>-far.glb`); the built-in drawing remains for the far shape, the trucks, aircraft and as the fallback.
+- Seven road vehicles are drawn from loaded model files when near (v21.8; the box truck and tow truck since v21.10), with per-pixel light, steering front wheels and an opening driver's door (v21.9), and a simpler model of each beyond 40 m (`<type>-far.glb`); the built-in drawing remains for the far shape, aircraft and as the fallback.
+- A model's material can name one of the game's own materials (`extras.pmTexture` in the file, `TEXCOORD_0` in tiles; v21.10): the truck's box is `metal`, the tow truck's deck `plate`. Model files carry no pictures.
 - People, props, near trees and building extras are still rebuilt polygon by polygon every frame.
 - Debug switches on `window.__pm` turn each retained path off for comparison: `meshes`, `farInst`, `treeInst`, `bldMeshes`, `models`, `farModels`.
 
@@ -63,10 +64,10 @@ npm run check                   # shared, client and server tests
 - **No real brands and no copyrighted characters** in names, models or art.
 - **Determinism:** nothing in `packages/shared` may depend on time, random numbers without the seed, or the order chunks are built in. The shared tests enforce this.
 
-## State at v21.9
+## State at v21.10
 
 - Protocol 45, generator 34.
 - The deployed site may run an older version than `main`; it only changes when its images are rebuilt.
 - Story so far: the blackout start, restore-power missions, the relay puzzle, Harold and the Society of Watt (v21.2). Lessons and turn-based combat are on hold behind the detail work.
-- The five generated vehicles are lofted, modern bodies (v21.9); their look is tuned in the `LOFT` table and `loftBody` in `dev-tools/make-models.mjs`, and judged from `dev-tools/model-shots.mjs`.
-- Next: textures in the model reader, then the box truck and tow truck. See `docs/DETAIL-PLAN.md`.
+- The seven generated vehicles are lofted, modern bodies (v21.9); their look is tuned in the `LOFT` table and `loftBody` in `dev-tools/make-models.mjs` (the trucks' cabs through `cabLoft`, their box and deck in `boxTruck` and `towTruck`), and judged from `dev-tools/model-shots.mjs`.
+- Next: v21.11, the pickup's open bed (a new `liner` material) and shaped mirrors on every car. See `docs/DETAIL-PLAN.md` and step 5 of `docs/RENDERER-DESIGN.md`.

@@ -3034,18 +3034,20 @@ function drawTowTruck(v,F,L,W,night){
 // turns the models off for comparison.
 const MODELS={},MODEL_NOTES=[];let modelsOn=true,doorHold=0,farModels=true;   // doorHold: __pm.door, holds every model's driver's door at that angle (for review shots); farModels: __pm.farModels
 const MODEL_MAT={paint:2,hub:4,metal:4,glass:1};
+// (v21.10) a primitive that names one of the game's materials (index: textures.js) samples it; an unknown name is noted
+function modelTextures(type,data){for(const pt of data.parts)for(const pr of pt.prims){pr.tex=pr.texture?T[pr.texture]||null:null;if(pr.texture&&!pr.tex)MODEL_NOTES.push(type+': no material '+pr.texture+', drawn untextured');}return data;}
 function loadModels(){
   return fetch('/models/index.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(ix=>{
     if(!ix||!ix.vehicles)return;
     return Promise.all(Object.entries(ix.vehicles).map(([type,e])=>{
       const sp=TYPES[type];if(!sp||!e||!e.file)return null;
       return fetch('/models/'+e.file).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.arrayBuffer();}).then(buf=>{
-        const data=readModel(buf,{scale:e.length?sp.length/(e.length*10):1});
+        const data=modelTextures(type,readModel(buf,{scale:e.length?sp.length/(e.length*10):1}));
         for(const n of data.notes)MODEL_NOTES.push(type+': '+n);
         MODELS[type]={data,cabin:e.cabin||null,gpu:GLR&&!gfxLost?GLR.modelCreate(data):null,far:null};
         // (v21.9) the same body at lower detail for distant vehicles; without it the full model is drawn at every distance
         if(e.far&&e.far.file)return fetch('/models/'+e.far.file).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.arrayBuffer();}).then(fb=>{
-          const fd=readModel(fb,{scale:e.length?sp.length/(e.length*10):1});
+          const fd=modelTextures(type,readModel(fb,{scale:e.length?sp.length/(e.length*10):1}));
           MODELS[type].far={data:fd,from:(+e.far.from||40)*10,gpu:GLR&&!gfxLost?GLR.modelCreate(fd):null};
         }).catch(err=>{MODEL_NOTES.push(type+' (far): '+err.message);console.warn('[models] '+type+' far model not loaded: '+err.message);});
       }).catch(err=>{MODEL_NOTES.push(type+': '+err.message);console.warn('[models] '+type+' not loaded: '+err.message);});
@@ -3072,12 +3074,16 @@ function drawVehicleModel(v,F,night,M,see,door=0){
       else if(pr.kind==='lamp_head'&&lit){emit=1;R=1.09;G=1.08;B=1.11;}        // lit: the built-in drawing's '#fff4d0' over the lens colour
       else if(pr.kind==='lamp_tail'&&lit){emit=170/255;R=1.52;G=1.08;B=1.03;}  // '#ff5040'
       else if(pr.kind==='sign'&&night){emit=1;R=1.27;G=1.29;B=1.69;}           // '#ffb347'
+      else if(pr.kind==='beacon'){   // (v21.10) the tow truck's light bar: as the built-in drawing, its halves flash amber in turn while on a call
+        const on=v.service&&(pr.material.endsWith('_r')===(Math.sin(elapsed*11)>0));
+        if(v.service||night)emit=1; if(on){R=2.09;G=2.12;B=1.94;}                // '#7a5410' lens → '#ffb21f'
+      }
       let alpha=1;
       if(pr.kind==='glass'){   // as the built-in drawing: lit from inside on a bus at night, see-through when the cabin is drawn behind it
         if(night&&P&&P.litGlass){emit=200/255;R=6.94;G=3.77;B=2.36;if(see)alpha=.82;}
         else if(see){R=1.72;G=1.4;B=1.36;alpha=.68;}
       }
-      GLR.model(M.gpu,pr.first,pr.count,at,pax,R,G,B,emit,MODEL_MAT[pr.kind]||0,alpha);
+      GLR.model(M.gpu,pr.first,pr.count,at,pax,R,G,B,emit,MODEL_MAT[pr.kind]||0,alpha,pr.tex);
     }
   }
 }

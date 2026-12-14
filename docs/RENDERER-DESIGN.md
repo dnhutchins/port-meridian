@@ -153,7 +153,7 @@ Sandbox, no GPU, at the starting car park with about a hundred vehicles in view.
 
 ## Step 5 (v21.10, v21.11): textures on models, the two trucks, the pickup's bed
 
-Status: **agreed 2026-12-14 (decisions at the end of this section); being built.** It is the next row of `docs/DETAIL-PLAN.md` ("Textures and trucks"). v21.10: textures on models, the box truck and the tow truck. v21.11: the pickup's open bed and shaped mirrors.
+Status: **agreed 2026-12-14 (decisions at the end of this section); v21.10 is built (see "As built"), v21.11 is next.** It is the next row of `docs/DETAIL-PLAN.md` ("Textures and trucks"). v21.10: textures on models, the box truck and the tow truck. v21.11: the pickup's open bed and shaped mirrors.
 
 ### What it adds
 
@@ -216,6 +216,19 @@ About 8,000 to 10,000 triangles near, about 1,500 far.
 2. Two releases: v21.10 textures and the two trucks; v21.11 the pickup's open bed and shaped mirrors.
 3. The bed liner is a new procedural material, `liner`.
 4. v21.10 branches from `main`, which has v21.9.
+
+### As built (v21.10)
+
+As proposed, with these differences and details:
+
+- **Reader:** also refuses a primitive whose attributes have different counts (glTF requires them equal); a bad coordinate accessor in the generator showed it was needed. Pictures in a file are still noted, now as "pictures in the file are not read".
+- **Generator:** a polygon in a textured material must carry coordinates or the generator stops. The far files leave out both the coordinates and the names. The five car files are byte for byte as in v21.9.
+- **The cabs** are lofted on their own (`cabLoft`): the profile's cab points and front axle, rescaled to the cab's length, then moved back into place. The cab has no tail lamps, plate or rear valance (they would sit in the middle of the truck).
+- **The box truck:** the box's floor is at 1.1 m, clear of the wheels (the built-in box sits on the frame and the tyres run into it). Corrugated `metal` sides, front and roof, a roll-up door with sixteen slats to 1.6 m, aluminium posts and rails (a new plain material, `rail`), red marker lamps at the rear top corners only, a round fuel tank, a battery box, mud flaps, a cab step and a roof fairing in the cab's colour. Dual rear tyres: two tyres on one node. 8,982 triangles and 290 KB near, 1,522 and 80 KB far.
+- **The tow truck:** the deck and the toolboxes in `plate`, a dark fascia, the headboard as posts, bars and a mesh panel, the turret, boom, ram, cable, hook and wheel lift, the light bar. The light bar is two materials, `beacon_l` and `beacon_r` (kind `beacon`); the game lights both on a call or at night and brightens one half at a time, as the built-in bar. 6,724 triangles and 215 KB near, 1,240 and 67 KB far.
+- **`dev-tools/model-shots.mjs`:** a type with none near the start is shot on a parked car that stands in for it (its type changed in the page only, and changed back before the timing). Neither truck is parked near the start of the review seed.
+- All seven vehicles' files come to 2.1 MB.
+
 
 ## How each step is checked
 

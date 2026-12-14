@@ -65,6 +65,32 @@
         "file": "bus-far.glb",
         "from": 40
       }
+    },
+    "truck": {
+      "file": "truck.glb",
+      "length": 7.5,
+      "cabin": {
+        "width": 0.84,
+        "inset": 2.5,
+        "rear": false
+      },
+      "far": {
+        "file": "truck-far.glb",
+        "from": 40
+      }
+    },
+    "tow": {
+      "file": "tow.glb",
+      "length": 6.4,
+      "cabin": {
+        "width": 0.84,
+        "inset": 2.5,
+        "rear": false
+      },
+      "far": {
+        "file": "tow-far.glb",
+        "from": 40
+      }
     }
   }
 }

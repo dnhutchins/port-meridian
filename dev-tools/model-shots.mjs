@@ -3,7 +3,8 @@
 // Needs `node dev-tools/serve-src.mjs . <port>` running. For each vehicle type with a model it finds the nearest
 // one in the starting city and shoots it from four sides by day, once at night, and once with the models off
 // (the built-in drawing, for comparison), and from 45 m with the far model and with the full one
-// (far, far-full: the two should look alike). Prints the drawing time for objects with the models on and off.
+// (far, far-full: the two should look alike). A type with none near the start is shot on a parked car that stands
+// in for it. Prints the drawing time for objects with the models on and off.
 const { chromium } = await import(process.env.PLAYWRIGHT || 'playwright').catch(() => import('/opt/npm-tools/node_modules/playwright/index.mjs'));
 import fs from 'node:fs';
 const [port, out] = process.argv.slice(2);
@@ -26,8 +27,16 @@ const look = (v, ang, dist, h, pitch) => page.evaluate(({ v, ang, dist, h, pitch
   __pm.cam(x, y, gz + h, Math.atan2(v.y - y, v.x - x), pitch);
 }, { v, ang, dist, h, pitch });
 for (const type of info.loaded) {
-  const v = await page.evaluate(type => { const me = __pm.me, c = __pm.W.vehicles.filter(v => v.type === type).sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y))[0]; return c && Math.hypot(c.x - me.x, c.y - me.y) < 1800 ? { x: c.x, y: c.y, a: c.a, len: __pm.W.TYPES[type].length } : null; }, type);
+  // the nearest of the type; with none near the start, a parked car stands in (its type changed in this page only,
+  // and changed back before the timing)
+  const v = await page.evaluate(type => {
+    const me = __pm.me, near = l => l.sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y))[0], d = c => c && Math.hypot(c.x - me.x, c.y - me.y);
+    let c = near(__pm.W.vehicles.filter(v => v.type === type)), stand = false;
+    if (!(d(c) < 1800)) { c = near(__pm.W.vehicles.filter(v => v.dormant && !v.occupied && !v.wasType && ['compact', 'sport', 'pickup', 'van'].includes(v.type) && d(v) > 300)); if (c) { c.wasType = c.type; c.type = type; stand = true; } }
+    return c && d(c) < 1800 ? { x: c.x, y: c.y, a: c.a, len: __pm.W.TYPES[type].length, stand } : null;
+  }, type);
   if (!v) { console.log(type, ': none near the start, skipped'); continue; }
+  if (v.stand) console.log(type, ': none near the start; a parked car stands in');
   const d = v.len * 1.1 + 16, shot = async name => { await page.evaluate(() => __pm.step(0.0001)); await page.locator('canvas#game').screenshot({ path: `${out}/${type}-${name}.png` }); };
   let i = 0; for (const ang of [.7, 2.4, -2.4, -.7]) { await look(v, ang, d, 13 + v.len * .1, -.16); await settle(4); await shot("day" + i++); }
   await page.evaluate(() => { __pm.models = false; }); await settle(3); await shot('builtin');
@@ -39,6 +48,7 @@ for (const type of info.loaded) {
   await page.evaluate(() => { __pm.farModels = true; });
   console.log(type, 'shot');
 }
+await page.evaluate(() => { for (const v of __pm.W.vehicles) if (v.wasType) { v.type = v.wasType; delete v.wasType; } });   // the stand-ins back
 // drawing time for objects, models on and off, at the start (a car park full of vehicles)
 await page.evaluate(() => __pm.cam());
 const time = async on => { await page.evaluate(on => { __pm.models = on; }, on); await settle(8); return page.evaluate(() => { const r = __pm.perf.slice(-6); return { objects: r.reduce((a, q) => a + q.objects, 0) / r.length, draws: __pm.modelInfo.drawn, tris: __pm.tris }; }); };
