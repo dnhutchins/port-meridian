@@ -26,6 +26,7 @@ const MATERIALS = {
   lamp_head: { c: hex('#e9e1bb'), m: 0, r: .2, e: hex('#fff4d0') }, lamp_tail: { c: hex('#a84a3e'), m: 0, r: .3, e: hex('#ff5040') },
   sign: { c: hex('#c98b2a'), m: 0, r: .5, e: hex('#ffb347') },
   cargo: { c: hex('#a9b4b2'), m: .2, r: .6 }, cargo_top: { c: hex('#bcc5c2'), m: .2, r: .6 }, chassis: { c: hex('#22282a'), m: 0, r: .9 },
+  well: { c: hex('#101315'), m: 0, r: 1 }, disc: { c: hex('#3a3f43'), m: .6, r: .5 },
   shade: { c: [1, 1, 1], m: .35, r: .5 }   // paint, darker: the arches and shut lines take the vehicle's colour times this part's own
 };
 const norm = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
@@ -52,25 +53,44 @@ class Part {
 }
 
 // ---- the body: the profile extruded across the width, with rounded shoulders (blended normals) ----
-function profileBody(P, L, W, { arches = true } = {}) {
+// What the generator adds to a profile, per type: nose = how much the body narrows toward its ends,
+// spokes = alloy wheels with that many spokes (0: a dished steel wheel), and a few fittings.
+const STYLE = {
+  sport: { nose: .15, spokes: 5, spoiler: true, lightbar: true, exhausts: 2 }, compact: { nose: .1, spokes: 0, exhausts: 1 },
+  pickup: { nose: .07, spokes: 0, exhausts: 1 }, van: { nose: .07, spokes: 0, exhausts: 1 }, bus: { nose: .03, spokes: 0, exhausts: 0 }
+};
+const ARCH = 1.1;   // how far the wheel arch stands clear of the tyre
+function profileBody(P, L, W) {
   const B = new Part('body'), pts = P.pts, n = pts.length;
-  const hw = W / 2, hn = hw * (P.taper || .8), belt = P.belt, bot = P.bottom ?? 2, cL = P.chamfer ?? 1.4, cU = Math.min(1.1, hn * .12);
+  const hw = W / 2, hn = hw * (P.taper || .8), belt = P.belt, bot = P.bottom ?? 2, cL = P.chamfer ?? 1.4, cU = Math.min(1.1, hn * .12), R = P.wheel + ARCH;
   for (let i = 0; i < n - 1; i++) {
     const x0 = pts[i][0] * L, z0 = pts[i][1], x1 = pts[i + 1][0] * L, z1 = pts[i + 1][1];
     const cabin = Math.max(z0, z1) > belt + .01, bed = !!(P.bed && P.bed.includes(i)), flat = Math.abs(x1 - x0) > .01;
     const tl = Math.hypot(x1 - x0, z1 - z0) || 1, T = [-(z1 - z0) / tl, 0, (x1 - x0) / tl];   // the top surface's normal
+    const lerp = (a, b, x) => a + (b - a) * (x - x0) / ((x1 - x0) || 1);
+    // the flank between x0 and x1 up to top(x), in strips, leaving the wheel arches open
+    const wall = (xa, xb, top, s, nTop) => {
+      const xs = new Set([xa, xb]);
+      for (const ax of P.axles) for (let k = 0; k <= 14; k++) { const x = ax * L + Math.cos(k / 14 * Math.PI) * R; if (x > xa + 1e-6 && x < xb - 1e-6) xs.add(x); }
+      const cols = [...xs].sort((a, b) => a - b), low = x => { let z = bot; for (const ax of P.axles) { const d = x - ax * L; if (Math.abs(d) < R) z = Math.max(z, P.wheel + Math.sqrt(R * R - d * d)); } return Math.min(z, top(x)); };
+      for (let k = 0; k < cols.length - 1; k++) {
+        const a = cols[k], b = cols[k + 1], la = low(a), lb = low(b), ta = top(a), tb = top(b);
+        if (ta - la < .01 && tb - lb < .01) continue;
+        B.poly('paint', [[a, s * hw, la], [b, s * hw, lb], [b, s * hw, tb], [a, s * hw, ta]], [[0, s, 0], [0, s, 0], nTop, nTop]);
+      }
+    };
     for (const s of [-1, 1]) {
       const S = [0, s, 0], Bv = norm([0, s * .7, .7]), e1 = norm(add(S, Bv)), e2 = norm(add(Bv, T));
       if (!flat) continue;
       if (bed) {   // an open load bed: outer wall, a rim, an inner wall
-        B.poly('paint', [[x0, s * hw, bot], [x1, s * hw, bot], [x1, s * hw, z1], [x0, s * hw, z0]], S);
+        wall(x0, x1, x => lerp(z0, z1, x), s, S);
         B.poly('paint', [[x0, s * hw, z0], [x1, s * hw, z1], [x1, s * (hw - 1), z1], [x0, s * (hw - 1), z0]], [0, 0, 1]);
         B.poly('trim', [[x0, s * (hw - 1), 7.5], [x1, s * (hw - 1), 7.5], [x1, s * (hw - 1), z1], [x0, s * (hw - 1), z0]], [0, -s, 0]);
-      } else if (!cabin) {   // wall, then the bevel up to the deck
-        B.poly('paint', [[x0, s * hw, bot], [x1, s * hw, bot], [x1, s * hw, z1 - cL], [x0, s * hw, z0 - cL]], [S, S, e1, e1]);
+      } else if (!cabin) {   // wall (cut round the wheels), then the bevel up to the deck
+        wall(x0, x1, x => lerp(z0 - cL, z1 - cL, x), s, e1);
         B.poly('paint', [[x0, s * hw, z0 - cL], [x1, s * hw, z1 - cL], [x1, s * (hw - cL), z1], [x0, s * (hw - cL), z0]], [e1, e1, e2, e2]);
       } else {
-        B.poly('paint', [[x0, s * hw, bot], [x1, s * hw, bot], [x1, s * hw, belt], [x0, s * hw, belt]], S);
+        wall(x0, x1, () => belt, s, S);
         if (hn < hw) B.poly('paint', [[x0, s * hn, belt], [x1, s * hn, belt], [x1, s * hw, belt], [x0, s * hw, belt]], [0, 0, 1]);
         const u0 = Math.max(belt, z0 - cU), u1 = Math.max(belt, z1 - cU), lerpU = x => u0 + (u1 - u0) * (x - x0) / (x1 - x0);
         const g0 = belt + (P.gb ?? .6), g1 = Math.min(z0, z1) - Math.max(P.gt ?? 1.2, cU + .3), gx0 = x0 + .8, gx1 = x1 - .8, y = s * hn;
@@ -110,16 +130,29 @@ function profileBody(P, L, W, { arches = true } = {}) {
   const xr = pts[0][0] * L, xf = pts[n - 1][0] * L;
   cap(xr, pts[0][1], -1, false); cap(xf, pts[n - 1][1], 1, !!P.frontGlass);
   B.poly('trim', [[xr, -hw, bot], [xf, -hw, bot], [xf, hw, bot], [xr, hw, bot]], [0, 0, -1]);
-  if (arches) for (const s of [-1, 1]) for (const ax of P.axles) {   // the wheel arch: a dark half disc just proud of the flank
-    const cx = ax * L, R = P.wheel + 1.5, y = s * (hw + .07), a = [];
-    for (let k = 0; k <= 10; k++) { const t = k / 10 * Math.PI; a.push([cx + Math.cos(t) * R, y, P.wheel + Math.sin(t) * R]); }
-    B.poly('shade', a, [0, s, 0], .32);
+  // the wheel wells: a dark liner round each opening, a back wall, and a lip on the arch
+  const depth = 5.4;
+  for (const s of [-1, 1]) for (const ax of P.axles) {
+    const cx = ax * L, yo = s * hw, yi = s * (hw - depth), out = [[cx + R, bot]];
+    for (let k = 0; k <= 14; k++) { const t = k / 14 * Math.PI; out.push([cx + Math.cos(t) * R, P.wheel + Math.sin(t) * R]); }
+    out.push([cx - R, bot]);
+    for (let k = 0; k < out.length - 1; k++) {
+      const a = out[k], b = out[k + 1], na = norm([cx - a[0], 0, P.wheel - a[1]]), nb = norm([cx - b[0], 0, P.wheel - b[1]]);
+      B.poly('well', [[a[0], yo, a[1]], [b[0], yo, b[1]], [b[0], yi, b[1]], [a[0], yi, a[1]]], [na, nb, nb, na]);
+    }
+    B.poly('well', out.map(q => [q[0], yi, q[1]]), [0, s, 0]);
+    for (let k = 1; k < out.length - 2; k++) {   // the lip, standing a little proud
+      const a = out[k], b = out[k + 1], ra = norm([a[0] - cx, 0, a[1] - P.wheel]), rb = norm([b[0] - cx, 0, b[1] - P.wheel]), lip = .55;
+      const A2 = [a[0] + ra[0] * lip, a[1] + ra[2] * lip], B2 = [b[0] + rb[0] * lip, b[1] + rb[2] * lip];
+      B.poly('paint', [[a[0], yo + s * .3, a[1]], [b[0], yo + s * .3, b[1]], [B2[0], yo + s * .02, B2[1]], [A2[0], yo + s * .02, A2[1]]], [[0, s, 0], [0, s, 0], norm([rb[0] * .7, s * .7, rb[2] * .7]), norm([ra[0] * .7, s * .7, ra[2] * .7])]);
+      B.poly('well', [[a[0], yo + s * .3, a[1]], [b[0], yo + s * .3, b[1]], [b[0], yo, b[1]], [a[0], yo, a[1]]], [[-ra[0], 0, -ra[2]], [-rb[0], 0, -rb[2]], [-rb[0], 0, -rb[2]], [-ra[0], 0, -ra[2]]]);
+    }
   }
   return B;
 }
 
 // ---- a wheel: a tyre with rounded shoulders, a dished rim, a hub. Local origin at its centre; s = side ----
-function wheel(name, cx, s, hw, r, wid = 4) {
+function wheel(name, cx, s, hw, r, spokes = 0, wid = 4) {
   const yi = s * (hw - wid + .6), yo = s * (hw + .6), Wp = new Part(name, [cx, (yi + yo) / 2, r]), N = 24, sh = Math.min(.9, r * .2);
   const ring = (y, rad) => Array.from({ length: N }, (_, k) => { const t = k / N * 2 * Math.PI; return [cx + Math.cos(t) * rad, y, r + Math.sin(t) * rad]; });
   const rn = (ny, k) => Array.from({ length: N }, (_, j) => { const t = j / N * 2 * Math.PI; return norm([Math.cos(t) * k, ny, Math.sin(t) * k]); });
@@ -131,22 +164,54 @@ function wheel(name, cx, s, hw, r, wid = 4) {
   const rimR = r * .62, side = ring(yo, r - sh), rimO = ring(yo, rimR), rimI = ring(yo - s * .7, rimR * .86), capO = ring(yo - s * .7, rimR * .5), capT = ring(yo + s * .25, rimR * .34);
   const quads = (m, A, C, nA, nC) => { for (let k = 0; k < N; k++) { const j = (k + 1) % N; Wp.poly(m, [A[k], A[j], C[j], C[k]], [nA[k], nA[j], nC[j], nC[k]]); } };
   const flatN = Array(N).fill([0, s, 0]);
-  quads('tyre', side, rimO, flatN, flatN); quads('hub', rimO, rimI, rn(s * .5, -.8), rn(s * .5, -.8)); quads('hub', rimI, capO, flatN, flatN);
-  quads('hub', capO, capT, rn(s * .6, .8), rn(s * .6, .8)); Wp.poly('hub', capT, [0, s, 0]);
+  quads('tyre', side, rimO, flatN, flatN); quads('hub', rimO, rimI, rn(s * .5, -.8), rn(s * .5, -.8));
+  if (!spokes) {   // a steel wheel: a dished disc and a hub cap
+    quads('hub', rimI, capO, flatN, flatN); quads('hub', capO, capT, rn(s * .6, .8), rn(s * .6, .8)); Wp.poly('hub', capT, [0, s, 0]);
+    return Wp;
+  }
+  // an alloy: the brake disc seen between the spokes, the spokes standing proud of it, a centre cap
+  const yd = yo - s * 1.3, ys = yo - s * .15, ri = rimR * .86, pt = (y, rad, t) => [cx + Math.cos(t) * rad, y, r + Math.sin(t) * rad];
+  quads('well', rimI, ring(yd, ri), rn(s * .3, -.9), rn(s * .3, -.9)); Wp.poly('disc', ring(yd, ri), [0, s, 0]);
+  for (let k = 0; k < spokes; k++) {
+    const t = k / spokes * 2 * Math.PI + .3, w0 = .34, w1 = .15, r0 = rimR * .22;
+    const f = [pt(ys, r0, t - w0), pt(ys, ri, t - w1), pt(ys, ri, t + w1), pt(ys, r0, t + w0)], bk = [pt(yd, r0, t - w0), pt(yd, ri, t - w1), pt(yd, ri, t + w1), pt(yd, r0, t + w0)];
+    Wp.poly('hub', f, [0, s, 0]);
+    Wp.poly('hub', [f[0], f[1], bk[1], bk[0]], [Math.sin(t - .25), s * .3, -Math.cos(t - .25)]); Wp.poly('hub', [f[3], f[2], bk[2], bk[3]], [-Math.sin(t + .25), s * .3, Math.cos(t + .25)]);
+  }
+  const c0 = ring(ys, rimR * .27), c1 = ring(yo + s * .2, rimR * .2); quads('hub', ring(yd, rimR * .27), c0, rn(0, 1), rn(0, 1)); quads('hub', c0, c1, rn(s * .6, .8), rn(s * .6, .8)); Wp.poly('hub', c1, [0, s, 0]);
   return Wp;
 }
 
 // ---- the fittings round a body: bumpers, grille, plate, lamps, mirrors, shut lines, strip, handles ----
 function fittings(B, type, P, L, W) {
-  const hw = W / 2, truck = type === 'truck', bus = type === 'bus', bot = P.bottom ?? 2;
+  const hw = W / 2, truck = type === 'truck', bus = type === 'bus', bot = P.bottom ?? 2, St = STYLE[type] || {};
   B.box('bumper', L / 2 - 1.2, 0, 3.2, W + .8, 2.5, 5.8); if (!truck) B.box('bumper', -L / 2 + 1.2, 0, 3.2, W + .8, 2.5, 5.8);
   const xf = L / 2 + .45, xr = -L / 2 - .45, [f0, f1, r0, r1] = P.lz;
-  B.poly('trim', [[xf, -W * .14, f0], [xf, W * .14, f0], [xf, W * .14, f1], [xf, -W * .14, f1]], [1, 0, 0]);
-  if (!truck) B.poly('plate', [[xr, -2.6, r0 + .1], [xr, 2.6, r0 + .1], [xr, 2.6, r1 - .1], [xr, -2.6, r1 - .1]], [-1, 0, 0]);
+  // a lamp: the lens set back in a chrome surround
+  const lamp = (mat, x, nx, ya, yb, z0, z1) => {
+    const y0 = Math.min(ya, yb), y1 = Math.max(ya, yb), e = .28, xi = x - nx * .22, N = [nx, 0, 0];
+    B.poly(mat, [[xi, y0 + e, z0 + e], [xi, y1 - e, z0 + e], [xi, y1 - e, z1 - e], [xi, y0 + e, z1 - e]], N);
+    for (const [a, b, c, d] of [[y0, y1, z0, z0 + e], [y0, y1, z1 - e, z1], [y0, y0 + e, z0 + e, z1 - e], [y1 - e, y1, z0 + e, z1 - e]]) B.poly('chrome', [[x, a, c], [x, b, c], [x, b, d], [x, a, d]], N);
+  };
+  // the grille: a dark recess with chrome bars across it
+  { const gw = W * .14, n = 3; B.poly('trim', [[xf - .2, -gw, f0], [xf - .2, gw, f0], [xf - .2, gw, f1], [xf - .2, -gw, f1]], [1, 0, 0]);
+    for (let k = 0; k < n; k++) { const z = f0 + (f1 - f0) * (k + .5) / n; B.poly('chrome', [[xf, -gw, z - .12], [xf, gw, z - .12], [xf, gw, z + .12], [xf, -gw, z + .12]], [1, 0, 0]); } }
+  if (!truck) { B.poly('chrome', [[xr, -2.9, r0 - .15], [xr, 2.9, r0 - .15], [xr, 2.9, r1 + .15], [xr, -2.9, r1 + .15]], [-1, 0, 0]); B.poly('plate', [[xr - .05, -2.6, r0 + .1], [xr - .05, 2.6, r0 + .1], [xr - .05, 2.6, r1 - .1], [xr - .05, -2.6, r1 - .1]], [-1, 0, 0]); }
   for (const s of [-1, 1]) {
-    B.poly('lamp_head', [[xf, s * W * .38, f0], [xf, s * W * .18, f0], [xf, s * W * .18, f1], [xf, s * W * .38, f1]], [1, 0, 0]);
-    if (!truck) B.poly('lamp_tail', [[xr, s * W * .42, r0], [xr, s * W * .22, r0], [xr, s * W * .22, r1], [xr, s * W * .42, r1]], [-1, 0, 0]);
+    lamp('lamp_head', xf, 1, s * W * .38, s * W * .18, f0, f1);
+    if (!truck) lamp('lamp_tail', xr, -1, s * W * .42, s * W * .22, r0, r1);
     const mz = bus ? 20 : P.belt; B.box(bus ? 'bumper' : 'paint', P.mirror * L, s * (hw + 1.1), 1.3, 1.9, mz + .9, mz + 2.4);
+  }
+  if (St.lightbar) { const z = (r0 + r1) / 2; B.poly('lamp_tail', [[xr, -W * .22, z - .22], [xr, W * .22, z - .22], [xr, W * .22, z + .22], [xr, -W * .22, z + .22]], [-1, 0, 0]); }
+  for (let k = 0; k < (St.exhausts || 0); k++) {   // tail pipes under the rear bumper
+    const y = St.exhausts === 1 ? -hw * .55 : (k ? 1 : -1) * hw * .5, rad = .62, x0 = -L / 2 - .1, x1 = -L / 2 - 1.05, z = 2.3, N = 10, ring = x => Array.from({ length: N }, (_, j) => { const t = j / N * 2 * Math.PI; return [x, y + Math.cos(t) * rad, z + Math.sin(t) * rad]; });
+    const A = ring(x0), C = ring(x1), nn = Array.from({ length: N }, (_, j) => { const t = j / N * 2 * Math.PI; return [0, Math.cos(t), Math.sin(t)]; });
+    for (let j = 0; j < N; j++) { const q = (j + 1) % N; B.poly('chrome', [A[j], A[q], C[q], C[j]], [nn[j], nn[q], nn[q], nn[j]]); }
+    B.poly('well', ring(x1 + .2).map(p => [p[0], y + (p[1] - y) * .8, z + (p[2] - z) * .8]), [-1, 0, 0]);
+  }
+  if (St.spoiler) {   // a lip wing on two stalks over the tail
+    const x0 = -L / 2 + .6, x1 = -L / 2 + 4.2, zd = P.pts[0][1] + (P.pts[1][1] - P.pts[0][1]) * .5, zt = zd + 2.1, w = hw * .84;
+    B.box('paint', (x0 + x1) / 2, 0, x1 - x0, w * 2, zt, zt + .45); for (const s of [-1, 1]) B.box('bumper', (x0 + x1) / 2 + .3, s * w * .7, 1.4, .5, zd - .6, zt);
   }
   if (bus) B.poly('sign', [[L / 2 + .5, -W * .3, 29.5], [L / 2 + .5, W * .3, 29.5], [L / 2 + .5, W * .3, 31.6], [L / 2 + .5, -W * .3, 31.6]], [1, 0, 0]);
   if (truck || bus) return;
@@ -155,7 +220,8 @@ function fittings(B, type, P, L, W) {
   for (const s of [-1, 1]) {
     const y = s * (hw + .07), S = [0, s, 0];
     for (const sx of cuts) B.poly('shade', [[sx - .2, y + s * .02, bot + 1.2], [sx + .2, y + s * .02, bot + 1.2], [sx + .2, y + s * .02, dz], [sx - .2, y + s * .02, dz]], S, .5);
-    B.poly('chrome', [[-L * .42, y + s * .03, P.belt - 2.6], [L * .42, y + s * .03, P.belt - 2.6], [L * .42, y + s * .03, P.belt - 2.1], [-L * .42, y + s * .03, P.belt - 2.1]], S);
+    { const a = P.axles[0] * L + P.wheel + ARCH + 1, b = P.axles[1] * L - P.wheel - ARCH - 1;   // the rubbing strip, between the arches
+      B.poly('chrome', [[a, y + s * .03, P.belt - 2.6], [b, y + s * .03, P.belt - 2.6], [b, y + s * .03, P.belt - 2.1], [a, y + s * .03, P.belt - 2.1]], S); }
     for (const hx of (type === 'compact' ? [cuts[1] + 2.4, cuts[2] + 2.4] : [cuts[1] + 2.4])) B.poly('bumper', [[hx, y + s * .05, P.belt - 1.6], [hx + 2.6, y + s * .05, P.belt - 1.6], [hx + 2.6, y + s * .05, P.belt - .9], [hx, y + s * .05, P.belt - .9]], S);
   }
 }
@@ -166,12 +232,14 @@ function cabinSpan(P, L) {
 }
 
 function vehicle(type) {
-  const P = PROFILES[type], sp = specOf({ type }), L = sp.length, W = sp.width, truck = type === 'truck';
-  const B = profileBody(P, L, truck ? W * .94 : W, { arches: !truck && type !== 'bus' });
+  const P = PROFILES[type], sp = specOf({ type }), L = sp.length, W = sp.width, truck = type === 'truck', St = STYLE[type] || {};
+  const B = profileBody(P, L, truck ? W * .94 : W);
   if (truck) { B.box('chassis', 0, 0, L * .98, W * .7, 3, 6.5); B.box('cargo', -L * .17, 0, L * .66, W * .96, 6.5, 40, 'cargo_top'); }
   fittings(B, type, P, L, W);
+  // the body narrows toward its ends, so the corners are not square in plan
+  if (St.nose) for (const p of B.prims.values()) for (let i = 0; i < p.pos.length; i += 3) { const t = (Math.abs(p.pos[i]) - .36 * L) / (.14 * L); if (t > 0) p.pos[i + 1] *= 1 - St.nose * Math.min(1, t) ** 2; }
   const parts = [B];
-  P.axles.forEach((ax, i) => { for (const s of [-1, 1]) parts.push(wheel(`wheel_${i}_${s < 0 ? 'l' : 'r'}`, ax * L, s, W / 2, P.wheel)); });
+  P.axles.forEach((ax, i) => { for (const s of [-1, 1]) parts.push(wheel(`wheel_${i}_${s < 0 ? 'l' : 'r'}`, ax * L, s, W / 2, P.wheel, St.spokes || 0)); });
   return parts;
 }
 
