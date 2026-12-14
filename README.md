@@ -1,6 +1,8 @@
-# Port Meridian v21.6
+# Port Meridian v21.7
 
-A procedurally generated, GTA III–style world in the browser, playable solo or with friends. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world, on the server and in every browser.
+A procedurally generated open world in the browser with a cyberpunk blackout story: the grid is down, and you bring the power back plant by plant. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world. The story is being built for solo play first; the multiplayer server is still included.
+
+**v21.7 — Clean-up.** Pull requests are now checked automatically, the repo carries its own project notes (`CLAUDE.md`) and the plan for more detailed models (`docs/DETAIL-PLAN.md`), and the last pieces of the software renderer are gone. One visible change: at night only vehicles that are being driven have their lamps lit.
 
 **v21.6 — Trees and buildings on the GPU.** Tree cards and their shadows are drawn as instances, and buildings are kept as meshes in graphics memory instead of being drawn polygon by polygon every frame, so standing in town is much lighter on the CPU. No gameplay changes.
 
@@ -139,7 +141,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v21.6` | Local image tags |
+| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v21.7` | Local image tags |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | Containers are `<prefix>-server` and `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Client and server ports (host mode listens on them directly) |
@@ -179,6 +181,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 - **From 20.0 to 20.1:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `41` (the furniture you walk round inside changed): client and server must both be 20.1. Nothing to clear.
 - **From 20.1 to 20.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `42` (a new aircraft, and vehicle speeds in snapshots are now whole units/s): client and server must both be 20.2. Nothing to clear.
 - **From 20.2 to 20.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only (smooth camera in flight); protocol still `42`. Nothing to clear.
+- **From 21.6 to 21.7:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `45` and generator `34` are unchanged, so servers, worlds and saves carry over. The server image now carries `ws` 8.23.0 (security fixes), so rebuild it too.
 - **From 21.5 to 21.6:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `45` and generator `34` are unchanged, so servers, worlds and saves carry over.
 - **From 21.4 to 21.5:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `45` and generator `34` are unchanged, so servers, worlds and saves carry over.
 - **From 21.3 to 21.4:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `45` and generator `34` are unchanged, so servers, worlds and saves carry over.
@@ -279,7 +282,7 @@ npm run dev                 # Vite client on :5173
 npm run check               # shared, client and server test suites
 ```
 
-`dev-tools/` has the rest (each file's header says how to run it): lint config, a story run-through (`story.mjs`), fixed-camera shots and their comparison between two builds (`camera-shots.mjs`, `shots-diff.py`), frame times (`perf.mjs`, `frames.py`) and the world-identity check (`world-sig.mjs`). The browser ones need Playwright and Chrome. `docs/RENDERER-DESIGN.md` is the plan for the renderer.
+`dev-tools/` has the rest (each file's header says how to run it): lint config, a story run-through (`story.mjs <port> <outDir>`), fixed-camera shots and their comparison between two builds (`camera-shots.mjs`, `shots-diff.py`), frame times (`perf.mjs`, `frames.py`) and the world-identity check (`world-sig.mjs`). The browser ones need Playwright and Chrome. `docs/RENDERER-DESIGN.md` is the plan the renderer work followed, and `docs/DETAIL-PLAN.md` is the plan for more detailed models. `CLAUDE.md` holds the project notes and working rules. Every pull request runs `npm run check` through `.github/workflows/check.yml`.
 
 The tests cover generator determinism (the starting city, and every piece whatever order it's built in), the endless world (places, routes between towns, unloading, terrain, countryside, tracks), physics replay, snapshots, the grid and campaign (missions, persistence, the hidden plot staying server-side), the relay puzzle, street props, pedestrians, weather, roofs, real scale, and the server's handshake, limits and persistence.
 

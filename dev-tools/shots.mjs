@@ -15,7 +15,7 @@ const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 const logs = [];
 page.on('console', m => { const t = m.text(); if (/error|warn|far|gl\]/i.test(t)) logs.push(m.type() + ': ' + t); });
 page.on('pageerror', e => logs.push('PAGEERROR ' + e.message));
-await page.goto(`http://localhost:${port}/?renderer=${process.env.RENDERER || 'gpu'}#seed=${process.env.SEED || 'harbor-falcon-42'}`);
+await page.goto(`http://localhost:${port}/#seed=${process.env.SEED || 'harbor-falcon-42'}`);
 await page.waitForFunction(() => window.__pm && document.getElementById('startButton'), null, { timeout: 120000 });
 await page.click('#startButton');
 await page.waitForTimeout(1500);

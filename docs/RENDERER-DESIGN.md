@@ -1,6 +1,6 @@
 # Renderer design: keep the static world on the GPU
 
-Status: **approved 2026-12-12; step 1 (the ground) is built in v21.4, step 2 (far towns) in v21.5**, the rest isn't yet. Measured on v21.3 plus the near-plane fix (`73ff828`).
+Status: **approved 2026-12-12; step 1 (the ground) is built in v21.4, step 2 (far towns) in v21.5, step 3 (trees and buildings) in v21.6.** What comes next is in `docs/DETAIL-PLAN.md`. Measured on v21.3 plus the near-plane fix (`73ff828`).
 
 ## The problem
 

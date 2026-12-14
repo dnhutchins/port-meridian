@@ -25,7 +25,7 @@ for (const s of SC) Object.assign(s, { scale: SCALE, sync: SYNC });
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: [...(process.env.PM_GPU ? ['--use-gl=angle', '--use-angle=gl-egl', '--enable-gpu'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']), '--ignore-gpu-blocklist', '--enable-webgl'] });
 const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
 page.on('pageerror', e => console.log('PAGEERROR', e.message));
-await page.goto(`http://localhost:${port}/?renderer=gpu#seed=harbor-falcon-42`);
+await page.goto(`http://localhost:${port}/#seed=harbor-falcon-42`);
 await page.waitForFunction(() => window.__pm && document.getElementById('startButton'), null, { timeout: 120000 });
 await page.click('#startButton');
 console.log('renderer:', await page.evaluate(() => { const g = document.createElement('canvas').getContext('webgl2'), e = g && g.getExtension('WEBGL_debug_renderer_info'); return e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : 'unknown'; }), 'scale', SCALE, SYNC ? 'sync' : 'no sync');

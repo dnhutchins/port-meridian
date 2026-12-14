@@ -10,7 +10,7 @@ const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bi
 const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
 p.on('pageerror', e => { process.exitCode = 1; console.log(port, 'PAGEERROR', e.message); });
 await p.addInitScript(() => { let s = 12345; Math.random = () => (s = (s * 16807) % 2147483647) / 2147483647; });
-await p.goto(`http://localhost:${port}/?renderer=gpu#seed=harbor-falcon-42`);
+await p.goto(`http://localhost:${port}/#seed=harbor-falcon-42`);
 await p.waitForFunction(() => window.__pm && document.getElementById('startButton'), null, { timeout: 120000 });
 await p.click('#startButton'); await p.waitForTimeout(1500);
 await p.addStyleTag({ content: '.ui>*{display:none!important}' });

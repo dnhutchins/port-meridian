@@ -1,6 +1,6 @@
 // WebGL2 rasterizer backend for the Port Meridian renderer.
-// The scene code still builds, culls and projects polygons; this module rasterizes
-// them on the GPU. Each fragment reconstructs its camera-relative world position from
+// The scene code builds and culls polygons, or hands over retained meshes and instances;
+// this module projects them in the vertex shader and rasterizes them on the GPU. Each fragment reconstructs its camera-relative world position from
 // depth, which gives per-pixel face normals (derivatives), tangent frames for normal
 // mapping (cotangent frame from UV derivatives), view vectors for specular and sky
 // reflections, and world-space macro variation that hides texture tiling.
@@ -668,7 +668,7 @@ export function createGLBackend(textureList) {
     const L = lists[layer][shadow ? 3 : glow ? 2 : opaque ? 0 : 1];
     L.ensure(3);
     const r = c8(R), g = c8(G), b = c8(Bc), a = opaque ? 255 : Math.max(0, Math.min(255, Math.round(alpha * 255)));
-    const li = t ? t.glIndex : 0, mode = t ? (t.proc ? 4 : t.cutout ? 2 : t.mips[0].e ? 3 : 1) : 0, sty = (t && t.proc ? t.sty : 0) | tone, ne = Math.max(0, Math.min(255, Math.round(nightE * 255))), em = Math.max(0, Math.min(255, emit | 0));
+    const li = t ? t.glIndex : 0, mode = t ? (t.proc ? 4 : t.cutout ? 2 : t.emit ? 3 : 1) : 0, sty = (t && t.proc ? t.sty : 0) | tone, ne = Math.max(0, Math.min(255, Math.round(nightE * 255))), em = Math.max(0, Math.min(255, emit | 0));
     put(L, A, r, g, b, a, li, mode, em, ne, bias, mat, sty, d0, d1); put(L, B, r, g, b, a, li, mode, em, ne, bias, mat, sty, d0, d1); put(L, C, r, g, b, a, li, mode, em, ne, bias, mat, sty, d0, d1);
     tris++;
   }
