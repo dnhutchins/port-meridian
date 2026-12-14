@@ -151,6 +151,72 @@ Real GPU (Intel HD 4600, 1600×900, frame time with a pixel read back each frame
 
 Sandbox, no GPU, at the starting car park with about a hundred vehicles in view. v21.8: drawing objects took 17 to 20 ms a frame with the built-in vehicles and about 10 ms with the models (1,564 model draws), while triangles sent rose from 126,000 to 271,000. v21.9: about 7 ms against 16 ms, with 2,556 model draws and about 840,000 triangles; a model is now 7,500 to 9,000 triangles and about 240 KB. Frame time on a real GPU is not measured, and the triangle count is where a weak GPU would feel it.
 
+## Step 5 (v21.10, proposed): textures on models, the two trucks, the pickup's bed
+
+Status: **proposed, not approved; nothing is built.** It is the next row of `docs/DETAIL-PLAN.md` ("Textures and trucks").
+
+### What it adds
+
+1. **Textures on models.** A model's surfaces can carry one of the game's own procedural materials (the 256×256 layers in `textures.js`: `metal`, `planks`, `concrete` …), with the same colour, bump, gloss and crevice maps the world uses.
+2. **The box truck and the tow truck as models,** the last two road vehicles still on the built-in drawing. Both have far models.
+3. **The pickup's open bed and shaped mirrors** on every car.
+
+### Textures: the game's materials, named in the file
+
+A model asks for a material of the game's library by name; it does not carry pictures.
+
+- **In the file:** a glTF material may carry `"extras": { "pmTexture": "metal" }`, and its primitives a `TEXCOORD_0`, in tiles (1.0 = one 256-texel tile). `extras` is glTF's own place for application data, so other viewers still open the file and show the base colour.
+- **Reader:** reads `TEXCOORD_0` and the name. An unknown name, or a textured material without coordinates, is noted and drawn untextured, as today.
+- **Vertex:** 20 → 24 bytes, the coordinates as two half floats (enough for ±2048 tiles at 1/1024 of a tile). Untextured models carry zeros.
+- **Drawing:** `MODEL_VS` passes the coordinates; the layer and the textured mode go in the primitive's uniforms. The fragment shader already has the textured path (colour times texture, bump from the material map with a tangent frame made from screen derivatives around the normal), and a model's normal is already the one it bends, so the shader gains no new branch. The far model drops textures: at 40 m a rib is under a pixel.
+
+Why not pictures in the file (`baseColorTexture` images):
+
+| | Game materials by name (proposed) | Pictures in the file |
+| --- | --- | --- |
+| Bytes | none; the layers already exist | a 256 PNG with bump and gloss ≈ 150 KB a material, per model |
+| Look | the same corrugated metal as the world's containers and roofs, bump and gloss included | colour only, unless normal and roughness maps are read too |
+| Code | the reader and one uniform | image decode, a texture per model, mipmaps, and a second sampler in the shader |
+| Hand-made models | must use the game's names | any file works |
+
+Pictures can come later, as their own step, when a hand-made model needs them. The reader keeps noting them meanwhile.
+
+### The box truck
+
+The built-in truck is a short cab with a raised roof and a tall corrugated box. As a model:
+
+- the cab lofted like the cars, with a flat windscreen, a deeper grille and bumper, steps under the door, a roof fairing;
+- the box as its own shape: corrugated `metal` on the sides and roof with ribs that run vertically, corner posts and a top rail, a roll-up door at the back with slats (`metal`, ribs across), a rear bumper bar, marker lamps along the top edge;
+- a chassis rail and fuel tank between the axles, mud flaps, dual rear wheels on the two rear axles (two tyres side by side on one node, so they roll as one);
+- the driver's door opens as on the cars; the built-in cabin is fitted inside the cab as on the cars.
+
+About 8,000 to 10,000 triangles near, about 1,500 far.
+
+### The tow truck
+
+- The same cab family, a shorter body.
+- The deck in diamond-plate metal. That is a new procedural material (`plate`), raised lozenges on steel, made in `textures.js` beside `metal`. The world can use it too (ramps, loading bays).
+- The headboard, the boom from deck to tail with its cable and hook, the toolboxes under the deck.
+- The light bar across the cab roof. The built-in drawing flashes it amber while the truck is on a call; the model needs the same, so a new material kind `beacon` is added: the game sets its glow each frame (on, off or flashing) as it does lamps. Without the kind the bar is drawn unlit.
+
+### The pickup's bed and the mirrors
+
+- **Open bed:** the flat cover becomes a bed: floor, inner walls with the wheel-arch humps, a tailgate with its own shut line and handle, a bed liner in a dark, rough material (a second new procedural material, `liner`, or `metal` darkened; the first is better looking, the second is free).
+- **Mirrors:** the boxes on every car become a housing on a short arm, lofted from four sections, with the glass face toward the back. About 80 triangles each against 24.
+
+### Costs and how they are checked
+
+- Triangles: the trucks are rare in traffic, so their count matters less than the cars'. Mirrors add about 100 triangles a car, the pickup's bed about 600.
+- Draws: textured primitives are separate draws (a primitive is one material). The truck gains two or three.
+- Checks, as before: the generator test (files match), reader tests (coordinates and names read; unknown names and missing coordinates fall back), model sheets from `model-shots.mjs` for the truck and tow truck (they are found near the start by type, like the cars), GPU frame time at the car park and on a road with trucks, the far models against the full ones at the switch distance.
+
+### Questions to settle before building
+
+1. Textures from the game's library by name (proposed) or pictures in the file.
+2. One release or two: textures and trucks first (v21.10), then the pickup's bed and mirrors (v21.11), or all together.
+3. The bed liner: a new `liner` material or darkened `metal`.
+4. The base: v21.9 is not on `main` yet. Branch v21.10 from the v21.9 branch now, or wait until v21.9 is merged.
+
 ## How each step is checked
 
 - **Picture:** `camera-shots.mjs` before and after, limit 0.1% of pixels. Anything above is looked at and either fixed or listed in the changelog as intended. Step 1 adds shots at dawn and dusk, during the light wave, and while moving.
