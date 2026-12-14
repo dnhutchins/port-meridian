@@ -1,5 +1,15 @@
 # Changelog
 
+## v21.11 — Open bed and mirrors
+
+Client only: the protocol (45) and the world (generator 34) are unchanged. Design: step 5 of `docs/RENDERER-DESIGN.md`.
+
+- **The pickup's bed is open**, as in the built-in drawing: a rim, inner walls and a floor in a new spray-on bed-liner material (`liner`, ribs along the floor), humps over the rear wheels, the back of the cab as its front wall, and a flat tailgate with a shut line and a handle. The distant model has the open bed too.
+- **Mirrors on every vehicle:** cars have a rounded housing in the body colour on a short arm, with the glass on the back; the bus and the trucks a tall mirror on two arms. The glass is a new shiny `mirror` material. About 100 triangles a car.
+- **Fixed: v21.10 made every model slower to draw on the GPU.** With one shader for textured and untextured parts, the driver kept the texture code for every model pixel: at the starting car park on an Intel HD 4600, 135 ms a frame against 120 in v21.9, with the same triangles and draws. Untextured parts now have their own program again, and only the trucks' box and deck use the textured one.
+- Measured on an Intel HD 4600 (1600×900, the starting car park): 120.2 ms a frame with the models against 121.2 in v21.9, with the new mirrors and bed (478,000 triangles against 470,000). The pickup is 7,693 triangles (8,161 in v21.10).
+- Known gaps: only the driver's door opens; the box truck's front marker lamps and side under-run guards are not modelled.
+
 ## v21.10 — Textures and trucks
 
 Client only: the protocol (45) and the world (generator 34) are unchanged. Design: step 5 of `docs/RENDERER-DESIGN.md` (agreed with two releases: this one, then the pickup's bed and mirrors in v21.11).

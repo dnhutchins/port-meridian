@@ -64,10 +64,12 @@ npm run check                   # shared, client and server tests
 - **No real brands and no copyrighted characters** in names, models or art.
 - **Determinism:** nothing in `packages/shared` may depend on time, random numbers without the seed, or the order chunks are built in. The shared tests enforce this.
 
-## State at v21.10
+## State at v21.11
 
 - Protocol 45, generator 34.
 - The deployed site may run an older version than `main`; it only changes when its images are rebuilt.
 - Story so far: the blackout start, restore-power missions, the relay puzzle, Harold and the Society of Watt (v21.2). Lessons and turn-based combat are on hold behind the detail work.
 - The seven generated vehicles are lofted, modern bodies (v21.9); their look is tuned in the `LOFT` table and `loftBody` in `dev-tools/make-models.mjs` (the trucks' cabs through `cabLoft`, their box and deck in `boxTruck` and `towTruck`), and judged from `dev-tools/model-shots.mjs`.
-- Next: v21.11, the pickup's open bed (a new `liner` material) and shaped mirrors on every car. See `docs/DETAIL-PLAN.md` and step 5 of `docs/RENDERER-DESIGN.md`.
+- The pickup has an open bed in `liner` and every vehicle shaped mirrors (v21.11).
+- Untextured and textured model parts are drawn with two programs (`MDP`, `MDT`): one shared program cost 15 ms a frame on an Intel HD 4600 (v21.11). Keep the untextured one free of the texture branch.
+- Next, per `docs/DETAIL-PLAN.md`: depth and sharper textures on near buildings and ground, then shadows and local lights, then people.
