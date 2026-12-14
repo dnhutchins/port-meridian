@@ -9,6 +9,10 @@
         "width": 0.84,
         "inset": 2.5,
         "rear": false
+      },
+      "far": {
+        "file": "compact-far.glb",
+        "from": 40
       }
     },
     "sport": {
@@ -18,6 +22,10 @@
         "width": 0.84,
         "inset": 2.5,
         "rear": false
+      },
+      "far": {
+        "file": "sport-far.glb",
+        "from": 40
       }
     },
     "pickup": {
@@ -27,6 +35,10 @@
         "width": 0.84,
         "inset": 2.5,
         "rear": false
+      },
+      "far": {
+        "file": "pickup-far.glb",
+        "from": 40
       }
     },
     "van": {
@@ -36,6 +48,10 @@
         "width": 0.84,
         "inset": 2.5,
         "rear": false
+      },
+      "far": {
+        "file": "van-far.glb",
+        "from": 40
       }
     },
     "bus": {
@@ -44,6 +60,10 @@
       "cabin": {
         "width": 0.93,
         "inset": 1.5
+      },
+      "far": {
+        "file": "bus-far.glb",
+        "from": 40
       }
     }
   }

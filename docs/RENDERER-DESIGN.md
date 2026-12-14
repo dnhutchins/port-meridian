@@ -58,7 +58,7 @@ Each step is a release that can ship alone. The old path stays behind a debug sw
 
 ## Step 4 (v21.8, v21.9): loaded models
 
-Status: **built in v21.8; the models were redesigned and gained steering and an opening door in v21.9.** The order was swapped against `docs/DETAIL-PLAN.md` as first written: the first model files came before, and in place of, moving the built-in cars to the GPU.
+Status: **built in v21.8; the models were redesigned and gained steering, an opening door and a simpler model for distant vehicles in v21.9.** The order was swapped against `docs/DETAIL-PLAN.md` as first written: the first model files came before, and in place of, moving the built-in cars to the GPU.
 
 ### Why the order changed
 
@@ -115,6 +115,21 @@ Names the game looks for:
 - The driver's door swings with the same angle the built-in drawing uses when someone gets in or out. `__pm.door = 1` holds every door open for review shots.
 - Up close (the built-in drawing's own distance test) the glass turns see-through and the built-in cabin and driver are drawn inside the model. `index.json` says how that cabin is fitted to a model whose body narrows: its width, how far its ends are drawn in, and whether the rear bench is drawn.
 
+### Distant vehicles: a simpler model (v21.9)
+
+Measured on a real GPU (Intel HD 4600, 1600×900, the starting car park): the v21.8 models made a frame about 9 ms faster than the built-in drawing, but the v21.9 bodies send 840,000 triangles there against 272,000 and gave all of that back (124 ms with models, 124 without, against 116 for v21.8). The JavaScript saving stayed; the GPU paid for the triangles. Most of them are on vehicles too far away for a shut line, a handle or a spoke to cover a pixel.
+
+So each vehicle gets a second file from the same generator, built from the same body at lower detail:
+
+- the loft gets about a quarter of the stations along the length and one row per control point instead of three, and the wheel arches four steps instead of twelve;
+- no shut lines, handles, aerial, tail pipes or grille bars; the plate, lamps, glass, sills and mirrors stay, since they still read at a distance;
+- 10-sided wheels with a plain hub disc in place of the alloy or steel wheel; their nodes keep the same names and centres, so they still roll and steer;
+- no separate door: the door only opens close up, where the full model is drawn.
+
+That is about 1,200 triangles a vehicle (1,800 for the bus) against 7,500 to 9,000. `index.json` names it per vehicle with the distance it takes over from, in metres (`"far": { "file": "compact-far.glb", "from": 40 }`). The game draws the full model when the vehicle is nearer than that, and always when the built-in cabin is drawn inside it (the see-through glass needs the full body), so the switch happens beyond the cabin's own distance for a vehicle in use. Past 105 m the built-in far shape takes over as before. `__pm.farModels = false` draws the full model at every distance for comparison. A missing far file just means the full model everywhere.
+
+A switch by distance can pop. It is placed where a vehicle is about 150 pixels long at 1600×900, and both models share the silhouette, colours and lamps; the shots below are the check.
+
 ### What stays on the built-in drawing
 
 - The box truck and the tow truck. The truck's load box is corrugated metal, which needs textures.
@@ -131,6 +146,8 @@ Names the game looks for:
 - No viewer page. `dev-tools/model-shots.mjs` shoots each model from four sides by day, at night, and beside the built-in drawing.
 
 ### Measured
+
+Real GPU (Intel HD 4600, 1600×900, frame time with a pixel read back each frame, middle of four runs), the starting car park: v21.8 models 116 ms against 125 with the built-in drawing; v21.9 with full detail at every distance 122 ms (849,000 triangles), with the far models 119 ms (469,000 triangles). Looking along the parked rows: v21.8 112 ms, v21.9 full detail 114 ms, with far models 108 ms. Many cars stand within 40 m of the starting spot, so there the far models take back about half of what the new bodies cost.
 
 Sandbox, no GPU, at the starting car park with about a hundred vehicles in view. v21.8: drawing objects took 17 to 20 ms a frame with the built-in vehicles and about 10 ms with the models (1,564 model draws), while triangles sent rose from 126,000 to 271,000. v21.9: about 7 ms against 16 ms, with 2,556 model draws and about 840,000 triangles; a model is now 7,500 to 9,000 triangles and about 240 KB. Frame time on a real GPU is not measured, and the triangle count is where a weak GPU would feel it.
 

@@ -2,7 +2,8 @@
 //   node dev-tools/model-shots.mjs <port> <outDir>
 // Needs `node dev-tools/serve-src.mjs . <port>` running. For each vehicle type with a model it finds the nearest
 // one in the starting city and shoots it from four sides by day, once at night, and once with the models off
-// (the built-in drawing, for comparison). Prints the drawing time for objects with the models on and off.
+// (the built-in drawing, for comparison), and from 45 m with the far model and with the full one
+// (far, far-full: the two should look alike). Prints the drawing time for objects with the models on and off.
 const { chromium } = await import(process.env.PLAYWRIGHT || 'playwright').catch(() => import('/opt/npm-tools/node_modules/playwright/index.mjs'));
 import fs from 'node:fs';
 const [port, out] = process.argv.slice(2);
@@ -32,13 +33,19 @@ for (const type of info.loaded) {
   await page.evaluate(() => { __pm.models = false; }); await settle(3); await shot('builtin');
   await page.evaluate(() => { __pm.models = true; __pm.sim.clock = 21.5 * 60; }); await look(v, .7, d, 13 + v.len * .1, -.16); await settle(8); await shot("night");
   await page.evaluate(() => { __pm.sim.clock = 13 * 60; }); await settle(6);
+  for (const [name, on] of [['far', true], ['far-full', false]]) {   // (v21.9) the far model takes over at 40 m
+    await page.evaluate(on => { __pm.farModels = on; }, on); await look(v, .7, 450, 30, -.06); await settle(3); await shot(name);
+  }
+  await page.evaluate(() => { __pm.farModels = true; });
   console.log(type, 'shot');
 }
 // drawing time for objects, models on and off, at the start (a car park full of vehicles)
 await page.evaluate(() => __pm.cam());
 const time = async on => { await page.evaluate(on => { __pm.models = on; }, on); await settle(8); return page.evaluate(() => { const r = __pm.perf.slice(-6); return { objects: r.reduce((a, q) => a + q.objects, 0) / r.length, draws: __pm.modelInfo.drawn, tris: __pm.tris }; }); };
 const a = await time(true), b = await time(false);
+await page.evaluate(() => { __pm.farModels = false; }); const f = await time(true); await page.evaluate(() => { __pm.farModels = true; });
 console.log(`objects per frame: models on ${a.objects.toFixed(2)} ms (${a.draws} model draws, ${a.tris | 0} triangles) · off ${b.objects.toFixed(2)} ms (${b.tris | 0} triangles)`);
+console.log(`  without far models: ${f.objects.toFixed(2)} ms (${f.tris | 0} triangles)`);
 // a graphics reset: the models must come back
 await page.evaluate(() => { __pm.models = true; __pm.loseContext(); }); await page.waitForTimeout(1500); await settle(10);
 const back = await page.evaluate(() => ({ lost: __pm.gfxLost, loaded: __pm.modelInfo.loaded.length, drawn: __pm.modelInfo.drawn }));
