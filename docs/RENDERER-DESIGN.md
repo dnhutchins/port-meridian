@@ -238,6 +238,9 @@ As proposed, with these differences and details:
 
 - **Sizes:** the pickup is 7,693 triangles near (8,161 in v21.10: the cover it loses is bigger than the bed) and 1,218 far; the cars gain about 100 each for their mirrors (compact 8,253, sport 7,873, van 7,624, bus 9,094, box truck 9,010, tow truck 6,752).
 - **Measured** (Intel HD 4600, 1600×900, the starting car park, player's view, middle frame time over two rounds): v21.9 121.2 ms, v21.11 120.2 ms, with 478,000 triangles against 470,000. The built-in drawing: 122.6 and 123.0 ms.
+### Headroom (v21.12)
+
+The cabin and its driver are still placed from the side profile (`cabinOf`), at a seat 10.6 below the profile's roof. The lofted roofs are rounded across and lower over the driver, who sits off-centre, so in the compact, the sport and the pickup the headrests and a tall driver's head came through by up to 1.5 units. A profile's `seat` entry now lowers the seat (`drop`: compact 1, pickup 1.8), thins the cushion (`cushion`: sport 0.9, from 1.4) or reclines the seat back and the driver's upper body about the hip (`recline`: sport 0.42 rad, the wheel 1.7 nearer and 0.4 lower). The vehicles' shapes did not change. `cars.test.mjs` measures the model roof straight above each front headrest and the tallest driver's head, as the game places them, and wants 0.1 clear.
 
 ## How each step is checked
 

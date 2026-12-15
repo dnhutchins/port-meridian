@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as W from '../../../packages/shared/src/world.js';
 import { PROFILES, doorSpan } from '../src/vehicle-shapes.js';   // (v21.8: the profiles moved out of game.js, shared with the model generator)
+import { readModel, MODEL_STRIDE } from '../src/gltf.js';
 
 // v18: road vehicles have a cabin you can see into, a driver's door that swings open, and the
 // people in them sit in the seat. The geometry comes from each vehicle's side profile.
@@ -31,6 +32,36 @@ test('cabins: every road vehicle seats its driver inside the body, head under th
   // the coupe sits low, the cabs high; a lower seat stretches the legs out further
   assert.ok(cabinOf('sport').seatZ < cabinOf('compact').seatZ && cabinOf('compact').seatZ < cabinOf('van').seatZ && cabinOf('van').seatZ < cabinOf('truck').seatZ);
   assert.ok(cabinOf('sport').shin > cabinOf('truck').shin);
+});
+
+// v21.12: the models' roofs are rounded and lower over the driver than the side profile, which put headrests and
+// heads through them. Every model's roof, straight above, must clear the tallest driver's head and each front
+// headrest, as the game places them (cabinOf, a reclined seat tilting both back).
+test('cabins: the model roof clears the headrests and the tallest driver\'s head', () => {
+  const dir = new URL('../public/models/', import.meta.url);
+  for (const type of ['compact', 'sport', 'pickup', 'van', 'truck', 'bus', 'tow']) {
+    const c = cabinOf(type), b = readFileSync(new URL(type + '.glb', dir)), m = readModel(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
+    const f = new Float32Array(m.verts), K = MODEL_STRIDE / 4, tris = [];
+    for (const p of m.parts) if (!p.name.startsWith('wheel')) for (const q of p.prims) for (let t = q.first; t < q.first + q.count; t += 3) tris.push([0, 1, 2].map(k => [0, 1, 2].map(j => f[m.idx[t + k] * K + j] + p.origin[j])));
+    // the lowest surface above z0 straight over (x, y)
+    const roofAt = (x, y, z0) => { let best = Infinity; for (const [A, B, C] of tris) { const d = (B[1] - C[1]) * (A[0] - C[0]) + (C[0] - B[0]) * (A[1] - C[1]); if (Math.abs(d) < 1e-9) continue;
+      const l1 = ((B[1] - C[1]) * (x - C[0]) + (C[0] - B[0]) * (y - C[1])) / d, l2 = ((C[1] - A[1]) * (x - C[0]) + (A[0] - C[0]) * (y - C[1])) / d, l3 = 1 - l1 - l2;
+      if (l1 < -1e-6 || l2 < -1e-6 || l3 < -1e-6) continue; const z = l1 * A[2] + l2 * B[2] + l3 * C[2]; if (z > z0 && z < best) best = z; } return best; };
+    const lowest = (xs, ys, z0) => Math.min(...xs.flatMap(x => ys.map(y => roofAt(x, y, z0))));
+    const r = c.recline || 0, cr = Math.cos(r), sr = Math.sin(r), up = c.seatZ + 5;
+    // the head (drawHero): its centre in the figure's units, leaned and reclined about the hip, then scaled
+    const sc = 1.05, VS = .86, lean = -1.3, hx = .15, hz = 18.24, fx = hx + lean * (hz - 9) / 9, d = hz - 9;
+    const gx = fx * cr - d * sr, gz = 9 + fx * sr + d * cr, cx = c.hipX + gx * VS * sc, top = c.hipZ - 9.4 * VS * sc + gz * VS * sc + 1.44 * sc;
+    const overHead = lowest([cx - 1.28 * sc, cx, cx + 1.28 * sc], [c.drvY - 1.1 * sc, c.drvY, c.drvY + 1.1 * sc], up);
+    assert.ok(overHead - top >= .1, `${type}: the roof clears the tallest driver's head (${(overHead - top).toFixed(2)})`);
+    // the headrests: 1.3 thick, 0.55 of the seat's width, their top 10.4 above the seat (tilted back with a recline)
+    const w = (c.L < 70 ? 5.2 : 5.6) * .55, seats = c.L < 70 ? [c.drvY, -c.drvY] : [c.drvY];
+    const corners = r ? [-.65, .65].map(s => [c.hipX - 3.1 + s * cr - 9.8 * sr, c.seatZ + .6 + s * sr + 9.8 * cr]) : [[c.hipX - 3.85, c.seatZ + 10.4], [c.hipX - 2.55, c.seatZ + 10.4]];
+    for (const y of seats) for (const [x, z] of corners) {
+      const over = lowest([x], [y - w / 2, y, y + w / 2], up);
+      assert.ok(over - z >= .1, `${type}: the roof clears the headrest (${(over - z).toFixed(2)})`);
+    }
+  }
 });
 
 test('the door opens and shuts again with getting in and out', () => {
