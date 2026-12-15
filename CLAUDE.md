@@ -32,7 +32,7 @@ A browser game in plain JavaScript: a procedurally generated open world (WebGL2)
 - Seven road vehicles are drawn from loaded model files when near (v21.8; the box truck and tow truck since v21.10), with per-pixel light, steering front wheels and an opening driver's door (v21.9), and a simpler model of each beyond 40 m (`<type>-far.glb`); the built-in drawing remains for the far shape, aircraft and as the fallback.
 - A model's material can name one of the game's own materials (`extras.pmTexture` in the file, `TEXCOORD_0` in tiles; v21.10): the truck's box is `metal`, the tow truck's deck `plate`. Model files carry no pictures.
 - People, props, near trees and building extras are still rebuilt polygon by polygon every frame.
-- Debug switches on `window.__pm` turn each retained path off for comparison: `meshes`, `farInst`, `treeInst`, `bldMeshes`, `models`, `farModels`.
+- Debug switches on `window.__pm` turn each retained path off for comparison: `meshes`, `farInst`, `treeInst`, `bldMeshes`, `models`, `farModels`. Setting `deep` also rebuilds every building mesh. `__pm.meshCheck()` (v21.16) compares every building mesh on the GPU with a fresh pack.
 
 ## Checking a change
 
