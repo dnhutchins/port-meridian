@@ -1,5 +1,11 @@
 # Changelog
 
+## v21.17 — The game keeps running out of focus
+
+Client only: the protocol (45), the world (generator 34) and the model files are unchanged. Builds on v21.16.
+
+- **Changed:** switching away from the game (the developer console, another window) no longer pauses it. It lets go of the mouse and of any keys held down, and keeps running, so a flight can be left on screen. Only ESC pauses. A hidden tab still stops drawing, as browsers do, and picks up without a jump.
+
 ## v21.16 — Clouds that stay in the sky
 
 Client only: the protocol (45), the world (generator 34) and the model files are unchanged. Builds on v21.15.
