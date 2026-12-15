@@ -1,5 +1,12 @@
 # Changelog
 
+## v21.15 — No more slivers from awnings
+
+Client only: the protocol (45), the world (generator 34) and the model files are unchanged.
+
+- **Fixed:** grey sheets and long pale streaks that pointed toward the middle of the screen and stayed while you stood still. They came from shop awnings in the building meshes (since v21.6). Each awning hides its top or its underside depending on which side of it the camera is, and the shader decided that at each corner separately, with the awning's tilt stored in two bytes. With the camera within a few centimetres of an awning's plane (carried on, it crosses the pavement at eye height and rises behind the building), some corners were hidden and the rest stretched out toward the screen's middle. Each polygon now carries where its plane lies, and all its corners decide from the same numbers.
+- Building meshes take 4 more bytes a vertex (56).
+
 ## v21.14 — Window depth
 
 Client only: the protocol (45), the world (generator 34) and the model files are unchanged. Design: step 6 of `docs/RENDERER-DESIGN.md`.

@@ -56,7 +56,7 @@ const float DEEP_R=${DEEP_R.toFixed(1)};
 // here: near detail within 1500, the lit version at night with the grid up (uObj.x), and the screen door
 // that fades a building out toward the drawing distance (uObj.y), a house into its block and a small parcel
 // building out early, all times the unit's fade-on (uObj.z).
-layout(location=13) in vec2 aObj; layout(location=14) in vec4 aTag;
+layout(location=13) in vec2 aObj; layout(location=14) in vec4 aTag; layout(location=15) in float aSide;
 uniform vec4 uObj; uniform vec4 uHide;
 #endif
 void main(){
@@ -70,8 +70,8 @@ void main(){
     int fc=int(aTag.y+0.5);   // seen from one side only: the rake boards of a gable end (1-4), an awning's top and underside (5, 6)
     if(fc>=5){ vec2 e=aTag.zw*(2.0/255.0)-1.0; vec3 fn=vec3(e,1.0-abs(e.x)-abs(e.y));
       if(fn.z<0.0) fn.xy=(1.0-abs(fn.yx))*vec2(fn.x>=0.0?1.0:-1.0,fn.y>=0.0?1.0:-1.0);
-      if(dot(-p,fn)<=0.0) hide=true; }   // the camera's side of the plane: the same at every corner, so whole polygons go
-    else if(fc>0){ vec2 fn=fc==1?vec2(1.0,0.0):fc==2?vec2(-1.0,0.0):fc==3?vec2(0.0,1.0):vec2(0.0,-1.0); if(dot(-p.xy,fn)<=0.0) hide=true; }
+      if(-dot(uOff,fn)-aSide<=0.0) hide=true; }   // the camera's side of the plane (v21.15: from the polygon's offset aSide, the same at every corner, so whole polygons go)
+    else if(fc>0){ vec2 fn=fc==1?vec2(1.0,0.0):fc==2?vec2(-1.0,0.0):fc==3?vec2(0.0,1.0):vec2(0.0,-1.0); if(-dot(uOff.xy,fn)-aSide<=0.0) hide=true; }
     float k;
     if((t&32)!=0){ float lim=(t&64)!=0?1500.0:2400.0; k=uObj.z*(1.0-smoothstep(lim-300.0,lim,dc)); }
     else{ k=uObj.z*(1.0-smoothstep(uObj.y-900.0,uObj.y-100.0,dc)); if((t&16)!=0) k*=1.0-smoothstep(2688.0,3200.0,dc); }
@@ -723,7 +723,7 @@ export function createGLBackend(textureList) {
     gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferData(gl.ARRAY_BUFFER, m.verts, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.idx, gl.STATIC_DRAW);
     for (const [loc, n, type, norm, off] of [[0, 3, gl.FLOAT, false, 0], [2, 2, gl.FLOAT, false, 12], [3, 4, gl.UNSIGNED_BYTE, true, 20], [4, 4, gl.UNSIGNED_BYTE, true, 24], [6, 4, gl.UNSIGNED_BYTE, true, 28], [1, 4, gl.BYTE, true, 32], [5, 1, gl.FLOAT, false, 36]]) { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, type, norm, S, off); }
-    if (obj) { gl.enableVertexAttribArray(13); gl.vertexAttribPointer(13, 2, gl.FLOAT, false, S, 40); gl.enableVertexAttribArray(14); gl.vertexAttribPointer(14, 4, gl.UNSIGNED_BYTE, false, S, 48); }
+    if (obj) { gl.enableVertexAttribArray(13); gl.vertexAttribPointer(13, 2, gl.FLOAT, false, S, 40); gl.enableVertexAttribArray(14); gl.vertexAttribPointer(14, 4, gl.UNSIGNED_BYTE, false, S, 48); gl.enableVertexAttribArray(15); gl.vertexAttribPointer(15, 1, gl.FLOAT, false, S, 52); }
     gl.bindVertexArray(null);
     const bytes = m.verts.byteLength + m.idx.byteLength; pool.n++; pool.bytes += bytes;
     return { vao, vbo, ibo, bytes, opaque: m.opaque, trans: m.trans, ox: m.ox, oy: m.oy, box: m.box, wide: m.idx.BYTES_PER_ELEMENT === 4 };

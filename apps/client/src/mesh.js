@@ -3,8 +3,10 @@
 // Positions are relative to the mesh's own corner (ox, oy), so float32 stays exact however far out it
 // lies. Sun shading isn't baked in: a vertex carries its normal and the shader applies shadeN's formula.
 export const MESH_STRIDE = 40;   // pos 3f · uv 2f · colour 4u8 · layer/mode/emit/night 4u8 · material/style·tone/door 4u8 · normal 4i8 (x, y, z, w = 127 for not shaded) · bias f
-// (v21.6) a building mesh's vertices add the building's centre (2f, from the mesh's corner) and its tag (4u8, see OBJ_*)
-export const MESH_OBJ_STRIDE = 52;
+// (v21.6) a building mesh's vertices add the building's centre (2f, from the mesh's corner) and its tag (4u8, see OBJ_*);
+// (v21.15) and, for a polygon seen from one side only, where its plane lies (1f: the plane's offset along the normal the
+// shader reads, from the mesh's corner), the same at every corner, so that the shader decides the side once per polygon
+export const MESH_OBJ_STRIDE = 56;
 // points, colour, mul, tex, bias, su, sv, ou, ov, emitMul, state (emit | tone << 8 | material << 16), tag (see packMesh)
 export const REC_SLOTS = 12;
 // A building mesh holds every version of its buildings, and the shader shows the right one (gl-renderer MESH_OBJ):
@@ -22,6 +24,12 @@ function planeOct(pts, up) {
   if (z < 0) { const pu = u; u = (1 - Math.abs(v)) * (pu >= 0 ? 1 : -1); v = (1 - Math.abs(pu)) * (v >= 0 ? 1 : -1); }
   return [Math.round((u * .5 + .5) * 255), Math.round((v * .5 + .5) * 255)];
 }
+// the normal the shader reads back from planeOct's two bytes (gl-renderer MESH_OBJ), so a polygon's offset uses the same
+export function octNormal(b0, b1) {
+  const ex = b0 * (2 / 255) - 1, ey = b1 * (2 / 255) - 1, z = 1 - Math.abs(ex) - Math.abs(ey);
+  return z < 0 ? [(1 - Math.abs(ey)) * (ex >= 0 ? 1 : -1), (1 - Math.abs(ex)) * (ey >= 0 ? 1 : -1), z] : [ex, ey, z];
+}
+const FACE_AXES = [null, [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]];
 // a normal is four signed bytes, read normalized: x, y, z, and w = 1 (127) for not shaded
 const n8 = v => Math.round(Math.max(-1, Math.min(1, v)) * 127) & 255;
 // rec: the recording. A negative mul is -(k+1): shade with the k-th normal in normals (x,y,z triples), times
@@ -48,6 +56,15 @@ export function packMesh(rec, normals, ox, oy, parse, factors = null, objs = nul
     const c8 = q => Math.max(0, Math.min(255, Math.round(q * k))), mode = tex ? (tex.proc ? 4 : tex.cutout ? 2 : tex.emit ? 3 : 1) : 0;
     const tr = trans(i), a = tr ? Math.round(col[3] * 255) : 255, r = c8(col[0]), g = c8(col[1]), b = c8(col[2]), ne = tex ? Math.max(0, Math.min(255, Math.round(rec[i + 9] * 255))) : 0, base = v;
     const st = rec[i + 10] | 0, sty = (tex && tex.proc ? tex.sty : 0) | (st >> 8 & 255), tag = rec[i + 11] | 0, ob0 = objs ? objs[tag >> 8] : null, face = tag >> 4 & 7, po = ob0 && face >= 5 ? planeOct(pts, face === 5) : null;
+    // (v21.15) one-sided: the plane's offset along the normal the shader uses, at the polygon's centre. Deciding the side
+    // from each corner's own position split a polygon whose plane the camera was within a few centimetres of (the normal
+    // is two bytes, not exact): the hidden corners went behind the camera and the rest drew a sheet out to the middle
+    let side = 0;
+    if (ob0 && face) {
+      const fn = po ? octNormal(po[0], po[1]) : FACE_AXES[face] || [0, 0, 0];
+      let sx = 0, sy = 0, sz = 0; for (const p of pts) { sx += p.x - ox; sy += p.y - oy; sz += p.z; }
+      side = (sx * fn[0] + sy * fn[1] + sz * fn[2]) / n;
+    }
     for (const p of pts) {
       const o = v * FW, ob = v * S, x = p.x - ox, y = p.y - oy;
       f[o] = x; f[o + 1] = y; f[o + 2] = p.z;
@@ -57,7 +74,7 @@ export function packMesh(rec, normals, ox, oy, parse, factors = null, objs = nul
       u8[ob + 24] = tex ? tex.glIndex : 0; u8[ob + 25] = mode; u8[ob + 26] = st & 255; u8[ob + 27] = ne;
       u8[ob + 28] = st >> 16 & 255; u8[ob + 29] = sty;
       u32[o + 8] = nrm; f[o + 9] = rec[i + 4];
-      if (ob0) { f[o + 10] = ob0.cx - ox; f[o + 11] = ob0.cy - oy; u8[ob + 48] = (tag & 15) | ob0.flags | (tag & OBJ_DEEP); u8[ob + 49] = face; if (po) { u8[ob + 50] = po[0]; u8[ob + 51] = po[1]; } }
+      if (ob0) { f[o + 10] = ob0.cx - ox; f[o + 11] = ob0.cy - oy; u8[ob + 48] = (tag & 15) | ob0.flags | (tag & OBJ_DEEP); u8[ob + 49] = face; if (po) { u8[ob + 50] = po[0]; u8[ob + 51] = po[1]; } f[o + 13] = side; }
       v++;
     }
     for (let t = 1; t < n - 1; t++) { if (tr) { idx[it++] = base; idx[it++] = base + t; idx[it++] = base + t + 1; } else { idx[io++] = base; idx[io++] = base + t; idx[io++] = base + t + 1; } }
