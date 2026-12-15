@@ -285,6 +285,36 @@ Status: **agreed 2026-12-14 (decisions at the end of this section).** The next r
 - **Checked:** the far view changes 0.03% of pixels. The near ground is 1 to 3% darker on average (the added bump turns its surface a little from the light); its colours are unchanged.
 - **Measured** (Intel HD 4600, 1600×900, middle frame time over two rounds, off against on): the car park at eye height 117.6 against 119.9 ms, a garden lawn 97.5 against 100.1 ms, the player's view at the start 118.8 against 122.1 ms. About 2.5 ms, 2 to 3% of a frame, for the near ground's pixels.
 
+### v21.14: the budget, measured, and how to build it
+
+Measured 2026-12-14 (seed `harbor-falcon-42`), buildings within 150 m:
+
+| Where | Buildings | Windows, all floors | Triangles at 30 a window | Lowest three floors |
+| --- | --- | --- | --- | --- |
+| The start | 15 | 2,048 | about 59,000 | about 44,000 |
+| Downtown, at the tallest tower | 53 | 32,696 (20,612 of them tower curtain wall) | about 675,000 | about 223,000 |
+
+A street-level frame is 120,000 to 480,000 triangles today. Every window downtown would more than double it, and the near meshes would take about ten times as long to record.
+
+A recess needs a hole: the painted wall would otherwise stand in front of glass set back behind it. Three ways:
+
+- **A. Cut walls, recorded:** within 150 m `facadeSection` draws each floor's wall as piers and spandrels around the windows, and each window as reveals, set-back glass, sill and frame. It goes into the near chunk meshes like everything else there, and the old drawing gets it for free. The cost is triangles and recording time, so it is limited to the lowest three floors (and a tower's lowest two); above them the painted windows stay. About 44,000 triangles at the start, 223,000 downtown.
+- **B. Instances, with the shader cutting the holes:** each window is an instance of one of four small window meshes (sash, house, shed band, curtain-wall cell), drawn for walls within about 80 m; the wall's pixel shader drops its own pixels inside a window's rectangle (from the facade layout, as the far facade already works it out) at the same distance. All floors, little memory, quick to build. But a shader that can drop pixels stops the GPU from skipping hidden pixels early for every building it draws (a known weakness of this machine's GPU), and the two distance tests must agree to the pixel. Riskier; it has to be prototyped and timed before it can be judged.
+- **C. As A on every floor:** about 675,000 triangles downtown; ruled out unless A's cost turns out small.
+
+Recommended: **A**, the lowest three floors, timed on the HD 4600; if it costs little, a later release can go higher or try B.
+
+Decided 2026-12-14: **A**, the lowest three floors (a tower's lowest two) within 150 m, painted windows above; the change between them is acceptable if the frames and sills keep the painted ones' outline and colour.
+
+### As built (v21.14)
+
+- **`deepWall`** (game.js, beside `facadeSection`) draws the lowest floors of a near wall: strips under and over the openings and piers between them, all with the facade texture at its own coordinates; each opening's four reveals (plain, the wall's colour a shade darker); the window set back (brick 22 cm, house 16, shed 15) with the facade texture over the same rectangle, so the painted window (curtains, bars, its light at night) becomes the glass; and a sill standing out 6 to 8 cm with the painted sill's texels. Positions come from the texture's cells (64 texels a bay, 64 a floor, bays fitted by `bayFit`), and `facade-depth.test.mjs` holds the openings to the textures' own constants. A tower's curtain wall stays flush; mullion fins (12 cm) and a spandrel ledge (6 cm) stand out from it. An opening too near the wall's chamfered end stays painted. Faces across the wall or level take their depth into their texture coordinates.
+- **A closer ring than planned:** at 150 m the depth cost 11 ms a frame downtown. It is now shown only within `DEEP_R` (70 m) of the building's centre. A building mesh records both the depth (`OBJ_NEAR|OBJ_DEEP`) and the flat painted wall of the same floors (`OBJ_FAR|OBJ_DEEP`), and the vertex shader shows one or the other by distance; drawn the old way, the same distance picks one. `OBJ_DEEP` is bit 128 of the tag's first byte, above the facing bits.
+- **Switches:** `__pm.deep` (the chunks record again); `__pm.bldTodo` counts the chunk meshes still to record.
+- **Measured** (Intel HD 4600, GPU clock pinned at 1000 MHz, on and off alternated five times a page, two pages, the middle of the paired differences): a downtown street by the tallest tower about 7.6 ms at 1600×900 (6.4 at 800×450), about 1 ms at the start. Triangles in the meshes: downtown 127,000 to 221,000 (about 22,000 of them shown, within the ring), the start 470,000 to 490,000. Recording the near meshes takes twice as many frames (downtown 54 to 100 at 3 ms each).
+- **Not understood:** the cost hardly changes with resolution and carrying the depth hidden costs nothing (about 0.6 ms, within the noise); the reveals and sills carry most of it (without them 1.8 ms), and their texture coordinates are not the cause. Shipped as it is (decided 2026-12-14: insignificant on a current GPU); to look into if it matters on a real client.
+- **Not done:** the wall between the windows keeps the facade texture's resolution (15 texels a metre); lit windows at night on the set-back glass were not seen (the city was dark in the shots).
+
 ## How each step is checked
 
 - **Picture:** `camera-shots.mjs` before and after, limit 0.1% of pixels. Anything above is looked at and either fixed or listed in the changelog as intended. Step 1 adds shots at dawn and dusk, during the light wave, and while moving.

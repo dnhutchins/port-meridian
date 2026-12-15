@@ -10,6 +10,9 @@ export const REC_SLOTS = 12;
 // A building mesh holds every version of its buildings, and the shader shows the right one (gl-renderer MESH_OBJ):
 export const OBJ_NEAR = 1, OBJ_FAR = 2, OBJ_DAY = 4, OBJ_NIGHT = 8;   // near only (in 1500), far only, day only (not lit), lit only
 export const OBJ_HOUSE = 16, OBJ_PART = 32, OBJ_SMALL = 64;           // how the building fades: a house gives way to its block; a parcel building drops out (a small one sooner)
+// (v21.14) OBJ_DEEP with OBJ_NEAR: a window's depth, shown only within DEEP_R of the building's centre; with OBJ_FAR:
+// the flat painted wall it replaces, shown from DEEP_R out to 1500 (in the tag it sits above the facing bits)
+export const OBJ_DEEP = 128, DEEP_R = 700;
 // a polygon's plane normal (Newell), turned to the side it is seen from (up: z >= 0), octahedral in two bytes
 function planeOct(pts, up) {
   let x = 0, y = 0, z = 0;
@@ -54,7 +57,7 @@ export function packMesh(rec, normals, ox, oy, parse, factors = null, objs = nul
       u8[ob + 24] = tex ? tex.glIndex : 0; u8[ob + 25] = mode; u8[ob + 26] = st & 255; u8[ob + 27] = ne;
       u8[ob + 28] = st >> 16 & 255; u8[ob + 29] = sty;
       u32[o + 8] = nrm; f[o + 9] = rec[i + 4];
-      if (ob0) { f[o + 10] = ob0.cx - ox; f[o + 11] = ob0.cy - oy; u8[ob + 48] = (tag & 15) | ob0.flags; u8[ob + 49] = face; if (po) { u8[ob + 50] = po[0]; u8[ob + 51] = po[1]; } }
+      if (ob0) { f[o + 10] = ob0.cx - ox; f[o + 11] = ob0.cy - oy; u8[ob + 48] = (tag & 15) | ob0.flags | (tag & OBJ_DEEP); u8[ob + 49] = face; if (po) { u8[ob + 50] = po[0]; u8[ob + 51] = po[1]; } }
       v++;
     }
     for (let t = 1; t < n - 1; t++) { if (tr) { idx[it++] = base; idx[it++] = base + t; idx[it++] = base + t + 1; } else { idx[io++] = base; idx[io++] = base + t; idx[io++] = base + t + 1; } }

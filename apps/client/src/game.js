@@ -22,7 +22,7 @@ import { createNetClient, httpEndpoint } from './net.js';
 import { createRadioController, RADIO_STATIONS } from './audio/radio.js';
 import { createSfx } from './audio/sfx.js';
 import { createGLBackend } from './gl-renderer.js';
-import { packMesh, REC_SLOTS, OBJ_NEAR, OBJ_FAR, OBJ_DAY, OBJ_NIGHT, OBJ_HOUSE, OBJ_PART, OBJ_SMALL } from './mesh.js';
+import { packMesh, REC_SLOTS, OBJ_NEAR, OBJ_FAR, OBJ_DAY, OBJ_NIGHT, OBJ_HOUSE, OBJ_PART, OBJ_SMALL, OBJ_DEEP, DEEP_R } from './mesh.js';
 import { createGroundChunks, CHUNK } from './ground-chunks.js';
 import { buildMaterials } from './textures.js';
 import { PROFILES, doorSpan } from './vehicle-shapes.js';
@@ -2176,6 +2176,86 @@ function buildingStyle(b){
 // instead of being cut off anywhere.
 const BAY1=BAY/4,baysOf=L=>Math.max(1,Math.round(L/BAY1)),bayFit=L=>16*baysOf(L)/Math.max(L,1);
 const UNIT_SIGNS=['#e0355f','#19c9e8','#ffb23e','#39d98a','#9b6bff','#ff6a3a','#19e0b4','#ff2bd6'],NEON_TONES=[8,5,1,7,6,1,7,8];   // (v21.1 neon noir) the fascia colours and the light tone each one casts at night
+// ---- depth at the windows of the lowest floors (v21.14) ----------------------------------------------------
+// Near (within 1500) the lowest three floors of a wall (a tower's two) are cut round real openings where the
+// facade texture paints its windows: piers and strips of wall, four reveals, the window set back with the
+// painted one mapped onto it (curtains, bars and night lights carry over) and a projecting sill. A tower's
+// curtain wall stays flush; its mullions and spandrels stand out from it. Positions are in the texture's own
+// cells (64 texels a bay, 64 a floor), so the real windows sit exactly on the painted ones above and afar.
+// Only within DEEP_R of the building's centre: a mesh records the depth (OBJ_NEAR|OBJ_DEEP) and the flat painted
+// wall of the same floors (OBJ_FAR|OBJ_DEEP), and its shader shows one or the other; drawn the old way, the
+// same distance picks one here.
+const DEEP={
+  brick:{floors:3,open:[[9,29],[36,56]],y:[15,54],depth:2.2,sill:[-2,2,12,15,.8]},
+  house:{floors:3,open:[[23,41]],y:[18,49],depth:1.6,sill:[-2,2,15,17,.6]},
+  shed:{floors:3,open:[[6,58]],y:[40,55],depth:1.5,sill:null},
+  tower:{floors:2,fins:[0,2,1.2],span:[0,17,.6]},
+};
+const deepStyleOf=ftex=>ftex===T.facadeBrick?DEEP.brick:ftex===T.facadeHouse?DEEP.house:ftex===T.facadeIndustrial?DEEP.shed:ftex===T.facadeTower?DEEP.tower:null;
+// draws the wall from zf up to the top of the deep floors; returns where the plain wall resumes
+function deepWall(b,D,c,P0,ux,uy,nx,ny,u0,u1,Lf,floorH,zf,z1,col,mul,ftex,fsu,fsv,emitMul){
+  const base=b.base,f0=Math.ceil((zf-base)/floorH-1e-6),f1=Math.min(D.floors,Math.floor((z1-base)/floorH+1e-6));
+  if(f1<=f0)return zf;
+  const rec=camFree&&recTag,tag0=recTag;
+  if(!rec&&Math.hypot(b.x+b.w/2-c.x,b.y+b.h/2-c.y)>=DEEP_R)return zf;
+  const nb=baysOf(Lf),bw=Lf/nb,U=t=>t/64*bw,Vz=(f,t)=>base+(f+t/64)*floorH,ou=b.fou,ov=b.fov;
+  const at=(u,z,o=0)=>({x:P0.x+ux*(u-u0)+nx*o,y:P0.y+uy*(u-u0)+ny*o,z,u,v:z-base});
+  // faces across the wall (u fixed) or level (z fixed) take their depth into that coordinate, so no face has its texture squeezed to a line
+  const atU=(u,z,o=0)=>({...at(u,z,o),u:u-o}),atV=(u,z,o=0,v)=>({...at(u,z,o),v:(v??z-base)-o});
+  const quad=(A,B,C,Dd,m,tex=ftex)=>worldPolyT([A,B,C,Dd],col,m,tex,0,fsu,fsv,ou,ov,emitMul);
+  const seen=(px,py,pz,qx,qy,qz)=>camFree||(c.x-px)*qx+(c.y-py)*qy+(c.z-pz)*qz>0;
+  const rev=rgbaColor(shade(b.color,.82)),zs=Vz(f0,0),zTop=Vz(f1,0);
+  toneLevel=lightToneOf(b);
+  if(rec){recTag=(tag0&~3)|OBJ_FAR|OBJ_DEEP;quad(at(u0,zf),at(u1,zf),at(u1,zTop),at(u0,zTop),mul);recTag=(tag0&~3)|OBJ_NEAR|OBJ_DEEP;}   // the flat wall, for farther off
+  if(zs>zf+.01)quad(at(u0,zf),at(u1,zf),at(u1,zs),at(u0,zs),mul);   // a part floor under the first deep one (over a shopfront)
+  for(let f=f0;f<f1;f++){
+    const z0=Vz(f,0),z9=Vz(f+1,0);
+    if(D.fins){   // a tower: the curtain wall flush, a spandrel ledge and mullion fins standing out from it
+      quad(at(u0,z0),at(u1,z0),at(u1,z9),at(u0,z9),mul);
+      const[sa,sb,so]=D.span,za=Vz(f,sa),zb=Vz(f,sb);
+      quad(at(u0,za,so),at(u1,za,so),at(u1,zb,so),at(u0,zb,so),mul);
+      if(seen(P0.x,P0.y,zb,0,0,1))fp([at(u0,zb),at(u1,zb),at(u1,zb,so),at(u0,zb,so)],col,shadeN(0,0,1),.4);
+      if(seen(P0.x,P0.y,za,0,0,-1))fp([at(u0,za,so),at(u1,za,so),at(u1,za),at(u0,za)],col,shadeK(mul,.6),.4);
+      const[fa,fb,fo]=D.fins;
+      for(let j=0;j<=nb*2;j++){const ua=U(j*32+fa),ubb=U(j*32+fb);if(ua<u0+.2||ubb>u1-.2)continue;
+        quad(at(ua,z0,fo),at(ubb,z0,fo),at(ubb,z9,fo),at(ua,z9,fo),mul);
+        const um=(ua+ubb)/2,sideL=at(ua,z0),sx=sideL.x,sy=sideL.y;
+        const FS=(ue,z,o)=>({...at(ue,z,o),u:um-o});   // a fin's side: at its edge, the mullion's texels, depth across them
+        if(seen(sx,sy,z0,-ux,-uy,0))worldPolyT([FS(ua,z0,0),FS(ua,z0,fo),FS(ua,z9,fo),FS(ua,z9,0)],col,shadeK(shadeN(-ux,-uy,0),.92),ftex,0,fsu,fsv,ou,ov,0);
+        if(seen(sx,sy,z0,ux,uy,0))worldPolyT([FS(ubb,z0,fo),FS(ubb,z0,0),FS(ubb,z9,0),FS(ubb,z9,fo)],col,shadeK(shadeN(ux,uy,0),.92),ftex,0,fsu,fsv,ou,ov,0);
+      }
+      continue;
+    }
+    // the openings on this floor, in u along the wall (one too near the wall's end stays painted)
+    const za=Vz(f,D.y[0]),zb=Vz(f,D.y[1]),O=[];
+    for(let j=0;j<nb;j++)for(const[a,e]of D.open){const ua=U(j*64+a),ue=U(j*64+e);if(ua>u0+.3&&ue<u1-.3)O.push([ua,ue]);}
+    quad(at(u0,z0),at(u1,z0),at(u1,za),at(u0,za),mul);   // the strip under the openings
+    quad(at(u0,zb),at(u1,zb),at(u1,z9),at(u0,z9),mul);   // and over them
+    let u=u0;for(const[ua,ue]of O){if(ua>u+.01)quad(at(u,za),at(ua,za),at(ua,zb),at(u,zb),mul);u=ue;}
+    if(u1>u+.01)quad(at(u,za),at(u1,za),at(u1,zb),at(u,zb),mul);
+    const d=-D.depth;
+    for(const[ua,ue]of O){
+      quad(at(ua,za,d),at(ue,za,d),at(ue,zb,d),at(ua,zb,d),mul);   // the window, set back
+      // the reveals: plain, in the wall's colour a shade darker
+      const Q=(A,B,C,Dd,m)=>worldPolyT([A,B,C,Dd],rev,m,T.concrete,0,64/60,64/60);
+      const L=at(ua,za),R=at(ue,za);
+      if(seen(L.x,L.y,za,ux,uy,0))Q(atU(ua,za),atU(ua,za,d),atU(ua,zb,d),atU(ua,zb),shadeN(ux,uy,0));
+      if(seen(R.x,R.y,za,-ux,-uy,0))Q(atU(ue,za,d),atU(ue,za),atU(ue,zb),atU(ue,zb,d),shadeN(-ux,-uy,0));
+      if(seen(L.x,L.y,zb,0,0,-1))Q(atV(ua,zb,d),atV(ue,zb,d),atV(ue,zb),atV(ua,zb),shadeK(mul,.55));
+      if(seen(L.x,L.y,za,0,0,1))Q(atV(ua,za),atV(ue,za),atV(ue,za,d),atV(ua,za,d),shadeN(0,0,1));
+      if(D.sill){   // the sill: the painted sill's texels on its face and top, standing out from the wall
+        const[sa,sb,y0,y1,so]=D.sill,sua=ua+U(sa),sue=ue+U(sb),s0=Vz(f,y0),s1=Vz(f,y1),um=(s0+s1)/2-base;
+        quad(at(sua,s0,so),at(sue,s0,so),at(sue,s1,so),at(sua,s1,so),mul);
+        if(seen(L.x,L.y,s1,0,0,1))worldPolyT([atV(sua,s1,0,um),atV(sue,s1,0,um),atV(sue,s1,so,um),atV(sua,s1,so,um)],col,shadeN(0,0,1),ftex,0,fsu,fsv,ou,ov,0);
+        if(seen(L.x,L.y,s0,0,0,-1))worldPolyT([atV(sua,s0,so,um),atV(sue,s0,so,um),atV(sue,s0,0,um),atV(sua,s0,0,um)],col,shadeK(mul,.5),ftex,0,fsu,fsv,ou,ov,0);
+        const E=(uu,sx)=>{const p=at(uu,s0);if(seen(p.x,p.y,s0,sx*ux,sx*uy,0))worldPolyT(sx<0?[atU(uu,s0),atU(uu,s0,so),atU(uu,s1,so),atU(uu,s1)]:[atU(uu,s0,so),atU(uu,s0),atU(uu,s1),atU(uu,s1,so)],col,shadeK(shadeN(sx*ux,sx*uy,0),.9),ftex,0,fsu,fsv,ou,ov,0);};
+        E(sua,-1);E(sue,1);
+      }
+    }
+  }
+  toneLevel=0;if(rec)recTag=tag0;
+  return zTop;
+}
 function facadeSection(b,c,night,near,sec,lowest){
   const{x,y,w,h,z0,z1}=sec,{base}=b,col=rgbaColor(b.color),st=b.style||buildingStyle(b);
   const ftex=facadeOf(b),floorH=b.kind==='tower'?38:29,fsv=64/(4*floorH),emitMul=clamp(b.litRatio*2,0,1);
@@ -2210,7 +2290,10 @@ function facadeSection(b,c,night,near,sec,lowest){
     const Lf=si<2?w:h,fsu=bayFit(Lf),u0=si===0?x0-x:si===1?x+w-x0:si===2?y+h-y0:y0-y,u1=si===0?x1-x:si===1?x+w-x1:si===2?y+h-y1:y1-y;
     const mul=shadeN(nx,ny,0),shop=!!(shops&&shops[si]),zf=shop?Math.max(z0,base+29):z0;
     if(lowest&&base-Math.min(ga,gb)>.4)worldPolyT([{x:x0,y:y0,z:ga,u:u0,v:ga},{x:x1,y:y1,z:gb,u:u1,v:gb},{x:x1,y:y1,z:base,u:u1,v:base},{x:x0,y:y0,z:base,u:u0,v:base}],col,shadeK(mul,.72),T.concrete,0,64/60,64/60);
-    toneLevel=lightToneOf(b);worldPolyT([{x:x0,y:y0,z:zf,u:u0,v:zf-base},{x:x1,y:y1,z:zf,u:u1,v:zf-base},{x:x1,y:y1,z:z1,u:u1,v:z1-base},{x:x0,y:y0,z:z1,u:u0,v:z1-base}],col,mul,ftex,0,fsu,fsv,b.fou,b.fov,emitMul);toneLevel=0;
+    // (v21.14) near, the lowest floors have real windows (deepWall); the plain wall resumes above them
+    const DS=near&&lowest&&deepOn?deepStyleOf(ftex):null,wl0=Math.hypot(x1-x0,y1-y0)||1;
+    const zw=DS?deepWall(b,DS,c,{x:x0,y:y0},(x1-x0)/wl0,(y1-y0)/wl0,nx,ny,u0,u1,Lf,floorH,zf,z1,col,mul,ftex,fsu,fsv,emitMul):zf;
+    if(z1>zw+.01){toneLevel=lightToneOf(b);worldPolyT([{x:x0,y:y0,z:zw,u:u0,v:zw-base},{x:x1,y:y1,z:zw,u:u1,v:zw-base},{x:x1,y:y1,z:z1,u:u1,v:z1-base},{x:x0,y:y0,z:z1,u:u0,v:z1-base}],col,mul,ftex,0,fsu,fsv,b.fou,b.fov,emitMul);toneLevel=0;}
     if(!lowest)continue;
     const wl=Math.hypot(x1-x0,y1-y0)||1,ux=(x1-x0)/wl,uy=(y1-y0)/wl;
     if(near&&b.kind==='block'&&!b.house){
@@ -4725,7 +4808,7 @@ const HUBS = [[168, 176, 178, 1], [232, 238, 240, 1], [36, 40, 44, 1], [217, 178
 // Models, decks, turbines and piers are drawn as before, and so are, for meshed buildings, what depends on
 // where the camera is or changes by itself (drawBuildingExtras) and the far block they fade into.
 const BLD_MS=3,BLD_NEAR=1800,BLD_NEAR_KEEP=2600,BLD_KEEP=2800,BLD_UNITS=new Map(),CAMFREE={x:NaN,y:NaN,z:NaN,cos:1,sin:0};
-let bldMeshes=true,bldTodo=0;
+let bldMeshes=true,bldTodo=0,deepOn=true;   // deepOn: __pm.deep=false keeps the painted windows on near walls too (v21.14; the chunks record again)
 const meshable=b=>!b.turbine&&b.kind!=='pier'&&!b.model&&!b.deck;
 function bldUnit(kind,u){
   if(kind!=='load'){const L=BLD_UNITS.get(u);if(L)for(const C of L)bldDrop(C);BLD_UNITS.delete(u);return;}
@@ -6816,5 +6899,5 @@ requestAnimationFrame(frame);
 // Exposed for automated play-tests and debugging in the console.
 let stepDt = 1 / 30;
 window.__pmRP = () => remotePlayers.values();   // (the test harness: who else is about)
-window.__pm = { get groundDetail() { return GLR.groundDetail; }, set groundDetail(v) { GLR.groundDetail = v; }, get consoleUI() { return consoleUI; }, get waveU() { return waveU; }, get haroldPed() { return haroldPed; }, turnTile, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR.postInfo; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, set meshes(v) { groundMeshes = !!v; }, set farInst(v) { farInst = !!v; }, set treeInst(v) { treeInst = !!v; }, set bldMeshes(v) { bldMeshes = !!v; }, get models() { return modelsOn; }, set models(v) { modelsOn = !!v; }, set door(v) { doorHold = +v || 0; }, get farModels() { return farModels; }, set farModels(v) { farModels = !!v; }, get modelInfo() { return { loaded: Object.keys(MODELS).filter(t => MODELS[t].gpu), far: Object.keys(MODELS).filter(t => MODELS[t].far && MODELS[t].far.gpu), notes: MODEL_NOTES, ...GLR.modelInfo }; }, get bldGPU() { let chunks = 0, far = 0, near = 0, bytes = 0; for (const L of BLD_UNITS.values()) for (const C of L) { chunks++; for (const k of ['far', 'near']) { const B = C[k]; if (B && B.done) { if (k === 'far') far++; else near++; if (B.mesh) bytes += B.mesh.bytes; } } } return { chunks, far, near, pending: bldTodo, mb: +(bytes / 1048576).toFixed(1) }; }, get treeGPU() { const I = GLR.treeInfo; let tiles = 0, packed = 0; for (const L of TREE_UNITS.values()) for (const T of L) { tiles++; if (T.pk) packed++; } return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, trees: I.trees, tiles, packed, pending: treeTodo }; }, get ground() { return { ...GROUND.info, buffers: GLR.meshes.n, drawn: GLR.meshes.drawn, mb: +(GLR.meshes.bytes / 1048576).toFixed(1) }; }, clearGroundWorst() { GROUND.clearWorst(); }, get farGPU() { const I = GLR.instances; return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, blocks: I.blocks, records: FAR_GPU.size }; }, loseContext() { GLR.loseContext(); }, get gfxLost() { return gfxLost; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR.triangles; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return 'gpu'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
+window.__pm = { get bldTodo() { return bldTodo; }, get deep() { return deepOn; }, set deep(v) { deepOn = !!v; for (const L of BLD_UNITS.values()) for (const C of L) bldDrop(C); }, get groundDetail() { return GLR.groundDetail; }, set groundDetail(v) { GLR.groundDetail = v; }, get consoleUI() { return consoleUI; }, get waveU() { return waveU; }, get haroldPed() { return haroldPed; }, turnTile, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR.postInfo; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, set meshes(v) { groundMeshes = !!v; }, set farInst(v) { farInst = !!v; }, set treeInst(v) { treeInst = !!v; }, set bldMeshes(v) { bldMeshes = !!v; }, get models() { return modelsOn; }, set models(v) { modelsOn = !!v; }, set door(v) { doorHold = +v || 0; }, get farModels() { return farModels; }, set farModels(v) { farModels = !!v; }, get modelInfo() { return { loaded: Object.keys(MODELS).filter(t => MODELS[t].gpu), far: Object.keys(MODELS).filter(t => MODELS[t].far && MODELS[t].far.gpu), notes: MODEL_NOTES, ...GLR.modelInfo }; }, get bldGPU() { let chunks = 0, far = 0, near = 0, bytes = 0; for (const L of BLD_UNITS.values()) for (const C of L) { chunks++; for (const k of ['far', 'near']) { const B = C[k]; if (B && B.done) { if (k === 'far') far++; else near++; if (B.mesh) bytes += B.mesh.bytes; } } } return { chunks, far, near, pending: bldTodo, mb: +(bytes / 1048576).toFixed(1) }; }, get treeGPU() { const I = GLR.treeInfo; let tiles = 0, packed = 0; for (const L of TREE_UNITS.values()) for (const T of L) { tiles++; if (T.pk) packed++; } return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, trees: I.trees, tiles, packed, pending: treeTodo }; }, get ground() { return { ...GROUND.info, buffers: GLR.meshes.n, drawn: GLR.meshes.drawn, mb: +(GLR.meshes.bytes / 1048576).toFixed(1) }; }, clearGroundWorst() { GROUND.clearWorst(); }, get farGPU() { const I = GLR.instances; return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, blocks: I.blocks, records: FAR_GPU.size }; }, loseContext() { GLR.loseContext(); }, get gfxLost() { return gfxLost; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR.triangles; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return 'gpu'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
 })();

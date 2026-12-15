@@ -64,7 +64,7 @@ npm run check                   # shared, client and server tests
 - **No real brands and no copyrighted characters** in names, models or art.
 - **Determinism:** nothing in `packages/shared` may depend on time, random numbers without the seed, or the order chunks are built in. The shared tests enforce this.
 
-## State at v21.13
+## State at v21.14
 
 - Protocol 45, generator 34.
 - The deployed site may run an older version than `main`; it only changes when its images are rebuilt.
@@ -74,4 +74,5 @@ npm run check                   # shared, client and server tests
 - Seats follow the models' roofs, not the profile's: `seat` in a profile (`vehicle-shapes.js`) lowers them or reclines them (v21.12), and `cars.test.mjs` checks every model's roof against the headrests and the tallest driver's head. A model change that lowers a roof must pass it.
 - Untextured and textured model parts are drawn with two programs (`MDP`, `MDT`): one shared program cost 15 ms a frame on an Intel HD 4600 (v21.11). Keep the untextured one free of the texture branch.
 - The ground's materials get a fine-grain detail layer within 25 m (`uDetL`, `dAsphalt`, `dStone`, `dGrass`; v21.13). A new ground material needs a detail layer in the `setGroundLayers` call.
-- Next, per step 6 of `docs/RENDERER-DESIGN.md`: v21.14, real window depth on near facades (measure the triangles first); then shadows and local lights, then people.
+- Near walls have real windows on their lowest floors within `DEEP_R` (70 m) of the building (`deepWall`, `OBJ_DEEP`; v21.14). Their positions come from the facade textures' cells: a change to a facade texture's window layout must change `DEEP` in game.js too (`facade-depth.test.mjs` checks). Their GPU cost downtown on the HD 4600 (about 7.6 ms) is not understood yet.
+- Next, per `docs/DETAIL-PLAN.md`: shadows and local lights, then people.

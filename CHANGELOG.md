@@ -1,5 +1,13 @@
 # Changelog
 
+## v21.14 — Window depth
+
+Client only: the protocol (45), the world (generator 34) and the model files are unchanged. Design: step 6 of `docs/RENDERER-DESIGN.md`.
+
+- **Windows are set into the walls** on the lowest three floors of buildings within about 70 m: real openings with reveals, the window set back 15 to 22 cm and a sill standing out below it, exactly where the facade texture paints them, so the curtains, bars and lights carry over. Towers' lowest two floors get mullion fins and a ledge standing out from the glass. Higher up and farther off the walls are as before.
+- Measured on an Intel HD 4600 (1600×900): about 1 ms a frame at the start; about 7.6 ms (some 6%) on a downtown street lined with large blocks. Why the reveals and sills cost that much on this GPU is not yet understood; see the design notes. Near building meshes take about twice as long to build as you move.
+- `__pm.deep = false` turns it off for comparison.
+
 ## v21.13 — Sharper ground
 
 Client only: the protocol (45), the world (generator 34) and the model files are unchanged. Design: step 6 of `docs/RENDERER-DESIGN.md`.

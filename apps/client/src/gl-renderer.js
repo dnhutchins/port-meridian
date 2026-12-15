@@ -10,7 +10,7 @@
 // procedurally (same bays, floors and lit windows), filtered for distance. aMat.zw is a
 // screen-door range: the polygon shows only where the 8×8 Bayer threshold falls in [z,w), so two
 // levels of detail can cross-fade with opaque geometry (no sorting, no double-blended seams).
-import { MESH_STRIDE, MESH_OBJ_STRIDE } from './mesh.js';
+import { MESH_STRIDE, MESH_OBJ_STRIDE, DEEP_R } from './mesh.js';
 import { MODEL_STRIDE } from './gltf.js';
 import { SHAPE_DATA, SHAPE_FLOATS, INST_STRIDE } from './far-instances.js';
 import { treeShapeData, TREE_VFLOATS, TREE_STRIDE, TREE_SHAPE } from './tree-instances.js';
@@ -48,6 +48,9 @@ uniform vec2 uScreen; uniform float uBiasOn; uniform vec2 uYaw; uniform vec2 uPr
 out vec2 vUV; out vec4 vCol; flat out vec4 vEx; flat out vec4 vMat; flat out float vB; out float vD; out vec3 vP;
 const float N=4.0, F=70000.0, ZA=(F+N)/(F-N), ZB=2.0*F*N/(F-N);
 #ifdef MESH_OBJ
+const float DEEP_R=${DEEP_R.toFixed(1)};
+#endif
+#ifdef MESH_OBJ
 // (v21.6) A building mesh holds every version of its buildings; each vertex knows its building's centre (aObj)
 // and which version it belongs to (aTag.x, mesh.js OBJ_*). The tests drawObjects made per building are made
 // here: near detail within 1500, the lit version at night with the grid up (uObj.x), and the screen door
@@ -61,7 +64,8 @@ void main(){
 #ifdef MESH_OBJ
   float ob=0.0;
   { float dc=length(aObj+uOff.xy); int t=int(aTag.x+0.5);
-    bool hide=((t&1)!=0&&dc>=1500.0)||((t&2)!=0&&dc<1500.0)||((t&4)!=0&&uObj.x>0.5)||((t&8)!=0&&uObj.x<0.5);
+    // (v21.14) t&128: a window's depth (near) within DEEP_R, or the flat wall it replaces (far) from DEEP_R to 1500
+    bool hide=((t&128)!=0?((t&1)!=0?dc>=DEEP_R:(dc<DEEP_R||dc>=1500.0)):((t&1)!=0&&dc>=1500.0)||((t&2)!=0&&dc<1500.0))||((t&4)!=0&&uObj.x>0.5)||((t&8)!=0&&uObj.x<0.5);
     vec2 cc=aObj+uOff.xy; if(length(cc-uHide.xy)<0.5||length(cc-uHide.zw)<0.5) hide=true;   // drawn the old way (camera inside it)
     int fc=int(aTag.y+0.5);   // seen from one side only: the rake boards of a gable end (1-4), an awning's top and underside (5, 6)
     if(fc>=5){ vec2 e=aTag.zw*(2.0/255.0)-1.0; vec3 fn=vec3(e,1.0-abs(e.x)-abs(e.y));
