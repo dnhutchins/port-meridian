@@ -5,7 +5,7 @@
 Client only: the protocol (45), the world (generator 34) and the model files are unchanged. Builds on v21.15.
 
 - **Fixed:** the faint oval clouds in a clear sky were drawn on the screen, not in the sky: they kept their place as you turned left and right (only looking up and down moved them) and could show over tall buildings. They are now fixed in the sky by direction, drift slowly, and sit behind buildings. Same colour, size and faintness as before.
-- **For debugging:** `__pm.meshCheck()` in the browser console records every finished building mesh again and compares it, byte for byte, with what the GPU holds (read back). It reports how many meshes differ. It is for chasing the pale floating shapes some players still see, which go away when the building meshes are rebuilt (`__pm.deep = false`) but cannot be reproduced on the test machine. It takes about a second.
+- **For debugging:** `__pm.meshCheck()` in the browser console records every finished building mesh again and compares it, byte for byte, with what the GPU holds (read back). It also checks each mesh's VAO wiring (its index buffer, and each attribute's buffer, size, type, stride and offset) and that every position is a number. It reports how many meshes differ, and how (`badVerts`, `badIdx`, `badVao`, `nonFinite`). It is for chasing the pale floating shapes some players still see, which go away when the building meshes are rebuilt (`__pm.deep = false`) but cannot be reproduced on the test machine. It takes about a second.
 
 ## v21.15 — No more slivers from awnings; the seed box lets go
 

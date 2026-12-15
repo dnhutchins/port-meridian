@@ -718,15 +718,17 @@ export function createGLBackend(textureList) {
   }
   // ---- static meshes: built once (mesh.js), drawn in the ground layer with a call or two each
   const queue = [], pool = { n: 0, bytes: 0, drawn: 0 };
+  // a static mesh's attributes: location, size, type, normalized, offset (building meshes add their centre, tag and side)
+  const meshAttribs = obj => [[0, 3, gl.FLOAT, false, 0], [2, 2, gl.FLOAT, false, 12], [3, 4, gl.UNSIGNED_BYTE, true, 20], [4, 4, gl.UNSIGNED_BYTE, true, 24], [6, 4, gl.UNSIGNED_BYTE, true, 28], [1, 4, gl.BYTE, true, 32], [5, 1, gl.FLOAT, false, 36],
+    ...(obj ? [[13, 2, gl.FLOAT, false, 40], [14, 4, gl.UNSIGNED_BYTE, false, 48], [15, 1, gl.FLOAT, false, 52]] : [])];
   function meshCreate(m, obj = false) {
     const vao = gl.createVertexArray(), vbo = gl.createBuffer(), ibo = gl.createBuffer(), S = obj ? MESH_OBJ_STRIDE : MESH_STRIDE;
     gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferData(gl.ARRAY_BUFFER, m.verts, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.idx, gl.STATIC_DRAW);
-    for (const [loc, n, type, norm, off] of [[0, 3, gl.FLOAT, false, 0], [2, 2, gl.FLOAT, false, 12], [3, 4, gl.UNSIGNED_BYTE, true, 20], [4, 4, gl.UNSIGNED_BYTE, true, 24], [6, 4, gl.UNSIGNED_BYTE, true, 28], [1, 4, gl.BYTE, true, 32], [5, 1, gl.FLOAT, false, 36]]) { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, type, norm, S, off); }
-    if (obj) { gl.enableVertexAttribArray(13); gl.vertexAttribPointer(13, 2, gl.FLOAT, false, S, 40); gl.enableVertexAttribArray(14); gl.vertexAttribPointer(14, 4, gl.UNSIGNED_BYTE, false, S, 48); gl.enableVertexAttribArray(15); gl.vertexAttribPointer(15, 1, gl.FLOAT, false, S, 52); }
+    for (const [loc, n, type, norm, off] of meshAttribs(obj)) { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, type, norm, S, off); }
     gl.bindVertexArray(null);
     const bytes = m.verts.byteLength + m.idx.byteLength; pool.n++; pool.bytes += bytes;
-    return { vao, vbo, ibo, bytes, opaque: m.opaque, trans: m.trans, ox: m.ox, oy: m.oy, box: m.box, wide: m.idx.BYTES_PER_ELEMENT === 4 };
+    return { vao, vbo, ibo, bytes, obj, opaque: m.opaque, trans: m.trans, ox: m.ox, oy: m.oy, box: m.box, wide: m.idx.BYTES_PER_ELEMENT === 4 };
   }
   // (v21.16, debugging) what the GPU holds for a mesh, read back: { verts, idx } as bytes
   function meshRead(M) {
@@ -734,7 +736,17 @@ export function createGLBackend(textureList) {
     const nv = M.bytes - (M.opaque + M.trans) * (M.wide ? 4 : 2), v = new Uint8Array(nv), ix = new Uint8Array(M.bytes - nv);
     gl.bindBuffer(gl.ARRAY_BUFFER, M.vbo); gl.getBufferSubData(gl.ARRAY_BUFFER, 0, v);
     gl.bindBuffer(gl.COPY_READ_BUFFER, M.ibo); gl.getBufferSubData(gl.COPY_READ_BUFFER, 0, ix);
-    return { verts: v, idx: ix };
+    // and the VAO's wiring: its index buffer, and each attribute's buffer, size, type, stride and offset as made
+    const vao = [];
+    gl.bindVertexArray(M.vao);
+    if (gl.getParameter(gl.ELEMENT_ARRAY_BUFFER_BINDING) !== M.ibo) vao.push('index buffer');
+    for (const [loc, n, type, norm, off] of meshAttribs(M.obj)) {
+      const q = p => gl.getVertexAttrib(loc, p);
+      if (!q(gl.VERTEX_ATTRIB_ARRAY_ENABLED) || q(gl.VERTEX_ATTRIB_ARRAY_BUFFER_BINDING) !== M.vbo || q(gl.VERTEX_ATTRIB_ARRAY_SIZE) !== n || q(gl.VERTEX_ATTRIB_ARRAY_TYPE) !== type
+        || q(gl.VERTEX_ATTRIB_ARRAY_NORMALIZED) !== norm || q(gl.VERTEX_ATTRIB_ARRAY_STRIDE) !== (M.obj ? MESH_OBJ_STRIDE : MESH_STRIDE) || gl.getVertexAttribOffset(loc, gl.VERTEX_ATTRIB_ARRAY_POINTER) !== off) vao.push('attribute ' + loc);
+    }
+    gl.bindVertexArray(null);
+    return { verts: v, idx: ix, vao };
   }
   function meshFree(M) { gl.deleteVertexArray(M.vao); gl.deleteBuffer(M.vbo); gl.deleteBuffer(M.ibo); pool.n--; pool.bytes -= M.bytes; }
   // near: bias per pixel. reach: cut off at this distance (0: the mesh lies wholly inside it); inner: and

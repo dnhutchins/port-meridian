@@ -4878,19 +4878,22 @@ function bldWork(C,which,until){
   J.done=true;J.M=J.objs=null;return true;
 }
 // (v21.16, debugging) __pm.meshCheck(): records every finished building mesh again and compares it, byte for
-// byte, with what the GPU holds for it (read back). A difference means the GPU's copy went wrong after upload.
+// byte, with what the GPU holds for it (read back), and checks its VAO's wiring and that every position is a
+// number. A difference means the GPU's copy or wiring went wrong after it was made.
 function bldMeshCheck(){
-  const out={meshes:0,bad:0,badVerts:0,badIdx:0,list:[]};
+  const out={meshes:0,bad:0,badVerts:0,badIdx:0,badVao:0,nonFinite:0,list:[]};
   for(const L of BLD_UNITS.values())for(const C of L)for(const which of ['far','near']){
     const B=C[which];if(!B||!B.done||!B.mesh)continue;
     const M={rec:[],normals:[0,0,1],factors:[]},objs=[];
     for(const b of C.mb)recordBuildingMesh(M,b,objs,which==='near');
     const P=packMesh(M.rec,M.normals,C.x,C.y,rgbaColor,M.factors,objs),G=GLR.meshRead(B.mesh);
     const pv=new Uint8Array(P.verts.buffer,P.verts.byteOffset,P.verts.byteLength),pi=new Uint8Array(P.idx.buffer,P.idx.byteOffset,P.idx.byteLength);
-    let dv=0,di=0;const S=MESH_OBJ_STRIDE;
+    let dv=0,di=0,nf=0;const S=MESH_OBJ_STRIDE,pf=new Float32Array(pv.buffer,pv.byteOffset,pv.byteLength>>2);
+    for(let i=0;i<pf.length;i+=S>>2)if(!Number.isFinite(pf[i]+pf[i+1]+pf[i+2]))nf++;
     if(pv.length!==G.verts.length||pi.length!==G.idx.length)dv=di=-1;
     else{for(let i=0;i<pv.length;i+=S){for(let k=0;k<S;k++)if(pv[i+k]!==G.verts[i+k]){dv++;break;}}for(let i=0;i<pi.length;i++)if(pi[i]!==G.idx[i])di++;}
-    out.meshes++;if(dv||di){out.bad++;out.badVerts+=Math.max(0,dv);out.badIdx+=Math.max(0,di);if(out.list.length<10)out.list.push({at:[C.x,C.y],which,buildings:C.mb.length,badVerts:dv,badIdx:di});}
+    out.meshes++;out.nonFinite+=nf;if(G.vao.length)out.badVao++;
+    if(dv||di||nf||G.vao.length){out.bad++;out.badVerts+=Math.max(0,dv);out.badIdx+=Math.max(0,di);if(out.list.length<10)out.list.push({at:[C.x,C.y],which,buildings:C.mb.length,badVerts:dv,badIdx:di,nonFinite:nf,vao:G.vao.join(', ')});}
   }
   return out;
 }
