@@ -728,6 +728,14 @@ export function createGLBackend(textureList) {
     const bytes = m.verts.byteLength + m.idx.byteLength; pool.n++; pool.bytes += bytes;
     return { vao, vbo, ibo, bytes, opaque: m.opaque, trans: m.trans, ox: m.ox, oy: m.oy, box: m.box, wide: m.idx.BYTES_PER_ELEMENT === 4 };
   }
+  // (v21.16, debugging) what the GPU holds for a mesh, read back: { verts, idx } as bytes
+  function meshRead(M) {
+    gl.bindVertexArray(null);
+    const nv = M.bytes - (M.opaque + M.trans) * (M.wide ? 4 : 2), v = new Uint8Array(nv), ix = new Uint8Array(M.bytes - nv);
+    gl.bindBuffer(gl.ARRAY_BUFFER, M.vbo); gl.getBufferSubData(gl.ARRAY_BUFFER, 0, v);
+    gl.bindBuffer(gl.COPY_READ_BUFFER, M.ibo); gl.getBufferSubData(gl.COPY_READ_BUFFER, 0, ix);
+    return { verts: v, idx: ix };
+  }
   function meshFree(M) { gl.deleteVertexArray(M.vao); gl.deleteBuffer(M.vbo); gl.deleteBuffer(M.ibo); pool.n--; pool.bytes -= M.bytes; }
   // near: bias per pixel. reach: cut off at this distance (0: the mesh lies wholly inside it); inner: and
   // nearer than this. door: a screen-door range [door>>8, door&255) for the whole mesh (0: its own)
@@ -1027,7 +1035,7 @@ export function createGLBackend(textureList) {
       for (const { p, U } of [main, ...meshPrograms]) { gl.useProgram(p); gl.uniform1i(U.uGrassL, grass); gl.uniform1i(U.uDirtL, dirt); gl.uniform1i(U.uAnti, anti); if (U.uDetL) gl.uniform1iv(U.uDetL, dm); } },
     // texture layers of the brick, tower and shed facades (their lit windows get winOn)
     setFacadeLayers(brick, tower, shed, house = -1) { for (const { p, U } of [main, ...meshPrograms]) { gl.useProgram(p); gl.uniform4i(U.uFacL, brick, tower, shed, house); } },
-    canvas, tri, begin, end, mesh, objMesh, objHide, meshCreate, meshFree, meshes: pool, inst, instCreate, instFree, lamps, lampCreate, instances: ipool, trees, treeCreate, treeFree, treeReach, treeInfo: tpool, model, modelCreate, modelFree, modelInfo: mpool,
+    canvas, tri, begin, end, mesh, objMesh, objHide, meshCreate, meshRead, meshFree, meshes: pool, inst, instCreate, instFree, lamps, lampCreate, instances: ipool, trees, treeCreate, treeFree, treeReach, treeInfo: tpool, model, modelCreate, modelFree, modelInfo: mpool,
     loseContext() { const x = gl.getExtension('WEBGL_lose_context'); x.loseContext(); setTimeout(() => x.restoreContext(), 500); },   // (harness: a graphics reset)
     setLayer(l) { layer = l ? 1 : 0; },
     set detail(v) { detail = v; }, get detail() { return detail; },
