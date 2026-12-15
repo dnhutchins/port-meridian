@@ -1,5 +1,13 @@
 # Changelog
 
+## v21.13 — Sharper ground
+
+Client only: the protocol (45), the world (generator 34) and the model files are unchanged. Design: step 6 of `docs/RENDERER-DESIGN.md`.
+
+- **The ground at your feet is sharp.** Within 25 m, roads and car parks show their stones, paving and concrete their pores and speckle, and lawns their blades, from three new fine-grain detail layers drawn over the ground's materials at four times their frequency. Farther off the ground is unchanged, and so are its colours; close up it is 1 to 3% darker, from the added bump.
+- Measured on an Intel HD 4600 (1600×900): about 2.5 ms a frame (2 to 3%) where near ground fills the view, for example 118.8 against 122.1 ms in the player's view at the start. Start-up takes 0.11 s longer to build the three layers.
+- `__pm.groundDetail = false` turns it off for comparison; the detail setting at zero turns it off too.
+
 ## v21.12 — Headroom
 
 Client only: the protocol (45) and the world (generator 34) are unchanged; the model files are unchanged.
