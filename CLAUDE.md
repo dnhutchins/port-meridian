@@ -19,7 +19,7 @@ A browser game in plain JavaScript: a procedurally generated open world (WebGL2)
 | `apps/client/src/gl-renderer.js` | The WebGL2 renderer: shaders, retained meshes, instances, the finishing pass. |
 | `apps/client/src/mesh.js`, `ground-chunks.js`, `far-instances.js`, `tree-instances.js`, `far-worker.js` | Packing recorded polygons into GPU meshes and instance tables. |
 | `apps/client/src/gltf.js`, `vehicle-shapes.js`, `public/models/` | The model reader, the vehicle body profiles, and the generated vehicle models (`dev-tools/make-models.mjs` writes them; never edit a `.glb` by hand without updating `CREDITS.md`). |
-| `apps/client/src/textures.js` | The 26 procedural materials (256 by 256, with bump, gloss and crevice maps). Models use them by name. |
+| `apps/client/src/textures.js` | The 30 procedural materials (256 by 256, with bump, gloss and crevice maps). Models use them by name. |
 | `apps/server/src/` | Authoritative multiplayer server (rooms in worker threads, SQLite store). |
 | `dev-tools/` | Review scripts: camera shots and their comparison, picture checks, CPU profile, story run-through, lint config. Each file's header says how to run it. |
 | `docs/RENDERER-DESIGN.md` | The plan the GPU renderer work followed (v21.4 to v21.6). |
@@ -64,7 +64,7 @@ npm run check                   # shared, client and server tests
 - **No real brands and no copyrighted characters** in names, models or art.
 - **Determinism:** nothing in `packages/shared` may depend on time, random numbers without the seed, or the order chunks are built in. The shared tests enforce this.
 
-## State at v21.12
+## State at v21.13
 
 - Protocol 45, generator 34.
 - The deployed site may run an older version than `main`; it only changes when its images are rebuilt.
@@ -73,4 +73,5 @@ npm run check                   # shared, client and server tests
 - The pickup has an open bed in `liner` and every vehicle shaped mirrors (v21.11).
 - Seats follow the models' roofs, not the profile's: `seat` in a profile (`vehicle-shapes.js`) lowers them or reclines them (v21.12), and `cars.test.mjs` checks every model's roof against the headrests and the tallest driver's head. A model change that lowers a roof must pass it.
 - Untextured and textured model parts are drawn with two programs (`MDP`, `MDT`): one shared program cost 15 ms a frame on an Intel HD 4600 (v21.11). Keep the untextured one free of the texture branch.
-- Next, per `docs/DETAIL-PLAN.md`: depth and sharper textures on near buildings and ground, then shadows and local lights, then people.
+- The ground's materials get a fine-grain detail layer within 25 m (`uDetL`, `dAsphalt`, `dStone`, `dGrass`; v21.13). A new ground material needs a detail layer in the `setGroundLayers` call.
+- Next, per step 6 of `docs/RENDERER-DESIGN.md`: v21.14, real window depth on near facades (measure the triangles first); then shadows and local lights, then people.

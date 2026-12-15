@@ -242,6 +242,49 @@ As proposed, with these differences and details:
 
 The cabin and its driver are still placed from the side profile (`cabinOf`), at a seat 10.6 below the profile's roof. The lofted roofs are rounded across and lower over the driver, who sits off-centre, so in the compact, the sport and the pickup the headrests and a tall driver's head came through by up to 1.5 units. A profile's `seat` entry now lowers the seat (`drop`: compact 1, pickup 1.8), thins the cushion (`cushion`: sport 0.9, from 1.4) or reclines the seat back and the driver's upper body about the hip (`recline`: sport 0.42 rad, the wheel 1.7 nearer and 0.4 lower). The vehicles' shapes did not change. `cars.test.mjs` measures the model roof straight above each front headrest and the tallest driver's head, as the game places them, and wants 0.1 clear.
 
+## Step 6 (proposed): depth and sharper textures on near buildings and ground
+
+Status: **agreed 2026-12-14 (decisions at the end of this section).** The next row of `docs/DETAIL-PLAN.md` after v21.11.
+
+### Where it stands (v21.12)
+
+- All 27 materials are 256 by 256 in one texture array (colour, and bump, gloss and crevice), with mipmaps and 8x anisotropic filtering. Building them takes 1.3 s at start-up on the main thread (i5-4590).
+- **Walls:** one facade tile is four 4.3 m bays by four floors, about 17 by 12 m: 15 texels a metre across and 22 up. A ground-floor window is about 20 texels wide. The windows, sills, lintels and frames are painted in the texture; the bump map gives them shading but no depth, so close up and at an angle a wall reads as a flat picture.
+- **Ground:** asphalt repeats every 6 m (43 texels a metre); paving and grass are similar. At the player's feet one texel covers several pixels and the ground goes soft.
+- Retained building meshes are recorded once per chunk; everything near also has to look the same drawn the old way until its chunk is ready.
+
+### Proposal
+
+**A. Sharper ground (first release).** The ground's pixel shader samples its material a second time at four times the frequency and blends the two by distance: full detail at the camera, gone by about 25 m. It adds one texture read for near ground pixels and no memory or start-up time. The grain at your feet becomes about 170 texels a metre; from a distance nothing changes. Applies to asphalt, paving, concrete, grass and gravel; markings, kerbs and decals keep their own drawing.
+
+**B. Depth on near facades (second release).** Walls of buildings within about 150 m get their windows as geometry where the texture now paints them: the glass set back 15 to 25 cm, reveals on four sides, a projecting sill, and the frame and glazing bars as thin raised strips. The windows' positions come from the same bay and floor layout the texture uses (`bayFit`, the floor heights), so the painted windows of the far facade line up with them and the change at the distance goes unnoticed. Between the windows the wall is drawn with its own material at true scale (brick about 6 to 7 cm courses, render, cladding), sharp up close. Shopfronts already have depth and stay as they are. The near version is recorded with the building's chunk mesh as a second, near-only part, so nothing is rebuilt per frame.
+
+### Alternatives considered
+
+- **512 by 512 materials** instead of A: four times the memory (about 75 MB on the GPU with mipmaps) and about 5 s of start-up unless the build moves to a worker; it doubles sharpness everywhere, where detail sampling gives four times at the feet and costs nothing far off.
+- **Parallax or relief mapping** instead of B: the window depth faked in the facade's pixel shader from the bump map. Few triangles, but the cost is per pixel on every facade on screen, the weak point of this machine's GPU (v21.11: one unused branch cost 15 ms), and the depth falls apart at corners and grazing angles.
+
+### Costs and how they are checked
+
+- A: frame time on the HD 4600 at a street view before and after (the read-back method); camera shots: the far ground within 0.1% of pixels, the near ground judged from a before-and-after sheet.
+- B: triangles. A window is about 30 triangles; a ten-floor block with 24 bays a floor is about 15,000. Within 150 m downtown that could be 0.5 to 1 million more triangles: B must measure it first and, if needed, keep the geometry to the lower floors or a shorter distance. Frame time on the HD 4600; camera shots; the far facade unchanged.
+- Both keep the old drawing behind a `__pm` switch for comparison.
+
+### Decisions (2026-12-14)
+
+1. This step comes next; the two open rows of the plan's table (props and building extras on the GPU, per-pixel light for the world) wait.
+2. Ground: detail sampling (A).
+3. Facades: real window geometry (B), its triangle cost measured first.
+4. Two releases: v21.13 the sharper ground, v21.14 the facades.
+
+### As built (v21.13)
+
+- **Detail layers, not the material itself:** the first try drew each ground material over itself at four times the frequency. Its larger features (the asphalt's blotches and crack lines) came out in miniature, a crackle rather than grain. Three detail layers were added instead, fine grain only with a mean of 1: `dAsphalt` (packed stones of 2 to 8 mm in a darker binder, raised in the bump map), `dStone` (pores and speckle: paving, concrete, tiles, rock, gravel) and `dGrass` (fine blade streaks). 30 materials; about 1 MB more on the GPU; 0.11 s more at start-up (1.16 to 1.27 s on the i5-4590). Their mean is made exactly 1 when they are built (`unit`), so the shader multiplies by them as they are: a first version divided by their mean read from the smallest mipmap, a third texture read that cost about 0.5 ms a frame.
+- **The shader:** in the ground layers' branch, `uDetL[layer]` names the detail layer (-1 for none). The detail is sampled at four times the frequency, turned 53 degrees and offset from the layer; its colour multiplies the layer's, mixed in at 0.55, and its bump is added at 0.7. Full at the camera, it fades from 7 to 25 m, and beyond that the two reads are skipped. Retained ground chunks and the old drawing share the shader, so they match.
+- **Switches:** `__pm.groundDetail`; the detail setting at zero also turns it off.
+- **Checked:** the far view changes 0.03% of pixels. The near ground is 1 to 3% darker on average (the added bump turns its surface a little from the light); its colours are unchanged.
+- **Measured** (Intel HD 4600, 1600×900, middle frame time over two rounds, off against on): the car park at eye height 117.6 against 119.9 ms, a garden lawn 97.5 against 100.1 ms, the player's view at the start 118.8 against 122.1 ms. About 2.5 ms, 2 to 3% of a frame, for the near ground's pixels.
+
 ## How each step is checked
 
 - **Picture:** `camera-shots.mjs` before and after, limit 0.1% of pixels. Anything above is looked at and either fixed or listed in the changelog as intended. Step 1 adds shots at dawn and dusk, during the light wave, and while moving.

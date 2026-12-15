@@ -56,12 +56,14 @@ export const FONT5x7 = {
 };
 
 // fn(x, y) → [r, g, b, height 0..1, gloss 0..1, mask 0..1]
-function material(fn, { cutout = false, emit = false, bump = 1 } = {}) {
+function material(fn, { cutout = false, emit = false, bump = 1, unit = false } = {}) {
   const N = SIZE * SIZE, col = new Float32Array(N * 3), hgt = new Float32Array(N), gls = new Float32Array(N), msk = new Float32Array(N);
   for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
     const o = fn(x, y), i = y * SIZE + x;
     col[i * 3] = o[0]; col[i * 3 + 1] = o[1]; col[i * 3 + 2] = o[2]; hgt[i] = o[3] ?? .5; gls[i] = o[4] ?? .05; msk[i] = o[5] ?? 1;
   }
+  // (v21.13) unit: each channel's mean made exactly 1, so the shader can multiply by it without dividing by its mean
+  if (unit) for (let ch = 0; ch < 3; ch++) { let m = 0; for (let i = ch; i < col.length; i += 3) m += col[i]; m /= N; for (let i = ch; i < col.length; i += 3) col[i] /= m; }
   // ---- GPU data: colour RGBA (rgb = multiplier/2, a = cutout or emission) + material RGBA (normal.xy, gloss, cavity)
   const color = new Uint8Array(N * 4), mat = new Uint8Array(N * 4);
   const H = (x, y) => hgt[((y + SIZE) % SIZE) * SIZE + ((x + SIZE) % SIZE)];
@@ -104,6 +106,30 @@ export function buildMaterials() {
       if (crack) m *= .74;
       return [m, m, m * 1.01, .5 + .25 * clamp(stone * 3, 0, 1) - .45 * crack + .06 * patched, .08 + .25 * st, 1];
     }, { bump: 1.2 });
+  }
+  // (v21.13) near detail layers: only fine grain, mean 1, drawn over a ground layer at four times its
+  // frequency close to the camera (a 256-texel tile is then 1.5 m: about 6 mm a texel); `unit`: mean exactly 1
+  {
+    const st = cells(150, 241), tone = F([48, 96], 242);
+    T.dAsphalt = material((x, y) => {   // packed stones, 2 to 8 mm, in a darker binder
+      const a = st(x, y), edge = a[1] - a[0], stone = edge > .09 ? 1 : 0, h = hash(x, y, 243);
+      let m = stone ? .97 + .24 * (a[2] - .5) : .84 + .06 * (tone(x, y) - .5);
+      if (h < .03) m *= 1.25; else if (h > .975) m *= .8;
+      return [m, m, m * 1.01, stone ? .45 + .5 * clamp(edge * 4, 0, 1) : .2, stone ? .12 : .05, 1];
+    }, { bump: 1.4, unit: true });
+    const pore = F([96, 192], 244), mott = F([24, 48], 245);
+    T.dStone = material((x, y) => {    // fine pores and speckle in stone, concrete and tile
+      const p = pore(x, y), h = hash(x, y, 246);
+      let m = .98 + .1 * (mott(x, y) - .5) + .12 * (p - .5);
+      if (h < .04) m *= .8; else if (h > .97) m *= 1.15;
+      return [m, m, m, .5 + .6 * (p - .5) - (h < .04 ? .3 : 0), .06, 1];
+    }, { bump: 1, unit: true });
+    const bl = F([128, 256], 247), clump = F([16, 32], 248);
+    T.dGrass = material((x, y) => {    // fine streaks of blades
+      const b = bl(x, y * .25 + x * .08), c = clump(x, y);
+      const m = .96 + .26 * (b - .5) + .08 * (c - .5);
+      return [m * .98, m, m * .94, .3 + .6 * b, .04, 1];
+    }, { bump: 1.1, unit: true });
   }
   {
     const stain = F([4, 8, 16], 31), pore = F([64, 128], 32), chip = cells(10, 33);
