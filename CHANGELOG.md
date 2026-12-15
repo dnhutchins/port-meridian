@@ -1,5 +1,11 @@
 # Changelog
 
+## v21.16 — Clouds that stay in the sky
+
+Client only: the protocol (45), the world (generator 34) and the model files are unchanged. Builds on v21.15.
+
+- **Fixed:** the faint oval clouds in a clear sky were drawn on the screen, not in the sky: they kept their place as you turned left and right (only looking up and down moved them) and could show over tall buildings. They are now fixed in the sky by direction, drift slowly, and sit behind buildings. Same colour, size and faintness as before.
+
 ## v21.15 — No more slivers from awnings; the seed box lets go
 
 Client only: the protocol (45), the world (generator 34) and the model files are unchanged.

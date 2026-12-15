@@ -588,6 +588,20 @@ function drawRain(c) {
   }
   ctx.stroke(); ctx.restore();
 }
+// sky: faint wisps in any weather (v21.15: placed in the sky by direction and drifting; they were drawn on the
+// screen after the scene, so they stayed put as you looked round and showed over tall buildings)
+const skyWisps = []; { const pr = rngFactory(20261215); for (let i = 0; i < 14; i++) skyWisps.push({ az: (i + pr() * .6) / 14 * Math.PI * 2, el: .22 + pr() * .16, w: .05 + pr() * .035, h: .15 + pr() * .08 }); }
+function drawWisps(c) {
+  const t = mix3([60, 70, 95], [244, 249, 241], env.day), drift = sigTime() * .002;
+  ctx.fillStyle = `rgba(${t[0] | 0},${t[1] | 0},${t[2] | 0},.12)`;
+  for (const p of skyWisps) {
+    const a = p.az + drift, cr = Math.cos(angleWrap(a - c.yaw)); if (cr < .15) continue;
+    const ce = Math.cos(p.el), q = projDir(Math.cos(a) * ce, Math.sin(a) * ce, Math.sin(p.el), c); if (!q) continue;
+    const rw = p.w * frameFocal, rh = rw * p.h;
+    if (q.x + rw < 0 || q.x - rw > cw || q.y - rh > skyLine) continue;
+    ctx.beginPath(); ctx.ellipse(q.x, q.y, rw, rh, 0, 0, Math.PI * 2); ctx.fill();
+  }
+}
 // sky: overcast cloud deck (parallax with yaw), lightning bolts
 const skyPuffs = []; { const pr = rngFactory(20261204); for (let i = 0; i < 46; i++) skyPuffs.push({ az: pr() * Math.PI * 2, el: .02 + pr() * pr() * .55, w: .12 + pr() * .32, h: .25 + pr() * .3, s: pr() }); }
 function drawOvercast(c) {
@@ -5096,7 +5110,7 @@ function drawSky(c){
     }
   }
   if(env.sunVis>.03){ctx.save();ctx.globalAlpha=env.sunVis;drawSunMoon(c);ctx.restore();}
-  drawOvercast(c); drawBolt(c);
+  drawWisps(c); drawOvercast(c); drawBolt(c);
   drawMountains(c);
   // distant land between the horizon and the drawn land's edge: its colour at the edge, hazier toward the horizon
   // (strongest at dusk and night, faint in daytime haze, none where the land's edge is lost in fog)
@@ -5178,11 +5192,6 @@ function drawCityGlow(c){   // over the finished world: each town's glow round t
     }
     return n;
   });
-}
-function drawClouds(){
-  const t=mix3([60,70,95],[244,249,241],env.day);
-  ctx.fillStyle=`rgba(${t[0]|0},${t[1]|0},${t[2]|0},.12)`;
-  for(let i=0;i<5;i++){const x=((i*271+elapsed*4)%(cw+240))-120,y=frameHorizon-ch*.3+(i%3)*ch*.055;if(y>frameHorizon)continue;ctx.beginPath();ctx.ellipse(x,y,50+i*8,8+i%2*4,0,0,Math.PI*2);ctx.fill();}
 }
 function drawMechanicLabels(c){
   ctx.save();ctx.font='800 10px ui-sans-serif,system-ui';ctx.textAlign='center';
@@ -5931,7 +5940,6 @@ function render(dt) {
   finishDepthFrame(env);
   { const t0 = performance.now(); drawCityGlow(c); glowMs += (performance.now() - t0 - glowMs) * .1; }
   rt1 = performance.now(); perfParts.finish = rt1 - rt;
-  drawClouds();
   drawRain(c);
   if (rolled) ctx.restore();
   drawMechanicLabels(c); drawTargetMarker(c); drawFirstPersonOverlay(c); drawNameTags(c); drawSpeedFx(); drawCountdown(dt); gpsTick(); drawMinimap();
