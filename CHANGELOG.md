@@ -1,5 +1,11 @@
 # Changelog
 
+## v21.18 — A closer look at bad building meshes
+
+Client only: the protocol (45), the world (generator 34) and the model files are unchanged. Builds on v21.17. Nothing on screen changes.
+
+- **For debugging:** `__pm.meshCheck()` found a building mesh with two wrong vertices on a player's GPU (an NVIDIA RTX 3080 Ti), where the pale shapes and grey wedges show. Each building mesh now keeps a checksum of the bytes it uploaded, so the check can tell which went wrong: the GPU's copy after upload, or the building recorded differently when its mesh was built. For each wrong vertex it lists the building, the polygon and its corners, the material, and each field that differs, on the GPU and as recorded now. The checksum costs about 1 ms per megabyte of mesh, once, when the mesh is built (a few milliseconds for a large downtown chunk).
+
 ## v21.17 — The game keeps running out of focus
 
 Client only: the protocol (45), the world (generator 34) and the model files are unchanged. Builds on v21.16.

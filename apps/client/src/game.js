@@ -4874,12 +4874,26 @@ function recordBuildingMesh(M,b,objs,near){
 function bldWork(C,which,until){
   const J=C[which]||(C[which]={done:false,mesh:null,i:0,M:{rec:[],normals:[0,0,1],factors:[]},objs:[]});
   while(J.i<C.mb.length){recordBuildingMesh(J.M,C.mb[J.i++],J.objs,which==='near');if(performance.now()>=until&&J.i<C.mb.length)return false;}
-  J.mesh=J.M.rec.length?GLR.meshCreate(packMesh(J.M.rec,J.M.normals,C.x,C.y,rgbaColor,J.M.factors,J.objs),true):null;
+  if(J.M.rec.length){const P=packMesh(J.M.rec,J.M.normals,C.x,C.y,rgbaColor,J.M.factors,J.objs);J.mesh=GLR.meshCreate(P,true);J.mesh.sum=[bytesSum(P.verts),bytesSum(P.idx)];}   // (v21.18) what was uploaded, for meshCheck
+  else J.mesh=null;
   J.done=true;J.M=J.objs=null;return true;
 }
 // (v21.16, debugging) __pm.meshCheck(): records every finished building mesh again and compares it, byte for
 // byte, with what the GPU holds for it (read back), and checks its VAO's wiring and that every position is a
 // number. A difference means the GPU's copy or wiring went wrong after it was made.
+// (v21.18) a quick checksum of a typed array's bytes
+function bytesSum(a){
+  const u8=a instanceof Uint8Array?a:new Uint8Array(a.buffer,a.byteOffset,a.byteLength),n4=u8.byteLength>>2,w=(u8.byteOffset&3)===0?new Uint32Array(u8.buffer,u8.byteOffset,n4):null;
+  let h=0x811c9dc5;
+  if(w)for(let i=0;i<n4;i++)h=Math.imul(h^w[i],16777619);else for(let i=0;i<n4*4;i++)h=Math.imul(h^u8[i],16777619);
+  for(let i=n4*4;i<u8.byteLength;i++)h=Math.imul(h^u8[i],16777619);
+  return h>>>0;
+}
+// (v21.18) one vertex of a building mesh, decoded (MESH_OBJ_STRIDE layout, gl-renderer meshAttribs)
+function meshVertex(u8,v,ox,oy){
+  const o=v*MESH_OBJ_STRIDE,dv=new DataView(u8.buffer,u8.byteOffset+o,MESH_OBJ_STRIDE),f=k=>+dv.getFloat32(k,true).toFixed(3),b=(k,n)=>Array.from(u8.subarray(o+k,o+k+n));
+  return {pos:[+(f(0)+ox).toFixed(2),+(f(4)+oy).toFixed(2),f(8)],uv:[f(12),f(16)],col:b(20,4),ex:b(24,4),mat:b(28,4),nrm:b(32,4),bias:f(36),obj:[+(f(40)+ox).toFixed(2),+(f(44)+oy).toFixed(2)],tag:b(48,4),side:f(52)};
+}
 function bldMeshCheck(){
   const out={meshes:0,bad:0,badVerts:0,badIdx:0,badVao:0,nonFinite:0,list:[]};
   for(const L of BLD_UNITS.values())for(const C of L)for(const which of ['far','near']){
@@ -4893,7 +4907,25 @@ function bldMeshCheck(){
     if(pv.length!==G.verts.length||pi.length!==G.idx.length)dv=di=-1;
     else{for(let i=0;i<pv.length;i+=S){for(let k=0;k<S;k++)if(pv[i+k]!==G.verts[i+k]){dv++;break;}}for(let i=0;i<pi.length;i++)if(pi[i]!==G.idx[i])di++;}
     out.meshes++;out.nonFinite+=nf;if(G.vao.length)out.badVao++;
-    if(dv||di||nf||G.vao.length){out.bad++;out.badVerts+=Math.max(0,dv);out.badIdx+=Math.max(0,di);if(out.list.length<10)out.list.push({at:[C.x,C.y],which,buildings:C.mb.length,badVerts:dv,badIdx:di,nonFinite:nf,vao:G.vao.join(', ')});}
+    if(dv||di||nf||G.vao.length){
+      out.bad++;out.badVerts+=Math.max(0,dv);out.badIdx+=Math.max(0,di);
+      if(out.list.length<10){
+        // (v21.18) which went wrong: the GPU's copy after upload (gpu ≠ uploaded), or the building recorded differently then (uploaded ≠ now)
+        const U=B.mesh.sum,sums={uploaded:U?U.map(h=>h.toString(16)):null,gpu:[bytesSum(G.verts),bytesSum(G.idx)].map(h=>h.toString(16)),now:[bytesSum(pv),bytesSum(pi)].map(h=>h.toString(16))};
+        const verdict=!U?'no checksum':sums.gpu.join()!==sums.uploaded.join()?(sums.uploaded.join()===sums.now.join()?'the GPU copy changed after upload':'the GPU copy changed, and the recording differs too'):'recorded differently when it was built (the GPU holds what was uploaded)';
+        const vs=[];
+        if(dv>0){
+          // each differing vertex, with the polygon and building it belongs to (vertices are packed in record order)
+          const owner=[];{let v=0;for(let i=0;i<M.rec.length;i+=REC_SLOTS){const n=M.rec[i].length;if(n<3)continue;for(let k=0;k<n;k++)owner[v++]=[i,k];}}
+          for(let v=0;v<pv.length/S&&vs.length<6;v++){let d=false;for(let k=0;k<S&&!d;k++)d=pv[v*S+k]!==G.verts[v*S+k];if(!d)continue;
+            const a=meshVertex(G.verts,v,C.x,C.y),b=meshVertex(pv,v,C.x,C.y),diff={};for(const k in a)if(JSON.stringify(a[k])!==JSON.stringify(b[k]))diff[k]={gpu:a[k],now:b[k]};
+            const [ri,corner]=owner[v]||[],tag=ri!==undefined?M.rec[ri+11]|0:0,bl=C.mb[tag>>8],tex=ri!==undefined?M.rec[ri+3]:null;
+            vs.push({vertex:v,diff,corner,polygon:ri!==undefined?{corners:M.rec[ri].length,tag,face:tag>>4&7,texture:tex?Object.keys(T).find(k=>T[k]===tex)||'?':'none',pts:M.rec[ri].map(p=>[+p.x.toFixed(1),+p.y.toFixed(1),+p.z.toFixed(1)])}:null,
+              building:bl?{id:bl.id,kind:bl.kind,box:[bl.x,bl.y,bl.w,bl.h,bl.base,bl.top].map(q=>+q.toFixed(1)),house:!!bl.house,part:!!bl.part}:null});}
+        }
+        out.list.push({at:[C.x,C.y],which,buildings:C.mb.length,badVerts:dv,badIdx:di,nonFinite:nf,vao:G.vao.join(', '),verdict,sums,vertices:vs});
+      }
+    }
   }
   return out;
 }

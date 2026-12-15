@@ -16,4 +16,8 @@ test('mesh check (v21.16): on __pm, reading the GPU copy back', () => {
   assert.match(gl, /for \(const \[loc, n, type, norm, off\] of meshAttribs\(obj\)\) \{ gl\.enableVertexAttribArray\(loc\); gl\.vertexAttribPointer\(loc, n, type, norm, S, off\); \}/);
   assert.match(gl, /for \(const \[loc, n, type, norm, off\] of meshAttribs\(M\.obj\)\)/);
   assert.match(game, /badVao:0,nonFinite:0/);
+  // (v21.18) the uploaded bytes' checksum, kept with the mesh, tells a GPU copy gone wrong from a different recording
+  assert.match(game, /J\.mesh=GLR\.meshCreate\(P,true\);J\.mesh\.sum=\[bytesSum\(P\.verts\),bytesSum\(P\.idx\)\];/);
+  assert.match(game, /'the GPU copy changed after upload'/);
+  assert.match(game, /'recorded differently when it was built \(the GPU holds what was uploaded\)'/);
 });
