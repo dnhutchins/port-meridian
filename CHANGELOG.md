@@ -1,5 +1,13 @@
 # Changelog
 
+## v21.12 — Headroom
+
+Client only: the protocol (45) and the world (generator 34) are unchanged; the model files are unchanged.
+
+- **Fixed: headrests and drivers' heads showing through the roof** of the compact, the sport and the pickup. Seats were placed for the old flat-topped body, but the models' roofs (v21.9) are rounded and lower over the driver, who sits off-centre: the headrests stood out by up to 8 cm and a tall driver's head by up to 15.
+- The compact's seats sit 10 cm lower and the pickup's 18 cm lower. The sport's seats were already on its floor: their cushion is thinner (5 cm lower) and the seat backs and the driver recline by 24 degrees, with the steering wheel brought in to meet the hands.
+- A new test holds every model's roof, straight above, against each front headrest and the tallest driver's head as the game places them (now 2.6 cm to spare at the least, in the pickup; on v21.11 the pickup's roof was 15 cm short of a tall driver's head).
+
 ## v21.11 — Open bed and mirrors
 
 Client only: the protocol (45) and the world (generator 34) are unchanged. Design: step 5 of `docs/RENDERER-DESIGN.md`.

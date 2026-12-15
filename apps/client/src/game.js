@@ -2667,6 +2667,16 @@ function vehicleFrame(v,base){
     clx:dx*f[0]+dy*f[1]+dz*f[2],cly:dx*r[0]+dy*r[1]+dz*r[2],clz:dx*u[0]+dy*u[1]+dz*u[2],
     wn:(nx,ny,nz)=>shadeN(f[0]*nx+r[0]*ny+u[0]*nz,f[1]*nx+r[1]*ny+u[1]*nz,f[2]*nx+r[2]*ny+u[2]*nz)};
 }
+// (v21.12) a box tilted back by r about the line (px, z0) across the vehicle: thickness len, from t0 to t1 up the tilted axis
+function tiltBox(F,px,ly,len,wid,z0,t0,t1,r,color){
+  const{at,clx,cly,clz,wn}=F,cr=Math.cos(r),sr=Math.sin(r),y0=ly-wid/2,y1=ly+wid/2;
+  const P=(s,t,y)=>at(px+s*cr-t*sr,y,z0+s*sr+t*cr),h=len/2;
+  const C=[[-h,t0],[h,t0],[h,t1],[-h,t1]],side=(y,s)=>{const q=C.map(([a,b])=>P(a,b,y));if(s<0)q.reverse();fp(q,color,wn(0,s,0));};   // (its outline from the side, swept across)
+  if(cly>y1)side(y1,1);if(cly<y0)side(y0,-1);
+  for(let k=0;k<4;k++){const[a0,b0]=C[k],[a1,b1]=C[(k+1)%4],mx=(a0+a1)/2,mt=(b0+b1)/2,nx=(a0===a1?Math.sign(a0):0),nt=(b0===b1?Math.sign(b1-(t0+t1)/2):0);
+    const ux=nx*cr-nt*sr,uz=nx*sr+nt*cr,cx=px+mx*cr-mt*sr,cz=z0+mx*sr+mt*cr;
+    if((clx-cx)*ux+(clz-cz)*uz>0)fp([P(a0,b0,y0),P(a1,b1,y0),P(a1,b1,y1),P(a0,b0,y1)],color,wn(ux,0,uz));}
+}
 function localBox(F,lx,ly,len,wid,z0,z1,color,topColor=null,tex=null,dens=0){
   const{at,clx,cly,clz,wn}=F,col=typeof color==='string'?rgbaColor(color):color,tcol=topColor?(typeof topColor==='string'?rgbaColor(topColor):topColor):col;
   const x0=lx-len/2,x1=lx+len/2,y0=ly-wid/2,y1=ly+wid/2;
@@ -2694,12 +2704,13 @@ function cabinOf(type){
   // the driver's door: between the front wheel arch and the B-pillar (a coupe's runs further back); a cab's under its glass
   const fs=P.axles[1]*L-P.wheel-2.2,rs=P.axles[0]*L+P.wheel+2.2,mid=(fs+rs)/2;
   const[d0,d1]=doorSpan(type,P,L,cx0);   // (shared with the model generator: vehicle-shapes.js)
-  const seatZ=clamp(roof-10.6,bot+1.4,belt-2),floor=Math.min(bot+1.4,seatZ-2.2);   // (headroom for the tallest build)
+  // (headroom for the tallest build; v21.12: lower, or reclined, where the model's rounded roof is lower: P.seat)
+  const S=P.seat||{},cushion=S.cushion??1.4,recline=S.recline||0,seatZ=clamp(roof-10.6-(S.drop||0),bot+cushion,belt-2),floor=Math.max(bot+.2,Math.min(bot+1.4,seatZ-2.2));
   const hipX=type==='bus'?L*.4:type==='truck'||type==='tow'?d0+(d1-d0)*.42:d0+(d1-d0)*.38;
   const drvY=type==='bus'?-W*.3:-W*.23,hipZ=seatZ+1.1;
   const shin=clamp(Math.acos(clamp(((hipZ-floor)/.877-1.2)/4.3,0,1)),.3,1.45);   // shins steeper where the seat is higher
-  return CAB[type]={L,W,belt,bot,roof,cx0,cx1,zAt,d0,d1,door:type!=='bus',seatZ,floor,hipX,hipZ,drvY,shin,
-    wheelX:hipX+4.7,wheelZ:hipZ+3.1,rear:type==='compact'||type==='sport'?{x:hipX-(type==='sport'?7.5:9.5)}:null,
+  return CAB[type]={L,W,belt,bot,roof,cx0,cx1,zAt,d0,d1,door:type!=='bus',seatZ,floor,hipX,hipZ,drvY,shin,cushion,recline,
+    wheelX:hipX+4.7-recline*4,wheelZ:hipZ+3.1-recline,rear:type==='compact'||type==='sport'?{x:hipX-(type==='sport'?7.5:9.5)}:null,
     dash:cx1-(type==='van'||type==='bus'?3:4.5)};
 }
 // pieces of [x0,x1] outside [e0,e1]
@@ -2778,7 +2789,7 @@ function drawCabin(v,P,F,c,body,hn,night){
   fp([at(c.cx0,-iw,c.floor),at(c.cx1,-iw,c.floor),at(c.cx1,iw,c.floor),at(c.cx0,iw,c.floor)],'#26292b',F.wn(0,0,1)*.8);
   for(const s of[-1,1])fp([at(c.cx0,s*trim,c.floor),at(c.cx1,s*trim,c.floor),at(c.cx1,s*trim,c.belt),at(c.cx0,s*trim,c.belt)],CAB_INT,F.wn(0,-s,0)*.8);
   localBox(F,c.dash,0,5,iw*2,c.belt-4.2,c.belt+.5,'#2a2d30','#222527');
-  const seat=(x,y,w,back)=>{localBox(F,x,y,5.2,w,c.seatZ-1.4,c.seatZ+.6,sc,shade(sc,1.1));if(back){localBox(F,x-3.1,y,1.6,w*.92,c.seatZ+.6,c.seatZ+8,sc);localBox(F,x-3.2,y,1.3,w*.55,c.seatZ+8.4,c.seatZ+10.4,sc);}};
+  const r=c.recline,seat=(x,y,w,back)=>{localBox(F,x,y,5.2,w,c.seatZ-c.cushion,c.seatZ+.6,sc,shade(sc,1.1));if(back){if(r){tiltBox(F,x-3.1,y,1.6,w*.92,c.seatZ+.6,0,7.4,r,sc);tiltBox(F,x-3.1,y,1.3,w*.55,c.seatZ+.6,7.8,9.8,r,sc);}else{localBox(F,x-3.1,y,1.6,w*.92,c.seatZ+.6,c.seatZ+8,sc);localBox(F,x-3.2,y,1.3,w*.55,c.seatZ+8.4,c.seatZ+10.4,sc);}}};
   if(c.L<70){seat(c.hipX,c.drvY,5.2,true);seat(c.hipX,-c.drvY,5.2,true);}else seat(c.hipX,c.drvY,5.6,true);
   if(c.rear)localBox(F,c.rear.x,0,4.6,iw*1.8,c.seatZ-1,c.seatZ+.8,sc),localBox(F,c.rear.x-2.8,0,1.6,iw*1.8,c.seatZ+.8,c.seatZ+7.5,sc);
   // the wheel: a ring on a tilted column, rim toward the driver
@@ -2830,7 +2841,7 @@ function carFrame(v){const fresh=v.z!==undefined||isAir(v.type);return vehicleFr
 // a figure posed at local (lx,ly) of the car, standing (sit 0) or seated (sit 1), facing a
 function poseFigure(look,F,c,lx,ly,sit,a,speed=0,phase=0){
   const sc=look.scale||1.02,hip=9.4*.86*sc,P0=F.at(lx,ly,0),Ps=F.at(lx,ly,c.hipZ);
-  return{shirt:look.shirt,skin:look.skin,hair:look.hair,scale:look.scale,build:look.build,ri:look.ri,x:P0.x+(Ps.x-P0.x)*sit,y:P0.y+(Ps.y-P0.y)*sit,z:P0.z+(Ps.z-hip-P0.z)*sit,a,sit,shin:c.shin,speed,phase,panic:0,down:0,hero:true};
+  return{shirt:look.shirt,skin:look.skin,hair:look.hair,scale:look.scale,build:look.build,ri:look.ri,recline:c.recline||0,x:P0.x+(Ps.x-P0.x)*sit,y:P0.y+(Ps.y-P0.y)*sit,z:P0.z+(Ps.z-hip-P0.z)*sit,a,sit,shin:c.shin,speed,phase,panic:0,down:0,hero:true};
 }
 const ease=t=>t<=0?0:t>=1?1:t*t*(3-2*t);
 function boardAnim(who,kind,v,from){
@@ -3931,7 +3942,9 @@ function drawHero(p){
   const spd=p.panic>0?58:(p.speed||0),jog=clamp((spd-14)/40,0,1),spr=clamp((spd-66)/45,0,1),run=jog+spr*.75;
   // (v18) p.sit blends the figure into a seated pose: thighs forward, shins to the floor (p.shin), leaning back, hands out to the wheel
   const sit=clamp(p.sit||0,0,1),ns=1-sit,ph=p.phase||0,sw=Math.sin(ph)*(.3+.34*jog+.26*spr)*ns,bob=Math.abs(Math.cos(ph))*(.25+.7*jog+.5*spr)*ns,lean=(jog*1.1+spr*2.4)*ns-1.3*sit,twist=sw*.35;
-  const L=(lx,ly,lz)=>{const fx=lx+lean*Math.max(0,lz-9)/9;return{x:p.x+(ca*fx*VS-sa*ly*WS)*sc,y:p.y+(sa*fx*VS+ca*ly*WS)*sc,z:base+lz*VS*sc};};
+  // (v21.12) a reclined seat tilts the upper body back about the hip (tilt is set once the legs are drawn)
+  const rc=(p.recline||0)*sit,rC=Math.cos(rc),rS=Math.sin(rc);let tilt=false;
+  const L=(lx,ly,lz)=>{let fx=lx+lean*Math.max(0,lz-9)/9;if(tilt&&lz>9){const d=lz-9;lz=9+fx*rS+d*rC;fx=fx*rC-d*rS;}return{x:p.x+(ca*fx*VS-sa*ly*WS)*sc,y:p.y+(sa*fx*VS+ca*ly*WS)*sc,z:base+lz*VS*sc};};
   const jacket=p.shirt||'#3a3d42',jk=shade(jacket,.82),lining='#b5452e';
   // legs: jeans, a knee that bends more the faster you go, boots with a dark sole
   for(const s of[-1,1]){
@@ -3944,6 +3957,7 @@ function drawHero(p){
     prismW(L(ank[0]-.85,ank[1],ank[2]+.35),L(ank[0]+2.35,ank[1],ank[2]+.35+toe),.86*WS,.78*WS,6,[0,0,1],HERO.boot,null,0,true,.8);
     prismW(L(ank[0]-.9,ank[1],ank[2]-.05),L(ank[0]+2.45,ank[1],ank[2]-.05+toe),.9*WS,.9*WS,6,[0,0,1],HERO.sole,null,0,true,.35);
   }
+  tilt=rc>0;
   // hips, belt, then the jacket: body, ribbed hem, collar turned up a little, the tee showing in the opening
   prismW(L(0,0,8.7+bob),L(0,0,10.3+bob),2.4*bw*WS,2.5*bw*WS,n+2,rt,HERO.jeans,null,0,false,.62);
   prismW(L(0,0,10.15+bob),L(0,0,10.65+bob),2.52*bw*WS,2.52*bw*WS,n+2,rt,HERO.belt,null,0,false,.62);
