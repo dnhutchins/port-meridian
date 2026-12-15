@@ -6597,6 +6597,9 @@ function setPaused(p) {
 }
 function startGame() {
   if (gameStarted) return;
+  // (v21.15) let go of the menu's fields: Enter in the seed box starts the game with the box still focused, and every
+  // key after that was typed into it (it keeps keys from the game) instead of moving you; leaving it then rebuilt the city
+  if (document.activeElement && $('startOverlay').contains(document.activeElement)) document.activeElement.blur();
   const s = $('seedInput').value.trim();
   if (mode === 'offline' && s && normalizeCitySeed(s) !== W.worldSeed()) newOfflineSession(s);
   if (sim) sim.players.get('local') && (sim.players.get('local').name = $('playerName').value.trim() || 'Driver');
@@ -6876,7 +6879,7 @@ function seedFromURL() { try { const m = /[#&]seed=([^&]+)/.exec(location.hash |
 $('seedRandom').addEventListener('click', () => { if (mode === 'online') return toast('Leave the online city to roll a new seed.'); newOfflineSession(randomSeedName()); toast(`New city: ${W.worldSeed()}`); });
 $('seedDaily').addEventListener('click', () => { if (mode === 'online') return toast('Leave the online city first.'); newOfflineSession(dailySeed()); toast(`Today's city: ${W.worldSeed()} — same for everyone, all day.`); });
 $('seedInput').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); startGame(); } });
-$('seedInput').addEventListener('change', () => { const s = $('seedInput').value.trim(); if (mode === 'offline' && s && normalizeCitySeed(s) !== W.worldSeed()) newOfflineSession(s); });
+$('seedInput').addEventListener('change', () => { const s = $('seedInput').value.trim(); if (!gameStarted && mode === 'offline' && s && normalizeCitySeed(s) !== W.worldSeed()) newOfflineSession(s); });
 $('playerName').addEventListener('keydown', e => e.stopPropagation());
 $('serverUrl').addEventListener('keydown', e => e.stopPropagation());
 $('copySeed').addEventListener('click', () => {

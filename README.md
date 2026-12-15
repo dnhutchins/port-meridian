@@ -2,7 +2,7 @@
 
 A procedurally generated open world in the browser with a cyberpunk blackout story: the grid is down, and you bring the power back plant by plant. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world. The story is being built for solo play first; the multiplayer server is still included.
 
-**v21.15 — No more slivers from awnings.** Fixes grey sheets and long pale streaks that could appear near shopfronts and point toward the middle of the screen.
+**v21.15 — No more slivers from awnings; the seed box lets go.** Fixes grey sheets, pale streaks and floating shapes that could appear near shopfronts, pointing toward the middle of the screen, and a start menu that kept your keys in the seed box after Enter (no control, then a different city).
 
 **v21.14 — Window depth.** On the lowest floors of nearby buildings the windows are set into the walls, with reveals and sills, and towers' lowest floors have mullion fins. No gameplay changes.
 

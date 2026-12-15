@@ -1,11 +1,12 @@
 # Changelog
 
-## v21.15 — No more slivers from awnings
+## v21.15 — No more slivers from awnings; the seed box lets go
 
 Client only: the protocol (45), the world (generator 34) and the model files are unchanged.
 
 - **Fixed:** grey sheets and long pale streaks that pointed toward the middle of the screen and stayed while you stood still. They came from shop awnings in the building meshes (since v21.6). Each awning hides its top or its underside depending on which side of it the camera is, and the shader decided that at each corner separately, with the awning's tilt stored in two bytes. With the camera within a few centimetres of an awning's plane (carried on, it crosses the pavement at eye height and rises behind the building), some corners were hidden and the rest stretched out toward the screen's middle. Each polygon now carries where its plane lies, and all its corners decide from the same numbers.
 - Building meshes take 4 more bytes a vertex (56).
+- **Fixed:** typing a seed on the start menu and pressing Enter started the game with the seed box still focused, so you had no control and every key went into the box; leaving it (Esc) then rebuilt the city on the seed with your keys added (`foggy-falcon-44` became `foggy-falcon-44ewswaawsd`). Starting now lets go of the menu's fields, and the seed box only changes the city while the menu is up.
 
 ## v21.14 — Window depth
 
