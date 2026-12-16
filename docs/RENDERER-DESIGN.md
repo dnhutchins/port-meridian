@@ -242,9 +242,9 @@ As proposed, with these differences and details:
 
 The cabin and its driver are still placed from the side profile (`cabinOf`), at a seat 10.6 below the profile's roof. The lofted roofs are rounded across and lower over the driver, who sits off-centre, so in the compact, the sport and the pickup the headrests and a tall driver's head came through by up to 1.5 units. A profile's `seat` entry now lowers the seat (`drop`: compact 1, pickup 1.8), thins the cushion (`cushion`: sport 0.9, from 1.4) or reclines the seat back and the driver's upper body about the hip (`recline`: sport 0.42 rad, the wheel 1.7 nearer and 0.4 lower). The vehicles' shapes did not change. `cars.test.mjs` measures the model roof straight above each front headrest and the tallest driver's head, as the game places them, and wants 0.1 clear.
 
-## Step 6 (proposed): depth and sharper textures on near buildings and ground
+## Step 6: depth and sharper textures on near buildings and ground
 
-Status: **agreed 2026-12-14 (decisions at the end of this section).** The next row of `docs/DETAIL-PLAN.md` after v21.11.
+Status: **agreed 2026-12-14 (decisions below); v21.13, v21.14 and v21.23 built: the step is done.** The next row of `docs/DETAIL-PLAN.md` after v21.11.
 
 ### Where it stands (v21.12)
 
@@ -315,16 +315,99 @@ Decided 2026-12-14: **A**, the lowest three floors (a tower's lowest two) within
 - **Not understood:** the cost hardly changes with resolution and carrying the depth hidden costs nothing (about 0.6 ms, within the noise); the reveals and sills carry most of it (without them 1.8 ms), and their texture coordinates are not the cause. Shipped as it is (decided 2026-12-14: insignificant on a current GPU); to look into if it matters on a real client.
 - **Not done:** the wall between the windows keeps the facade texture's resolution (15 texels a metre); lit windows at night on the set-back glass were not seen (the city was dark in the shots).
 
+### What step 6 still owes (reviewed 2026-12-16)
+
+The kites (v21.15 to v21.22) interrupted this step. Checked against the proposal and the decisions:
+
+- **Ground (A): done.** Every material the proposal named has its detail layer (asphalt, concrete, paving, tiles, rock, grass, gravel).
+- **Window openings (B): done** on the lowest floors within `DEEP_R`, as decided.
+- **Frames and glazing bars as raised strips: dropped.** The decision kept them painted on the set-back glass ("the frames and sills keep the painted ones' outline and colour"); only towers got fins. Recorded here so it isn't mistaken for a gap.
+- **The wall between the windows at true scale: not done.** The proposal said "between the windows the wall is drawn with its own material at true scale … sharp up close"; v21.14 kept the facade texture (15 texels a metre across, 22 up). Close to a wall, brick, siding and render are as soft as the ground was before v21.13. Proposed below as v21.23.
+- **Lit windows at night on the set-back glass: never looked at.** Checked in v21.23's night shots.
+- **The 7.6 ms downtown cost: still not understood.** Decided 2026-12-14 to ship it; left alone unless your F3 says it matters.
+
+### Proposal (v21.23): detail on near walls
+
+The same method as the ground in v21.13, which worked: fine grain from a detail layer, drawn over the wall within 25 m and multiplied in with a mean of 1, so the wall's colour and its far look stay as they are.
+
+- **Only on the wall, never the windows.** Grain on the glass, frames, sills or lintels would read as dirt. The far facade's shader already knows every style's window and frame rectangles in the texture's coordinates (`gl4`, `fr4` in mode 4). The near facade (mode 3) uses the same rectangles, moved into a shared function, as a mask: no new texture channel, and the far and near masks agree by construction. Sills and lintels are added to the brick and house masks.
+- **Which grain:** brick and render get `dStone` (pores and speckle on each brick face; the painted mortar courses stay as they are), house siding a new `dWood` (fine grain along the boards), the industrial sheds' corrugated metal a new `dMetal` (fine pitting and streaks), tower spandrels `dStone`. Tower glass gets none. Two new layers, 32 materials; about 0.1 s more at start-up.
+- **Sharper joints (an option, priced separately):** the brick's mortar lines and the siding's board lips are regular in the texture (3-texel courses, 8-texel stretchers, 4-texel boards), so the shader can draw them from the coordinates with edges a pixel wide instead of 2 texels of blur. It makes a wall crisp at 2 m, where the grain alone doesn't. It costs arithmetic, not texture reads; to be timed as its own switch.
+- **Both ways of drawing:** retained building meshes and the old drawing share the shader, so they match. `deepWall`'s strips and piers carry the facade texture's coordinates already.
+- **Off for comparison:** `__pm.wallDetail`; the detail setting at zero turns it off too, as for the ground.
+
+### Costs and how they are checked (v21.23)
+
+- One or two more texture reads for wall pixels within 25 m, and the mask's arithmetic. The ground's cost was about 2.5 ms on the HD 4600 when it filled the view; walls fill less of a street view. Measured as v21.14 was (GPU clock pinned, on and off alternated): the start, a downtown street, and standing 2 m from a brick wall.
+- Camera shots: the far view within 0.1% of pixels; near walls judged from a before-and-after sheet (brick, siding, render, shed, tower base), day and night. The night shots also cover the lit windows on the set-back glass.
+- Your F3 on the RTX 3080 Ti before it merges.
+
+### Decisions (2026-12-16)
+
+1. Sharper joints go into v21.23 with the grain.
+2. The bricks are fixed: true-size courses (about 7.5 cm, with stretchers about 22.5 cm). A texel is 4.5 cm up, so the texture can't hold them; the shader draws the courses, the joints and each brick's shade from the coordinates, and the texture keeps only the wall's tone, grime and streaks, with the old mean so the change from near to far stays unseen.
+
+### As built (v21.23)
+
+- **The mask** is `WALL` in textures.js (rectangles per facade texture: the brick windows with their sills and lintels, the house's window and frame, shutters by the texture's own hash, the tower's mullions and spandrel, the shed's band), not the far facade's `gl4`/`fr4`; `wall-detail.test.mjs` checks the rectangles against each texture's gloss.
+- **Bricks:** per decision 2, the shader draws 37 courses a floor above the 2-texel band (7.6 cm), 19 stretchers a bay (22.6 cm), running bond, per-brick shade from `hi3` with a mean of 1, joints box-filtered (`pulse`) with bevel normals. The texture's wall is its old effective mean, the old joints' darkening included, so near and far match.
+- **Siding:** only the dark line under each lip is drawn; a flat height lost the boards' relief, so it stays in the texture.
+- **Grain:** `dStone`, `dWood`, `dMetal` at 0.45 colour and 0.3 bump (0.6 drew a rope-like streak on tower fins in raking sun; a mild one remains), fading from 7 to 25 m.
+- **Measured** (HD 4600, pinned 1000 MHz, paired): grain nothing measurable; joints 1.7 ms with a brick wall filling the view, 0.6 ms downtown. A first comparison of v21.22 with v21.23 across two pages suggested 6.6 ms; it was drift between pages, which is why the joints got their own switch (`__pm.wallJoints`).
+- **Camera shots:** 9 of 56 above 0.1% (largest 0.82%, a close brick wall); brick at 50 to 100 m shows faint course specks; one far block about 2% darker. Night: within 0.1%; the set-back glass's lit windows look right.
+
+## Step 7 (proposed): sun shadows and local lights
+
+### Where it stands (v21.22)
+
+- **Sun shadows are flat shapes on the ground.** A building's shadow is its footprint swept away from the sun, recorded and kept until the sun moves (`drawBuildingShadows`). Vehicles, people, poles and the helicopter lay a stencilled hull on the terrain each frame (`drawSunShadows`), with dark blobs under cars and people, and the finishing pass adds contact shading in creases. Nothing casts a shadow on a wall, a car, a person or itself: a car parked in a tower's shadow is lit, and so is the street side of an alley.
+- **Lamps and headlights light only the ground.** `lightPool` and `headlightPool` draw glowing discs and fans; walls, cars and people beside a lamp are as dark as anywhere else at night. Lit windows, signs and lamp heads glow but light nothing.
+
+### Proposal: two releases
+
+**v21.26, local lights (first).** Lamps, headlights, lit windows and signs light walls, cars and people, not only the ground.
+
+- **Which lights:** up to 32 lit lamps and vehicles nearest the camera (within about 80 m) are sent each frame; each pixel adds at most the 4 that reach it, found through a small grid over the ground (8 m cells, built on the CPU each frame) so that a pixel doesn't loop over 32.
+- **What they do:** a point light with a soft fall-off for street lamps; a cone for headlights, so a car's lights fall on the wall and the car in front. The ground pools stay for the far range and fade out within it. No shadows from these lights.
+- **Off for comparison:** `__pm.localLights`.
+
+**v21.27, a sun shadow map.** Each frame, or less often, the near scene is drawn once more from the sun into a depth texture, and every program (ground and building meshes, models, the per-frame polygons) looks itself up in it, so everything shadows everything within range.
+
+- **Range:** one map covering about 150 m around the camera, centred ahead of it, 2048 by 2048 (about 7 cm a texel), snapped to whole texels so edges don't crawl. Beyond it the flat shapes carry on as today and fade in where the map fades out; within it they are turned off (otherwise the ground darkens twice).
+- **Kept, not redrawn:** buildings, ground and trees don't move, so their part of the map is drawn only when the sun or the map's centre has moved far enough (every few seconds) and copied into the frame's map; only vehicles, people and props are drawn into it every frame. Casters are drawn depth only, with the cheapest program there is.
+- **Soft edges:** four samples with the GPU's own comparison (PCF), edges a few texels wide. Clouds, dusk and night fade it as the flat shapes fade today. The moon casts none.
+- **Building meshes in the shadow pass** hide corners exactly as the main pass does (the MESH_OBJ hide tests and the `OBJ_CUT` drop, v21.22), or a triangle split on the RTX 3080 Ti would cast a kite-shaped shadow. The depth-only program is built from the same source with the same defines, and a test holds it, as `mesh-audit.test.mjs` does for the audit.
+- **Off for comparison:** `__pm.sunShadows`. The contact shading stays.
+
+### Costs and how they are checked
+
+- **The shadow pass** draws the near casters a second time. Measured first, as for v21.14: the triangles within 150 m at the start and downtown, then the frame time with the map on and off (GPU clock pinned, on and off alternated) on the HD 4600. If it costs more than a few milliseconds, the range or the map's size comes down before anything else. Your F3 on the RTX 3080 Ti is read before it merges.
+- **The look-up** is one more texture read (four comparisons) per pixel in every program; the lights are a grid read and up to four lights per pixel, at night only.
+- **Picture:** shots by day (noon, late afternoon) and night, before and after, on the GPU; the distant view must stay within 0.1% of pixels.
+
+### Alternatives considered
+
+- **Extend the flat shapes onto walls** (project each building's shadow onto its neighbours' faces): cheap, but nothing would shadow a car, a person or itself, and the geometry is fiddly. No.
+- **Several cascades** (a sharp near map and a coarse far one) instead of one map plus the flat shapes: better far shadows, a second shadow pass. Later, if the one map works.
+- **Deferred lighting** for many lights: a large change to every program and to the finishing pass, for more lights than a street at night needs. No.
+
+### Decisions (2026-12-16)
+
+1. **Lights first** (v21.26), then shadows (v21.27): much of the story is at night in a blackout.
+2. **Range as drafted:** one 150 m map, the flat shapes beyond it.
+3. **Before step 7:** the three issues noted from play (tower doors, house windows cut by the roof, several doors to one interior) are fixed right after step 6 (v21.24, v21.25; see `docs/DETAIL-PLAN.md`).
+4. **When the shadow pass is built:** decide whether it draws the window depth (`OBJ_DEEP` near) or the flat wall; measure both. The night sheet for the lights includes a lamp beside a brick wall at 2 m (v21.23's bevelled joints).
+
 ## How each step is checked
 
 - **Picture:** `camera-shots.mjs` before and after, limit 0.1% of pixels. Anything above is looked at and either fixed or listed in the changelog as intended. Step 1 adds shots at dawn and dusk, during the light wave, and while moving.
-- **Speed:** `perf.mjs` three times per build on a quiet machine, plus your F3 readings. A step that isn't faster on your machine doesn't ship.
+- **Speed:** `perf.mjs` three times per build on a quiet machine, plus your F3 readings. Steps 1 to 3 had to be faster on your machine; the detail steps (4 on) cost time by design, so their cost is measured and stated, and your F3 decides.
 - **World:** `world-sig.mjs` must be identical. Client only: protocol 45 and generator 34 stay.
 - **Memory:** chunk buffers shown in F3 and checked over a long drive, so freed areas really are freed.
 
 ## Risks
 
-- **No real GPU here.** The sandbox renders in software, where vertex work runs on the CPU, so results here may look flat or worse. Your F3 readings decide.
+- **One GPU here, not yours.** Since 2026-12-14 the sandbox has an Intel HD 4600, so frame times are measured here; your F3 on the RTX 3080 Ti still decides.
 - **Roads change as neighbours load.** Junctions are linked across units, so a chunk can go stale after it's built. Step 1 has to find every such case; a missed one shows as a wrong kerb or marking.
 - **Draw order.** See-through ground layers depend on the order they're drawn. Static ones will go first, then moving ones; overlaps need checking by eye.
 - **Detail switches per chunk, not per piece,** so some detail will carry on slightly further than now. A small intended difference.

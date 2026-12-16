@@ -34,6 +34,18 @@ function cells(freq, seed) {
   };
 }
 
+// (v21.23) Where each facade texture is plain wall, in texels of one bay (64 across; a tower's column 32) and one
+// floor (64 up): the near-wall shader draws brick courses, siding laps and fine grain there and nowhere else, so
+// windows, frames, sills, lintels, trim and shutters stay as painted. Ranges are [from, to). wall-detail.test.mjs
+// checks them against the textures.
+export const WALL = {
+  // stone band at the floor; each sash window's sill, opening and soldier lintel ([x0, x1, y0, y1]), the second 27 texels on
+  brick: { band: 2, cut: [0, 27].flatMap(o => [[7 + o, 31 + o, 12, 15], [9 + o, 29 + o, 15, 54], [8 + o, 30 + o, 54, 59]]) },
+  house: { trim: 3, cut: [[21, 43, 15, 52]], shut: [[14, 21], [43, 50]], shutY: [18, 49], shutP: .45, shutSeed: 173 },
+  tower: { mull: 2, span: 16 },                                    // a column's mullion; the spandrel panel below the glass
+  shed: { cut: [[6, 58, 40, 55]] },                                // the band of high windows
+};
+
 export const FONT5x7 = {
       A: '01110100011000111111100011000110001', B: '11110100011000111110100011000111110', C: '01110100011000010000100001000101110',
       D: '11110100011000110001100011000111110', E: '11111100001000011110100001000011111', F: '11111100001000011110100001000010000',
@@ -130,6 +142,20 @@ export function buildMaterials() {
       const m = .96 + .26 * (b - .5) + .08 * (c - .5);
       return [m * .98, m, m * .94, .3 + .6 * b, .04, 1];
     }, { bump: 1.1, unit: true });
+    // (v21.23) near walls: the same kind of layer, drawn over the wall between the windows (gl-renderer.js, wallNear)
+    const fibre = F([64, 128], 249), run = F([4, 8], 250), knot = F([96, 192], 251);
+    T.dWood = material((x, y) => {     // painted boards: fine grain along the board, showing through the paint
+      const f = fibre(7, y), k = knot(x, y);
+      const m = .98 + .1 * (f - .5) * (.6 + .8 * run(x, y)) + .05 * (k - .5);
+      return [m, m, m, .5 + .5 * (f - .5), .12, 1];
+    }, { bump: .8, unit: true });
+    const streak = F([64, 128], 252), dull = F([24, 48], 253);
+    T.dMetal = material((x, y) => {    // sheet metal: fine runs down the sheet, dull patches and pitting
+      const st = streak(x, 7), h = hash(x, y, 254);
+      let m = .98 + .07 * (st - .5) + .06 * (dull(x, y) - .5);
+      if (h < .025) m *= .82;
+      return [m * 1.01, m, m * .98, .5 + .3 * (st - .5) - (h < .025 ? .25 : 0), .3, 1];
+    }, { bump: .9, unit: true });
   }
   {
     const stain = F([4, 8, 16], 31), pore = F([64, 128], 32), chip = cells(10, 33);
@@ -267,14 +293,14 @@ export function buildMaterials() {
         }
       }
       if (cy < 2) return [1.12 + grime, 1.1 + grime, 1.04 + grime, .75, .06, 0];                                       // a stone band at each floor
-      // brick: 3-texel courses (≈13 cm), 8-texel stretchers in stretcher bond, soft mortar
-      const course = (y - 2) / 3 | 0, off = (course & 1) * 4, joint = (y - 2) % 3 === 0 || ((x + off) & 7) === 0;
+      // (v21.23) the brick wall's tone only. Real courses (7.5 cm) are finer than a texel (4.5 cm up), so the
+      // shader draws the courses, the joints and each brick's shade from the coordinates (gl-renderer.js,
+      // wallNear); this is their mean, as the 13 cm courses painted here before averaged out (with the shade their
+      // joints' creases gave the wall: 3.5% darker)
       let streak = 0;   // rain off the sills: a faint stain below each window, fading down
       for (const [a, b] of WIN) if (cx >= a && cx <= b && cy < Y0 - 3) streak = Math.max(streak, (1 - (Y0 - 3 - cy) / 13) * (.5 + .5 * streakN(x, y)));
-      const st = -.09 * clamp(streak, 0, 1);
-      if (joint) return [1.03 + grime + st, 1.02 + grime + st, .99 + grime + st, .42, .04, 0];
-      const id = hash((x + off) >> 3, course, 143), t = .93 + .13 * (id - .5) + .05 * (brickN(x, y) - .5) + grime + st, burnt = id > .94 ? .88 : 1;
-      return [t * 1.04 * burnt, t * burnt, t * .95 * burnt, .55 + .05 * brickN(x, y), .05, 0];
+      const st = -.09 * clamp(streak, 0, 1), n = .03 * (brickN(x, y) - .5) + grime + st;
+      return [.959 + n, .935 + n, .896 + n, .5, .05, 0];
     }, { emit: true, bump: .6 });
   }
   // Houses: painted lap siding, one window to a bay with a trim surround, a sill and, on some,
@@ -301,9 +327,9 @@ export function buildMaterials() {
         const l = (cy & 1) === 0, edge = cx === WX0 - 9 || cx === WX0 - 3 || cx === WX1 + 3 || cx === WX1 + 9;
         const m = edge ? .38 : l ? .3 : .44;return [m * .92, m, m * 1.05, l ? .3 : .6, .2, 0];
       }
-      // lap siding: 4-texel boards (≈18 cm), each lit along its lower lip and shadowed under it
-      const by = (y - 3) & 3, t = .97 + .03 * (grain(x, y) - .5) + grime + .04 * (hash(x >> 5, (y - 3) >> 2, 174) - .5);
-      const m = by === 0 ? t * .74 : by === 1 ? t * 1.05 : by === 2 ? t * 1.0 : t * .95;
+      // lap siding: 4-texel boards (≈18 cm), each its own shade, their relief in the height. (v21.23) The dark line
+      // under each lip is drawn by the shader at a pixel's sharpness (gl-renderer.js, wallNear); here, its mean (.935)
+      const by = (y - 3) & 3, t = .97 + .03 * (grain(x, y) - .5) + grime + .04 * (hash(x >> 5, (y - 3) >> 2, 174) - .5), m = t * .935;
       return [m, m, m * .99, by === 0 ? .15 : .4 + by * .15, .12, 0];
     }, { emit: true, bump: 1.4 });
   }

@@ -11,6 +11,9 @@
 // screen-door range: the polygon shows only where the 8×8 Bayer threshold falls in [z,w), so two
 // levels of detail can cross-fade with opaque geometry (no sorting, no double-blended seams).
 import { MESH_STRIDE, MESH_OBJ_STRIDE, DEEP_R } from './mesh.js';
+import { WALL } from './textures.js';
+const glf = v => Number(v).toFixed(1);   // a number as a GLSL float
+const cuts = rs => '(' + rs.map(r => `inR(q,vec4(${r.map(glf).join(',')}))`).join('||') + ')';   // (v21.23) any of WALL's rectangles
 import { MODEL_STRIDE } from './gltf.js';
 import { SHAPE_DATA, SHAPE_FLOATS, INST_STRIDE } from './far-instances.js';
 import { treeShapeData, TREE_VFLOATS, TREE_STRIDE, TREE_SHAPE } from './tree-instances.js';
@@ -227,6 +230,7 @@ const mat2 DROT=mat2(0.6,0.8,-0.8,0.6);   // (v21.13) the near detail sample is 
 uniform vec3 uLight; uniform vec3 uFog; uniform vec2 uFogRange; uniform vec3 uWarm; uniform int uGlow;
 uniform vec3 uSun; uniform vec2 uAmbDif; uniform vec3 uSky; uniform vec3 uHor; uniform vec3 uSunCol; uniform vec2 uCamXY; uniform vec4 uWave; uniform float uTime; uniform float uDetail;
 uniform int uGrassL; uniform int uDirtL; uniform int uAnti; uniform float uGDet; uniform int uDetL[32]; uniform vec2 uWet; uniform float uFogLin; uniform ivec4 uFacL;
+uniform float uWDet, uWJnt; uniform ivec4 uWDetL;
 in vec2 vUV; in vec4 vCol; flat in vec4 vEx; flat in vec4 vMat; in float vD; in vec3 vP;
 out vec4 outColor;
 #ifdef MESH_NEAR
@@ -265,6 +269,23 @@ vec3 winCol(int tone,bool mixed,ivec2 g){int t=min(tone,11);if(mixed&&hi3(g.x,g.
 float winOn(ivec2 ci){return step(hi3(ci.x,ci.y,191),0.7);}   // off for the top 30%: a broken hash (≈0) leaves windows lit, not dark
 float bayer2(vec2 a){a=floor(a);return fract(dot(a,vec2(0.5,a.y*0.75)));}
 float bayer8(vec2 a){return (bayer2(0.25*a)*0.25+bayer2(0.5*a))*0.25+bayer2(a);}
+// (v21.23) Near walls: which part of a facade texture a point is on (textures.js, WALL), from g, its bays (a
+// tower's columns) across and floors up. 0: not plain wall (windows and their frames, sills and lintels, trim,
+// shutters, tower glass); 1 brick; 2 a stone band or a tower's spandrel; 3 siding; 4 sheet metal.
+bool inR(vec2 q,vec4 r){return q.x>=r.x&&q.x<r.y&&q.y>=r.z&&q.y<r.w;}
+int wallPart(int fk,vec2 g){
+  if(fk==1){ vec2 q=fract(g)*vec2(32.0,64.0); return q.x>=${glf(WALL.tower.mull)}&&q.y<${glf(WALL.tower.span)}?2:0; }
+  vec2 q=fract(g)*64.0;
+  if(fk==0){ if(q.y<${glf(WALL.brick.band)}) return 2; if(${cuts(WALL.brick.cut)}) return 0; return 1; }
+  if(fk==2) return ${cuts(WALL.shed.cut)}?0:4;
+  if(q.y<${glf(WALL.house.trim)}||${cuts(WALL.house.cut)}) return 0;
+  if(q.y>=${glf(WALL.house.shutY[0])}&&q.y<${glf(WALL.house.shutY[1])}&&((q.x>=${glf(WALL.house.shut[0][0])}&&q.x<${glf(WALL.house.shut[0][1])})||(q.x>=${glf(WALL.house.shut[1][0])}&&q.x<${glf(WALL.house.shut[1][1])}))){
+    ivec2 cl=ivec2(floor(mod(g,4.0))); if(hi3(cl.x>>1,cl.y,${WALL.house.shutSeed})<${WALL.house.shutP}) return 0; }   // a bay pair's shutters, as the texture picks them
+  return 3;
+}
+// Bricks at true size: 37 courses a floor above the band (7.6 cm), 19 stretchers a bay (22.6 cm), joints 1 cm.
+// JF is the share of the wall in joints; the brick's shade is chosen so that bricks and joints average 1.
+const float BJH=0.133, BJV=0.044, BJF=BJH+(1.0-BJH)*BJV; const vec3 MORT=vec3(1.12,1.14,1.16);
 void main(){
 #ifdef OBJ_CUT
   if(vHid>0.0) discard;
@@ -354,6 +375,39 @@ void main(){
         vec3 uvD=vec3(DROT*vUV*4.0+vec2(0.53,0.71),float(dl));
         t.rgb*=mix(vec3(1.0),texture(uTex,uvD).rgb*2.0,0.55*gk);   // (a detail layer's mean is exactly 1: textures.js, unit)
         dnx=transpose(DROT)*(texture(uMatTex,uvD).rg*2.0-1.0)*0.7*gk;
+      }
+    }
+    // (v21.23) near walls: brick courses and siding laps drawn at true size from the coordinates (box-filtered,
+    // so they fade to their mean where they shrink below a pixel), and fine grain on the wall between the
+    // windows within 25 m (uWDetL: stone, wood, metal)
+    int fk=mode!=3?-1:li==uFacL.x?0:li==uFacL.y?1:li==uFacL.z?2:li==uFacL.w?3:-1;
+    if(fk>=0){
+      vec2 g=vUV*vec2(fk==1?8.0:4.0,4.0), gw=fwidth(g);
+      vec2 uvW=vUV*vec2(12.0,8.0)+vec2(0.37,0.61), wdx=dFdx(uvW), wdy=dFdy(uvW);
+      int wp=wallPart(fk,g);
+      if(wp==1 && uWJnt>0.5){
+        float cu=(fract(g.y)*64.0-${glf(WALL.brick.band)})*(37.0/${glf(64 - WALL.brick.band)}), kf=floor(g.y)*37.0+floor(cu), cs=kf+fract(cu);   // courses from the tile's bottom
+        float wcs=gw.y*(64.0*37.0/${glf(64 - WALL.brick.band)});
+        float bs=g.x*19.0+0.5*mod(kf,2.0), wbs=gw.x*19.0;
+        float j=pulse(cs,wcs,0.0,BJH); j+=(1.0-j)*pulse(bs,wbs,0.0,BJV);
+        float aa=1.0-smoothstep(0.35,0.9,max(wbs,wcs)), id=hi3(int(floor(bs)),int(kf),143);
+        float sh=1.0+aa*(0.13*(id-0.5)-(id>0.94?0.12:0.0)+0.0072);   // each brick its own shade, a few burnt dark; mean 1
+        t.rgb*=mix((vec3(1.0)-BJF*MORT)/(1.0-BJF)*sh,MORT,j);
+        // the joints are struck back: a bevel along each edge of a brick
+        float ny=fract(cs), nx=fract(bs), d1=(ny-BJH)/0.06, d2=(ny-floor(ny+0.5))/0.06, d3=(nx-BJV)/0.02, d4=(nx-floor(nx+0.5))/0.02;
+        dnx.y-=(exp(-d1*d1)-exp(-d2*d2))*0.5*(1.0-smoothstep(0.03,0.15,wcs));
+        dnx.x-=(exp(-d3*d3)-exp(-d4*d4))*0.5*(1.0-smoothstep(0.01,0.06,wbs));
+      }else if(wp==3 && uWJnt>0.5){
+        // lap siding: each board (4 texels, 18 cm) lit along its face and dark under the lip of the one above
+        float bc=(fract(g.y)*64.0-${glf(WALL.house.trim)})*0.25, wb=gw.y*16.0, f=fract(bc);
+        float s=pulse(bc,wb,0.0,0.11), ab=1.0-smoothstep(0.15,0.6,wb);
+        t.rgb*=mix(mix(1.01,1.06-0.1*clamp((f-0.11)/0.89,0.0,1.0),ab),0.70,s)*(1.0/0.976);   // mean 1 (the relief is the texture's)
+      }
+      float wk=uWDet*(1.0-smoothstep(70.0,250.0,vD)); int dl=wp==3?uWDetL.y:wp==4?uWDetL.z:uWDetL.x;
+      if(wp>0 && dl>=0 && wk>0.002){
+        vec3 uvD=vec3(uvW,float(dl));
+        t.rgb*=mix(vec3(1.0),textureGrad(uTex,uvD,wdx,wdy).rgb*2.0,0.45*wk);   // (a detail layer's mean is exactly 1)
+        dnx+=(textureGrad(uMatTex,uvD,wdx,wdy).rg*2.0-1.0)*0.3*wk;   // (raking sun across a fin's side made 0.6 a rope)
       }
     }
     c*=t.rgb*2.0;
@@ -584,14 +638,14 @@ export function createGLBackend(textureList) {
   const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: true, stencil: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
   if (!gl) return null;
   const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
-  const UNIFORMS = ['uDbg', 'uFacL', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uPitch', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uWave', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uGDet', 'uDetL', 'uAnti', 'uWet', 'uFogLin', 'uOff', 'uNightE', 'uReach', 'uFarA', 'uFarB', 'uInner', 'uDoor', 'uLampA', 'uLampB', 'uTreeL', 'uTreeT', 'uObj', 'uHide', 'uAxF', 'uAxR', 'uAxU', 'uTint', 'uMP'];
+  const UNIFORMS = ['uDbg', 'uFacL', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uPitch', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uWave', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uGDet', 'uDetL', 'uWDet', 'uWJnt', 'uWDetL', 'uAnti', 'uWet', 'uFogLin', 'uOff', 'uNightE', 'uReach', 'uFarA', 'uFarB', 'uInner', 'uDoor', 'uLampA', 'uLampB', 'uTreeL', 'uTreeT', 'uObj', 'uHide', 'uAxF', 'uAxR', 'uAxU', 'uTint', 'uMP'];
   // one scene program: its uniforms, with the settings that hardly change given their defaults
   function sceneProgram(vs, fs, defs = []) {
     const head = '#version 300 es\n' + defs.map(d => `#define ${d}\n`).join(''), p = gl.createProgram();
     gl.attachShader(p, sh(gl.VERTEX_SHADER, head + vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, head + fs)); gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
     const U = {}; for (const n of UNIFORMS) U[n] = gl.getUniformLocation(p, n);
-    gl.useProgram(p); gl.uniform1i(U.uGrassL, -1); gl.uniform1i(U.uDirtL, 0); gl.uniform1i(U.uAnti, 0); gl.uniform4i(U.uFacL, -1, -1, -1, -1); if (U.uDetL) gl.uniform1iv(U.uDetL, new Int32Array(32).fill(-1));
+    gl.useProgram(p); gl.uniform1i(U.uGrassL, -1); gl.uniform1i(U.uDirtL, 0); gl.uniform1i(U.uAnti, 0); gl.uniform4i(U.uFacL, -1, -1, -1, -1); if (U.uWDetL) gl.uniform4i(U.uWDetL, -1, -1, -1, -1); if (U.uDetL) gl.uniform1iv(U.uDetL, new Int32Array(32).fill(-1));
     gl.uniform1i(gl.getUniformLocation(p, 'uTex'), 0); gl.uniform1i(gl.getUniformLocation(p, 'uMatTex'), 1);
     return { p, U };
   }
@@ -710,7 +764,7 @@ export function createGLBackend(textureList) {
   const lists = CAPS.map(cs => cs.map(c => attachGPU(new VList(c))));
   gl.bindVertexArray(null);
   let frameId = 0;
-  let layer = 0, W = 1, H = 1, tris = 0, detail = 1, groundDetail = true;
+  let layer = 0, W = 1, H = 1, tris = 0, detail = 1, groundDetail = true, wallDetail = true, wallJoints = true;
 
   function put(L, p, r, g, b, a, li, mode, emit, nightE, bias, mat, sty, d0, d1) {
     const o = L.n * FLOATS, f = L.f32, u = L.u8, ob = L.n * STRIDE;
@@ -1014,7 +1068,7 @@ export function createGLBackend(textureList) {
     gl.uniform2f(U.uYaw, f.cos, f.sin); gl.uniform2f(U.uProj, f.focal, f.center ?? f.horizon); gl.uniform2f(U.uPitch, f.pcos ?? 1, f.psin ?? 0); gl.uniform2f(U.uCamXY, f.x, f.y); { const wv = env.wave; if (wv) gl.uniform4f(U.uWave, wv[0], wv[1], wv[2], wv[3]); else gl.uniform4f(U.uWave, 0, 0, -1, 1); }
     gl.uniform3f(U.uSun, f.sun[0], f.sun[1], f.sun[2]); gl.uniform2f(U.uAmbDif, f.amb, f.dif);
     gl.uniform3f(U.uSky, env.top[0] / 255, env.top[1] / 255, env.top[2] / 255); gl.uniform3f(U.uHor, env.hor[0] / 255, env.hor[1] / 255, env.hor[2] / 255);
-    gl.uniform3f(U.uSunCol, f.sunCol[0], f.sunCol[1], f.sunCol[2]); gl.uniform1f(U.uTime, f.time % 1000); gl.uniform1f(U.uDetail, detail); gl.uniform1f(U.uGDet, groundDetail && detail > 0 ? 1 : 0);
+    gl.uniform3f(U.uSunCol, f.sunCol[0], f.sunCol[1], f.sunCol[2]); gl.uniform1f(U.uTime, f.time % 1000); gl.uniform1f(U.uDetail, detail); gl.uniform1f(U.uGDet, groundDetail && detail > 0 ? 1 : 0); gl.uniform1f(U.uWDet, wallDetail && detail > 0 ? 1 : 0); gl.uniform1f(U.uWJnt, wallJoints ? 1 : 0);
     gl.uniform2f(U.uWet, env.wet || 0, env.rain || 0); gl.uniform1f(U.uFogLin, env.fogLin || 0);
   }
   // env: day/night colours from the game; f: camera + lighting for this frame
@@ -1084,6 +1138,9 @@ export function createGLBackend(textureList) {
     setLayer(l) { layer = l ? 1 : 0; },
     set detail(v) { detail = v; }, get detail() { return detail; },
     set groundDetail(v) { groundDetail = !!v; }, get groundDetail() { return groundDetail; },   // (v21.13) near ground detail; __pm.groundDetail
+    set wallDetail(v) { wallDetail = !!v; }, get wallDetail() { return wallDetail; },   // (v21.23) grain on near walls; __pm.wallDetail
+    set wallJoints(v) { wallJoints = !!v; }, get wallJoints() { return wallJoints; },   // (v21.23) the shader's brick courses and siding laps; off only to time them (the wall goes plain)
+    setWallLayers(stone, wood, metal) { for (const { p, U } of [main, ...meshPrograms]) { gl.useProgram(p); if (U.uWDetL) gl.uniform4i(U.uWDetL, stone, wood, metal, -1); } },
     get triangles() { return tris; },
     get postInfo() { return post ? (RT.ok ? `${RT.samples}x` : 'none') : 'off'; },
     renderer: (() => { const d = gl.getExtension('WEBGL_debug_renderer_info'); return d ? gl.getParameter(d.UNMASKED_RENDERER_WEBGL) : 'WebGL2'; })()
