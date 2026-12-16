@@ -50,3 +50,19 @@ test('signs: street names come from the road, with a suffix for its kind', () =>
   assert.ok(new Set(names).size > roads.length * .3, `plenty of different names (${new Set(names).size} for ${roads.length} roads)`);
   const r0 = roads[10]; delete r0._sn; assert.equal(streetName(r0), names[10], 'the same name again');
 });
+
+test('signs: no two colours of a billboard logo fight for the same depth', () => {
+  const drawLogo = new Function('fp', `${block('const LOGO_STEP=', '// ---- drawing each kind')}\nreturn (...a) => drawLogo(...a);`);
+  const inside = (q, u, v) => { let c = false; for (let i = 0, j = q.length - 1; i < q.length; j = i++) if ((q[i].v > v) !== (q[j].v > v) && u < (q[j].u - q[i].u) * (v - q[i].v) / (q[j].v - q[i].v) + q[i].u) c = !c; return c; };
+  let covered = 0;
+  for (const kind of new Set(ADS.map(a => a.logo))) {
+    const shapes = []; drawLogo((pts, col, mul, bias) => shapes.push({ pts, col, bias }))(kind, (u, v) => ({ u, v }), 0, 0, 32, 32, 'front', 'back', 1);
+    assert.ok(shapes.length, `${kind} draws something`);
+    for (let j = 1; j < shapes.length; j++) for (let i = 0; i < j; i++) {
+      const a = shapes[i], b = shapes[j]; if (a.col === b.col) continue;
+      let over = false; for (let u = .13; u < 32 && !over; u += .25) for (let v = .13; v < 32 && !over; v += .25) over = inside(a.pts, u, v) && inside(b.pts, u, v);
+      if (over) { covered++; assert.ok(b.bias - a.bias >= .39, `${kind}: shape ${j} covers shape ${i} at bias ${b.bias} against ${a.bias}`); }
+    }
+  }
+  assert.ok(covered >= 5, `the logos with one colour over another were found (${covered})`);
+});
