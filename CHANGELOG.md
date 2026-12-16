@@ -1,5 +1,12 @@
 # Changelog
 
+## v21.21 — Audit the building meshes as drawn
+
+Client only: the protocol (45), the world (generator 34) and the model files are unchanged. Builds on v21.20. Nothing on screen changes unless a switch is set or the call is made.
+
+- **For debugging:** on the NVIDIA RTX 3080 Ti, the window-frame plates turn green with `objDebug = 16` (a triangle with hidden and shown corners), but none of switches 1, 2, 4 and 8 clears them, and neither `meshRewire()` nor `meshReload()` does. `__pm.meshAudit()` reads back every building mesh drawn in the last frame and replays the shader's hiding per corner, with that frame's camera and settings: it lists triangles whose corners disagree (mixed), that join two polygons (joined), or that have a corner far from its building (stray), with each corner's position, building, tag and the tests that hid it. If it finds the plate, the data is wrong and it says where; if not, the GPU decides differently from the same inputs.
+- **`objDebug` bit 256:** separate builds of the building shader that drop, pixel by pixel, any triangle with a hidden corner. Checked by corrupting a mesh on the GPU on purpose (the night-only bit on some corners, by day): plates like the reported ones appeared, `meshAudit` listed 424 mixed triangles, bit 16 turned the plates green, and bit 256 removed them (within 0.02% of the clean picture). With nothing corrupted, the audit finds nothing in 130,100 triangles and bit 256 changes no pixel. All 56 camera shots are unchanged.
+
 ## v21.20 — Redo a building mesh's GPU objects
 
 Client only: the protocol (45), the world (generator 34) and the model files are unchanged. Builds on v21.19. Nothing on screen changes unless the calls are made.

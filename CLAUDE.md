@@ -32,7 +32,7 @@ A browser game in plain JavaScript: a procedurally generated open world (WebGL2)
 - Seven road vehicles are drawn from loaded model files when near (v21.8; the box truck and tow truck since v21.10), with per-pixel light, steering front wheels and an opening driver's door (v21.9), and a simpler model of each beyond 40 m (`<type>-far.glb`); the built-in drawing remains for the far shape, aircraft and as the fallback.
 - A model's material can name one of the game's own materials (`extras.pmTexture` in the file, `TEXCOORD_0` in tiles; v21.10): the truck's box is `metal`, the tow truck's deck `plate`. Model files carry no pictures.
 - People, props, near trees and building extras are still rebuilt polygon by polygon every frame.
-- Debug switches on `window.__pm` turn each retained path off for comparison: `meshes`, `farInst`, `treeInst`, `bldMeshes`, `models`, `farModels`. Setting `deep` also rebuilds every building mesh. `__pm.meshCheck()` (v21.16) compares every building mesh on the GPU with a fresh pack, and checks its VAO's wiring; since v21.18 it also says whether the GPU copy or the recording differs (a checksum taken at upload) and details each wrong vertex. `__pm.objDebug` (v21.19) switches parts of the building-mesh shader (bits listed in game.js). `__pm.meshRewire()` and `__pm.meshReload()` (v21.20) redo every building mesh's VAO, or upload its buffers again.
+- Debug switches on `window.__pm` turn each retained path off for comparison: `meshes`, `farInst`, `treeInst`, `bldMeshes`, `models`, `farModels`. Setting `deep` also rebuilds every building mesh. `__pm.meshCheck()` (v21.16) compares every building mesh on the GPU with a fresh pack, and checks its VAO's wiring; since v21.18 it also says whether the GPU copy or the recording differs (a checksum taken at upload) and details each wrong vertex. `__pm.objDebug` (v21.19) switches parts of the building-mesh shader (bits listed in game.js). `__pm.meshRewire()` and `__pm.meshReload()` (v21.20) redo every building mesh's VAO, or upload its buffers again. `__pm.meshAudit()` (v21.21) replays the shader's hiding per corner on the meshes drawn last frame; it copies the MESH_OBJ hide tests, so a change to them changes it too (`mesh-audit.test.mjs`).
 
 ## Checking a change
 
@@ -64,7 +64,7 @@ npm run check                   # shared, client and server tests
 - **No real brands and no copyrighted characters** in names, models or art.
 - **Determinism:** nothing in `packages/shared` may depend on time, random numbers without the seed, or the order chunks are built in. The shared tests enforce this.
 
-## State at v21.20
+## State at v21.21
 
 - Protocol 45, generator 34.
 - The deployed site may run an older version than `main`; it only changes when its images are rebuilt.

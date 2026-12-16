@@ -4908,6 +4908,43 @@ function bldMeshRedo(how){
   }
   return out;
 }
+// (v21.21, debugging) the building meshes drawn last frame, read back from the GPU, with the MESH_OBJ shader's hiding replayed
+// per corner at that frame's camera: triangles whose corners disagree (mixed), that join two polygons (joined: corners
+// with different buildings, tags or sides), or that have a corner far from its building (stray). objDebug bits are not
+// replayed (as if 0).
+function bldMeshAudit(){
+  const L=GLR.objLast;if(!L)return{error:'no building meshes drawn yet'};
+  const [cx,cy,cz]=L.cam,H=L.H,S=MESH_OBJ_STRIDE,out={camera:{x:+cx.toFixed(2),y:+cy.toFixed(2),z:+cz.toFixed(2)},meshes:0,tris:0,mixed:0,joined:0,stray:0,list:[]};
+  const ss=(a,b,x)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t);};
+  for(let i=0;i<L.q.length;i+=5){
+    const M=L.q[i],lit=L.q[i+2],drawFar=L.q[i+3],uf=L.q[i+4];if(!M||!M.vao)continue;
+    const G=GLR.meshRead(M),dv=new DataView(G.verts.buffer,G.verts.byteOffset,G.verts.byteLength),nv=G.verts.byteLength/S;
+    const ix=M.wide?new Uint32Array(G.idx.buffer,G.idx.byteOffset,G.idx.byteLength>>2):new Uint16Array(G.idx.buffer,G.idx.byteOffset,G.idx.byteLength>>1);
+    const ux=M.ox-cx,uy=M.oy-cy,uz=-cz;out.meshes++;
+    const corner=v=>{
+      const o=v*S,px=dv.getFloat32(o,true),py=dv.getFloat32(o+4,true),pz=dv.getFloat32(o+8,true),ax=dv.getFloat32(o+40,true),ay=dv.getFloat32(o+44,true);
+      const t=dv.getUint8(o+48),fc=dv.getUint8(o+49),e0=dv.getUint8(o+50),e1=dv.getUint8(o+51),side=dv.getFloat32(o+52,true);
+      const ccx=ax+ux,ccy=ay+uy,dc=Math.hypot(ccx,ccy),why=[];
+      if(t&128?(t&1?dc>=DEEP_R:(dc<DEEP_R||dc>=1500)):((t&1)&&dc>=1500)||((t&2)&&dc<1500))why.push('distance');
+      if((t&4)&&lit||(t&8)&&!lit)why.push('lit');
+      if(Math.hypot(ccx-H[0],ccy-H[1])<.5||Math.hypot(ccx-H[2],ccy-H[3])<.5)why.push('camera by');
+      if(fc>=5){let fx=e0*(2/255)-1,fy=e1*(2/255)-1;const fz=1-Math.abs(fx)-Math.abs(fy);if(fz<0){const a=(1-Math.abs(fy))*(fx>=0?1:-1),b=(1-Math.abs(fx))*(fy>=0?1:-1);fx=a;fy=b;}if(-(ux*fx+uy*fy+uz*fz)-side<=0)why.push('one-sided');}
+      else if(fc>0){const fn=[[1,0],[-1,0],[0,1],[0,-1]][fc-1];if(-(ux*fn[0]+uy*fn[1])-side<=0)why.push('one-sided');}
+      let k;if(t&32){const lim=t&64?1500:2400;k=uf*(1-ss(lim-300,lim,dc));}else{k=uf*(1-ss(drawFar-900,drawFar-100,dc));if(t&16)k*=1-ss(2688,3200,dc);}
+      if(Math.floor(Math.min(1,Math.max(0,k))*255+.5)<=0)why.push('faded');
+      return{v,hidden:why.length>0,why,at:[+(px+M.ox).toFixed(1),+(py+M.oy).toFixed(1),+pz.toFixed(1)],building:[+(ax+M.ox).toFixed(1),+(ay+M.oy).toFixed(1)],key:[ax,ay,t,fc,e0,e1,side].join(),t,fc,dc:+dc.toFixed(2),far:Math.hypot(px-ax,py-ay)>1500||!(pz>-100&&pz<6000)};
+    };
+    for(let j=0;j+2<ix.length;j+=3){
+      out.tris++;
+      if(ix[j]>=nv||ix[j+1]>=nv||ix[j+2]>=nv){out.joined++;if(out.list.length<8)out.list.push({kind:'index out of range',mesh:[M.ox,M.oy],idx:[ix[j],ix[j+1],ix[j+2]],nv});continue;}
+      const c=[corner(ix[j]),corner(ix[j+1]),corner(ix[j+2])];
+      const mixed=c.some(q=>q.hidden)&&!c.every(q=>q.hidden),joined=c[0].key!==c[1].key||c[0].key!==c[2].key,stray=c.some(q=>q.far)&&!c.every(q=>q.hidden);
+      if(mixed)out.mixed++;if(joined)out.joined++;if(stray)out.stray++;
+      if((mixed||joined||stray)&&out.list.length<8)out.list.push({kind:[mixed&&'mixed',joined&&'joined',stray&&'stray'].filter(Boolean).join(' '),mesh:[M.ox,M.oy],tri:j/3,corners:c.map(({key,far,...r})=>r)});
+    }
+  }
+  return out;
+}
 function bldMeshCheck(){
   const out={meshes:0,bad:0,badVerts:0,badIdx:0,badVao:0,nonFinite:0,list:[]};
   for(const L of BLD_UNITS.values())for(const C of L)for(const which of ['far','near']){
@@ -6982,9 +7019,10 @@ requestAnimationFrame(frame);
 // Exposed for automated play-tests and debugging in the console.
 let stepDt = 1 / 30;
 window.__pmRP = () => remotePlayers.values();   // (the test harness: who else is about)
-window.__pm = { meshCheck: bldMeshCheck, meshRewire: () => bldMeshRedo('rewire'), meshReload: () => bldMeshRedo('reload'),
+window.__pm = { meshCheck: bldMeshCheck, meshAudit: bldMeshAudit, meshRewire: () => bldMeshRedo('rewire'), meshReload: () => bldMeshRedo('reload'),
   // (v21.19, debugging) bits switching parts of the building-mesh shader: 1 window depth always shown, 2 no hiding of
   // the building the camera is by, 4 no one-sided faces, 8 no fading, 16 hidden corners bright green (a triangle split
-  // between hidden and shown corners shows green), 64 the far program, 128 the near program
+  // between hidden and shown corners shows green), 64 the far program, 128 the near program; (v21.21) 256 a triangle
+  // with any hidden corner is dropped pixel by pixel
   get objDebug() { return GLR ? GLR.objDebug : 0; }, set objDebug(v) { if (GLR) GLR.objDebug = v; }, get paused() { return paused; }, get bldTodo() { return bldTodo; }, get deep() { return deepOn; }, set deep(v) { deepOn = !!v; for (const L of BLD_UNITS.values()) for (const C of L) bldDrop(C); }, get groundDetail() { return GLR.groundDetail; }, set groundDetail(v) { GLR.groundDetail = v; }, get consoleUI() { return consoleUI; }, get waveU() { return waveU; }, get haroldPed() { return haroldPed; }, turnTile, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR.postInfo; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, set meshes(v) { groundMeshes = !!v; }, set farInst(v) { farInst = !!v; }, set treeInst(v) { treeInst = !!v; }, set bldMeshes(v) { bldMeshes = !!v; }, get models() { return modelsOn; }, set models(v) { modelsOn = !!v; }, set door(v) { doorHold = +v || 0; }, get farModels() { return farModels; }, set farModels(v) { farModels = !!v; }, get modelInfo() { return { loaded: Object.keys(MODELS).filter(t => MODELS[t].gpu), far: Object.keys(MODELS).filter(t => MODELS[t].far && MODELS[t].far.gpu), notes: MODEL_NOTES, ...GLR.modelInfo }; }, get bldGPU() { let chunks = 0, far = 0, near = 0, bytes = 0; for (const L of BLD_UNITS.values()) for (const C of L) { chunks++; for (const k of ['far', 'near']) { const B = C[k]; if (B && B.done) { if (k === 'far') far++; else near++; if (B.mesh) bytes += B.mesh.bytes; } } } return { chunks, far, near, pending: bldTodo, mb: +(bytes / 1048576).toFixed(1) }; }, get treeGPU() { const I = GLR.treeInfo; let tiles = 0, packed = 0; for (const L of TREE_UNITS.values()) for (const T of L) { tiles++; if (T.pk) packed++; } return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, trees: I.trees, tiles, packed, pending: treeTodo }; }, get ground() { return { ...GROUND.info, buffers: GLR.meshes.n, drawn: GLR.meshes.drawn, mb: +(GLR.meshes.bytes / 1048576).toFixed(1) }; }, clearGroundWorst() { GROUND.clearWorst(); }, get farGPU() { const I = GLR.instances; return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, blocks: I.blocks, records: FAR_GPU.size }; }, loseContext() { GLR.loseContext(); }, get gfxLost() { return gfxLost; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR.triangles; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return 'gpu'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
 })();
