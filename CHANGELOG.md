@@ -1,5 +1,18 @@
 # Changelog
 
+## v21.23 — Brick, siding and grain on near walls
+
+Client only: the protocol (45), the world (generator 34) and the model files are unchanged. Builds on v21.22. Finishes step 6 of `docs/RENDERER-DESIGN.md`.
+
+- **Bricks at true size.** The brick texture's courses were 3 texels (13 cm) and blurred close up. The shader now draws them from the wall's coordinates: 37 courses a floor (7.6 cm), stretchers 22.6 cm, running bond, each brick its own shade (a few burnt dark), the joints a pixel sharp and struck back. Below a pixel they fade to their mean, so from a distance the wall's colour is as before. The brick texture now holds only the wall's tone, grime and streaks.
+- **Siding:** the dark line under each board's lip is drawn by the shader, sharp at any distance; the boards' relief stays in the texture.
+- **Fine grain within 25 m** on brick, render and tower spandrels (`dStone`), siding (new `dWood`) and the sheds' metal (new `dMetal`): 32 materials.
+- **Only on the wall:** windows, frames, sills, lintels, trim and shutters are left alone, using rectangles exported from the facade textures (`WALL` in textures.js; `wall-detail.test.mjs` holds them to the textures).
+- **Switches:** `__pm.wallDetail` (the grain; the detail setting at zero also turns it off) and `__pm.wallJoints` (the courses and laps; off only for timing, the wall goes plain).
+- **Measured** (Intel HD 4600, 1600×900, GPU clock pinned at 1000 MHz, on and off alternated, middle of the paired differences): the grain costs nothing measurable (−0.7 ms at the start, +0.2 downtown, +0.05 at a brick wall 2 m away); the joints cost 1.7 ms when a brick wall fills the view, 0.6 ms downtown, nothing measurable at the start.
+- **Checked:** 56 camera shots against v21.22: 47 within 0.1% of pixels; of the 9 above (0.12% to 0.82%), the largest is a close brick wall (intended), the rest litter and frame timing as in v21.22, brick specks at 50 to 100 m, and one far block about 2% darker. All night shots within 0.1%. Lit windows on v21.14's set-back glass checked at night for the first time: they glow as painted.
+- **Caveats:** raking sun on the grain shows a mild streak along the side faces of tower fins. Your F3 on the RTX 3080 Ti not yet read for this build.
+
 ## v21.22 — No more window-frame plates
 
 Client only: the protocol (45), the world (generator 34) and the model files are unchanged. Builds on v21.21.
