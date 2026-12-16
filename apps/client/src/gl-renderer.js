@@ -57,17 +57,17 @@ const float DEEP_R=${DEEP_R.toFixed(1)};
 // that fades a building out toward the drawing distance (uObj.y), a house into its block and a small parcel
 // building out early, all times the unit's fade-on (uObj.z).
 layout(location=13) in vec2 aObj; layout(location=14) in vec4 aTag; layout(location=15) in float aSide;
-uniform vec4 uObj; uniform vec4 uHide;
+uniform vec4 uObj; uniform vec4 uHide; uniform float uDbg;   // uDbg: __pm.objDebug bits (v21.19, debugging)
 #endif
 void main(){
   vec3 p=aPos+uOff;
 #ifdef MESH_OBJ
   float ob=0.0;
-  { float dc=length(aObj+uOff.xy); int t=int(aTag.x+0.5);
+  { float dc=length(aObj+uOff.xy); int t=int(aTag.x+0.5), dbg=int(uDbg+0.5);
     // (v21.14) t&128: a window's depth (near) within DEEP_R, or the flat wall it replaces (far) from DEEP_R to 1500
-    bool hide=((t&128)!=0?((t&1)!=0?dc>=DEEP_R:(dc<DEEP_R||dc>=1500.0)):((t&1)!=0&&dc>=1500.0)||((t&2)!=0&&dc<1500.0))||((t&4)!=0&&uObj.x>0.5)||((t&8)!=0&&uObj.x<0.5);
-    vec2 cc=aObj+uOff.xy; if(length(cc-uHide.xy)<0.5||length(cc-uHide.zw)<0.5) hide=true;   // drawn the old way (camera inside it)
-    int fc=int(aTag.y+0.5);   // seen from one side only: the rake boards of a gable end (1-4), an awning's top and underside (5, 6)
+    bool hide=((t&128)!=0?((dbg&1)!=0?(t&1)==0:(t&1)!=0?dc>=DEEP_R:(dc<DEEP_R||dc>=1500.0)):((t&1)!=0&&dc>=1500.0)||((t&2)!=0&&dc<1500.0))||((t&4)!=0&&uObj.x>0.5)||((t&8)!=0&&uObj.x<0.5);
+    vec2 cc=aObj+uOff.xy; if((dbg&2)==0&&(length(cc-uHide.xy)<0.5||length(cc-uHide.zw)<0.5)) hide=true;   // drawn the old way (camera inside it)
+    int fc=(dbg&4)!=0?0:int(aTag.y+0.5);   // seen from one side only: the rake boards of a gable end (1-4), an awning's top and underside (5, 6)
     if(fc>=5){ vec2 e=aTag.zw*(2.0/255.0)-1.0; vec3 fn=vec3(e,1.0-abs(e.x)-abs(e.y));
       if(fn.z<0.0) fn.xy=(1.0-abs(fn.yx))*vec2(fn.x>=0.0?1.0:-1.0,fn.y>=0.0?1.0:-1.0);
       if(-dot(uOff,fn)-aSide<=0.0) hide=true; }   // the camera's side of the plane (v21.15: from the polygon's offset aSide, the same at every corner, so whole polygons go)
@@ -75,8 +75,8 @@ void main(){
     float k;
     if((t&32)!=0){ float lim=(t&64)!=0?1500.0:2400.0; k=uObj.z*(1.0-smoothstep(lim-300.0,lim,dc)); }
     else{ k=uObj.z*(1.0-smoothstep(uObj.y-900.0,uObj.y-100.0,dc)); if((t&16)!=0) k*=1.0-smoothstep(2688.0,3200.0,dc); }
-    ob=floor(clamp(k,0.0,1.0)*255.0+0.5);
-    if(hide||ob<=0.0){ vUV=vec2(0.0); vCol=vec4(0.0); vEx=vec4(0.0); vMat=vec4(0.0); vB=0.0; vD=0.0; vP=vec3(0.0); gl_Position=vec4(0.0,0.0,-2.0,1.0); return; }
+    ob=(dbg&8)!=0?255.0:floor(clamp(k,0.0,1.0)*255.0+0.5);
+    if(hide||ob<=0.0){ vUV=vec2(0.0); vCol=(dbg&16)!=0?vec4(0.0,2.0,0.0,1.0):vec4(0.0); vEx=vec4(0.0); vMat=vec4(0.0); vB=0.0; vD=0.0; vP=vec3(0.0); gl_Position=vec4(0.0,0.0,-2.0,1.0); return; }
   }
 #endif
   float dh=p.x*uYaw.x+p.y*uYaw.y, r=p.y*uYaw.x-p.x*uYaw.y, d=dh*uPitch.x+p.z*uPitch.y, zc=p.z*uPitch.x-dh*uPitch.y;
@@ -572,7 +572,7 @@ export function createGLBackend(textureList) {
   const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: true, stencil: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
   if (!gl) return null;
   const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
-  const UNIFORMS = ['uFacL', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uPitch', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uWave', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uGDet', 'uDetL', 'uAnti', 'uWet', 'uFogLin', 'uOff', 'uNightE', 'uReach', 'uFarA', 'uFarB', 'uInner', 'uDoor', 'uLampA', 'uLampB', 'uTreeL', 'uTreeT', 'uObj', 'uHide', 'uAxF', 'uAxR', 'uAxU', 'uTint', 'uMP'];
+  const UNIFORMS = ['uDbg', 'uFacL', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uPitch', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uWave', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uGDet', 'uDetL', 'uAnti', 'uWet', 'uFogLin', 'uOff', 'uNightE', 'uReach', 'uFarA', 'uFarB', 'uInner', 'uDoor', 'uLampA', 'uLampB', 'uTreeL', 'uTreeT', 'uObj', 'uHide', 'uAxF', 'uAxR', 'uAxU', 'uTint', 'uMP'];
   // one scene program: its uniforms, with the settings that hardly change given their defaults
   function sceneProgram(vs, fs, defs = []) {
     const head = '#version 300 es\n' + defs.map(d => `#define ${d}\n`).join(''), p = gl.createProgram();
@@ -757,7 +757,7 @@ export function createGLBackend(textureList) {
   const oqueue = [];
   function objMesh(M, near, lit, drawFar, uf) { oqueue.push(M, near ? 1 : 0, lit ? 1 : 0, drawFar, uf); tris += (M.opaque + M.trans) / 3; pool.drawn++; }
   // (up to 2) buildings by centre, x0,y0,x1,y1, that are drawn the old way this frame
-  let ohide = [];
+  let ohide = [], objDbg = 0;   // objDbg: __pm.objDebug (v21.19, debugging): bits that switch parts of MESH_OBJ off
   function objHide(list) { ohide = list; }
   function drawObjMeshes(pass, f) {
     if (!oqueue.length) return;
@@ -765,8 +765,8 @@ export function createGLBackend(textureList) {
     let cur = null;
     for (let i = 0; i < oqueue.length; i += 5) {
       const M = oqueue[i], n = pass === 'trans' ? M.trans : M.opaque; if (!n) continue;
-      const P = MP.obj[oqueue[i + 1] ? 0 : 1];
-      if (P !== cur) { gl.useProgram(P.p); cur = P; gl.uniform1f(P.U.uBiasOn, 1); gl.uniform2f(P.U.uDoor, 0, 0); gl.uniform4f(P.U.uHide, H[0], H[1], H[2], H[3]); }
+      const P = MP.obj[objDbg & 64 ? 1 : objDbg & 128 ? 0 : oqueue[i + 1] ? 0 : 1];
+      if (P !== cur) { gl.useProgram(P.p); cur = P; gl.uniform1f(P.U.uBiasOn, 1); gl.uniform2f(P.U.uDoor, 0, 0); gl.uniform4f(P.U.uHide, H[0], H[1], H[2], H[3]); gl.uniform1f(P.U.uDbg, objDbg); }
       gl.uniform4f(P.U.uObj, oqueue[i + 2], oqueue[i + 3], oqueue[i + 4], 0);
       gl.uniform3f(P.U.uOff, M.ox - f.x, M.oy - f.y, -f.z);
       gl.bindVertexArray(M.vao); gl.drawElements(gl.TRIANGLES, n, M.wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, pass === 'trans' ? M.opaque * (M.wide ? 4 : 2) : 0);
@@ -1047,7 +1047,7 @@ export function createGLBackend(textureList) {
       for (const { p, U } of [main, ...meshPrograms]) { gl.useProgram(p); gl.uniform1i(U.uGrassL, grass); gl.uniform1i(U.uDirtL, dirt); gl.uniform1i(U.uAnti, anti); if (U.uDetL) gl.uniform1iv(U.uDetL, dm); } },
     // texture layers of the brick, tower and shed facades (their lit windows get winOn)
     setFacadeLayers(brick, tower, shed, house = -1) { for (const { p, U } of [main, ...meshPrograms]) { gl.useProgram(p); gl.uniform4i(U.uFacL, brick, tower, shed, house); } },
-    canvas, tri, begin, end, mesh, objMesh, objHide, meshCreate, meshRead, meshFree, meshes: pool, inst, instCreate, instFree, lamps, lampCreate, instances: ipool, trees, treeCreate, treeFree, treeReach, treeInfo: tpool, model, modelCreate, modelFree, modelInfo: mpool,
+    canvas, tri, begin, end, mesh, objMesh, objHide, get objDebug() { return objDbg; }, set objDebug(v) { objDbg = v | 0; }, meshCreate, meshRead, meshFree, meshes: pool, inst, instCreate, instFree, lamps, lampCreate, instances: ipool, trees, treeCreate, treeFree, treeReach, treeInfo: tpool, model, modelCreate, modelFree, modelInfo: mpool,
     loseContext() { const x = gl.getExtension('WEBGL_lose_context'); x.loseContext(); setTimeout(() => x.restoreContext(), 500); },   // (harness: a graphics reset)
     setLayer(l) { layer = l ? 1 : 0; },
     set detail(v) { detail = v; }, get detail() { return detail; },

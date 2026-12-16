@@ -1,5 +1,11 @@
 # Changelog
 
+## v21.19 — Switches for the building shader
+
+Client only: the protocol (45), the world (generator 34) and the model files are unchanged. Builds on v21.18. Nothing on screen changes unless a switch is set.
+
+- **For debugging:** on an NVIDIA RTX 3080 Ti, window frames sometimes show a solid plate in the horizon's colour (pale by day, pink at dusk) running from a window toward the middle of the screen, which is how a triangle looks when the building shader hides some of its corners and not others. It never shows on the test machine (Intel HD 4600), and the building meshes on the affected GPU match a fresh build byte for byte. `__pm.objDebug` (a sum of bits) switches parts of the shader so it can be bisected there: 1 window depth always shown, 2 no hiding of the building the camera is by, 4 no one-sided faces, 8 no fading, 16 hidden corners drawn bright green (a split triangle shows green), 64 the far program, 128 the near program. All 56 camera shots are unchanged with the switches off, and each switch was checked to render without errors.
+
 ## v21.18 — A closer look at bad building meshes
 
 Client only: the protocol (45), the world (generator 34) and the model files are unchanged. Builds on v21.17. Nothing on screen changes.
