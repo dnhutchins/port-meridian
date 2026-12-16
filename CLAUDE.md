@@ -32,7 +32,7 @@ A browser game in plain JavaScript: a procedurally generated open world (WebGL2)
 - Seven road vehicles are drawn from loaded model files when near (v21.8; the box truck and tow truck since v21.10), with per-pixel light, steering front wheels and an opening driver's door (v21.9), and a simpler model of each beyond 40 m (`<type>-far.glb`); the built-in drawing remains for the far shape, aircraft and as the fallback.
 - A model's material can name one of the game's own materials (`extras.pmTexture` in the file, `TEXCOORD_0` in tiles; v21.10): the truck's box is `metal`, the tow truck's deck `plate`. Model files carry no pictures.
 - People, props, near trees and building extras are still rebuilt polygon by polygon every frame.
-- Debug switches on `window.__pm` turn each retained path off for comparison: `meshes`, `farInst`, `treeInst`, `bldMeshes`, `models`, `farModels`. Setting `deep` also rebuilds every building mesh. `__pm.meshCheck()` (v21.16) compares every building mesh on the GPU with a fresh pack, and checks its VAO's wiring; since v21.18 it also says whether the GPU copy or the recording differs (a checksum taken at upload) and details each wrong vertex. `__pm.objDebug` (v21.19) switches parts of the building-mesh shader (bits listed in game.js).
+- Debug switches on `window.__pm` turn each retained path off for comparison: `meshes`, `farInst`, `treeInst`, `bldMeshes`, `models`, `farModels`. Setting `deep` also rebuilds every building mesh. `__pm.meshCheck()` (v21.16) compares every building mesh on the GPU with a fresh pack, and checks its VAO's wiring; since v21.18 it also says whether the GPU copy or the recording differs (a checksum taken at upload) and details each wrong vertex. `__pm.objDebug` (v21.19) switches parts of the building-mesh shader (bits listed in game.js). `__pm.meshRewire()` and `__pm.meshReload()` (v21.20) redo every building mesh's VAO, or upload its buffers again. `__pm.meshAudit()` (v21.21) replays the shader's hiding per corner on the meshes drawn last frame; it copies the MESH_OBJ hide tests, so a change to them changes it too (`mesh-audit.test.mjs`).
 
 ## Checking a change
 
@@ -64,7 +64,7 @@ npm run check                   # shared, client and server tests
 - **No real brands and no copyrighted characters** in names, models or art.
 - **Determinism:** nothing in `packages/shared` may depend on time, random numbers without the seed, or the order chunks are built in. The shared tests enforce this.
 
-## State at v21.19
+## State at v21.22
 
 - Protocol 45, generator 34.
 - The deployed site may run an older version than `main`; it only changes when its images are rebuilt.
@@ -75,5 +75,5 @@ npm run check                   # shared, client and server tests
 - Untextured and textured model parts are drawn with two programs (`MDP`, `MDT`): one shared program cost 15 ms a frame on an Intel HD 4600 (v21.11). Keep the untextured one free of the texture branch.
 - The ground's materials get a fine-grain detail layer within 25 m (`uDetL`, `dAsphalt`, `dStone`, `dGrass`; v21.13). A new ground material needs a detail layer in the `setGroundLayers` call.
 - Near walls have real windows on their lowest floors within `DEEP_R` (70 m) of the building (`deepWall`, `OBJ_DEEP`; v21.14). Their positions come from the facade textures' cells: a change to a facade texture's window layout must change `DEEP` in game.js too (`facade-depth.test.mjs` checks). Their GPU cost downtown on the HD 4600 (about 7.6 ms) is not understood yet.
-- A building mesh's one-sided polygons (awnings, rake boards) decide their side once per polygon from `aSide`, the plane's offset packed with each vertex (v21.15). A vertex the MESH_OBJ shader hides goes behind the camera, so anything the shader decides per vertex must come out the same at every corner of a polygon, or the polygon is drawn as a sheet out to the middle of the screen (`one-sided.test.mjs`).
+- A building mesh's one-sided polygons (awnings, rake boards) decide their side once per polygon from `aSide`, the plane's offset packed with each vertex (v21.15). A vertex the MESH_OBJ shader hides goes behind the camera, so anything the shader decides per vertex must come out the same at every corner of a polygon, or the polygon is drawn as a sheet out to the middle of the screen (`one-sided.test.mjs`). Since v21.22 the pixel shader also drops any triangle with a hidden corner (`OBJ_CUT`): an RTX 3080 Ti split triangles even from identical inputs. Keep both.
 - Next, per `docs/DETAIL-PLAN.md`: shadows and local lights, then people.

@@ -1,6 +1,6 @@
 {
   "name": "port-meridian-client",
-  "version": "0.21.19",
+  "version": "0.21.22",
   "private": true,
   "type": "module",
   "scripts": {
