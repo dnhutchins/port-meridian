@@ -64,7 +64,7 @@ npm run check                   # shared, client and server tests
 - **No real brands and no copyrighted characters** in names, models or art.
 - **Determinism:** nothing in `packages/shared` may depend on time, random numbers without the seed, or the order chunks are built in. The shared tests enforce this.
 
-## State at v21.21
+## State at v21.22
 
 - Protocol 45, generator 34.
 - The deployed site may run an older version than `main`; it only changes when its images are rebuilt.
@@ -75,5 +75,5 @@ npm run check                   # shared, client and server tests
 - Untextured and textured model parts are drawn with two programs (`MDP`, `MDT`): one shared program cost 15 ms a frame on an Intel HD 4600 (v21.11). Keep the untextured one free of the texture branch.
 - The ground's materials get a fine-grain detail layer within 25 m (`uDetL`, `dAsphalt`, `dStone`, `dGrass`; v21.13). A new ground material needs a detail layer in the `setGroundLayers` call.
 - Near walls have real windows on their lowest floors within `DEEP_R` (70 m) of the building (`deepWall`, `OBJ_DEEP`; v21.14). Their positions come from the facade textures' cells: a change to a facade texture's window layout must change `DEEP` in game.js too (`facade-depth.test.mjs` checks). Their GPU cost downtown on the HD 4600 (about 7.6 ms) is not understood yet.
-- A building mesh's one-sided polygons (awnings, rake boards) decide their side once per polygon from `aSide`, the plane's offset packed with each vertex (v21.15). A vertex the MESH_OBJ shader hides goes behind the camera, so anything the shader decides per vertex must come out the same at every corner of a polygon, or the polygon is drawn as a sheet out to the middle of the screen (`one-sided.test.mjs`).
+- A building mesh's one-sided polygons (awnings, rake boards) decide their side once per polygon from `aSide`, the plane's offset packed with each vertex (v21.15). A vertex the MESH_OBJ shader hides goes behind the camera, so anything the shader decides per vertex must come out the same at every corner of a polygon, or the polygon is drawn as a sheet out to the middle of the screen (`one-sided.test.mjs`). Since v21.22 the pixel shader also drops any triangle with a hidden corner (`OBJ_CUT`): an RTX 3080 Ti split triangles even from identical inputs. Keep both.
 - Next, per `docs/DETAIL-PLAN.md`: shadows and local lights, then people.

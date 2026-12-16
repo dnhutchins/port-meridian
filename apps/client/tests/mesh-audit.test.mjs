@@ -17,8 +17,8 @@ test('meshAudit (v21.21): on __pm, from the last opaque pass, the shader tests r
   assert.ok(gl.includes('bool hide=((t&128)!=0?((dbg&1)!=0?(t&1)==0:(t&1)!=0?dc>=DEEP_R:(dc<DEEP_R||dc>=1500.0)):((t&1)!=0&&dc>=1500.0)||((t&2)!=0&&dc<1500.0))||((t&4)!=0&&uObj.x>0.5)||((t&8)!=0&&uObj.x<0.5);'), 'the shader test the audit replays (change both together)');
 });
 
-test('objDebug 256 (v21.21): separate programs, so nothing changes with the switch off', () => {
-  assert.match(gl, /obj: \[\['MESH_OBJ', 'MESH_NEAR'\], \['MESH_OBJ'\], \['MESH_OBJ', 'MESH_NEAR', 'OBJ_CUT'\], \['MESH_OBJ', 'OBJ_CUT'\]\]/);
+test('OBJ_CUT (v21.21, the default since v21.22): a triangle with a hidden corner is dropped; objDebug 256 goes back', () => {
+  assert.match(gl, /obj: \[\['MESH_OBJ', 'MESH_NEAR', 'OBJ_CUT'\], \['MESH_OBJ', 'OBJ_CUT'\], \['MESH_OBJ', 'MESH_NEAR'\], \['MESH_OBJ'\]\]/, 'the dropping programs first');
   assert.match(gl, /#ifdef OBJ_CUT\n {4}vHid=\(hide\|\|ob<=0\.0\)\?1\.0:0\.0;\n#endif/);
   assert.match(gl, /void main\(\)\{\n#ifdef OBJ_CUT\n {2}if\(vHid>0\.0\) discard;\n#endif/);
   assert.equal((gl.match(/discard;\n#endif/g) || []).length, 1, 'the drop only in the OBJ_CUT build');

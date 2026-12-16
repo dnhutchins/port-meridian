@@ -60,7 +60,7 @@ layout(location=13) in vec2 aObj; layout(location=14) in vec4 aTag; layout(locat
 uniform vec4 uObj; uniform vec4 uHide; uniform float uDbg;   // uDbg: __pm.objDebug bits (v21.19, debugging)
 #endif
 #ifdef OBJ_CUT
-out float vHid;   // (v21.21, debugging: objDebug 256) 1 at a hidden corner; the pixel shader drops any triangle that has one
+out float vHid;   // (v21.22) 1 at a hidden corner; the pixel shader drops any triangle that has one (see the program list)
 #endif
 void main(){
   vec3 p=aPos+uOff;
@@ -599,7 +599,12 @@ export function createGLBackend(textureList) {
   try {
     main = sceneProgram(VS, FS); IP = sceneProgram(INST_VS, FS); LP = sceneProgram(LAMP_VS, FS); TP = sceneProgram(TREE_VS, FS); MDP = sceneProgram(MODEL_VS, FS, ['MODEL']); MDT = sceneProgram(MODEL_VS, FS, ['MODEL', 'MODEL_TEX']);
     MP = { near: [['MESH_NEAR'], ['MESH_NEAR', 'MESH_EDGE']].map(d => sceneProgram(MESH_VS, FS, d)), far: [[], ['MESH_EDGE']].map(d => sceneProgram(MESH_VS, FS, d)), depth: [[], ['MESH_EDGE']].map(d => sceneProgram(MESH_VS, MESH_DEPTH_FS, d)),
-      obj: [['MESH_OBJ', 'MESH_NEAR'], ['MESH_OBJ'], ['MESH_OBJ', 'MESH_NEAR', 'OBJ_CUT'], ['MESH_OBJ', 'OBJ_CUT']].map(d => sceneProgram(MESH_VS, FS, d)) };
+      // (v21.22) OBJ_CUT by default: an NVIDIA RTX 3080 Ti (ANGLE, GL ES 3.2) sometimes hides one corner of a triangle
+      // and not the others from identical inputs (__pm.meshAudit replays the data it holds and finds every polygon's
+      // corners agree), and the triangle drew as a plate out to the middle of the screen. Dropping, pixel by pixel, any
+      // triangle with a hidden corner removed them there; on the HD 4600 it cost nothing measurable. objDebug 256
+      // goes back to the old programs, for comparison.
+      obj: [['MESH_OBJ', 'MESH_NEAR', 'OBJ_CUT'], ['MESH_OBJ', 'OBJ_CUT'], ['MESH_OBJ', 'MESH_NEAR'], ['MESH_OBJ']].map(d => sceneProgram(MESH_VS, FS, d)) };
   } catch (e) { console.warn('WebGL shader error', e); return null; }
   const prog = main.p, U = main.U, meshPrograms = [...MP.near, ...MP.far, ...MP.depth, ...MP.obj, IP, LP, TP, MDP, MDT];
   gl.useProgram(prog);
