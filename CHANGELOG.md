@@ -1,5 +1,37 @@
 # Changelog
 
+## v21.22 — No more window-frame plates
+
+Client only: the protocol (45), the world (generator 34) and the model files are unchanged. Builds on v21.21.
+
+- **Fixed:** on an NVIDIA RTX 3080 Ti, after driving a while, window frames sometimes drew a solid plate in the horizon's colour (pale by day, pink at dusk) out toward the middle of the screen. The building shader hides a vertex by moving it behind the camera, so it relies on every corner of a polygon coming to the same answer; on that GPU one corner sometimes didn't. `__pm.meshAudit()` replayed the hiding on exactly the data the GPU held and found every polygon's corners agree, so the GPU decided differently from identical inputs; no cause on the game's side was found. The building shader now drops, pixel by pixel, any triangle with a hidden corner (v21.21's `objDebug` 256), which removed the plates there. On the Intel HD 4600 it cost nothing measurable: frame medians alternating five times each, 120.5 ms without and 120.0 ms with, at the start; 108.1 and 108.5 downtown. All 56 camera shots are unchanged. `objDebug` 256 now goes back to the old programs for comparison.
+- **Fixed:** the tire on the Raven Tires billboards showed black streaks across its yellow middle, and close up at an angle the middle could vanish. Its two discs lay in the same plane at the same depth bias. A logo shape drawn over another colour now sits .4 of bias above it; the disc, stripes, flame and cup logos had the same fault. `signs.test.mjs` checks every logo.
+
+## v21.21 — Audit the building meshes as drawn
+
+Client only: the protocol (45), the world (generator 34) and the model files are unchanged. Builds on v21.20. Nothing on screen changes unless a switch is set or the call is made.
+
+- **For debugging:** on the NVIDIA RTX 3080 Ti, the window-frame plates turn green with `objDebug = 16` (a triangle with hidden and shown corners), but none of switches 1, 2, 4 and 8 clears them, and neither `meshRewire()` nor `meshReload()` does. `__pm.meshAudit()` reads back every building mesh drawn in the last frame and replays the shader's hiding per corner, with that frame's camera and settings: it lists triangles whose corners disagree (mixed), that join two polygons (joined), or that have a corner far from its building (stray), with each corner's position, building, tag and the tests that hid it. If it finds the plate, the data is wrong and it says where; if not, the GPU decides differently from the same inputs.
+- **`objDebug` bit 256:** separate builds of the building shader that drop, pixel by pixel, any triangle with a hidden corner. Checked by corrupting a mesh on the GPU on purpose (the night-only bit on some corners, by day): plates like the reported ones appeared, `meshAudit` listed 424 mixed triangles, bit 16 turned the plates green, and bit 256 removed them (within 0.02% of the clean picture). With nothing corrupted, the audit finds nothing in 130,100 triangles and bit 256 changes no pixel. All 56 camera shots are unchanged.
+
+## v21.20 — Redo a building mesh's GPU objects
+
+Client only: the protocol (45), the world (generator 34) and the model files are unchanged. Builds on v21.19. Nothing on screen changes unless the calls are made.
+
+- **For debugging:** v21.19's switches showed the window-frame plates on an NVIDIA RTX 3080 Ti are triangles whose corners the building shader hid differently (`objDebug = 16` turns them green), though every corner of a polygon carries the same inputs and `meshCheck` finds the GPU's data right. Its VAO check, though, reads WebGL's record of the wiring, not the driver's. `__pm.meshRewire()` gives every building mesh a new VAO on the same buffers; `__pm.meshReload()` uploads every building mesh's buffers again from a fresh pack, under the same VAO. Run on a live plate, the one that clears it says whether the driver's attribute wiring or its copy of the data went wrong. Checked on an Intel HD 4600: 187 meshes each way, `meshCheck` clean after each, no GL errors, buildings unchanged on screen; all 56 camera shots unchanged.
+
+## v21.19 — Switches for the building shader
+
+Client only: the protocol (45), the world (generator 34) and the model files are unchanged. Builds on v21.18. Nothing on screen changes unless a switch is set.
+
+- **For debugging:** on an NVIDIA RTX 3080 Ti, window frames sometimes show a solid plate in the horizon's colour (pale by day, pink at dusk) running from a window toward the middle of the screen, which is how a triangle looks when the building shader hides some of its corners and not others. It never shows on the test machine (Intel HD 4600), and the building meshes on the affected GPU match a fresh build byte for byte. `__pm.objDebug` (a sum of bits) switches parts of the shader so it can be bisected there: 1 window depth always shown, 2 no hiding of the building the camera is by, 4 no one-sided faces, 8 no fading, 16 hidden corners drawn bright green (a split triangle shows green), 64 the far program, 128 the near program. All 56 camera shots are unchanged with the switches off, and each switch was checked to render without errors.
+
+## v21.18 — A closer look at bad building meshes
+
+Client only: the protocol (45), the world (generator 34) and the model files are unchanged. Builds on v21.17. Nothing on screen changes.
+
+- **For debugging:** `__pm.meshCheck()` found a building mesh with two wrong vertices on a player's GPU (an NVIDIA RTX 3080 Ti), where the pale shapes and grey wedges show. Each building mesh now keeps a checksum of the bytes it uploaded, so the check can tell which went wrong: the GPU's copy after upload, or the building recorded differently when its mesh was built. For each wrong vertex it lists the building, the polygon and its corners, the material, and each field that differs, on the GPU and as recorded now. The checksum costs about 1 ms per megabyte of mesh, once, when the mesh is built (a few milliseconds for a large downtown chunk).
+
 ## v21.17 — The game keeps running out of focus
 
 Client only: the protocol (45), the world (generator 34) and the model files are unchanged. Builds on v21.16.

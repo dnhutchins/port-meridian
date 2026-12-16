@@ -4462,22 +4462,25 @@ const ADS=[
   {brand:'SPARROW SHOES',line:'WALK ON AIR',bg:'#f6b7c6',fg:'#3a1d2b',acc:'#ffffff',logo:'wing'},
   {brand:'COMET PIZZA',line:'30 MIN OR FREE',bg:'#1c2a6b',fg:'#ffd23a',acc:'#e8452c',logo:'chevron'}
 ];
-// a logo in a w×h box at (u0,v0) on a face (P maps face u,v to the world): a handful of flat shapes
+// a logo in a w×h box at (u0,v0) on a face (P maps face u,v to the world): a handful of flat shapes.
+// All lie in one plane, so a shape over another colour needs its own depth bias, LOGO_STEP above what it
+// covers (v21.22): at the same bias the two fight. Much less than .4 fails close up at an angle (the bias is per vertex) and far off.
+const LOGO_STEP=.4;
 function drawLogo(kind,P,u0,v0,w,h,col,col2,m){
-  const cu=u0+w/2,cv=v0+h/2,R=Math.min(w,h)*.42,circ=(cx,cy,r,c,n=16)=>{const q=[];for(let i=0;i<n;i++){const t=i/n*Math.PI*2;q.push(P(cx+Math.cos(t)*r,cy+Math.sin(t)*r));}fp(q,c,m,2.2);};
-  const quad=(a,b,c,d,col)=>fp([P(...a),P(...b),P(...c),P(...d)],col,m,2.2);
+  const cu=u0+w/2,cv=v0+h/2,R=Math.min(w,h)*.42,circ=(cx,cy,r,c,n=16,over=0)=>{const q=[];for(let i=0;i<n;i++){const t=i/n*Math.PI*2;q.push(P(cx+Math.cos(t)*r,cy+Math.sin(t)*r));}fp(q,c,m,2.2+over*LOGO_STEP);};
+  const quad=(a,b,c,d,col,over=0)=>fp([P(...a),P(...b),P(...c),P(...d)],col,m,2.2+over*LOGO_STEP);
   switch(kind){
-    case'disc':circ(cu,cv,R,col);circ(cu,cv,R*.55,col2);break;
-    case'ring':circ(cu,cv,R,col);circ(cu,cv,R*.62,col2);break;
+    case'disc':circ(cu,cv,R,col);circ(cu,cv,R*.55,col2,16,1);break;
+    case'ring':circ(cu,cv,R,col);circ(cu,cv,R*.62,col2,16,1);break;
     case'wing':fp([P(cu-R,cv-R*.4),P(cu+R,cv+R*.7),P(cu,cv-R*.1)],col,m,2.2);fp([P(cu-R*.6,cv-R*.75),P(cu+R*.7,cv+R*.15),P(cu-.1*R,cv-R*.45)],col,m,2.25);break;
     case'tree':fp([P(cu-R*.8,cv-R*.4),P(cu+R*.8,cv-R*.4),P(cu,cv+R)],col,m,2.2);quad([cu-R*.12,cv-R],[cu+R*.12,cv-R],[cu+R*.12,cv-R*.4],[cu-R*.12,cv-R*.4],col);break;
-    case'stripes':for(let k=0;k<3;k++){const o=(k-1)*R*.62;quad([cu-R+o,cv-R],[cu-R*.62+o,cv-R],[cu+R*.62+o*.1,cv+R],[cu+R*.24+o*.1,cv+R],k===1?col2:col);}break;
+    case'stripes':for(let k=0;k<3;k++){const o=(k-1)*R*.62;quad([cu-R+o,cv-R],[cu-R*.62+o,cv-R],[cu+R*.62+o*.1,cv+R],[cu+R*.24+o*.1,cv+R],k===1?col2:col,k);}break;
     case'bars':for(let k=0;k<4;k++){const x=cu-R+k*R*.55;quad([x,cv-R],[x+R*.38,cv-R],[x+R*.38,cv-R+R*(.6+k*.45)],[x,cv-R+R*(.6+k*.45)],col);}break;
-    case'flame':{const q=[];for(let i=0;i<=12;i++){const t=i/12*Math.PI*2,r=R*(.55+.45*Math.max(0,Math.sin(t)));q.push(P(cu+Math.cos(t)*r*.7,cv+Math.sin(t)*r*(Math.sin(t)>0?1.3:.7)));}fp(q,col,m,2.2);circ(cu,cv-R*.15,R*.25,col2,10);break;}
+    case'flame':{const q=[];for(let i=0;i<=12;i++){const t=i/12*Math.PI*2,r=R*(.55+.45*Math.max(0,Math.sin(t)));q.push(P(cu+Math.cos(t)*r*.7,cv+Math.sin(t)*r*(Math.sin(t)>0?1.3:.7)));}fp(q,col,m,2.2);circ(cu,cv-R*.15,R*.25,col2,10,1);break;}
     case'chevron':for(let k=0;k<2;k++){const x=cu-R*.7+k*R*.7;fp([P(x,cv-R),P(x+R*.35,cv-R),P(x+R*.9,cv),P(x+R*.35,cv+R),P(x,cv+R),P(x+R*.55,cv)],col,m,2.2);}break;
     case'waves':for(let k=0;k<3;k++){const y=cv-R*.7+k*R*.7,q=[],q2=[];for(let i=0;i<=8;i++){const x=cu-R+i*R/4,yy=y+Math.sin(i/8*Math.PI*2)*R*.18;q.push(P(x,yy));q2.unshift(P(x,yy+R*.22));}fp([...q,...q2],k===1?col2:col,m,2.2);}break;
     case'peak':fp([P(cu-R,cv-R*.7),P(cu+R,cv-R*.7),P(cu+R*.25,cv+R*.8),P(cu,cv+R*.35),P(cu-R*.3,cv+R*.6)],col,m,2.2);break;
-    case'cup':quad([cu-R*.6,cv-R*.8],[cu+R*.35,cv-R*.8],[cu+R*.5,cv+R*.45],[cu-R*.75,cv+R*.45],col);circ(cu+R*.62,cv-R*.1,R*.3,col,10);circ(cu+R*.62,cv-R*.1,R*.15,col2,10);
+    case'cup':quad([cu-R*.6,cv-R*.8],[cu+R*.35,cv-R*.8],[cu+R*.5,cv+R*.45],[cu-R*.75,cv+R*.45],col);circ(cu+R*.62,cv-R*.1,R*.3,col,10);circ(cu+R*.62,cv-R*.1,R*.15,col2,10,1);
       for(const x of[-.35,0,.3])quad([cu+R*x,cv+R*.6],[cu+R*(x+.08),cv+R*.6],[cu+R*(x+.16),cv+R*1.0],[cu+R*(x+.08),cv+R*1.0],col);break;
   }
 }
@@ -4874,12 +4877,77 @@ function recordBuildingMesh(M,b,objs,near){
 function bldWork(C,which,until){
   const J=C[which]||(C[which]={done:false,mesh:null,i:0,M:{rec:[],normals:[0,0,1],factors:[]},objs:[]});
   while(J.i<C.mb.length){recordBuildingMesh(J.M,C.mb[J.i++],J.objs,which==='near');if(performance.now()>=until&&J.i<C.mb.length)return false;}
-  J.mesh=J.M.rec.length?GLR.meshCreate(packMesh(J.M.rec,J.M.normals,C.x,C.y,rgbaColor,J.M.factors,J.objs),true):null;
+  if(J.M.rec.length){const P=packMesh(J.M.rec,J.M.normals,C.x,C.y,rgbaColor,J.M.factors,J.objs);J.mesh=GLR.meshCreate(P,true);J.mesh.sum=[bytesSum(P.verts),bytesSum(P.idx)];}   // (v21.18) what was uploaded, for meshCheck
+  else J.mesh=null;
   J.done=true;J.M=J.objs=null;return true;
 }
 // (v21.16, debugging) __pm.meshCheck(): records every finished building mesh again and compares it, byte for
 // byte, with what the GPU holds for it (read back), and checks its VAO's wiring and that every position is a
 // number. A difference means the GPU's copy or wiring went wrong after it was made.
+// (v21.18) a quick checksum of a typed array's bytes
+function bytesSum(a){
+  const u8=a instanceof Uint8Array?a:new Uint8Array(a.buffer,a.byteOffset,a.byteLength),n4=u8.byteLength>>2,w=(u8.byteOffset&3)===0?new Uint32Array(u8.buffer,u8.byteOffset,n4):null;
+  let h=0x811c9dc5;
+  if(w)for(let i=0;i<n4;i++)h=Math.imul(h^w[i],16777619);else for(let i=0;i<n4*4;i++)h=Math.imul(h^u8[i],16777619);
+  for(let i=n4*4;i<u8.byteLength;i++)h=Math.imul(h^u8[i],16777619);
+  return h>>>0;
+}
+// (v21.18) one vertex of a building mesh, decoded (MESH_OBJ_STRIDE layout, gl-renderer meshAttribs)
+function meshVertex(u8,v,ox,oy){
+  const o=v*MESH_OBJ_STRIDE,dv=new DataView(u8.buffer,u8.byteOffset+o,MESH_OBJ_STRIDE),f=k=>+dv.getFloat32(k,true).toFixed(3),b=(k,n)=>Array.from(u8.subarray(o+k,o+k+n));
+  return {pos:[+(f(0)+ox).toFixed(2),+(f(4)+oy).toFixed(2),f(8)],uv:[f(12),f(16)],col:b(20,4),ex:b(24,4),mat:b(28,4),nrm:b(32,4),bias:f(36),obj:[+(f(40)+ox).toFixed(2),+(f(44)+oy).toFixed(2)],tag:b(48,4),side:f(52)};
+}
+// (v21.20, debugging) every building mesh on the GPU: a new VAO each (rewire), or its buffers uploaded again from a fresh pack (reload)
+function bldMeshRedo(how){
+  const out={meshes:0,skipped:0};
+  for(const L of BLD_UNITS.values())for(const C of L)for(const which of ['far','near']){
+    const B=C[which];if(!B||!B.done||!B.mesh)continue;
+    if(how==='rewire'){GLR.meshRewire(B.mesh);out.meshes++;continue;}
+    const M={rec:[],normals:[0,0,1],factors:[]},objs=[];
+    for(const b of C.mb)recordBuildingMesh(M,b,objs,which==='near');
+    const P=packMesh(M.rec,M.normals,C.x,C.y,rgbaColor,M.factors,objs);
+    if(P.verts.byteLength+P.idx.byteLength!==B.mesh.bytes||P.opaque!==B.mesh.opaque||P.trans!==B.mesh.trans){out.skipped++;continue;}
+    GLR.meshReload(B.mesh,P);B.mesh.sum=[bytesSum(P.verts),bytesSum(P.idx)];out.meshes++;
+  }
+  return out;
+}
+// (v21.21, debugging) the building meshes drawn last frame, read back from the GPU, with the MESH_OBJ shader's hiding replayed
+// per corner at that frame's camera: triangles whose corners disagree (mixed), that join two polygons (joined: corners
+// with different buildings, tags or sides), or that have a corner far from its building (stray). objDebug bits are not
+// replayed (as if 0).
+function bldMeshAudit(){
+  const L=GLR.objLast;if(!L)return{error:'no building meshes drawn yet'};
+  const [cx,cy,cz]=L.cam,H=L.H,S=MESH_OBJ_STRIDE,out={camera:{x:+cx.toFixed(2),y:+cy.toFixed(2),z:+cz.toFixed(2)},meshes:0,tris:0,mixed:0,joined:0,stray:0,list:[]};
+  const ss=(a,b,x)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t);};
+  for(let i=0;i<L.q.length;i+=5){
+    const M=L.q[i],lit=L.q[i+2],drawFar=L.q[i+3],uf=L.q[i+4];if(!M||!M.vao)continue;
+    const G=GLR.meshRead(M),dv=new DataView(G.verts.buffer,G.verts.byteOffset,G.verts.byteLength),nv=G.verts.byteLength/S;
+    const ix=M.wide?new Uint32Array(G.idx.buffer,G.idx.byteOffset,G.idx.byteLength>>2):new Uint16Array(G.idx.buffer,G.idx.byteOffset,G.idx.byteLength>>1);
+    const ux=M.ox-cx,uy=M.oy-cy,uz=-cz;out.meshes++;
+    const corner=v=>{
+      const o=v*S,px=dv.getFloat32(o,true),py=dv.getFloat32(o+4,true),pz=dv.getFloat32(o+8,true),ax=dv.getFloat32(o+40,true),ay=dv.getFloat32(o+44,true);
+      const t=dv.getUint8(o+48),fc=dv.getUint8(o+49),e0=dv.getUint8(o+50),e1=dv.getUint8(o+51),side=dv.getFloat32(o+52,true);
+      const ccx=ax+ux,ccy=ay+uy,dc=Math.hypot(ccx,ccy),why=[];
+      if(t&128?(t&1?dc>=DEEP_R:(dc<DEEP_R||dc>=1500)):((t&1)&&dc>=1500)||((t&2)&&dc<1500))why.push('distance');
+      if((t&4)&&lit||(t&8)&&!lit)why.push('lit');
+      if(Math.hypot(ccx-H[0],ccy-H[1])<.5||Math.hypot(ccx-H[2],ccy-H[3])<.5)why.push('camera by');
+      if(fc>=5){let fx=e0*(2/255)-1,fy=e1*(2/255)-1;const fz=1-Math.abs(fx)-Math.abs(fy);if(fz<0){const a=(1-Math.abs(fy))*(fx>=0?1:-1),b=(1-Math.abs(fx))*(fy>=0?1:-1);fx=a;fy=b;}if(-(ux*fx+uy*fy+uz*fz)-side<=0)why.push('one-sided');}
+      else if(fc>0){const fn=[[1,0],[-1,0],[0,1],[0,-1]][fc-1];if(-(ux*fn[0]+uy*fn[1])-side<=0)why.push('one-sided');}
+      let k;if(t&32){const lim=t&64?1500:2400;k=uf*(1-ss(lim-300,lim,dc));}else{k=uf*(1-ss(drawFar-900,drawFar-100,dc));if(t&16)k*=1-ss(2688,3200,dc);}
+      if(Math.floor(Math.min(1,Math.max(0,k))*255+.5)<=0)why.push('faded');
+      return{v,hidden:why.length>0,why,at:[+(px+M.ox).toFixed(1),+(py+M.oy).toFixed(1),+pz.toFixed(1)],building:[+(ax+M.ox).toFixed(1),+(ay+M.oy).toFixed(1)],key:[ax,ay,t,fc,e0,e1,side].join(),t,fc,dc:+dc.toFixed(2),far:Math.hypot(px-ax,py-ay)>1500||!(pz>-100&&pz<6000)};
+    };
+    for(let j=0;j+2<ix.length;j+=3){
+      out.tris++;
+      if(ix[j]>=nv||ix[j+1]>=nv||ix[j+2]>=nv){out.joined++;if(out.list.length<8)out.list.push({kind:'index out of range',mesh:[M.ox,M.oy],idx:[ix[j],ix[j+1],ix[j+2]],nv});continue;}
+      const c=[corner(ix[j]),corner(ix[j+1]),corner(ix[j+2])];
+      const mixed=c.some(q=>q.hidden)&&!c.every(q=>q.hidden),joined=c[0].key!==c[1].key||c[0].key!==c[2].key,stray=c.some(q=>q.far)&&!c.every(q=>q.hidden);
+      if(mixed)out.mixed++;if(joined)out.joined++;if(stray)out.stray++;
+      if((mixed||joined||stray)&&out.list.length<8)out.list.push({kind:[mixed&&'mixed',joined&&'joined',stray&&'stray'].filter(Boolean).join(' '),mesh:[M.ox,M.oy],tri:j/3,corners:c.map(({key,far,...r})=>r)});
+    }
+  }
+  return out;
+}
 function bldMeshCheck(){
   const out={meshes:0,bad:0,badVerts:0,badIdx:0,badVao:0,nonFinite:0,list:[]};
   for(const L of BLD_UNITS.values())for(const C of L)for(const which of ['far','near']){
@@ -4893,7 +4961,25 @@ function bldMeshCheck(){
     if(pv.length!==G.verts.length||pi.length!==G.idx.length)dv=di=-1;
     else{for(let i=0;i<pv.length;i+=S){for(let k=0;k<S;k++)if(pv[i+k]!==G.verts[i+k]){dv++;break;}}for(let i=0;i<pi.length;i++)if(pi[i]!==G.idx[i])di++;}
     out.meshes++;out.nonFinite+=nf;if(G.vao.length)out.badVao++;
-    if(dv||di||nf||G.vao.length){out.bad++;out.badVerts+=Math.max(0,dv);out.badIdx+=Math.max(0,di);if(out.list.length<10)out.list.push({at:[C.x,C.y],which,buildings:C.mb.length,badVerts:dv,badIdx:di,nonFinite:nf,vao:G.vao.join(', ')});}
+    if(dv||di||nf||G.vao.length){
+      out.bad++;out.badVerts+=Math.max(0,dv);out.badIdx+=Math.max(0,di);
+      if(out.list.length<10){
+        // (v21.18) which went wrong: the GPU's copy after upload (gpu ≠ uploaded), or the building recorded differently then (uploaded ≠ now)
+        const U=B.mesh.sum,sums={uploaded:U?U.map(h=>h.toString(16)):null,gpu:[bytesSum(G.verts),bytesSum(G.idx)].map(h=>h.toString(16)),now:[bytesSum(pv),bytesSum(pi)].map(h=>h.toString(16))};
+        const verdict=!U?'no checksum':sums.gpu.join()!==sums.uploaded.join()?(sums.uploaded.join()===sums.now.join()?'the GPU copy changed after upload':'the GPU copy changed, and the recording differs too'):'recorded differently when it was built (the GPU holds what was uploaded)';
+        const vs=[];
+        if(dv>0){
+          // each differing vertex, with the polygon and building it belongs to (vertices are packed in record order)
+          const owner=[];{let v=0;for(let i=0;i<M.rec.length;i+=REC_SLOTS){const n=M.rec[i].length;if(n<3)continue;for(let k=0;k<n;k++)owner[v++]=[i,k];}}
+          for(let v=0;v<pv.length/S&&vs.length<6;v++){let d=false;for(let k=0;k<S&&!d;k++)d=pv[v*S+k]!==G.verts[v*S+k];if(!d)continue;
+            const a=meshVertex(G.verts,v,C.x,C.y),b=meshVertex(pv,v,C.x,C.y),diff={};for(const k in a)if(JSON.stringify(a[k])!==JSON.stringify(b[k]))diff[k]={gpu:a[k],now:b[k]};
+            const [ri,corner]=owner[v]||[],tag=ri!==undefined?M.rec[ri+11]|0:0,bl=C.mb[tag>>8],tex=ri!==undefined?M.rec[ri+3]:null;
+            vs.push({vertex:v,diff,corner,polygon:ri!==undefined?{corners:M.rec[ri].length,tag,face:tag>>4&7,texture:tex?Object.keys(T).find(k=>T[k]===tex)||'?':'none',pts:M.rec[ri].map(p=>[+p.x.toFixed(1),+p.y.toFixed(1),+p.z.toFixed(1)])}:null,
+              building:bl?{id:bl.id,kind:bl.kind,box:[bl.x,bl.y,bl.w,bl.h,bl.base,bl.top].map(q=>+q.toFixed(1)),house:!!bl.house,part:!!bl.part}:null});}
+        }
+        out.list.push({at:[C.x,C.y],which,buildings:C.mb.length,badVerts:dv,badIdx:di,nonFinite:nf,vao:G.vao.join(', '),verdict,sums,vertices:vs});
+      }
+    }
   }
   return out;
 }
@@ -6936,5 +7022,10 @@ requestAnimationFrame(frame);
 // Exposed for automated play-tests and debugging in the console.
 let stepDt = 1 / 30;
 window.__pmRP = () => remotePlayers.values();   // (the test harness: who else is about)
-window.__pm = { meshCheck: bldMeshCheck, get paused() { return paused; }, get bldTodo() { return bldTodo; }, get deep() { return deepOn; }, set deep(v) { deepOn = !!v; for (const L of BLD_UNITS.values()) for (const C of L) bldDrop(C); }, get groundDetail() { return GLR.groundDetail; }, set groundDetail(v) { GLR.groundDetail = v; }, get consoleUI() { return consoleUI; }, get waveU() { return waveU; }, get haroldPed() { return haroldPed; }, turnTile, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR.postInfo; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, set meshes(v) { groundMeshes = !!v; }, set farInst(v) { farInst = !!v; }, set treeInst(v) { treeInst = !!v; }, set bldMeshes(v) { bldMeshes = !!v; }, get models() { return modelsOn; }, set models(v) { modelsOn = !!v; }, set door(v) { doorHold = +v || 0; }, get farModels() { return farModels; }, set farModels(v) { farModels = !!v; }, get modelInfo() { return { loaded: Object.keys(MODELS).filter(t => MODELS[t].gpu), far: Object.keys(MODELS).filter(t => MODELS[t].far && MODELS[t].far.gpu), notes: MODEL_NOTES, ...GLR.modelInfo }; }, get bldGPU() { let chunks = 0, far = 0, near = 0, bytes = 0; for (const L of BLD_UNITS.values()) for (const C of L) { chunks++; for (const k of ['far', 'near']) { const B = C[k]; if (B && B.done) { if (k === 'far') far++; else near++; if (B.mesh) bytes += B.mesh.bytes; } } } return { chunks, far, near, pending: bldTodo, mb: +(bytes / 1048576).toFixed(1) }; }, get treeGPU() { const I = GLR.treeInfo; let tiles = 0, packed = 0; for (const L of TREE_UNITS.values()) for (const T of L) { tiles++; if (T.pk) packed++; } return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, trees: I.trees, tiles, packed, pending: treeTodo }; }, get ground() { return { ...GROUND.info, buffers: GLR.meshes.n, drawn: GLR.meshes.drawn, mb: +(GLR.meshes.bytes / 1048576).toFixed(1) }; }, clearGroundWorst() { GROUND.clearWorst(); }, get farGPU() { const I = GLR.instances; return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, blocks: I.blocks, records: FAR_GPU.size }; }, loseContext() { GLR.loseContext(); }, get gfxLost() { return gfxLost; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR.triangles; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return 'gpu'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
+window.__pm = { meshCheck: bldMeshCheck, meshAudit: bldMeshAudit, meshRewire: () => bldMeshRedo('rewire'), meshReload: () => bldMeshRedo('reload'),
+  // (v21.19, debugging) bits switching parts of the building-mesh shader: 1 window depth always shown, 2 no hiding of
+  // the building the camera is by, 4 no one-sided faces, 8 no fading, 16 hidden corners bright green (a triangle split
+  // between hidden and shown corners shows green), 64 the far program, 128 the near program; 256 the programs before
+  // v21.22, which draw a triangle with hidden corners as a sheet (since v21.22 such a triangle is dropped)
+  get objDebug() { return GLR ? GLR.objDebug : 0; }, set objDebug(v) { if (GLR) GLR.objDebug = v; }, get paused() { return paused; }, get bldTodo() { return bldTodo; }, get deep() { return deepOn; }, set deep(v) { deepOn = !!v; for (const L of BLD_UNITS.values()) for (const C of L) bldDrop(C); }, get groundDetail() { return GLR.groundDetail; }, set groundDetail(v) { GLR.groundDetail = v; }, get consoleUI() { return consoleUI; }, get waveU() { return waveU; }, get haroldPed() { return haroldPed; }, turnTile, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR.postInfo; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, set meshes(v) { groundMeshes = !!v; }, set farInst(v) { farInst = !!v; }, set treeInst(v) { treeInst = !!v; }, set bldMeshes(v) { bldMeshes = !!v; }, get models() { return modelsOn; }, set models(v) { modelsOn = !!v; }, set door(v) { doorHold = +v || 0; }, get farModels() { return farModels; }, set farModels(v) { farModels = !!v; }, get modelInfo() { return { loaded: Object.keys(MODELS).filter(t => MODELS[t].gpu), far: Object.keys(MODELS).filter(t => MODELS[t].far && MODELS[t].far.gpu), notes: MODEL_NOTES, ...GLR.modelInfo }; }, get bldGPU() { let chunks = 0, far = 0, near = 0, bytes = 0; for (const L of BLD_UNITS.values()) for (const C of L) { chunks++; for (const k of ['far', 'near']) { const B = C[k]; if (B && B.done) { if (k === 'far') far++; else near++; if (B.mesh) bytes += B.mesh.bytes; } } } return { chunks, far, near, pending: bldTodo, mb: +(bytes / 1048576).toFixed(1) }; }, get treeGPU() { const I = GLR.treeInfo; let tiles = 0, packed = 0; for (const L of TREE_UNITS.values()) for (const T of L) { tiles++; if (T.pk) packed++; } return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, trees: I.trees, tiles, packed, pending: treeTodo }; }, get ground() { return { ...GROUND.info, buffers: GLR.meshes.n, drawn: GLR.meshes.drawn, mb: +(GLR.meshes.bytes / 1048576).toFixed(1) }; }, clearGroundWorst() { GROUND.clearWorst(); }, get farGPU() { const I = GLR.instances; return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, blocks: I.blocks, records: FAR_GPU.size }; }, loseContext() { GLR.loseContext(); }, get gfxLost() { return gfxLost; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR.triangles; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return 'gpu'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
 })();

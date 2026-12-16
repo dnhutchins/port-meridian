@@ -1,6 +1,16 @@
-# Port Meridian v21.17
+# Port Meridian v21.22
 
 A procedurally generated open world in the browser with a cyberpunk blackout story: the grid is down, and you bring the power back plant by plant. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world. The story is being built for solo play first; the multiplayer server is still included.
+
+**v21.22 — No more window-frame plates.** Buildings drop any triangle with a hidden corner instead of drawing it as a plate across the screen, as some NVIDIA GPUs did after a drive. Billboard logos no longer show streaks where one colour lies over another.
+
+**v21.21 — Audit the building meshes as drawn.** `__pm.meshAudit()` replays the building shader's hiding per corner on what the GPU holds, and `objDebug` bit 256 drops any triangle with a hidden corner.
+
+**v21.20 — Redo a building mesh's GPU objects.** `__pm.meshRewire()` and `__pm.meshReload()` rebuild every building mesh's VAO, or upload its buffers again, to find which one a GPU driver got wrong.
+
+**v21.19 — Switches for the building shader.** `__pm.objDebug` switches parts of the building-mesh shader off, to find what some GPUs draw wrongly on window frames.
+
+**v21.18 — A closer look at bad building meshes.** `__pm.meshCheck()` now says what went wrong with a bad building mesh, and where.
 
 **v21.17 — The game keeps running out of focus.** Switching to another window or the developer console no longer pauses the game; only ESC does.
 
@@ -161,7 +171,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v21.17` | Local image tags |
+| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v21.22` | Local image tags |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | Containers are `<prefix>-server` and `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Client and server ports (host mode listens on them directly) |
@@ -201,6 +211,11 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 - **From 20.0 to 20.1:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `41` (the furniture you walk round inside changed): client and server must both be 20.1. Nothing to clear.
 - **From 20.1 to 20.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `42` (a new aircraft, and vehicle speeds in snapshots are now whole units/s): client and server must both be 20.2. Nothing to clear.
 - **From 20.2 to 20.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only (smooth camera in flight); protocol still `42`. Nothing to clear.
+- **From 21.21 to 21.22:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `45` and generator `34` are unchanged.
+- **From 21.20 to 21.21:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `45` and generator `34` are unchanged.
+- **From 21.19 to 21.20:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `45` and generator `34` are unchanged.
+- **From 21.18 to 21.19:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `45` and generator `34` are unchanged.
+- **From 21.17 to 21.18:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `45` and generator `34` are unchanged.
 - **From 21.16 to 21.17:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `45` and generator `34` are unchanged.
 - **From 21.15 to 21.16:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `45` and generator `34` are unchanged.
 - **From 21.14 to 21.15:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `45` and generator `34` are unchanged.
