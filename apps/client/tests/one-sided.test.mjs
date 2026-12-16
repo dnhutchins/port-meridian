@@ -58,7 +58,7 @@ test('one-sided polygons (v21.15): every corner decides the same, and the side i
   assert.ok(decide(mb, { x: 480, y: 120, z: 60 }, 0, 0, 4).now.every(x => x), 'hidden from -x');
   // the shader reads it: one attribute, the decision from uOff and aSide only
   assert.match(gl, /layout\(location=15\) in float aSide;/);
-  assert.match(gl, /gl\.vertexAttribPointer\(15, 1, gl\.FLOAT, false, S, 52\)/);
+  assert.match(gl, /\[15, 1, gl\.FLOAT, false, 52\]/);   // aSide, location 15 at byte 52 (meshAttribs, v21.16)
   assert.match(gl, /if\(-dot\(uOff,fn\)-aSide<=0\.0\) hide=true;/);
   assert.match(gl, /if\(-dot\(uOff\.xy,fn\)-aSide<=0\.0\) hide=true;/);
   assert.doesNotMatch(gl, /dot\(-p,fn\)|dot\(-p\.xy,fn\)/, 'no corner decides from its own position');
