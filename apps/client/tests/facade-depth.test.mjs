@@ -44,7 +44,8 @@ test('facade depth: the deep tag survives packing, and the shader shows depth or
   }
   assert.equal(OBJ_DEEP, 128); assert.ok(DEEP_R > 0 && DEEP_R < 1500);
   assert.match(gl, /const float DEEP_R=\$\{DEEP_R\.toFixed\(1\)\};/, 'the shader takes DEEP_R from mesh.js');
-  assert.match(gl, /\(t&128\)!=0\?\(\(t&1\)!=0\?dc>=DEEP_R:\(dc<DEEP_R\|\|dc>=1500\.0\)\)/, 'depth within DEEP_R, the flat wall from DEEP_R to 1500');
+  // (v21.19: __pm.objDebug bit 1 can show the depth at every distance, for debugging; off, as before)
+  assert.match(gl, /\(t&128\)!=0\?\(\(dbg&1\)!=0\?\(t&1\)==0:\(t&1\)!=0\?dc>=DEEP_R:\(dc<DEEP_R\|\|dc>=1500\.0\)\)/, 'depth within DEEP_R, the flat wall from DEEP_R to 1500');
   // recording: the flat wall tagged far, the depth near; drawn the old way, the same distance picks one
   assert.match(game, /if\(rec\)\{recTag=\(tag0&~3\)\|OBJ_FAR\|OBJ_DEEP;quad\(at\(u0,zf\),at\(u1,zf\),at\(u1,zTop\),at\(u0,zTop\),mul\);recTag=\(tag0&~3\)\|OBJ_NEAR\|OBJ_DEEP;\}/);
   assert.match(game, /if\(!rec&&Math\.hypot\(b\.x\+b\.w\/2-c\.x,b\.y\+b\.h\/2-c\.y\)>=DEEP_R\)return zf;/);
