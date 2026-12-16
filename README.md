@@ -2,7 +2,7 @@
 
 A procedurally generated open world in the browser with a cyberpunk blackout story: the grid is down, and you bring the power back plant by plant. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world. The story is being built for solo play first; the multiplayer server is still included.
 
-**v21.22 — No more window-frame plates.** Buildings drop any triangle with a hidden corner instead of drawing it as a plate across the screen, as some NVIDIA GPUs did after a drive.
+**v21.22 — No more window-frame plates.** Buildings drop any triangle with a hidden corner instead of drawing it as a plate across the screen, as some NVIDIA GPUs did after a drive. Billboard logos no longer show streaks where one colour lies over another.
 
 **v21.21 — Audit the building meshes as drawn.** `__pm.meshAudit()` replays the building shader's hiding per corner on what the GPU holds, and `objDebug` bit 256 drops any triangle with a hidden corner.
 

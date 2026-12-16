@@ -4462,22 +4462,25 @@ const ADS=[
   {brand:'SPARROW SHOES',line:'WALK ON AIR',bg:'#f6b7c6',fg:'#3a1d2b',acc:'#ffffff',logo:'wing'},
   {brand:'COMET PIZZA',line:'30 MIN OR FREE',bg:'#1c2a6b',fg:'#ffd23a',acc:'#e8452c',logo:'chevron'}
 ];
-// a logo in a w×h box at (u0,v0) on a face (P maps face u,v to the world): a handful of flat shapes
+// a logo in a w×h box at (u0,v0) on a face (P maps face u,v to the world): a handful of flat shapes.
+// All lie in one plane, so a shape over another colour needs its own depth bias, LOGO_STEP above what it
+// covers (v21.22): at the same bias the two fight. Much less than .4 fails close up at an angle (the bias is per vertex) and far off.
+const LOGO_STEP=.4;
 function drawLogo(kind,P,u0,v0,w,h,col,col2,m){
-  const cu=u0+w/2,cv=v0+h/2,R=Math.min(w,h)*.42,circ=(cx,cy,r,c,n=16)=>{const q=[];for(let i=0;i<n;i++){const t=i/n*Math.PI*2;q.push(P(cx+Math.cos(t)*r,cy+Math.sin(t)*r));}fp(q,c,m,2.2);};
-  const quad=(a,b,c,d,col)=>fp([P(...a),P(...b),P(...c),P(...d)],col,m,2.2);
+  const cu=u0+w/2,cv=v0+h/2,R=Math.min(w,h)*.42,circ=(cx,cy,r,c,n=16,over=0)=>{const q=[];for(let i=0;i<n;i++){const t=i/n*Math.PI*2;q.push(P(cx+Math.cos(t)*r,cy+Math.sin(t)*r));}fp(q,c,m,2.2+over*LOGO_STEP);};
+  const quad=(a,b,c,d,col,over=0)=>fp([P(...a),P(...b),P(...c),P(...d)],col,m,2.2+over*LOGO_STEP);
   switch(kind){
-    case'disc':circ(cu,cv,R,col);circ(cu,cv,R*.55,col2);break;
-    case'ring':circ(cu,cv,R,col);circ(cu,cv,R*.62,col2);break;
+    case'disc':circ(cu,cv,R,col);circ(cu,cv,R*.55,col2,16,1);break;
+    case'ring':circ(cu,cv,R,col);circ(cu,cv,R*.62,col2,16,1);break;
     case'wing':fp([P(cu-R,cv-R*.4),P(cu+R,cv+R*.7),P(cu,cv-R*.1)],col,m,2.2);fp([P(cu-R*.6,cv-R*.75),P(cu+R*.7,cv+R*.15),P(cu-.1*R,cv-R*.45)],col,m,2.25);break;
     case'tree':fp([P(cu-R*.8,cv-R*.4),P(cu+R*.8,cv-R*.4),P(cu,cv+R)],col,m,2.2);quad([cu-R*.12,cv-R],[cu+R*.12,cv-R],[cu+R*.12,cv-R*.4],[cu-R*.12,cv-R*.4],col);break;
-    case'stripes':for(let k=0;k<3;k++){const o=(k-1)*R*.62;quad([cu-R+o,cv-R],[cu-R*.62+o,cv-R],[cu+R*.62+o*.1,cv+R],[cu+R*.24+o*.1,cv+R],k===1?col2:col);}break;
+    case'stripes':for(let k=0;k<3;k++){const o=(k-1)*R*.62;quad([cu-R+o,cv-R],[cu-R*.62+o,cv-R],[cu+R*.62+o*.1,cv+R],[cu+R*.24+o*.1,cv+R],k===1?col2:col,k);}break;
     case'bars':for(let k=0;k<4;k++){const x=cu-R+k*R*.55;quad([x,cv-R],[x+R*.38,cv-R],[x+R*.38,cv-R+R*(.6+k*.45)],[x,cv-R+R*(.6+k*.45)],col);}break;
-    case'flame':{const q=[];for(let i=0;i<=12;i++){const t=i/12*Math.PI*2,r=R*(.55+.45*Math.max(0,Math.sin(t)));q.push(P(cu+Math.cos(t)*r*.7,cv+Math.sin(t)*r*(Math.sin(t)>0?1.3:.7)));}fp(q,col,m,2.2);circ(cu,cv-R*.15,R*.25,col2,10);break;}
+    case'flame':{const q=[];for(let i=0;i<=12;i++){const t=i/12*Math.PI*2,r=R*(.55+.45*Math.max(0,Math.sin(t)));q.push(P(cu+Math.cos(t)*r*.7,cv+Math.sin(t)*r*(Math.sin(t)>0?1.3:.7)));}fp(q,col,m,2.2);circ(cu,cv-R*.15,R*.25,col2,10,1);break;}
     case'chevron':for(let k=0;k<2;k++){const x=cu-R*.7+k*R*.7;fp([P(x,cv-R),P(x+R*.35,cv-R),P(x+R*.9,cv),P(x+R*.35,cv+R),P(x,cv+R),P(x+R*.55,cv)],col,m,2.2);}break;
     case'waves':for(let k=0;k<3;k++){const y=cv-R*.7+k*R*.7,q=[],q2=[];for(let i=0;i<=8;i++){const x=cu-R+i*R/4,yy=y+Math.sin(i/8*Math.PI*2)*R*.18;q.push(P(x,yy));q2.unshift(P(x,yy+R*.22));}fp([...q,...q2],k===1?col2:col,m,2.2);}break;
     case'peak':fp([P(cu-R,cv-R*.7),P(cu+R,cv-R*.7),P(cu+R*.25,cv+R*.8),P(cu,cv+R*.35),P(cu-R*.3,cv+R*.6)],col,m,2.2);break;
-    case'cup':quad([cu-R*.6,cv-R*.8],[cu+R*.35,cv-R*.8],[cu+R*.5,cv+R*.45],[cu-R*.75,cv+R*.45],col);circ(cu+R*.62,cv-R*.1,R*.3,col,10);circ(cu+R*.62,cv-R*.1,R*.15,col2,10);
+    case'cup':quad([cu-R*.6,cv-R*.8],[cu+R*.35,cv-R*.8],[cu+R*.5,cv+R*.45],[cu-R*.75,cv+R*.45],col);circ(cu+R*.62,cv-R*.1,R*.3,col,10);circ(cu+R*.62,cv-R*.1,R*.15,col2,10,1);
       for(const x of[-.35,0,.3])quad([cu+R*x,cv+R*.6],[cu+R*(x+.08),cv+R*.6],[cu+R*(x+.16),cv+R*1.0],[cu+R*(x+.08),cv+R*1.0],col);break;
   }
 }

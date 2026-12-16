@@ -5,6 +5,7 @@
 Client only: the protocol (45), the world (generator 34) and the model files are unchanged. Builds on v21.21.
 
 - **Fixed:** on an NVIDIA RTX 3080 Ti, after driving a while, window frames sometimes drew a solid plate in the horizon's colour (pale by day, pink at dusk) out toward the middle of the screen. The building shader hides a vertex by moving it behind the camera, so it relies on every corner of a polygon coming to the same answer; on that GPU one corner sometimes didn't. `__pm.meshAudit()` replayed the hiding on exactly the data the GPU held and found every polygon's corners agree, so the GPU decided differently from identical inputs; no cause on the game's side was found. The building shader now drops, pixel by pixel, any triangle with a hidden corner (v21.21's `objDebug` 256), which removed the plates there. On the Intel HD 4600 it cost nothing measurable: frame medians alternating five times each, 120.5 ms without and 120.0 ms with, at the start; 108.1 and 108.5 downtown. All 56 camera shots are unchanged. `objDebug` 256 now goes back to the old programs for comparison.
+- **Fixed:** the tire on the Raven Tires billboards showed black streaks across its yellow middle, and close up at an angle the middle could vanish. Its two discs lay in the same plane at the same depth bias. A logo shape drawn over another colour now sits .4 of bias above it; the disc, stripes, flame and cup logos had the same fault. `signs.test.mjs` checks every logo.
 
 ## v21.21 — Audit the building meshes as drawn
 
