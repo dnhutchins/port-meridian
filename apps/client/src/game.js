@@ -4894,6 +4894,20 @@ function meshVertex(u8,v,ox,oy){
   const o=v*MESH_OBJ_STRIDE,dv=new DataView(u8.buffer,u8.byteOffset+o,MESH_OBJ_STRIDE),f=k=>+dv.getFloat32(k,true).toFixed(3),b=(k,n)=>Array.from(u8.subarray(o+k,o+k+n));
   return {pos:[+(f(0)+ox).toFixed(2),+(f(4)+oy).toFixed(2),f(8)],uv:[f(12),f(16)],col:b(20,4),ex:b(24,4),mat:b(28,4),nrm:b(32,4),bias:f(36),obj:[+(f(40)+ox).toFixed(2),+(f(44)+oy).toFixed(2)],tag:b(48,4),side:f(52)};
 }
+// (v21.20, debugging) every building mesh on the GPU: a new VAO each (rewire), or its buffers uploaded again from a fresh pack (reload)
+function bldMeshRedo(how){
+  const out={meshes:0,skipped:0};
+  for(const L of BLD_UNITS.values())for(const C of L)for(const which of ['far','near']){
+    const B=C[which];if(!B||!B.done||!B.mesh)continue;
+    if(how==='rewire'){GLR.meshRewire(B.mesh);out.meshes++;continue;}
+    const M={rec:[],normals:[0,0,1],factors:[]},objs=[];
+    for(const b of C.mb)recordBuildingMesh(M,b,objs,which==='near');
+    const P=packMesh(M.rec,M.normals,C.x,C.y,rgbaColor,M.factors,objs);
+    if(P.verts.byteLength+P.idx.byteLength!==B.mesh.bytes||P.opaque!==B.mesh.opaque||P.trans!==B.mesh.trans){out.skipped++;continue;}
+    GLR.meshReload(B.mesh,P);B.mesh.sum=[bytesSum(P.verts),bytesSum(P.idx)];out.meshes++;
+  }
+  return out;
+}
 function bldMeshCheck(){
   const out={meshes:0,bad:0,badVerts:0,badIdx:0,badVao:0,nonFinite:0,list:[]};
   for(const L of BLD_UNITS.values())for(const C of L)for(const which of ['far','near']){
@@ -6968,7 +6982,7 @@ requestAnimationFrame(frame);
 // Exposed for automated play-tests and debugging in the console.
 let stepDt = 1 / 30;
 window.__pmRP = () => remotePlayers.values();   // (the test harness: who else is about)
-window.__pm = { meshCheck: bldMeshCheck,
+window.__pm = { meshCheck: bldMeshCheck, meshRewire: () => bldMeshRedo('rewire'), meshReload: () => bldMeshRedo('reload'),
   // (v21.19, debugging) bits switching parts of the building-mesh shader: 1 window depth always shown, 2 no hiding of
   // the building the camera is by, 4 no one-sided faces, 8 no fading, 16 hidden corners bright green (a triangle split
   // between hidden and shown corners shows green), 64 the far program, 128 the near program

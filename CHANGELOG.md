@@ -1,5 +1,11 @@
 # Changelog
 
+## v21.20 — Redo a building mesh's GPU objects
+
+Client only: the protocol (45), the world (generator 34) and the model files are unchanged. Builds on v21.19. Nothing on screen changes unless the calls are made.
+
+- **For debugging:** v21.19's switches showed the window-frame plates on an NVIDIA RTX 3080 Ti are triangles whose corners the building shader hid differently (`objDebug = 16` turns them green), though every corner of a polygon carries the same inputs and `meshCheck` finds the GPU's data right. Its VAO check, though, reads WebGL's record of the wiring, not the driver's. `__pm.meshRewire()` gives every building mesh a new VAO on the same buffers; `__pm.meshReload()` uploads every building mesh's buffers again from a fresh pack, under the same VAO. Run on a live plate, the one that clears it says whether the driver's attribute wiring or its copy of the data went wrong. Checked on an Intel HD 4600: 187 meshes each way, `meshCheck` clean after each, no GL errors, buildings unchanged on screen; all 56 camera shots unchanged.
+
 ## v21.19 — Switches for the building shader
 
 Client only: the protocol (45), the world (generator 34) and the model files are unchanged. Builds on v21.18. Nothing on screen changes unless a switch is set.

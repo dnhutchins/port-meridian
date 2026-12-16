@@ -748,6 +748,20 @@ export function createGLBackend(textureList) {
     gl.bindVertexArray(null);
     return { verts: v, idx: ix, vao };
   }
+  // (v21.20, debugging) the readback above sees WebGL's record of a VAO, not the driver's. meshRewire gives a mesh a
+  // new VAO on the same buffers; meshReload uploads its buffers again (same sizes) under the same VAO. Whichever clears
+  // a broken picture says which part the driver got wrong.
+  function meshRewire(M) {
+    const old = M.vao, vao = gl.createVertexArray(), S = M.obj ? MESH_OBJ_STRIDE : MESH_STRIDE;
+    gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, M.vbo); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, M.ibo);
+    for (const [loc, n, type, norm, off] of meshAttribs(M.obj)) { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, type, norm, S, off); }
+    gl.bindVertexArray(null); M.vao = vao; gl.deleteVertexArray(old);
+  }
+  function meshReload(M, m) {
+    gl.bindVertexArray(null);
+    gl.bindBuffer(gl.ARRAY_BUFFER, M.vbo); gl.bufferData(gl.ARRAY_BUFFER, m.verts, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.COPY_WRITE_BUFFER, M.ibo); gl.bufferData(gl.COPY_WRITE_BUFFER, m.idx, gl.STATIC_DRAW); gl.bindBuffer(gl.COPY_WRITE_BUFFER, null);
+  }
   function meshFree(M) { gl.deleteVertexArray(M.vao); gl.deleteBuffer(M.vbo); gl.deleteBuffer(M.ibo); pool.n--; pool.bytes -= M.bytes; }
   // near: bias per pixel. reach: cut off at this distance (0: the mesh lies wholly inside it); inner: and
   // nearer than this. door: a screen-door range [door>>8, door&255) for the whole mesh (0: its own)
@@ -1047,7 +1061,7 @@ export function createGLBackend(textureList) {
       for (const { p, U } of [main, ...meshPrograms]) { gl.useProgram(p); gl.uniform1i(U.uGrassL, grass); gl.uniform1i(U.uDirtL, dirt); gl.uniform1i(U.uAnti, anti); if (U.uDetL) gl.uniform1iv(U.uDetL, dm); } },
     // texture layers of the brick, tower and shed facades (their lit windows get winOn)
     setFacadeLayers(brick, tower, shed, house = -1) { for (const { p, U } of [main, ...meshPrograms]) { gl.useProgram(p); gl.uniform4i(U.uFacL, brick, tower, shed, house); } },
-    canvas, tri, begin, end, mesh, objMesh, objHide, get objDebug() { return objDbg; }, set objDebug(v) { objDbg = v | 0; }, meshCreate, meshRead, meshFree, meshes: pool, inst, instCreate, instFree, lamps, lampCreate, instances: ipool, trees, treeCreate, treeFree, treeReach, treeInfo: tpool, model, modelCreate, modelFree, modelInfo: mpool,
+    canvas, tri, begin, end, mesh, objMesh, objHide, get objDebug() { return objDbg; }, set objDebug(v) { objDbg = v | 0; }, meshCreate, meshRead, meshRewire, meshReload, meshFree, meshes: pool, inst, instCreate, instFree, lamps, lampCreate, instances: ipool, trees, treeCreate, treeFree, treeReach, treeInfo: tpool, model, modelCreate, modelFree, modelInfo: mpool,
     loseContext() { const x = gl.getExtension('WEBGL_lose_context'); x.loseContext(); setTimeout(() => x.restoreContext(), 500); },   // (harness: a graphics reset)
     setLayer(l) { layer = l ? 1 : 0; },
     set detail(v) { detail = v; }, get detail() { return detail; },
