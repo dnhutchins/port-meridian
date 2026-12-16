@@ -59,6 +59,9 @@ const float DEEP_R=${DEEP_R.toFixed(1)};
 layout(location=13) in vec2 aObj; layout(location=14) in vec4 aTag; layout(location=15) in float aSide;
 uniform vec4 uObj; uniform vec4 uHide; uniform float uDbg;   // uDbg: __pm.objDebug bits (v21.19, debugging)
 #endif
+#ifdef OBJ_CUT
+out float vHid;   // (v21.22) 1 at a hidden corner; the pixel shader drops any triangle that has one (see the program list)
+#endif
 void main(){
   vec3 p=aPos+uOff;
 #ifdef MESH_OBJ
@@ -76,6 +79,9 @@ void main(){
     if((t&32)!=0){ float lim=(t&64)!=0?1500.0:2400.0; k=uObj.z*(1.0-smoothstep(lim-300.0,lim,dc)); }
     else{ k=uObj.z*(1.0-smoothstep(uObj.y-900.0,uObj.y-100.0,dc)); if((t&16)!=0) k*=1.0-smoothstep(2688.0,3200.0,dc); }
     ob=(dbg&8)!=0?255.0:floor(clamp(k,0.0,1.0)*255.0+0.5);
+#ifdef OBJ_CUT
+    vHid=(hide||ob<=0.0)?1.0:0.0;
+#endif
     if(hide||ob<=0.0){ vUV=vec2(0.0); vCol=(dbg&16)!=0?vec4(0.0,2.0,0.0,1.0):vec4(0.0); vEx=vec4(0.0); vMat=vec4(0.0); vB=0.0; vD=0.0; vP=vec3(0.0); gl_Position=vec4(0.0,0.0,-2.0,1.0); return; }
   }
 #endif
@@ -232,6 +238,9 @@ in vec3 vN;
 #ifdef MESH_EDGE
 uniform float uReach; uniform float uInner;
 #endif
+#ifdef OBJ_CUT
+in float vHid;
+#endif
 float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y);}
 // textures.js hash(a,b,c), bit for bit, so far windows light up where the near ones do
@@ -257,6 +266,9 @@ float winOn(ivec2 ci){return step(hi3(ci.x,ci.y,191),0.7);}   // off for the top
 float bayer2(vec2 a){a=floor(a);return fract(dot(a,vec2(0.5,a.y*0.75)));}
 float bayer8(vec2 a){return (bayer2(0.25*a)*0.25+bayer2(0.5*a))*0.25+bayer2(a);}
 void main(){
+#ifdef OBJ_CUT
+  if(vHid>0.0) discard;
+#endif
 #ifdef MESH_EDGE
   { float r2=dot(vP.xy,vP.xy); if(r2>uReach*uReach || r2<uInner*uInner) discard; }   // the far layer takes over from here; (far ground) a nearer layer has this
 #endif
@@ -587,7 +599,12 @@ export function createGLBackend(textureList) {
   try {
     main = sceneProgram(VS, FS); IP = sceneProgram(INST_VS, FS); LP = sceneProgram(LAMP_VS, FS); TP = sceneProgram(TREE_VS, FS); MDP = sceneProgram(MODEL_VS, FS, ['MODEL']); MDT = sceneProgram(MODEL_VS, FS, ['MODEL', 'MODEL_TEX']);
     MP = { near: [['MESH_NEAR'], ['MESH_NEAR', 'MESH_EDGE']].map(d => sceneProgram(MESH_VS, FS, d)), far: [[], ['MESH_EDGE']].map(d => sceneProgram(MESH_VS, FS, d)), depth: [[], ['MESH_EDGE']].map(d => sceneProgram(MESH_VS, MESH_DEPTH_FS, d)),
-      obj: [['MESH_OBJ', 'MESH_NEAR'], ['MESH_OBJ']].map(d => sceneProgram(MESH_VS, FS, d)) };
+      // (v21.22) OBJ_CUT by default: an NVIDIA RTX 3080 Ti (ANGLE, GL ES 3.2) sometimes hides one corner of a triangle
+      // and not the others from identical inputs (__pm.meshAudit replays the data it holds and finds every polygon's
+      // corners agree), and the triangle drew as a plate out to the middle of the screen. Dropping, pixel by pixel, any
+      // triangle with a hidden corner removed them there; on the HD 4600 it cost nothing measurable. objDebug 256
+      // goes back to the old programs, for comparison.
+      obj: [['MESH_OBJ', 'MESH_NEAR', 'OBJ_CUT'], ['MESH_OBJ', 'OBJ_CUT'], ['MESH_OBJ', 'MESH_NEAR'], ['MESH_OBJ']].map(d => sceneProgram(MESH_VS, FS, d)) };
   } catch (e) { console.warn('WebGL shader error', e); return null; }
   const prog = main.p, U = main.U, meshPrograms = [...MP.near, ...MP.far, ...MP.depth, ...MP.obj, IP, LP, TP, MDP, MDT];
   gl.useProgram(prog);
@@ -771,15 +788,16 @@ export function createGLBackend(textureList) {
   const oqueue = [];
   function objMesh(M, near, lit, drawFar, uf) { oqueue.push(M, near ? 1 : 0, lit ? 1 : 0, drawFar, uf); tris += (M.opaque + M.trans) / 3; pool.drawn++; }
   // (up to 2) buildings by centre, x0,y0,x1,y1, that are drawn the old way this frame
-  let ohide = [], objDbg = 0;   // objDbg: __pm.objDebug (v21.19, debugging): bits that switch parts of MESH_OBJ off
+  let ohide = [], objDbg = 0, objLast = null;   // objDbg: __pm.objDebug (v21.19, debugging): bits that switch parts of MESH_OBJ off
   function objHide(list) { ohide = list; }
   function drawObjMeshes(pass, f) {
     if (!oqueue.length) return;
     const H = [0, 1, 2, 3].map(i => i < ohide.length ? ohide[i] - (i & 1 ? f.y : f.x) : 1e9);
+    if (pass === 'opaque') objLast = { q: oqueue.slice(), cam: [f.x, f.y, f.z], H };   // (v21.21) for __pm.meshAudit
     let cur = null;
     for (let i = 0; i < oqueue.length; i += 5) {
       const M = oqueue[i], n = pass === 'trans' ? M.trans : M.opaque; if (!n) continue;
-      const P = MP.obj[objDbg & 64 ? 1 : objDbg & 128 ? 0 : oqueue[i + 1] ? 0 : 1];
+      const P = MP.obj[(objDbg & 64 ? 1 : objDbg & 128 ? 0 : oqueue[i + 1] ? 0 : 1) + (objDbg & 256 ? 2 : 0)];
       if (P !== cur) { gl.useProgram(P.p); cur = P; gl.uniform1f(P.U.uBiasOn, 1); gl.uniform2f(P.U.uDoor, 0, 0); gl.uniform4f(P.U.uHide, H[0], H[1], H[2], H[3]); gl.uniform1f(P.U.uDbg, objDbg); }
       gl.uniform4f(P.U.uObj, oqueue[i + 2], oqueue[i + 3], oqueue[i + 4], 0);
       gl.uniform3f(P.U.uOff, M.ox - f.x, M.oy - f.y, -f.z);
@@ -1061,7 +1079,7 @@ export function createGLBackend(textureList) {
       for (const { p, U } of [main, ...meshPrograms]) { gl.useProgram(p); gl.uniform1i(U.uGrassL, grass); gl.uniform1i(U.uDirtL, dirt); gl.uniform1i(U.uAnti, anti); if (U.uDetL) gl.uniform1iv(U.uDetL, dm); } },
     // texture layers of the brick, tower and shed facades (their lit windows get winOn)
     setFacadeLayers(brick, tower, shed, house = -1) { for (const { p, U } of [main, ...meshPrograms]) { gl.useProgram(p); gl.uniform4i(U.uFacL, brick, tower, shed, house); } },
-    canvas, tri, begin, end, mesh, objMesh, objHide, get objDebug() { return objDbg; }, set objDebug(v) { objDbg = v | 0; }, meshCreate, meshRead, meshRewire, meshReload, meshFree, meshes: pool, inst, instCreate, instFree, lamps, lampCreate, instances: ipool, trees, treeCreate, treeFree, treeReach, treeInfo: tpool, model, modelCreate, modelFree, modelInfo: mpool,
+    canvas, tri, begin, end, mesh, objMesh, objHide, get objDebug() { return objDbg; }, get objLast() { return objLast; }, set objDebug(v) { objDbg = v | 0; }, meshCreate, meshRead, meshRewire, meshReload, meshFree, meshes: pool, inst, instCreate, instFree, lamps, lampCreate, instances: ipool, trees, treeCreate, treeFree, treeReach, treeInfo: tpool, model, modelCreate, modelFree, modelInfo: mpool,
     loseContext() { const x = gl.getExtension('WEBGL_lose_context'); x.loseContext(); setTimeout(() => x.restoreContext(), 500); },   // (harness: a graphics reset)
     setLayer(l) { layer = l ? 1 : 0; },
     set detail(v) { detail = v; }, get detail() { return detail; },
