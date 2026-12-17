@@ -70,7 +70,7 @@ test('interiors: walk in at the door, about the rooms, out again; the till is ju
   for (let i = 0; i < 90 && P.inside; i++) run(1, { f: -1 }); assert.ok(!P.inside, 'S walks back down the screen and out of the door');
   assert.ok(Math.hypot(P.x - post.x, P.y - post.y) < 2, 'back out on the step');
   // a shop: the till is inside now
-  const s = byKind.get('store'), sp = W.doorPost(s);
+  const s = byKind.get('store'), sp = W.doorPost(s, W.doorsOf(s)[0]);   // (v21.25: a strip mall's doors are its units')
   P.x = sp.x; P.y = sp.y; P.tp++; run(1); sim.interact('local'); assert.ok(P.inside && P.inside.I.till);
   const T = P.inside.I.till; P.ix = T.x; P.iy = T.y; run(1);
   const cash = P.cash; sim.interact('local');

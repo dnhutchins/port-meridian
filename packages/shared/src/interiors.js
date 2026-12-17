@@ -120,7 +120,7 @@ function roomOK(B, R) {
   }
   const cellOf = p => { let best = -1, bd = 1e9; const ci = Math.floor((Math.max(I.x, Math.min(I.x + I.w - .1, p.x)) - I.x) / S), cj = Math.floor((Math.max(I.y, Math.min(I.y + I.h - .1, p.y)) - I.y) / S);
     for (let dj = -3; dj <= 3; dj++) for (let di = -3; di <= 3; di++) { const i = ci + di, j = cj + dj; if (i < 0 || j < 0 || i >= nx || j >= ny || !free[j * nx + i]) continue; const d = di * di + dj * dj; if (d < bd) { bd = d; best = j * nx + i; } } return best; };
-  const pts = B.doorPts.concat([{ x: B.exitX, y: B.D }]).filter(p => p.x > R.x - 2 && p.x < R.x + R.w + 2 && p.y > R.y - 2 && p.y < R.y + R.h + 2);
+  const pts = B.doorPts.concat(B.exits ? B.exits.map(e => ({ x: e.x, y: e.y })) : [{ x: B.exitX, y: B.D }]).filter(p => p.x > R.x - 2 && p.x < R.x + R.w + 2 && p.y > R.y - 2 && p.y < R.y + R.h + 2);
   if (B.till) pts.push(B.till);
   const seeds = pts.map(cellOf); if (seeds.some(c => c < 0)) return false;
   let total = 0; for (const f of free) total += f;
@@ -433,7 +433,10 @@ function storeProgram(B, R0, kind) {
   const floor = kind === 'showroom' ? '#e4e6e2' : kind === 'boutique' ? pick(r, FLOORS.wood) : pick(r, FLOORS.vinyl);
   const S = { x: 0, y: stock, w: L, h: D - stock, kind: 'sales', floor, pattern: kind === 'boutique' ? 'plank' : 'tile' }; B.rooms.push(S);
   // the counter, by the door, on its quieter side
-  const left = B.exitX > L / 2, cw = Math.min(56, L * .3), cx = left ? 10 : L - 10 - cw, cy = D - 46;
+  let left = B.exitX > L / 2; const cw = Math.min(56, L * .3), cy = D - 46;
+  // (v21.25) with more than one doorway, the side clear of them all (the main one's other side first)
+  if (B.exits.length > 1) { const clear = lf => { const x = lf ? 10 : L - 10 - cw; return !B.zones.some(z => overlap({ x: x - 4, y: cy - 14, w: cw + 8, h: 60 }, z)); }; if (!clear(left) && clear(!left)) left = !left; }
+  const cx = left ? 10 : L - 10 - cw;
   if (kind !== 'showroom') {
     B.add(cx, cy, cw, 12, 0, 19, kind === 'boutique' ? '#e8e4da' : '#5f4c3a'); B.add(cx, cy, cw, 12.5, 19, 20.5, '#2f3236');
     B.add(cx + 6, cy + 3, 8, 6, 20.5, 25, '#2a2d30', { solid: false });
@@ -443,8 +446,8 @@ function storeProgram(B, R0, kind) {
   }
   let top = stock + 14; const bot = D - 40;
   if (kind === 'mart' || kind === 'store') {   // drinks fridges along the back
-    for (let n = Math.min(L - 40, kind === 'mart' ? L - 40 : 120); n >= 36; n -= 12) {
-      const x = kind === 'mart' ? 20 : L - 20 - n, x2 = 20, ok = B.free({ x, y: stock + 3, w: n, h: 12 }) ? x : B.free({ x: x2, y: stock + 3, w: n, h: 12 }) ? x2 : null;
+    for (let n = B.unit ? L - 16 : Math.min(L - 40, kind === 'mart' ? L - 40 : 120); n >= 36; n -= 12) {   // (a shop unit's narrow back wall: nearly all of it)
+      const x = B.unit ? 8 : kind === 'mart' ? 20 : L - 20 - n, x2 = 20, ok = B.free({ x, y: stock + 3, w: n, h: 12 }) ? x : B.free({ x: x2, y: stock + 3, w: n, h: 12 }) ? x2 : null;
       if (ok === null) continue;
       for (const [a0, a1, d0, d1, z0, z1, c, o] of FURN.fridgeCase(r, n)) B.add(ok + a0, stock + 3 + d0, a1 - a0, d1 - d0, z0, z1, c, o || {});
       top = stock + 34; break;
@@ -456,11 +459,12 @@ function storeProgram(B, R0, kind) {
     const d = place(B, S, 26, 13, FURN.desk(r), [3, 2]); if (d) { const c = d.F(13 * FS, 13 * FS, 20.5 * FS, 20.5 * FS); B.person(c.x, c.y, d.a + Math.PI, 'clerk', { shirt: '#2f3a44', sit: true }); }
     place(B, S, 6, 6, FURN.plant()); place(B, S, 6, 6, FURN.plant());
   } else if (kind === 'boutique') {
-    for (let y = top + 8; y + 14 < bot; y += 34) for (let x = 20; x + 30 < L - 20; x += 44) { const f = r() < .5 ? FURN.clothes(r) : FURN.display(r), w = f[0][1] - f[0][0] || 30; if (B.free({ x, y, w: 30, h: 14 }, 6)) for (const [a0, a1, d0, d1, z0, z1, c, o] of f) B.add(x + a0, y + d0, a1 - a0, d1 - d0, z0, z1, c, o || {}); void w; }
+    for (let y = top + 8; y + 14 < bot; y += 34) for (let x = B.unit ? 8 : 20; x + 30 < L - (B.unit ? 6 : 20); x += 44) { const f = r() < .5 ? FURN.clothes(r) : FURN.display(r), w = f[0][1] - f[0][0] || 30; if (B.free({ x, y, w: 30, h: 14 }, 6)) for (const [a0, a1, d0, d1, z0, z1, c, o] of f) B.add(x + a0, y + d0, a1 - a0, d1 - d0, z0, z1, c, o || {}); void w; }
     place(B, S, 24, 6, FURN.shelf(r), [2, 3]); place(B, S, 6, 6, FURN.plant());
   } else {   // aisles of shelving running back toward the fridges
     const n0 = Math.max(30, bot - top);
-    for (let x = 22; x + 10 < L - 20; x += 30) for (let n = n0; n >= 24; n -= 8) { if (B.free({ x, y: top, w: 10, h: n }, 3)) { addRun(B, x, top, n); break; } }
+    // (a unit: a run along each side wall, the aisle down the middle)
+    for (const x of B.unit ? [8, L - 18] : Array.from({ length: Math.max(0, Math.ceil((L - 52) / 30)) }, (_, i) => 22 + i * 30)) for (let n = n0; n >= 24; n -= 8) { if (B.free({ x, y: top, w: 10, h: n }, 3)) { addRun(B, x, top, n); break; } }
     if (r() < .7) { for (let k = 0; k < 6; k++) { const x = 16 + r() * (L - 32), y = top + r() * (bot - top); if (B.free({ x: x - 4, y: y - 4, w: 8, h: 8 }, 2)) { B.person(x, y, r() * 6.28, 'customer'); break; } } }
   }
   for (let x = 40; x < L - 20; x += 80) B.lights.push({ x, y: stock + (D - stock) / 2, r: 80 });
@@ -569,19 +573,68 @@ function churchProgram(B) {
   B.lights.push({ x: L / 2, y: 20, r: 70 }); for (let y = 80; y < D; y += 90) B.lights.push({ x: L / 2, y, r: 90 });
 }
 
+function settleExits(B, exits, doorExit, L, D) {
+  const solids = B.walls.concat(B.items.filter(it => it.solid && it.z0 < 8)), I = { solids, grid: gridOf(solids), people: B.people };
+  const S = 2, nx = Math.ceil(L / S) + 1, ny = Math.ceil(D / S) + 1, seen = new Uint8Array(nx * ny);
+  const cell = (x, y) => Math.max(0, Math.min(ny - 1, Math.round(y / S))) * nx + Math.max(0, Math.min(nx - 1, Math.round(x / S)));
+  const q = [cell(exits[0].spawn.x, exits[0].spawn.y)]; seen[q[0]] = 1;
+  while (q.length) { const c = q.pop(), i = c % nx, j = (c / nx) | 0; for (const [a, b] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]]) { if (a < 0 || b < 0 || a >= nx || b >= ny) continue; const k = b * nx + a; if (seen[k] || interiorBlocked(I, a * S, b * S)) continue; seen[k] = 1; q.push(k); } }
+  const place = (e, at) => { const X = EXIT_SIDE[e.side]; e.at = at; e.x = X.vert ? (X.nx > 0 ? L : 0) : at; e.y = X.vert ? at : (X.ny > 0 ? D : 0); e.spawn = { x: e.x - X.nx * 10, y: e.y - X.ny * 10, a: Math.atan2(-X.ny, -X.nx) }; };
+  const works = (e, at) => {
+    const X = EXIT_SIDE[e.side], box = X.vert ? { x: X.nx > 0 ? L - 20 : 0, y: at - IN.EXIT / 2 - 1, w: 20, h: IN.EXIT + 2 } : { x: at - IN.EXIT / 2 - 1, y: X.ny > 0 ? D - 20 : 0, w: IN.EXIT + 2, h: 20 };
+    if (B.walls.some(w => w.side === 'in' && overlap(w, box))) return false;
+    if (exits.some(o => o !== e && o.side === e.side && Math.abs(o.at - at) < IN.EXIT + 8)) return false;
+    const sx = X.vert ? (X.nx > 0 ? L - 10 : 10) : at, sy = X.vert ? at : (X.ny > 0 ? D - 10 : 10);
+    return seen[cell(sx, sy)] === 1 && !interiorBlocked(I, sx, sy);
+  };
+  for (let k = 1; k < exits.length; k++) {
+    const e = exits[k], len = EXIT_SIDE[e.side].vert ? D : L, lo = IN.EXIT / 2 + 12, hi = len - IN.EXIT / 2 - 12;
+    let at = null;
+    for (let d = 0; d <= len && at === null; d += 4) for (const c of d ? [e.at - d, e.at + d] : [e.at]) if (c >= lo && c <= hi && works(e, c)) { at = c; break; }
+    if (at === null) { e.closed = true; continue; }
+    if (at !== e.at) place(e, at);
+  }
+  // close the ones with nowhere to go, then cut the outside walls again for where the rest are
+  for (let k = exits.length - 1; k >= 1; k--) if (exits[k].closed) { exits.splice(k, 1); for (let j = 0; j < doorExit.length; j++) doorExit[j] = doorExit[j] === k ? 0 : doorExit[j] > k ? doorExit[j] - 1 : doorExit[j]; }
+  const outer = ['back', 'left', 'right', 'front'];
+  B.walls = B.walls.filter(w => !outer.includes(w.side));
+  const gaps = side => exits.filter(e => e.side === side).map(e => [e.at - IN.EXIT / 2, e.at + IN.EXIT / 2]);
+  B.wall(0, 0, L, 0, 'back', gaps('back')); B.wall(0, 0, 0, D, 'left', gaps('left')); B.wall(L, 0, L, D, 'right', gaps('right')); B.wall(0, D, L, D, 'front', gaps('front'));
+}
+
 // ---- the whole interior --------------------------------------------------------------------------
 // spec: { kind, L (front wall length), D (depth), seed, exit (0..1 along the front) }
 export function genInterior(spec) {
   const K = INTERIOR_KINDS[spec.kind] || INTERIOR_KINDS.house, r = rngOf(spec.seed);
   const L = Math.round(Math.max(56, Math.min(K.maxL, spec.L))), D = Math.round(Math.max(48, Math.min(K.maxD, spec.D)));
   const B = builder(L, D, r);
+  B.unit = !!spec.unit;   // (v21.25) a shop unit, 6 to 8 m wide: its shelves laid out for that
   B.exitX = Math.round(Math.max(IN.EXIT / 2 + 12, Math.min(L - IN.EXIT / 2 - 12, (spec.exit ?? .5) * L)));
   const pal = spec.kind === 'barn' ? WALLS.barn : spec.kind === 'church' ? WALLS.church : /house|apartment|cabin|motel/.test(spec.kind) ? WALLS.house : /office|bank|civic/.test(spec.kind) ? WALLS.office : /warehouse|factory|garage|shed|greenhouse/.test(spec.kind) ? WALLS.work : WALLS.shop;
   const wallCol = pick(r, pal);
   // the outside walls, the way out in the front one
-  B.wall(0, 0, L, 0, 'back'); B.wall(0, 0, 0, D, 'left'); B.wall(L, 0, L, D, 'right');
-  B.wall(0, D, L, D, 'front', [[B.exitX - IN.EXIT / 2, B.exitX + IN.EXIT / 2]]);
-  B.zones.push({ x: B.exitX - IN.EXIT / 2 - 4, y: D - 34, w: IN.EXIT + 8, h: 36 });
+  // (v21.25) a building of one business with several doors has a doorway for each, where it is
+  // outside (spec.exits: { side, t along that wall }); doorways closer than one apart are one
+  const exits = [], doorExit = [];
+  for (const e of spec.exits || [{ side: 'front', t: spec.exit ?? .5 }]) {
+    const len = e.side === 'front' || e.side === 'back' ? L : D;
+    const at = e.side === 'front' && !exits.length ? B.exitX : Math.round(Math.max(IN.EXIT / 2 + 12, Math.min(len - IN.EXIT / 2 - 12, e.t * len)));
+    let k = exits.findIndex(q => q.side === e.side && Math.abs(q.at - at) < IN.EXIT + 8);
+    if (k < 0) { k = exits.length; exits.push({ side: e.side, at }); }
+    doorExit.push(k);
+  }
+  if (!exits.some(e => e.side === 'front')) B.exitX = -1e3;   // (none in the front wall: nothing kept clear there)
+  else B.exitX = exits.find(e => e.side === 'front').at;
+  const gaps = side => exits.filter(e => e.side === side).map(e => [e.at - IN.EXIT / 2, e.at + IN.EXIT / 2]);
+  B.wall(0, 0, L, 0, 'back', gaps('back')); B.wall(0, 0, 0, D, 'left', gaps('left')); B.wall(L, 0, L, D, 'right', gaps('right'));
+  B.wall(0, D, L, D, 'front', gaps('front'));
+  for (const e of exits) {
+    const S = EXIT_SIDE[e.side];
+    e.x = S.vert ? (S.nx > 0 ? L : 0) : e.at; e.y = S.vert ? e.at : (S.ny > 0 ? D : 0); e.nx = S.nx; e.ny = S.ny; e.w = IN.EXIT;
+    e.spawn = { x: e.x - S.nx * 10, y: e.y - S.ny * 10, a: Math.atan2(-S.ny, -S.nx) };
+    B.zones.push(S.vert ? { x: S.nx > 0 ? L - 34 : -2, y: e.at - IN.EXIT / 2 - 4, w: 36, h: IN.EXIT + 8 } : { x: e.at - IN.EXIT / 2 - 4, y: S.ny > 0 ? D - 34 : -2, w: IN.EXIT + 8, h: 36 });
+  }
+  B.exits = exits;
   const R0 = { x: 0, y: 0, w: L, h: D };
   switch (spec.kind) {
     case 'house': case 'apartment': homeRooms(B, R0, spec.kind); break;
@@ -594,6 +647,11 @@ export function genInterior(spec) {
     case 'church': churchProgram(B); break;
     default: smallProgram(B, spec.kind);
   }
+  // (v21.25) a doorway asked for in spec.exits must lead somewhere: the program never saw where a side
+  // or back one falls, so one that lands on an inside wall's end, or in a room you can't walk to from
+  // the main door (a bank's vault), slides along its wall to the nearest place that works; one with
+  // nowhere to go is closed, and its doors outside lead to the main doorway
+  if (spec.exits && exits.length > 1) settleExits(B, exits, doorExit, L, D);
   // windows in the outside walls (not the front, which is cut away in the view, nor in a barn)
   if (spec.kind !== 'barn' && spec.kind !== 'warehouse') for (const w of B.walls) {
     if (w.side !== 'back' && w.side !== 'left') continue;
@@ -605,7 +663,7 @@ export function genInterior(spec) {
   const solids = B.walls.concat(B.items.filter(it => it.solid && it.z0 < 8));
   return {
     kind: spec.kind, label: K.label, shop: !!K.shop, L, D, wallCol, rooms: B.rooms, walls: B.walls, items: B.items, people: B.people, lights: B.lights, windows: B.windows,
-    doors: B.doorPts, exit: { x: B.exitX, w: IN.EXIT }, spawn: { x: B.exitX, y: D - 10, a: -Math.PI / 2 }, till: K.shop ? B.till : null, utilityCloset: B.utilityCloset || null, solids, grid: gridOf(solids)
+    doors: B.doorPts, exit: { x: exits[0].x, w: IN.EXIT }, exits, doorExit, spawn: exits[0].spawn, till: K.shop ? B.till : null, utilityCloset: B.utilityCloset || null, solids, grid: gridOf(solids)
   };
 }
 // a coarse grid over the solid rects, for quick collision tests
@@ -626,7 +684,19 @@ export function interiorBlocked(I, x, y, rad = IN.R) {
   return false;
 }
 // by the door (E leaves) and at the till (E holds it up): the door wins right at it
-export const atExit = (I, x, y) => Math.abs(x - I.exit.x) < 24 && y > I.D - 16;
+// (v21.25: any of its doorways; exitAt gives which, -1 for none)
+const EXIT_SIDE = { front: { nx: 0, ny: 1, vert: false }, back: { nx: 0, ny: -1, vert: false }, left: { nx: -1, ny: 0, vert: true }, right: { nx: 1, ny: 0, vert: true } };
+export function exitAt(I, x, y) {
+  for (let k = 0; k < I.exits.length; k++) { const e = I.exits[k], S = EXIT_SIDE[e.side];
+    if (S.vert ? Math.abs(y - e.y) < 24 && Math.abs(x - e.x) < 16 : Math.abs(x - e.x) < 24 && Math.abs(y - e.y) < 16) return k; }
+  return -1;
+}
+export const atExit = (I, x, y) => exitAt(I, x, y) >= 0;
 export const atTill = (I, x, y) => !!I.till && Math.hypot(x - I.till.x, y - I.till.y) < 26 && !atExit(I, x, y);
 // out of the door: past the front wall, within the doorway
-export const interiorOut = (I, x, y) => y > I.D + 2 && Math.abs(x - I.exit.x) < I.exit.w / 2 + 2;
+export function exitOut(I, x, y, pad = 2) {
+  for (let k = 0; k < I.exits.length; k++) { const e = I.exits[k], S = EXIT_SIDE[e.side];
+    if ((x - e.x) * S.nx + (y - e.y) * S.ny > 2 && Math.abs((x - e.x) * S.ny - (y - e.y) * S.nx) < e.w / 2 + pad) return k; }
+  return -1;
+}
+export const interiorOut = (I, x, y) => exitOut(I, x, y) >= 0;

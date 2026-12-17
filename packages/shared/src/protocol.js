@@ -47,7 +47,7 @@ export function writePed(view, o, p, id, ox = 0, oy = 0) {
   view.setUint8(o + 7, (p.panic > 0 ? PF.PANIC : 0) | (p.hidden ? PF.HIDDEN : 0) | (p.fare ? PF.FARE : 0) | (p.down > 0 ? PF.DOWN : 0));
 }
 export function writePlayer(view, o, P, viewer = null) {
-  const v = P.vehicle, here = !!(P.inside && viewer && viewer.inside && viewer.inside.id === P.inside.id);
+  const v = P.vehicle, here = !!(P.inside && viewer && viewer.inside && viewer.inside.id === P.inside.id && viewer.inside.key === P.inside.key);
   view.setUint16(o, P.id & 0xffff, true);
   view.setInt32(o + 2, qabs(here ? P.ix : P.x), true);
   view.setInt32(o + 6, qabs(here ? P.iy : P.y), true);

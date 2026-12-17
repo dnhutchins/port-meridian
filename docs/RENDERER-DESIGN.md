@@ -358,7 +358,7 @@ The same method as the ground in v21.13, which worked: fine grain from a detail 
 
 ## Fixes from play (v21.24, v21.25)
 
-Noted 2026-12-16 from play and placed before step 7 (decision 3 there). v21.24 is client only; v21.25 (one interior per entrance) changes the generated world and gets its own section when it starts.
+Noted 2026-12-16 from play and placed before step 7 (decision 3 there). v21.24 is client only; v21.25 (one interior per entrance) changes the generated world (below, from "v21.25: where it stands").
 
 ### v21.24: where it stands
 
@@ -399,6 +399,56 @@ Standing out from the wall, it covers the mullion fins behind it (the door often
 - **Plain layers:** `facadeBrickPlain`, `facadeHousePlain`, `facadeIndustrialPlain`, the same functions with `plain` set; `uFacP` tells the shader, which treats them as all wall (the v21.23 grain and joints carry on). The ground's layers stay below 31, as `uDetL` and the mask need.
 - **Far:** the instanced far boxes work the line out in the vertex shader (`windowLine`, built from the same `ROWS` and `FLOOR`) and pass it in `vEx.x`; the polygon path splits the wall and marks the strip as material 5.
 - **Known:** on brick, the rain streak under a cut row's sill ends at the line. The F3 reading on the RTX 3080 Ti (2026-12-16, downtown, v21.23): 60 fps at the screen's rate, the GPU wait 0.3 ms.
+
+### v21.25: where it stands
+
+Status: **agreed 2026-12-16 (decisions at the end of this section).** Counts are for seed `harbor-falcon-42`, 6 km around the start (`census25.mjs`, kept outside the repo).
+
+- **One inside per building.** `interiorFor(b)` keys the inside by the building's id. The sim keeps `P.inside = {id, b, I}`, the protocol sends the id (a float64), and `doorPost(b)` puts you back out at `entranceOf(b)`, the middle of the front wall.
+- **Shop walls draw many doors.** `shopfront` in game.js splits a shop wall into 1 to 8 units (`b.units` for terrace fills, otherwise about one every 6.4 to 8.4 m by hash), each with its own glazed door. `doorAt` lets you in anywhere along the **front** wall (`shopDoor`). Every one of those doors opens on the same inside, and you come out at the middle of the wall, not at the door you used.
+- **Side shop doors are drawn but shut.** Downtown and uptown shops can have shopfronts on other walls too (`shopSides`); `shopDoor` only looks at the front wall, so those doors cannot be used.
+- **How many:** of 1,077 buildings with an inside, 242 (22%) draw 2 to 10 doors: 177 shops (`boutique`), 64 stores (strip malls, big stores, malls) and 1 civic building. 77 have shopfronts on more than one wall.
+- **Missions:** the only console inside a building is the relay's utility closet, in an office (`relaySite`). Offices are not shops, so it has one door; on this seed it is a downtown block without shopfronts. The campaign target carries `buildingId` only.
+- **Parked cars overlap.** 13 pairs in surface car parks, none in parking decks. All are pickups, vans and sports cars in two rows parked back to back: `addParking` makes 5 m deep bays (`SD=50`), and a pickup is 5.4 m long, a van 5.6 m, so they reach into the bay behind. Pairs at exactly 5 m apart, nose to tail.
+
+### v21.25: proposal
+
+**A. The door makes the inside (as v20.0 meant: "the world seed and the building's place decide the rooms").** There is no list of doors. A door is worked out where you stand, from the same numbers that draw it, and its inside comes from the door itself:
+- **Which door:** `doorAt(x, y)` finds the building as now, then the door on that wall nearest the point: for a shopfront wall, the unit under the point (its count and width from the same hash `shopfront` uses, moved to world.js as `shopUnit(b, side, along)` and called by both); for any other building, `entranceOf(b)`. Drawing and entering share the one function, so a drawn door is always a way in.
+- **What is inside:** the seed is the door's own place in the world (`hash3(round(door.x), round(door.y), seed)`), its size is the unit's width and the building's depth behind it (at most 16 m), and its kind follows the unit (a store row's unit a small `store` with a till, a shop row's a `boutique`, by the unit's hash, as its sign is). Nothing is stored ahead: any door anywhere, in any town the world streams in, gives the same inside every time, on the server and on every client.
+- **One business stays whole, with all its doors.** A big store, a mall or the city hall (the single businesses that draw more than one door) is one inside, and every door drawn outside is a doorway inside, at the same place: a front-wall door at the same fraction along the front wall, a side-wall door at the same fraction along the side wall. You can come in by one and go out by another. Its seed stays the building's, as now.
+- **You leave by the door you go out of.** A shop unit has one; in a building with several, each doorway inside leads out of its own door outside (`doorPost(b, door)`).
+- **Side shop doors open,** as units like the front ones.
+- **Everything else is unchanged.** A building with one door has its door at `entranceOf(b)` and keeps today's seed, so houses, offices and the relay's office are exactly as now (a test compares them with v21.24's).
+
+**B. Identity without a new field.** Inside, your place in the world (`P.x`, `P.y`) is already kept just inside the door, and is already sent. The inside's key is the building's id and that door; client and server each work the door out from the id and that place with the same function (`doorInside`; a test checks every door from its float32 place). Two players are "in the same place" with the same building and door. The campaign target stays a building id: the relay's office has one door. The protocol number still goes up (45 to 46), as it does with every generator change, so a server refuses a client from before.
+
+**C. Parked cars.** A car longer than its bay is pulled forward into the aisle in front of its bay by its overhang (half the difference) and 15 cm, so the back of the car stays in its own bay. The layout of every car park stays the same; only pickups and vans move, both by 0.45 m (the same, so two side by side stay in line). A test: no two parked cars' model footprints (mirrors included) overlap.
+
+**Versions:** generator 34 to 35 (insides and parked cars change), protocol 45 to 46 (no new field; see B). Saves are unaffected: the server does not store who is inside.
+
+### v21.25: costs and how it is checked
+
+- No per-frame cost: insides are built on entry and kept, as now (keyed by building and door).
+- Tests: every drawn door of every enterable building in 6 km lets you in and leads back out at itself; the same door gives the same inside after a rebuilt world and on a second world built in another order; every unit's inside is reachable from its door (and its till, for stores); single-door insides unchanged; no overlapping parked cars; client and server agree on the door from the sent position.
+- Camera shots: shopfront doors should not move (they come from the same numbers); car parks change slightly. Everything else within 0.1%.
+- The story run-through (`dev-tools`) to the relay, which must still work.
+- Not measurable here: nothing; it is CPU only and done on entry.
+
+### v21.25: decisions (2026-12-16)
+
+1. Shop rows split: every unit's door has its own inside, made from the door itself (its place and the seed), with nothing listed ahead.
+2. A single business with several doors is one inside with a doorway for each, laid out as outside: in by one, out by another.
+3. The side-wall shop doors open (recommended; no objection).
+4. Parked cars: long cars are pulled forward into the aisle (recommended; no objection).
+
+### As built (v21.25)
+
+- **Doors:** `shopWall`, `shopUnits`, `doorsOf`, `doorNear`, `doorAtPoint`, `doorInside`, `interiorKey`, `doorKind` in world.js; `doorAt` still gives the building. A shop without units (a gas station shop, a diner, a store without a shopfront) is still entered anywhere along its front.
+- **Units:** a row is split when the building is not one business (`splitsIntoUnits`). A unit's inside is `genInterior` with `unit: true`, which lays its shelves along the side walls and its fridges along nearly all of its back wall (the whole-building layouts need 7 m or more); its kind is a store in a store row, otherwise a store one time in five by the door's place.
+- **Doorways:** `genInterior` takes `exits` (`{ side, t }`) and returns `exits` and `doorExit` (each outside door's doorway); `exitAt` and `exitOut` replace the front-only tests, and the walk into a doorway steers for the nearest one. A store's counter takes the side clear of all doorways. `settleExits` (only with more than one doorway) slides a doorway that lands on an inside wall or where the main door can't reach, and closes one with nowhere to go. The inside keeps its own `doors` (the rooms' doors); the doors outside are `outDoors`.
+- **Parked cars:** 0.45 m forward for any car longer than the bay (the same for pickups and vans, so neighbours stay in line).
+- **Found by the shots:** the first build wrote the outside doors over the inside's `doors`, so rooms lost their drawn doors (the relay office's shot, 0.57%); the one-door test now compares every part of an inside.
 
 ## Step 7 (proposed): sun shadows and local lights
 

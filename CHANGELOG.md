@@ -1,5 +1,18 @@
 # Changelog
 
+## v21.25 — A shop behind every door
+
+The world changed (generator 35) and so did the protocol number (46, no new field): client and server must both be 21.25. Builds on v21.24. The last issue noted from play before step 7; the design and decisions are in `docs/RENDERER-DESIGN.md` ("v21.25").
+
+- **A shop behind every door.** A row of shops drew up to eight doors a wall, and every one opened on the same inside; you came out at the middle of the wall, not where you went in, and the doors on a side street could not be used at all. Now each unit's door opens on its own shop, made from the door itself: the seed and the door's place in the world give its rooms, the unit's width its size, so any door in any town is the same every time on every machine, with nothing listed ahead. A unit is a small store with a till or a boutique, its shelves laid out for a 6 to 8 m front. You leave by the door you came in. Near the start of seed `harbor-falcon-42`: 177 rows, 846 shops, 256 of them on side streets.
+- **One business, several doors.** A store, a mall or the city hall that draws several doors is one inside with a doorway for each, where the door is outside (front-wall doors along the front, side-wall ones along the sides): come in by one, leave by another. Two doors closer than a doorway share one; a doorway that would open on a sealed room (a bank's vault) or an inside wall moves along its wall to the nearest place it works. Near the start: 65 such buildings, 186 doors, 127 doorways.
+- **Unchanged:** every building with one door has exactly the inside it had (835 near the start, the relay's office among them; a test compares every part).
+- **Parked cars no longer overlap.** Where two rows of bays are parked back to back, pickups and vans (longer than the 5 m bay) reached into the bay behind; 13 pairs near the start. They now stand 0.45 m forward into the aisle.
+- **Under the hood:** a building's doors are worked out from it (`doorsOf`, `doorAtPoint` in world.js); the client draws shopfront units from the same function (`shopUnits`), so a drawn door is always a way in. Which door a player is behind is worked out from where they are kept, as before sent in the snapshot, the same way on client and server.
+- **Checked:** all tests pass (104 shared, 94 client, 6 server). New: `doors.test.mjs` (shared: every door's way in and out, units' insides from their doors and the same after a rebuilt world, single businesses' doorways all reachable, one-door insides unchanged, parked cars clear by the models' sizes) and `doors.test.mjs` (client: units drawn from world.js, every doorway drawn inside, the car sizes match the model files). 56 camera shots against v21.24: 52 within 0.1%; above it, fog and steep (0.55%, 0.36%: litter and frame timing, as before) and one street place (0.59% chase, 0.15% eye) where the whole view sits 1 to 2 pixels lower, nothing drawn differently; I did not find why (no parked car within 40 m, the same camera and ground). Pictures of a shop row, two units and a two-door store.
+- **Not checked:** your F3 (nothing changed in drawing the street; insides are built on entry). Multiplayer with two browsers in the same unit.
+- **Caveats:** on this seed no single business has a door in a side wall, so side and back doorways are checked on the generator alone. A unit's inside does not follow its sign (a "PIZZA" unit is a small store or a boutique).
+
 ## v21.24 — Tower doors; no half windows under the eaves
 
 Client only: the protocol (45), the world (generator 34) and the model files are unchanged. Builds on v21.23. Two issues noted from play.

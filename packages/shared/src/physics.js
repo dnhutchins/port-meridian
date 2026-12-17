@@ -259,7 +259,16 @@ export function stepInside(P, cmd, dt) {
   let mx = Math.cos(heading) * forward - Math.sin(heading) * strafe, my = Math.sin(heading) * forward + Math.cos(heading) * strafe;
   let mag = Math.hypot(mx, my); if (mag > 1) { mx /= mag; my /= mag; }
   // heading for the front wall near the way out: drawn into the doorway, not into the wall beside it
-  if (my > .3 && P.iy > I.D - 40 && Math.abs(P.ix - I.exit.x) < 40) { mx = clamp((I.exit.x - P.ix) / 8, -1, 1) * .9; my = Math.max(my, .7); mag = Math.hypot(mx, my); if (mag > 1) { mx /= mag; my /= mag; } }
+  // (v21.25: whichever doorway, in whichever wall)
+  let near = null, nOff = 40;   // the nearest doorway along its wall, of those you're heading for
+  for (const e of I.exits) {
+    const toward = mx * e.nx + my * e.ny, off = (P.ix - e.x) * e.ny - (P.iy - e.y) * e.nx, gap = (e.x - P.ix) * e.nx + (e.y - P.iy) * e.ny;
+    if (toward > .3 && gap < 40 && Math.abs(off) < nOff) { near = { e, toward, off }; nOff = Math.abs(off); }
+  }
+  if (near) {
+    const { e, toward, off } = near, side = clamp(-off / 8, -1, 1) * .9, fwd = Math.max(toward, .7);   // along the wall toward the doorway's middle, and on through it
+    mx = e.nx * fwd + e.ny * side; my = e.ny * fwd - e.nx * side; mag = Math.hypot(mx, my); if (mag > 1) { mx /= mag; my /= mag; }
+  }
   const maxSpeed = cmd.run ? FOOT_RUN * .7 : FOOT_WALK * .75, blend = 1 - Math.exp(-dt * (mag > 0 ? 11 : 14));
   P.ivx = (P.ivx || 0) + (mx * maxSpeed - (P.ivx || 0)) * blend; P.ivy = (P.ivy || 0) + (my * maxSpeed - (P.ivy || 0)) * blend;
   const nx = clamp(P.ix + P.ivx * dt, -20, I.L + 20), ny = clamp(P.iy + P.ivy * dt, -20, I.D + 20);
