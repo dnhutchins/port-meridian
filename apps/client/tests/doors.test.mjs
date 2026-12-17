@@ -36,3 +36,13 @@ test('the parked-car test measures the models as they are', () => {
     assert.ok(W >= (mx[0] - mn[0]) * 10 - .5 && W <= (mx[0] - mn[0]) * 10 + 1.5, `${type}: width ${W} for ${((mx[0] - mn[0]) * 10).toFixed(1)}`);
   }
 });
+
+// (v21.25) sidewalks: one slab the walk's 2.2 m (the slab texture's slab is 32 of the density's units), laid
+// out from the kerb, so the joints run along the kerb and the back edge, not down the walk
+test('sidewalk slabs start at the kerb and span the walk', () => {
+  assert.match(game, /SLAB_D=32\/22;/);
+  assert.match(game, /if\(along&&kerb\)\{const k=kerb\.side;pts\[0\]\.v=k\*o-kerb\.ha;/);
+  assert.match(game, /roadStrip\(ra,rb,w,4\.0,SIDEWALK,3,side\*\(ha\+w\/2\),0,slab,SLAB_D,S\(run\.t0\),S\(run\.t1\),w,side\*\(hb\+w\/2\),qa,qb,\{side,ha,hb\}\);/);
+  const world = readFileSync(new URL('../../../packages/shared/src/world.js', import.meta.url), 'utf8');
+  assert.match(world, /return kerbed\(r,end,p\)\?22:0;/, 'a sidewalk is 22 wide: change SLAB_D with it');
+});

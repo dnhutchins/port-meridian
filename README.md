@@ -2,7 +2,7 @@
 
 A procedurally generated open world in the browser with a cyberpunk blackout story: the grid is down, and you bring the power back plant by plant. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world. The story is being built for solo play first; the multiplayer server is still included.
 
-**v21.25 — A shop behind every door.** In a row of shops, every shop's door now opens on its own shop, made from the door itself, side-street doors included; a store or mall with several doors has a doorway inside for each, so you can come in by one and leave by another. Long parked cars no longer reach into the bay behind.
+**v21.25 — A shop behind every door.** In a row of shops, every shop's door now opens on its own shop, made from the door itself, side-street doors included; a store or mall with several doors has a doorway inside for each, so you can come in by one and leave by another. Long parked cars no longer reach into the bay behind, and sidewalk joints run along the kerb and the back edge instead of down the walk.
 
 **v21.24 — Tower doors; no half windows under the eaves.** Towers get a glazed entrance porch where you go in, and low buildings no longer show half a row of windows cut off by the roof.
 

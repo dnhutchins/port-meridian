@@ -2008,7 +2008,7 @@ function drawSurfaces(c){
 }
 
 // ---- roads ----------------------------------------------------------------
-const ASPHALT='#3d4447',SIDEWALK='#9ea398',CURB_CAP='#c4c4b8',GUTTER='#5a6265',ASPH_D=64/60,SLAB_D=64/48;
+const ASPHALT='#3d4447',SIDEWALK='#9ea398',CURB_CAP='#c4c4b8',GUTTER='#5a6265',ASPH_D=64/60,SLAB_D=32/22;   // (v21.25) a slab the sidewalk's 2.2 m: square slabs, a joint along the kerb and the back edge
 // Road ribbons. With s0/s1 the texture runs along the road (u) and across it (v),
 // so pavement slabs line up with the kerb; otherwise it is mapped in world x/y.
 // width1/lateral1 (optional) give the far end its own width and offset: a taper.
@@ -2016,7 +2016,7 @@ const ASPHALT='#3d4447',SIDEWALK='#9ea398',CURB_CAP='#c4c4b8',GUTTER='#5a6265',A
 // the height a road strip is laid at: the land, or for an interstate on a bridge its deck
 let RH=terrainHeight,deckDir;
 const deckH=(x,y)=>{const t=terrainHeight(x,y),d=W.istDeckZ(x,y,deckDir);return d!==null&&d>t?d:t;};
-function roadStrip(a,b,width,offset,color,depthBias=0,lateral=0,crossfall=0,tex=null,dens=0,s0,s1,width1=width,lateral1=lateral,na=null,nb=null){
+function roadStrip(a,b,width,offset,color,depthBias=0,lateral=0,crossfall=0,tex=null,dens=0,s0,s1,width1=width,lateral1=lateral,na=null,nb=null,kerb=null){
   const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);if(len<.01||(width<=0&&width1<=0))return;
   const nx=na?na.x:-dy/len,ny=na?na.y:dx/len,mx=nb?nb.x:nx,my=nb?nb.y:ny,o=lateral+width*.5,i=lateral-width*.5,o1=lateral1+width1*.5,i1=lateral1-width1*.5;
   const x0=a.x+nx*o,y0=a.y+ny*o,x1=b.x+mx*o1,y1=b.y+my*o1,x2=b.x+mx*i1,y2=b.y+my*i1,x3=a.x+nx*i,y3=a.y+ny*i;
@@ -2024,6 +2024,8 @@ function roadStrip(a,b,width,offset,color,depthBias=0,lateral=0,crossfall=0,tex=
   const pts=[{x:x0,y:y0,z:RH(x0,y0)+offset-crossfall},{x:x1,y:y1,z:RH(x1,y1)+offset-crossfall},
     {x:x2,y:y2,z:RH(x2,y2)+offset+crossfall},{x:x3,y:y3,z:RH(x3,y3)+offset+crossfall}];
   if(along){pts[0].u=s0;pts[0].v=o;pts[1].u=s1;pts[1].v=o1;pts[2].u=s1;pts[2].v=i1;pts[3].u=s0;pts[3].v=i;}
+  // (v21.25) kerb {side,ha,hb}: across, measured out from the kerb line (a sidewalk's slabs start at the kerb)
+  if(along&&kerb){const k=kerb.side;pts[0].v=k*o-kerb.ha;pts[1].v=k*o1-kerb.hb;pts[2].v=k*i1-kerb.hb;pts[3].v=k*i-kerb.ha;}
   if(tex||typeof color!=='string'||crossfall)worldPolyT(pts,color,shadeN(0,0,1),tex,depthBias,dens,dens);
   else worldPoly(pts,color,null,1,depthBias);
 }
@@ -2047,8 +2049,10 @@ function drawJoint(pc,near,far){
   if(far)return;
   const slab=gtex(T.slabs),Z=(q,o)=>({x:q.x,y:q.y,z:terrainHeight(q.x,q.y)+o});
   if(pc.ring){const{inn,out}=pc.ring;
+    let arc=0;   // (v21.25) round a corner too: across from the kerb, along its arc
     for(let i=0;i+1<inn.length;i++){
-      worldPolyT([Z(inn[i],4),Z(inn[i+1],4),Z(out[i+1],4),Z(out[i],4)],SIDEWALK,mul,slab,2.5,SLAB_D,SLAB_D);
+      const da=Math.hypot(inn[i+1].x-inn[i].x,inn[i+1].y-inn[i].y),w0=Math.hypot(out[i].x-inn[i].x,out[i].y-inn[i].y),w1=Math.hypot(out[i+1].x-inn[i+1].x,out[i+1].y-inn[i+1].y),U=(q,u,v)=>({...q,u,v});
+      worldPolyT([U(Z(inn[i],4),arc,0),U(Z(inn[i+1],4),arc+da,0),U(Z(out[i+1],4),arc+da,w1),U(Z(out[i],4),arc,w0)],SIDEWALK,mul,slab,2.5,SLAB_D,SLAB_D);arc+=da;
       if(near){
         const a=inn[i],b=inn[i+1],sd=((b.x-a.x)*(C.y-a.y)-(b.y-a.y)*(C.x-a.x))>0?-1:1;
         curbFaceW(a,b,sd,i*6,i*6+6);
@@ -2118,7 +2122,7 @@ function drawRoadPiece(pc,d){
       for(const run of pc.side[si]){
         // Sidewalk narrows where another road's asphalt begins (shallow merges taper instead of crossing).
         const ra=L(run.t0),rb=L(run.t1),w=run.w,ha=H(run.t0),hb=H(run.t1),qa=N(run.t0),qb=N(run.t1);
-        roadStrip(ra,rb,w,4.0,SIDEWALK,3,side*(ha+w/2),0,slab,SLAB_D,S(run.t0),S(run.t1),w,side*(hb+w/2),qa,qb);
+        roadStrip(ra,rb,w,4.0,SIDEWALK,3,side*(ha+w/2),0,slab,SLAB_D,S(run.t0),S(run.t1),w,side*(hb+w/2),qa,qb,{side,ha,hb});
         if(near){
           roadCurbFace(ra,rb,side*ha,side,S(run.t0),S(run.t1),side*hb,qa,qb);
           roadStrip(ra,rb,2.6,4.15,CURB_CAP,7,side*(ha+1),0,gtex(T.concrete),64/40,U,U,2.6,side*(hb+1),qa,qb);
