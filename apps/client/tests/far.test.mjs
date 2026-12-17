@@ -80,7 +80,7 @@ test('the far facade matches the facade textures window for window', () => {
   assert.match(gl, /float winOn\(ivec2 ci\)\{return step\(hi3\(ci\.x,ci\.y,191\),0\.7\);\}/, 'a degenerate hash fails lit, not dark');
   // near and far switch off the same windows to break up the 4x4 repeat
   assert.match(gl, /ivec2 wi=ivec2\(floor\(vUV\*vec2\(li==uFacL\.y\?8\.0:4\.0,4\.0\)\)\);\s*ev\*=winOn\(wi\)/);
-  assert.match(game, /GLR\.setFacadeLayers\(T\.facadeBrick\.glIndex, T\.facadeTower\.glIndex, T\.facadeIndustrial\.glIndex, T\.facadeHouse\.glIndex\)/);
+  assert.match(game, /GLR\.setFacadeLayers\(T\.facadeBrick\.glIndex, T\.facadeTower\.glIndex, T\.facadeIndustrial\.glIndex, T\.facadeHouse\.glIndex[,)]/);
   assert.match(gl, /li==uFacL\.x\|\|li==uFacL\.y\|\|li==uFacL\.z\|\|li==uFacL\.w/, 'house siding is a facade layer too');
   // v17.8: houses wear siding near and far (style 5); both fit whole bays to each wall from its corner
   assert.match(game, /b\.house&&!b\.terrace\?5:1/); assert.match(gl, /sty==5/);

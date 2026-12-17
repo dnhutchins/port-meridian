@@ -24,7 +24,7 @@ import { createSfx } from './audio/sfx.js';
 import { createGLBackend } from './gl-renderer.js';
 import { packMesh, MESH_OBJ_STRIDE, REC_SLOTS, OBJ_NEAR, OBJ_FAR, OBJ_DAY, OBJ_NIGHT, OBJ_HOUSE, OBJ_PART, OBJ_SMALL, OBJ_DEEP, DEEP_R } from './mesh.js';
 import { createGroundChunks, CHUNK } from './ground-chunks.js';
-import { buildMaterials } from './textures.js';
+import { buildMaterials, windowLine } from './textures.js';
 import { PROFILES, doorSpan } from './vehicle-shapes.js';
 import { readModel } from './gltf.js';
 import { farTownData } from './far-data.js';
@@ -807,8 +807,13 @@ const T=buildMaterials();
 const FACADE={block:T.facadeBrick,tower:T.facadeTower,warehouse:T.facadeIndustrial,garage:T.facadeIndustrial};
 // a house in painted siding (terraces stay brick)
 const facadeOf=b=>b.house&&!b.terrace?T.facadeHouse:FACADE[b.kind]||T.facadeBrick;
+// (v21.24) The height where a wall goes plain (windowLine in textures.js), as a z, or null; and the plain layer
+const FACADE_STYLE=t=>t===T.facadeBrick?'brick':t===T.facadeHouse?'house':t===T.facadeIndustrial?'shed':null;
+const plainOf=t=>t===T.facadeBrick?T.facadeBrickPlain:t===T.facadeHouse?T.facadeHousePlain:t===T.facadeIndustrial?T.facadeIndustrialPlain:null;
+function plainZ(base,top,style){const h=windowLine(top-base,style);return h===null?null:base+h;}
 // far facade "textures": drawn procedurally on the GPU (mode 4) in the style of 1 brick, 2 tower, 3 shed, 4 car park, 5 house siding
 const FAR_TEX=[0,1,2,3,4,5].map(sty=>({proc:true,glIndex:0,sty}));
+const FAR_STYLE=[null,'brick',null,'shed',null,'house'];   // (v21.24) far style → windowLine's
 // ---- city lights --------------------------------------------------------------------------
 // Every building has its own tone of light (the shader's TONES palette): incandescent, warm or
 // soft white, neutral, cool white, daylight LED, office fluorescent, bluish. Each area of a town
@@ -1484,7 +1489,13 @@ function farWalls(f,c,x,y,w,h,z0,z1){
     // the same fitted bays as the near facade: u from the wall's own corner
     const su=bayFit(nx===0?w:h),u0=0,u1=nx===0?w:h;   // (every wall runs from its first corner, as the near facade's do)
     fwSet(Q[0],x0,y0,z0,u0,z0-base);fwSet(Q[1],x1,y1,z0,u1,z0-base);fwSet(Q[2],x1,y1,z1,u1,z1-base);fwSet(Q[3],x0,y0,z1,u0,z1-base);
-    toneLevel=f.tone;worldPolyT(REC?Q.map(o=>({...o})):Q,f.col,shadeN(nx,ny,0),tex,0,su,f.fsv,f.fou,f.fov,f.em);toneLevel=0;
+    // (v21.24) above a row of windows the top cuts, plain wall: material 5 tells the far shader
+    const zl=plainZ(base,f.top,FAR_STYLE[f.sty]),zc=zl!==null&&zl>z0+.01&&zl<z1-.01?zl:z1;
+    if(zc<z1)fwSet(Q[2],x1,y1,zc,u1,zc-base),fwSet(Q[3],x0,y0,zc,u0,zc-base);
+    toneLevel=f.tone;worldPolyT(REC?Q.map(o=>({...o})):Q,f.col,shadeN(nx,ny,0),tex,0,su,f.fsv,f.fou,f.fov,f.em);
+    if(zc<z1){fwSet(Q[0],x0,y0,zc,u0,zc-base);fwSet(Q[1],x1,y1,zc,u1,zc-base);fwSet(Q[2],x1,y1,z1,u1,z1-base);fwSet(Q[3],x0,y0,z1,u0,z1-base);
+      matLevel=5;worldPolyT(REC?Q.map(o=>({...o})):Q,f.col,shadeN(nx,ny,0),tex,0,su,f.fsv,f.fou,f.fov,f.em);matLevel=0;}
+    toneLevel=0;
   }
 }
 // One far block: four walls in the far facade, a flat roof or, for a house, a gable. `tiny`
@@ -2307,7 +2318,11 @@ function facadeSection(b,c,night,near,sec,lowest){
     // (v21.14) near, the lowest floors have real windows (deepWall); the plain wall resumes above them
     const DS=near&&lowest&&deepOn?deepStyleOf(ftex):null,wl0=Math.hypot(x1-x0,y1-y0)||1;
     const zw=DS?deepWall(b,DS,c,{x:x0,y:y0},(x1-x0)/wl0,(y1-y0)/wl0,nx,ny,u0,u1,Lf,floorH,zf,z1,col,mul,ftex,fsu,fsv,emitMul):zf;
-    if(z1>zw+.01){toneLevel=lightToneOf(b);worldPolyT([{x:x0,y:y0,z:zw,u:u0,v:zw-base},{x:x1,y:y1,z:zw,u:u1,v:zw-base},{x:x1,y:y1,z:z1,u:u1,v:z1-base},{x:x0,y:y0,z:z1,u:u0,v:z1-base}],col,mul,ftex,0,fsu,fsv,b.fou,b.fov,emitMul);toneLevel=0;}
+    if(z1>zw+.01){toneLevel=lightToneOf(b);
+      // (v21.24) above a row of windows the building's top cuts, plain wall (the same texture without its windows)
+      const zl=plainZ(base,b.top,FACADE_STYLE(ftex)),zc=zl!==null&&zl>zw+.01&&zl<z1-.01?zl:z1;
+      const wq=(za,zb,t)=>worldPolyT([{x:x0,y:y0,z:za,u:u0,v:za-base},{x:x1,y:y1,z:za,u:u1,v:za-base},{x:x1,y:y1,z:zb,u:u1,v:zb-base},{x:x0,y:y0,z:zb,u:u0,v:zb-base}],col,mul,t,0,fsu,fsv,b.fou,b.fov,emitMul);
+      wq(zw,zc,ftex);if(zc<z1)wq(zc,z1,plainOf(ftex));toneLevel=0;}
     if(!lowest)continue;
     const wl=Math.hypot(x1-x0,y1-y0)||1,ux=(x1-x0)/wl,uy=(y1-y0)/wl;
     if(near&&b.kind==='block'&&!b.house){
@@ -2530,7 +2545,7 @@ function drawBuilding(b,c,night,near){
   if(b.deck){drawDeck(b,c,night,near);return;}
   if(b.model){drawModel(b,c,night,near);return;}
   if(!camFree){
-    if(near&&b.kind!=='tower'&&b.kind!=='garage'&&(Math.hypot(x+w/2-c.x,y+h/2-c.y)<900))drawEntrance(b,c,night);
+    if(near&&b.kind!=='garage'&&(Math.hypot(x+w/2-c.x,y+h/2-c.y)<900))drawEntrance(b,c,night);   // (v21.24) towers too
     if(near&&Math.hypot(x+w/2-c.x,y+h/2-c.y)<420)drawTags(b,c);
   }
   // contact darkening where the walls meet the ground
@@ -2575,7 +2590,7 @@ function towerBeacons(b,st,night){
 // seen only from the front) and what changes by itself (the beacons). The same choices drawBuilding makes.
 function drawBuildingExtras(b,c,night,near){
   const{x,y,w,h}=b,st=buildingStyle(b),dc=Math.hypot(x+w/2-c.x,y+h/2-c.y);
-  if(near&&b.kind!=='tower'&&b.kind!=='garage'&&dc<900)drawEntrance(b,c,night);
+  if(near&&b.kind!=='garage'&&dc<900)drawEntrance(b,c,night);
   if(near&&dc<420)drawTags(b,c);
   if(near&&st.shops&&dc<400+Math.hypot(w,h)/2)shopExtrasOf(b,c,night);
   if(st.setback){
@@ -3899,6 +3914,35 @@ function drawDeck(b,c,night,near){
   // the gate: a yellow height bar over the entrance
   const g=P((D.g0+D.g1)/2,WL/2,0);worldBox({x:g.x,y:g.y},Math.atan2(D.uy,D.ux),D.g1-D.g0,3,base+30,base+34,'#e0b640');
 }
+// (v21.24) A tower's way in: a glazed porch standing out from the curtain wall (it covers the mullion fins
+// behind it), a pair of glass doors lit from inside at night, a flat canopy with a light under it, and steps
+// down to the ground in front. At the spot the game lets you in (entranceOf in world.js).
+const TE={pw:46,po:16,ph:34,dw:20,dh:24,cw:62,co:26,frame:'#2b3035',glass:'#6d8798',lit:'#e8d7b0'};
+function towerEntrance(b,c,night,P,si,nx,ny,ex,ey,mul){
+  const{pw,po,ph,dw,dh,cw,co}=TE,zd=b.base+1.4,rot=si<2?0:Math.PI/2,hw=pw/2;
+  const g=terrainHeight(ex+nx*(po+10),ey+ny*(po+10)),rise=Math.max(1.6,zd-g),n=Math.max(1,Math.min(8,Math.ceil(rise/1.8))),sh=rise/n;
+  for(let i=0;i<n;i++){const top=zd-i*sh,o=po+(i+1)*3;worldBox({x:ex+nx*o/2,y:ey+ny*o/2},rot,pw+6+i*1.2,o,top-sh,top,'#a8aaa2','#b9bbb2',T.concrete,64/30);}
+  worldBox(P(0,po/2,0),rot,pw,po,zd-.6,zd,'#8e918c','#9a9d97',T.concrete,64/30);   // the porch floor
+  // glass: the front and both sides, lit from inside at night
+  const gcol=night?TE.lit:TE.glass;emitLevel=night?110:0;matLevel=1;
+  fp([P(-hw,po,zd),P(hw,po,zd),P(hw,po,zd+ph),P(-hw,po,zd+ph)],gcol,mul,1.2);
+  for(const s0 of[-1,1]){const m2=shadeN(s0*(si<2?1:0),s0*(si<2?0:1),0);fp([P(s0*hw,0,zd),P(s0*hw,po,zd),P(s0*hw,po,zd+ph),P(s0*hw,0,zd+ph)],gcol,m2,1.2);}
+  matLevel=0;emitLevel=0;
+  // the doors: a frame round the pair, a stile between them, push bars
+  const F=(a0,a1,z0,z1,o=po+.25)=>fp([P(a0,o,z0),P(a1,o,z0),P(a1,o,z1),P(a0,o,z1)],TE.frame,mul,1.4);
+  F(-dw/2-1.2,-dw/2,zd,zd+dh);F(dw/2,dw/2+1.2,zd,zd+dh);F(-dw/2-1.2,dw/2+1.2,zd+dh,zd+dh+1.2);F(-.5,.5,zd,zd+dh);
+  for(const s0 of[-1,1])fp([P(s0*2,po+.4,zd+10),P(s0*(dw/2-2),po+.4,zd+10),P(s0*(dw/2-2),po+.4,zd+10.8),P(s0*2,po+.4,zd+10.8)],'#b9bcbe',mul,1.5);
+  // the porch's frame: corner posts and a transom over the glass
+  for(const a of[-hw,hw])worldBox(P(a,po-.6,0),rot,1.6,1.6,zd,zd+ph,TE.frame);
+  for(const a of[-hw,hw])worldBox(P(a,.8,0),rot,1.6,1.6,zd,zd+ph,TE.frame);
+  F(-hw,hw,zd+ph-4,zd+ph);for(const a of[-hw/2,hw/2])F(a-.6,a+.6,zd,zd+ph-4);
+  // the porch's roof and the canopy over it, a light under the canopy at night
+  worldBox(P(0,po/2,0),rot,pw+1.6,po,zd+ph,zd+ph+2,'#3b4247','#4a5257',T.metal,64/30);
+  worldBox(P(0,co/2,0),rot,cw,co,zd+ph+2,zd+ph+4,'#5a6166','#6d757a',T.metal,64/30);
+  emitLevel=night?200:0;
+  if(c.z<zd+ph+2)for(const a of[-cw/4,cw/4])fp([P(a-4,co-6,zd+ph+1.95),P(a+4,co-6,zd+ph+1.95),P(a+4,co-2,zd+ph+1.95),P(a-4,co-2,zd+ph+1.95)],night?'#ffe7b0':'#cfd2c8',.9,1.4);
+  emitLevel=0;
+}
 // Doors with entrance steps on the street side; columns for banks; mall canopy and signs.
 function drawEntrance(b,c,night){
   const si=b.front;if(si===undefined)return;
@@ -3910,6 +3954,7 @@ function drawEntrance(b,c,night){
   const nb=baysOf(along),shift=b.mall||b.bank||nb%2===0?0:(along/nb)*.5*(hash3(b.id,9,71)<.5?-1:1);
   const ux=si<2?1:0,uy=si<2?0:1,ex=(si<2?x+w/2:(si===2?x:x+w))+ux*shift,ey=(si<2?(si===0?y:y+h):y+h/2)+uy*shift,mul=shadeN(nx,ny,0);
   const P=(a,o,z)=>({x:ex+ux*a+nx*o,y:ey+uy*a+ny*o,z});
+  if(b.kind==='tower'){towerEntrance(b,c,night,P,si,nx,ny,ex,ey,mul);return;}
   const g=terrainHeight(ex+nx*14,ey+ny*14),rise=Math.max(1.6,base+1.4-g),n=Math.max(2,Math.min(8,Math.ceil(rise/1.8))),sh=rise/n;
   const house=!!b.house,sw=b.bank?Math.min(along*.6,70):b.mall?Math.min(along*.3,80):house?16:22;
   const dw=b.bank?20:b.mall?40:house?9.5:14,dh=b.bank?30:b.mall?24:house?21:23,zd=base+1.4;
@@ -5873,7 +5918,7 @@ function setupRenderer() {
     document.body.innerHTML = '<div style="position:fixed;inset:0;display:grid;place-items:center;background:#05060f;color:#19f3ff;font:14px/1.6 ui-monospace,monospace;text-align:center;padding:24px"><div><b style="letter-spacing:.2em">GRID OFFLINE // WEBGL2 REQUIRED</b><br><br>Port Meridian needs a browser with WebGL2 and hardware acceleration enabled.<br>Try a current Chrome, Edge, Firefox or Safari.</div></div>';
     throw new Error('WebGL2 is required');
   }
-  GLR.setFacadeLayers(T.facadeBrick.glIndex, T.facadeTower.glIndex, T.facadeIndustrial.glIndex, T.facadeHouse.glIndex);
+  GLR.setFacadeLayers(T.facadeBrick.glIndex, T.facadeTower.glIndex, T.facadeIndustrial.glIndex, T.facadeHouse.glIndex, [T.facadeBrickPlain.glIndex, T.facadeIndustrialPlain.glIndex, T.facadeHousePlain.glIndex]);
   GLR.setWallLayers(T.dStone.glIndex, T.dWood.glIndex, T.dMetal.glIndex);   // (v21.23) grain on near walls
   GLR.setGroundLayers(T.grass.glIndex, T.gravel.glIndex, [T.grass, T.gravel, T.rock, T.asphalt, T.concrete, T.slabs, T.tiles].reduce((m, t) => m | (1 << t.glIndex), 0),
     [[T.asphalt, T.dAsphalt], [T.concrete, T.dStone], [T.slabs, T.dStone], [T.tiles, T.dStone], [T.rock, T.dStone], [T.grass, T.dGrass], [T.gravel, T.dStone]].map(([l, d]) => [l.glIndex, d.glIndex]));   // (v21.13) near detail

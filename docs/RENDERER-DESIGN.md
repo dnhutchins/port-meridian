@@ -356,6 +356,50 @@ The same method as the ground in v21.13, which worked: fine grain from a detail 
 - **Measured** (HD 4600, pinned 1000 MHz, paired): grain nothing measurable; joints 1.7 ms with a brick wall filling the view, 0.6 ms downtown. A first comparison of v21.22 with v21.23 across two pages suggested 6.6 ms; it was drift between pages, which is why the joints got their own switch (`__pm.wallJoints`).
 - **Camera shots:** 9 of 56 above 0.1% (largest 0.82%, a close brick wall); brick at 50 to 100 m shows faint course specks; one far block about 2% darker. Night: within 0.1%; the set-back glass's lit windows look right.
 
+## Fixes from play (v21.24, v21.25)
+
+Noted 2026-12-16 from play and placed before step 7 (decision 3 there). v21.24 is client only; v21.25 (one interior per entrance) changes the generated world and gets its own section when it starts.
+
+### v21.24: where it stands
+
+- **Towers have no door.** Every tower can be entered (an `office` inside, the door at `entranceOf(b)` in world.js), and the opening mission can lead to one, since it picks a downtown office. But `drawBuilding` skips `drawEntrance` for towers (`b.kind!=='tower'`, a rule older than interiors, v20.0), so you walk into the glass. Seed `harbor-falcon-42`, 6 km around the start: 48 towers, all enterable, none with a door.
+- **Half windows under the eaves.** A building is `max(42, levels × 29)` high (world.js), but the facade texture repeats every 2.9 m floor. A one-storey building is 4.2 m, about 1.45 floors, so its wall shows the bottom half of a second row of windows, cut off by the roof. Same seed and area: of 921 buildings with a brick or siding facade, 141 one-storey blocks, 93 one-storey houses and about 50 more with other heights (2-storey blocks at 7.5 or 7.8 m, one-storey ones at 4.5 to 5.3 m) end inside a row of windows: about 30%. The far facade (mode 4) draws the same cut row, so a fix must cover both.
+
+### v21.24: proposal
+
+**A. A tower entrance.** `drawEntrance` gets a tower branch, at the same spot the game lets you in:
+- a glazed porch standing about 1.6 m out from the curtain wall, about 4.6 m wide and 3.4 m tall, in a dark metal frame, with a pair of glass doors (lit from inside at night like the other blocks' doors) and glass sides;
+- a flat canopy over it, about 6 m wide and 2.4 m deep, with a light under it at night;
+- the usual steps where the ground falls away.
+Standing out from the wall, it covers the mullion fins behind it (the door often falls on a fin, between two 4.3 m bays). It is drawn per frame within 90 m, like every other entrance. Garages stay without one (no inside).
+
+**B. No windows in a cut row.** Where a wall's top falls inside a row of windows (its frame, sill or lintel), the wall above the bottom of that row's frame is plain wall:
+- **Near (mode 3):** `facadeSection` splits that wall at the line and draws the strip above it with a *plain* version of the same facade texture: made by the same function with the windows, frames, sills, lintels and shutters left out, so the tone, grime, siding and bricks match across the line. Three new layers (brick, house, shed), 35 materials, about 1.4 MB and 0.1 s more at start-up. In `WALL`'s mask a plain layer is all wall, so the grain and joints of v21.23 carry on into it. Recorded meshes and the old drawing share `facadeSection`, so both get it; `deepWall` only cuts whole floors, so it is unaffected.
+- **Far (mode 4):** the far shader drops the windows above the same line. It knows the box's height (the instance's size, and the CPU path's polygons), and the line goes to it in `vMat.x`, unused in mode 4.
+- **One rule in one place:** a function in textures.js gives the line for a wall's height and style from the textures' own rows (`WALL` and the row constants); the far shader gets the same numbers from it, and a test holds the near split, the far line and the textures together.
+- **Not chosen:** stretching the floors to fit the wall (as `bayFit` does across) would make a one-storey building's windows 45% taller and its bricks 11 cm; a smaller attic window in the strip is possible later.
+
+### v21.24: costs and how it is checked
+
+- Tower entrances: a few dozen polygons each, per frame, within 90 m; CPU profile downtown before and after.
+- Strips: one more quad on about 30% of near walls; the far shader one comparison.
+- Camera shots: this one changes the picture on purpose, wherever a one-storey building or a tower's door is in view. Shots of a one-storey house, a one-storey block and a tower's door (near and at the handover to far, day and night), before and after; everything else within 0.1%.
+- Tests: the line function against the textures (plain layers have no windows; the line falls in no frame); towers get an entrance.
+- Your F3 before merging, as usual.
+
+### v21.24: decisions (2026-12-16)
+
+1. The strip above the line is plain wall.
+2. Towers get the glazed porch with a canopy.
+
+### As built (v21.24)
+
+- **Tower porch** (`towerEntrance` in game.js, from `drawEntrance`): as proposed. The glass is a light grey-blue; at night it is lit warm. Towers are no longer skipped by `drawEntrance`; garages still are.
+- **The line** sits 4 texels (18 cm) under the cut row (`LINE_GAP`), not at its sill: at the sill, texture filtering at the seam drew the sill's light texels as faint dashes along the line.
+- **Plain layers:** `facadeBrickPlain`, `facadeHousePlain`, `facadeIndustrialPlain`, the same functions with `plain` set; `uFacP` tells the shader, which treats them as all wall (the v21.23 grain and joints carry on). The ground's layers stay below 31, as `uDetL` and the mask need.
+- **Far:** the instanced far boxes work the line out in the vertex shader (`windowLine`, built from the same `ROWS` and `FLOOR`) and pass it in `vEx.x`; the polygon path splits the wall and marks the strip as material 5.
+- **Known:** on brick, the rain streak under a cut row's sill ends at the line. The F3 reading on the RTX 3080 Ti (2026-12-16, downtown, v21.23): 60 fps at the screen's rate, the GPU wait 0.3 ms.
+
 ## Step 7 (proposed): sun shadows and local lights
 
 ### Where it stands (v21.22)
