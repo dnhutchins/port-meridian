@@ -189,3 +189,22 @@ test('countryside: lanes tee into highways at both ends, flush, never crossing; 
   const tw = W.buildings.find(b => b.turbine && Math.hypot(b.x + b.w / 2 - q.x, b.y + b.h / 2 - q.y) < 5);
   assert.ok(tw && tw.top - tw.base > 800 && tw.w === W.TURBINE.base, 'a solid tower, 80 m to the hub, 4.2 m across');
 });
+
+// (v21.25) a cul-de-sac's mouth: the street meets the ring's side and the ring runs on through it, so
+// the joints there are an asphalt patch only (a rounded kerb and a paved corner were drawn out into the
+// turning circle, at every cul-de-sac)
+test('cul-de-sacs: no kerb or paved corner in the turning circle at the mouth', () => {
+  W.buildWorld('harbor-falcon-42');
+  W.ensureAround([{ x: 600, y: 600 }], 6000);
+  const rings = W.roadPaths.filter(r => r && r.ring), joints = W.roadPieces.filter(p => p.joint);
+  assert.ok(rings.length > 20, `${rings.length} cul-de-sacs`);
+  let mouth = 0;
+  for (const pc of joints) {
+    const r = rings.find(q => Math.hypot(q.pts[0].x - pc.mx, q.pts[0].y - pc.my) < 30); if (!r) continue; mouth++;
+    assert.equal(pc.ring, null, `ring ${r.index}: no rounded kerb at the mouth`);
+    assert.equal(pc.miter, null, `ring ${r.index}: no paved corner at the mouth`);
+    assert.ok(pc.poly.length >= 3, 'the asphalt patch stays');
+  }
+  assert.equal(mouth, rings.length * 2, 'two joints at each mouth: the street and the ring, the ring and itself');
+  assert.ok(joints.some(p => p.ring) && joints.some(p => p.miter), 'other joints keep theirs');
+});

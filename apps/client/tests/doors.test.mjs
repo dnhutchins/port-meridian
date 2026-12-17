@@ -46,3 +46,14 @@ test('sidewalk slabs start at the kerb and span the walk', () => {
   const world = readFileSync(new URL('../../../packages/shared/src/world.js', import.meta.url), 'utf8');
   assert.match(world, /return kerbed\(r,end,p\)\?22:0;/, 'a sidewalk is 22 wide: change SLAB_D with it');
 });
+
+// (v21.25) entrances are solid: the steps, a tower porch's size and a bank's columns are drawn from
+// world.js's entranceParts, which the physics uses, so what you see is what stops you
+test('entrances are drawn from the same numbers the physics uses', () => {
+  assert.match(game, /const TE=\{\.\.\.W\.TOWER_PORCH,/);
+  assert.match(game, /const EP=W\.entranceParts\(b\),n=EP\.n,sh=EP\.sh;/);
+  assert.match(game, /const EP=W\.entranceParts\(b\);if\(!EP\)return;/);
+  assert.match(game, /const n=EP\.n,sh=EP\.sh,house=!!b\.house,sw=EP\.sw;/);
+  assert.match(game, /for\(const a of EP\.cols\)\{prismW\(/);
+  assert.doesNotMatch(game, /Math\.ceil\(rise\/1\.8\)/, 'no copy of the step rule left in the client');
+});

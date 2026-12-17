@@ -3924,10 +3924,10 @@ function drawDeck(b,c,night,near){
 // (v21.24) A tower's way in: a glazed porch standing out from the curtain wall (it covers the mullion fins
 // behind it), a pair of glass doors lit from inside at night, a flat canopy with a light under it, and steps
 // down to the ground in front. At the spot the game lets you in (entranceOf in world.js).
-const TE={pw:46,po:16,ph:34,dw:20,dh:24,cw:62,co:26,frame:'#2b3035',glass:'#6d8798',lit:'#e8d7b0'};
+const TE={...W.TOWER_PORCH,dh:24,cw:62,co:26,frame:'#2b3035',glass:'#6d8798',lit:'#e8d7b0'};
 function towerEntrance(b,c,night,P,si,nx,ny,ex,ey,mul){
   const{pw,po,ph,dw,dh,cw,co}=TE,zd=b.base+1.4,rot=si<2?0:Math.PI/2,hw=pw/2;
-  const g=terrainHeight(ex+nx*(po+10),ey+ny*(po+10)),rise=Math.max(1.6,zd-g),n=Math.max(1,Math.min(8,Math.ceil(rise/1.8))),sh=rise/n;
+  const EP=W.entranceParts(b),n=EP.n,sh=EP.sh;   // (v21.25: the steps are solid, from world.js)
   for(let i=0;i<n;i++){const top=zd-i*sh,o=po+(i+1)*3;worldBox({x:ex+nx*o/2,y:ey+ny*o/2},rot,pw+6+i*1.2,o,top-sh,top,'#a8aaa2','#b9bbb2',T.concrete,64/30);}
   worldBox(P(0,po/2,0),rot,pw,po,zd-.6,zd,'#8e918c','#9a9d97',T.concrete,64/30);   // the porch floor
   // glass: the front and both sides, lit from inside at night
@@ -3962,8 +3962,8 @@ function drawEntrance(b,c,night){
   const ux=si<2?1:0,uy=si<2?0:1,ex=(si<2?x+w/2:(si===2?x:x+w))+ux*shift,ey=(si<2?(si===0?y:y+h):y+h/2)+uy*shift,mul=shadeN(nx,ny,0);
   const P=(a,o,z)=>({x:ex+ux*a+nx*o,y:ey+uy*a+ny*o,z});
   if(b.kind==='tower'){towerEntrance(b,c,night,P,si,nx,ny,ex,ey,mul);return;}
-  const g=terrainHeight(ex+nx*14,ey+ny*14),rise=Math.max(1.6,base+1.4-g),n=Math.max(2,Math.min(8,Math.ceil(rise/1.8))),sh=rise/n;
-  const house=!!b.house,sw=b.bank?Math.min(along*.6,70):b.mall?Math.min(along*.3,80):house?16:22;
+  const EP=W.entranceParts(b);if(!EP)return;   // (v21.25) the steps you walk up, and the posts and columns you can't walk through, from world.js
+  const n=EP.n,sh=EP.sh,house=!!b.house,sw=EP.sw;
   const dw=b.bank?20:b.mall?40:house?9.5:14,dh=b.bank?30:b.mall?24:house?21:23,zd=base+1.4;
   // steps: each tread a little further out and lower than the last
   for(let i=0;i<n;i++){const top=zd-i*sh,o=(i+1)*3;worldBox({x:ex+nx*o/2,y:ey+ny*o/2},si<2?0:Math.PI/2,sw+i*1.2,o,top-sh,top,'#a8aaa2','#b9bbb2',T.concrete,64/30);}
@@ -4001,8 +4001,8 @@ function drawEntrance(b,c,night){
     emitLevel=night?220:0;const la=dw/2+(house?4:5);fp([P(la-.9,1,zd+15),P(la+.9,1,zd+15),P(la+.9,1,zd+18),P(la-.9,1,zd+18)],night?'#ffe2a0':'#d8d4c6',mul,1.6);emitLevel=0;
   }
   if(b.bank){
-    const top=b.top,cn=Math.max(4,Math.round(sw/14));
-    for(let i=0;i<cn;i++){const a=-sw/2+sw*(i+.5)/cn;prismW(P(a,5,base+1.4),P(a,5,top-8),1.9,1.7,10,[nx,ny,0],'#e2dccb');worldBox(P(a,5,0),0,4.6,4.6,top-9,top-8,'#d6cfbc');}
+    const top=b.top;
+    for(const a of EP.cols){prismW(P(a,5,base+1.4),P(a,5,top-8),1.9,1.7,10,[nx,ny,0],'#e2dccb');worldBox(P(a,5,0),0,4.6,4.6,top-9,top-8,'#d6cfbc');}
     worldBox(P(0,4,0),si<2?0:Math.PI/2,sw+8,9,top-8,top-2,'#d8d2c0','#cfc8b6');
     const A=P(-sw/2-4,8.5,top-2),Bp=P(sw/2+4,8.5,top-2),C=P(0,8.5,top+10);worldPolyT([A,Bp,C],'#ddd7c5',mul,null,1);
     emitLevel=night?200:0;fp([P(-sw*.3,9.2,top-6.8),P(sw*.3,9.2,top-6.8),P(sw*.3,9.2,top-3.2),P(-sw*.3,9.2,top-3.2)],'#c9a23f',mul,1.6);emitLevel=0;
