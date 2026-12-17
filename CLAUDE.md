@@ -19,7 +19,7 @@ A browser game in plain JavaScript: a procedurally generated open world (WebGL2)
 | `apps/client/src/gl-renderer.js` | The WebGL2 renderer: shaders, retained meshes, instances, the finishing pass. |
 | `apps/client/src/mesh.js`, `ground-chunks.js`, `far-instances.js`, `tree-instances.js`, `far-worker.js` | Packing recorded polygons into GPU meshes and instance tables. |
 | `apps/client/src/gltf.js`, `vehicle-shapes.js`, `public/models/` | The model reader, the vehicle body profiles, and the generated vehicle models (`dev-tools/make-models.mjs` writes them; never edit a `.glb` by hand without updating `CREDITS.md`). |
-| `apps/client/src/textures.js` | The 30 procedural materials (256 by 256, with bump, gloss and crevice maps). Models use them by name. |
+| `apps/client/src/textures.js` | The 35 procedural materials (256 by 256, with bump, gloss and crevice maps). Models use them by name. |
 | `apps/server/src/` | Authoritative multiplayer server (rooms in worker threads, SQLite store). |
 | `dev-tools/` | Review scripts: camera shots and their comparison, picture checks, CPU profile, story run-through, lint config. Each file's header says how to run it. |
 | `docs/RENDERER-DESIGN.md` | The plan the GPU renderer work followed (v21.4 to v21.6). |
@@ -64,7 +64,7 @@ npm run check                   # shared, client and server tests
 - **No real brands and no copyrighted characters** in names, models or art.
 - **Determinism:** nothing in `packages/shared` may depend on time, random numbers without the seed, or the order chunks are built in. The shared tests enforce this.
 
-## State at v21.23
+## State at v21.24
 
 - Protocol 45, generator 34.
 - The deployed site may run an older version than `main`; it only changes when its images are rebuilt.
@@ -77,4 +77,5 @@ npm run check                   # shared, client and server tests
 - Near walls have real windows on their lowest floors within `DEEP_R` (70 m) of the building (`deepWall`, `OBJ_DEEP`; v21.14). Their positions come from the facade textures' cells: a change to a facade texture's window layout must change `DEEP` in game.js too (`facade-depth.test.mjs` checks). Their GPU cost downtown on the HD 4600 (about 7.6 ms) is not understood yet.
 - A building mesh's one-sided polygons (awnings, rake boards) decide their side once per polygon from `aSide`, the plane's offset packed with each vertex (v21.15). A vertex the MESH_OBJ shader hides goes behind the camera, so anything the shader decides per vertex must come out the same at every corner of a polygon, or the polygon is drawn as a sheet out to the middle of the screen (`one-sided.test.mjs`). Since v21.22 the pixel shader also drops any triangle with a hidden corner (`OBJ_CUT`): an RTX 3080 Ti split triangles even from identical inputs. Keep both.
 - Near walls between the windows (v21.23): the shader draws brick courses (true size), siding lips and fine grain (`dStone`, `dWood`, `dMetal`, within 25 m) only where `WALL` in textures.js says a facade texture is plain wall. A change to a facade texture's windows, sills, lintels, trim or shutters must change `WALL` too (`wall-detail.test.mjs` checks). The brick texture holds only the wall's tone; the courses come from the shader. Switches: `__pm.wallDetail` (grain), `__pm.wallJoints` (courses, for timing).
-- Next, per `docs/DETAIL-PLAN.md` (order set 2026-12-16): the issues noted from play (v21.24 facades, v21.25 one interior per entrance), then local lights (v21.26), the sun shadow map (v21.27), then people; the story after that.
+- Facade windows and wall height (v21.24): where a wall's top cuts a row of windows, the wall above it is plain (`windowLine` in textures.js, used by the near split and the far shader; the `facade*Plain` layers). A change to a facade texture's rows changes it through `WALL` (`facade-line.test.mjs`). Towers have an entrance porch (`towerEntrance`).
+- Next, per `docs/DETAIL-PLAN.md` (order set 2026-12-16): v21.25 one interior per entrance (generator bump), then local lights (v21.26), the sun shadow map (v21.27), then people; the story after that.

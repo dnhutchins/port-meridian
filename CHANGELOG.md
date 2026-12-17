@@ -1,5 +1,14 @@
 # Changelog
 
+## v21.24 — Tower doors; no half windows under the eaves
+
+Client only: the protocol (45), the world (generator 34) and the model files are unchanged. Builds on v21.23. Two issues noted from play.
+
+- **Towers have a way in you can see.** Every tower could be entered (the opening mission can send you to one), but none drew a door, so you walked into the glass. A tower now has a glazed porch at its door: about 4.6 m wide, standing 1.6 m out from the curtain wall, a pair of glass doors, glass sides, a flat canopy with lights under it, and steps where the ground falls away. Lit from inside at night like the other doors.
+- **No half windows under the eaves.** A one-storey building is 4.2 m high but the facade repeats every 2.9 m floor, so its wall showed the bottom half of a second row of windows, cut off by the roof (about 30% of brick and siding buildings near the start of seed `harbor-falcon-42`, some taller ones too). Where a wall's top falls inside a row of windows, the wall above that row is now plain: up close with a version of the same texture without windows (three new layers, 35 materials), far off by the far shader dropping the windows above the same line. `windowLine` in textures.js is the one rule both use; `facade-line.test.mjs` checks it.
+- **Checked:** all tests pass (97 shared, 91 client, 6 server). Before-and-after shots by day and night of a one-storey house, a one-storey block and a tower's door. 56 camera shots against v21.23: 46 within 0.1%; the 10 above (0.11% to 0.54%) are litter moved by frame timing, as since v21.22, and the cut rows gone from low buildings in the distance.
+- **Not checked:** frame time (the porch is a few dozen polygons for each tower within 90 m; the strips one quad a wall); your F3.
+
 ## v21.23 — Brick, siding and grain on near walls
 
 Client only: the protocol (45), the world (generator 34) and the model files are unchanged. Builds on v21.22. Finishes step 6 of `docs/RENDERER-DESIGN.md`.

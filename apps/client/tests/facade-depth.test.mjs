@@ -23,7 +23,7 @@ test('facade depth: the openings and sills are the painted windows, texel for te
   assert.deepEqual(DEEP.house.open, [[X0, X1 + 1]]); assert.deepEqual(DEEP.house.y, [HY0, HY1 + 1]);
   assert.deepEqual(DEEP.house.sill.slice(0, 4), [-2, 2, HY0 - 3, HY0 - 1]);
   // shed: the band of high windows
-  const [sy0, sy1, sx0, sx1] = num(/if \(cy >= (\d+) && cy <= (\d+) && cx >= (\d+) && cx <= (\d+)\) \{/);
+  const [sy0, sy1, sx0, sx1] = num(/if \((?:!plain && )?cy >= (\d+) && cy <= (\d+) && cx >= (\d+) && cx <= (\d+)\) \{/);
   assert.deepEqual(DEEP.shed.open, [[sx0, sx1 + 1]]); assert.deepEqual(DEEP.shed.y, [sy0, sy1 + 1]);
   // tower: mullions two texels wide at each 32-texel column, the spandrel to its capping line at 16
   assert.match(tex, /if \(cx < 2\) return/); assert.match(tex, /if \(cy === 16\) return/);

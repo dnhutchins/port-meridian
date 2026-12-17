@@ -45,6 +45,18 @@ export const WALL = {
   tower: { mull: 2, span: 16 },                                    // a column's mullion; the spandrel panel below the glass
   shed: { cut: [[6, 58, 40, 55]] },                                // the band of high windows
 };
+// (v21.24) Where a wall's top falls inside a row of windows (between the bottom of its sill and the top of its
+// frame or lintel), the wall above the bottom of that row is plain: a cut-off half window under the eaves
+// looked wrong. `windowLine` gives that height above the wall's base (null: the top cuts no row), for the near
+// facade (game.js splits the wall there) and the far one (the far shader drops the windows above it, with the
+// same numbers). A floor is 29 units (2.9 m), 64 texels; a row spans [ROWS[style][0], ROWS[style][1]) texels.
+export const ROWS = Object.fromEntries(['brick', 'house', 'shed'].map(k => [k, [Math.min(...WALL[k].cut.map(r => r[2])), Math.max(...WALL[k].cut.map(r => r[3]))]]));
+export const FLOOR = 29, LINE_GAP = 4;   // the split sits 4 texels (18 cm) under the row, in plain wall, so filtering never reaches the sill
+export function windowLine(H, style) {
+  const R = ROWS[style]; if (!R || !(H > 0)) return null;
+  const fl = Math.floor(H / FLOOR + 1e-6), t = (H - fl * FLOOR) / FLOOR * 64;   // the top's height in its floor, in texels
+  return t > R[0] + .01 && t < R[1] - .01 ? fl * FLOOR + (R[0] - LINE_GAP) / 64 * FLOOR : null;
+}
 
 export const FONT5x7 = {
       A: '01110100011000111111100011000110001', B: '11110100011000111110100011000111110', C: '01110100011000010000100001000101110',
@@ -269,10 +281,11 @@ export function buildMaterials() {
   {
     const dirt = F([4, 8, 16], 141), brickN = F([64, 128], 142), streakN = F([128, 256], 144);
     const WIN = [[9, 28], [36, 55]], Y0 = 15, Y1 = 53;   // the two openings in a bay; their bottom and top
-    T.facadeBrick = material((x, y) => {
+    // plain (v21.24): the same wall with no windows, for the part of a wall above a row its top cuts
+    const brick = plain => (x, y) => {
       const bay = x >> 6, fl = y >> 6, cx = x & 63, cy = y & 63, lit = hash(bay, fl, 11) < .42;
       const grime = .07 * (dirt(x, y) - .5);
-      for (let k = 0; k < 2; k++) {
+      if (!plain) for (let k = 0; k < 2; k++) {
         const [a, b] = WIN[k], wi = bay * 2 + k;
         if (cx >= a - 2 && cx <= b + 2 && cy >= Y0 - 3 && cy <= Y0 - 1) return [1.2 + grime, 1.17 + grime, 1.1 + grime, .95, .1, 0];   // stone sill, a little wider
         if (cx >= a - 1 && cx <= b + 1 && cy >= Y1 + 1 && cy <= Y1 + 5) {                                                      // soldier lintel
@@ -298,21 +311,23 @@ export function buildMaterials() {
       // wallNear); this is their mean, as the 13 cm courses painted here before averaged out (with the shade their
       // joints' creases gave the wall: 3.5% darker)
       let streak = 0;   // rain off the sills: a faint stain below each window, fading down
-      for (const [a, b] of WIN) if (cx >= a && cx <= b && cy < Y0 - 3) streak = Math.max(streak, (1 - (Y0 - 3 - cy) / 13) * (.5 + .5 * streakN(x, y)));
+      if (!plain) for (const [a, b] of WIN) if (cx >= a && cx <= b && cy < Y0 - 3) streak = Math.max(streak, (1 - (Y0 - 3 - cy) / 13) * (.5 + .5 * streakN(x, y)));
       const st = -.09 * clamp(streak, 0, 1), n = .03 * (brickN(x, y) - .5) + grime + st;
       return [.959 + n, .935 + n, .896 + n, .5, .05, 0];
-    }, { emit: true, bump: .6 });
+    };
+    T.facadeBrick = material(brick(false), { emit: true, bump: .6 });
+    T.facadeBrickPlain = material(brick(true), { emit: true, bump: .6 });
   }
   // Houses: painted lap siding, one window to a bay with a trim surround, a sill and, on some,
   // louvred shutters; a trim board at each floor.
   {
     const dirt = F([4, 8, 16], 171), grain = F([64, 128], 172);
     const WX0 = 23, WX1 = 40, WY0 = 18, WY1 = 48;
-    T.facadeHouse = material((x, y) => {
+    const house = plain => (x, y) => {
       const bay = x >> 6, fl = y >> 6, cx = x & 63, cy = y & 63, lit = hash(bay, fl, 11) < .42, sh = hash(bay >> 1, fl, 173) < .45;
       const grime = .05 * (dirt(x, y) - .5);
       if (cy < 3) return [1.22, 1.21, 1.18, .8, .2, 0];                                                               // trim board at the floor line
-      if (cx >= WX0 - 2 && cx <= WX1 + 2 && cy >= WY0 - 3 && cy <= WY1 + 3) {
+      if (!plain && cx >= WX0 - 2 && cx <= WX1 + 2 && cy >= WY0 - 3 && cy <= WY1 + 3) {
         if (cy <= WY0 - 2) return [1.26, 1.25, 1.22, .95, .2, 0];                                                     // sill
         if (cx < WX0 || cx > WX1 || cy < WY0 || cy > WY1) return [1.28, 1.27, 1.24, .8, .25, 0];                      // trim surround
         const bar = cx === ((WX0 + WX1) >> 1) || cy === 33 || cy === 34 || ((cy - WY0) % 8 === 0 && cy < 33) || ((cy - 34) % 7 === 0 && cy > 34);
@@ -323,7 +338,7 @@ export function buildMaterials() {
         else if (cur > .75 && (cx < WX0 + 4 || cx > WX1 - 4)) { r = .7; g = .62; b = .52; }
         return [r, g, b, .1, .9, lit ? 1 : 0];
       }
-      if (sh && cy >= WY0 && cy <= WY1 && ((cx >= WX0 - 9 && cx <= WX0 - 3) || (cx >= WX1 + 3 && cx <= WX1 + 9))) {   // shutters: dark, louvred
+      if (!plain && sh && cy >= WY0 && cy <= WY1 && ((cx >= WX0 - 9 && cx <= WX0 - 3) || (cx >= WX1 + 3 && cx <= WX1 + 9))) {   // shutters: dark, louvred
         const l = (cy & 1) === 0, edge = cx === WX0 - 9 || cx === WX0 - 3 || cx === WX1 + 3 || cx === WX1 + 9;
         const m = edge ? .38 : l ? .3 : .44;return [m * .92, m, m * 1.05, l ? .3 : .6, .2, 0];
       }
@@ -331,7 +346,9 @@ export function buildMaterials() {
       // under each lip is drawn by the shader at a pixel's sharpness (gl-renderer.js, wallNear); here, its mean (.935)
       const by = (y - 3) & 3, t = .97 + .03 * (grain(x, y) - .5) + grime + .04 * (hash(x >> 5, (y - 3) >> 2, 174) - .5), m = t * .935;
       return [m, m, m * .99, by === 0 ? .15 : .4 + by * .15, .12, 0];
-    }, { emit: true, bump: 1.4 });
+    };
+    T.facadeHouse = material(house(false), { emit: true, bump: 1.4 });
+    T.facadeHousePlain = material(house(true), { emit: true, bump: 1.4 });
   }
   {
     const refl = F([2, 4], 151), panel = F([32, 64], 152);
@@ -346,16 +363,18 @@ export function buildMaterials() {
   }
   {
     const rust = F([4, 8, 16], 161);
-    T.facadeIndustrial = material((x, y) => {
+    const shed = plain => (x, y) => {
       const cx = x & 63, cy = y & 63;
-      if (cy >= 40 && cy <= 54 && cx >= 6 && cx <= 57) {
+      if (!plain && cy >= 40 && cy <= 54 && cx >= 6 && cx <= 57) {
         if (cy === 40 || cy === 54 || cx === 6 || cx === 57 || (cx & 15) === 0) return [1.1, 1.1, 1.05, .6, .3, 0];
         return [.3, .36, .42, .1, .85, hash(x >> 6, y >> 6, 31) < .25 ? 1 : 0];
       }
       const rib = Math.sin(x / SIZE * Math.PI * 64), r = clamp((rust(x, y) - .58) * 3 * (1 - cy / 80), 0, 1);
       const m = .9 + .1 * rib - (cy < 2 ? .14 : 0);
       return [m * (1 + .22 * r), m * (1 - .04 * r), m * (1.02 - .22 * r), .5 + .45 * rib, .35 - .25 * r, 0];
-    }, { emit: true, bump: 1.2 });
+    };
+    T.facadeIndustrial = material(shed(false), { emit: true, bump: 1.2 });
+    T.facadeIndustrialPlain = material(shed(true), { emit: true, bump: 1.2 });
   }
   // Shopfront (v17.8): one tile is 4.8 m of frontage by 2.4 m: a polished stall riser, two big
   // display panes on slim mullions with the shop's goods behind, a transom bar and clerestory.

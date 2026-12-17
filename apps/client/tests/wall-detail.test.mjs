@@ -49,7 +49,7 @@ test('WALL marks only plain wall in each facade texture, and all of it', () => {
 });
 
 test('the shader uses WALL as it is, and picks the shutters as the texture does', () => {
-  assert.match(gl, /import \{ WALL \} from '\.\/textures\.js';/);
+  assert.match(gl, /import \{ WALL[ ,\w]*\} from '\.\/textures\.js';/);
   assert.match(gl, /if\(hi3\(cl\.x>>1,cl\.y,\$\{WALL\.house\.shutSeed\}\)<\$\{WALL\.house\.shutP\}\) return 0;/);
   assert.match(gl, /\$\{cuts\(WALL\.brick\.cut\)\}/); assert.match(gl, /\$\{cuts\(WALL\.house\.cut\)\}/); assert.match(gl, /\$\{cuts\(WALL\.shed\.cut\)\}/);
   const tx = readFileSync(new URL('../src/textures.js', import.meta.url), 'utf8');
@@ -89,7 +89,10 @@ test('wall detail layers: mean 1, fine grain; the shader draws them within 25 m,
     const avg = means.reduce((a, b) => a + b, 0) / means.length, sd = Math.sqrt(means.reduce((a, b) => a + (b - avg) ** 2, 0) / means.length);
     assert.ok(sd / avg < .035, `${name}: block means vary by ${(100 * sd / avg).toFixed(1)}%`);
   }
-  assert.ok(Object.keys(T).length <= 32, `${Object.keys(T).length} materials: uDetL and the ground's layer mask hold 32`);
+  // the ground's layers are read through uDetL[32] and a 32-bit mask, behind li<31: every ground layer must sit below 31
+  const order = Object.keys(T);
+  for (const k of ['grass', 'gravel', 'rock', 'asphalt', 'concrete', 'slabs', 'tiles']) assert.ok(order.indexOf(k) < 31, `${k} is layer ${order.indexOf(k)}`);
+  assert.match(gl, /if\(li<31 && \(\(uAnti>>li\)&1\)==1\)\{/, 'uDetL and the mask are read only below 31');
   assert.match(gl, /float wk=uWDet\*\(1\.0-smoothstep\(70\.0,250\.0,vD\)\);/, 'full at the camera, gone by 25 m');
   assert.match(gl, /if\(wp>0 && dl>=0 && wk>0\.002\)\{/, 'only on the wall, only once the layers are set, and far walls skip the reads');
   assert.match(gl, /if \(U\.uWDetL\) gl\.uniform4i\(U\.uWDetL, -1, -1, -1, -1\);/);
