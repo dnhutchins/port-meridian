@@ -1,9 +1,10 @@
 // Local lights (v21.26): street lamps, headlights and light bars light walls, cars and people, not
-// only the ground. Each frame the game lists the lights near the camera; this picks the 32 that matter
-// and builds a grid over the ground (20 by 20 cells of 8 m, 80 m round the camera) naming, in each cell,
+// only the ground. Each frame the game lists the lights near the camera; this picks the 64 that matter
+// and builds a grid over the ground (30 by 30 cells of 8 m, 120 m round the camera; v21.27, from 20 and 32:
+// the lit street seemed to switch on close ahead when driving) naming, in each cell,
 // the up to 4 lights that reach it, nearest first, so a pixel adds at most 4 (see FS in gl-renderer.js).
 // The same lights in any order give the same result.
-export const LL_MAX = 32, LG_N = 20, LG_CELL = 80, LL_PER = 4;
+export const LL_MAX = 64, LG_N = 30, LG_CELL = 80, LL_PER = 4;
 
 // A light: {x, y, z} in the world, reach (where it ends), r, g, b (colour times strength), fall (the
 // distance over which it falls to a fifth, roughly), and for a cone {dx, dy, dz} its direction and cos

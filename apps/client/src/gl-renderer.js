@@ -17,6 +17,7 @@ const cuts = rs => '(' + rs.map(r => `inR(q,vec4(${r.map(glf).join(',')}))`).joi
 import { MODEL_STRIDE } from './gltf.js';
 import { SHAPE_DATA, SHAPE_FLOATS, INST_STRIDE } from './far-instances.js';
 import { treeShapeData, TREE_VFLOATS, TREE_STRIDE, TREE_SHAPE } from './tree-instances.js';
+import { LL_MAX, LG_N } from './local-lights.js';
 const VS = `
 // (v21.3) The vertex shader projects. aPos is the vertex in world space relative to the camera (the
 // CPU subtracts the camera in double precision, so float32 is plenty); yaw, pitch and focal length
@@ -240,9 +241,9 @@ uniform vec3 uLight; uniform vec3 uFog; uniform vec2 uFogRange; uniform vec3 uWa
 uniform vec3 uSun; uniform vec2 uAmbDif; uniform vec3 uSky; uniform vec3 uHor; uniform vec3 uSunCol; uniform vec2 uCamXY; uniform vec4 uWave; uniform float uTime; uniform float uDetail;
 uniform int uGrassL; uniform int uDirtL; uniform int uAnti; uniform float uGDet; uniform int uDetL[32]; uniform vec2 uWet; uniform float uFogLin; uniform ivec4 uFacL;
 uniform float uWDet, uWJnt; uniform ivec4 uWDetL, uFacP;
-// (v21.26) local lights: up to 32 (uLT, a row each of 3 texels: position from the camera and reach; colour times strength and
+// (v21.26) local lights: up to LL_MAX (uLT, a row each of 3 texels: position from the camera and reach; colour times strength and
 // the distance its light halves over twice; a cone's direction and the cosine of its edge, -2 none), found per pixel through a
-// grid over the ground round the camera (uLGo: its corner from the camera and the cell's size; 20 by 20
+// grid over the ground round the camera (uLGo: its corner from the camera and the cell's size; LG_N by LG_N
 // cells, each the numbers + 1 of up to 4 lights that reach it). uLN 0: none (by day, or __pm.localLights off).
 uniform int uLN; uniform highp sampler2D uLG; uniform highp sampler2D uLT; uniform vec3 uLGo; uniform int uLDbg;
 in vec2 vUV; in vec4 vCol; flat in vec4 vEx; flat in vec4 vMat; in float vD; in vec3 vP;
@@ -502,7 +503,7 @@ void main(){
 #ifndef NOLOCAL
   if(uLN>0){
     vec2 gc=(vP.xy-uLGo.xy)/uLGo.z;
-    if(gc.x>=0.0 && gc.y>=0.0 && gc.x<20.0 && gc.y<20.0){
+    if(gc.x>=0.0 && gc.y>=0.0 && gc.x<${LG_N}.0 && gc.y<${LG_N}.0){
       vec4 ids=texelFetch(uLG,ivec2(gc),0)*255.0+0.5; vec3 Vl=normalize(-vP); int cnt=0;
       for(int k=0;k<4;k++){
         int id=int(ids[k])-1; if(id<0) break; cnt++;
@@ -1112,21 +1113,21 @@ export function createGLBackend(textureList) {
     if (U.uLN) { gl.uniform1i(U.uLN, LT.dbg === 3 ? 0 : LT.n); if (LT.n) { gl.uniform3f(U.uLGo, LT.ox, LT.oy, LT.cell); gl.uniform1i(U.uLDbg, LT.dbg); } }
   }
   // (v21.26) the frame's local lights (setLights, from the game each frame) and their grid texture
-  const LT = { n: 0, ll: new Float32Array(96 * 4), ox: 0, oy: 0, cell: 80, dbg: 0, tex: null, grid: new Uint8Array(20 * 20 * 4) };
+  const LT = { n: 0, ll: new Float32Array(LL_MAX * 12), ox: 0, oy: 0, cell: 80, dbg: 0, tex: null, grid: new Uint8Array(LG_N * LG_N * 4) };
   LT.tex = gl.createTexture(); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, LT.tex);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 20, 20, 0, gl.RGBA, gl.UNSIGNED_BYTE, LT.grid);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, LG_N, LG_N, 0, gl.RGBA, gl.UNSIGNED_BYTE, LT.grid);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  // the lights themselves: a 3-by-32 float texture, a light a row (texelFetch is cached; a uniform array read by a computed index was ~14 ms on an HD 4600)
+  // the lights themselves: a 3-by-LL_MAX float texture, a light a row (texelFetch is cached; a uniform array read by a computed index was ~14 ms on an HD 4600)
   LT.ltex = gl.createTexture(); gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, LT.ltex);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 3, 32, 0, gl.RGBA, gl.FLOAT, LT.ll);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 3, LL_MAX, 0, gl.RGBA, gl.FLOAT, LT.ll);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   gl.activeTexture(gl.TEXTURE0);
   function setLights(L) {   // L: {n, ll (Float32Array, 12 floats a light), grid (Uint8Array 20*20*4), ox, oy, cell, dbg}, or null for none
     if (!L || !L.n) { LT.n = 0; return; }
-    LT.n = L.n; LT.ll.set(L.ll.subarray(0, 96 * 4)); LT.ox = L.ox; LT.oy = L.oy; LT.cell = L.cell; LT.dbg = L.dbg | 0;
-    gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, LT.tex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 20, 20, gl.RGBA, gl.UNSIGNED_BYTE, L.grid);
-    gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, LT.ltex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 3, 32, gl.RGBA, gl.FLOAT, LT.ll); gl.activeTexture(gl.TEXTURE0);
+    LT.n = L.n; LT.ll.set(L.ll.subarray(0, LL_MAX * 12)); LT.ox = L.ox; LT.oy = L.oy; LT.cell = L.cell; LT.dbg = L.dbg | 0;
+    gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, LT.tex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, LG_N, LG_N, gl.RGBA, gl.UNSIGNED_BYTE, L.grid);
+    gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, LT.ltex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 3, LL_MAX, gl.RGBA, gl.FLOAT, LT.ll); gl.activeTexture(gl.TEXTURE0);
   }
   // env: day/night colours from the game; f: camera + lighting for this frame
   function end(env, f) {

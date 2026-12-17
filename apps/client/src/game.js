@@ -27,7 +27,7 @@ import { createGroundChunks, CHUNK } from './ground-chunks.js';
 import { buildMaterials, windowLine } from './textures.js';
 import { PROFILES, doorSpan } from './vehicle-shapes.js';
 import { readModel } from './gltf.js';
-import { buildLights } from './local-lights.js';
+import { buildLights, LL_MAX, LG_N } from './local-lights.js';
 import { lightToneOf, glowColour } from './far-data.js';
 import { farTownData } from './far-data.js';
 import { packFarItems, countAtLeast } from './far-instances.js';
@@ -4160,7 +4160,7 @@ function headlightPool(v,night){
 // (v21.26) Local lights: lit lamps, the headlights of driven vehicles and flashing light bars within
 // about 80 m light walls, cars and people (see local-lights.js and the shader). __pm.localLights false: off.
 let localLightsOn=true,lightGridDbg=0;   // lightGrid: 1 each cell's count of lights, 2 the light alone
-const LL_FADE=[600,800],LL_R=900,LL_OUT={ll:new Float32Array(32*12),grid:new Uint8Array(20*20*4)},LL_LIST=[];
+const PROP_R=1200,POOL_R=3000,LL_FADE=[1000,1200],LL_R=1250,LL_OUT={ll:new Float32Array(LL_MAX*12),grid:new Uint8Array(LG_N*LG_N*4)},LL_LIST=[];   // (v21.27: out to 120 m, from 80)
 const LAMP_LIGHT=[[1,.6,.24],[.55,.94,1],[1,.45,.78]],HEAD_LIGHT=[1,.95,.84],BAR_LIGHT=[1,.62,.14],ROOM_LIGHT=[1,.92,.8];
 const LL={lamp:{k:8,reach:200,fall:40,cos:Math.cos(1.15)},head:{k:11,reach:380,fall:120,cos:Math.cos(.44)},bar:{k:.9,reach:140,fall:40},room:{k:1.5,base:.62,cos:Math.cos(1.35)}};
 function gatherLights(c,night){
@@ -4718,10 +4718,10 @@ function drawStreetProps(c,night){
     drawSignalHead(p.x,p.y,g+17,p.f2,W.signalState(S,tt,1),night);
     if(S&&st.mount!=='post'&&d2(p.x,p.y)<900*900)signalOverhead(p,S,g,st,tt,night,c);
   }
-  W.propsNear(c.x,c.y,780,p=>{
+  W.propsNear(c.x,c.y,PROP_R+20,p=>{   // (v21.27: out to 120 m, from 76; they appeared close ahead when driving)
     if(p.k==='lamp'||p.k==='signal')return;
     const k=knockOf(p.id),pose=k?propPose(p,k,tt):null,x=pose?pose.x:p.x,y=pose?pose.y:p.y;
-    if(d2(x,y)>760*760||!inFrustum(x,y,24))return;
+    if(d2(x,y)>PROP_R*PROP_R||!inFrustum(x,y,24))return;
     drawProp(p,pose,night);
   });
 }
@@ -5181,11 +5181,12 @@ function drawTranslucent(c) {
   if (n > .2) {
     // (v21.26) the lamps' pools follow the grid as the lamps do, and within LL_NEAR the real light takes over from them
     const LG = localLightsOn ? gatherLights(c, n) : null, near = d2 => localLightsOn ? smooth01((Math.sqrt(d2) - LL_FADE[0]) / (LL_FADE[1] - LL_FADE[0])) : 1;
-    const vl = gridK > .05 ? visible('lamps', lamps, 1100, posXY) : [];
+    // (v21.27) pools out to 300 m, fading over the last 60 (they stopped dead at 110 m)
+    const vl = gridK > .05 ? visible('lamps', lamps, POOL_R, posXY) : [];
     for (let i = 0; i < vl.length; i++) {
       const l = vl[i];
-      if (!inFrustum(l.x, l.y, 60) || dist2(l.x, l.y) > 1100 * 1100 || (l.pid !== undefined && knockOf(l.pid))) continue;
-      const hx = l.x + l.dx * 12, hy = l.y + l.dy * 12, k = n * gridK * near(dist2(hx, hy)); if (k < .01) continue;
+      if (!inFrustum(l.x, l.y, 60) || dist2(l.x, l.y) > POOL_R * POOL_R || (l.pid !== undefined && knockOf(l.pid))) continue;
+      const hx = l.x + l.dx * 12, hy = l.y + l.dy * 12, dd = dist2(hx, hy), k = n * gridK * near(dd) * (1 - smooth01((Math.sqrt(dd) - POOL_R * .8) / (POOL_R * .2))); if (k < .01) continue;
       toneLevel = LAMP_TYPES[lampTypeOf(l)][0] << 3; lightPool(hx, hy, 48, Math.round(55 * k)); lightPool(hx, hy, 26, Math.round(70 * k)); toneLevel = 0;
     }
     for (const v of vehicles) {
