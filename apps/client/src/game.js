@@ -27,6 +27,8 @@ import { createGroundChunks, CHUNK } from './ground-chunks.js';
 import { buildMaterials, windowLine } from './textures.js';
 import { PROFILES, doorSpan } from './vehicle-shapes.js';
 import { readModel } from './gltf.js';
+import { buildLights } from './local-lights.js';
+import { lightToneOf, glowColour } from './far-data.js';
 import { farTownData } from './far-data.js';
 import { packFarItems, countAtLeast } from './far-instances.js';
 import { TREE_SHAPES, TREE_SHADOW_PTS, TREE_SHADOW_RGBA, packTrees } from './tree-instances.js';
@@ -822,14 +824,7 @@ const FAR_STYLE=[null,'brick',null,'shed',null,'house'];   // (v21.24) far style
 // soft white, neutral, cool white, daylight LED, office fluorescent, bluish. Each area of a town
 // (1.6 km squares) leans warm or cool, offices and sheds lean cool, homes warm; flats and houses
 // are "mixed" (each window its own), offices one tone throughout. Near and far use the same byte.
-const TONE_WARM=[1,2,2,3,3,4],TONE_COOL=[4,5,5,6,7,8];
-function lightToneOf(b){
-  if(b._tone!==undefined)return b._tone;
-  const cx=b.x+b.w/2,cy=b.y+b.h/2,area=hash3(Math.floor(cx/1600),Math.floor(cy/1600),613);
-  const lean=b.kind==='tower'?.15:b.kind==='warehouse'||b.kind==='garage'?.35:b.house?-.35:0;
-  const set=hash3(b.id,10,71)<clamp(area*.9-.1+lean,.06,.94)?TONE_COOL:TONE_WARM,t=set[Math.floor(hash3(b.id,11,71)*set.length)];
-  return b._tone=(t<<3)|(b.house||(b.kind==='block'&&hash3(b.id,12,71)<.55)?128:0);
-}
+// (v21.26: lightToneOf lives in far-data.js, so the far worker can work out a town's glow from it)
 // Street lights by area (2.4 km squares): orange sodium, white LED or warm LED, with the odd
 // replacement that doesn't match its neighbours. Lot lamps are white. [tone, head colour]
 const LAMP_TYPES=[[9,'#ff9a3c'],[10,'#8cf0ff'],[11,'#ff73c8']],LAMP_RGB=LAMP_TYPES.map(t=>rgbaColor(t[1]));
@@ -843,7 +838,7 @@ function beaconOn(id,t){const h=hash3(id,14,71);if(h<.3)return true;const per=1.
 const CROWN_COLS=['#cfe6ff','#cfe6ff','#9cc8ff','#7fe3d2','#ffcf7a','#e2a6ff','#ffffff','#ff9a8a'];
 const crownCol=id=>CROWN_COLS[Math.floor(hash3(id,13,71)*CROWN_COLS.length)];
 // ---- frame buffers ------------------------------------------------------------
-function ensureDepthFrame(){GLR.begin(cw,ch,glScale);}
+function ensureDepthFrame(){GLR.begin(cw,ch,glScale);GLR.setLights(null);}
 // The finishing pass (night, fog, shape, anti-aliasing) runs on the GPU; this only shows the result.
 function finishDepthFrame(e){e.wave=waveU;const g=GLR.end(e,glFrame);if(!skipPresent)ctx.drawImage(g,0,0,cw,ch);}
 // Polygon pipeline scratch. (v21.3) The GPU projects and clips (bar polygons that cross the near plane,
@@ -1592,14 +1587,16 @@ function keepFarRecord(rec){
 // The far worker (far-worker.js). If workers aren't available the far layer still has stand-ins,
 // and every town you have been to keeps its real record.
 let farWorker=null,farGen=0,farSeeded=-1,farDensity='full',farWantKey='',farWantAt=0,farMissing=0,farMs=0;
-function farReset(density){FAR_REC.clear();SKYLINE.clear();URB_K.clear();MOIST_Q.clear();TERR_REC.clear();CITY_STYLE.clear();glowAt=null;   // (all by place: a city built in the same page must not show the last one's ground or styles)
+const GLOW_COL=new Map(),GLOW_ASKED={k:''};   // (v21.26) each town's glow colour, by its key (see glowTint)
+function farReset(density){FAR_REC.clear();SKYLINE.clear();URB_K.clear();MOIST_Q.clear();TERR_REC.clear();CITY_STYLE.clear();GLOW_COL.clear();GLOW_ASKED.k='';glowAt=null;glowList=[];   // (all by place: a city built in the same page must not show the last one's ground or styles)
   GROUND.reset();farGroundReset();treeReset();bldReset();worldVer++;farGen++;farDensity=density||'full';farWantKey='';}
 function farWorkerUp(){
   if(farWorker===null){
     try{
       farWorker=new Worker(new URL('./far-worker.js',import.meta.url),{type:'module'});
       farWorker.onmessage=e=>{const m=e.data;if(m.gen!==farGen)return;
-        if(m.t==='town'){if(!FAR_REC.has(m.data.key))keepFarRecord(farRecord(m.data,performance.now()));}
+        if(m.t==='town'){if(m.data.glow)GLOW_COL.set(m.data.key,m.data.glow);if(!FAR_REC.has(m.data.key))keepFarRecord(farRecord(m.data,performance.now()));}
+        else if(m.t==='glow'){if(m.rgb)GLOW_COL.set(m.key,m.rgb);}
         else if(m.t==='error')console.warn('[far] could not build',m.key,m.message);};
       farWorker.onerror=e=>{console.warn('[far] worker unavailable; distant towns use stand-ins.',e.message||'');farWorker=false;};
     }catch(e){console.warn('[far] worker unavailable; distant towns use stand-ins.',e);farWorker=false;}
@@ -4160,6 +4157,28 @@ function headlightPool(v,night){
   }
   emitLevel=0;
 }
+// (v21.26) Local lights: lit lamps, the headlights of driven vehicles and flashing light bars within
+// about 80 m light walls, cars and people (see local-lights.js and the shader). __pm.localLights false: off.
+let localLightsOn=true,lightGridDbg=0;   // lightGrid: 1 each cell's count of lights, 2 the light alone
+const LL_FADE=[600,800],LL_R=900,LL_OUT={ll:new Float32Array(32*12),grid:new Uint8Array(20*20*4)},LL_LIST=[];
+const LAMP_LIGHT=[[1,.6,.24],[.55,.94,1],[1,.45,.78]],HEAD_LIGHT=[1,.95,.84],BAR_LIGHT=[1,.62,.14],ROOM_LIGHT=[1,.92,.8];
+const LL={lamp:{k:8,reach:200,fall:40,cos:Math.cos(1.15)},head:{k:11,reach:380,fall:120,cos:Math.cos(.44)},bar:{k:.9,reach:140,fall:40},room:{k:1.5,base:.62,cos:Math.cos(1.35)}};
+function gatherLights(c,night){
+  const out=LL_LIST;out.length=0;const d2=(x,y)=>(x-c.x)**2+(y-c.y)**2,R2=(LL_R+LL.head.reach)**2;
+  if(gridK>.05){const vl=visible('lamps',lamps,LL_R+LL.lamp.reach,posXY),S=LL.lamp,k=S.k*night*gridK;
+    for(const l of vl){if(l.pid!==undefined&&knockOf(l.pid))continue;const x=l.x+l.dx*12.75,y=l.y+l.dy*12.75;if(d2(x,y)>(LL_R+S.reach)**2)continue;
+      const C=LAMP_LIGHT[lampTypeOf(l)];out.push({x,y,z:terrainHeight(l.x,l.y)+4+57,reach:S.reach,fall:S.fall,r:C[0]*k,g:C[1]*k,b:C[2]*k,cone:{dx:l.dx*.26,dy:l.dy*.26,dz:-.966,cos:S.cos}});}}   // a lamp's head faces down, leaning out over the street
+  const flash=Math.sin(elapsed*11)>0;
+  for(const v of vehicles){
+    if(v.hidden||isAir(v.type)||d2(v.x,v.y)>R2)continue;
+    const sp=TYPES[v.type],ca=Math.cos(v.a),sa=Math.sin(v.a),z=vehicleFloorZ(v);
+    if(lampsOn(v)){const S=LL.head,k=S.k*night,f=sp.length/2+1;
+      out.push({x:v.x+ca*f,y:v.y+sa*f,z:z+7,reach:S.reach,fall:S.fall,r:HEAD_LIGHT[0]*k,g:HEAD_LIGHT[1]*k,b:HEAD_LIGHT[2]*k,cone:{dx:ca*.985,dy:sa*.985,dz:-.17,cos:S.cos}});}
+    if(v.service&&flash){const S=LL.bar,k=S.k*night,f=sp.length*.16;
+      out.push({x:v.x+ca*f,y:v.y+sa*f,z:z+30,reach:S.reach,fall:S.fall,r:BAR_LIGHT[0]*k,g:BAR_LIGHT[1]*k,b:BAR_LIGHT[2]*k});}
+  }
+  const L=buildLights(out,c,LL_OUT);if(L)L.dbg=lightGridDbg;return L;
+}
 // someone standing up on a roof: their ground shadows would land on the street below
 const onHigh=p=>p.z!==undefined&&p.z-groundZ(p.x,p.y)>3;
 function blobShadow(x,y,a,L,W,color){
@@ -5160,17 +5179,21 @@ function drawTranslucent(c) {
   if (cameraMode === 'third' && !currentVehicle && !riding && !onHigh(localAvatar) && dist2(localAvatar.x, localAvatar.y) < 800 * 800 && inFrustum(localAvatar.x, localAvatar.y, 22)) blobShadow(localAvatar.x, localAvatar.y, localAvatar.a, 4, 5, 'rgba(8,12,14,.30)');
   for (const p of remotePlayers.values()) if ((p.vehicleId === null || p.vehicleId === undefined) && !p.riding && !onHigh(p) && dist2(p.x, p.y) < 700 * 700 && inFrustum(p.x, p.y, 30)) blobShadow(p.x, p.y, p.a, 4, 5, 'rgba(8,12,14,.30)');
   if (n > .2) {
-    const vl = visible('lamps', lamps, 1100, posXY);
+    // (v21.26) the lamps' pools follow the grid as the lamps do, and within LL_NEAR the real light takes over from them
+    const LG = localLightsOn ? gatherLights(c, n) : null, near = d2 => localLightsOn ? smooth01((Math.sqrt(d2) - LL_FADE[0]) / (LL_FADE[1] - LL_FADE[0])) : 1;
+    const vl = gridK > .05 ? visible('lamps', lamps, 1100, posXY) : [];
     for (let i = 0; i < vl.length; i++) {
       const l = vl[i];
       if (!inFrustum(l.x, l.y, 60) || dist2(l.x, l.y) > 1100 * 1100 || (l.pid !== undefined && knockOf(l.pid))) continue;
-      const hx = l.x + l.dx * 12, hy = l.y + l.dy * 12; toneLevel = LAMP_TYPES[lampTypeOf(l)][0] << 3; lightPool(hx, hy, 48, Math.round(55 * n)); lightPool(hx, hy, 26, Math.round(70 * n)); toneLevel = 0;
+      const hx = l.x + l.dx * 12, hy = l.y + l.dy * 12, k = n * gridK * near(dist2(hx, hy)); if (k < .01) continue;
+      toneLevel = LAMP_TYPES[lampTypeOf(l)][0] << 3; lightPool(hx, hy, 48, Math.round(55 * k)); lightPool(hx, hy, 26, Math.round(70 * k)); toneLevel = 0;
     }
     for (const v of vehicles) {
       if (v.hidden || isAir(v.type) || !lampsOn(v)) continue;
       if (dist2(v.x, v.y) > 1500 * 1500 || !inFrustum(v.x, v.y, 200)) continue;
-      headlightPool(v, n);
+      const k = n * near(dist2(v.x, v.y)); if (k > .01) headlightPool(v, k);
     }
+    if (LG) GLR.setLights(LG);
   }
   drawPropEffects();
   drawPlumes(c, env.night > .3, STACKS_DRAWN); drawPlumes(c, env.night > .3, FAR_STACKS);
@@ -5291,14 +5314,28 @@ function drawSky(c){
 // Bigger towns glow brighter and wider; overcast skies throw back more light, fog and rain
 // smother it at range. Inside a town the haze is all round you.
 const GLOW_R=140000,GLOW_RGB=[176,64,210],GLOW_KIND={city:1,town:.55,village:.22,airfield:.38};
-let glowList=[],glowAt=null,glowMs=0;
+let glowList=[],glowAt=null,glowMs=0,glowAskAt=0,glowT=0;
+// (v21.26) each town's glow is the colour of its large buildings' lights (glowColour in far-data.js), worked out by
+// the far worker, kept by the town's key (GLOW_COL, by farReset); a town's glow starts as the old purple and moves to its own over seconds
+function glowTint(G,dt){
+  const want=GLOW_COL.get(G.key)||GLOW_RGB;if(!G.col)G.col=want.slice();
+  const k=1-Math.exp(-dt*.8);for(let i=0;i<3;i++)G.col[i]+=(want[i]-G.col[i])*k;
+  return G.col;
+}
+function glowAsk(){   // the glowing towns with no colour yet, nearest first, to the far worker (it builds the far layer's towns first)
+  const t=performance.now();if(t-glowAskAt<1500)return;glowAskAt=t;
+  const keys=glowList.filter(G=>!GLOW_COL.has(G.key)).sort((a,b)=>a.d0-b.d0).map(G=>G.key),k=keys.join();
+  if(!keys.length||k===GLOW_ASKED.k)return;const fw=farWorkerUp();if(!fw)return;
+  fw.postMessage({t:'glow',gen:farGen,keys});GLOW_ASKED.k=k;
+}
 function cityGlows(c){
   const dark=smooth01(((1-env.day)-.45)/.4);
   if(dark<=0)return null;
   if(!glowAt||Math.hypot(c.x-glowAt.x,c.y-glowAt.y)>4000){
     glowAt={x:c.x,y:c.y};const R=GLOW_R+4000;
-    glowList=W.settlementsNear({x:c.x-R,y:c.y-R,w:2*R,h:2*R},0).filter(S=>GLOW_KIND[S.kind]).map(S=>({cx:S.box.x+S.box.w/2,cy:S.box.y+S.box.h/2,rad:Math.max(S.box.w,S.box.h)/2,z:S.base||0,k:GLOW_KIND[S.kind]*(S.metro?1.25:1)}));
+    {const old=new Map(glowList.map(G=>[G.key,G]));glowList=W.settlementsNear({x:c.x-R,y:c.y-R,w:2*R,h:2*R},0).filter(S=>GLOW_KIND[S.kind]).map(S=>{const cx=S.box.x+S.box.w/2,cy=S.box.y+S.box.h/2;return{key:S.key,col:old.get(S.key)?.col,d0:Math.hypot(cx-c.x,cy-c.y),cx,cy,rad:Math.max(S.box.w,S.box.h)/2,z:S.base||0,k:GLOW_KIND[S.kind]*(S.metro?1.25:1)};});}
   }
+  glowAsk();
   const vis=Math.max(9000,env.fogEnd*2.2),cloud=wx.cloud||0,out=[];
   for(const G of glowList){
     const dx=G.cx-c.x,dy=G.cy-c.y,d=Math.hypot(dx,dy);if(d>GLOW_R)continue;
@@ -5317,10 +5354,10 @@ function glowLayer(paint){
   if(!paint(glowCx))return;
   ctx.save();ctx.globalCompositeOperation='screen';ctx.imageSmoothingEnabled=true;ctx.drawImage(glowCv,0,0,cw,ch);ctx.restore();
 }
-function glowEllipse(g2,x,y,w,h,a,stops){
+function glowEllipse(g2,x,y,w,h,a,stops,col=GLOW_RGB){
   if(w<1||h<1||x+w<0||x-w>cw||y-h>ch||y+h<0)return;
   g2.save();g2.translate(x,y);g2.scale(1,h/w);
-  const g=g2.createRadialGradient(0,0,0,0,0,w),[r,gg,b]=GLOW_RGB;
+  const g=g2.createRadialGradient(0,0,0,0,0,w),[r,gg,b]=col.map(Math.round);
   for(const[t,k]of stops)g.addColorStop(t,`rgba(${r},${gg},${b},${Math.min(1,a*k).toFixed(3)})`);
   g2.fillStyle=g;g2.fillRect(-w,-w,2*w,2*w);g2.restore();
 }
@@ -5336,15 +5373,15 @@ function drawCityGlow(c){   // over the finished world: each town's glow round t
   if(gridK<.05)return;   // (v21) a dark city has no glow
   const L=cityGlows(c);if(!L||!L.length)return;
   glowLayer(g2=>{
-    let all=0,n=0;
+    let all=0,n=0,allCol=GLOW_RGB;const tn=performance.now(),dt=Math.min(.25,Math.max(0,(tn-(glowT||tn))/1000));glowT=tn;
     for(const o of L){
-      const G=o.G;all=Math.max(all,o.a*.065*(1-smooth01((o.d-G.rad*.35)/(G.rad*.6))));
+      const G=o.G,col=glowTint(G,dt),a=o.a*.065*(1-smooth01((o.d-G.rad*.35)/(G.rad*.6)));if(a>all){all=a;allCol=col;}
       const P=glowPlace(c,o);if(!P)continue;
       const k=o.a*.24*P.near;if(k<.004)continue;
-      glowEllipse(g2,P.x,P.y,P.w,P.h,k,[[0,1],[.22,.72],[.5,.3],[.78,.08],[1,0]]);n++;
+      glowEllipse(g2,P.x,P.y,P.w,P.h,k,[[0,1],[.22,.72],[.5,.3],[.78,.08],[1,0]],col);n++;
     }
-    if(all>.004){   // in among the lights: the haze glows everywhere, most toward the horizon, no line anywhere
-      const top=skyLine-ch*.75,bot=skyLine+ch*.75,g=g2.createLinearGradient(0,top,0,bot),[r,gg,b]=GLOW_RGB,cs=a=>`rgba(${r},${gg},${b},${a.toFixed(3)})`;
+    if(all>.004){   // in among the lights: the haze glows everywhere, most toward the horizon, no line anywhere (the colour of the town you're in)
+      const top=skyLine-ch*.75,bot=skyLine+ch*.75,g=g2.createLinearGradient(0,top,0,bot),[r,gg,b]=allCol.map(Math.round),cs=a=>`rgba(${r},${gg},${b},${a.toFixed(3)})`;
       g.addColorStop(0,cs(all*.12));g.addColorStop(.3,cs(all*.5));g.addColorStop(.5,cs(all));g.addColorStop(.68,cs(all*.45));g.addColorStop(1,cs(all*.12));
       g2.fillStyle=g;g2.fillRect(0,0,cw,ch);n++;
     }
@@ -5987,7 +6024,8 @@ function renderInterior(dt) {
   activeCamera = c; frameFocal = ISO.k * ISO_DIST; frameCenter = ch * .54; fPC = cp; fPS = sp; frameHorizon = frameCenter + Math.tan(P) * frameFocal; frameBack = ISO_DIST * 2; frustumK = 10;
   // indoor light: from overhead, no fog, no sun shadows; a little warmer and dimmer at night
   const sl = [.3, .44, .85], sn = Math.hypot(...sl);
-  env = { ...e0, sunDir: sl.map(v => v / sn), shadowK: 1, night: 0, dusk: 0, wet: 0, rain: 0, fogLin: 0, fog: [11, 13, 16], fogStart: 1e6, fogEnd: 2e6, light: [1 - .05 * night, 1 - .09 * night, 1 - .15 * night] };
+  const inK = localLightsOn ? LL.room.base : 1;   // (v21.26) the room is lit by its lamps, from a dimmer base
+  env = { ...e0, sunDir: sl.map(v => v / sn), shadowK: 1, night: 0, dusk: 0, wet: 0, rain: 0, fogLin: 0, fog: [11, 13, 16], fogStart: 1e6, fogEnd: 2e6, light: [(1 - .05 * night) * inK, (1 - .09 * night) * inK, (1 - .15 * night) * inK] };
   ctx.fillStyle = '#0b0d10'; ctx.fillRect(0, 0, cw, ch);
   ensureDepthFrame(); setupFrameLighting();
   glFrame.post = { ...glFrame.post, shim: 0, blur: 0, shapeFar: 1e7, near: 1e7, far: 2e7 };
@@ -6003,9 +6041,13 @@ function renderInterior(dt) {
     emitLevel = 220; { const b = Math.sin(elapsed * 3) * .8 - 8; isoFlatPoly([Q(-5, b - 2), Q(0, b + 3), Q(5, b - 2), Q(5, b + 1), Q(0, b + 6), Q(-5, b + 1)], '#40be78', .35, 3); } emitLevel = 0;
   }
   for (const it of I.items) if (it.flat) isoFlatPoly([[it.x, it.y], [it.x + it.w, it.y], [it.x + it.w, it.y + it.h], [it.x, it.y + it.h]], it.c, .3, 2);
-  emitLevel = 200;
+  // (v21.26) the ceiling lamps light the room (local lights); with them off, the pools are painted as before
+  if (localLightsOn) { const out = LL_LIST, S = LL.room; out.length = 0;
+    for (const L of I.lights) out.push({ x: L.x, y: L.y, z: IN_H - 2, reach: L.r * 1.7, fall: L.r * .5, r: ROOM_LIGHT[0] * S.k, g: ROOM_LIGHT[1] * S.k, b: ROOM_LIGHT[2] * S.k, cone: { dx: 0, dy: 0, dz: -1, cos: S.cos } });
+    const G = buildLights(out, c, LL_OUT, { x: px, y: py }); if (G) { G.dbg = lightGridDbg; GLR.setLights(G); } }
+  else { emitLevel = 200;
   for (const L of I.lights) { const pts = []; for (let i = 0; i < 18; i++) { const a = i / 18 * Math.PI * 2; pts.push([L.x + Math.cos(a) * L.r * .55, L.y + Math.sin(a) * L.r * .55]); } isoFlatPoly(pts, `rgba(255,228,176,${(.05 + night * .05).toFixed(3)})`, .45, 3); }
-  emitLevel = 0;
+  emitLevel = 0; }
   // shadows under everyone
   const peds = isoPeople(I);
   for (const p of peds) if (!p.sit) isoShadow(p.x, p.y);
@@ -7084,5 +7126,6 @@ window.__pm = { meshCheck: bldMeshCheck, meshAudit: bldMeshAudit, meshRewire: ()
   // the building the camera is by, 4 no one-sided faces, 8 no fading, 16 hidden corners bright green (a triangle split
   // between hidden and shown corners shows green), 64 the far program, 128 the near program; 256 the programs before
   // v21.22, which draw a triangle with hidden corners as a sheet (since v21.22 such a triangle is dropped)
+  get localLights() { return localLightsOn; }, set localLights(v) { localLightsOn = !!v; }, get lightGrid() { return lightGridDbg; }, set lightGrid(v) { lightGridDbg = +v || 0; }, get lights() { return LL_LIST.length; }, get glowColours() { return [...GLOW_COL]; }, get lightData() { return { list: LL_LIST.slice(), out: { n: LL_OUT.n, ox: LL_OUT.ox, oy: LL_OUT.oy, ll: Array.from(LL_OUT.ll), grid: Array.from(LL_OUT.grid) } }; },
   get objDebug() { return GLR ? GLR.objDebug : 0; }, set objDebug(v) { if (GLR) GLR.objDebug = v; }, get paused() { return paused; }, get bldTodo() { return bldTodo; }, get deep() { return deepOn; }, set deep(v) { deepOn = !!v; for (const L of BLD_UNITS.values()) for (const C of L) bldDrop(C); }, get groundDetail() { return GLR.groundDetail; }, set groundDetail(v) { GLR.groundDetail = v; }, get wallDetail() { return GLR.wallDetail; }, set wallDetail(v) { GLR.wallDetail = v; }, get wallJoints() { return GLR.wallJoints; }, set wallJoints(v) { GLR.wallJoints = v; }, get consoleUI() { return consoleUI; }, get waveU() { return waveU; }, get haroldPed() { return haroldPed; }, turnTile, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR.postInfo; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, set meshes(v) { groundMeshes = !!v; }, set farInst(v) { farInst = !!v; }, set treeInst(v) { treeInst = !!v; }, set bldMeshes(v) { bldMeshes = !!v; }, get models() { return modelsOn; }, set models(v) { modelsOn = !!v; }, set door(v) { doorHold = +v || 0; }, get farModels() { return farModels; }, set farModels(v) { farModels = !!v; }, get modelInfo() { return { loaded: Object.keys(MODELS).filter(t => MODELS[t].gpu), far: Object.keys(MODELS).filter(t => MODELS[t].far && MODELS[t].far.gpu), notes: MODEL_NOTES, ...GLR.modelInfo }; }, get bldGPU() { let chunks = 0, far = 0, near = 0, bytes = 0; for (const L of BLD_UNITS.values()) for (const C of L) { chunks++; for (const k of ['far', 'near']) { const B = C[k]; if (B && B.done) { if (k === 'far') far++; else near++; if (B.mesh) bytes += B.mesh.bytes; } } } return { chunks, far, near, pending: bldTodo, mb: +(bytes / 1048576).toFixed(1) }; }, get treeGPU() { const I = GLR.treeInfo; let tiles = 0, packed = 0; for (const L of TREE_UNITS.values()) for (const T of L) { tiles++; if (T.pk) packed++; } return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, trees: I.trees, tiles, packed, pending: treeTodo }; }, get ground() { return { ...GROUND.info, buffers: GLR.meshes.n, drawn: GLR.meshes.drawn, mb: +(GLR.meshes.bytes / 1048576).toFixed(1) }; }, clearGroundWorst() { GROUND.clearWorst(); }, get farGPU() { const I = GLR.instances; return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, blocks: I.blocks, records: FAR_GPU.size }; }, loseContext() { GLR.loseContext(); }, get gfxLost() { return gfxLost; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR.triangles; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return 'gpu'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
 })();

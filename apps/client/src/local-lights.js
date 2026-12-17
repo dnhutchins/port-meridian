@@ -1,0 +1,46 @@
+// Local lights (v21.26): street lamps, headlights and light bars light walls, cars and people, not
+// only the ground. Each frame the game lists the lights near the camera; this picks the 32 that matter
+// and builds a grid over the ground (20 by 20 cells of 8 m, 80 m round the camera) naming, in each cell,
+// the up to 4 lights that reach it, nearest first, so a pixel adds at most 4 (see FS in gl-renderer.js).
+// The same lights in any order give the same result.
+export const LL_MAX = 32, LG_N = 20, LG_CELL = 80, LL_PER = 4;
+
+// A light: {x, y, z} in the world, reach (where it ends), r, g, b (colour times strength), fall (the
+// distance over which it falls to a fifth, roughly), and for a cone {dx, dy, dz} its direction and cos
+// its edge's cosine. cam: {x, y, z}. Returns what gl-renderer's setLights takes, or null for none.
+export function buildLights(list, cam, out, at = cam) {   // at: where the grid is centred (inside a building, the room, not the far-off camera)
+  const half = LG_N * LG_CELL / 2, ox = Math.floor((at.x - half) / LG_CELL) * LG_CELL, oy = Math.floor((at.y - half) / LG_CELL) * LG_CELL;
+  const X1 = ox + LG_N * LG_CELL, Y1 = oy + LG_N * LG_CELL;
+  // those that reach the grid at all, nearest the camera first (by how far, against how far they reach)
+  const near = [];
+  for (const L of list) {
+    if (!(L.reach > 0) || L.r + L.g + L.b <= 0) continue;
+    const cx = Math.max(ox, Math.min(X1, L.x)), cy = Math.max(oy, Math.min(Y1, L.y));
+    if (Math.hypot(L.x - cx, L.y - cy) >= L.reach) continue;
+    near.push({ L, k: Math.hypot(L.x - at.x, L.y - at.y, at === cam ? (L.z - cam.z) * .5 : 0) / L.reach });
+  }
+  if (!near.length) return null;
+  const order = (a, b) => a.k - b.k || a.L.x - b.L.x || a.L.y - b.L.y || a.L.z - b.L.z;
+  near.sort(order); if (near.length > LL_MAX) near.length = LL_MAX;
+  const o = out || { ll: new Float32Array(LL_MAX * 12), grid: new Uint8Array(LG_N * LG_N * 4) };
+  o.ll.fill(0); o.grid.fill(0);
+  near.forEach(({ L }, i) => {
+    const c = L.cone, q = i * 12;
+    o.ll.set([L.x - cam.x, L.y - cam.y, L.z - cam.z, L.reach, L.r, L.g, L.b, L.fall, c ? c.dx : 0, c ? c.dy : 0, c ? c.dz : 0, c ? c.cos : -2], q);
+  });
+  // each cell: the lights whose reach meets it, the strongest there first (nearest against reach)
+  const pick = [];
+  for (let j = 0; j < LG_N; j++) for (let i = 0; i < LG_N; i++) {
+    const x0 = ox + i * LG_CELL, y0 = oy + j * LG_CELL, mx = x0 + LG_CELL / 2, my = y0 + LG_CELL / 2;
+    pick.length = 0;
+    near.forEach(({ L }, n) => {
+      const dx = Math.max(x0 - L.x, 0, L.x - x0 - LG_CELL), dy = Math.max(y0 - L.y, 0, L.y - y0 - LG_CELL);
+      if (Math.hypot(dx, dy) >= L.reach) return;
+      pick.push({ n, k: Math.hypot(L.x - mx, L.y - my) / L.reach });
+    });
+    pick.sort((a, b) => a.k - b.k || a.n - b.n);
+    for (let k = 0; k < Math.min(LL_PER, pick.length); k++) o.grid[(j * LG_N + i) * 4 + k] = pick[k].n + 1;
+  }
+  o.n = near.length; o.ox = ox - cam.x; o.oy = oy - cam.y; o.cell = LG_CELL;
+  return o;
+}
