@@ -17,6 +17,7 @@ const cuts = rs => '(' + rs.map(r => `inR(q,vec4(${r.map(glf).join(',')}))`).joi
 import { MODEL_STRIDE } from './gltf.js';
 import { SHAPE_DATA, SHAPE_FLOATS, INST_STRIDE } from './far-instances.js';
 import { treeShapeData, TREE_VFLOATS, TREE_STRIDE, TREE_SHAPE } from './tree-instances.js';
+import { LL_MAX, LG_N } from './local-lights.js';
 const VS = `
 // (v21.3) The vertex shader projects. aPos is the vertex in world space relative to the camera (the
 // CPU subtracts the camera in double precision, so float32 is plenty); yaw, pitch and focal length
@@ -27,6 +28,13 @@ layout(location=3) in vec4 aCol; layout(location=4) in vec4 aEx; layout(location
 uniform vec2 uScreen; uniform float uBiasOn; uniform vec2 uYaw; uniform vec2 uProj; uniform vec2 uPitch;
 out vec2 vUV; out vec4 vCol; flat out vec4 vEx; flat out vec4 vMat; out float vD; out vec3 vP;
 const float N=4.0, F=70000.0, ZA=(F+N)/(F-N), ZB=2.0*F*N/(F-N);
+#ifdef SHADOW
+// (v21.27) the sun's shadow map: a point is slid along the sun's direction onto the ground plane (uShA.xy, the
+// flat shadows' shadowDir), so the map is a square on the ground (uShB.xy its centre from the camera, uShA.z one
+// over its half-size); depth is height (uShB.z the lowest, uShB.w one over the range): higher is nearer the sun.
+uniform vec4 uShA; uniform vec4 uShB;
+vec4 shClip(vec3 p){ return vec4((p.xy+uShA.xy*p.z-uShB.xy)*uShA.z, 1.0-2.0*(p.z-uShB.z)*uShB.w, 1.0); }
+#endif
 void main(){
   float dh=aPos.x*uYaw.x+aPos.y*uYaw.y, r=aPos.y*uYaw.x-aPos.x*uYaw.y;     // forward and right of the camera, level
   float d=dh*uPitch.x+aPos.z*uPitch.y, zc=aPos.z*uPitch.x-dh*uPitch.y;      // view depth, and height on the pitched view plane
@@ -37,6 +45,9 @@ void main(){
   float cz=d>=N ? ZA*d-ZB*d/db : ZA*d-ZB;   // depth bias only where the vertex is in front of the near plane
   gl_Position=vec4(cx, cy, cz, d);
   vP=aPos; vUV=aUV; vCol=aCol; vEx=aEx; vD=d; vMat=aMat*255.0;
+#ifdef SHADOW
+  gl_Position=shClip(aPos);
+#endif
 }`;
 // Static meshes (see mesh.js): the same projection, from positions relative to the mesh's corner (uOff
 // is that corner relative to the camera), and the sun shading the CPU bakes in for everything else.
@@ -61,6 +72,13 @@ const float DEEP_R=${DEEP_R.toFixed(1)};
 // building out early, all times the unit's fade-on (uObj.z).
 layout(location=13) in vec2 aObj; layout(location=14) in vec4 aTag; layout(location=15) in float aSide;
 uniform vec4 uObj; uniform vec4 uHide; uniform float uDbg;   // uDbg: __pm.objDebug bits (v21.19, debugging)
+#endif
+#ifdef SHADOW
+// (v21.27) the sun's shadow map: a point is slid along the sun's direction onto the ground plane (uShA.xy, the
+// flat shadows' shadowDir), so the map is a square on the ground (uShB.xy its centre from the camera, uShA.z one
+// over its half-size); depth is height (uShB.z the lowest, uShB.w one over the range): higher is nearer the sun.
+uniform vec4 uShA; uniform vec4 uShB;
+vec4 shClip(vec3 p){ return vec4((p.xy+uShA.xy*p.z-uShB.xy)*uShA.z, 1.0-2.0*(p.z-uShB.z)*uShB.w, 1.0); }
 #endif
 #ifdef OBJ_CUT
 out float vHid;   // (v21.22) 1 at a hidden corner; the pixel shader drops any triangle that has one (see the program list)
@@ -99,6 +117,9 @@ void main(){
 #ifdef MESH_OBJ
   vMat.zw=ob<255.0?vec2(0.0,ob):vec2(0.0);
 #endif
+#ifdef SHADOW
+  gl_Position=shClip(p);   // (v21.27) everything above decided as for the picture; only the projection is the sun's
+#endif
 }`;
 // (v21.8) Loaded models (gltf.js): a vertex in the model's own frame, placed per draw by the part's origin
 // relative to the camera (uOff) and its three axes in the world (forward, right, up). The normal goes to
@@ -108,6 +129,13 @@ layout(location=0) in vec3 aPos; layout(location=1) in vec4 aNrm; layout(locatio
 uniform vec2 uScreen; uniform vec2 uYaw; uniform vec2 uProj; uniform vec2 uPitch; uniform vec3 uOff; uniform vec3 uAxF; uniform vec3 uAxR; uniform vec3 uAxU; uniform vec4 uTint; uniform vec4 uMP;   // uMP: glow, material, texture layer, texture mode (v21.10; 0: none)
 out vec2 vUV; out vec4 vCol; flat out vec4 vEx; flat out vec4 vMat; out float vD; out vec3 vP; out vec3 vN;
 const float N=4.0, F=70000.0, ZA=(F+N)/(F-N), ZB=2.0*F*N/(F-N);
+#ifdef SHADOW
+// (v21.27) the sun's shadow map: a point is slid along the sun's direction onto the ground plane (uShA.xy, the
+// flat shadows' shadowDir), so the map is a square on the ground (uShB.xy its centre from the camera, uShA.z one
+// over its half-size); depth is height (uShB.z the lowest, uShB.w one over the range): higher is nearer the sun.
+uniform vec4 uShA; uniform vec4 uShB;
+vec4 shClip(vec3 p){ return vec4((p.xy+uShA.xy*p.z-uShB.xy)*uShA.z, 1.0-2.0*(p.z-uShB.z)*uShB.w, 1.0); }
+#endif
 void main(){
   vec3 p=uOff+uAxF*aPos.x+uAxR*aPos.y+uAxU*aPos.z;
   float dh=p.x*uYaw.x+p.y*uYaw.y, r=p.y*uYaw.x-p.x*uYaw.y, d=dh*uPitch.x+p.z*uPitch.y, zc=p.z*uPitch.x-dh*uPitch.y;
@@ -120,6 +148,9 @@ void main(){
   vP=p; vUV=aUV; vCol=vec4(aCol.rgb*uTint.rgb*0.5,uTint.a); vEx=vec4(uMP.z/255.0,uMP.w/255.0,uMP.x,0.0); vMat=vec4(uMP.y,0.0,0.0,0.0); vD=d;
 #else
   vP=p; vUV=vec2(0.0); vCol=vec4(aCol.rgb*uTint.rgb*0.5,uTint.a); vEx=vec4(0.0,0.0,uMP.x,0.0); vMat=vec4(uMP.y,0.0,0.0,0.0); vD=d;
+#endif
+#ifdef SHADOW
+  gl_Position=shClip(p);
 #endif
 }`;
 // (v21.5) Far blocks as instances (far-instances.js): a shape vertex (corner, height, face, normal) and a
@@ -210,6 +241,13 @@ uniform vec2 uScreen; uniform vec2 uYaw; uniform vec2 uProj; uniform vec2 uPitch
 uniform vec4 uTreeL; uniform vec2 uTreeT;
 out vec2 vUV; out vec4 vCol; flat out vec4 vEx; flat out vec4 vMat; out float vD; out vec3 vP;
 const float N=4.0, F=70000.0, ZA=(F+N)/(F-N), ZB=2.0*F*N/(F-N);
+#ifdef SHADOW
+// (v21.27) the sun's shadow map: a point is slid along the sun's direction onto the ground plane (uShA.xy, the
+// flat shadows' shadowDir), so the map is a square on the ground (uShB.xy its centre from the camera, uShA.z one
+// over its half-size); depth is height (uShB.z the lowest, uShB.w one over the range): higher is nearer the sun.
+uniform vec4 uShA; uniform vec4 uShB;
+vec4 shClip(vec3 p){ return vec4((p.xy+uShA.xy*p.z-uShB.xy)*uShA.z, 1.0-2.0*(p.z-uShB.z)*uShB.w, 1.0); }
+#endif
 void main(){
   float dc=length(iA.xy+uOff.xy);
   int fl=int(iB.x+0.5); bool con=(fl&1)!=0, wild=(fl&2)!=0;
@@ -231,6 +269,10 @@ void main(){
   gl_Position=vec4(2.0*uProj.x*rt/uScreen.x, (1.0-2.0*uProj.y/uScreen.y)*d+2.0*uProj.x*zc/uScreen.y, d>=N?ZA*d-ZB*d/max(d-aE.x,1.0):ZA*d-ZB, d);
   float k=aC.w<0.0?1.0:(uAmbDif.x+uAmbDif.y*max(uSun.z,0.0))*aC.w;
   vP=q; vD=d; vCol=vec4(aC.rgb*k*0.5, aC.w<0.0?0.2:1.0); vMat=vec4(0.0,0.0,0.0,B);
+  if(want==3) vEx.w=-1.0;   // (v21.27) a flat shadow: the fragment shader fades it out where the shadow map takes over
+#ifdef SHADOW
+  gl_Position=shClip(q);
+#endif
 }`;
 const FS = `
 precision highp float; precision highp int; precision mediump sampler2DArray;   // highp int: the window hashes need 32 bits (mediump ints can be 16-bit on Apple/mobile GPUs)
@@ -240,11 +282,14 @@ uniform vec3 uLight; uniform vec3 uFog; uniform vec2 uFogRange; uniform vec3 uWa
 uniform vec3 uSun; uniform vec2 uAmbDif; uniform vec3 uSky; uniform vec3 uHor; uniform vec3 uSunCol; uniform vec2 uCamXY; uniform vec4 uWave; uniform float uTime; uniform float uDetail;
 uniform int uGrassL; uniform int uDirtL; uniform int uAnti; uniform float uGDet; uniform int uDetL[32]; uniform vec2 uWet; uniform float uFogLin; uniform ivec4 uFacL;
 uniform float uWDet, uWJnt; uniform ivec4 uWDetL, uFacP;
-// (v21.26) local lights: up to 32 (uLT, a row each of 3 texels: position from the camera and reach; colour times strength and
+// (v21.26) local lights: up to LL_MAX (uLT, a row each of 3 texels: position from the camera and reach; colour times strength and
 // the distance its light halves over twice; a cone's direction and the cosine of its edge, -2 none), found per pixel through a
-// grid over the ground round the camera (uLGo: its corner from the camera and the cell's size; 20 by 20
+// grid over the ground round the camera (uLGo: its corner from the camera and the cell's size; LG_N by LG_N
 // cells, each the numbers + 1 of up to 4 lights that reach it). uLN 0: none (by day, or __pm.localLights off).
 uniform int uLN; uniform highp sampler2D uLG; uniform highp sampler2D uLT; uniform vec3 uLGo; uniform int uLDbg;
+// (v21.27) the sun's shadow map (see shClip): uShOn 0 none, 1 on, 2 __pm.shadowMap (the sun's share alone); uShK: strength,
+// the offset along the surface's normal and the extra height a pixel is looked up at (against acne), one texel in the map
+uniform int uShOn; uniform mediump sampler2DShadow uShM; uniform vec4 uShA; uniform vec4 uShB; uniform vec4 uShK;
 in vec2 vUV; in vec4 vCol; flat in vec4 vEx; flat in vec4 vMat; in float vD; in vec3 vP;
 out vec4 outColor;
 #ifdef MESH_NEAR
@@ -301,6 +346,16 @@ int wallPart(int fk,vec2 g,bool plain){
 // Bricks at true size: 37 courses a floor above the band (7.6 cm), 19 stretchers a bay (22.6 cm), joints 1 cm.
 // JF is the share of the wall in joints; the brick's shade is chosen so that bricks and joints average 1.
 const float BJH=0.133, BJV=0.044, BJF=BJH+(1.0-BJH)*BJV; const vec3 MORT=vec3(1.12,1.14,1.16);
+// how much the shadow map covers here (1 inside, to 0 over its last 10 m), and how much of the sun reaches (1 all)
+float shCov(vec3 p){ if(uShOn==0) return 0.0; vec2 g=(p.xy+uShA.xy*p.z-uShB.xy)*uShA.z; return 1.0-smoothstep(0.866,0.995,max(abs(g.x),abs(g.y))); }
+float sunVis(vec3 p, vec3 n){
+  p+=n*uShK.y; p.z+=uShK.z;
+  vec2 g=(p.xy+uShA.xy*p.z-uShB.xy)*uShA.z; float cov=1.0-smoothstep(0.866,0.995,max(abs(g.x),abs(g.y)));
+  if(cov<=0.0) return 1.0;
+  vec2 uv=g*0.5+0.5; float z=1.0-(p.z-uShB.z)*uShB.w, t=0.6*uShK.w;
+  float s=texture(uShM,vec3(uv+vec2(-t,-t),z))+texture(uShM,vec3(uv+vec2(t,-t),z))+texture(uShM,vec3(uv+vec2(-t,t),z))+texture(uShM,vec3(uv+vec2(t,t),z));
+  return mix(1.0,s*0.25,cov);
+}
 void main(){
 #ifdef OBJ_CUT
   if(vHid>0.0) discard;
@@ -314,6 +369,7 @@ void main(){
 #endif
   if(vMat.w>0.5){ float th=bayer8(gl_FragCoord.xy); if(th<vMat.z*(1.0/255.0) || th>=vMat.w*(1.0/255.0)) discard; }
   vec3 c=vCol.rgb*2.0; float a=vCol.a; float emit=vEx.z;
+  if(vEx.w<-0.5) a*=1.0-shCov(vP);   // (v21.27) a tree's flat shadow
   // (v21.2) the light wave: inside the front the city is lit as the grid says; outside it is still as dark as it was
   float wm=1.0, wring=0.0;
   if(uWave.z>=0.0){ float wd=length(vP.xy+uCamXY-uWave.xy); wm=mix(uWave.w,1.0,1.0-smoothstep(uWave.z-70.0,uWave.z+70.0,wd));
@@ -326,7 +382,7 @@ void main(){
     vec3 k=(vec3(1.0)-L)*emit/L*(tg>0?TONES[min(tg,11)]:vec3(1.0,0.9,0.72));
     outColor=vec4(min(k*(1.0-fog),vec3(1.0)),1.0); return;
   }
-  if(mat==255){ float sa=a*(1.0-fog); outColor=vec4(c*sa,sa); return; }
+  if(mat==255){ float sa=a*(1.0-fog)*(1.0-shCov(vP)); outColor=vec4(c*sa,sa); return; }   // (v21.27) flat shadows give way to the map
   vec3 dpx=dFdx(vP), dpy=dFdy(vP), cr=cross(dpx,dpy);
   vec3 Nf=dot(cr,cr)>1e-24?normalize(cr):vec3(0.0,0.0,1.0);
   if(dot(Nf,vP)>0.0) Nf=-Nf;
@@ -491,8 +547,14 @@ void main(){
   // bump lighting relative to the CPU-baked face shading, cavity darkening, warm key / cool fill
   float amb=uAmbDif.x, dif=uAmbDif.y;
   float lf=max(dot(Nf,uSun),0.0), lp=max(dot(N,uSun),0.0);
+  // (v21.27) in the sun's shadow a surface turned to the sun is darkened as the flat shadows darken the ground (the same
+  // strength and colour, so no seam where they take over); one turned away was never lit by it
+  float shs=0.0;
+#ifndef NOLOCAL
+  if(uShOn>0 && lf>0.0){ shs=uShK.x*(1.0-sunVis(vP,Nf))*clamp(lp/max(uSun.z,0.2),0.0,1.0); if(uShOn==2){ outColor=vec4(vec3(1.0-shs/max(uShK.x,0.01)),1.0); return; } }
+#endif
   c*=clamp((amb+dif*lp)/max(amb+dif*lf,0.05),0.55,1.6)*mix(1.0,cav,0.8);
-  float sunlit=clamp(dif*lp/(amb+dif*lp+0.001)*1.6,0.0,1.0);
+  float sunlit=clamp(dif*lp/(amb+dif*lp+0.001)*1.6,0.0,1.0)*(1.0-shs*2.5);
   c*=mix(vec3(0.9,0.95,1.08),uSunCol,sunlit);
   // large-scale weathering/colour drift on upward surfaces breaks visible tiling
   float mv=vn(wp*0.0016)*0.6+vn(wp*0.0061)*0.4;
@@ -502,7 +564,7 @@ void main(){
 #ifndef NOLOCAL
   if(uLN>0){
     vec2 gc=(vP.xy-uLGo.xy)/uLGo.z;
-    if(gc.x>=0.0 && gc.y>=0.0 && gc.x<20.0 && gc.y<20.0){
+    if(gc.x>=0.0 && gc.y>=0.0 && gc.x<${LG_N}.0 && gc.y<${LG_N}.0){
       vec4 ids=texelFetch(uLG,ivec2(gc),0)*255.0+0.5; vec3 Vl=normalize(-vP); int cnt=0;
       for(int k=0;k<4;k++){
         int id=int(ids[k])-1; if(id<0) break; cnt++;
@@ -529,11 +591,27 @@ void main(){
   vec3 H=normalize(uSun+V);
   float sp=pow(max(dot(N,H),0.0),mix(8.0,180.0,gloss))*gloss*(0.4+0.6*gloss)*smoothstep(-0.02,0.12,uSun.z)*dif*2.0;
   c+=sp*uSunCol*0.9;
+  c=mix(c,vec3(14.0,22.0,34.0)/255.0,shs);   // after the glints, as a flat shadow lies over them
   float fg=fog*(1.0-0.45*uFogLin*min(emit,1.0));   // up high, lights carry through the haze
   if(mat==6) fg=fog*fog*0.55;   // airfield lights (material 6) are made to be seen through murk
   c=mix(c,uFog,fg);
   float l=dot(c,vec3(0.299,0.587,0.114)); c=mix(vec3(l),c,0.92); c=c*(1.04-0.04*c);
   outColor=vec4(c*a,a);
+}`;
+
+// (v21.27) The shadow pass: depth only; cut-out textures are dropped where they are clear, and so is a triangle
+// with a hidden corner (OBJ_CUT), as in the picture.
+const SHADOW_FS = `
+precision highp float; precision mediump sampler2DArray; uniform sampler2DArray uTex;
+in vec2 vUV; flat in vec4 vEx;
+#ifdef OBJ_CUT
+in float vHid;
+#endif
+void main(){
+#ifdef OBJ_CUT
+  if(vHid>0.0) discard;
+#endif
+  if(int(vEx.y*255.0+0.5)==2 && texture(uTex,vec3(vUV,floor(vEx.x*255.0+0.5))).a<0.5) discard;
 }`;
 
 // Depth only, for laying down the ground's true depth.
@@ -677,7 +755,7 @@ export function createGLBackend(textureList) {
   const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: true, stencil: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
   if (!gl) return null;
   const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
-  const UNIFORMS = ['uDbg', 'uFacL', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uPitch', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uWave', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uGDet', 'uDetL', 'uWDet', 'uWJnt', 'uWDetL', 'uFacP', 'uAnti', 'uWet', 'uFogLin', 'uOff', 'uNightE', 'uReach', 'uFarA', 'uFarB', 'uInner', 'uDoor', 'uLampA', 'uLampB', 'uTreeL', 'uTreeT', 'uObj', 'uHide', 'uAxF', 'uAxR', 'uAxU', 'uTint', 'uMP', 'uLN', 'uLGo', 'uLDbg'];
+  const UNIFORMS = ['uDbg', 'uFacL', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uPitch', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uWave', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uGDet', 'uDetL', 'uWDet', 'uWJnt', 'uWDetL', 'uFacP', 'uAnti', 'uWet', 'uFogLin', 'uOff', 'uNightE', 'uReach', 'uFarA', 'uFarB', 'uInner', 'uDoor', 'uLampA', 'uLampB', 'uTreeL', 'uTreeT', 'uObj', 'uHide', 'uAxF', 'uAxR', 'uAxU', 'uTint', 'uMP', 'uLN', 'uLGo', 'uLDbg', 'uShOn', 'uShA', 'uShB', 'uShK'];
   // one scene program: its uniforms, with the settings that hardly change given their defaults
   function sceneProgram(vs, fs, defs = []) {
     const head = '#version 300 es\n' + defs.map(d => `#define ${d}\n`).join(''), p = gl.createProgram();
@@ -685,10 +763,10 @@ export function createGLBackend(textureList) {
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
     const U = {}; for (const n of UNIFORMS) U[n] = gl.getUniformLocation(p, n);
     gl.useProgram(p); gl.uniform1i(U.uGrassL, -1); gl.uniform1i(U.uDirtL, 0); gl.uniform1i(U.uAnti, 0); gl.uniform4i(U.uFacL, -1, -1, -1, -1); if (U.uWDetL) gl.uniform4i(U.uWDetL, -1, -1, -1, -1); if (U.uFacP) gl.uniform4i(U.uFacP, -1, -1, -1, -1); if (U.uDetL) gl.uniform1iv(U.uDetL, new Int32Array(32).fill(-1));
-    gl.uniform1i(gl.getUniformLocation(p, 'uTex'), 0); gl.uniform1i(gl.getUniformLocation(p, 'uMatTex'), 1); gl.uniform1i(gl.getUniformLocation(p, 'uLG'), 5); gl.uniform1i(gl.getUniformLocation(p, 'uLT'), 6);
+    gl.uniform1i(gl.getUniformLocation(p, 'uTex'), 0); gl.uniform1i(gl.getUniformLocation(p, 'uMatTex'), 1); gl.uniform1i(gl.getUniformLocation(p, 'uLG'), 5); gl.uniform1i(gl.getUniformLocation(p, 'uLT'), 6); gl.uniform1i(gl.getUniformLocation(p, 'uShM'), 7);
     return { p, U };
   }
-  let main, MP, IP, LP, TP, MDP, MDT;   // MP: the mesh programs, [near][edge], and depth-only [edge]; IP: far blocks; LP: far lamps; TP: trees
+  let main, MP, IP, LP, TP, MDP, MDT, SP;   // SP (v21.27): the shadow pass's programs   // MP: the mesh programs, [near][edge], and depth-only [edge]; IP: far blocks; LP: far lamps; TP: trees
   try {
     main = sceneProgram(VS, FS); IP = sceneProgram(INST_VS, FS, ['NOLOCAL']); LP = sceneProgram(LAMP_VS, FS, ['NOLOCAL']); TP = sceneProgram(TREE_VS, FS); MDP = sceneProgram(MODEL_VS, FS, ['MODEL']); MDT = sceneProgram(MODEL_VS, FS, ['MODEL', 'MODEL_TEX']);
     MP = { near: [['MESH_NEAR'], ['MESH_NEAR', 'MESH_EDGE']].map(d => sceneProgram(MESH_VS, FS, d)), far: [[], ['MESH_EDGE']].map(d => sceneProgram(MESH_VS, FS, d)), depth: [[], ['MESH_EDGE']].map(d => sceneProgram(MESH_VS, MESH_DEPTH_FS, d)),
@@ -698,6 +776,8 @@ export function createGLBackend(textureList) {
       // triangle with a hidden corner removed them there; on the HD 4600 it cost nothing measurable. objDebug 256
       // goes back to the old programs, for comparison.
       obj: [['MESH_OBJ', 'MESH_NEAR', 'OBJ_CUT'], ['MESH_OBJ', 'OBJ_CUT'], ['MESH_OBJ', 'MESH_NEAR'], ['MESH_OBJ']].map(d => sceneProgram(MESH_VS, FS, d)) };
+    // (v21.27) the same vertex shaders with SHADOW: the building meshes keep MESH_OBJ's hide tests and OBJ_CUT
+    SP = { main: sceneProgram(VS, SHADOW_FS, ['SHADOW']), obj: sceneProgram(MESH_VS, SHADOW_FS, ['MESH_OBJ', 'OBJ_CUT', 'SHADOW']), tree: sceneProgram(TREE_VS, SHADOW_FS, ['SHADOW']), model: sceneProgram(MODEL_VS, SHADOW_FS, ['MODEL_TEX', 'SHADOW']) };
   } catch (e) { console.warn('WebGL shader error', e); return null; }
   const prog = main.p, U = main.U, meshPrograms = [...MP.near, ...MP.far, ...MP.depth, ...MP.obj, IP, LP, TP, MDP, MDT];
   gl.useProgram(prog);
@@ -880,6 +960,9 @@ export function createGLBackend(textureList) {
   // distance and the unit's fade-on (see MESH_OBJ)
   const oqueue = [];
   function objMesh(M, near, lit, drawFar, uf) { oqueue.push(M, near ? 1 : 0, lit ? 1 : 0, drawFar, uf); tris += (M.opaque + M.trans) / 3; pool.drawn++; }
+  // (v21.27) a building mesh out of view whose shadow may fall in the sun's map: drawn only in the shadow pass
+  const squeue = [];
+  function objShadow(M, lit, drawFar, uf) { squeue.push(M, 0, lit ? 1 : 0, drawFar, uf); }
   // (up to 2) buildings by centre, x0,y0,x1,y1, that are drawn the old way this frame
   let ohide = [], objDbg = 0, objLast = null;   // objDbg: __pm.objDebug (v21.19, debugging): bits that switch parts of MESH_OBJ off
   function objHide(list) { ohide = list; }
@@ -1080,7 +1163,7 @@ export function createGLBackend(textureList) {
     const pw = Math.max(1, Math.round(cssW * pixelScale)), ph = Math.max(1, Math.round(cssH * pixelScale));
     if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
     for (const l of lists) for (const L of l) L.n = 0;
-    layer = 0; tris = 0; frameId++; queue.length = 0; pool.drawn = 0; iqueue.length = 0; lqueue.length = 0; ipool.drawn = 0; ipool.blocks = 0; tqueue.length = 0; ohide = []; tpool.drawn = 0; tpool.trees = 0; oqueue.length = 0; mqueue.length = 0; mtrans.length = 0; mpool.drawn = 0;
+    layer = 0; tris = 0; frameId++; queue.length = 0; pool.drawn = 0; iqueue.length = 0; lqueue.length = 0; ipool.drawn = 0; ipool.blocks = 0; tqueue.length = 0; ohide = []; squeue.length = 0; tpool.drawn = 0; tpool.trees = 0; oqueue.length = 0; mqueue.length = 0; mtrans.length = 0; mpool.drawn = 0;
     for (let i = retired.length - 1; i >= 0; i--) if (frameId - retired[i].frame > 4) { gl.deleteBuffer(retired[i].vbo); gl.deleteVertexArray(retired[i].vao); retired.splice(i, 1); }
   }
   function draw(L) {
@@ -1110,26 +1193,99 @@ export function createGLBackend(textureList) {
     gl.uniform3f(U.uSunCol, f.sunCol[0], f.sunCol[1], f.sunCol[2]); gl.uniform1f(U.uTime, f.time % 1000); gl.uniform1f(U.uDetail, detail); gl.uniform1f(U.uGDet, groundDetail && detail > 0 ? 1 : 0); gl.uniform1f(U.uWDet, wallDetail && detail > 0 ? 1 : 0); gl.uniform1f(U.uWJnt, wallJoints ? 1 : 0);
     gl.uniform2f(U.uWet, env.wet || 0, env.rain || 0); gl.uniform1f(U.uFogLin, env.fogLin || 0);
     if (U.uLN) { gl.uniform1i(U.uLN, LT.dbg === 3 ? 0 : LT.n); if (LT.n) { gl.uniform3f(U.uLGo, LT.ox, LT.oy, LT.cell); gl.uniform1i(U.uLDbg, LT.dbg); } }
+    gl.uniform1i(U.uShOn, shOn); if (shOn) { const S = f.shadow; shadowUniforms(U, S); gl.uniform4f(U.uShK, S.k, S.nOff, S.lift, 1 / SHN); }
   }
   // (v21.26) the frame's local lights (setLights, from the game each frame) and their grid texture
-  const LT = { n: 0, ll: new Float32Array(96 * 4), ox: 0, oy: 0, cell: 80, dbg: 0, tex: null, grid: new Uint8Array(20 * 20 * 4) };
+  const LT = { n: 0, ll: new Float32Array(LL_MAX * 12), ox: 0, oy: 0, cell: 80, dbg: 0, tex: null, grid: new Uint8Array(LG_N * LG_N * 4) };
   LT.tex = gl.createTexture(); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, LT.tex);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 20, 20, 0, gl.RGBA, gl.UNSIGNED_BYTE, LT.grid);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, LG_N, LG_N, 0, gl.RGBA, gl.UNSIGNED_BYTE, LT.grid);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  // the lights themselves: a 3-by-32 float texture, a light a row (texelFetch is cached; a uniform array read by a computed index was ~14 ms on an HD 4600)
+  // the lights themselves: a 3-by-LL_MAX float texture, a light a row (texelFetch is cached; a uniform array read by a computed index was ~14 ms on an HD 4600)
   LT.ltex = gl.createTexture(); gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, LT.ltex);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 3, 32, 0, gl.RGBA, gl.FLOAT, LT.ll);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 3, LL_MAX, 0, gl.RGBA, gl.FLOAT, LT.ll);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   gl.activeTexture(gl.TEXTURE0);
   function setLights(L) {   // L: {n, ll (Float32Array, 12 floats a light), grid (Uint8Array 20*20*4), ox, oy, cell, dbg}, or null for none
     if (!L || !L.n) { LT.n = 0; return; }
-    LT.n = L.n; LT.ll.set(L.ll.subarray(0, 96 * 4)); LT.ox = L.ox; LT.oy = L.oy; LT.cell = L.cell; LT.dbg = L.dbg | 0;
-    gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, LT.tex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 20, 20, gl.RGBA, gl.UNSIGNED_BYTE, L.grid);
-    gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, LT.ltex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 3, 32, gl.RGBA, gl.FLOAT, LT.ll); gl.activeTexture(gl.TEXTURE0);
+    LT.n = L.n; LT.ll.set(L.ll.subarray(0, LL_MAX * 12)); LT.ox = L.ox; LT.oy = L.oy; LT.cell = L.cell; LT.dbg = L.dbg | 0;
+    gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, LT.tex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, LG_N, LG_N, gl.RGBA, gl.UNSIGNED_BYTE, L.grid);
+    gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, LT.ltex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 3, LL_MAX, gl.RGBA, gl.FLOAT, LT.ll); gl.activeTexture(gl.TEXTURE0);
   }
+  // ---- (v21.27) the sun's shadow map. Two depth textures: the kept one holds what doesn't move (building meshes,
+  // trees), drawn again only when the game says (S.redraw: the camera or the sun has moved enough, or the map's centre)
+  // or the buildings drawn the old way change; each frame it is copied into the other and what moves is drawn on top.
+  const SHN = 2048, SH = { ok: false, valid: false, hide: '', tex: [], fb: [] };
+  try {
+    for (let i = 0; i < 2; i++) {
+      const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, SHN, SHN);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
+      const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, t, 0);
+      gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('shadow map framebuffer incomplete');
+      SH.tex.push(t); SH.fb.push(fb);
+    }
+    SH.ok = true;
+  } catch (e) { console.warn('[gl] no sun shadow map:', e.message); }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.activeTexture(gl.TEXTURE0);
+  let shOn = 0, shDbg = 0;
+  function shadowUniforms(U, S) { gl.uniform4f(U.uShA, S.d[0], S.d[1], 1 / S.half, 0); gl.uniform4f(U.uShB, S.g[0], S.g[1], S.lo, S.inv); }
+  function shadowPass(f, S) {
+    const hide = ohide.join(','), redraw = S.redraw || !SH.valid || hide !== SH.hide;
+    gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE0);
+    gl.viewport(0, 0, SHN, SHN); gl.disable(gl.BLEND); gl.disable(gl.STENCIL_TEST); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.depthMask(true);
+    gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2.0);
+    const sl = Math.hypot(S.d[0], S.d[1]), yc = sl > 1e-4 ? -S.d[0] / sl : 1, ys = sl > 1e-4 ? -S.d[1] / sl : 0;   // tree cards turned to the sun
+    for (const P of [SP.main, SP.obj, SP.tree, SP.model]) { gl.useProgram(P.p); shadowUniforms(P.U, S); gl.uniform2f(P.U.uYaw, yc, ys); }
+    if (redraw) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, SH.fb[0]); gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT);
+      // building meshes, in view and out of it, with the picture's own hide tests (the camera is still the camera)
+      const P = SP.obj, H = [0, 1, 2, 3].map(i => i < ohide.length ? ohide[i] - (i & 1 ? f.y : f.x) : 1e9);
+      gl.useProgram(P.p); gl.uniform4f(P.U.uHide, H[0], H[1], H[2], H[3]); gl.uniform1f(P.U.uDbg, objDbg); gl.uniform1f(P.U.uBiasOn, 0); gl.uniform2f(P.U.uDoor, 0, 0);
+      for (const Q of [oqueue, squeue]) for (let i = 0; i < Q.length; i += 5) {
+        // glass included: a building is hollow behind its windows, and without it the sun shone through one wall's
+        // windows and out of the other's, in patches on the street
+        const M = Q[i], n = M.opaque + M.trans; if (!n) continue;
+        gl.uniform4f(P.U.uObj, Q[i + 2], Q[i + 3], Q[i + 4], 0); gl.uniform3f(P.U.uOff, M.ox - f.x, M.oy - f.y, -f.z);
+        gl.bindVertexArray(M.vao); gl.drawElements(gl.TRIANGLES, n, M.wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, 0);
+      }
+      // the trees drawn as models (the nearest are in the frame's own polygons)
+      if (tqueue.length) {
+        const T = SP.tree; gl.useProgram(T.p); gl.uniform4f(T.U.uTreeL, treeL[0], treeL[1], treeL[2], treeL[3]);
+        for (let i = 0; i < tqueue.length; i += 6) {
+          if (!tqueue[i + 4]) continue;
+          const I = tqueue[i]; gl.uniform3f(T.U.uOff, tqueue[i + 1] - f.x, tqueue[i + 2] - f.y, -f.z); gl.uniform2f(T.U.uTreeT, 1, tqueue[i + 3]);
+          for (const K of I.kinds) if (K) { gl.bindVertexArray(K[0].vao); gl.drawElementsInstanced(gl.TRIANGLES, K[0].n, gl.UNSIGNED_SHORT, 0, K[0].count); }
+        }
+      }
+      SH.valid = true; SH.hide = hide; SH.drawn++;
+    }
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, SH.fb[0]); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, SH.fb[1]);
+    gl.blitFramebuffer(0, 0, SHN, SHN, 0, 0, SHN, SHN, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, SH.fb[1]);
+    // what moves: the vehicle models (solid parts), then the frame's own solid polygons (people, props, near trees...)
+    if (mqueue.length) {
+      const P = SP.model; gl.useProgram(P.p); let cur = null;
+      for (let i = 0; i < mqueue.length; i += 23) {
+        const Q = mqueue, M = Q[i]; if (M !== cur) { gl.bindVertexArray(M.vao); cur = M; }
+        gl.uniform3f(P.U.uOff, Q[i + 3] - f.x, Q[i + 4] - f.y, Q[i + 5] - f.z);
+        gl.uniform3f(P.U.uAxF, Q[i + 6], Q[i + 7], Q[i + 8]); gl.uniform3f(P.U.uAxR, Q[i + 9], Q[i + 10], Q[i + 11]); gl.uniform3f(P.U.uAxU, Q[i + 12], Q[i + 13], Q[i + 14]);
+        gl.uniform4f(P.U.uMP, Q[i + 18], Q[i + 19], Q[i + 21], Q[i + 22]);
+        gl.drawElements(gl.TRIANGLES, Q[i + 2], M.wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, Q[i + 1] * (M.wide ? 4 : 2));
+      }
+    }
+    gl.useProgram(SP.main.p); draw(lists[1][0]);
+    gl.bindVertexArray(null); gl.disable(gl.POLYGON_OFFSET_FILL); gl.depthFunc(gl.LEQUAL); gl.useProgram(prog);
+    gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, SH.tex[1]); gl.activeTexture(gl.TEXTURE0);
+  }
+  SH.drawn = 0;
   // env: day/night colours from the game; f: camera + lighting for this frame
   function end(env, f) {
+    const S = f.shadow; shOn = S && SH.ok ? (shDbg ? 2 : 1) : 0;
+    if (shOn) shadowPass(f, S);
     const P = f.post || { aa: true, blur: 0, shim: 0 }, usePost = !!post && targets(canvas.width, canvas.height);
     gl.bindFramebuffer(gl.FRAMEBUFFER, usePost ? (RT.ms || RT.rs) : null);
     gl.viewport(0, 0, canvas.width, canvas.height);
@@ -1191,6 +1347,9 @@ export function createGLBackend(textureList) {
       for (const { p, U } of [main, ...meshPrograms]) { gl.useProgram(p); gl.uniform1i(U.uGrassL, grass); gl.uniform1i(U.uDirtL, dirt); gl.uniform1i(U.uAnti, anti); if (U.uDetL) gl.uniform1iv(U.uDetL, dm); } },
     // texture layers of the brick, tower and shed facades (their lit windows get winOn)
     setFacadeLayers(brick, tower, shed, house = -1, plain = [-1, -1, -1]) { for (const { p, U } of [main, ...meshPrograms]) { gl.useProgram(p); gl.uniform4i(U.uFacL, brick, tower, shed, house); if (U.uFacP) gl.uniform4i(U.uFacP, plain[0], -1, plain[1], plain[2]); } },   // plain: brick, shed, house (v21.24)
+    // (v21.27) the sun's shadow map: whether it could be made, the kept part's redraws, __pm.shadowMap
+    get shadowsOK() { return SH.ok; }, get shadowInfo() { return { ok: SH.ok, on: shOn, kept: SH.drawn, size: SHN, extra: squeue.length / 5 }; },
+    set shadowDebug(v) { shDbg = v ? 1 : 0; }, get shadowDebug() { return shDbg; }, objShadow,
     canvas, tri, begin, end, setLights, mesh, objMesh, objHide, get objDebug() { return objDbg; }, get objLast() { return objLast; }, set objDebug(v) { objDbg = v | 0; }, meshCreate, meshRead, meshRewire, meshReload, meshFree, meshes: pool, inst, instCreate, instFree, lamps, lampCreate, instances: ipool, trees, treeCreate, treeFree, treeReach, treeInfo: tpool, model, modelCreate, modelFree, modelInfo: mpool,
     loseContext() { const x = gl.getExtension('WEBGL_lose_context'); x.loseContext(); setTimeout(() => x.restoreContext(), 500); },   // (harness: a graphics reset)
     setLayer(l) { layer = l ? 1 : 0; },

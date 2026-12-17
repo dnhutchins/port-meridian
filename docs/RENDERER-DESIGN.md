@@ -549,6 +549,47 @@ Not lights in this release: lit windows, signs and shopfronts (hundreds in a str
 - **Pools** follow the grid (`gridK`) and fade out between 60 and 80 m from the camera when the lights are on.
 - **Rooms** start from 62% of the old indoor light and add their ceiling lamps (a cone pointing down, edge 77 degrees).
 
+## Step 7, second release: a sun shadow map (v21.27)
+
+The outline is in "Step 7 (proposed)" above (decided 2026-12-16: one 150 m map, the flat shapes beyond it). This section turns it into a build plan against the code as it is after v21.26.
+
+### v21.27: where it stands
+
+- **What casts today:** a building's shadow is its footprint swept away from the sun, recorded once per building and re-laid when the sun has moved (`drawBuildingShadows`, out to 270 m); vehicles, people, lamp posts and the helicopter lay a stencilled hull on the ground each frame (`drawSunShadows`, `sunShadow`), each pixel darkened once (stencil). The finishing pass adds contact shading in creases. Nothing shadows a wall, a car, a person or itself.
+- **What draws near things**, each with its own vertex shader: building meshes (`MESH_VS` with `MESH_OBJ`: hide tests by distance from the camera, deep windows within `DEEP_R`, `OBJ_CUT`), ground meshes (`MESH_VS`), tree instances (`TREE_VS`), vehicle models (`MODEL_VS`, `MDP`/`MDT`) and the per-frame polygons (`VS`: people, props, near trees, building extras). All share the one fragment shader, and every near one now has local lights (v21.26).
+- **Already in v21.27:** local lights reach 120 m (64 lights, a 30 by 30 grid), the ground pools carry on to 300 m, and street props are drawn to 120 m (committed, 37e638f). They seemed to switch on close ahead when driving.
+
+### v21.27: proposal
+
+1. **The map:** a 2048 by 2048 depth texture seen from the sun, covering 150 m square on the ground, centred about 45 m ahead of the camera (about 7 cm a texel), its box tall enough for the highest tower near it. Its centre snaps to whole texels, so edges don't crawl as you move. Drawn only when the sun is up and the sky clear enough for today's shadows to show (`shadowK`); the moon casts none.
+2. **The shadow pass:** each near vertex shader gets a `SHADOW` define that keeps everything it decides (the building meshes' hide tests and deep windows against the real camera, `OBJ_CUT`'s hidden corners) and only swaps the last step, the projection, for the sun's. The fragment shader in that pass writes depth only (cutout textures, the tree cards, still discard where they are clear). Glass and other see-through parts don't cast. The test that holds the audit (`mesh-audit.test.mjs`) gets a twin: the `SHADOW` programs are built from the same source with the same hide defines.
+3. **Kept, not redrawn:** buildings, ground and trees don't move. Their part of the map is drawn into a kept depth texture when the sun has moved by a texel's worth at 50 m or the map's centre by 10 m, a few times a second at most; each frame it is copied (a depth blit) into the frame's map, and only vehicles, people, props and building extras are drawn on top.
+4. **The look-up:** every near program (the ones with local lights) finds its pixel in the map and takes four samples with the GPU's own comparison (`sampler2DShadow`, linear), edges a few texels soft. A small offset along the surface's direction avoids "acne" (a surface shadowing itself in stripes), with a slope-scaled offset in the shadow pass. Shadow darkens the sun's part of the light only: ambient, local lights and emissive windows are untouched. It fades out over the map's last 10 m.
+5. **The flat shapes:** within the map they are turned off (otherwise the ground darkens twice); beyond it they carry on as today, fading in where the map fades out. The contact shading stays.
+6. **Off for comparison:** `__pm.sunShadows` (off: today's picture). `__pm.shadowMap` shows the map in a corner, for checking its range and bias.
+
+### v21.27: costs and how it is checked
+
+- **Cost:** the shadow pass draws the near casters a second time (the kept part only a few times a second) and every near pixel takes one more texture read with four comparisons. Measured once on the HD 4600, on and off, at the start and downtown at noon, and reported; your F3 on the RTX 3080 Ti decides.
+- **Picture:** day shots before and after at noon and late afternoon: a car in a tower's shadow, the street side of an alley, a person on a pavement, a tree on a wall, a building's own setbacks; night shots must stay within 0.1% of pixels (no shadow pass at night). The distant view must stay within 0.1%.
+- **Tests:** the `SHADOW` programs share the hide tests; the flat shapes are off inside the map and on outside it; no pass at night or under heavy cloud.
+
+### v21.27: decisions (2026-12-17)
+
+1. **Deep windows in the shadow pass:** the same deep walls as the picture (the hide tests stay identical).
+2. **Kept part:** buildings and trees in a kept map, redrawn when needed; what moves every frame.
+3. **Range:** 150 m.
+
+### As built (v21.27)
+
+- **The projection** is oblique, not a camera looking down the sun: a point is slid along `shadowDir` (the flat shadows' own direction, the sun's height taken as at least 11.5 degrees) onto the ground plane, and its height is its depth (higher is nearer the sun). So the map is exactly 150 m square on the ground whatever the sun's height (7.3 cm a texel), and its shadows point exactly where the flat ones beyond it do. `shClip` in each vertex shader; the look-up (`sunVis`) is the same formula.
+- **Darkness:** a surface facing the sun in shadow is darkened exactly as the flat shadows darken the ground (36% toward their blue-grey at full strength, faded by the sun's height and cloud as they are), scaled by how squarely it faces the sun; one turned away is untouched. Taking away "the sun's share" of the light instead (as proposed) was right at noon but hardly showed at 5 pm, where the game's ground gets little direct sun, and left a seam at the map's edge.
+- **Buildings cast whole, glass included:** a building is hollow behind its windows, and with its glass left out the sun shone through the windows of one wall and out of the other's, in patches on the street. Vehicles' glass and the frame's see-through polygons still don't cast.
+- **The kept part** is redrawn when the camera has moved 5 m, the map's centre (45 m ahead) 10 m or the sun a texel at 50 m, at most four times a second unless the centre is 30 m off; and at once when the set of building meshes that can shadow the map changes (one loaded or dropped: a fingerprint over them, `SHK.meshes`), or the buildings drawn the old way do. Buildings out of view whose shadow may reach the map are queued for the shadow pass only (`objShadow`).
+- **Against acne:** the look-up point is moved 1.5 texels along the surface's normal and 4 cm up; the pass uses a slope-scaled polygon offset. Four comparison samples, 0.6 texel apart.
+- **Flat shapes** (building shadows, the hulls under vehicles and poles, trees' blobs) fade out where the map covers (`shCov`) and stay beyond it.
+- **Switches:** `__pm.sunShadows`; `__pm.shadowMap` shows each pixel's shadow alone (white lit, black full shadow) rather than the map in a corner; `__pm.shadowInfo`.
+
 ## How each step is checked
 
 - **Picture:** `camera-shots.mjs` before and after, limit 0.1% of pixels. Anything above is looked at and either fixed or listed in the changelog as intended. Step 1 adds shots at dawn and dusk, during the light wave, and while moving.

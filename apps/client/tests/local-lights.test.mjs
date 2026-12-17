@@ -59,8 +59,8 @@ test('local lights: lamps light only while the grid is up, and so do their pools
   assert.match(g, /if\(lampsOn\(v\)\)/, 'headlights on the vehicles whose lamps are lit');
   assert.match(g, /knockOf\(l\.pid\)/, 'a knocked-down lamp is out');
   const pools = game.slice(game.indexOf("const LG = localLightsOn"), game.indexOf('if (LG) GLR.setLights(LG);'));
-  assert.match(pools, /const vl = gridK > \.05 \? visible\('lamps', lamps, 1100, posXY\) : \[\];/, 'no pools under dead lamps');
-  assert.match(pools, /k = n \* gridK \* near\(dist2\(hx, hy\)\)/, 'pools fade where the light takes over');
+  assert.match(pools, /const vl = gridK > \.05 \? visible\('lamps', lamps, POOL_R, posXY\) : \[\];/, 'no pools under dead lamps');
+  assert.match(pools, /k = n \* gridK \* near\(dd\) \* \(1 - smooth01/, 'pools fade where the light takes over, and far out');
 });
 
 test('local lights: a room is lit by its ceiling lamps', () => {
@@ -88,4 +88,15 @@ test('town glow: the average light of a town\'s large buildings, lifted and scal
   assert.match(game, /if\(m\.t==='town'\)\{if\(m\.data\.glow\)GLOW_COL\.set\(m\.data\.key,m\.data\.glow\);/);
   assert.match(game, /else if\(m\.t==='glow'\)\{if\(m\.rgb\)GLOW_COL\.set\(m\.key,m\.rgb\);\}/);
   assert.match(game, /GLOW_COL\.clear\(\)/, 'forgotten with a new seed');
+});
+
+test('local lights (v21.27): out to 120 m, and the far ground pools carry on past them', () => {
+  assert.ok(LG_N * LG_CELL / 2 >= 1200, 'the grid reaches 120 m round the camera');
+  assert.ok(LL_MAX >= 64);
+  const num = n => +game.match(new RegExp(`\\b${n}=(\\d+)`))[1], fade = game.match(/LL_FADE=\[(\d+),(\d+)\]/).slice(1).map(Number);
+  assert.ok(fade[1] <= LG_N * LG_CELL / 2, 'pools hand over inside the grid');
+  assert.ok(num('POOL_R') >= fade[1] * 2, 'pools beyond the light, well past it');
+  assert.ok(num('PROP_R') >= 1200, 'street props drawn out to 120 m');
+  assert.match(gl, /import \{ LL_MAX, LG_N \} from '\.\/local-lights\.js';/, 'the renderer takes the sizes from local-lights.js');
+  assert.doesNotMatch(gl, /gc\.x<20\.0|3, 32, 0, gl\.RGBA/, 'no old sizes left');
 });
