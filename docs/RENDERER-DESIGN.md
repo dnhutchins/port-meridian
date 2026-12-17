@@ -494,6 +494,41 @@ Status: **agreed 2026-12-16 (decisions at the end of this section).** Counts are
 3. **Before step 7:** the three issues noted from play (tower doors, house windows cut by the roof, several doors to one interior) are fixed right after step 6 (v21.24, v21.25; see `docs/DETAIL-PLAN.md`).
 4. **When the shadow pass is built:** decide whether it draws the window depth (`OBJ_DEEP` near) or the flat wall; measure both. The night sheet for the lights includes a lamp beside a brick wall at 2 m (v21.23's bevelled joints).
 
+## Step 7, first release: local lights (v21.26, proposed)
+
+### v21.26: where it stands
+
+- **One shader for everything near.** Ground meshes, building meshes, models (`MDP`, `MDT`), tree instances and the per-frame polygons all use one fragment shader with different defines. Its position `vP` is the world position less the camera's, and every pixel has a surface direction (`N`: from the model's normals, or the triangle's, with bump detail).
+- **Night is one multiply.** After sun and bump light, the colour is multiplied by `uLight` (about 0.1 at night), and emissive surfaces escape it (`Lt=mix(uLight,vec3(1.0),emit)`). Nothing adds light from a place.
+- **The lights that exist:** street lamps (`lamps`, three colours in `LAMP_TYPES`, lit only while the grid is up, `gridK`), headlights on driven vehicles (`lampsOn`), the tow truck's amber light bar, tail and brake lamps, and lit windows, signs and shopfronts (emissive only). Each lamp and each pair of headlights draws ground pools (`lightPool`, `headlightPool`): glowing polygons over the ground, nothing else.
+- **Found while reading:** the lamp pools are drawn whenever it is night, without checking the grid (`drawObjects`, `n > .2`), so in the blackout a dark lamp still lays a pool of light. The lamp heads themselves follow the grid.
+- **In the blackout** most of the city's light is gone, so headlights are the lights that matter for most of the story at night.
+
+### v21.26: proposal
+
+1. **A list of lights each frame, on the CPU.** Lit lamps within 80 m of the camera, the headlights of driven vehicles within 80 m, and light bars while flashing; the 32 nearest (lamps and headlights weighed by how much of the view they light). Each is position (camera-relative, like `vP`), colour and strength, reach, and for headlights a direction and cone. Sent as a uniform array (3 `vec4` a light, 96 in all, inside WebGL2's minimum of 224).
+2. **A grid to find them:** the ground within 80 m of the camera in 8 m cells (20 by 20), each cell listing up to 4 lights that reach it (nearest first), written to a 20-by-20 texture each frame. A pixel reads its cell and adds those 4 at most, so it never loops over 32.
+3. **What a light does:** added to the night multiply, not after it: `Lt=mix(uLight+local,vec3(1.0),emit)`, with `local` the sum of each light's colour times `max(dot(N,l),0)` times a smooth fall-off to zero at its reach (no hard edge), and for a headlight times its cone (soft-edged, about 25 degrees). So a wall facing a lamp is lit and its back isn't, a car beside a lamp is lit on the near side, bump and brick courses catch it. A small gloss highlight from each light on wet roads and car paint. No shadows from these lights (a lamp lights through a parked car onto the wall behind it); the sun shadow map is v21.27.
+4. **Which programs:** the near ones (ground and building meshes, models, the per-frame polygons, near trees) get a define `LOCAL` and the loop; far instances, far trees, sky and the finishing pass don't. The untextured model program keeps no texture branch (v21.11); the light loop is a separate cost, timed on its own.
+5. **The ground pools** stay for the distance and fade out between 60 and 80 m, where the real light takes over, so the ground isn't lit twice. They follow the grid like the lamps (the bug above).
+6. **Inside buildings:** the interiors' ceiling lamps use the same lights (an interior is small: up to 32 lamps in the room you're in), replacing their painted pools.
+7. **Off for comparison:** `__pm.localLights` (off: today's picture exactly); `__pm.lightGrid` shows each cell's count of lights as a colour, for checking the grid.
+
+Not lights in this release: lit windows, signs and shopfronts (hundreds in a street; a later release could give a shopfront row one wide light along the walk), tail and brake lamps (too faint to matter on a wall), people's own lights (no flashlight exists).
+
+### v21.26: costs and how it is checked
+
+- **CPU:** gathering and sorting up to about 200 candidates and filling 400 cells, each frame; measured in the CPU profile, night downtown, before and after (expected well under 0.5 ms).
+- **GPU:** at night, one texture read and up to 4 lights a pixel. Measured on the HD 4600 at night downtown (many lamps) and in the blackout (headlights only), lights on and off alternated, GPU clock pinned, as for v21.14; by day the loop is skipped (no lights listed, a uniform count of 0). Your F3 on the RTX 3080 Ti is read before it merges.
+- **Picture:** the 56 camera shots: daytime ones must stay within 0.1% of pixels; night ones change. A night sheet before and after: a lamp beside a brick wall at 2 m (v21.23's courses), a street of lamps downtown, a parked car under a lamp, a car's headlights on a wall ahead and on the car in front, a shop interior, and the blackout with only headlights.
+- **Tests:** the grid's choice of lights (the nearest 4 that reach a cell, none past its reach, the same list in any order of input); the pools following the grid; `localLights` off gives today's uniforms exactly.
+
+### v21.26: open questions
+
+1. Lights in the list: lamps, headlights and light bars (as above), or shopfronts too in this release?
+2. Interiors' ceiling lamps: in this release (as above), or left painted?
+3. Strength: lamps light a wall about as brightly as their ground pool today (a wall at 2 m reads clearly; at 15 m faintly), headlights a wall ahead out to about 30 m. Tuned from the night sheet.
+
 ## How each step is checked
 
 - **Picture:** `camera-shots.mjs` before and after, limit 0.1% of pixels. Anything above is looked at and either fixed or listed in the changelog as intended. Step 1 adds shots at dawn and dusk, during the light wave, and while moving.
