@@ -240,6 +240,11 @@ uniform vec3 uLight; uniform vec3 uFog; uniform vec2 uFogRange; uniform vec3 uWa
 uniform vec3 uSun; uniform vec2 uAmbDif; uniform vec3 uSky; uniform vec3 uHor; uniform vec3 uSunCol; uniform vec2 uCamXY; uniform vec4 uWave; uniform float uTime; uniform float uDetail;
 uniform int uGrassL; uniform int uDirtL; uniform int uAnti; uniform float uGDet; uniform int uDetL[32]; uniform vec2 uWet; uniform float uFogLin; uniform ivec4 uFacL;
 uniform float uWDet, uWJnt; uniform ivec4 uWDetL, uFacP;
+// (v21.26) local lights: up to 32 (uLT, a row each of 3 texels: position from the camera and reach; colour times strength and
+// the distance its light halves over twice; a cone's direction and the cosine of its edge, -2 none), found per pixel through a
+// grid over the ground round the camera (uLGo: its corner from the camera and the cell's size; 20 by 20
+// cells, each the numbers + 1 of up to 4 lights that reach it). uLN 0: none (by day, or __pm.localLights off).
+uniform int uLN; uniform highp sampler2D uLG; uniform highp sampler2D uLT; uniform vec3 uLGo; uniform int uLDbg;
 in vec2 vUV; in vec4 vCol; flat in vec4 vEx; flat in vec4 vMat; in float vD; in vec3 vP;
 out vec4 outColor;
 #ifdef MESH_NEAR
@@ -492,8 +497,30 @@ void main(){
   // large-scale weathering/colour drift on upward surfaces breaks visible tiling
   float mv=vn(wp*0.0016)*0.6+vn(wp*0.0061)*0.4;
   c*=mix(1.0,0.84+0.32*mv,smoothstep(0.55,0.9,Nf.z)*(mode>0?1.0:0.5));
+  // (v21.26) local lights: added to the night's light, so a wall facing a lamp is lit and its back isn't
+  vec3 loc=vec3(0.0);
+#ifndef NOLOCAL
+  if(uLN>0){
+    vec2 gc=(vP.xy-uLGo.xy)/uLGo.z;
+    if(gc.x>=0.0 && gc.y>=0.0 && gc.x<20.0 && gc.y<20.0){
+      vec4 ids=texelFetch(uLG,ivec2(gc),0)*255.0+0.5; vec3 Vl=normalize(-vP); int cnt=0;
+      for(int k=0;k<4;k++){
+        int id=int(ids[k])-1; if(id<0) break; cnt++;
+        vec4 A=texelFetch(uLT,ivec2(0,id),0), B=texelFetch(uLT,ivec2(1,id),0), C=texelFetch(uLT,ivec2(2,id),0);
+        vec3 d=A.xyz-vP; float r=length(d); if(r>=A.w) continue;
+        vec3 l=d/max(r,0.001); float q=r/A.w, att=(1.0-q*q)*(1.0-q*q)/(1.0+r*r/(B.w*B.w));
+        if(C.w>-1.5) att*=smoothstep(C.w,mix(C.w,1.0,0.45),dot(-l,C.xyz));
+        float nl=max(dot(N,l),0.0);
+        loc+=B.rgb*att*(nl+pow(max(dot(N,normalize(l+Vl)),0.0),mix(8.0,120.0,gloss))*gloss*1.5);
+      }
+      loc*=1.15/(1.0+0.25*max(loc.r,max(loc.g,loc.b)));   // rolls off toward white instead of clipping (a white car under a lamp)
+      if(uLDbg==1) loc+=vec3(float(cnt)*0.25,0.0,float(4-cnt)*0.02);
+      if(uLDbg==2){ outColor=vec4(min(loc*0.5,vec3(1.0)),1.0); return; }   // __pm.lightGrid 2: the light itself
+    }
+  }
+#endif
   // night darkening (except emissive), then sky reflection and sun/moon glints
-  vec3 Lt=mix(uLight,vec3(1.0),emit);
+  vec3 Lt=mix(uLight+loc,vec3(1.0),emit);
   c=min(c,vec3(1.25))*Lt;
   vec3 V=normalize(-vP), R=reflect(-V,N);
   vec3 env=R.z>0.0?mix(uHor,uSky,pow(clamp(R.z,0.0,1.0),0.6)):mix(uHor*0.6,uHor*0.3,clamp(-R.z*3.0,0.0,1.0));
@@ -650,7 +677,7 @@ export function createGLBackend(textureList) {
   const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: true, stencil: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
   if (!gl) return null;
   const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
-  const UNIFORMS = ['uDbg', 'uFacL', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uPitch', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uWave', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uGDet', 'uDetL', 'uWDet', 'uWJnt', 'uWDetL', 'uFacP', 'uAnti', 'uWet', 'uFogLin', 'uOff', 'uNightE', 'uReach', 'uFarA', 'uFarB', 'uInner', 'uDoor', 'uLampA', 'uLampB', 'uTreeL', 'uTreeT', 'uObj', 'uHide', 'uAxF', 'uAxR', 'uAxU', 'uTint', 'uMP'];
+  const UNIFORMS = ['uDbg', 'uFacL', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uPitch', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uWave', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uGDet', 'uDetL', 'uWDet', 'uWJnt', 'uWDetL', 'uFacP', 'uAnti', 'uWet', 'uFogLin', 'uOff', 'uNightE', 'uReach', 'uFarA', 'uFarB', 'uInner', 'uDoor', 'uLampA', 'uLampB', 'uTreeL', 'uTreeT', 'uObj', 'uHide', 'uAxF', 'uAxR', 'uAxU', 'uTint', 'uMP', 'uLN', 'uLGo', 'uLDbg'];
   // one scene program: its uniforms, with the settings that hardly change given their defaults
   function sceneProgram(vs, fs, defs = []) {
     const head = '#version 300 es\n' + defs.map(d => `#define ${d}\n`).join(''), p = gl.createProgram();
@@ -658,12 +685,12 @@ export function createGLBackend(textureList) {
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
     const U = {}; for (const n of UNIFORMS) U[n] = gl.getUniformLocation(p, n);
     gl.useProgram(p); gl.uniform1i(U.uGrassL, -1); gl.uniform1i(U.uDirtL, 0); gl.uniform1i(U.uAnti, 0); gl.uniform4i(U.uFacL, -1, -1, -1, -1); if (U.uWDetL) gl.uniform4i(U.uWDetL, -1, -1, -1, -1); if (U.uFacP) gl.uniform4i(U.uFacP, -1, -1, -1, -1); if (U.uDetL) gl.uniform1iv(U.uDetL, new Int32Array(32).fill(-1));
-    gl.uniform1i(gl.getUniformLocation(p, 'uTex'), 0); gl.uniform1i(gl.getUniformLocation(p, 'uMatTex'), 1);
+    gl.uniform1i(gl.getUniformLocation(p, 'uTex'), 0); gl.uniform1i(gl.getUniformLocation(p, 'uMatTex'), 1); gl.uniform1i(gl.getUniformLocation(p, 'uLG'), 5); gl.uniform1i(gl.getUniformLocation(p, 'uLT'), 6);
     return { p, U };
   }
   let main, MP, IP, LP, TP, MDP, MDT;   // MP: the mesh programs, [near][edge], and depth-only [edge]; IP: far blocks; LP: far lamps; TP: trees
   try {
-    main = sceneProgram(VS, FS); IP = sceneProgram(INST_VS, FS); LP = sceneProgram(LAMP_VS, FS); TP = sceneProgram(TREE_VS, FS); MDP = sceneProgram(MODEL_VS, FS, ['MODEL']); MDT = sceneProgram(MODEL_VS, FS, ['MODEL', 'MODEL_TEX']);
+    main = sceneProgram(VS, FS); IP = sceneProgram(INST_VS, FS, ['NOLOCAL']); LP = sceneProgram(LAMP_VS, FS, ['NOLOCAL']); TP = sceneProgram(TREE_VS, FS); MDP = sceneProgram(MODEL_VS, FS, ['MODEL']); MDT = sceneProgram(MODEL_VS, FS, ['MODEL', 'MODEL_TEX']);
     MP = { near: [['MESH_NEAR'], ['MESH_NEAR', 'MESH_EDGE']].map(d => sceneProgram(MESH_VS, FS, d)), far: [[], ['MESH_EDGE']].map(d => sceneProgram(MESH_VS, FS, d)), depth: [[], ['MESH_EDGE']].map(d => sceneProgram(MESH_VS, MESH_DEPTH_FS, d)),
       // (v21.22) OBJ_CUT by default: an NVIDIA RTX 3080 Ti (ANGLE, GL ES 3.2) sometimes hides one corner of a triangle
       // and not the others from identical inputs (__pm.meshAudit replays the data it holds and finds every polygon's
@@ -1082,6 +1109,24 @@ export function createGLBackend(textureList) {
     gl.uniform3f(U.uSky, env.top[0] / 255, env.top[1] / 255, env.top[2] / 255); gl.uniform3f(U.uHor, env.hor[0] / 255, env.hor[1] / 255, env.hor[2] / 255);
     gl.uniform3f(U.uSunCol, f.sunCol[0], f.sunCol[1], f.sunCol[2]); gl.uniform1f(U.uTime, f.time % 1000); gl.uniform1f(U.uDetail, detail); gl.uniform1f(U.uGDet, groundDetail && detail > 0 ? 1 : 0); gl.uniform1f(U.uWDet, wallDetail && detail > 0 ? 1 : 0); gl.uniform1f(U.uWJnt, wallJoints ? 1 : 0);
     gl.uniform2f(U.uWet, env.wet || 0, env.rain || 0); gl.uniform1f(U.uFogLin, env.fogLin || 0);
+    if (U.uLN) { gl.uniform1i(U.uLN, LT.dbg === 3 ? 0 : LT.n); if (LT.n) { gl.uniform3f(U.uLGo, LT.ox, LT.oy, LT.cell); gl.uniform1i(U.uLDbg, LT.dbg); } }
+  }
+  // (v21.26) the frame's local lights (setLights, from the game each frame) and their grid texture
+  const LT = { n: 0, ll: new Float32Array(96 * 4), ox: 0, oy: 0, cell: 80, dbg: 0, tex: null, grid: new Uint8Array(20 * 20 * 4) };
+  LT.tex = gl.createTexture(); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, LT.tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 20, 20, 0, gl.RGBA, gl.UNSIGNED_BYTE, LT.grid);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  // the lights themselves: a 3-by-32 float texture, a light a row (texelFetch is cached; a uniform array read by a computed index was ~14 ms on an HD 4600)
+  LT.ltex = gl.createTexture(); gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, LT.ltex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 3, 32, 0, gl.RGBA, gl.FLOAT, LT.ll);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.activeTexture(gl.TEXTURE0);
+  function setLights(L) {   // L: {n, ll (Float32Array, 12 floats a light), grid (Uint8Array 20*20*4), ox, oy, cell, dbg}, or null for none
+    if (!L || !L.n) { LT.n = 0; return; }
+    LT.n = L.n; LT.ll.set(L.ll.subarray(0, 96 * 4)); LT.ox = L.ox; LT.oy = L.oy; LT.cell = L.cell; LT.dbg = L.dbg | 0;
+    gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, LT.tex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 20, 20, gl.RGBA, gl.UNSIGNED_BYTE, L.grid);
+    gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, LT.ltex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 3, 32, gl.RGBA, gl.FLOAT, LT.ll); gl.activeTexture(gl.TEXTURE0);
   }
   // env: day/night colours from the game; f: camera + lighting for this frame
   function end(env, f) {
@@ -1092,6 +1137,7 @@ export function createGLBackend(textureList) {
     gl.useProgram(prog);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, colorTex);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D_ARRAY, matTex);
+    gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, LT.tex); gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, LT.ltex); gl.activeTexture(gl.TEXTURE0);
     frameUniforms(U, env, f);
     if (queue.length || iqueue.length || lqueue.length || tqueue.length || oqueue.length || mqueue.length || mtrans.length) { for (const P of meshPrograms) { gl.useProgram(P.p); frameUniforms(P.U, env, f); gl.uniform1f(P.U.uNightE, f.nightE || 0); gl.uniform1i(P.U.uGlow, 0); } gl.useProgram(prog); }
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE);
@@ -1145,7 +1191,7 @@ export function createGLBackend(textureList) {
       for (const { p, U } of [main, ...meshPrograms]) { gl.useProgram(p); gl.uniform1i(U.uGrassL, grass); gl.uniform1i(U.uDirtL, dirt); gl.uniform1i(U.uAnti, anti); if (U.uDetL) gl.uniform1iv(U.uDetL, dm); } },
     // texture layers of the brick, tower and shed facades (their lit windows get winOn)
     setFacadeLayers(brick, tower, shed, house = -1, plain = [-1, -1, -1]) { for (const { p, U } of [main, ...meshPrograms]) { gl.useProgram(p); gl.uniform4i(U.uFacL, brick, tower, shed, house); if (U.uFacP) gl.uniform4i(U.uFacP, plain[0], -1, plain[1], plain[2]); } },   // plain: brick, shed, house (v21.24)
-    canvas, tri, begin, end, mesh, objMesh, objHide, get objDebug() { return objDbg; }, get objLast() { return objLast; }, set objDebug(v) { objDbg = v | 0; }, meshCreate, meshRead, meshRewire, meshReload, meshFree, meshes: pool, inst, instCreate, instFree, lamps, lampCreate, instances: ipool, trees, treeCreate, treeFree, treeReach, treeInfo: tpool, model, modelCreate, modelFree, modelInfo: mpool,
+    canvas, tri, begin, end, setLights, mesh, objMesh, objHide, get objDebug() { return objDbg; }, get objLast() { return objLast; }, set objDebug(v) { objDbg = v | 0; }, meshCreate, meshRead, meshRewire, meshReload, meshFree, meshes: pool, inst, instCreate, instFree, lamps, lampCreate, instances: ipool, trees, treeCreate, treeFree, treeReach, treeInfo: tpool, model, modelCreate, modelFree, modelInfo: mpool,
     loseContext() { const x = gl.getExtension('WEBGL_lose_context'); x.loseContext(); setTimeout(() => x.restoreContext(), 500); },   // (harness: a graphics reset)
     setLayer(l) { layer = l ? 1 : 0; },
     set detail(v) { detail = v; }, get detail() { return detail; },

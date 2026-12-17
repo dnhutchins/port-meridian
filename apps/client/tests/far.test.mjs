@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as W from '../../../packages/shared/src/world.js';
-import { farTownData } from '../src/far-data.js';
+import { farTownData, lightToneOf, hash3 as fdHash, TONES } from '../src/far-data.js';
 
 const game = readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
 const gl = readFileSync(new URL('../src/gl-renderer.js', import.meta.url), 'utf8');
@@ -97,9 +97,13 @@ test('the far worker builds one town at a time with the shared generator and let
 
 test('city lights: each building its own tone, areas lean warm or cool, lamps by area, flashing beacons', () => {
   const { hash3, clamp } = W;
-  const src = ['TONE_WARM', 'LAMP_TYPES'].map(n => game.slice(game.indexOf('const ' + n + '='), game.indexOf('\n', game.indexOf('const ' + n + '=')))).join('\n');
-  const mk = new Function('hash3', 'clamp', 'rgbaColor', `${src}\n${fn('lightToneOf')}\n${fn('lampType')}\n${fn('beaconOn')}\nreturn { lightToneOf, lampType, beaconOn };`);
-  const { lightToneOf, lampType, beaconOn } = mk(hash3, clamp, () => [0, 0, 0, 1]);
+  // (v21.26: lightToneOf is in far-data.js, which the far worker also uses, with its own copy of hash3 and of the shader's TONES)
+  const src = ['LAMP_TYPES'].map(n => game.slice(game.indexOf('const ' + n + '='), game.indexOf('\n', game.indexOf('const ' + n + '=')))).join('\n');
+  const mk = new Function('hash3', 'clamp', 'rgbaColor', `${src}\n${fn('lampType')}\n${fn('beaconOn')}\nreturn { lampType, beaconOn };`);
+  const { lampType, beaconOn } = mk(hash3, clamp, () => [0, 0, 0, 1]);
+  for (let i = 0; i < 2000; i++) { const a = i * 7919 - 5e6, b = i * 31 - 999, c = i % 997; assert.equal(fdHash(a, b, c), hash3(a, b, c), 'far-data.js hash3 is world.js hash3'); }
+  { const m = gl.match(/const vec3 TONES\[12\]=vec3\[12\]\(([\s\S]*?)\);/); assert.ok(m, 'the shader TONES');
+    const t = [...m[1].matchAll(/vec3\(([^)]*)\)/g)].map(q => q[1].split(',').map(Number)); assert.deepEqual(t, TONES, 'far-data.js TONES are the shader\'s'); }
   W.buildWorld('harbor-falcon-42', { render: false });
   const bs = W.unitOf('S:0:0').buildings, tones = bs.map(b => lightToneOf(b));
   assert.deepEqual(bs.map(b => { delete b._tone; return lightToneOf(b); }), tones, 'deterministic');

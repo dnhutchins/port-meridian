@@ -2,6 +2,8 @@
 // lamps hang and where its streets run. Built from a loaded unit, either in the page (a town you
 // have been to) or in the far worker (a town on the horizon, generated in the background with the
 // same generator, so its skyline is the real one). Pure data: structured-clone safe.
+// world.js's hash3, copied (this file also runs in node's tests, without the package alias; far.test.mjs checks they agree)
+export function hash3(a,b,c){let h=(Math.imul(a|0,374761393)+Math.imul(b|0,668265263)+Math.imul(c|0,1442695041))|0;h=Math.imul(h^(h>>>13),1274126177);return((h^(h>>>16))>>>0)/4294967296;}
 const LAMP_HEAD = 63.6;   // drawLamp: head at ground + 4 + 59.6, 12.5 out from the post
 
 export function farTownData(W, u) {
@@ -35,5 +37,43 @@ export function farTownData(W, u) {
   const rect = q => ({ x: q.x, y: q.y, w: q.w, h: q.h });
   const airport = A && A.w > 0 && A.runways && A.runways.length ? { ...rect(A), flip: !!A.flip, tier: A.tier || 'regional', pads: (A.pads || []).map(rect),
     runways: A.runways.map(rect), taxiways: (A.taxiways || []).map(rect), masts: (A.masts || []).map(p => ({ x: p.x, y: p.y })) } : null;
-  return { key: u.key, buildings, lamps, roads, airport };
+  return { key: u.key, buildings, lamps, roads, airport, glow: glowColour(buildings) };
+}
+
+// ---- city lights --------------------------------------------------------------------------
+// Every building has its own tone of light (the shader's TONES palette): incandescent, warm or
+// soft white, neutral, cool white, daylight LED, office fluorescent, bluish. Each area of a town
+// (1.6 km squares) leans warm or cool, offices and sheds lean cool, homes warm; flats and houses
+// are "mixed" (each window its own), offices one tone throughout. Near and far use the same byte.
+// (Here since v21.26: the page and the far worker both use it.)
+export const TONES = [[1, .84, .59], [1, .72, .42], [1, .81, .56], [1, .89, .70], [1, .95, .84], [.45, .96, 1], [.62, .58, 1], [.50, 1, .80], [1, .38, .82], [1, .6, .24], [.55, .94, 1], [1, .45, .78]];   // = TONES in gl-renderer.js
+const TONE_WARM = [1, 2, 2, 3, 3, 4], TONE_COOL = [4, 5, 5, 6, 7, 8];
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+export function lightToneOf(b) {
+  if (b._tone !== undefined) return b._tone;
+  const cx = b.x + b.w / 2, cy = b.y + b.h / 2, area = hash3(Math.floor(cx / 1600), Math.floor(cy / 1600), 613);
+  const lean = b.kind === 'tower' ? .15 : b.kind === 'warehouse' || b.kind === 'garage' ? .35 : b.house ? -.35 : 0;
+  const set = hash3(b.id, 10, 71) < clamp(area * .9 - .1 + lean, .06, .94) ? TONE_COOL : TONE_WARM, t = set[Math.floor(hash3(b.id, 11, 71) * set.length)];
+  return b._tone = (t << 3) | (b.house || (b.kind === 'block' && hash3(b.id, 12, 71) < .55) ? 128 : 0);
+}
+// (v21.26) A town's glow at night: the average light of its large buildings (towers, and blocks of six
+// floors or more; in a town with none, every building), each by its lit window area. A "mixed"
+// building lights 60% of its windows in tones 1 to 8 at random (winCol in the shader), the rest in
+// its own. The average is paler than any one tone; its colour is lifted (GLOW_SAT) and it is scaled
+// to the old glow's brightness so the haze reads as coloured. Returns [r, g, b] 0..255, or null.
+const TONE_MIX = [0, 1, 2].map(k => TONES.slice(1, 9).reduce((s, t) => s + t[k], 0) / 8);
+export const GLOW_SAT = 2.2, GLOW_PEAK = 210;
+export function glowColour(buildings) {
+  const big = b => b.kind === 'tower' || (b.levels || 0) >= 6, list = buildings.filter(big), use = list.length ? list : buildings;
+  let r = 0, g = 0, bl = 0, wt = 0;
+  for (const b of use) {
+    if (b.kind === 'pier' || b.deck) continue;
+    const tb = lightToneOf(b), T = TONES[Math.min((tb >> 3) & 15, 11)], mixed = (tb & 128) !== 0;
+    const w = Math.max(1, b.top - b.base) * 2 * (b.w + b.h) * (b.litRatio ?? .3);
+    const c = mixed ? T.map((v, k) => .4 * v + .6 * TONE_MIX[k]) : T;
+    r += c[0] * w; g += c[1] * w; bl += c[2] * w; wt += w;
+  }
+  if (!wt) return null;
+  const m = [r / wt, g / wt, bl / wt], mean = (m[0] + m[1] + m[2]) / 3, lift = m.map(v => Math.max(0, mean + (v - mean) * GLOW_SAT)), top = Math.max(...lift) || 1;
+  return lift.map(v => Math.round(v / top * GLOW_PEAK));
 }

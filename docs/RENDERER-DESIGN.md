@@ -494,7 +494,7 @@ Status: **agreed 2026-12-16 (decisions at the end of this section).** Counts are
 3. **Before step 7:** the three issues noted from play (tower doors, house windows cut by the roof, several doors to one interior) are fixed right after step 6 (v21.24, v21.25; see `docs/DETAIL-PLAN.md`).
 4. **When the shadow pass is built:** decide whether it draws the window depth (`OBJ_DEEP` near) or the flat wall; measure both. The night sheet for the lights includes a lamp beside a brick wall at 2 m (v21.23's bevelled joints).
 
-## Step 7, first release: local lights (v21.26, proposed)
+## Step 7, first release: local lights (v21.26)
 
 ### v21.26: where it stands
 
@@ -531,6 +531,23 @@ Not lights in this release: lit windows, signs and shopfronts (hundreds in a str
 2. Interiors' ceiling lamps: in this release (as above), or left painted?
 3. Strength: lamps light a wall about as brightly as their ground pool today (a wall at 2 m reads clearly; at 15 m faintly), headlights a wall ahead out to about 30 m. Tuned from the night sheet.
 4. The town glow: the colour of the large buildings' lights (as above), or of their walls?
+
+### v21.26: decisions (2026-12-16)
+
+1. Lamps, headlights and light bars; shopfronts later.
+2. The interiors' ceiling lamps in this release.
+3. Strengths tuned from the night sheet.
+4. The town glow from the colour of the large buildings' lights.
+
+### As built (v21.26)
+
+- **Lamps face down.** A point light 6 m up lit the wall beside its head far more than the ground below it, so the street had no pools. A lamp is a wide cone pointing down and a little out over the street (edge 66 degrees from straight down, full within 47), so it lights the pavement and the shopfronts under it and not the wall above it.
+- **Fall-off:** each light fades as `(1-(r/reach)^2)^2/(1+(r/fall)^2)`; lamps reach 20 m (fall 4 m, strength 8), headlights 38 m (fall 12 m, strength 11, a 25-degree cone tilted 10 degrees down), light bars 14 m, room lamps 1.7 times the lamp's radius. Light that adds up past about 1 rolls off toward white (`1.15/(1+0.25 max)`) so a pale car under a lamp doesn't clip. Headlights need more strength than lamps because they meet the road at a shallow angle.
+- **The light list is a texture,** not a uniform array: 3 by 32 texels of RGBA32F on unit 6, the grid on unit 5. On the HD 4600 the uniform array, read by a computed index, cost about a third more; the grid read alone costs 2 to 7 ms, the per-frame uploads nothing measurable (timed with `lightGrid` 3). Dropping the per-light highlight saved nothing, so it stayed.
+- **Cost on the HD 4600** (1600×900, clock pinned at 1000 MHz, on and off alternated 5 times, twice; frames there are about 120 ms with a read-back each frame): night downtown (27 lights) +11.1 ms, night at the start (39 lights) +24.2 ms, the blackout behind the player's car (headlights, 3 lights) +10.5 ms, noon +0.1 ms (frames there are about 120 ms with a read-back each frame; a shorter run of the start view measured +17.4). More than hoped: the lights are added on every covered pixel near a light, hidden ones too. If the RTX 3080 Ti's F3 shows a cost worth having back, the next steps are fewer lights a cell (2) when `highQuality` is off, or a smaller grid.
+- **The town glow** comes from `glowColour` (far-data.js): towers and blocks of six floors or more (all buildings in a town with none), each tone weighted by height times perimeter times its lit share, a "mixed" building 60% the average of tones 1 to 8; the average's saturation times 2.2 (`GLOW_SAT`), scaled to the old glow's brightest channel (210). The far worker sends it with each town it builds, and builds towns past the far layer (to 14 km) only for their colour, after the towns it draws. On `harbor-falcon-42` the 86 towns within 14 km of the start come out mostly cream to amber; a handful violet, magenta or cyan.
+- **Pools** follow the grid (`gridK`) and fade out between 60 and 80 m from the camera when the lights are on.
+- **Rooms** start from 62% of the old indoor light and add their ceiling lamps (a cone pointing down, edge 77 degrees).
 
 ## How each step is checked
 
