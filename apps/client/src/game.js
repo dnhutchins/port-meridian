@@ -325,7 +325,10 @@ function reconcileSelf(s) {
   const v = me.vehicle, bx = v ? v.x : me.x, by = v ? v.y : me.y;
   me.x = S.x; me.y = S.y; me.a = S.a; me.vx = S.vx; me.vy = S.vy; me.z = S.z; me.vz = S.vz; me.riding = S.riding; me.frozen = S.frozen; me.chute = S.chute;
   if (S.inside) {   // (v20.0) inside a building: the same rooms the server built, from the same building
-    if (!me.inside || me.inside.id !== S.inside.id) { const b = W.buildingById(S.inside.id, S.x, S.y), I = b && W.interiorFor(b); me.inside = I ? { id: S.inside.id, b, I } : null; hard = true; }
+    // (v21.25) and behind the same door: a shop unit's inside is its door's, which the server
+    // doesn't send; we work it out from where we're kept (just inside it), as the server did
+    const b = me.inside && me.inside.id === S.inside.id ? me.inside.b : W.buildingById(S.inside.id, S.x, S.y), d = b && W.doorInside(b, S.x, S.y);
+    if (!me.inside || me.inside.id !== S.inside.id || me.inside.key !== (b && W.interiorKey(b, d))) { const I = b && W.interiorFor(b, d); me.inside = I ? { id: S.inside.id, key: I.key, b, I } : null; hard = true; }
     me.ix = S.inside.ix; me.iy = S.inside.iy; me.ia = S.inside.ia; me.ivx = S.inside.ivx; me.ivy = S.inside.ivy;
   } else if (me.inside) { me.inside = null; hard = true; }
   if (v && S.vehicle) restoreVehicleState(v, S.vehicle);
@@ -2457,14 +2460,14 @@ function shopExtrasOf(b,c,night){
 }
 function shopfront(b,c,night,x0,y0,ux,uy,wl,nx,ny,mul,si){
   const base=b.base,hs=k=>hash3(b.id,k*7+si,173);
-  const n=b.units>1&&b.fill?b.units:clamp(Math.round(wl/(64+hs(1)*20)),1,8),uw=wl/n;
+  const SU=W.shopUnits(b,si,wl),n=SU.n,uw=SU.uw;   // (v21.25: the units and their doors from world.js, where the way in is worked out)
   const P=(a,o,z)=>({x:x0+ux*a+nx*o,y:y0+uy*a+ny*o,z});
   const Q=(a0,a1,o,z0,z1)=>[{...P(a0,o,z0),u:a0,v:z0-base},{...P(a1,o,z0),u:a1,v:z0-base},{...P(a1,o,z1),u:a1,v:z1-base},{...P(a0,o,z1),u:a0,v:z1-base}];
   for(let i=0;i<n;i++){
     const a0=i*uw,a1=a0+uw,hu=k=>hash3(b.id,i*13+k+si*101,177);
     // the unit's display glass: most shops are lit after dark, warm inside (the odd one cool white)
     const open=night&&hu(6)<.85,row=Math.floor(hu(2)*16),scol=UNIT_SIGNS[Math.floor(hu(3)*UNIT_SIGNS.length)];
-    const dw=10,da=a0+(hu(1)<.5?uw*.22:uw*.78),dz=base+.6,dh=21.5;
+    const dw=10,da=SU.units[i].da,dz=base+.6,dh=21.5;
     if(shopExtrasPass){shopExtras(b,c,night,P,a0,a1,uw,da,row,scol,ux,uy,nx,ny,mul,hu,open);continue;}
     toneLevel=SHOP_TONES[Math.floor(hu(7)*SHOP_TONES.length)]<<3;worldPolyT(Q(a0,a1,.5,base,base+24),SHOP_COL,mul,T.shopfront,1,64/48,64/24,(b.id%4)*16,0,open?1:.1);toneLevel=0;
     // recessed door near one end of the unit: a dark reveal, then the glazed door in its frame
@@ -5989,8 +5992,12 @@ function renderInterior(dt) {
   const FT = FLOOR_TEX();
   for (const R of I.rooms) { const [tx, d] = FT[R.pattern] || [null, 1]; worldPolyT([{ x: R.x, y: R.y, z: 0 }, { x: R.x + R.w, y: R.y, z: 0 }, { x: R.x + R.w, y: R.y + R.h, z: 0 }, { x: R.x, y: R.y + R.h, z: 0 }], R.floor, shadeN(0, 0, 1), tx, 0, d, d); }
   // the step outside the door, and the way out marked on the floor
-  isoFlatPoly([[I.exit.x - 14, I.D + 2], [I.exit.x + 14, I.D + 2], [I.exit.x + 14, I.D + 16], [I.exit.x - 14, I.D + 16]], '#8d908b', 0);
-  emitLevel = 220; { const b = Math.sin(elapsed * 3) * .8, x = I.exit.x, y = I.D - 8 + b; isoFlatPoly([[x - 5, y - 2], [x, y + 3], [x + 5, y - 2], [x + 5, y + 1], [x, y + 6], [x - 5, y + 1]], '#40be78', .35, 3); } emitLevel = 0;
+  // (v21.25: at every doorway; a, along the wall, o, out through it)
+  for (const e of I.exits) {
+    const Q = (a, o) => [e.x + e.ny * a + e.nx * o, e.y - e.nx * a + e.ny * o];
+    isoFlatPoly([Q(-14, 2), Q(14, 2), Q(14, 16), Q(-14, 16)], '#8d908b', 0);
+    emitLevel = 220; { const b = Math.sin(elapsed * 3) * .8 - 8; isoFlatPoly([Q(-5, b - 2), Q(0, b + 3), Q(5, b - 2), Q(5, b + 1), Q(0, b + 6), Q(-5, b + 1)], '#40be78', .35, 3); } emitLevel = 0;
+  }
   for (const it of I.items) if (it.flat) isoFlatPoly([[it.x, it.y], [it.x + it.w, it.y], [it.x + it.w, it.y + it.h], [it.x, it.y + it.h]], it.c, .3, 2);
   emitLevel = 200;
   for (const L of I.lights) { const pts = []; for (let i = 0; i < 18; i++) { const a = i / 18 * Math.PI * 2; pts.push([L.x + Math.cos(a) * L.r * .55, L.y + Math.sin(a) * L.r * .55]); } isoFlatPoly(pts, `rgba(255,228,176,${(.05 + night * .05).toFixed(3)})`, .45, 3); }
@@ -6159,7 +6166,7 @@ function updateHUD(dt) {
     setText('vehName', I.label); setText('vehSub', cab ? (status.campaign && status.campaign.done.includes('dark-city') ? 'THE RELAY IS STABLE' : 'E · ACCESS THE MUNICIPAL RELAY') : out ? 'E OR WALK OUT · LEAVE' : 'WASD TO WALK · OUT BY THE DOOR');
   } else {
     const n = nearbyVehicle();
-    const door = !n || Math.hypot(n.x - me.x, n.y - me.y) > 30 ? W.doorAt(me.x, me.y, 16, me.z) : null, dk = door && W.interiorKindOf(door);
+    const hit = !n || Math.hypot(n.x - me.x, n.y - me.y) > 30 ? W.doorAtPoint(me.x, me.y, 16, me.z) : null, door = hit && hit.b, dk = hit && W.doorKind(hit.b, hit.door);
     if (door) { setText('vehName', (W.INTERIOR_KINDS[dk]?.label || 'BUILDING')); setText('vehSub', 'E · GO INSIDE'); }
     else if (n) { setText('vehName', n.sale && !n.owned ? 'FOR SALE' : 'VEHICLE NEARBY'); setText('vehSub', n.sale && !n.owned ? `E · TEST DRIVE ${TYPES[n.type].label.toUpperCase()} · $${n.sale}` : `E · ${n.ai || n.occupied ? 'JACK' : 'ENTER'} ${n.police ? 'POLICE ' : ''}${TYPES[n.type].label.toUpperCase()}`); }
     else { setText('vehName', 'ON FOOT'); setText('vehSub', 'PEDESTRIAN · EXPLORE'); }

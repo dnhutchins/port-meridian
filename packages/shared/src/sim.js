@@ -278,7 +278,7 @@ export function createSim(opts = {}) {
     let total = 0; for (const c of P.cmds) total += c.dt;
     while (total > 1 && P.cmds.length) { const c = P.cmds.shift(); total -= c.dt; P.ack = c.q; }
   }
-  function outOfDoor(P) { const I = P.inside?.I; if (I && P.iy > I.D + 2 && Math.abs(P.ix - I.exit.x) < I.exit.w / 2 + 4) leaveBuilding(P); }
+  function outOfDoor(P) { const I = P.inside?.I; if (!I) return; const k = W.exitOut(I, P.ix, P.iy, 4); if (k >= 0) leaveBuilding(P, k); }
   function processPlayer(P, dt) {
     const hooks = hooksFor(P);
     if (offline) { for (const c of P.cmds) { stepPlayer(P, c, c.dt, hooks); P.ack = c.q; } P.cmds.length = 0; outOfDoor(P); return; }
@@ -417,8 +417,8 @@ export function createSim(opts = {}) {
       return;
     }
     if (P.inside) { insideInteract(P); return; }
-    const door = W.doorAt(P.x, P.y, 16, P.z), v = nearestVehicle(P);
-    if (door && (!v || Math.hypot(v.x - P.x, v.y - P.y) > 30)) { enterBuilding(P, door); return; }
+    const door = W.doorAtPoint(P.x, P.y, 16, P.z), v = nearestVehicle(P);
+    if (door && (!v || Math.hypot(v.x - P.x, v.y - P.y) > 30)) { enterBuilding(P, door.b, door.door); return; }
     if (!v) { toast(P, 'No vehicle nearby.'); return; }
     if (!v.ai && Math.abs(v.speed) > 25) { toast(P, 'Wait for the vehicle to stop.'); return; }
     const jacked = !!v.ai;
@@ -851,11 +851,13 @@ export function createSim(opts = {}) {
   // Any building with a way in: E at its door takes you inside its own generated rooms (the same
   // ones every time, for everyone). Your place in the world stays just inside the door; you walk
   // the floor in P.ix/P.iy. Walk back out of the door (or press E by it) to leave.
-  function enterBuilding(P, b) {
-    const I = W.interiorFor(b); if (!I) return;
-    const post = W.doorPost(b);
-    P.inside = { id: b.id, b, I }; P.x = post.inX; P.y = post.inY; P.vx = P.vy = 0;
-    P.ix = I.spawn.x; P.iy = I.spawn.y; P.ia = I.spawn.a; P.ivx = P.ivy = 0; hop(P);
+  // (v21.25) A shop unit's inside is its door's; a building of one business has a doorway inside for
+  // each of its doors: you come in at the one you used, and leave by whichever you walk out of.
+  function enterBuilding(P, b, d = W.doorsOf(b)[0]) {
+    const I = W.interiorFor(b, d); if (!I) return;
+    const post = W.doorPost(b, d), k = Math.max(0, I.outDoors.findIndex(q => q.id === d.id)), e = I.exits[I.doorExit[k] ?? 0];
+    P.inside = { id: b.id, key: I.key, b, I }; P.x = post.inX; P.y = post.inY; P.vx = P.vy = 0;
+    P.ix = e.spawn.x; P.iy = e.spawn.y; P.ia = e.spawn.a; P.ivx = P.ivy = 0; hop(P);
     toast(P, b === relayBuilding() ? `${I.label} · The municipal relay is somewhere in the back rooms.` : `${I.label} · Walk out the door to leave.`);
   }
   // ---- consoles: a terminal in a building that opens a challenge on the player's screen. The client
@@ -977,13 +979,13 @@ export function createSim(opts = {}) {
     }
   }
 
-  function leaveBuilding(P) {
-    const b = P.inside.b, post = W.doorPost(b);
+  function leaveBuilding(P, k = 0) {
+    const b = P.inside.b, I = P.inside.I, post = W.doorPost(b, W.exitDoor(I, k));
     P.inside = null; P.x = post.x; P.y = post.y; P.a = post.a; P.vx = P.vy = 0; hop(P);
   }
   function insideInteract(P) {
     const I = P.inside.I;
-    if (W.atExit(I, P.ix, P.iy)) { leaveBuilding(P); return; }
+    { const k = W.exitAt(I, P.ix, P.iy); if (k >= 0) { leaveBuilding(P, k); return; } }
     if (consoleNear(P)) { openConsole(P); return; }
     toast(P, 'The way out is the door you came in by.');
   }

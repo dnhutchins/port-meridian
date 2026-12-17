@@ -11,7 +11,7 @@
 // Units stream in around players and are forgotten again when nobody is near.
 import { CITY_LAYOUT_SCALE, hashSeed, normalizeCitySeed } from './index.js';
 import { PARCELS, site, siteRect, frontFrom, farmExtras } from './parcels.js';
-import { genInterior, INTERIOR_KINDS, atExit, atTill } from './interiors.js';
+import { genInterior, INTERIOR_KINDS, atExit, atTill, exitAt, exitOut } from './interiors.js';
 
 export const WORLD_LIMIT = 3e6;                       // ±300 km in each direction
 const CITY_SCALE = CITY_LAYOUT_SCALE;
@@ -2845,14 +2845,18 @@ function addParking(R,fr,o={}){
   const rows=[];for(let d=10;d+SD<=dep-8;){rows.push({d,face:1});d+=SD;if(d+aisle+SD<=dep-8){d+=aisle;rows.push({d,face:-1});d+=SD;}else break;}
   for(const row of rows)for(let u=14;u+SW<=len-14;u+=SW){
     const cu=u+SW/2,cd=row.d+SD/2,x=alongX?R.x+cu:R.x+cd,y=alongX?R.y+cd:R.y+cu,a=alongX?(row.face>0?Math.PI/2:-Math.PI/2):(row.face>0?0:Math.PI);
-    L.stalls.push({x,y,a,alongX});
+    L.stalls.push({x,y,a,alongX,face:row.face});
   }
   const occ=o.occ??.45;
   for(const st of L.stalls){
     if(PARKED_FILL>=PARKED_MAX||fr()>occ)continue;
     const kind=o.trucks&&fr()<.45?(fr()<.5?'truck':'van'):['compact','compact','sport','pickup','van','compact'][Math.floor(fr()*6)];
     if(kind==='truck'&&!o.trucks)continue;
-    const c=parkCar(kind,st.x,st.y,st.a+(fr()<.5?0:Math.PI)+(fr()-.5)*.06,kind==='truck'?null:PAINT[Math.floor(fr()*PAINT.length)],o.sale?{lot:true,sale:1}:{lot:true});
+    // (v21.25) a car longer than its bay (a pickup, a van: their models are a unit longer than here)
+    // stands forward into the aisle by its overhang and 15 cm (the same 0.45 m for both, so two side by
+    // side stay in line), so its back stays in its own bay, clear of the row parked back to back with it
+    const len=TYPES[kind].length+1,over=len>SD?Math.max(4.5,(len-SD)/2+1.5):0,sx=st.alongX?0:st.face*over,sy=st.alongX?st.face*over:0;
+    const c=parkCar(kind,st.x+sx,st.y+sy,st.a+(fr()<.5?0:Math.PI)+(fr()-.5)*.06,kind==='truck'?null:PAINT[Math.floor(fr()*PAINT.length)],o.sale?{lot:true,sale:1}:{lot:true});
     st.car=c.pk;PARKED_FILL++;
   }
   const n=Math.max(1,Math.round(R.w*R.h/26000));
@@ -3940,19 +3944,53 @@ export function interiorKindOf(b){
   return b._ik=ik;
 }
 const isShopFront=b=>isShop(b)||!!(b.shop&&shopSides(b));
-// The way in within reach of (x,y) for a person at height z: a shop anywhere along its front, any
-// other building at its door.
-export function doorAt(x,y,reach=16,z){
-  let best=null,bd=reach;
+// ---- doors (v21.25) -------------------------------------------------------------------------------
+// A shopfront wall as the client draws it (shopfront in game.js, which takes its units from here):
+// corner to corner less the near chamfer, walked round the building, so "along" runs the same way
+// on every side; split into units of 6.4-8.4 m (a terrace's own count), each with a door near one end.
+export function shopWall(b,si){
+  const{x,y,w,h}=b,k=Math.max(2,Math.min(5.5,Math.min(w,h)*.03)),S=[[x+k,y,x+w-k,y],[x+w-k,y+h,x+k,y+h],[x,y+h-k,x,y+k],[x+w,y+k,x+w,y+h-k]][si];
+  const wl=Math.hypot(S[2]-S[0],S[3]-S[1])||1;
+  return{x0:S[0],y0:S[1],ux:(S[2]-S[0])/wl,uy:(S[3]-S[1])/wl,nx:SIDE_N[si][0],ny:SIDE_N[si][1],wl};
+}
+export function shopUnits(b,si,wl){
+  const n=b.units>1&&b.fill?b.units:Math.max(1,Math.min(8,Math.round(wl/(64+hash3(b.id,7+si,173)*20)))),uw=wl/n,units=[];
+  for(let i=0;i<n;i++){const a0=i*uw;units.push({i,a0,a1:a0+uw,da:a0+(hash3(b.id,i*13+1+si*101,177)<.5?uw*.22:uw*.78)});}
+  return{n,uw,units};
+}
+// A building that is one business (a mall, a big store, a bank, a diner, a gas station shop, the
+// city hall) is one inside whatever door you use; a row of shop units is a shop behind each door.
+const oneBusiness=b=>!!(b.mall||b.bank||b.hall||b.gasShop||b.model==='diner'||(b.store&&b.units===undefined));
+export const splitsIntoUnits=b=>!oneBusiness(b)&&!!(b.shop&&shopSides(b));
+// A building's doors, worked out from the building itself (nothing is listed ahead): the door at
+// entranceOf, and on each shopfront wall every unit's door. A door: (x,y) on the wall, (nx,ny) out
+// of it, si its wall, i its unit (-1: the main door), id (its name within the building).
+export function doorsOf(b){
+  if(b._doors)return b._doors;
+  const S=interiorKindOf(b)?shopSides(b):null,out=[];
+  const E=entranceOf(b),main={x:E.x,y:E.y,nx:E.nx,ny:E.ny,si:E.si,i:-1,id:'m'};
+  if(!S||oneBusiness(b))out.push(main);
+  if(S)for(let si=0;si<4;si++){if(!S[si])continue;const Wl=shopWall(b,si);
+    for(const u of shopUnits(b,si,Wl.wl).units)out.push({x:Wl.x0+Wl.ux*u.da,y:Wl.y0+Wl.uy*u.da,nx:Wl.nx,ny:Wl.ny,si,i:u.i,id:si+':'+u.i,unit:u});}
+  return b._doors=out;
+}
+// the door of b nearest a point
+export function doorNear(b,x,y){let best=null,bd=Infinity;for(const d of doorsOf(b)){const dd=Math.hypot(d.x-x,d.y-y);if(dd<bd){bd=dd;best=d;}}return best;}
+// The way in within reach of (x,y) for a person at height z: { b, door }. A shop without units
+// (a gas station shop, a diner, a store) anywhere along its front; any other building at a door.
+export function doorAtPoint(x,y,reach=16,z){
+  let best=null,bd=reach,bestDoor=null;
   buildingsNear(x,y,240,b=>{
     if(!interiorKindOf(b))return;
     if(z!==undefined&&Math.abs(z-b.base)>12)return;
-    const d=isShopFront(b)?shopDoor(b,x,y):entranceOf(b),dd=Math.hypot(d.x-x,d.y-y);
-    if(dd<bd){bd=dd;best=b;}
+    if(isShop(b)&&!shopSides(b)){const d=shopDoor(b,x,y),dd=Math.hypot(d.x-x,d.y-y);if(dd<bd){bd=dd;best=b;bestDoor=doorsOf(b)[0];}return;}
+    for(const d of doorsOf(b)){const dd=Math.hypot(d.x-x,d.y-y);if(dd<bd){bd=dd;best=b;bestDoor=d;}}
   });
-  return best;
+  return best?{b:best,door:bestDoor}:null;
 }
-// A building's inside, built once and kept (keyed by its id) for as long as this world stands.
+export function doorAt(x,y,reach=16,z){const h=doorAtPoint(x,y,reach,z);return h?h.b:null;}
+// A building's inside, built once and kept (keyed by building, and by door for a shop unit) for as
+// long as this world stands.
 const INTERIORS=new Map();
 // (v21.0) The Blackout's municipal relay: one downtown office near the spawn, picked by the seed,
 // whose back rooms hold a network cabinet. It is a fixed fact of the world, not an option of the
@@ -3969,24 +4007,62 @@ export function relaySite(){
   for(const b of [...down.slice(k),...down.slice(0,k),...rest])if(genOf(b,'relay').utilityCloset){RELAY=b;break;}
   return RELAY;
 }
+// Where a door of b is on the inside's walls: the wall ('front', 'back', 'left', 'right') and how
+// far along it (0..1). The inside's x runs along the front wall the way the world's x (or y) does,
+// its y from the back wall (0) to the front (D), as v20.0 laid it out.
+function exitOfDoor(b,d,frontSi){
+  const fx=frontSi<2,along=fx?(d.x-b.x)/b.w:(d.y-b.y)/b.h,depth=fx?b.h:b.w;
+  if(d.si===frontSi)return{side:'front',t:along};
+  if(d.si===(frontSi^1))return{side:'back',t:along};
+  const dist=frontSi===0?d.y-b.y:frontSi===1?b.y+b.h-d.y:frontSi===2?d.x-b.x:b.x+b.w-d.x;
+  const lowSide=fx?2:0;   // the wall at the low end of the front's axis is the inside's left
+  return{side:d.si===lowSide?'left':'right',t:1-dist/depth};
+}
 function genOf(b,feature){
   const kind=interiorKindOf(b),E=entranceOf(b),along=E.along,depth=E.si<2?b.h:b.w;
-  const I=genInterior({kind,L:along,D:depth,seed:hash3(Math.round(b.x),Math.round(b.y),SEED_NUM)*4294967296,exit:.5+E.shift/along,feature});
-  I.id=b.id;return I;
+  const D=doorsOf(b),spec={kind,L:along,D:depth,seed:hash3(Math.round(b.x),Math.round(b.y),SEED_NUM)*4294967296,exit:.5+E.shift/along,feature};
+  // one business with several doors: a doorway inside for each, where it is outside
+  if(D.length>1)spec.exits=D.map(d=>d.i<0?{side:'front',t:spec.exit}:exitOfDoor(b,d,E.si));
+  const I=genInterior(spec);
+  I.id=b.id;I.key=String(b.id);I.outDoors=D.length>1?D:[D[0]];return I;
 }
-export function interiorFor(b){
-  let I=INTERIORS.get(b.id);if(I)return I;
+// A shop unit's inside comes from its door: the seed is the door's place in the world, its size the
+// unit's width and the building's depth behind it (at most 16 m), its kind the row's (a store row's
+// units are small stores; a shop row's are mostly boutiques, some small stores, by the door's place).
+function unitGen(b,d){
+  const u=d.unit,depth=d.si<2?b.h:b.w,h=hash3(Math.round(d.x),Math.round(d.y),SEED_NUM);
+  const kind=doorKind(b,d);
+  // the unit's own x runs as the wall is walked, so its door is where it is outside
+  const I=genInterior({kind,L:u.a1-u.a0,D:Math.min(depth,160),seed:h*4294967296,exit:(u.da-u.a0)/(u.a1-u.a0),unit:true});
+  I.id=b.id;I.key=b.id+':'+d.id;I.outDoors=[d];return I;
+}
+// what is behind a door, for the prompt at it (a shop unit's kind without building its inside)
+export function doorKind(b,d){return splitsIntoUnits(b)&&d&&d.unit?(b.store||hash3(Math.round(d.x),Math.round(d.y),SEED_NUM^0x5a5a)<.2?'store':'boutique'):interiorKindOf(b);}
+export function interiorKey(b,d){return splitsIntoUnits(b)&&d&&d.unit?b.id+':'+d.id:String(b.id);}
+// The inside behind door d of b (d left out: its first door, the main one where it has one).
+export function interiorFor(b,d){
   const kind=interiorKindOf(b);if(!kind)return null;
-  I=genOf(b,kind==='office'&&relaySite()===b?'relay':null);
+  if(!d)d=doorsOf(b)[0];
+  const unit=splitsIntoUnits(b)&&d&&d.unit,key=unit?b.id+':'+d.id:String(b.id);
+  let I=INTERIORS.get(key);if(I)return I;
+  I=unit?unitGen(b,d):genOf(b,kind==='office'&&relaySite()===b?'relay':null);
   if(INTERIORS.size>400)INTERIORS.delete(INTERIORS.keys().next().value);
-  INTERIORS.set(b.id,I);return I;
+  INTERIORS.set(key,I);return I;
 }
 // a building by its id, near a point (where its door is)
 export function buildingById(id,x,y){let out=null;buildingsNear(x,y,400,b=>{if(b.id===id)out=b;});return out;}
-// Where you stand outside the door, facing out, when you leave (and where you're kept, a step in
-// from the doorway, while you're inside).
-export function doorPost(b){const E=entranceOf(b);return{x:E.x+E.nx*10,y:E.y+E.ny*10,a:Math.atan2(E.ny,E.nx),inX:E.x-E.nx*6,inY:E.y-E.ny*6};}
-export { INTERIOR_KINDS, atExit, atTill };
+// Where you stand outside a door, facing out, when you leave (and where you're kept, a step in from
+// the doorway, while you're inside). d left out: the main door.
+export function doorPost(b,d){
+  if(!d){const E=entranceOf(b);d={x:E.x,y:E.y,nx:E.nx,ny:E.ny};}
+  return{x:d.x+d.nx*10,y:d.y+d.ny*10,a:Math.atan2(d.ny,d.nx),inX:d.x-d.nx*6,inY:d.y-d.ny*6};
+}
+// The door a player inside came in by, from the building and where they are kept (P.x, P.y): the
+// server sends no more than that, and client and server work it out the same way.
+export function doorInside(b,x,y){return doorNear(b,x,y);}
+// the door outside that doorway k of an inside leads out of (the first that maps to it)
+export function exitDoor(I,k){const j=I.doorExit.indexOf(k);return I.outDoors[j>=0?j:0];}
+export { INTERIOR_KINDS, atExit, atTill, exitAt, exitOut };
 export function nearestYard(x,y){const L=nearestLayout(x,y,L=>L.yard);return L?L.yard:null;}
 export function layouts(){return LAYOUTS;}
 

@@ -64,9 +64,9 @@ npm run check                   # shared, client and server tests
 - **No real brands and no copyrighted characters** in names, models or art.
 - **Determinism:** nothing in `packages/shared` may depend on time, random numbers without the seed, or the order chunks are built in. The shared tests enforce this.
 
-## State at v21.24
+## State at v21.25
 
-- Protocol 45, generator 34.
+- Protocol 46, generator 35.
 - The deployed site may run an older version than `main`; it only changes when its images are rebuilt.
 - Story so far: the blackout start, restore-power missions, the relay puzzle, Harold and the Society of Watt (v21.2). Lessons and turn-based combat are on hold behind the detail work.
 - The seven generated vehicles are lofted, modern bodies (v21.9); their look is tuned in the `LOFT` table and `loftBody` in `dev-tools/make-models.mjs` (the trucks' cabs through `cabLoft`, their box and deck in `boxTruck` and `towTruck`), and judged from `dev-tools/model-shots.mjs`.
@@ -78,4 +78,5 @@ npm run check                   # shared, client and server tests
 - A building mesh's one-sided polygons (awnings, rake boards) decide their side once per polygon from `aSide`, the plane's offset packed with each vertex (v21.15). A vertex the MESH_OBJ shader hides goes behind the camera, so anything the shader decides per vertex must come out the same at every corner of a polygon, or the polygon is drawn as a sheet out to the middle of the screen (`one-sided.test.mjs`). Since v21.22 the pixel shader also drops any triangle with a hidden corner (`OBJ_CUT`): an RTX 3080 Ti split triangles even from identical inputs. Keep both.
 - Near walls between the windows (v21.23): the shader draws brick courses (true size), siding lips and fine grain (`dStone`, `dWood`, `dMetal`, within 25 m) only where `WALL` in textures.js says a facade texture is plain wall. A change to a facade texture's windows, sills, lintels, trim or shutters must change `WALL` too (`wall-detail.test.mjs` checks). The brick texture holds only the wall's tone; the courses come from the shader. Switches: `__pm.wallDetail` (grain), `__pm.wallJoints` (courses, for timing).
 - Facade windows and wall height (v21.24): where a wall's top cuts a row of windows, the wall above it is plain (`windowLine` in textures.js, used by the near split and the far shader; the `facade*Plain` layers). A change to a facade texture's rows changes it through `WALL` (`facade-line.test.mjs`). Towers have an entrance porch (`towerEntrance`).
-- Next, per `docs/DETAIL-PLAN.md` (order set 2026-12-16): v21.25 one interior per entrance (generator bump), then local lights (v21.26), the sun shadow map (v21.27), then people; the story after that.
+- Doors (v21.25): a building's doors are worked out from it, never listed (`doorsOf`, `doorAtPoint`, `doorInside` in world.js). A row of shop units has an inside per door, seeded by the door's place (`interiorFor(b, door)`, keyed `id:side:unit`); a single business with several doors has one inside with a doorway for each (`exits`, `doorExit` in interiors.js, `outDoors` the doors outside — `doors` is the inside's own; `settleExits` slides one that lands somewhere unreachable). The client draws shopfront units from `shopUnits`, so drawn doors and ways in agree. Who is behind which door is worked out from the place a player is kept (sent as before), the same way on client and server. A one-door building's inside must stay as it was (`doors.test.mjs`).
+- Next, per `docs/DETAIL-PLAN.md` (order set 2026-12-16): local lights (v21.26), the sun shadow map (v21.27), then people; the story after that.
