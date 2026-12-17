@@ -549,7 +549,7 @@ Not lights in this release: lit windows, signs and shopfronts (hundreds in a str
 - **Pools** follow the grid (`gridK`) and fade out between 60 and 80 m from the camera when the lights are on.
 - **Rooms** start from 62% of the old indoor light and add their ceiling lamps (a cone pointing down, edge 77 degrees).
 
-## Step 7, second release: a sun shadow map (v21.27, proposed)
+## Step 7, second release: a sun shadow map (v21.27)
 
 The outline is in "Step 7 (proposed)" above (decided 2026-12-16: one 150 m map, the flat shapes beyond it). This section turns it into a build plan against the code as it is after v21.26.
 
@@ -574,11 +574,21 @@ The outline is in "Step 7 (proposed)" above (decided 2026-12-16: one 150 m map, 
 - **Picture:** day shots before and after at noon and late afternoon: a car in a tower's shadow, the street side of an alley, a person on a pavement, a tree on a wall, a building's own setbacks; night shots must stay within 0.1% of pixels (no shadow pass at night). The distant view must stay within 0.1%.
 - **Tests:** the `SHADOW` programs share the hide tests; the flat shapes are off inside the map and on outside it; no pass at night or under heavy cloud.
 
-### v21.27: decisions to make
+### v21.27: decisions (2026-12-17)
 
-1. **Deep windows in the shadow pass:** draw the same deep walls as the main pass (recommended: the hide tests stay identical, so no gaps where the shadow pass and the picture disagree; the cost is in the kept part, drawn a few times a second), or the flat wall (cheaper, but its plane sits in front of the recessed glass).
-2. **Kept part:** buildings, ground and trees in a kept map re-drawn a few times a second (recommended), or every caster every frame (simpler, twice the triangles each frame).
-3. **Range:** 150 m as decided, or wider now that local lights reach 120 m (a 200 m map at 2048 is about 10 cm a texel).
+1. **Deep windows in the shadow pass:** the same deep walls as the picture (the hide tests stay identical).
+2. **Kept part:** buildings and trees in a kept map, redrawn when needed; what moves every frame.
+3. **Range:** 150 m.
+
+### As built (v21.27)
+
+- **The projection** is oblique, not a camera looking down the sun: a point is slid along `shadowDir` (the flat shadows' own direction, the sun's height taken as at least 11.5 degrees) onto the ground plane, and its height is its depth (higher is nearer the sun). So the map is exactly 150 m square on the ground whatever the sun's height (7.3 cm a texel), and its shadows point exactly where the flat ones beyond it do. `shClip` in each vertex shader; the look-up (`sunVis`) is the same formula.
+- **Darkness:** a surface facing the sun in shadow is darkened exactly as the flat shadows darken the ground (36% toward their blue-grey at full strength, faded by the sun's height and cloud as they are), scaled by how squarely it faces the sun; one turned away is untouched. Taking away "the sun's share" of the light instead (as proposed) was right at noon but hardly showed at 5 pm, where the game's ground gets little direct sun, and left a seam at the map's edge.
+- **Buildings cast whole, glass included:** a building is hollow behind its windows, and with its glass left out the sun shone through the windows of one wall and out of the other's, in patches on the street. Vehicles' glass and the frame's see-through polygons still don't cast.
+- **The kept part** is redrawn when the camera has moved 5 m, the map's centre (45 m ahead) 10 m or the sun a texel at 50 m, at most four times a second unless the centre is 30 m off; and at once when the set of building meshes that can shadow the map changes (one loaded or dropped: a fingerprint over them, `SHK.meshes`), or the buildings drawn the old way do. Buildings out of view whose shadow may reach the map are queued for the shadow pass only (`objShadow`).
+- **Against acne:** the look-up point is moved 1.5 texels along the surface's normal and 4 cm up; the pass uses a slope-scaled polygon offset. Four comparison samples, 0.6 texel apart.
+- **Flat shapes** (building shadows, the hulls under vehicles and poles, trees' blobs) fade out where the map covers (`shCov`) and stay beyond it.
+- **Switches:** `__pm.sunShadows`; `__pm.shadowMap` shows each pixel's shadow alone (white lit, black full shadow) rather than the map in a corner; `__pm.shadowInfo`.
 
 ## How each step is checked
 

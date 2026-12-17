@@ -5055,7 +5055,7 @@ function bldMeshCheck(){
   return out;
 }
 function drawBuildingChunks(c,lit,tNow){
-  const R=Math.max(DRAW_FAR,farReach),todo=[],hide=[],ok=B=>B&&B.done;
+  const R=Math.max(DRAW_FAR,farReach),todo=[],hide=[],ok=B=>B&&B.done,SHW=glFrame.shadow;let shH=7;
   for(const L of BLD_UNITS.values())for(const C of L){
     const dmin=Math.hypot(Math.max(C.x-c.x,0,c.x-C.x-CHUNK),Math.max(C.y-c.y,0,c.y-C.y-CHUNK));
     if(C.near&&dmin>BLD_NEAR_KEEP)bldDrop(C,'near');
@@ -5065,7 +5065,14 @@ function drawBuildingChunks(c,lit,tNow){
     const wantFar=dmin<DRAW_FAR+C.rad,wantNear=dmin<BLD_NEAR;
     if(wantFar&&!ok(C.far))todo.push([C,'far']);
     if(wantNear&&!ok(C.near))todo.push([C,'near']);
-    if(!C.view)continue;
+    // (v21.27) the meshes that may shadow the sun's map, in view or not: a change in them redraws its kept part at once
+    const shR=SHW&&wantFar&&ok(C.far)&&(dmin>=1500||ok(C.near))&&shadowReaches(C);
+    if(shR){shH=shH*31+meshSerial(C.far.mesh)|0;if(dmin<1500)shH=shH*31+meshSerial(C.near.mesh)|0;}
+    if(!C.view){
+      // out of view, but its shadow may fall in it
+      if(shR){const uf=unitFade(C.u,tNow);if(C.far.mesh)GLR.objShadow(C.far.mesh,lit,DRAW_FAR,uf);if(dmin<1500&&C.near.mesh)GLR.objShadow(C.near.mesh,lit,DRAW_FAR,uf);}
+      continue;
+    }
     for(const b of C.cpu)drawBuildingAt(b,c,lit,tNow,false);
     // drawn from meshes only when it has all the detail it shows (near detail within 1500)
     const ready=!wantFar||ok(C.far)&&(dmin>=1500||ok(C.near));
@@ -5083,6 +5090,7 @@ function drawBuildingChunks(c,lit,tNow){
     }
   }
   GLR.objHide(hide);
+  if(SHW&&shH!==SHK.meshes){SHK.meshes=shH;SHW.redraw=true;}
   bldTodo=todo.length;
   if(todo.length){
     const pri=([C,w])=>C.dmin+(C.view?0:20000)+(w==='near'?0:300);
@@ -5222,6 +5230,38 @@ function setupFrameLighting(){
     // finishing pass: the far softening in CSS pixels; heat shimmer only with the sun well up in clear air
     post:{aa:postPref!=='off',ao:postPref==='on'?.8*(1-.4*smooth01((env.night-.2)/.5)):0,aoR:55,edge:postPref==='on'?.5:0,shapeFar:2500,debug:postDebug,blur:postPref==='on'?1.1*(1-.5*smooth01((env.night-.2)/.5)):0,near:4000,far:30000,
       shim:postPref==='on'?.35*smooth01((env.sunDir[2]-.12)/.35)*(1-wx.fog)*(1-wx.rain)*(1-wx.storm):0}};
+}
+// ---- (v21.27) the sun's shadow map (gl-renderer.js shadowPass): 150 m square on the ground, centred 45 m ahead of
+// the camera. A point is slid along shadowDir onto the ground plane, the way the flat shadows are laid, so the map is
+// that square however low the sun; its centre is snapped to whole texels so edges don't crawl. The kept part (buildings
+// and trees) is drawn again when the camera has moved 5 m, the centre 10 m or the sun a texel at 50 m (at most four
+// times a second unless the centre is 30 m off). Off at night, inside and when cloud has taken the shadows.
+const SH_HALF=750,SH_N=2048,SH_TX=SH_HALF*2/SH_N,SH_AHEAD=450,SH_LO=800,SH_HI=3600;
+let sunShadowsOn=true;
+const SHK={at:-1e9,x:1e12,y:1e12,ax:0,ay:0,az:0,gx:0,gy:0,dx:0,dy:0,dl:0,n:0,meshes:0};
+let meshSerialN=0;const meshSerial=M=>M?M._ser||(M._ser=++meshSerialN):0;
+function shadowNeedsRedraw(c,ax,ay,now){
+  const moved=Math.hypot(c.x-SHK.x,c.y-SHK.y),off=Math.hypot(ax-SHK.ax,ay-SHK.ay),turned=Math.hypot(shadowDir.x-SHK.dx,shadowDir.y-SHK.dy);
+  if(off>300)return true;
+  if(now-SHK.at<.25)return false;
+  return moved>50||off>100||turned*500>SH_TX;
+}
+function shadowSetup(c){
+  glFrame.shadow=null;
+  if(!sunShadowsOn||!GLR||!GLR.shadowsOK||shadowDir.k<.03)return;
+  const now=performance.now()/1000,ax=c.x+c.cos*SH_AHEAD,ay=c.y+c.sin*SH_AHEAD,redraw=shadowNeedsRedraw(c,ax,ay,now);
+  if(redraw){
+    const az=terrainHeight(ax,ay);
+    Object.assign(SHK,{at:now,x:c.x,y:c.y,ax,ay,az,dx:shadowDir.x,dy:shadowDir.y,dl:Math.hypot(shadowDir.x,shadowDir.y),
+      gx:Math.round((ax+shadowDir.x*az)/SH_TX)*SH_TX,gy:Math.round((ay+shadowDir.y*az)/SH_TX)*SH_TX,n:SHK.n+1});
+  }
+  // what the shaders get is relative to the camera (worked out here in double precision)
+  glFrame.shadow={redraw,d:[SHK.dx,SHK.dy],half:SH_HALF,g:[SHK.gx-(c.x+SHK.dx*c.z),SHK.gy-(c.y+SHK.dy*c.z)],lo:SHK.az-SH_LO-c.z,inv:1/(SH_LO+SH_HI),
+    k:.36*shadowDir.k,nOff:SH_TX*1.5,lift:.4};   // k: drawBuildingShadows' strength
+}
+// could a chunk's buildings shadow the map? (its reach toward the sun: its top above the map's ground, along shadowDir)
+function shadowReaches(C){
+  return Math.hypot(C.x+CHUNK/2-SHK.ax,C.y+CHUNK/2-SHK.ay)<SH_HALF*1.42+CHUNK*.71+C.rad+Math.max(0,C.top-SHK.az)*SHK.dl;
 }
 // a world point, or a direction (sky), on screen through the pitched camera ({x,y,d}; d ≤ 0 behind)
 function proj3(x,y,z){const c=activeCamera,dx=x-c.x,dy=y-c.y,dh=dx*c.cos+dy*c.sin,u=z-c.z,d=dh*fPC+u*fPS;return{x:cw/2+(-dx*c.sin+dy*c.cos)*frameFocal/d,y:frameCenter-(u*fPC-dh*fPS)*frameFocal/d,d};}
@@ -6128,7 +6168,7 @@ function render(dt) {
     // pitched steeply the view takes in ground beside and behind the camera too: widen the culling
     frameBack = Math.abs(fPS) > .35 ? (Math.abs(fPS) - .35) * 2.2 * (Math.max(0, c.z - terrainHeight(c.x, c.y)) + 300) : 0;
     frustumK = (cw * .5 / frameFocal) * 1.12 / Math.max(.3, fPC) + .08; }
-  ensureDepthFrame(); setupFrameLighting();
+  ensureDepthFrame(); setupFrameLighting(); shadowSetup(c);
   const rolled = Math.abs(c.roll) > .002;
   if (rolled) { ctx.save(); ctx.translate(cw / 2, ch / 2); ctx.rotate(c.roll * .8); const sc = 1 + Math.abs(c.roll) * .9; ctx.scale(sc, sc); ctx.translate(-cw / 2, -ch / 2); }
   drawSky(c);
@@ -7127,6 +7167,7 @@ window.__pm = { meshCheck: bldMeshCheck, meshAudit: bldMeshAudit, meshRewire: ()
   // the building the camera is by, 4 no one-sided faces, 8 no fading, 16 hidden corners bright green (a triangle split
   // between hidden and shown corners shows green), 64 the far program, 128 the near program; 256 the programs before
   // v21.22, which draw a triangle with hidden corners as a sheet (since v21.22 such a triangle is dropped)
+  get sunShadows() { return sunShadowsOn; }, set sunShadows(v) { sunShadowsOn = !!v; }, get shadowMap() { return GLR ? GLR.shadowDebug : 0; }, set shadowMap(v) { if (GLR) GLR.shadowDebug = v; }, get shadowInfo() { return GLR ? { ...GLR.shadowInfo, centres: SHK.n } : null; },
   get localLights() { return localLightsOn; }, set localLights(v) { localLightsOn = !!v; }, get lightGrid() { return lightGridDbg; }, set lightGrid(v) { lightGridDbg = +v || 0; }, get lights() { return LL_LIST.length; }, get glowColours() { return [...GLOW_COL]; }, get lightData() { return { list: LL_LIST.slice(), out: { n: LL_OUT.n, ox: LL_OUT.ox, oy: LL_OUT.oy, ll: Array.from(LL_OUT.ll), grid: Array.from(LL_OUT.grid) } }; },
   get objDebug() { return GLR ? GLR.objDebug : 0; }, set objDebug(v) { if (GLR) GLR.objDebug = v; }, get paused() { return paused; }, get bldTodo() { return bldTodo; }, get deep() { return deepOn; }, set deep(v) { deepOn = !!v; for (const L of BLD_UNITS.values()) for (const C of L) bldDrop(C); }, get groundDetail() { return GLR.groundDetail; }, set groundDetail(v) { GLR.groundDetail = v; }, get wallDetail() { return GLR.wallDetail; }, set wallDetail(v) { GLR.wallDetail = v; }, get wallJoints() { return GLR.wallJoints; }, set wallJoints(v) { GLR.wallJoints = v; }, get consoleUI() { return consoleUI; }, get waveU() { return waveU; }, get haroldPed() { return haroldPed; }, turnTile, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR.postInfo; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, set meshes(v) { groundMeshes = !!v; }, set farInst(v) { farInst = !!v; }, set treeInst(v) { treeInst = !!v; }, set bldMeshes(v) { bldMeshes = !!v; }, get models() { return modelsOn; }, set models(v) { modelsOn = !!v; }, set door(v) { doorHold = +v || 0; }, get farModels() { return farModels; }, set farModels(v) { farModels = !!v; }, get modelInfo() { return { loaded: Object.keys(MODELS).filter(t => MODELS[t].gpu), far: Object.keys(MODELS).filter(t => MODELS[t].far && MODELS[t].far.gpu), notes: MODEL_NOTES, ...GLR.modelInfo }; }, get bldGPU() { let chunks = 0, far = 0, near = 0, bytes = 0; for (const L of BLD_UNITS.values()) for (const C of L) { chunks++; for (const k of ['far', 'near']) { const B = C[k]; if (B && B.done) { if (k === 'far') far++; else near++; if (B.mesh) bytes += B.mesh.bytes; } } } return { chunks, far, near, pending: bldTodo, mb: +(bytes / 1048576).toFixed(1) }; }, get treeGPU() { const I = GLR.treeInfo; let tiles = 0, packed = 0; for (const L of TREE_UNITS.values()) for (const T of L) { tiles++; if (T.pk) packed++; } return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, trees: I.trees, tiles, packed, pending: treeTodo }; }, get ground() { return { ...GROUND.info, buffers: GLR.meshes.n, drawn: GLR.meshes.drawn, mb: +(GLR.meshes.bytes / 1048576).toFixed(1) }; }, clearGroundWorst() { GROUND.clearWorst(); }, get farGPU() { const I = GLR.instances; return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, blocks: I.blocks, records: FAR_GPU.size }; }, loseContext() { GLR.loseContext(); }, get gfxLost() { return gfxLost; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR.triangles; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return 'gpu'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
 })();

@@ -21,5 +21,6 @@ test('OBJ_CUT (v21.21, the default since v21.22): a triangle with a hidden corne
   assert.match(gl, /obj: \[\['MESH_OBJ', 'MESH_NEAR', 'OBJ_CUT'\], \['MESH_OBJ', 'OBJ_CUT'\], \['MESH_OBJ', 'MESH_NEAR'\], \['MESH_OBJ'\]\]/, 'the dropping programs first');
   assert.match(gl, /#ifdef OBJ_CUT\n {4}vHid=\(hide\|\|ob<=0\.0\)\?1\.0:0\.0;\n#endif/);
   assert.match(gl, /void main\(\)\{\n#ifdef OBJ_CUT\n {2}if\(vHid>0\.0\) discard;\n#endif/);
-  assert.equal((gl.match(/discard;\n#endif/g) || []).length, 1, 'the drop only in the OBJ_CUT build');
+  // the picture's and (v21.27) the shadow pass's: the same triangles go in both
+  assert.equal((gl.match(/discard;\n#endif/g) || []).length, 2, 'the drop only in the OBJ_CUT builds');
 });
