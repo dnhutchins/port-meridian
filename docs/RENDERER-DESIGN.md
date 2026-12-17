@@ -514,6 +514,8 @@ Status: **agreed 2026-12-16 (decisions at the end of this section).** Counts are
 6. **Inside buildings:** the interiors' ceiling lamps use the same lights (an interior is small: up to 32 lamps in the room you're in), replacing their painted pools.
 7. **Off for comparison:** `__pm.localLights` (off: today's picture exactly); `__pm.lightGrid` shows each cell's count of lights as a colour, for checking the grid.
 
+8. **Each town's own glow colour** (asked for 2026-12-16). The haze over a town at night (`drawCityGlow`) is one fixed purple for every town (`GLOW_RGB`). It becomes the average light colour of that town's large buildings: each building's tone (`lightToneOf`, the `TONES` its windows are lit with; a "mixed" building averages its set), weighted by its lit window area (height times perimeter times `litRatio`), over towers and buildings of six floors or more (a village with none uses all of its buildings). The glow is seen out to 14 km but towns are built only out to 6.2 km, so the far worker works each glowing town's colour out once, from the real generator (only the buildings' kind, size and id are needed, not their shapes), and sends back three numbers, kept by the town's key. Until a town's colour arrives its glow is today's purple, and it moves to the new colour over a few seconds. Inside a town, the all-round haze takes the colour of the town you're in. Averaging warm whites, cyan and magenta gives a paler colour than today's purple; the average's saturation is raised to about today's so the glow still reads as coloured (tuned from the night sheet). Checked by a test (a town's colour from its buildings, the same whichever way it is reached) and a night sheet of three towns from the air.
+
 Not lights in this release: lit windows, signs and shopfronts (hundreds in a street; a later release could give a shopfront row one wide light along the walk), tail and brake lamps (too faint to matter on a wall), people's own lights (no flashlight exists).
 
 ### v21.26: costs and how it is checked
@@ -528,6 +530,7 @@ Not lights in this release: lit windows, signs and shopfronts (hundreds in a str
 1. Lights in the list: lamps, headlights and light bars (as above), or shopfronts too in this release?
 2. Interiors' ceiling lamps: in this release (as above), or left painted?
 3. Strength: lamps light a wall about as brightly as their ground pool today (a wall at 2 m reads clearly; at 15 m faintly), headlights a wall ahead out to about 30 m. Tuned from the night sheet.
+4. The town glow: the colour of the large buildings' lights (as above), or of their walls?
 
 ## How each step is checked
 
