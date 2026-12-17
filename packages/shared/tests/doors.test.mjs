@@ -138,3 +138,53 @@ test('parked cars: no two overlap (the models\' sizes, mirrors included)', () =>
   assert.ok(cars.length > 400, `${cars.length} parked cars`);
   assert.deepEqual(bad, []);
 });
+
+// (v21.25) entrances are solid: you walk up the steps, and a tower porch's glass, a bank's columns, a mall's
+// and a house porch's posts stop you; every door can still be walked to from the street and out again
+test('entrances: steps you walk up, porches you cannot walk through, every door still reachable', () => {
+  const withE = all.filter(b => W.entranceParts(b)), kinds = { tower: 0, bank: 0, mall: 0, house: 0 }; let facing = 0;
+  assert.ok(withE.length > 500, `${withE.length} drawn entrances`);
+  for (const b of withE) {
+    const e = W.entranceParts(b), at = (a, o) => ({ x: e.ex + e.ux * a + e.nx * o, y: e.ey + e.uy * a + e.ny * o });
+    for (const k in kinds) if (k === 'tower' ? e.tower : b[k]) kinds[k]++;
+    // standing on the top step at the door; the street side of the steps is the ground
+    const G = (p, z) => { const q = W.playerGround(p.x, p.y, z); return q.g + q.surf; }, top = G(at(0, 2), e.zd);
+    assert.ok(top >= e.zd - .01, `${b.id}: the top step is the sill (or the walk, where it is higher)`);
+    // a straight line from the street to the door is clear for a person, the whole way
+    // (a door facing another building's wall a metre or so away is how some sheds were placed: counted, not this test's)
+    for (let o = e.reach + 14; o >= 10; o -= 2) { const p = at(0, o), z = G(p, e.zd + 2), s2 = W.solidAt(p.x, p.y, 10, 9, z, 6);
+      if (s2 && s2 !== b && Math.hypot(p.x - Math.max(s2.x, Math.min(p.x, s2.x + s2.w)), p.y - Math.max(s2.y, Math.min(p.y, s2.y + s2.h))) < 7.8) { facing++; break; }
+      assert.ok(!s2, `${b.id} (${b.kind}${b.bank ? ' bank' : ''}): clear ${o} out from the door`); }
+    // and each step is a step: never more than 7 (what a person climbs) between neighbours
+    let prev = null; for (let o = e.reach + 6; o >= 0; o -= 1) { const g = G(at(0, o), (prev ?? e.zd) + 3); if (prev !== null) assert.ok(g - prev < 7, `${b.id}: a climbable step`); prev = g; }
+  }
+  assert.ok(kinds.tower > 10 && kinds.bank > 0 && kinds.house > 50, JSON.stringify(kinds));
+  assert.ok(facing < withE.length * .02, `${facing} doors face another building close by`);
+  // a tower porch's glass side stops a person walking at it from beside the porch
+  const t = withE.find(b => W.entranceParts(b).tower), e = W.entranceParts(t), side = { x: e.ex + e.ux * (23 + 8) + e.nx * 8, y: e.ey + e.uy * (23 + 8) + e.ny * 8 };
+  const zz = W.playerGround(side.x, side.y, e.zd).g;
+  assert.ok(!W.solidAt(side.x, side.y, 10, 9, zz, 6), 'beside the porch: free');
+  assert.ok(W.solidAt(side.x - e.ux * 6, side.y - e.uy * 6, 10, 9, zz, 6), 'a step toward its glass side: blocked');
+});
+
+test('entrances: walk up a building\'s steps from the street and in at its door', () => {
+  const sim = createSim({ offline: true, emit: () => {}, random: W.rngFactory(7), campaign: litCity() });
+  const P = sim.addPlayer({ id: 'local', name: 'T' }); if (P.vehicle) { P.vehicle.driver = null; P.vehicle.occupied = false; P.vehicle = null; }
+  let q = 0; const run = (n, c = {}) => { for (let i = 0; i < n; i++) { sim.queueCmds('local', [{ q: ++q, dt: 1 / 30, ...c }]); sim.tick(1 / 30); } };
+  // (the street in front: the walk or the road, where a person stands)
+  const street = e => { const p = { x: e.ex + e.nx * (e.reach + 20), y: e.ey + e.ny * (e.reach + 20) }, q = W.playerGround(p.x, p.y, e.zd); return q.g + q.surf; };
+  // (steps deeper than the 0.8 m a person keeps from a wall: shallower ones you stand in front of)
+  const climb = (b, tower) => { const e = W.entranceParts(b); return e && !!e.tower === tower && W.doorsOf(b).length === 1 && W.interiorKindOf(b) && e.zd - street(e) > 3 && e.reach > 14; };
+  for (const pick of [b => climb(b, false), b => climb(b, true)]) {
+    const b = all.find(pick), e = W.entranceParts(b), s = { x: e.ex + e.nx * (e.reach + 20), y: e.ey + e.ny * (e.reach + 20) };
+    P.x = s.x; P.y = s.y; P.z = undefined; P.vx = P.vy = 0; P.tp++; run(2);
+    const z0 = P.z, h = Math.atan2(-e.ny, -e.nx); let zmax = z0;
+    for (let i = 0; i < 90; i++) { run(1, { f: 1, h }); zmax = Math.max(zmax, P.z); }
+    const o = (P.x - e.ex) * e.nx + (P.y - e.ey) * e.ny;
+    assert.ok(o < 14 && o > 3, `${e.tower ? 'tower' : 'block'}: walked up to the door (${o.toFixed(1)} out)`);
+    assert.ok(P.z > z0 + 1.5 && P.z <= e.zd + .01, `${e.tower ? 'tower' : 'block'}: up the steps (${z0.toFixed(1)} to ${P.z.toFixed(1)}, the sill ${e.zd.toFixed(1)})`);
+    sim.interact('local'); assert.ok(P.inside && P.inside.id === b.id, 'and in');
+    for (let i = 0; i < 90 && P.inside; i++) run(1, { f: -1, h: ISO_H });
+    assert.ok(!P.inside, 'and out again');
+  }
+});

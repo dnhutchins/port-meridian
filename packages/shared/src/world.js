@@ -2103,16 +2103,19 @@ function* buildJointsG(){
       pts.push(...arc);
       const poly=hull(pts).map(q=>P2(q.x,q.y));
       // outer pavement: a ring behind the rounded kerb, as wide as each road's pavement on that side
+      // (v21.25) not at a cul-de-sac's mouth: its ring runs on through it and the street meets the ring's
+      // side, so there is no corner there to kerb (it drew a kerb out into the turning circle)
+      const cul=!!(r.ring||o.ring);
       let ring=null;
       const siA=(so>0)===(J.re===1)?1:0,siB=(so>0)===(J.oe===0)?1:0,wA=walkAt(r,J.re,siA,P),wB=walkAt(o,J.oe,siB,Q);
-      if(arc.length&&(wA||wB)){
+      if(!cul&&arc.length&&(wA||wB)){
         const inn=[],out=[];let ok=true;
         for(const q of arc){const w=wA+(wB-wA)*q.t,ox=C.x+Math.cos(q.an)*(q.rad+w),oy=C.y+Math.sin(q.an)*(q.rad+w);if(onAsphaltExcept(ox,oy,r.index,o.index)){ok=false;break;}inn.push(P2(q.x,q.y));out.push(P2(ox,oy));}
         if(ok)ring={inn,out};
       }
       // inner corner: the two kerb lines cross; pave the corner behind that point
       let miter=null;
-      if(Math.abs(da)>.15&&(kerbed(r,J.re,P)||kerbed(o,J.oe,Q))){
+      if(!cul&&Math.abs(da)>.15&&(kerbed(r,J.re,P)||kerbed(o,J.oe,Q))){
         const NA={x:-so*LA.x,y:-so*LA.y},NB={x:-so*LB.x,y:-so*LB.y};
         const p1={x:P.x+NA.x*hA,y:P.y+NA.y*hA},p2={x:Q.x+NB.x*hB,y:Q.y+NB.y*hB},den=J.ix*J.oy-J.iy*J.ox;
         if(Math.abs(den)>1e-3){
@@ -2552,6 +2555,7 @@ function playerGround(x,y,z){
   const b=roofAt(x,y);
   if(b&&b.deck){const S=deckSurface(b,x,y,z);return{g:S.g,surf:0,roof:S.g>b.base+1?b:null,ceil:S.ceil};}
   if(b&&z>b.top-6)return{g:b.top+1.3,surf:0,roof:b};
+  { const t=stepTop(x,y);if(t!==null){const g=physGround(x,y),sf=surfaceOffset(x,y);if(t>g+sf)return{g:t,surf:0,roof:null,step:true};return{g,surf:sf,roof:null};} }   // (v21.25) up an entrance's steps (above the sidewalk)
   return{g:physGround(x,y),surf:surfaceOffset(x,y),roof:null};
 }
 
@@ -2589,9 +2593,10 @@ function deckBlocked(b,x,y,z,r,big=false){
 // Something solid at (x,y) for a body of half-size hl×hw whose floor is at z: a building
 // below its roofline, or a deck's walls. `margin` is how far below the roof still counts.
 function solidAt(x,y,hl,hw,z,margin=2,big=false){
-  const r=Math.max(hl,hw)*.78,a0=Math.floor((x-r-5)/BGRID),a1=Math.floor((x+r+5)/BGRID),c0=Math.floor((y-r-5)/BGRID),c1=Math.floor((y+r+5)/BGRID);
+  const r=Math.max(hl,hw)*.78,a0=Math.floor((x-r-25)/BGRID),a1=Math.floor((x+r+25)/BGRID),c0=Math.floor((y-r-25)/BGRID),c1=Math.floor((y+r+25)/BGRID);
   for(let gx=a0;gx<=a1;gx++)for(let gy=c0;gy<=c1;gy++){const l=bgrid.get(hkey(gx,gy));if(!l)continue;
-    for(const b of l){if(x<b.x-r-5||x>b.x+b.w+r+5||y<b.y-r-5||y>b.y+b.h+r+5)continue;
+    for(const b of l){if(x<b.x-r-25||x>b.x+b.w+r+25||y<b.y-r-25||y>b.y+b.h+r+25)continue;
+      if(entranceBlocked(b,x,y,r,z,margin))return b;   // (v21.25) a porch's glass, columns, posts
       const cx=clamp(x,b.x,b.x+b.w),cy=clamp(y,b.y,b.y+b.h);if(Math.hypot(x-cx,y-cy)>=r)continue;
       if(b.hollow)continue;   // (a station hall: its walls are the station's)
       if(b.deck?deckBlocked(b,x,y,z,r,big):z<b.top-margin)return b;}}
@@ -3919,6 +3924,47 @@ export function entranceOf(b){
   const si=b.front??0,[nx,ny]=SIDE_N[si],along=si<2?b.w:b.h,nb=Math.max(1,Math.round(along/ENT_BAY1));
   const shift=b.mall||b.bank||nb%2===0?0:(along/nb)*.5*(hash3(b.id,9,71)<.5?-1:1),ux=si<2?1:0,uy=si<2?0:1;
   return{x:(si<2?b.x+b.w/2:(si===2?b.x:b.x+b.w))+ux*shift,y:(si<2?(si===0?b.y:b.y+b.h):b.y+b.h/2)+uy*shift,nx,ny,si,shift,along};
+}
+// (v21.25) A building's entrance as it is drawn (drawEntrance and towerEntrance in game.js take their
+// numbers from here): the steps up to its door, which you walk up, and what stands out from the wall
+// that you can't walk through (a tower's glass porch, a bank's columns, a mall's canopy posts, a
+// house porch's posts). null: none drawn (a garage; a shopfront, which has its own doors).
+// In the entrance's frame a runs along the wall (ux,uy), o out from it (nx,ny), from the door (ex,ey).
+export const TOWER_PORCH={pw:46,po:16,ph:34,dw:20};
+export function entranceParts(b){
+  if(b._entP!==undefined)return b._entP;
+  const si=b.front;if(si===undefined||b.kind==='garage')return b._entP=null;
+  const S=shopSides(b);if(S&&S[si]&&!b.mall&&!b.bank&&!b.store)return b._entP=null;
+  const E=entranceOf(b),[nx,ny]=SIDE_N[si],ux=si<2?1:0,uy=si<2?0:1,zd=b.base+1.4,along=E.along,tower=b.kind==='tower',house=!!b.house;
+  const TP=TOWER_PORCH,start=tower?TP.po:0,g=terrainHeight(E.x+nx*(tower?TP.po+10:14),E.y+ny*(tower?TP.po+10:14)),rise=Math.max(1.6,zd-g);
+  const n=Math.max(tower?1:2,Math.min(8,Math.ceil(rise/1.8))),sh=rise/n;
+  const sw=tower?TP.pw+6:b.bank?Math.min(along*.6,70):b.mall?Math.min(along*.3,80):house?16:22;
+  const solids=[],cols=[],box=(a0,a1,o0,o1,z0,z1)=>{const P=(a,o)=>[E.x+ux*a+nx*o,E.y+uy*a+ny*o],[x0,y0]=P(a0,o0),[x1,y1]=P(a1,o1);solids.push({x:Math.min(x0,x1),y:Math.min(y0,y1),w:Math.abs(x1-x0),h:Math.abs(y1-y0),z0,z1});};
+  if(tower){const hw=TP.pw/2,t=.6;   // the porch's glass sides and front, open at the doors
+    for(const s0 of[-1,1])box(s0*hw-t,s0*hw+t,0,TP.po,zd,zd+TP.ph);
+    box(-hw,-TP.dw/2,TP.po-t,TP.po+t,zd,zd+TP.ph);box(TP.dw/2,hw,TP.po-t,TP.po+t,zd,zd+TP.ph);}
+  else if(b.bank){const cn=Math.max(4,2*Math.round(sw/28));for(let i=0;i<cn;i++){const a=-sw/2+sw*(i+.5)/cn;cols.push(a);box(a-2,a+2,3,7,b.base,b.top-8);}}   // (an even count: the door between two, not behind one)
+  else if(b.mall){for(const a of[-sw/2-5,sw/2+5])box(a-1.2,a+1.2,14.8,17.2,b.base,b.base+19);}
+  else if(house){const pw=9.5+10,po=15;for(const a of[-pw/2+1.2,pw/2-1.2])box(a-.7,a+.7,po-1.9,po-.5,b.base,zd+21+4);}
+  return b._entP={ex:E.x,ey:E.y,nx,ny,ux,uy,si,zd,n,sh,sw,start,tower,solids,cols,reach:start+3*n+2};
+}
+// the top of the entrance step under (x,y), or null (the treads: tread i reaches 3(i+1) out past the
+// porch and is 1.2 wider than the one above it, its top i steps below the door's sill)
+function stepTop(x,y){
+  let best=null;const a0=Math.floor((x-60)/BGRID),a1=Math.floor((x+60)/BGRID),c0=Math.floor((y-60)/BGRID),c1=Math.floor((y+60)/BGRID);
+  for(let gx=a0;gx<=a1;gx++)for(let gy=c0;gy<=c1;gy++){const l=bgrid.get(hkey(gx,gy));if(!l)continue;
+    for(const b of l){if(x<b.x-60||x>b.x+b.w+60||y<b.y-60||y>b.y+b.h+60)continue;const e=entranceParts(b);if(!e)continue;
+      const dx=x-e.ex,dy=y-e.ey,o=dx*e.nx+dy*e.ny,a=Math.abs(dx*e.ux+dy*e.uy);if(o<0||o>=e.reach)continue;
+      const i=Math.max(Math.floor(Math.max(0,o-e.start)/3),Math.ceil((2*a-e.sw)/1.2));if(i<0||i>=e.n)continue;
+      const t=e.zd-Math.max(0,i)*e.sh;if(best===null||t>best)best=t;}}
+  return best;
+}
+// something of an entrance in the way of a body of radius r at (x,y), standing at z (half r: the radius
+// keeps a body clear of walls; between a bank's columns and through a porch's doors a person fits)
+function entranceBlocked(b,x,y,r,z,margin){
+  const e=entranceParts(b);if(!e)return false;r*=.5;
+  for(const s of e.solids){if(z>=s.z1-margin||z<s.z0-8)continue;const cx=clamp(x,s.x,s.x+s.w),cy=clamp(y,s.y,s.y+s.h);if(Math.hypot(x-cx,y-cy)<r)return true;}
+  return false;
 }
 // What a building is inside (null: no way in — tanks, silos, stacks, piers, the station hall,
 // half-built frames, parking decks and the mechanics' workshops, which have their own doors).

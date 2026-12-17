@@ -2008,7 +2008,7 @@ function drawSurfaces(c){
 }
 
 // ---- roads ----------------------------------------------------------------
-const ASPHALT='#3d4447',SIDEWALK='#9ea398',CURB_CAP='#c4c4b8',GUTTER='#5a6265',ASPH_D=64/60,SLAB_D=64/48;
+const ASPHALT='#3d4447',SIDEWALK='#9ea398',CURB_CAP='#c4c4b8',GUTTER='#5a6265',ASPH_D=64/60,SLAB_D=32/22;   // (v21.25) a slab the sidewalk's 2.2 m: square slabs, a joint along the kerb and the back edge
 // Road ribbons. With s0/s1 the texture runs along the road (u) and across it (v),
 // so pavement slabs line up with the kerb; otherwise it is mapped in world x/y.
 // width1/lateral1 (optional) give the far end its own width and offset: a taper.
@@ -2016,7 +2016,7 @@ const ASPHALT='#3d4447',SIDEWALK='#9ea398',CURB_CAP='#c4c4b8',GUTTER='#5a6265',A
 // the height a road strip is laid at: the land, or for an interstate on a bridge its deck
 let RH=terrainHeight,deckDir;
 const deckH=(x,y)=>{const t=terrainHeight(x,y),d=W.istDeckZ(x,y,deckDir);return d!==null&&d>t?d:t;};
-function roadStrip(a,b,width,offset,color,depthBias=0,lateral=0,crossfall=0,tex=null,dens=0,s0,s1,width1=width,lateral1=lateral,na=null,nb=null){
+function roadStrip(a,b,width,offset,color,depthBias=0,lateral=0,crossfall=0,tex=null,dens=0,s0,s1,width1=width,lateral1=lateral,na=null,nb=null,kerb=null){
   const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);if(len<.01||(width<=0&&width1<=0))return;
   const nx=na?na.x:-dy/len,ny=na?na.y:dx/len,mx=nb?nb.x:nx,my=nb?nb.y:ny,o=lateral+width*.5,i=lateral-width*.5,o1=lateral1+width1*.5,i1=lateral1-width1*.5;
   const x0=a.x+nx*o,y0=a.y+ny*o,x1=b.x+mx*o1,y1=b.y+my*o1,x2=b.x+mx*i1,y2=b.y+my*i1,x3=a.x+nx*i,y3=a.y+ny*i;
@@ -2024,6 +2024,8 @@ function roadStrip(a,b,width,offset,color,depthBias=0,lateral=0,crossfall=0,tex=
   const pts=[{x:x0,y:y0,z:RH(x0,y0)+offset-crossfall},{x:x1,y:y1,z:RH(x1,y1)+offset-crossfall},
     {x:x2,y:y2,z:RH(x2,y2)+offset+crossfall},{x:x3,y:y3,z:RH(x3,y3)+offset+crossfall}];
   if(along){pts[0].u=s0;pts[0].v=o;pts[1].u=s1;pts[1].v=o1;pts[2].u=s1;pts[2].v=i1;pts[3].u=s0;pts[3].v=i;}
+  // (v21.25) kerb {side,ha,hb}: across, measured out from the kerb line (a sidewalk's slabs start at the kerb)
+  if(along&&kerb){const k=kerb.side;pts[0].v=k*o-kerb.ha;pts[1].v=k*o1-kerb.hb;pts[2].v=k*i1-kerb.hb;pts[3].v=k*i-kerb.ha;}
   if(tex||typeof color!=='string'||crossfall)worldPolyT(pts,color,shadeN(0,0,1),tex,depthBias,dens,dens);
   else worldPoly(pts,color,null,1,depthBias);
 }
@@ -2047,8 +2049,10 @@ function drawJoint(pc,near,far){
   if(far)return;
   const slab=gtex(T.slabs),Z=(q,o)=>({x:q.x,y:q.y,z:terrainHeight(q.x,q.y)+o});
   if(pc.ring){const{inn,out}=pc.ring;
+    let arc=0;   // (v21.25) round a corner too: across from the kerb, along its arc
     for(let i=0;i+1<inn.length;i++){
-      worldPolyT([Z(inn[i],4),Z(inn[i+1],4),Z(out[i+1],4),Z(out[i],4)],SIDEWALK,mul,slab,2.5,SLAB_D,SLAB_D);
+      const da=Math.hypot(inn[i+1].x-inn[i].x,inn[i+1].y-inn[i].y),w0=Math.hypot(out[i].x-inn[i].x,out[i].y-inn[i].y),w1=Math.hypot(out[i+1].x-inn[i+1].x,out[i+1].y-inn[i+1].y),U=(q,u,v)=>({...q,u,v});
+      worldPolyT([U(Z(inn[i],4),arc,0),U(Z(inn[i+1],4),arc+da,0),U(Z(out[i+1],4),arc+da,w1),U(Z(out[i],4),arc,w0)],SIDEWALK,mul,slab,2.5,SLAB_D,SLAB_D);arc+=da;
       if(near){
         const a=inn[i],b=inn[i+1],sd=((b.x-a.x)*(C.y-a.y)-(b.y-a.y)*(C.x-a.x))>0?-1:1;
         curbFaceW(a,b,sd,i*6,i*6+6);
@@ -2118,7 +2122,7 @@ function drawRoadPiece(pc,d){
       for(const run of pc.side[si]){
         // Sidewalk narrows where another road's asphalt begins (shallow merges taper instead of crossing).
         const ra=L(run.t0),rb=L(run.t1),w=run.w,ha=H(run.t0),hb=H(run.t1),qa=N(run.t0),qb=N(run.t1);
-        roadStrip(ra,rb,w,4.0,SIDEWALK,3,side*(ha+w/2),0,slab,SLAB_D,S(run.t0),S(run.t1),w,side*(hb+w/2),qa,qb);
+        roadStrip(ra,rb,w,4.0,SIDEWALK,3,side*(ha+w/2),0,slab,SLAB_D,S(run.t0),S(run.t1),w,side*(hb+w/2),qa,qb,{side,ha,hb});
         if(near){
           roadCurbFace(ra,rb,side*ha,side,S(run.t0),S(run.t1),side*hb,qa,qb);
           roadStrip(ra,rb,2.6,4.15,CURB_CAP,7,side*(ha+1),0,gtex(T.concrete),64/40,U,U,2.6,side*(hb+1),qa,qb);
@@ -3920,10 +3924,10 @@ function drawDeck(b,c,night,near){
 // (v21.24) A tower's way in: a glazed porch standing out from the curtain wall (it covers the mullion fins
 // behind it), a pair of glass doors lit from inside at night, a flat canopy with a light under it, and steps
 // down to the ground in front. At the spot the game lets you in (entranceOf in world.js).
-const TE={pw:46,po:16,ph:34,dw:20,dh:24,cw:62,co:26,frame:'#2b3035',glass:'#6d8798',lit:'#e8d7b0'};
+const TE={...W.TOWER_PORCH,dh:24,cw:62,co:26,frame:'#2b3035',glass:'#6d8798',lit:'#e8d7b0'};
 function towerEntrance(b,c,night,P,si,nx,ny,ex,ey,mul){
   const{pw,po,ph,dw,dh,cw,co}=TE,zd=b.base+1.4,rot=si<2?0:Math.PI/2,hw=pw/2;
-  const g=terrainHeight(ex+nx*(po+10),ey+ny*(po+10)),rise=Math.max(1.6,zd-g),n=Math.max(1,Math.min(8,Math.ceil(rise/1.8))),sh=rise/n;
+  const EP=W.entranceParts(b),n=EP.n,sh=EP.sh;   // (v21.25: the steps are solid, from world.js)
   for(let i=0;i<n;i++){const top=zd-i*sh,o=po+(i+1)*3;worldBox({x:ex+nx*o/2,y:ey+ny*o/2},rot,pw+6+i*1.2,o,top-sh,top,'#a8aaa2','#b9bbb2',T.concrete,64/30);}
   worldBox(P(0,po/2,0),rot,pw,po,zd-.6,zd,'#8e918c','#9a9d97',T.concrete,64/30);   // the porch floor
   // glass: the front and both sides, lit from inside at night
@@ -3958,8 +3962,8 @@ function drawEntrance(b,c,night){
   const ux=si<2?1:0,uy=si<2?0:1,ex=(si<2?x+w/2:(si===2?x:x+w))+ux*shift,ey=(si<2?(si===0?y:y+h):y+h/2)+uy*shift,mul=shadeN(nx,ny,0);
   const P=(a,o,z)=>({x:ex+ux*a+nx*o,y:ey+uy*a+ny*o,z});
   if(b.kind==='tower'){towerEntrance(b,c,night,P,si,nx,ny,ex,ey,mul);return;}
-  const g=terrainHeight(ex+nx*14,ey+ny*14),rise=Math.max(1.6,base+1.4-g),n=Math.max(2,Math.min(8,Math.ceil(rise/1.8))),sh=rise/n;
-  const house=!!b.house,sw=b.bank?Math.min(along*.6,70):b.mall?Math.min(along*.3,80):house?16:22;
+  const EP=W.entranceParts(b);if(!EP)return;   // (v21.25) the steps you walk up, and the posts and columns you can't walk through, from world.js
+  const n=EP.n,sh=EP.sh,house=!!b.house,sw=EP.sw;
   const dw=b.bank?20:b.mall?40:house?9.5:14,dh=b.bank?30:b.mall?24:house?21:23,zd=base+1.4;
   // steps: each tread a little further out and lower than the last
   for(let i=0;i<n;i++){const top=zd-i*sh,o=(i+1)*3;worldBox({x:ex+nx*o/2,y:ey+ny*o/2},si<2?0:Math.PI/2,sw+i*1.2,o,top-sh,top,'#a8aaa2','#b9bbb2',T.concrete,64/30);}
@@ -3997,8 +4001,8 @@ function drawEntrance(b,c,night){
     emitLevel=night?220:0;const la=dw/2+(house?4:5);fp([P(la-.9,1,zd+15),P(la+.9,1,zd+15),P(la+.9,1,zd+18),P(la-.9,1,zd+18)],night?'#ffe2a0':'#d8d4c6',mul,1.6);emitLevel=0;
   }
   if(b.bank){
-    const top=b.top,cn=Math.max(4,Math.round(sw/14));
-    for(let i=0;i<cn;i++){const a=-sw/2+sw*(i+.5)/cn;prismW(P(a,5,base+1.4),P(a,5,top-8),1.9,1.7,10,[nx,ny,0],'#e2dccb');worldBox(P(a,5,0),0,4.6,4.6,top-9,top-8,'#d6cfbc');}
+    const top=b.top;
+    for(const a of EP.cols){prismW(P(a,5,base+1.4),P(a,5,top-8),1.9,1.7,10,[nx,ny,0],'#e2dccb');worldBox(P(a,5,0),0,4.6,4.6,top-9,top-8,'#d6cfbc');}
     worldBox(P(0,4,0),si<2?0:Math.PI/2,sw+8,9,top-8,top-2,'#d8d2c0','#cfc8b6');
     const A=P(-sw/2-4,8.5,top-2),Bp=P(sw/2+4,8.5,top-2),C=P(0,8.5,top+10);worldPolyT([A,Bp,C],'#ddd7c5',mul,null,1);
     emitLevel=night?200:0;fp([P(-sw*.3,9.2,top-6.8),P(sw*.3,9.2,top-6.8),P(sw*.3,9.2,top-3.2),P(-sw*.3,9.2,top-3.2)],'#c9a23f',mul,1.6);emitLevel=0;
