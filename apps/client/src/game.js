@@ -2808,6 +2808,12 @@ function localBox(F,lx,ly,len,wid,z0,z1,color,topColor=null,tex=null,dens=0){
   // the underside (only off the ground when recording): a shade can't be offset in a mesh, so the offset is folded into its factor
   if(fr?z0>.3:clz<=z1&&clz<z0)worldPolyT([at(x0,y0,z0),at(x1,y0,z0),at(x1,y1,z0),at(x0,y1,z0)],col,fr?shadeK(wn(0,0,-1),.6+.2/AMB):wn(0,0,-1)*.6+.2,null,0);
 }
+// (v21.30) a frame inside F, moved to (ox, oy) and turned by d about its up axis (a part at its own angle on a tilted thing)
+function subFrame(F,ox,oy,d){
+  const c=Math.cos(d),s=Math.sin(d),f=[0,1,2].map(i=>F.f[i]*c+F.r[i]*s),r=[0,1,2].map(i=>F.r[i]*c-F.f[i]*s),qx=F.clx-ox,qy=F.cly-oy;
+  return{f,r,u:F.u,at:(lx,ly,lz)=>F.at(ox+lx*c-ly*s,oy+lx*s+ly*c,lz),clx:qx*c+qy*s,cly:qy*c-qx*s,clz:F.clz,free:F.free,
+    wn:(nx,ny,nz)=>F.wn(nx*c-ny*s,nx*s+ny*c,nz)};
+}
 // ---- cabins (v18) -----------------------------------------------------------------------
 // Each road vehicle's cabin, worked out once from its profile: where the glasshouse runs, the
 // driver's door (front edge hinged), the seat (low in the coupe, high in the cabs) and the wheel.
@@ -4804,13 +4810,20 @@ function drawSignal(p,c,tt,night,part,dd2){
 // alternate, so every approach gets one) with two heads over the lanes and the cross street's
 // name. Span wires: wires from every pole to the middle, the heads and name signs hanging there.
 const SPAN_DONE=new Set();let spanFrame=-1;
+// (v21.30) a mast-arm pole's arm: which road it reaches over, its direction (ux, uy), the road's middle (dist) and its length.
+// Shared by the standing signal and the knocked one (drawProp), so the two stay the same.
+function signalMast(p,S){
+  const r=W.roadPaths[S.roads[0]],o=W.roadPaths[S.roads[1]];if(!r||!o)return null;
+  const P=sampleRoad(r,S.s[0]),Q=sampleRoad(o,S.s[1]);
+  const sx=Math.sign((p.x-P.x)*P.tx+(p.y-P.y)*P.ty),sy=Math.sign(-(p.x-P.x)*P.ty+(p.y-P.y)*P.tx),overR=sx*sy<0;
+  const R=overR?r:o,B=overR?P:Q,k=(p.x-B.x)*B.tx+(p.y-B.y)*B.ty,dx=B.x+B.tx*k-p.x,dy=B.y+B.ty*k-p.y,dist=Math.hypot(dx,dy)||1;
+  return{r,o,P,Q,overR,R,face:overR?p.f1:p.f2,axis:overR?0:1,dist,ux:dx/dist,uy:dy/dist,len:dist+R.half*.55};
+}
 function signalOverhead(p,S,g,st,tt,night,c,part='all'){
   const r=W.roadPaths[S.roads[0]],o=W.roadPaths[S.roads[1]];if(!r||!o)return;
   const P=sampleRoad(r,S.s[0]),Q=sampleRoad(o,S.s[1]),words=part!=='static'&&(p.x-c.x)**2+(p.y-c.y)**2<300*300,fix=part!=='live',live=part!=='static';
   if(st.mount==='mast'){
-    const sx=Math.sign((p.x-P.x)*P.tx+(p.y-P.y)*P.ty),sy=Math.sign(-(p.x-P.x)*P.ty+(p.y-P.y)*P.tx),overR=sx*sy<0;
-    const R=overR?r:o,B=overR?P:Q,face=overR?p.f1:p.f2,axis=overR?0:1,cross=streetName(overR?o:r);
-    const k=(p.x-B.x)*B.tx+(p.y-B.y)*B.ty,fx=B.x+B.tx*k,fy=B.y+B.ty*k,dx=fx-p.x,dy=fy-p.y,dist=Math.hypot(dx,dy)||1,ux=dx/dist,uy=dy/dist,len=dist+R.half*.55,z=g+49;
+    const{overR,R,face,axis,dist,ux,uy,len}=signalMast(p,S),cross=streetName(overR?o:r),z=g+49;
     if(fix){matLevel=4;prismW({x:p.x,y:p.y,z},{x:p.x+ux*len,y:p.y+uy*len,z:z+1.5},.8,.55,6,[0,0,1],st.pole);
       prismW({x:p.x,y:p.y,z:z-7},{x:p.x+ux*len*.4,y:p.y+uy*len*.4,z},.35,.35,4,[0,0,1],st.pole);matLevel=0;}   // the brace
     for(const t of[dist-R.half*.35,dist+R.half*.3]){const hx=p.x+ux*t,hy=p.y+uy*t;if(fix)worldBox({x:hx,y:hy},0,.6,.6,z-1.4,z,'#23292c');if(live)drawSignalHead(hx,hy,z-12,face,W.signalState(S,tt,axis),night);}
@@ -4853,9 +4866,19 @@ function drawProp(p,pose,night){
       prismW(A(0,3),A(0,57),1.05,.72,8,F.f,'#3b4448');
       prismW(A(0,56.5),A(4.5,60.2),.62,.55,7,F.f,'#3b4448');prismW(A(4.5,60.2),A(11,60.6),.55,.5,7,F.f,'#3b4448');
       prismW(A(9.5,59.6),A(16,59.6),2.4,2,10,F.f,'#8f9690',null,0,true,.45);break;}
-    case'signal':
-      stub(1.3,2,'#2c3336');matLevel=4;cyl(0,0,2,40,1,.8,7,'#2c3336');
-      box(1.6,0,2.6,3.8,24,34.5,'#23292c');box(1.6,0,2.6,3.8,12,22.5,'#23292c');matLevel=0;break;
+    case'signal':{   // (v21.30) as it stands (drawSignal): the city's pole, and a mast arm with its heads; a span pole loses its wire
+      const st=p._st||cityStyle(null),post=st.mount==='post',col=post?'#2c3336':st.pole,top=post?40:52,S=W.signalOf(p.sig);
+      const M=st.mount==='mast'&&S?signalMast(p,S):null,aa=M?Math.atan2(M.uy,M.ux):0;
+      // falling, a mast pole turns on its own axis so the arm comes down flat beside it (the nearer side), not sticking up
+      let tw=0;if(M&&P0.tilt){const d0=Math.atan2(Math.sin(aa-fr.a),Math.cos(aa-fr.a)),dt=d0>=0?Math.PI/2:-Math.PI/2;tw=(dt-d0)*smooth01(P0.tilt/(Math.PI/2));}
+      const T=subFrame(F,0,0,tw),head=(H,z)=>{localBox(H,1.2,0,2.6,3.8,z,z+10.5,'#23292c');for(let k=0;k<3;k++)localBox(H,2.7,0,.5,2.2,z+7.2-k*3,z+9.2-k*3,SIG_OFF[2-k]);};
+      stub(post?1.3:1.9,2,col);matLevel=4;cyl(0,0,2,top,post?1:1.5,post?.8:1.2,7,col);
+      head(subFrame(T,0,0,p.f1-fr.a),29);head(subFrame(T,0,0,p.f2-fr.a),17);
+      if(M){const A=subFrame(T,0,0,aa-fr.a);
+        prismW(A.at(0,0,49),A.at(M.len,0,50.5),.8,.55,6,F.u,st.pole);prismW(A.at(0,0,42),A.at(M.len*.4,0,49),.35,.35,4,F.u,st.pole);   // the arm, the brace
+        const nw=Math.max(10,textW(streetName(M.overR?M.o:M.r),1.6)+3);localBox(A,M.dist*.45,0,nw,.4,44.8,48.2,st.blade.bg);
+        for(const t of[M.dist-M.R.half*.35,M.dist+M.R.half*.3]){localBox(A,t,0,.6,.6,47.6,49,'#23292c');head(subFrame(A,t,0,M.face-aa),37);}}
+      matLevel=0;break;}
     case'meter':
       if(pose)stub(.45,.8,'#4a5357');cyl(0,0,0,8.5,.4,.35,6,'#4a5357');box(0,0,1.5,1.2,8.5,11.2,'#59646a','#3b4448');
       box(.62,0,.25,.8,9.4,10.6,'#bcd0d6');break;
