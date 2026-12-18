@@ -670,6 +670,11 @@ The plan's "knocked-over props as instances" is dropped: few are knocked at once
 1. **Lots' ground:** in this release (recommended: it is the largest single cost when driving), or a release of its own after the props?
 2. **Knocked props:** hidden by a list and drawn per frame as now (recommended), or instances as the plan first said?
 
+### v21.29: decisions (2026-12-18)
+
+1. **Lots' ground:** in this release.
+2. **Knocked props and broken fences:** hidden in the kept copy and drawn the old way.
+
 ## How each step is checked
 
 - **Picture:** `camera-shots.mjs` before and after, limit 0.1% of pixels. Anything above is looked at and either fixed or listed in the changelog as intended. Step 1 adds shots at dawn and dusk, during the light wave, and while moving.
