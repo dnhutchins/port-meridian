@@ -590,6 +590,51 @@ The outline is in "Step 7 (proposed)" above (decided 2026-12-16: one 150 m map, 
 - **Flat shapes** (building shadows, the hulls under vehicles and poles, trees' blobs) fade out where the map covers (`shCov`) and stay beyond it.
 - **Switches:** `__pm.sunShadows`; `__pm.shadowMap` shows each pixel's shadow alone (white lit, black full shadow) rather than the map in a corner; `__pm.shadowInfo`.
 
+## Step 8 (v21.28): people from model files
+
+The next item in `docs/DETAIL-PLAN.md` (order set 2026-12-16): people as rigged model files, which needs skinning in the shader. This section is the plan against the code as it is after v21.27.
+
+### v21.28: where it stands
+
+- **One drawing for everyone,** rebuilt polygon by polygon every frame on the CPU (`drawPed` in game.js): tapered prisms for limbs and body, ellipsoids for head, hair and hands. Three levels by distance: within 36 m 8-sided limbs, hands, shoes and a face (eyes and nose, only from the front); to 85 m 6-sided limbs; beyond that three boxes. Pedestrians are drawn to 300 m, the neighbourhood's people (`ambient`) to 120 m.
+- **The player's figure** (`drawHero`, v17.5) is its own, finer drawing: an open jacket in the player's colour over a tee, belt, jeans and boots, hands with thumbs, ears, brows, mouth. It is also used for anyone seated (drivers, passengers, the seated people indoors), since it alone has the seated pose (`sit`, `shin`, `reach`, `recline`, v18 and v21.12), and for remote players.
+- **The poses are worked out in code:** a gait from a walk to a sprint (`phase`, `speed`: stride, knee lift, bob, lean, arm swing, shoulders against hips), seated, getting in and out of a car (`drawBoarding`), knocked flat (`down`), running in panic, bouncing on a trampoline. Umbrellas go up in the rain.
+- **Who draws them:** sim pedestrians (up to 40 per city unit), Harold, the neighbourhood's people, drivers and passengers (`SEATED`), the player in third person, remote players, and the people inside a building (`isoPeople`).
+- **Looks:** each person's colours (shirt, trousers, skin, hair, shoes), size (`scale`, children at about 0.6), build, long or short hair, sleeves, all from their seed. Seats in the vehicle models are fitted to this figure's size (`cars.test.mjs`).
+- **Light:** faces are flat-shaded per triangle; people get the per-frame polygons' light, local lights and (v21.27) cast into the shadow map with the frame's polygons.
+
+### v21.28: proposal
+
+1. **Generated files, as the vehicles are.** A new script, `dev-tools/make-people.mjs`, writes binary glTF bodies into `apps/client/public/models/` with their own entries in `index.json`. Smooth, lofted limbs and body (per-pixel light, like the vehicle models) at today's proportions, so seats, doors and the collision sizes still fit. Faces in geometry: eye sockets with eyes, brows, nose, lips, ears; hands with fingers in one mitten and a thumb.
+2. **A skeleton of 19 bones:** hips, spine, chest, neck, head; per side shoulder, upper arm, forearm, hand, thigh, shin, foot. Each vertex follows up to four bones (`JOINTS_0`, `WEIGHTS_0`), so elbows, knees and shoulders bend smoothly instead of as prisms meeting.
+3. **Poses stay in code.** The game works out each bone's turn from the same formulas as today (gait, sitting, boarding, falling, panic, the trampoline) and sends them per person; the files carry the body and the skeleton, no animation clips. So every pose the game has keeps working, and seated people and drivers stay where they sit now.
+4. **Colours by slot.** Each vertex names a slot (shirt, sleeve, trousers, skin, hair, shoes, plus a few the body uses for itself: lips, eyes, belt), and each person sends a palette of 8 colours. A short-sleeved person sets the sleeve slot to their skin colour. One draw per person.
+5. **Variety from parts:** two body files (narrower and broader through the shoulders and hips), each with hair parts on the head bone (cropped, short, long, tied back) and an umbrella on the right hand, drawn when the person's look says so; size and build stretch the bones as `scale` and `build` do today, children included. The player keeps their own figure as a third file (jacket, tee, belt, boots, the face as drawn now), used for the player and remote players.
+6. **Distance:** each body gets a far file (about 300 triangles, no face, no fingers, same skeleton) from 30 m, and it replaces the three boxes too, out to today's 300 m; the full body within. The player's figure always full.
+7. **Drawing:** the model program gets a `SKIN` define: the bones arrive as a uniform array (three `vec4` a bone, 57 in all), the vertex is blended from its bones before the usual placing. So people get the model program's per-pixel light, local lights, fog, and the shadow pass (`SHADOW` already swaps only the last line); they are drawn with the vehicles (`mqueue`), so they cast every frame.
+8. **The built-in drawing stays** as the fallback until the files have loaded or if one fails, and behind `__pm.peopleModels = false` for comparison. The glTF reader learns to read skins (it notes and ignores them today).
+
+### v21.28: costs and how it is checked
+
+- **Cost:** the CPU work of people (rebuilding 600 to 1,000 triangles a near person each frame) goes to one draw and 19 bones a person. The GPU gets about 4,000 triangles a near person against 600 to 1,000 now; downtown has perhaps 30 people within 30 m at most. Measured once on the HD 4600, at the start and downtown, models on and off, and reported. Your F3 decides.
+- **Picture:** `dev-tools/model-shots.mjs` gains a people sheet: both bodies and the player's figure from four sides, walking, sprinting, seated, knocked down, with each hair part, by day and night, beside today's drawing. Judged by eye, as the vehicles were. Camera shots before and after: people change; the rest must stay within 0.1%.
+- **Tests:** the files match the generator; every vertex's weights add up to one and name real bones; the seated figure's head stays under every vehicle model's roof (`cars.test.mjs`, re-run against the new body); the skin shader keeps `shClip` last (`sun-shadows.test.mjs`); a pose put through the bones matches today's joint positions within a few centimetres at hips, knees, feet, shoulders, elbows, hands and head (so the gait and seats are the same).
+
+### v21.28: decisions (2026-12-17)
+
+1. **Poses:** worked out in code from today's formulas; the files carry no animation.
+2. **Look:** straight to more varied clothes in this release: coats, dresses, skirts and hoods as well as today's tops and trousers.
+3. **Scope:** everyone in one release: pedestrians, the neighbourhood's people, Harold, drivers and passengers, the player, remote players and the people indoors.
+
+### As built (v21.28)
+
+- **The skeleton has 16 bones**, not 19: hips, chest, neck, head, and per side upper arm, forearm, hand, thigh, shin, foot. The shoulders turn with the chest (the built-in figures have no shoulder joint either). A bone runs from one of the built-in drawing's joints to the next; its sideways direction is the line between the hips (or shoulders) or the figure's own side, so a figure turned, leaning, reclined or lying flat is placed the same way. A bone's matrix also stretches it to the pose's length and widens the hips, chest and thighs with the person's build.
+- **One pose for both:** `pedPose` and `heroPose` in `people.js` are drawPed's and drawHero's formulas, moved out unchanged; the built-in figures now draw from them too, so the fallback and the models cannot drift apart. Seated people, drivers and the people indoors are posed by `heroPose` (it alone sits) and drawn in their own clothes, where before they all wore the player's jacket.
+- **Files:** `person-a` (narrower shoulders, fuller hips and chest), `person-b` (broader shoulders), `player`; each with a far file. Near: about 2,900 to 3,500 triangles for a person as drawn (body and face 1,032, legs and shoes 722, a top 928 to a coat 1,148, a skirt or dress 108, hair 192 to 304); far: about 650 to 850. The far file takes over at 36 m (where the built-in drawing drops its detail) and replaces the three boxes beyond 85 m too. Each person is four to six draws (one per part) with one upload of 48 bone rows and 9 colours.
+- **Outfits** (`outfitOf`, from the person's seed): a fitted top (short or long sleeves, through the `sleeve` slot) about 60%, a hoodie 22%, a long coat 18% (not on children); with a top, a dress 13% of the time and a skirt 15%; with a coat, a skirt 28%; with a hoodie, trousers; hair cropped, short, long or tied back; tights or bare legs under a skirt. In the rain a hoodie's hood goes up; others carry an umbrella by the built-in rule. The colours are the person's own (shirt, trousers, skin, hair, shoes) plus a coat colour from the seed.
+- **Shadows:** people are drawn in the shadow pass with the same program (`SKIN` with `SHADOW`), so they cast with their real shape every frame.
+- **Review:** `dev-tools/people-shots.mjs` stands people in a road near the start (`__pm.stagePeople`) and shoots seven sheets (outfits, four turns, poses, face, night, rain, far) with the models and with the built-in drawing. `camera-shots.mjs` waits for the people's files and takes `PM_SET` to set switches (`'{"peopleModels":false}'`).
+
 ## How each step is checked
 
 - **Picture:** `camera-shots.mjs` before and after, limit 0.1% of pixels. Anything above is looked at and either fixed or listed in the changelog as intended. Step 1 adds shots at dawn and dusk, during the light wave, and while moving.

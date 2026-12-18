@@ -26,7 +26,9 @@ test('every doorway is drawn inside, and the door is found as the server finds i
 test('the parked-car test measures the models as they are', () => {
   const SIZE = Function(`return ${shared.match(/const SIZE = (\{[^}]+\})/)[1]}`)();
   const dir = new URL('../public/models/', import.meta.url);
-  for (const f of readdirSync(dir).filter(f => f.endsWith('.glb') && !f.includes('-far'))) {
+  // (v21.28) the vehicles' files, as index.json lists them (people.json lists the people's)
+  const vehicleFiles = Object.values(JSON.parse(readFileSync(new URL('index.json', dir), 'utf8')).vehicles).map(e => e.file);
+  for (const f of readdirSync(dir).filter(f => vehicleFiles.includes(f))) {
     const b = readFileSync(new URL(f, dir)), j = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString());
     const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
     for (const m of j.meshes) for (const p of m.primitives) { const a = j.accessors[p.attributes.POSITION]; for (let i = 0; i < 3; i++) { mn[i] = Math.min(mn[i], a.min[i]); mx[i] = Math.max(mx[i], a.max[i]); } }

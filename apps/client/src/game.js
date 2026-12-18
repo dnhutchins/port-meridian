@@ -26,7 +26,8 @@ import { packMesh, MESH_OBJ_STRIDE, REC_SLOTS, OBJ_NEAR, OBJ_FAR, OBJ_DAY, OBJ_N
 import { createGroundChunks, CHUNK } from './ground-chunks.js';
 import { buildMaterials, windowLine } from './textures.js';
 import { PROFILES, doorSpan } from './vehicle-shapes.js';
-import { readModel } from './gltf.js';
+import { readModel, readPerson } from './gltf.js';
+import { pedPose, heroPose, VS, WS, BONES, SLOTS, restJoints, boneJoints, boneMatrices } from './people.js';
 import { buildLights, LL_MAX, LG_N } from './local-lights.js';
 import { lightToneOf, glowColour } from './far-data.js';
 import { farTownData } from './far-data.js';
@@ -91,7 +92,7 @@ const playerToken = (() => { let t = store.get('pm.token.v9', null); if (!/^[a-f
 // LOCAL AVATAR (third-person figure for the player on foot)
 // ===========================================================================
 let avatarPose = null;
-const localAvatar = { x: 0, y: 0, a: 0, phase: 0, panic: 0, speed: 0, ri: 2718, hero: true,
+const localAvatar = { x: 0, y: 0, a: 0, phase: 0, panic: 0, speed: 0, ri: 2718, hero: true, player: true,
   shirt: '#397d88', pants: '#27333d', skin: '#c99a76', hair: '#29231f', shoe: '#24282b', sleeve: true, longHair: false, scale: 1.02, build: 1.02 };
 function updateLocalAvatar(dt) {
   localAvatar.x = me.x + predOffset.x; localAvatar.y = me.y + predOffset.y; localAvatar.a = me.a; localAvatar.z = me.z;
@@ -235,7 +236,7 @@ function onSnapshot(s) {
     let p = remotePlayers.get(r.id);
     if (!p) {
       const info = roster.get(r.id) || { name: 'Driver', color: '#55d7d6' };
-      p = { id: r.id, name: info.name, x: r.x, y: r.y, a: r.a, tx: r.x, ty: r.y, ta: r.a, phase: 0, panic: 0, speed: 0, hero: true,
+      p = { id: r.id, name: info.name, x: r.x, y: r.y, a: r.a, tx: r.x, ty: r.y, ta: r.a, phase: 0, panic: 0, speed: 0, hero: true, player: true,
         shirt: info.color, pants: '#202c35', skin: ['#c99a76', '#8d5f3f', '#e7c28a', '#6b4430'][r.id % 4], hair: '#29231f', shoe: '#24282b', sleeve: true, longHair: r.id % 3 === 0, scale: 1.02, build: 1, ri: r.id * 97 };
       remotePlayers.set(r.id, p);
     }
@@ -2957,7 +2958,7 @@ function carFrame(v){const fresh=v.z!==undefined||isAir(v.type);return vehicleFr
 // a figure posed at local (lx,ly) of the car, standing (sit 0) or seated (sit 1), facing a
 function poseFigure(look,F,c,lx,ly,sit,a,speed=0,phase=0){
   const sc=look.scale||1.02,hip=9.4*.86*sc,P0=F.at(lx,ly,0),Ps=F.at(lx,ly,c.hipZ);
-  return{shirt:look.shirt,skin:look.skin,hair:look.hair,scale:look.scale,build:look.build,ri:look.ri,recline:c.recline||0,x:P0.x+(Ps.x-P0.x)*sit,y:P0.y+(Ps.y-P0.y)*sit,z:P0.z+(Ps.z-hip-P0.z)*sit,a,sit,shin:c.shin,speed,phase,panic:0,down:0,hero:true};
+  return{player:look.player,pants:look.pants,shoe:look.shoe,sleeve:look.sleeve,longHair:look.longHair,shirt:look.shirt,skin:look.skin,hair:look.hair,scale:look.scale,build:look.build,ri:look.ri,recline:c.recline||0,x:P0.x+(Ps.x-P0.x)*sit,y:P0.y+(Ps.y-P0.y)*sit,z:P0.z+(Ps.z-hip-P0.z)*sit,a,sit,shin:c.shin,speed,phase,panic:0,down:0,hero:true};
 }
 const ease=t=>t<=0?0:t>=1?1:t*t*(3-2*t);
 function boardAnim(who,kind,v,from){
@@ -2990,7 +2991,7 @@ function drawBoarding(who,B,c0){
     else{lx=doorL.x+(to.x-doorL.x)*w;ly=doorL.y+(to.y-doorL.y)*w;sit=0;const fx=to.x-doorL.x,fy=to.y-doorL.y;speed=Math.hypot(fx,fy)>4?48:0;ph=t*strideRate(48);
       a=Math.hypot(fx,fy)>2?Math.atan2(fx*F.f[1]+fy*F.r[1],fx*F.f[0]+fy*F.r[0]):(who.a??v.a);}
   }
-  drawHero(poseFigure(look,F,c,lx,ly,sit,a,speed,ph));
+  drawPerson(poseFigure(look,F,c,lx,ly,sit,a,speed,ph),2);
 }
 const boardingOf=(who,kind)=>{const B=BOARD.get(who);return B&&(!kind||B.kind===kind)?B:null;};
 // lamps are lit only on a vehicle someone is driving (the same test as its headlight pool); a parked one stays dark
@@ -3182,6 +3183,75 @@ function loadModels(){
   }).catch(err=>console.warn('[models] no index: '+err.message));
 }
 function modelsGPU(){for(const t in MODELS){const M=MODELS[t];M.gpu=GLR.modelCreate(M.data);if(M.far)M.far.gpu=GLR.modelCreate(M.far.data);}}   // (after a graphics reset)
+// ---- (v21.28) people from model files ------------------------------------------------------------
+// public/models/people.json names each body's file and far file (dev-tools/make-people.mjs writes them). A person
+// is posed by people.js from the same formulas as the built-in drawing (drawPed, drawHero), which stays as the
+// fallback until the files are in; __pm.peopleModels = false turns the files off for comparison. What a person
+// wears comes from their seed (outfitOf): a fitted top, a hoodie or a long coat; trousers, a skirt or a dress;
+// cropped, short, long or tied-back hair; a hoodie's hood goes up in the rain, where others may carry an umbrella.
+const PEOPLE={},PEOPLE_NOTES=[];let peopleOn=true;
+const REST={ped:restJoints('ped'),hero:restJoints('hero')};
+function loadPeople(){
+  const get=f=>fetch('/models/'+f).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.arrayBuffer();}).then(b=>readPerson(b,{bones:BONES,slots:SLOTS}));
+  return fetch('/models/people.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(ix=>{
+    if(!ix||!ix.people)return;
+    return Promise.all(Object.entries(ix.people).map(([name,e])=>Promise.all([get(e.file),e.far&&e.far.file?get(e.far.file).catch(err=>{PEOPLE_NOTES.push(name+' (far): '+err.message);return null;}):null]).then(([d,fd])=>{
+      for(const n of d.notes)PEOPLE_NOTES.push(name+': '+n);
+      const up=x=>x&&GLR&&!gfxLost?GLR.personCreate(x):null;
+      PEOPLE[name]={data:d,rig:e.rig==='hero'?'hero':'ped',gpu:up(d),far:fd?{data:fd,from:(+e.far.from||36)*10,gpu:up(fd)}:null};
+    }).catch(err=>{PEOPLE_NOTES.push(name+': '+err.message);console.warn('[people] '+name+' not loaded: '+err.message);})));
+  }).catch(err=>console.warn('[people] no index: '+err.message));
+}
+function peopleGPU(){for(const n in PEOPLE){const M=PEOPLE[n];M.gpu=GLR.personCreate(M.data);if(M.far)M.far.gpu=GLR.personCreate(M.far.data);}}   // (after a graphics reset)
+const COATS=['#2b2f36','#5a4636','#7a6a55','#3d4a5c','#6b2f2f','#8a8f94','#2f4a3a','#b9a88a','#1f2a3a'];
+const TIGHTS=['#1d1e22','#3a2f2a','#2a2c3a'];
+const TROUSERS=['#27333d','#3a3a3f','#2e4062','#4a4036','#1f2326'];
+// what a person wears, from their seed (the player: their own figure). Kept per person; poseFigure's copies share it.
+const FITS=new Map();
+function outfitOf(p){
+  const key=p.player?'player':(p.ri|0);let F=FITS.get(key);if(F)return F;
+  if(FITS.size>4000)FITS.clear();
+  const h=k=>hash3((p.ri|0)*7+k,91,6067),kid=(p.scale||1)<.8;
+  const u=h(1),up=u<.18&&!kid?'coat':u<.4?'hoodie':'top',l=h(2);
+  const low=up==='top'&&l<.13?'dress':up!=='hoodie'&&l<.28?'skirt':null;
+  const long=p.longHair!==undefined?p.longHair:h(3)<.38;
+  F={body:p.player?'player':h(5)<.5?'person-a':'person-b',up,low,hair:long?(h(4)<.6?'hair_long':'hair_tied'):(h(4)<.5?'hair_crop':'hair_short'),
+    coat:COATS[Math.floor(h(6)*COATS.length)],tights:h(7)<.45?TIGHTS[Math.floor(h(8)*TIGHTS.length)]:null,trousers:TROUSERS[Math.floor(h(9)*TROUSERS.length)],sleeve:h(10)<.55};
+  FITS.set(key,F);return F;
+}
+// (review) people stood in front of the camera by dev-tools/model-shots.mjs: __pm.stagePeople = [...]; fit: an outfit to wear
+let stagePeople=[];
+const outfitFor=p=>p.fit?{...outfitOf(p),...p.fit}:outfitOf(p);
+const PAL=new Float32Array(27),BONEBUF=new Float32Array(192);
+function palSet(i,c){const n=parseInt((c||'#808080').slice(1),16);PAL[i*3]=(n>>16)/255;PAL[i*3+1]=(n>>8&255)/255;PAL[i*3+2]=(n&255)/255;}
+// a person from their file: false if there is none (the caller draws the built-in figure). lod as drawPed's: under 2,
+// beyond the far file's distance, the far file.
+function drawPersonModel(p,lod){
+  if(!peopleOn||!GLR)return false;
+  const F=outfitFor(p),E=PEOPLE[F.body];if(!E||!E.gpu)return false;
+  if(p.scale===undefined)pedInit(p);
+  const hero=!!p.hero&&!(p.down>0),base=p.z!==undefined?p.z:groundZ(p.x,p.y),c=activeCamera;
+  const far=lod<2&&E.far&&E.far.gpu&&(p.x-c.x)**2+(p.y-c.y)**2>E.far.from**2,M=far?E.far:E,D=M.data.parts,parts=[];
+  const add=n=>{const q=D[n];if(q)parts.push(q.first,q.count);};
+  add('base');add('legs');
+  const sk=p.skin||'#c99a76';
+  palSet(0,sk);palSet(1,p.hair||'#29231f');palSet(2,p.shirt||'#3a3d42');palSet(6,p.shoe||'#24282b');
+  if(F.body==='player'){add('top');add('hair_crop');}
+  else{
+    const rain=wx.rain>.2&&!(p.down>0)&&!(p.panic>0)&&!p.sit,hood=rain&&F.up==='hoodie',pants=p.pants||F.trousers;
+    add(F.up);if(F.low)add(F.low);add(hood?'hood_up':F.hair);
+    if(rain&&!hood&&!hero&&typeof p.ri==='number'&&hash3(p.ri,7,3)<.42){add('umbrella');palSet(8,UMBRELLAS[Math.floor(hash3(p.ri,8,3)*UMBRELLAS.length)]);}
+    palSet(3,(p.sleeve??F.sleeve)?p.shirt:sk);
+    palSet(4,F.low==='dress'?p.shirt:pants);
+    palSet(5,F.low?(F.tights||sk):pants);
+    palSet(7,F.coat);
+  }
+  const P=hero?heroPose(p,base):pedPose(p,base);
+  boneMatrices(REST[E.rig],boneJoints(P,hero),hero?P.sc:p.scale,hero?P.bw:p.build,p.x,p.y,base,BONEBUF);
+  GLR.person(M.gpu,parts,[p.x,p.y,base],BONEBUF,PAL);
+  return true;
+}
+function drawPerson(p,lod){if(!drawPersonModel(p,lod))drawPed(p,lod);}
 const wheelTurn=new WeakMap();   // vehicle → {x, y, a}: how far its wheels have rolled
 function drawVehicleModel(v,F,night,M,see,door=0){
   const sp=TYPES[v.type],P=PROFILES[v.type],body=rgbaColor(dentCol(v)),hub=curHub,lit=night&&lampsOn(v),{f,r,u}=F,ax=[f[0],f[1],f[2],r[0],r[1],r[2],u[0],u[1],u[2]];
@@ -4022,25 +4092,22 @@ function drawEntrance(b,c,night){
 // hair, eyes, hands and shoes. Three levels of detail by distance.
 const SHOES=['#1f2326','#e8e4da','#5a3b28','#2c3e57'];
 const UMBRELLAS=['#1d2a3a','#2b2b2e','#8a1f2a','#1f5a8a','#c9a227','#2f6b3f','#6a3d8a','#d8d4cc'];
+// a pedestrian's size and details, the first time they are drawn
+function pedInit(p){
+  const h=k=>hash3(p.ri*131+k,Math.round(p.phase*1000),Math.round(p.speed*100));
+  p.scale=.92+h(1)*.16;p.build=.9+h(2)*.24;p.longHair=h(3)<.38;p.sleeve=h(4)<.55;p.shoe=SHOES[Math.floor(h(5)*4)];
+}
 function drawPed(p,lod){
   if(lod===2&&p.hero&&!(p.down>0)){drawHero(p);return;}
-  if(p.scale===undefined){
-    const h=k=>hash3(p.ri*131+k,Math.round(p.phase*1000),Math.round(p.speed*100));
-    p.scale=.92+h(1)*.16;p.build=.9+h(2)*.24;p.longHair=h(3)<.38;p.sleeve=h(4)<.55;p.shoe=SHOES[Math.floor(h(5)*4)];
-  }
+  if(p.scale===undefined)pedInit(p);
   const base=p.z!==undefined?p.z:groundZ(p.x,p.y),ca=Math.cos(p.a),sa=Math.sin(p.a);
   if(lod===0&&p.down>0){worldBox({x:p.x+ca*0,y:p.y+sa*0},p.a,16,4,base+.5,base+2.6,p.shirt);return;}
   if(lod===0){worldBox(p,p.a,3,4.2,base,base+7.6,p.pants);worldBox(p,p.a,2.8,4.6,base+7.6,base+13.2,p.shirt);worldBox(p,p.a,2.3,2.2,base+13.4,base+16.8,p.skin,p.hair);return;}
   const sc=p.scale,bw=p.build,fw=[ca,sa,0],rt=[-sa,ca,0],hi=lod===2,n=hi?8:6;
-  const down=p.down>0;
-  const spd=p.panic>0?58:(p.speed||0),ra=down?0:clamp((spd-24)/32,0,1),lean=ra*1.6;
-  // modelled in the old 2 m units, then drawn at VS height and WS width (1.75 m tall on average)
-  const VS=.86,WS=.7;
-  const L=down?(lx,ly,lz)=>({x:p.x+(ca*(lz-9.5)*VS-sa*ly*WS)*sc,y:p.y+(sa*(lz-9.5)*VS+ca*ly*WS)*sc,z:base+1.2+(lx+1.2)*sc*.5}):(lx,ly,lz)=>{const fx=lx+lean*Math.max(0,lz-9)/9;return{x:p.x+(ca*fx*VS-sa*ly*WS)*sc,y:p.y+(sa*fx*VS+ca*ly*WS)*sc,z:base+lz*VS*sc};};
-  const run=down?0:1+ra*.8,ph=down?0:p.phase,sw=Math.sin(ph)*.42*run,bob=Math.abs(Math.cos(ph))*(.35+ra*.9);
-  for(const s of[-1,1]){
-    const a=s*sw,b=a-(.12+.55*Math.max(0,-s*Math.cos(ph))*run);
-    const hip=[0,s*1.35*bw,9.4+bob],knee=[Math.sin(a)*4.4,hip[1],hip[2]-Math.cos(a)*4.4],foot=[knee[0]+Math.sin(b)*4.4,hip[1],knee[2]-Math.cos(b)*4.4];
+  // modelled in the old 2 m units, then drawn at VS height and WS width (1.75 m tall on average); the pose
+  // (v21.28) comes from people.js, which the model files' skeleton shares
+  const PZ=pedPose(p,base),{L,down,bob}=PZ;
+  for(const{a,hip,knee,foot}of PZ.legs){
     prismW(L(...hip),L(...knee),(1.3*bw)*WS,(1.05)*WS,n,rt,p.pants);
     prismW(L(...knee),L(...foot),(1.02)*WS,(.78)*WS,n,rt,p.pants);
     if(hi)prismW(L(foot[0]-.7,foot[1],foot[2]+.1),L(foot[0]+2.3,foot[1],foot[2]+.1),(.75)*WS,(.68)*WS,7,[0,0,1],p.shoe,null,0,true,1.1);
@@ -4048,9 +4115,7 @@ function drawPed(p,lod){
   prismW(L(0,0,8.6+bob),L(0,0,10.4+bob),(2.35*bw)*WS,(2.45*bw)*WS,n+2,rt,p.pants,null,0,false,.62);
   prismW(L(0,0,10.2+bob),L(.1,0,15.4+bob),(2.4*bw)*WS,(3.2*bw)*WS,n+2,rt,p.shirt,null,0,true,.58);
   prismW(L(.1,0,15.3+bob),L(.15,0,16.6+bob),(.72)*WS,(.68)*WS,n,rt,p.skin);
-  for(const s of[-1,1]){
-    const a=-s*sw*.85,e=.3+.25*run,sh=[0,s*3.45*bw,14.9+bob];
-    const el=[Math.sin(a)*3.6,sh[1]+s*.3,sh[2]-Math.cos(a)*3.6],ha=[el[0]+Math.sin(a+e)*3.3,el[1]+s*.1,el[2]-Math.cos(a+e)*3.3];
+  for(const{a,e,sh,el,ha}of PZ.arms){
     prismW(L(...sh),L(...el),(.95)*WS,(.78)*WS,n,rt,p.shirt);
     prismW(L(...el),L(...ha),(.72)*WS,(.58)*WS,n,rt,p.sleeve?p.shirt:p.skin);
     if(hi)ellipsoidW(L(ha[0]+Math.sin(a+e)*.5,ha[1],ha[2]-Math.cos(a+e)*.5),fw,rt,.5*sc,.38*sc,.64*sc,7,3,p.skin);
@@ -4083,27 +4148,22 @@ function drawPed(p,lod){
 // in, arms pumping with the elbows bent, the shoulders counter-turning against the hips.
 const HERO={tee:'#ebe8e1',jeans:'#2e4062',jeansDark:'#253552',boot:'#7d5634',sole:'#2a2522',belt:'#3a2a1e',buckle:'#b9b3a4',hair:'#3a2a1f'};
 function drawHero(p){
-  const base=p.z!==undefined?p.z:groundZ(p.x,p.y),ca=Math.cos(p.a),sa=Math.sin(p.a),sc=(p.scale||1.02),bw=(p.build||1.02);
-  const fw=[ca,sa,0],rt=[-sa,ca,0],VS=.86,WS=.7,n=10;
-  const spd=p.panic>0?58:(p.speed||0),jog=clamp((spd-14)/40,0,1),spr=clamp((spd-66)/45,0,1),run=jog+spr*.75;
-  // (v18) p.sit blends the figure into a seated pose: thighs forward, shins to the floor (p.shin), leaning back, hands out to the wheel
-  const sit=clamp(p.sit||0,0,1),ns=1-sit,ph=p.phase||0,sw=Math.sin(ph)*(.3+.34*jog+.26*spr)*ns,bob=Math.abs(Math.cos(ph))*(.25+.7*jog+.5*spr)*ns,lean=(jog*1.1+spr*2.4)*ns-1.3*sit,twist=sw*.35;
-  // (v21.12) a reclined seat tilts the upper body back about the hip (tilt is set once the legs are drawn)
-  const rc=(p.recline||0)*sit,rC=Math.cos(rc),rS=Math.sin(rc);let tilt=false;
-  const L=(lx,ly,lz)=>{let fx=lx+lean*Math.max(0,lz-9)/9;if(tilt&&lz>9){const d=lz-9;lz=9+fx*rS+d*rC;fx=fx*rC-d*rS;}return{x:p.x+(ca*fx*VS-sa*ly*WS)*sc,y:p.y+(sa*fx*VS+ca*ly*WS)*sc,z:base+lz*VS*sc};};
-  const jacket=p.shirt||'#3a3d42',jk=shade(jacket,.82),lining='#b5452e';
+  const base=p.z!==undefined?p.z:groundZ(p.x,p.y),ca=Math.cos(p.a),sa=Math.sin(p.a);
+  const fw=[ca,sa,0],rt=[-sa,ca,0],n=10;
+  // (v18) p.sit blends the figure into a seated pose: thighs forward, shins to the floor (p.shin), leaning back, hands out to the wheel;
+  // (v21.12) a reclined seat tilts the upper body back about the hip (Lu). The pose comes from people.js (v21.28).
+  const PZ=heroPose(p,base),{sc,bw,jog,spr,bob}=PZ;let L=PZ.L;
+  const jacket=p.shirt||'#3a3d42',jk=shade(jacket,.82);
   // legs: jeans, a knee that bends more the faster you go, boots with a dark sole
-  for(const s of[-1,1]){
-    const a0=s*sw,lift=Math.max(0,-s*Math.cos(ph))*ns,b0=a0-(.15+(.5+.55*jog+.6*spr)*lift),a=a0*ns+1.48*sit,b=b0*ns+(p.shin??.4)*sit;
-    const hip=[-s*twist*.6,s*1.4*bw,9.4+bob],knee=[hip[0]+Math.sin(a)*4.4,hip[1],hip[2]-Math.cos(a)*4.4],ank=[knee[0]+Math.sin(b)*4.3,hip[1],knee[2]-Math.cos(b)*4.3];
+  for(const{lift,hip,knee,ank,toe}of PZ.legs){
     prismW(L(...hip),L(...knee),1.45*bw*WS,1.12*WS,n,rt,HERO.jeans);
     prismW(L(...knee),L(...ank),1.1*WS,.84*WS,n,rt,HERO.jeans);
     prismW(L(ank[0],ank[1],ank[2]+.25),L(ank[0],ank[1],ank[2]+.95),.95*WS,.9*WS,8,rt,HERO.jeansDark);   // the hem over the boot
-    const toe=lift>.3&&jog>.2?.35*lift:0;   // a boot: heel to toe, flat on the ground or tipping up as it swings
+    // a boot: heel to toe, flat on the ground or tipping up as it swings (toe)
     prismW(L(ank[0]-.85,ank[1],ank[2]+.35),L(ank[0]+2.35,ank[1],ank[2]+.35+toe),.86*WS,.78*WS,6,[0,0,1],HERO.boot,null,0,true,.8);
     prismW(L(ank[0]-.9,ank[1],ank[2]-.05),L(ank[0]+2.45,ank[1],ank[2]-.05+toe),.9*WS,.9*WS,6,[0,0,1],HERO.sole,null,0,true,.35);
   }
-  tilt=rc>0;
+  L=PZ.Lu;
   // hips, belt, then the jacket: body, ribbed hem, collar turned up a little, the tee showing in the opening
   prismW(L(0,0,8.7+bob),L(0,0,10.3+bob),2.4*bw*WS,2.5*bw*WS,n+2,rt,HERO.jeans,null,0,false,.62);
   prismW(L(0,0,10.15+bob),L(0,0,10.65+bob),2.52*bw*WS,2.52*bw*WS,n+2,rt,HERO.belt,null,0,false,.62);
@@ -4118,9 +4178,7 @@ function drawHero(p){
       for(const s of[-1,1])worldPolyT([T(s*.85,11.4),T(s*1.0,11.4),T(s*1.2,15.05),T(s*1.05,15.0)],jk,shadeN(ca,sa,.15),null,.4);} }
   prismW(L(.12,0,15.7+bob),L(.2,0,16.95+bob),1.0*WS,.92*WS,n,rt,p.skin);   // neck
   // arms: sleeves to the wrist with a ribbed cuff; the elbow bends more as you run; mitten hands with a thumb
-  for(const s of[-1,1]){
-    const a=-s*sw*(1.05+.35*spr)*ns+(p.reach??1.05)*sit,e=(.35+.75*jog+.35*spr)*ns+.45*sit,sh=[.05+s*twist*.8,s*3.4*bw,14.85+bob];
-    const el=[sh[0]+Math.sin(a)*3.55,sh[1]+s*.35,sh[2]-Math.cos(a)*3.55],wr=[el[0]+Math.sin(a+e)*3.1,el[1]+s*.05,el[2]-Math.cos(a+e)*3.1];
+  for(const{s,a,e,sh,el,wr}of PZ.arms){
     prismW(L(...sh),L(...el),1.02*WS,.86*WS,n,rt,jacket);
     prismW(L(...el),L(...wr),.84*WS,.7*WS,n,rt,jacket);
     const cf=[wr[0]-Math.sin(a+e)*.5,wr[1],wr[2]+Math.cos(a+e)*.5];prismW(L(...cf),L(...wr),.74*WS,.72*WS,8,rt,jk);
@@ -4129,7 +4187,7 @@ function drawHero(p){
     prismW(L(wr[0]+Math.sin(a+e)*.3+.35,wr[1]-s*.25,wr[2]-Math.cos(a+e)*.3),L(wr[0]+Math.sin(a+e)*.65+.6,wr[1]-s*.35,wr[2]-Math.cos(a+e)*.65),.14*sc,.12*sc,5,rt,shade(p.skin,.93));
   }
   // the head: skull and jaw, ears, short hair with a bit of a fringe; the face when it's toward you
-  const hb=bob*.85-.15,H=L(.25,0,18.2+hb);
+  const hb=PZ.hb,H=L(.25,0,18.2+hb);
   ellipsoidW(H,fw,rt,1.18*sc,1.0*sc,1.36*sc,14,9,p.skin);
   ellipsoidW(L(.62,0,17.45+hb),fw,rt,.88*sc,.82*sc,.62*sc,10,5,shade(p.skin,.9));   // jaw and chin (a shadow of stubble)
   for(const s of[-1,1])ellipsoidW(L(.15,s*1.42,18.2+hb),fw,rt,.22*sc,.12*sc,.36*sc,6,3,shade(p.skin,.9));   // ears
@@ -5156,20 +5214,21 @@ function drawObjects(c) {
     if (doorOpen(0, kb)) drawVehicle(v, night, c, d2 < 1050 * 1050);
     doorClose();
   }
-  for (const p of peds) { if (p.hidden) continue; const d2 = dist2(p.x, p.y); if (inFrustum(p.x, p.y, 20) && d2 < 3000 * 3000) drawPed(p, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
-  if (haroldPed) { const d2 = dist2(haroldPed.x, haroldPed.y); if (inFrustum(haroldPed.x, haroldPed.y, 20) && d2 < 3000 * 3000) drawPed(haroldPed, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
-  for (const p of ambient) { if (p.hidden) continue; const d2 = dist2(p.x, p.y); if (d2 < 1200 * 1200 && inFrustum(p.x, p.y, 20)) drawPed(p, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
+  for (const p of peds) { if (p.hidden) continue; const d2 = dist2(p.x, p.y); if (inFrustum(p.x, p.y, 20) && d2 < 3000 * 3000) drawPerson(p, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
+  if (haroldPed) { const d2 = dist2(haroldPed.x, haroldPed.y); if (inFrustum(haroldPed.x, haroldPed.y, 20) && d2 < 3000 * 3000) drawPerson(haroldPed, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
+  for (const p of ambient) { if (p.hidden) continue; const d2 = dist2(p.x, p.y); if (d2 < 1200 * 1200 && inFrustum(p.x, p.y, 20)) drawPerson(p, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
+  for (const p of stagePeople) { const d2 = dist2(p.x, p.y); drawPerson(p, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
   // (v18) you getting in or out: watch for the change, and draw that figure in place of the walking one
   if (currentVehicle !== boardPrev.v) { if (currentVehicle && !boardPrev.v) boardAnim(localAvatar, 'in', currentVehicle, boardPrev.foot); else if (!currentVehicle && boardPrev.v) boardAnim(localAvatar, 'out', boardPrev.v); boardPrev.v = currentVehicle; }
   if (!currentVehicle) boardPrev.foot = { x: localAvatar.x, y: localAvatar.y };
-  for (const f of SEATED) drawHero(f); SEATED.length = 0;
+  for (const f of SEATED) drawPerson(f, 2); SEATED.length = 0;
   for (const [who, B] of BOARD) { if (who === localAvatar && cameraMode !== 'third') { BOARD.delete(who); continue; } if (inFrustum(B.v.x, B.v.y, 60) && dist2(B.v.x, B.v.y) < 900 * 900) drawBoarding(who, B); else if (nowS() - B.t0 > 2) BOARD.delete(who); }
-  if (cameraMode === 'third' && !currentVehicle && !riding && !boardingOf(localAvatar, 'out') && inFrustum(localAvatar.x, localAvatar.y, 28)) drawPed(localAvatar, 2);
+  if (cameraMode === 'third' && !currentVehicle && !riding && !boardingOf(localAvatar, 'out') && inFrustum(localAvatar.x, localAvatar.y, 28)) drawPerson(localAvatar, 2);
   if (!currentVehicle && me.chute) drawChute(localAvatar.x, localAvatar.y, localAvatar.z ?? me.z ?? groundZ(me.x, me.y), me.a);
   for (const p of remotePlayers.values()) {
     if (p.vehicleId !== null && p.vehicleId !== undefined || p.riding || p.inside || boardingOf(p, 'out')) continue;
     const d2 = dist2(p.x, p.y); if (!inFrustum(p.x, p.y, 100) || d2 > 4400 * 4400) continue;
-    drawPed(p, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0);
+    drawPerson(p, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0);
     if (p.chute) drawChute(p.x, p.y, p.z ?? groundZ(p.x, p.y), p.a);
   }
 }
@@ -6008,7 +6067,7 @@ function setupRenderer() {
   GLR.setGroundLayers(T.grass.glIndex, T.gravel.glIndex, [T.grass, T.gravel, T.rock, T.asphalt, T.concrete, T.slabs, T.tiles].reduce((m, t) => m | (1 << t.glIndex), 0),
     [[T.asphalt, T.dAsphalt], [T.concrete, T.dStone], [T.slabs, T.dStone], [T.tiles, T.dStone], [T.rock, T.dStone], [T.grass, T.dGrass], [T.gravel, T.dStone]].map(([l, d]) => [l.glIndex, d.glIndex]));   // (v21.13) near detail
   console.info('Port Meridian renderer:', GLR.renderer);
-  modelsGPU();   // (loaded models go back up after a graphics reset)
+  modelsGPU(); peopleGPU();   // (loaded models go back up after a graphics reset)
   // The graphics driver can reset (a crash, a laptop changing GPU, a long sleep): everything on the GPU is
   // gone. Nothing is drawn until the browser gives graphics back, then a fresh renderer takes over.
   const cv = GLR.canvas;
@@ -6136,10 +6195,10 @@ function renderInterior(dt) {
     emitLevel = 0;
   }
   // the people: the street's figures
-  for (const p of peds) { p.a = p.a0 + (p.sit ? 0 : Math.sin(elapsed * .5 + p.ri) * .3); drawPed(p, 2); }
-  for (const p of remotePlayers.values()) if (p.here) drawPed({ ...p, z: 0, hero: true }, 2);
+  for (const p of peds) { p.a = p.a0 + (p.sit ? 0 : Math.sin(elapsed * .5 + p.ri) * .3); drawPerson(p, 2); }
+  for (const p of remotePlayers.values()) if (p.here) drawPerson({ ...p, z: 0, hero: true }, 2);
   { const sp2 = Math.hypot(me.ivx || 0, me.ivy || 0); isoAvatar.phase = (isoAvatar.phase || 0) + dt * strideRate(sp2);
-    Object.assign(isoAvatar, localAvatar, { x: px, y: py, z: 0, a: me.ia ?? -Math.PI / 2, speed: sp2, phase: isoAvatar.phase, sit: 0 }); drawPed(isoAvatar, 2); }
+    Object.assign(isoAvatar, localAvatar, { x: px, y: py, z: 0, a: me.ia ?? -Math.PI / 2, speed: sp2, phase: isoAvatar.phase, sit: 0 }); drawPerson(isoAvatar, 2); }
   finishDepthFrame(env);
   // over the picture: the till marker, names, and the edges darkened
   if (I.till) { const q = proj3(I.till.x, I.till.y - 16, 30 + Math.sin(elapsed * 4) * 1.2), s = ISO.k; ctx.globalAlpha = W.atTill(I, px, py) ? 1 : .55; ctx.fillStyle = '#ffd24a';
@@ -7107,7 +7166,7 @@ function perfFrame(raw, stream, simMs, rend, all) {
   perfEl.textContent = `${(1000 / Math.max(1, avg('raw'))).toFixed(0)} fps   frame ${f(avg('raw'))} ms (worst ${mx('raw').toFixed(0)})\n` +
     `cpu   ${f(avg('all'))}  worst ${f(mx('all'))}\nsim   ${f(avg('sim'))}  stream ${f(avg('stream'))} (worst ${mx('stream').toFixed(0)})\n` +
     `draw  ${f(avg('render'))}  ground ${f(avg('ground'))}  far ${f(avg('far'))}  objects ${f(avg('objects'))}  gpu-sync ${f(avg('finish'))}\n` +
-    `${(r.tris / 1000).toFixed(1)}k tris  scale ${glScale.toFixed(2)}\nmeshes ${GLR.meshes.drawn} of ${GLR.meshes.n}  ${(GLR.meshes.bytes / 1048576).toFixed(1)} MB  to build ${GROUND.info.pending}\nfar blocks ${GLR.instances.blocks} in ${GLR.instances.drawn} calls  ${(GLR.instances.bytes / 1048576).toFixed(1)} MB\ntree cards ${GLR.treeInfo.trees} in ${GLR.treeInfo.drawn} tiles  ${(GLR.treeInfo.bytes / 1048576).toFixed(1)} MB  to pack ${treeTodo}\nbuilding chunks to build ${bldTodo}\nmodels ${GLR.modelInfo.n} loaded  ${GLR.modelInfo.drawn} draws  ${(GLR.modelInfo.bytes / 1024).toFixed(0)} KB\n${performance.memory ? `js memory ${(performance.memory.usedJSHeapSize / 1048576).toFixed(0)} MB` : 'js memory: not reported by this browser'}   F3 hides this`;
+    `${(r.tris / 1000).toFixed(1)}k tris  scale ${glScale.toFixed(2)}\nmeshes ${GLR.meshes.drawn} of ${GLR.meshes.n}  ${(GLR.meshes.bytes / 1048576).toFixed(1)} MB  to build ${GROUND.info.pending}\nfar blocks ${GLR.instances.blocks} in ${GLR.instances.drawn} calls  ${(GLR.instances.bytes / 1048576).toFixed(1)} MB\ntree cards ${GLR.treeInfo.trees} in ${GLR.treeInfo.drawn} tiles  ${(GLR.treeInfo.bytes / 1048576).toFixed(1)} MB  to pack ${treeTodo}\nbuilding chunks to build ${bldTodo}\nmodels ${GLR.modelInfo.n} loaded  ${GLR.modelInfo.drawn} draws  ${(GLR.modelInfo.bytes / 1024).toFixed(0)} KB  people ${GLR.personInfo.drawn}\n${performance.memory ? `js memory ${(performance.memory.usedJSHeapSize / 1048576).toFixed(0)} MB` : 'js memory: not reported by this browser'}   F3 hides this`;
 }
 
 // ===========================================================================
@@ -7156,6 +7215,7 @@ addEventListener('hashchange', () => { const s = seedFromURL(); if (s && normali
 $('versionTag').textContent = `v${GAME_VERSION}`;
 setupRenderer();
 loadModels();
+loadPeople();
 newOfflineSession(seedFromURL() || randomSeedName());
 setStation(0);
 requestAnimationFrame(frame);
@@ -7169,5 +7229,5 @@ window.__pm = { meshCheck: bldMeshCheck, meshAudit: bldMeshAudit, meshRewire: ()
   // v21.22, which draw a triangle with hidden corners as a sheet (since v21.22 such a triangle is dropped)
   get sunShadows() { return sunShadowsOn; }, set sunShadows(v) { sunShadowsOn = !!v; }, get shadowMap() { return GLR ? GLR.shadowDebug : 0; }, set shadowMap(v) { if (GLR) GLR.shadowDebug = v; }, get shadowInfo() { return GLR ? { ...GLR.shadowInfo, centres: SHK.n } : null; },
   get localLights() { return localLightsOn; }, set localLights(v) { localLightsOn = !!v; }, get lightGrid() { return lightGridDbg; }, set lightGrid(v) { lightGridDbg = +v || 0; }, get lights() { return LL_LIST.length; }, get glowColours() { return [...GLOW_COL]; }, get lightData() { return { list: LL_LIST.slice(), out: { n: LL_OUT.n, ox: LL_OUT.ox, oy: LL_OUT.oy, ll: Array.from(LL_OUT.ll), grid: Array.from(LL_OUT.grid) } }; },
-  get objDebug() { return GLR ? GLR.objDebug : 0; }, set objDebug(v) { if (GLR) GLR.objDebug = v; }, get paused() { return paused; }, get bldTodo() { return bldTodo; }, get deep() { return deepOn; }, set deep(v) { deepOn = !!v; for (const L of BLD_UNITS.values()) for (const C of L) bldDrop(C); }, get groundDetail() { return GLR.groundDetail; }, set groundDetail(v) { GLR.groundDetail = v; }, get wallDetail() { return GLR.wallDetail; }, set wallDetail(v) { GLR.wallDetail = v; }, get wallJoints() { return GLR.wallJoints; }, set wallJoints(v) { GLR.wallJoints = v; }, get consoleUI() { return consoleUI; }, get waveU() { return waveU; }, get haroldPed() { return haroldPed; }, turnTile, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR.postInfo; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, set meshes(v) { groundMeshes = !!v; }, set farInst(v) { farInst = !!v; }, set treeInst(v) { treeInst = !!v; }, set bldMeshes(v) { bldMeshes = !!v; }, get models() { return modelsOn; }, set models(v) { modelsOn = !!v; }, set door(v) { doorHold = +v || 0; }, get farModels() { return farModels; }, set farModels(v) { farModels = !!v; }, get modelInfo() { return { loaded: Object.keys(MODELS).filter(t => MODELS[t].gpu), far: Object.keys(MODELS).filter(t => MODELS[t].far && MODELS[t].far.gpu), notes: MODEL_NOTES, ...GLR.modelInfo }; }, get bldGPU() { let chunks = 0, far = 0, near = 0, bytes = 0; for (const L of BLD_UNITS.values()) for (const C of L) { chunks++; for (const k of ['far', 'near']) { const B = C[k]; if (B && B.done) { if (k === 'far') far++; else near++; if (B.mesh) bytes += B.mesh.bytes; } } } return { chunks, far, near, pending: bldTodo, mb: +(bytes / 1048576).toFixed(1) }; }, get treeGPU() { const I = GLR.treeInfo; let tiles = 0, packed = 0; for (const L of TREE_UNITS.values()) for (const T of L) { tiles++; if (T.pk) packed++; } return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, trees: I.trees, tiles, packed, pending: treeTodo }; }, get ground() { return { ...GROUND.info, buffers: GLR.meshes.n, drawn: GLR.meshes.drawn, mb: +(GLR.meshes.bytes / 1048576).toFixed(1) }; }, clearGroundWorst() { GROUND.clearWorst(); }, get farGPU() { const I = GLR.instances; return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, blocks: I.blocks, records: FAR_GPU.size }; }, loseContext() { GLR.loseContext(); }, get gfxLost() { return gfxLost; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR.triangles; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return 'gpu'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
+  get objDebug() { return GLR ? GLR.objDebug : 0; }, set objDebug(v) { if (GLR) GLR.objDebug = v; }, get paused() { return paused; }, get bldTodo() { return bldTodo; }, get deep() { return deepOn; }, set deep(v) { deepOn = !!v; for (const L of BLD_UNITS.values()) for (const C of L) bldDrop(C); }, get groundDetail() { return GLR.groundDetail; }, set groundDetail(v) { GLR.groundDetail = v; }, get wallDetail() { return GLR.wallDetail; }, set wallDetail(v) { GLR.wallDetail = v; }, get wallJoints() { return GLR.wallJoints; }, set wallJoints(v) { GLR.wallJoints = v; }, get consoleUI() { return consoleUI; }, get waveU() { return waveU; }, get haroldPed() { return haroldPed; }, turnTile, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR.postInfo; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, set meshes(v) { groundMeshes = !!v; }, set farInst(v) { farInst = !!v; }, set treeInst(v) { treeInst = !!v; }, set bldMeshes(v) { bldMeshes = !!v; }, get models() { return modelsOn; }, set models(v) { modelsOn = !!v; }, get peopleModels() { return peopleOn; }, set peopleModels(v) { peopleOn = !!v; }, get stagePeople() { return stagePeople; }, set stagePeople(v) { stagePeople = Array.isArray(v) ? v : []; }, get people() { return { files: Object.keys(PEOPLE), notes: PEOPLE_NOTES.slice(), drawn: GLR ? GLR.personInfo.drawn : 0 }; }, set door(v) { doorHold = +v || 0; }, get farModels() { return farModels; }, set farModels(v) { farModels = !!v; }, get modelInfo() { return { loaded: Object.keys(MODELS).filter(t => MODELS[t].gpu), far: Object.keys(MODELS).filter(t => MODELS[t].far && MODELS[t].far.gpu), notes: MODEL_NOTES, ...GLR.modelInfo }; }, get bldGPU() { let chunks = 0, far = 0, near = 0, bytes = 0; for (const L of BLD_UNITS.values()) for (const C of L) { chunks++; for (const k of ['far', 'near']) { const B = C[k]; if (B && B.done) { if (k === 'far') far++; else near++; if (B.mesh) bytes += B.mesh.bytes; } } } return { chunks, far, near, pending: bldTodo, mb: +(bytes / 1048576).toFixed(1) }; }, get treeGPU() { const I = GLR.treeInfo; let tiles = 0, packed = 0; for (const L of TREE_UNITS.values()) for (const T of L) { tiles++; if (T.pk) packed++; } return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, trees: I.trees, tiles, packed, pending: treeTodo }; }, get ground() { return { ...GROUND.info, buffers: GLR.meshes.n, drawn: GLR.meshes.drawn, mb: +(GLR.meshes.bytes / 1048576).toFixed(1) }; }, clearGroundWorst() { GROUND.clearWorst(); }, get farGPU() { const I = GLR.instances; return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, blocks: I.blocks, records: FAR_GPU.size }; }, loseContext() { GLR.loseContext(); }, get gfxLost() { return gfxLost; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR.triangles; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return 'gpu'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
 })();

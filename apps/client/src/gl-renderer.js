@@ -14,7 +14,7 @@ import { MESH_STRIDE, MESH_OBJ_STRIDE, DEEP_R } from './mesh.js';
 import { WALL, ROWS, FLOOR, LINE_GAP } from './textures.js';
 const glf = v => Number(v).toFixed(1);   // a number as a GLSL float
 const cuts = rs => '(' + rs.map(r => `inR(q,vec4(${r.map(glf).join(',')}))`).join('||') + ')';   // (v21.23) any of WALL's rectangles
-import { MODEL_STRIDE } from './gltf.js';
+import { MODEL_STRIDE, PERSON_STRIDE } from './gltf.js';
 import { SHAPE_DATA, SHAPE_FLOATS, INST_STRIDE } from './far-instances.js';
 import { treeShapeData, TREE_VFLOATS, TREE_STRIDE, TREE_SHAPE } from './tree-instances.js';
 import { LL_MAX, LG_N } from './local-lights.js';
@@ -129,6 +129,13 @@ layout(location=0) in vec3 aPos; layout(location=1) in vec4 aNrm; layout(locatio
 uniform vec2 uScreen; uniform vec2 uYaw; uniform vec2 uProj; uniform vec2 uPitch; uniform vec3 uOff; uniform vec3 uAxF; uniform vec3 uAxR; uniform vec3 uAxU; uniform vec4 uTint; uniform vec4 uMP;   // uMP: glow, material, texture layer, texture mode (v21.10; 0: none)
 out vec2 vUV; out vec4 vCol; flat out vec4 vEx; flat out vec4 vMat; out float vD; out vec3 vP; out vec3 vN;
 const float N=4.0, F=70000.0, ZA=(F+N)/(F-N), ZB=2.0*F*N/(F-N);
+#ifdef SKIN
+// (v21.28) people: each vertex follows up to four bones (aJ, aW); a bone is three rows of a 3×4 matrix taking the
+// rest model to the world less uOff (people.js boneMatrices). aNrm.w names the colour slot: uPal[slot], or the
+// vertex colour alone (slot 9, 'own').
+layout(location=4) in vec4 aJ; layout(location=5) in vec4 aW;
+uniform vec4 uBones[48]; uniform vec3 uPal[9];
+#endif
 #ifdef SHADOW
 // (v21.27) the sun's shadow map: a point is slid along the sun's direction onto the ground plane (uShA.xy, the
 // flat shadows' shadowDir), so the map is a square on the ground (uShB.xy its centre from the camera, uShA.z one
@@ -137,14 +144,28 @@ uniform vec4 uShA; uniform vec4 uShB;
 vec4 shClip(vec3 p){ return vec4((p.xy+uShA.xy*p.z-uShB.xy)*uShA.z, 1.0-2.0*(p.z-uShB.z)*uShB.w, 1.0); }
 #endif
 void main(){
+#ifdef SKIN
+  vec4 q=vec4(aPos,1.0), nq=vec4(aNrm.xyz,0.0); vec3 sp=vec3(0.0), sn=vec3(0.0);
+  for(int k=0;k<4;k++){ int b=int(aJ[k]+0.5)*3; float w=aW[k];
+    sp+=w*vec3(dot(uBones[b],q),dot(uBones[b+1],q),dot(uBones[b+2],q)); sn+=w*vec3(dot(uBones[b],nq),dot(uBones[b+1],nq),dot(uBones[b+2],nq)); }
+  vec3 p=uOff+sp;
+#else
   vec3 p=uOff+uAxF*aPos.x+uAxR*aPos.y+uAxU*aPos.z;
+#endif
   float dh=p.x*uYaw.x+p.y*uYaw.y, r=p.y*uYaw.x-p.x*uYaw.y, d=dh*uPitch.x+p.z*uPitch.y, zc=p.z*uPitch.x-dh*uPitch.y;
   gl_Position=vec4(2.0*uProj.x*r/uScreen.x, (1.0-2.0*uProj.y/uScreen.y)*d+2.0*uProj.x*zc/uScreen.y, ZA*d-ZB, d);
+#ifdef SKIN
+  vN=sn;
+#else
   vN=uAxF*aNrm.x+uAxR*aNrm.y+uAxU*aNrm.z;
+#endif
   // (v21.10) Two programs: untextured (MODEL), where the texture mode is the constant 0 so the driver drops the
   // pixel shader's texture branch, as before v21.10; and textured (MODEL_TEX). With the mode from a uniform for
   // every model, frames at the starting car park were 15 ms slower on an Intel HD 4600.
-#ifdef MODEL_TEX
+#if defined(SKIN)
+  int sl=int(aNrm.w*127.0+0.5);
+  vP=p; vUV=vec2(0.0); vCol=vec4(aCol.rgb*(sl<9?uPal[min(sl,8)]:vec3(1.0))*0.5,1.0); vEx=vec4(0.0,0.0,uMP.x,0.0); vMat=vec4(uMP.y,0.0,0.0,0.0); vD=d;
+#elif defined(MODEL_TEX)
   vP=p; vUV=aUV; vCol=vec4(aCol.rgb*uTint.rgb*0.5,uTint.a); vEx=vec4(uMP.z/255.0,uMP.w/255.0,uMP.x,0.0); vMat=vec4(uMP.y,0.0,0.0,0.0); vD=d;
 #else
   vP=p; vUV=vec2(0.0); vCol=vec4(aCol.rgb*uTint.rgb*0.5,uTint.a); vEx=vec4(0.0,0.0,uMP.x,0.0); vMat=vec4(uMP.y,0.0,0.0,0.0); vD=d;
@@ -755,7 +776,7 @@ export function createGLBackend(textureList) {
   const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: true, stencil: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
   if (!gl) return null;
   const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
-  const UNIFORMS = ['uDbg', 'uFacL', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uPitch', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uWave', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uGDet', 'uDetL', 'uWDet', 'uWJnt', 'uWDetL', 'uFacP', 'uAnti', 'uWet', 'uFogLin', 'uOff', 'uNightE', 'uReach', 'uFarA', 'uFarB', 'uInner', 'uDoor', 'uLampA', 'uLampB', 'uTreeL', 'uTreeT', 'uObj', 'uHide', 'uAxF', 'uAxR', 'uAxU', 'uTint', 'uMP', 'uLN', 'uLGo', 'uLDbg', 'uShOn', 'uShA', 'uShB', 'uShK'];
+  const UNIFORMS = ['uDbg', 'uFacL', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uPitch', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uWave', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uGDet', 'uDetL', 'uWDet', 'uWJnt', 'uWDetL', 'uFacP', 'uAnti', 'uWet', 'uFogLin', 'uOff', 'uNightE', 'uReach', 'uFarA', 'uFarB', 'uInner', 'uDoor', 'uLampA', 'uLampB', 'uTreeL', 'uTreeT', 'uObj', 'uHide', 'uAxF', 'uAxR', 'uAxU', 'uTint', 'uMP', 'uLN', 'uLGo', 'uLDbg', 'uShOn', 'uShA', 'uShB', 'uShK', 'uBones', 'uPal'];
   // one scene program: its uniforms, with the settings that hardly change given their defaults
   function sceneProgram(vs, fs, defs = []) {
     const head = '#version 300 es\n' + defs.map(d => `#define ${d}\n`).join(''), p = gl.createProgram();
@@ -766,9 +787,9 @@ export function createGLBackend(textureList) {
     gl.uniform1i(gl.getUniformLocation(p, 'uTex'), 0); gl.uniform1i(gl.getUniformLocation(p, 'uMatTex'), 1); gl.uniform1i(gl.getUniformLocation(p, 'uLG'), 5); gl.uniform1i(gl.getUniformLocation(p, 'uLT'), 6); gl.uniform1i(gl.getUniformLocation(p, 'uShM'), 7);
     return { p, U };
   }
-  let main, MP, IP, LP, TP, MDP, MDT, SP;   // SP (v21.27): the shadow pass's programs   // MP: the mesh programs, [near][edge], and depth-only [edge]; IP: far blocks; LP: far lamps; TP: trees
+  let main, MP, IP, LP, TP, MDP, MDT, MDS, SP;   // SP (v21.27): the shadow pass's programs   // MP: the mesh programs, [near][edge], and depth-only [edge]; IP: far blocks; LP: far lamps; TP: trees
   try {
-    main = sceneProgram(VS, FS); IP = sceneProgram(INST_VS, FS, ['NOLOCAL']); LP = sceneProgram(LAMP_VS, FS, ['NOLOCAL']); TP = sceneProgram(TREE_VS, FS); MDP = sceneProgram(MODEL_VS, FS, ['MODEL']); MDT = sceneProgram(MODEL_VS, FS, ['MODEL', 'MODEL_TEX']);
+    main = sceneProgram(VS, FS); IP = sceneProgram(INST_VS, FS, ['NOLOCAL']); LP = sceneProgram(LAMP_VS, FS, ['NOLOCAL']); TP = sceneProgram(TREE_VS, FS); MDP = sceneProgram(MODEL_VS, FS, ['MODEL']); MDT = sceneProgram(MODEL_VS, FS, ['MODEL', 'MODEL_TEX']); MDS = sceneProgram(MODEL_VS, FS, ['MODEL', 'SKIN']);
     MP = { near: [['MESH_NEAR'], ['MESH_NEAR', 'MESH_EDGE']].map(d => sceneProgram(MESH_VS, FS, d)), far: [[], ['MESH_EDGE']].map(d => sceneProgram(MESH_VS, FS, d)), depth: [[], ['MESH_EDGE']].map(d => sceneProgram(MESH_VS, MESH_DEPTH_FS, d)),
       // (v21.22) OBJ_CUT by default: an NVIDIA RTX 3080 Ti (ANGLE, GL ES 3.2) sometimes hides one corner of a triangle
       // and not the others from identical inputs (__pm.meshAudit replays the data it holds and finds every polygon's
@@ -777,9 +798,9 @@ export function createGLBackend(textureList) {
       // goes back to the old programs, for comparison.
       obj: [['MESH_OBJ', 'MESH_NEAR', 'OBJ_CUT'], ['MESH_OBJ', 'OBJ_CUT'], ['MESH_OBJ', 'MESH_NEAR'], ['MESH_OBJ']].map(d => sceneProgram(MESH_VS, FS, d)) };
     // (v21.27) the same vertex shaders with SHADOW: the building meshes keep MESH_OBJ's hide tests and OBJ_CUT
-    SP = { main: sceneProgram(VS, SHADOW_FS, ['SHADOW']), obj: sceneProgram(MESH_VS, SHADOW_FS, ['MESH_OBJ', 'OBJ_CUT', 'SHADOW']), tree: sceneProgram(TREE_VS, SHADOW_FS, ['SHADOW']), model: sceneProgram(MODEL_VS, SHADOW_FS, ['MODEL_TEX', 'SHADOW']) };
+    SP = { main: sceneProgram(VS, SHADOW_FS, ['SHADOW']), obj: sceneProgram(MESH_VS, SHADOW_FS, ['MESH_OBJ', 'OBJ_CUT', 'SHADOW']), tree: sceneProgram(TREE_VS, SHADOW_FS, ['SHADOW']), model: sceneProgram(MODEL_VS, SHADOW_FS, ['MODEL_TEX', 'SHADOW']), skin: sceneProgram(MODEL_VS, SHADOW_FS, ['SKIN', 'SHADOW']) };
   } catch (e) { console.warn('WebGL shader error', e); return null; }
-  const prog = main.p, U = main.U, meshPrograms = [...MP.near, ...MP.far, ...MP.depth, ...MP.obj, IP, LP, TP, MDP, MDT];
+  const prog = main.p, U = main.U, meshPrograms = [...MP.near, ...MP.far, ...MP.depth, ...MP.obj, IP, LP, TP, MDP, MDT, MDS];
   gl.useProgram(prog);
 
   // ---- materials → two RGBA8 texture arrays (colour/mask and normal/gloss/cavity)
@@ -1034,6 +1055,47 @@ export function createGLBackend(textureList) {
     } }
     gl.bindVertexArray(null); gl.useProgram(prog);
   }
+  // ---- people (v21.28): skinned files (gltf.js readPerson), uploaded once; each person is a few draws (one per
+  // part: body, legs, garments, hair) sharing one set of bones and one palette.
+  // person(): M = personCreate's, parts = [first, count, ...], o = the person's origin in the world, bones = 48
+  // vec4 (people.js boneMatrices, less o), pal = 9 colours (27 numbers, 0..1, multiplied by 2 in the shader as
+  // the models' tints are).
+  const pqueue = [], ppool = { n: 0, bytes: 0, drawn: 0 };
+  let pbuf = new Float32Array(64 * 75), pn = 0;
+  function personCreate(m) {
+    const vao = gl.createVertexArray(), vbo = gl.createBuffer(), ibo = gl.createBuffer(), S = PERSON_STRIDE;
+    gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferData(gl.ARRAY_BUFFER, m.verts, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.idx, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, S, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.BYTE, true, S, 12);
+    gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.UNSIGNED_BYTE, true, S, 16);
+    gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 4, gl.UNSIGNED_BYTE, false, S, 20);
+    gl.enableVertexAttribArray(5); gl.vertexAttribPointer(5, 4, gl.UNSIGNED_BYTE, true, S, 24);
+    gl.bindVertexArray(null);
+    const bytes = m.verts.byteLength + m.idx.byteLength; ppool.n++; ppool.bytes += bytes;
+    return { vao, vbo, ibo, bytes, wide: m.idx.BYTES_PER_ELEMENT === 4 };
+  }
+  function personFree(M) { gl.deleteVertexArray(M.vao); gl.deleteBuffer(M.vbo); gl.deleteBuffer(M.ibo); ppool.n--; ppool.bytes -= M.bytes; }
+  function person(M, parts, o, bones, pal) {
+    if ((pn + 1) * 225 > pbuf.length) { const nb = new Float32Array(pbuf.length * 2); nb.set(pbuf); pbuf = nb; }
+    pbuf.set(bones.subarray(0, 192), pn * 225); pbuf.set(pal.subarray(0, 27), pn * 225 + 192); pbuf[pn * 225 + 219] = 0;
+    pqueue.push(M, parts, o[0], o[1], o[2], pn++);
+    for (let i = 1; i < parts.length; i += 2) tris += parts[i] / 3;
+    ppool.drawn++;
+  }
+  function drawPeople(f, P) {
+    if (!pqueue.length) return;
+    gl.useProgram(P.p); let cur = null;
+    if (P.U.uMP) gl.uniform4f(P.U.uMP, 0, 0, 0, 0);
+    for (let i = 0; i < pqueue.length; i += 6) {
+      const M = pqueue[i], parts = pqueue[i + 1], k = pqueue[i + 5] * 225; if (M !== cur) { gl.bindVertexArray(M.vao); cur = M; }
+      gl.uniform3f(P.U.uOff, pqueue[i + 2] - f.x, pqueue[i + 3] - f.y, pqueue[i + 4] - f.z);
+      gl.uniform4fv(P.U.uBones, pbuf, k, 192);
+      if (P.U.uPal) gl.uniform3fv(P.U.uPal, pbuf, k + 192, 27);
+      for (let j = 0; j < parts.length; j += 2) gl.drawElements(gl.TRIANGLES, parts[j + 1], M.wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, parts[j] * (M.wide ? 4 : 2));
+    }
+    gl.bindVertexArray(null); gl.useProgram(prog);
+  }
   // ---- far blocks as instances (far-instances.js): one buffer of blocks per far record tile, drawn
   // with one call per shape. The shapes are made once.
   const shapes = SHAPE_DATA.map(S => {
@@ -1163,7 +1225,7 @@ export function createGLBackend(textureList) {
     const pw = Math.max(1, Math.round(cssW * pixelScale)), ph = Math.max(1, Math.round(cssH * pixelScale));
     if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
     for (const l of lists) for (const L of l) L.n = 0;
-    layer = 0; tris = 0; frameId++; queue.length = 0; pool.drawn = 0; iqueue.length = 0; lqueue.length = 0; ipool.drawn = 0; ipool.blocks = 0; tqueue.length = 0; ohide = []; squeue.length = 0; tpool.drawn = 0; tpool.trees = 0; oqueue.length = 0; mqueue.length = 0; mtrans.length = 0; mpool.drawn = 0;
+    layer = 0; tris = 0; frameId++; queue.length = 0; pool.drawn = 0; iqueue.length = 0; lqueue.length = 0; ipool.drawn = 0; ipool.blocks = 0; tqueue.length = 0; ohide = []; squeue.length = 0; tpool.drawn = 0; tpool.trees = 0; oqueue.length = 0; mqueue.length = 0; pqueue.length = 0; pn = 0; ppool.drawn = 0; mtrans.length = 0; mpool.drawn = 0;
     for (let i = retired.length - 1; i >= 0; i--) if (frameId - retired[i].frame > 4) { gl.deleteBuffer(retired[i].vbo); gl.deleteVertexArray(retired[i].vao); retired.splice(i, 1); }
   }
   function draw(L) {
@@ -1239,7 +1301,7 @@ export function createGLBackend(textureList) {
     gl.viewport(0, 0, SHN, SHN); gl.disable(gl.BLEND); gl.disable(gl.STENCIL_TEST); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.depthMask(true);
     gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2.0);
     const sl = Math.hypot(S.d[0], S.d[1]), yc = sl > 1e-4 ? -S.d[0] / sl : 1, ys = sl > 1e-4 ? -S.d[1] / sl : 0;   // tree cards turned to the sun
-    for (const P of [SP.main, SP.obj, SP.tree, SP.model]) { gl.useProgram(P.p); shadowUniforms(P.U, S); gl.uniform2f(P.U.uYaw, yc, ys); }
+    for (const P of [SP.main, SP.obj, SP.tree, SP.model, SP.skin]) { gl.useProgram(P.p); shadowUniforms(P.U, S); gl.uniform2f(P.U.uYaw, yc, ys); }
     if (redraw) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, SH.fb[0]); gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT);
       // building meshes, in view and out of it, with the picture's own hide tests (the camera is still the camera)
@@ -1277,6 +1339,7 @@ export function createGLBackend(textureList) {
         gl.drawElements(gl.TRIANGLES, Q[i + 2], M.wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, Q[i + 1] * (M.wide ? 4 : 2));
       }
     }
+    drawPeople(f, SP.skin);   // (v21.28) people
     gl.useProgram(SP.main.p); draw(lists[1][0]);
     gl.bindVertexArray(null); gl.disable(gl.POLYGON_OFFSET_FILL); gl.depthFunc(gl.LEQUAL); gl.useProgram(prog);
     gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, SH.tex[1]); gl.activeTexture(gl.TEXTURE0);
@@ -1295,12 +1358,12 @@ export function createGLBackend(textureList) {
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D_ARRAY, matTex);
     gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, LT.tex); gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, LT.ltex); gl.activeTexture(gl.TEXTURE0);
     frameUniforms(U, env, f);
-    if (queue.length || iqueue.length || lqueue.length || tqueue.length || oqueue.length || mqueue.length || mtrans.length) { for (const P of meshPrograms) { gl.useProgram(P.p); frameUniforms(P.U, env, f); gl.uniform1f(P.U.uNightE, f.nightE || 0); gl.uniform1i(P.U.uGlow, 0); } gl.useProgram(prog); }
+    if (queue.length || iqueue.length || lqueue.length || tqueue.length || oqueue.length || mqueue.length || mtrans.length || pqueue.length) { for (const P of meshPrograms) { gl.useProgram(P.p); frameUniforms(P.U, env, f); gl.uniform1f(P.U.uNightE, f.nightE || 0); gl.uniform1i(P.U.uGlow, 0); } gl.useProgram(prog); }
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE);
     for (let li = 0; li < 2; li++) {
       const [op, tr, gw, sd] = lists[li];
       gl.uniform1f(U.uBiasOn, 1); gl.uniform1i(U.uGlow, 0);
-      gl.disable(gl.BLEND); gl.depthMask(true); if (li === 0) drawMeshes('opaque', f); else { drawInst(f); drawModels(f, false); } draw(op);
+      gl.disable(gl.BLEND); gl.depthMask(true); if (li === 0) drawMeshes('opaque', f); else { drawInst(f); drawModels(f, false); drawPeople(f, MDS); } draw(op);
       gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
       if (li === 0) drawMeshes('trans', f); else { drawObjMeshes('trans', f); drawTrees(f, true); } draw(tr); if (li === 1) drawModels(f, true);
       if (sd.n) {
@@ -1350,7 +1413,7 @@ export function createGLBackend(textureList) {
     // (v21.27) the sun's shadow map: whether it could be made, the kept part's redraws, __pm.shadowMap
     get shadowsOK() { return SH.ok; }, get shadowInfo() { return { ok: SH.ok, on: shOn, kept: SH.drawn, size: SHN, extra: squeue.length / 5 }; },
     set shadowDebug(v) { shDbg = v ? 1 : 0; }, get shadowDebug() { return shDbg; }, objShadow,
-    canvas, tri, begin, end, setLights, mesh, objMesh, objHide, get objDebug() { return objDbg; }, get objLast() { return objLast; }, set objDebug(v) { objDbg = v | 0; }, meshCreate, meshRead, meshRewire, meshReload, meshFree, meshes: pool, inst, instCreate, instFree, lamps, lampCreate, instances: ipool, trees, treeCreate, treeFree, treeReach, treeInfo: tpool, model, modelCreate, modelFree, modelInfo: mpool,
+    canvas, tri, begin, end, setLights, mesh, objMesh, objHide, get objDebug() { return objDbg; }, get objLast() { return objLast; }, set objDebug(v) { objDbg = v | 0; }, meshCreate, meshRead, meshRewire, meshReload, meshFree, meshes: pool, inst, instCreate, instFree, lamps, lampCreate, instances: ipool, trees, treeCreate, treeFree, treeReach, treeInfo: tpool, model, modelCreate, modelFree, modelInfo: mpool, person, personCreate, personFree, personInfo: ppool,
     loseContext() { const x = gl.getExtension('WEBGL_lose_context'); x.loseContext(); setTimeout(() => x.restoreContext(), 500); },   // (harness: a graphics reset)
     setLayer(l) { layer = l ? 1 : 0; },
     set detail(v) { detail = v; }, get detail() { return detail; },
