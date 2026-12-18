@@ -71,7 +71,7 @@ const float DEEP_R=${DEEP_R.toFixed(1)};
 // that fades a building out toward the drawing distance (uObj.y), a house into its block and a small parcel
 // building out early, all times the unit's fade-on (uObj.z).
 layout(location=13) in vec2 aObj; layout(location=14) in vec4 aTag; layout(location=15) in float aSide;
-uniform vec4 uObj; uniform vec4 uHide; uniform float uDbg;   // uDbg: __pm.objDebug bits (v21.19, debugging)
+uniform vec4 uObj; uniform vec4 uHide; uniform float uDbg; uniform vec4 uHideP[16]; uniform float uHideN;   // uDbg: __pm.objDebug bits (v21.19, debugging)
 #endif
 #ifdef SHADOW
 // (v21.27) the sun's shadow map: a point is slid along the sun's direction onto the ground plane (uShA.xy, the
@@ -87,6 +87,23 @@ void main(){
   vec3 p=aPos+uOff;
 #ifdef MESH_OBJ
   float ob=0.0;
+#ifdef MESH_PROP
+  // (v21.29) a props mesh (mesh.js packMesh with ranges): each polygon is shown from aSide out to its reach (aTag.zw, whole
+  // units) from its object's centre, as the drawer showed it at that distance; t&1 fades it over the last 60 m of its reach,
+  // t&2 with the unit's fade-on (uObj.z); t&4 / t&8 by day or lit only, as in a building mesh. uHideP: the centres of what is
+  // drawn the old way this frame (knocked props, a lot with a broken fence), uHideN of them.
+  { float dc=length(aObj+uOff.xy), reach=aTag.z+aTag.w*256.0; int t=int(aTag.x+0.5);
+    bool hide=dc>=reach||dc<aSide||((t&4)!=0&&uObj.x>0.5)||((t&8)!=0&&uObj.x<0.5);
+    vec2 cc=aObj+uOff.xy;
+    for(int i=0;i<16;i++){ if(float(i*2)>=uHideN) break; vec4 h=uHideP[i]; if(length(cc-h.xy)<0.05||(float(i*2+1)<uHideN&&length(cc-h.zw)<0.05)){ hide=true; break; } }
+    float k=((t&2)!=0?uObj.z:1.0)*((t&1)!=0?1.0-smoothstep(reach-600.0,reach,dc):1.0);
+    ob=floor(clamp(k,0.0,1.0)*255.0+0.5);
+#ifdef OBJ_CUT
+    vHid=(hide||ob<=0.0)?1.0:0.0;
+#endif
+    if(hide||ob<=0.0){ vUV=vec2(0.0); vCol=vec4(0.0); vEx=vec4(0.0); vMat=vec4(0.0); vB=0.0; vD=0.0; vP=vec3(0.0); gl_Position=vec4(0.0,0.0,-2.0,1.0); return; }
+  }
+#else
   { float dc=length(aObj+uOff.xy); int t=int(aTag.x+0.5), dbg=int(uDbg+0.5);
     // (v21.14) t&128: a window's depth (near) within DEEP_R, or the flat wall it replaces (far) from DEEP_R to 1500
     bool hide=((t&128)!=0?((dbg&1)!=0?(t&1)==0:(t&1)!=0?dc>=DEEP_R:(dc<DEEP_R||dc>=1500.0)):((t&1)!=0&&dc>=1500.0)||((t&2)!=0&&dc<1500.0))||((t&4)!=0&&uObj.x>0.5)||((t&8)!=0&&uObj.x<0.5);
@@ -105,6 +122,7 @@ void main(){
 #endif
     if(hide||ob<=0.0){ vUV=vec2(0.0); vCol=(dbg&16)!=0?vec4(0.0,2.0,0.0,1.0):vec4(0.0); vEx=vec4(0.0); vMat=vec4(0.0); vB=0.0; vD=0.0; vP=vec3(0.0); gl_Position=vec4(0.0,0.0,-2.0,1.0); return; }
   }
+#endif
 #endif
   float dh=p.x*uYaw.x+p.y*uYaw.y, r=p.y*uYaw.x-p.x*uYaw.y, d=dh*uPitch.x+p.z*uPitch.y, zc=p.z*uPitch.x-dh*uPitch.y;
   float cz=ZA*d-ZB;
@@ -641,7 +659,13 @@ precision highp float; in vec3 vP;
 #ifdef MESH_EDGE
 uniform float uReach; uniform float uInner;
 #endif
+#ifdef OBJ_CUT
+in float vHid;   // (v21.29) the lots' ground (a props mesh) in the true-depth pass: its hidden triangles go, as in the picture
+#endif
 void main(){
+#ifdef OBJ_CUT
+  if(vHid>0.0) discard;
+#endif
 #ifdef MESH_EDGE
   { float r2=dot(vP.xy,vP.xy); if(r2>uReach*uReach || r2<uInner*uInner) discard; }
 #endif
@@ -776,7 +800,7 @@ export function createGLBackend(textureList) {
   const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: true, stencil: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
   if (!gl) return null;
   const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
-  const UNIFORMS = ['uDbg', 'uFacL', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uPitch', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uWave', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uGDet', 'uDetL', 'uWDet', 'uWJnt', 'uWDetL', 'uFacP', 'uAnti', 'uWet', 'uFogLin', 'uOff', 'uNightE', 'uReach', 'uFarA', 'uFarB', 'uInner', 'uDoor', 'uLampA', 'uLampB', 'uTreeL', 'uTreeT', 'uObj', 'uHide', 'uAxF', 'uAxR', 'uAxU', 'uTint', 'uMP', 'uLN', 'uLGo', 'uLDbg', 'uShOn', 'uShA', 'uShB', 'uShK', 'uBones', 'uPal'];
+  const UNIFORMS = ['uDbg', 'uFacL', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uPitch', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uWave', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uGDet', 'uDetL', 'uWDet', 'uWJnt', 'uWDetL', 'uFacP', 'uAnti', 'uWet', 'uFogLin', 'uOff', 'uNightE', 'uReach', 'uFarA', 'uFarB', 'uInner', 'uDoor', 'uLampA', 'uLampB', 'uTreeL', 'uTreeT', 'uObj', 'uHide', 'uAxF', 'uAxR', 'uAxU', 'uTint', 'uMP', 'uLN', 'uLGo', 'uLDbg', 'uShOn', 'uShA', 'uShB', 'uShK', 'uBones', 'uPal', 'uHideP', 'uHideN'];
   // one scene program: its uniforms, with the settings that hardly change given their defaults
   function sceneProgram(vs, fs, defs = []) {
     const head = '#version 300 es\n' + defs.map(d => `#define ${d}\n`).join(''), p = gl.createProgram();
@@ -796,11 +820,14 @@ export function createGLBackend(textureList) {
       // corners agree), and the triangle drew as a plate out to the middle of the screen. Dropping, pixel by pixel, any
       // triangle with a hidden corner removed them there; on the HD 4600 it cost nothing measurable. objDebug 256
       // goes back to the old programs, for comparison.
-      obj: [['MESH_OBJ', 'MESH_NEAR', 'OBJ_CUT'], ['MESH_OBJ', 'OBJ_CUT'], ['MESH_OBJ', 'MESH_NEAR'], ['MESH_OBJ']].map(d => sceneProgram(MESH_VS, FS, d)) };
+      obj: [['MESH_OBJ', 'MESH_NEAR', 'OBJ_CUT'], ['MESH_OBJ', 'OBJ_CUT'], ['MESH_OBJ', 'MESH_NEAR'], ['MESH_OBJ']].map(d => sceneProgram(MESH_VS, FS, d)),
+      // (v21.29) props meshes: near (per-pixel bias) and far, and the lots' ground in the true-depth pass
+      prop: [['MESH_OBJ', 'MESH_PROP', 'OBJ_CUT', 'MESH_NEAR'], ['MESH_OBJ', 'MESH_PROP', 'OBJ_CUT']].map(d => sceneProgram(MESH_VS, FS, d)),
+      propDepth: sceneProgram(MESH_VS, MESH_DEPTH_FS, ['MESH_OBJ', 'MESH_PROP', 'OBJ_CUT']) };
     // (v21.27) the same vertex shaders with SHADOW: the building meshes keep MESH_OBJ's hide tests and OBJ_CUT
-    SP = { main: sceneProgram(VS, SHADOW_FS, ['SHADOW']), obj: sceneProgram(MESH_VS, SHADOW_FS, ['MESH_OBJ', 'OBJ_CUT', 'SHADOW']), tree: sceneProgram(TREE_VS, SHADOW_FS, ['SHADOW']), model: sceneProgram(MODEL_VS, SHADOW_FS, ['MODEL_TEX', 'SHADOW']), skin: sceneProgram(MODEL_VS, SHADOW_FS, ['SKIN', 'SHADOW']) };
+    SP = { main: sceneProgram(VS, SHADOW_FS, ['SHADOW']), obj: sceneProgram(MESH_VS, SHADOW_FS, ['MESH_OBJ', 'OBJ_CUT', 'SHADOW']), tree: sceneProgram(TREE_VS, SHADOW_FS, ['SHADOW']), model: sceneProgram(MODEL_VS, SHADOW_FS, ['MODEL_TEX', 'SHADOW']), skin: sceneProgram(MODEL_VS, SHADOW_FS, ['SKIN', 'SHADOW']), prop: sceneProgram(MESH_VS, SHADOW_FS, ['MESH_OBJ', 'MESH_PROP', 'OBJ_CUT', 'SHADOW']) };
   } catch (e) { console.warn('WebGL shader error', e); return null; }
-  const prog = main.p, U = main.U, meshPrograms = [...MP.near, ...MP.far, ...MP.depth, ...MP.obj, IP, LP, TP, MDP, MDT, MDS];
+  const prog = main.p, U = main.U, meshPrograms = [...MP.near, ...MP.far, ...MP.depth, ...MP.obj, ...MP.prop, MP.propDepth, IP, LP, TP, MDP, MDT, MDS];
   gl.useProgram(prog);
 
   // ---- materials → two RGBA8 texture arrays (colour/mask and normal/gloss/cavity)
@@ -987,6 +1014,31 @@ export function createGLBackend(textureList) {
   // (up to 2) buildings by centre, x0,y0,x1,y1, that are drawn the old way this frame
   let ohide = [], objDbg = 0, objLast = null;   // objDbg: __pm.objDebug (v21.19, debugging): bits that switch parts of MESH_OBJ off
   function objHide(list) { ohide = list; }
+  // (v21.29) props meshes: the lots' ground with the ground (layer 0, its passes and the true-depth pass), the rest with the
+  // objects; both hide what propHide lists (drawn the old way this frame). propShadow: one out of view that may cast.
+  const pgq = [], psq = [], pshq = [], phide = new Float32Array(64), pinfo = { drawn: 0, hidden: 0 };
+  let phn = 0, phKey = '';
+  function propMesh(M, ground, near, lit, uf) { (ground ? pgq : psq).push(M, near ? 1 : 0, lit ? 1 : 0, uf); tris += (M.opaque + M.trans) / 3; pool.drawn++; pinfo.drawn++; }
+  function propShadow(M, lit, uf) { pshq.push(M, 0, lit ? 1 : 0, uf); }
+  function propHide(list) { phn = pinfo.hidden = Math.min(32, list.length >> 1); for (let i = 0; i < phn * 2; i++) phide[i] = list[i]; phKey = list.slice(0, phn * 2).join(','); }
+  function propUniforms(P, f) {
+    const H = new Float32Array(64);
+    for (let i = 0; i < phn; i++) { H[i * 2] = phide[i * 2] - f.x; H[i * 2 + 1] = phide[i * 2 + 1] - f.y; }
+    gl.uniform4fv(P.U.uHideP, H); gl.uniform1f(P.U.uHideN, phn);
+  }
+  function drawPropMeshes(Q, pass, f) {
+    if (!Q.length) return;
+    let cur = null;
+    for (let i = 0; i < Q.length; i += 4) {
+      const M = Q[i], n = pass === 'trans' ? M.trans : M.opaque; if (!n) continue;
+      const P = pass === 'depth' ? MP.propDepth : MP.prop[Q[i + 1] ? 0 : 1];
+      if (P !== cur) { gl.useProgram(P.p); cur = P; gl.uniform1f(P.U.uBiasOn, pass === 'depth' ? 0 : 1); gl.uniform2f(P.U.uDoor, 0, 0); propUniforms(P, f); }
+      gl.uniform4f(P.U.uObj, Q[i + 2], 0, Q[i + 3], 0);
+      gl.uniform3f(P.U.uOff, M.ox - f.x, M.oy - f.y, -f.z);
+      gl.bindVertexArray(M.vao); gl.drawElements(gl.TRIANGLES, n, M.wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, pass === 'trans' ? M.opaque * (M.wide ? 4 : 2) : 0);
+    }
+    if (cur) gl.useProgram(prog);
+  }
   function drawObjMeshes(pass, f) {
     if (!oqueue.length) return;
     const H = [0, 1, 2, 3].map(i => i < ohide.length ? ohide[i] - (i & 1 ? f.y : f.x) : 1e9);
@@ -1198,7 +1250,7 @@ export function createGLBackend(textureList) {
     gl.useProgram(prog);
   }
   function drawInst(f) {
-    drawObjMeshes('opaque', f);
+    drawObjMeshes('opaque', f); drawPropMeshes(psq, 'opaque', f);
     drawTrees(f, false);
     if (lqueue.length) {
       const P = LP; gl.useProgram(P.p);
@@ -1225,7 +1277,7 @@ export function createGLBackend(textureList) {
     const pw = Math.max(1, Math.round(cssW * pixelScale)), ph = Math.max(1, Math.round(cssH * pixelScale));
     if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
     for (const l of lists) for (const L of l) L.n = 0;
-    layer = 0; tris = 0; frameId++; queue.length = 0; pool.drawn = 0; iqueue.length = 0; lqueue.length = 0; ipool.drawn = 0; ipool.blocks = 0; tqueue.length = 0; ohide = []; squeue.length = 0; tpool.drawn = 0; tpool.trees = 0; oqueue.length = 0; mqueue.length = 0; pqueue.length = 0; pn = 0; ppool.drawn = 0; mtrans.length = 0; mpool.drawn = 0;
+    layer = 0; tris = 0; frameId++; queue.length = 0; pool.drawn = 0; iqueue.length = 0; lqueue.length = 0; ipool.drawn = 0; ipool.blocks = 0; tqueue.length = 0; ohide = []; squeue.length = 0; tpool.drawn = 0; tpool.trees = 0; oqueue.length = 0; pgq.length = 0; psq.length = 0; pshq.length = 0; pinfo.drawn = 0; mqueue.length = 0; pqueue.length = 0; pn = 0; ppool.drawn = 0; mtrans.length = 0; mpool.drawn = 0;
     for (let i = retired.length - 1; i >= 0; i--) if (frameId - retired[i].frame > 4) { gl.deleteBuffer(retired[i].vbo); gl.deleteVertexArray(retired[i].vao); retired.splice(i, 1); }
   }
   function draw(L) {
@@ -1296,12 +1348,12 @@ export function createGLBackend(textureList) {
   let shOn = 0, shDbg = 0;
   function shadowUniforms(U, S) { gl.uniform4f(U.uShA, S.d[0], S.d[1], 1 / S.half, 0); gl.uniform4f(U.uShB, S.g[0], S.g[1], S.lo, S.inv); }
   function shadowPass(f, S) {
-    const hide = ohide.join(','), redraw = S.redraw || !SH.valid || hide !== SH.hide;
+    const hide = ohide.join(',') + '|' + phKey, redraw = S.redraw || !SH.valid || hide !== SH.hide;
     gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE0);
     gl.viewport(0, 0, SHN, SHN); gl.disable(gl.BLEND); gl.disable(gl.STENCIL_TEST); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.depthMask(true);
     gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2.0);
     const sl = Math.hypot(S.d[0], S.d[1]), yc = sl > 1e-4 ? -S.d[0] / sl : 1, ys = sl > 1e-4 ? -S.d[1] / sl : 0;   // tree cards turned to the sun
-    for (const P of [SP.main, SP.obj, SP.tree, SP.model, SP.skin]) { gl.useProgram(P.p); shadowUniforms(P.U, S); gl.uniform2f(P.U.uYaw, yc, ys); }
+    for (const P of [SP.main, SP.obj, SP.tree, SP.model, SP.skin, SP.prop]) { gl.useProgram(P.p); shadowUniforms(P.U, S); gl.uniform2f(P.U.uYaw, yc, ys); }
     if (redraw) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, SH.fb[0]); gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT);
       // building meshes, in view and out of it, with the picture's own hide tests (the camera is still the camera)
@@ -1313,6 +1365,15 @@ export function createGLBackend(textureList) {
         const M = Q[i], n = M.opaque + M.trans; if (!n) continue;
         gl.uniform4f(P.U.uObj, Q[i + 2], Q[i + 3], Q[i + 4], 0); gl.uniform3f(P.U.uOff, M.ox - f.x, M.oy - f.y, -f.z);
         gl.bindVertexArray(M.vao); gl.drawElements(gl.TRIANGLES, n, M.wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, 0);
+      }
+      // (v21.29) the props meshes' solid parts, with the picture's hide list
+      if (psq.length || pshq.length) {
+        const P = SP.prop; gl.useProgram(P.p); gl.uniform1f(P.U.uBiasOn, 0); gl.uniform2f(P.U.uDoor, 0, 0); propUniforms(P, f);
+        for (const Q of [psq, pshq]) for (let i = 0; i < Q.length; i += 4) {
+          const M = Q[i], n = M.opaque; if (!n) continue;   // solid parts only, as the frame's polygons cast
+          gl.uniform4f(P.U.uObj, Q[i + 2], 0, Q[i + 3], 0); gl.uniform3f(P.U.uOff, M.ox - f.x, M.oy - f.y, -f.z);
+          gl.bindVertexArray(M.vao); gl.drawElements(gl.TRIANGLES, n, M.wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, 0);
+        }
       }
       // the trees drawn as models (the nearest are in the frame's own polygons)
       if (tqueue.length) {
@@ -1358,14 +1419,14 @@ export function createGLBackend(textureList) {
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D_ARRAY, matTex);
     gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, LT.tex); gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, LT.ltex); gl.activeTexture(gl.TEXTURE0);
     frameUniforms(U, env, f);
-    if (queue.length || iqueue.length || lqueue.length || tqueue.length || oqueue.length || mqueue.length || mtrans.length || pqueue.length) { for (const P of meshPrograms) { gl.useProgram(P.p); frameUniforms(P.U, env, f); gl.uniform1f(P.U.uNightE, f.nightE || 0); gl.uniform1i(P.U.uGlow, 0); } gl.useProgram(prog); }
+    if (queue.length || iqueue.length || lqueue.length || tqueue.length || oqueue.length || mqueue.length || mtrans.length || pqueue.length || pgq.length || psq.length) { for (const P of meshPrograms) { gl.useProgram(P.p); frameUniforms(P.U, env, f); gl.uniform1f(P.U.uNightE, f.nightE || 0); gl.uniform1i(P.U.uGlow, 0); } gl.useProgram(prog); }
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE);
     for (let li = 0; li < 2; li++) {
       const [op, tr, gw, sd] = lists[li];
       gl.uniform1f(U.uBiasOn, 1); gl.uniform1i(U.uGlow, 0);
-      gl.disable(gl.BLEND); gl.depthMask(true); if (li === 0) drawMeshes('opaque', f); else { drawInst(f); drawModels(f, false); drawPeople(f, MDS); } draw(op);
+      gl.disable(gl.BLEND); gl.depthMask(true); if (li === 0) { drawMeshes('opaque', f); drawPropMeshes(pgq, 'opaque', f); } else { drawInst(f); drawModels(f, false); drawPeople(f, MDS); } draw(op);
       gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
-      if (li === 0) drawMeshes('trans', f); else { drawObjMeshes('trans', f); drawTrees(f, true); } draw(tr); if (li === 1) drawModels(f, true);
+      if (li === 0) { drawMeshes('trans', f); drawPropMeshes(pgq, 'trans', f); } else { drawObjMeshes('trans', f); drawPropMeshes(psq, 'trans', f); drawTrees(f, true); } draw(tr); if (li === 1) drawModels(f, true);
       if (sd.n) {
         // shadows: each pixel darkened at most once, however many shadows overlap
         gl.enable(gl.STENCIL_TEST); gl.stencilFunc(gl.EQUAL, 0, 0xff); gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
@@ -1376,7 +1437,7 @@ export function createGLBackend(textureList) {
         // Ground layers were depth-tested with their decal bias; now lay down their TRUE
         // depth so cars, people and props are occluded correctly against kerbs and hills.
         gl.disable(gl.BLEND); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); gl.colorMask(false, false, false, false);
-        gl.uniform1f(U.uBiasOn, 0); drawMeshes('depth', f); draw(op); gl.colorMask(true, true, true, true);
+        gl.uniform1f(U.uBiasOn, 0); drawMeshes('depth', f); drawPropMeshes(pgq, 'depth', f); draw(op); gl.colorMask(true, true, true, true);
       }
     }
     gl.depthMask(true);
@@ -1413,7 +1474,7 @@ export function createGLBackend(textureList) {
     // (v21.27) the sun's shadow map: whether it could be made, the kept part's redraws, __pm.shadowMap
     get shadowsOK() { return SH.ok; }, get shadowInfo() { return { ok: SH.ok, on: shOn, kept: SH.drawn, size: SHN, extra: squeue.length / 5 }; },
     set shadowDebug(v) { shDbg = v ? 1 : 0; }, get shadowDebug() { return shDbg; }, objShadow,
-    canvas, tri, begin, end, setLights, mesh, objMesh, objHide, get objDebug() { return objDbg; }, get objLast() { return objLast; }, set objDebug(v) { objDbg = v | 0; }, meshCreate, meshRead, meshRewire, meshReload, meshFree, meshes: pool, inst, instCreate, instFree, lamps, lampCreate, instances: ipool, trees, treeCreate, treeFree, treeReach, treeInfo: tpool, model, modelCreate, modelFree, modelInfo: mpool, person, personCreate, personFree, personInfo: ppool,
+    canvas, tri, begin, end, setLights, mesh, objMesh, objHide, propMesh, propShadow, propHide, propInfo: pinfo, get objDebug() { return objDbg; }, get objLast() { return objLast; }, set objDebug(v) { objDbg = v | 0; }, meshCreate, meshRead, meshRewire, meshReload, meshFree, meshes: pool, inst, instCreate, instFree, lamps, lampCreate, instances: ipool, trees, treeCreate, treeFree, treeReach, treeInfo: tpool, model, modelCreate, modelFree, modelInfo: mpool, person, personCreate, personFree, personInfo: ppool,
     loseContext() { const x = gl.getExtension('WEBGL_lose_context'); x.loseContext(); setTimeout(() => x.restoreContext(), 500); },   // (harness: a graphics reset)
     setLayer(l) { layer = l ? 1 : 0; },
     set detail(v) { detail = v; }, get detail() { return detail; },

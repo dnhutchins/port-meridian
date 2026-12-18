@@ -43,6 +43,8 @@ for (const s of SC) {
     const wait = ms => new Promise(r => setTimeout(r, ms));
     pm.setScale(s.scale); for (let i = 0; i < 150; i++) { pm.step(1 / 30); await wait(0); }
     for (let k = 0; k < 300 && pm.farInfo && pm.farInfo.pending > 0; k++) await wait(100);
+    // (v21.29) and the props meshes around the start, as the ground and buildings around it are built by then
+    for (let i = 0; i < 1500 && pm.propGPU && pm.propGPU.pending > 0; i++) { pm.step(1 / 30); if (i % 10 === 0) await wait(0); }
     for (let i = 0; i < 20; i++) pm.step(1 / 30);
   }, s);
   await cdp.send('Profiler.start');

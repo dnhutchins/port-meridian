@@ -21,7 +21,7 @@ const cams = await p.evaluate(() => {
   const pm = __pm, W = pm.W; pm.step(1 / 30); pm.scaleLock = true; pm.setScale(1); pm.weather('clear');
   // Let the ground meshes (v21.4), buildings and trees (v21.6), litter and weather settle, at a tiny render scale so it doesn't take forever.
   // Every build gets at least the same 90 frames, or what appears a little at a time would differ between them.
-  pm.settle = () => { pm.setScale(.1); for (let i = 0; i < 3000 && (i < 90 || (pm.ground && pm.ground.pending) || (pm.bldGPU && pm.bldGPU.pending) || (pm.treeGPU && pm.treeGPU.pending)); i++) pm.step(1e-6); pm.setScale(1); pm.step(1e-6); pm.step(1e-6); };
+  pm.settle = () => { pm.setScale(.1); for (let i = 0; i < 3000 && (i < 90 || (pm.ground && pm.ground.pending) || (pm.bldGPU && pm.bldGPU.pending) || (pm.treeGPU && pm.treeGPU.pending) || (pm.propGPU && pm.propGPU.pending)); i++) pm.step(1e-6); pm.setScale(1); pm.step(1e-6); pm.step(1e-6); };
   W.ensureAround([{ x: 0, y: 0 }], 9000);
   for (const f in pm.sim.campaign.grid.feeders) pm.sim.campaign.grid.feeders[f] = 'live';
   const rs = W.unitOf('S:0:0').roads.filter(r => r.len > 900 && !r.ring).sort((a, b) => a.index - b.index), o = [];
