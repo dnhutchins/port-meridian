@@ -675,6 +675,16 @@ The plan's "knocked-over props as instances" is dropped: few are knocked at once
 1. **Lots' ground:** in this release.
 2. **Knocked props and broken fences:** hidden in the kept copy and drawn the old way.
 
+### As built (v21.29)
+
+- **What is kept:** street props, lamp posts, signals' poles, mast arms and span wires, lots' ground (car parks and their bays, plazas, fields with rows and bales, parcels), fences, lot furniture and wrecks, in props meshes per chunk (game.js `propFrame`, `propWork`, `recProp`; gl-renderer `MESH_PROP`). **Left per frame:** entrances, road signs and ramps (under 0.15 ms a frame together, and they change with the side they are seen from), signal heads, street-name words, a span's middle, utility-pole wires and canopies (`LIVE_ITEM`), litter, clutter, debris.
+- **Steps, not one recording:** the drawers change detail by distance, so each object is recorded at a distance inside every step its drawer distinguishes (`LAMP_EDGES`, `LOT_EDGES` by kind, `ITEM_EDGES`, `FENCE_EDGES`), by day and lit where it matters, and a polygon the same in neighbouring steps is kept once with its range (`propSteps`, `stepRuns` in mesh.js). Each vertex carries where it shows from (`aSide`) and its reach (the tag's last two bytes); a lamp's last step fades out as before, and lamps take the unit's fade-on.
+- **Lots' ground** is not in the ground chunks as proposed but in the props meshes, drawn with the ground (its passes and the true-depth pass): its detail changes per lot at 75 to 150 m, finer than the ground chunks' bands.
+- **Near and far parts:** a chunk's near part holds what shows within 300 m of an object and is built within 300 m of the chunk; its far part only what shows beyond (fields, big lots, lamp heads at night). The first try kept every chunk whole out to the drawing distance: about 20 MB for the first 34 chunks and recording all the time.
+- **Recording is camera-free:** `localBox`, `tiltBox` (and, as before, `worldBox`, `prismW`) draw every face; a box's underside is kept when it is off the ground.
+- **What moves:** knocked props (a knocked lamp by its lamp) and every lot with a fence segment down are hidden by centre (32 nearest; past that their chunk is drawn the old way) and drawn the old way.
+- **Shadows:** the kept parts cast into the kept shadow depth with the buildings. A lamp head above the top of the screen now casts; before, the frame's polygons were cut to the view before they cast.
+
 ## How each step is checked
 
 - **Picture:** `camera-shots.mjs` before and after, limit 0.1% of pixels. Anything above is looked at and either fixed or listed in the changelog as intended. Step 1 adds shots at dawn and dusk, during the light wave, and while moving.

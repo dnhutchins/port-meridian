@@ -22,7 +22,7 @@ import { createNetClient, httpEndpoint } from './net.js';
 import { createRadioController, RADIO_STATIONS } from './audio/radio.js';
 import { createSfx } from './audio/sfx.js';
 import { createGLBackend } from './gl-renderer.js';
-import { packMesh, MESH_OBJ_STRIDE, REC_SLOTS, OBJ_NEAR, OBJ_FAR, OBJ_DAY, OBJ_NIGHT, OBJ_HOUSE, OBJ_PART, OBJ_SMALL, OBJ_DEEP, DEEP_R } from './mesh.js';
+import { packMesh, propSteps, stepRuns, MESH_OBJ_STRIDE, REC_SLOTS, OBJ_NEAR, OBJ_FAR, OBJ_DAY, OBJ_NIGHT, OBJ_HOUSE, OBJ_PART, OBJ_SMALL, OBJ_DEEP, DEEP_R } from './mesh.js';
 import { createGroundChunks, CHUNK } from './ground-chunks.js';
 import { buildMaterials, windowLine } from './textures.js';
 import { PROFILES, doorSpan } from './vehicle-shapes.js';
@@ -187,6 +187,7 @@ function predKnock(p, vx, vy, sp, kicked) {
 }
 // fences work the same way, keyed by segment (see props.js)
 const netFences = new Map(), predFences = new Map();
+function fenceBreakKeys() { const src = mode === 'online' ? netFences : sim?.broken, out = src ? [...src.keys()] : []; for (const k of predFences.keys()) if (!src || !src.has(k)) out.push(k); return out; }   // (v21.29)
 const fenceBreakOf = key => { const k = mode === 'online' ? netFences.get(key) : sim?.broken.get(key); if (k) return k; const pk = predFences.get(key); return pk ? pk.k : null; };
 const predFenceDown = key => { if (netFences.has(key)) return true; const pk = predFences.get(key); return !!pk && pk.q < curQ; };
 function predBreak(g, L, vx, vy, sp) {
@@ -1590,7 +1591,7 @@ function keepFarRecord(rec){
 let farWorker=null,farGen=0,farSeeded=-1,farDensity='full',farWantKey='',farWantAt=0,farMissing=0,farMs=0;
 const GLOW_COL=new Map(),GLOW_ASKED={k:''};   // (v21.26) each town's glow colour, by its key (see glowTint)
 function farReset(density){FAR_REC.clear();SKYLINE.clear();URB_K.clear();MOIST_Q.clear();TERR_REC.clear();CITY_STYLE.clear();GLOW_COL.clear();GLOW_ASKED.k='';glowAt=null;glowList=[];   // (all by place: a city built in the same page must not show the last one's ground or styles)
-  GROUND.reset();farGroundReset();treeReset();bldReset();worldVer++;farGen++;farDensity=density||'full';farWantKey='';}
+  GROUND.reset();farGroundReset();treeReset();bldReset();propReset();PROP_UNITS.clear();worldVer++;farGen++;farDensity=density||'full';farWantKey='';}
 function farWorkerUp(){
   if(farWorker===null){
     try{
@@ -2781,7 +2782,7 @@ function vehicleFrame(v,base){
   const{f,r,u}=vehAxes(v),c=activeCamera,dx=c.x-v.x,dy=c.y-v.y,dz=c.z-base;
   return{f,r,u,
     at:(lx,ly,lz)=>({x:v.x+f[0]*lx+r[0]*ly+u[0]*lz,y:v.y+f[1]*lx+r[1]*ly+u[1]*lz,z:base+f[2]*lx+r[2]*ly+u[2]*lz}),
-    clx:dx*f[0]+dy*f[1]+dz*f[2],cly:dx*r[0]+dy*r[1]+dz*r[2],clz:dx*u[0]+dy*u[1]+dz*u[2],
+    clx:dx*f[0]+dy*f[1]+dz*f[2],cly:dx*r[0]+dy*r[1]+dz*r[2],clz:dx*u[0]+dy*u[1]+dz*u[2],free:camFree,   // free: recording a props mesh (v21.29), every face
     wn:(nx,ny,nz)=>shadeN(f[0]*nx+r[0]*ny+u[0]*nz,f[1]*nx+r[1]*ny+u[1]*nz,f[2]*nx+r[2]*ny+u[2]*nz)};
 }
 // (v21.12) a box tilted back by r about the line (px, z0) across the vehicle: thickness len, from t0 to t1 up the tilted axis
@@ -2789,21 +2790,23 @@ function tiltBox(F,px,ly,len,wid,z0,t0,t1,r,color){
   const{at,clx,cly,clz,wn}=F,cr=Math.cos(r),sr=Math.sin(r),y0=ly-wid/2,y1=ly+wid/2;
   const P=(s,t,y)=>at(px+s*cr-t*sr,y,z0+s*sr+t*cr),h=len/2;
   const C=[[-h,t0],[h,t0],[h,t1],[-h,t1]],side=(y,s)=>{const q=C.map(([a,b])=>P(a,b,y));if(s<0)q.reverse();fp(q,color,wn(0,s,0));};   // (its outline from the side, swept across)
-  if(cly>y1)side(y1,1);if(cly<y0)side(y0,-1);
+  if(F.free||cly>y1)side(y1,1);if(F.free||cly<y0)side(y0,-1);
   for(let k=0;k<4;k++){const[a0,b0]=C[k],[a1,b1]=C[(k+1)%4],mx=(a0+a1)/2,mt=(b0+b1)/2,nx=(a0===a1?Math.sign(a0):0),nt=(b0===b1?Math.sign(b1-(t0+t1)/2):0);
     const ux=nx*cr-nt*sr,uz=nx*sr+nt*cr,cx=px+mx*cr-mt*sr,cz=z0+mx*sr+mt*cr;
-    if((clx-cx)*ux+(clz-cz)*uz>0)fp([P(a0,b0,y0),P(a1,b1,y0),P(a1,b1,y1),P(a0,b0,y1)],color,wn(ux,0,uz));}
+    if(F.free||(clx-cx)*ux+(clz-cz)*uz>0)fp([P(a0,b0,y0),P(a1,b1,y0),P(a1,b1,y1),P(a0,b0,y1)],color,wn(ux,0,uz));}
 }
 function localBox(F,lx,ly,len,wid,z0,z1,color,topColor=null,tex=null,dens=0){
   const{at,clx,cly,clz,wn}=F,col=typeof color==='string'?rgbaColor(color):color,tcol=topColor?(typeof topColor==='string'?rgbaColor(topColor):topColor):col;
   const x0=lx-len/2,x1=lx+len/2,y0=ly-wid/2,y1=ly+wid/2;
   const q=(ax,ay,bx,by,ul)=>[{...at(ax,ay,z0),u:0,v:z0},{...at(bx,by,z0),u:ul,v:z0},{...at(bx,by,z1),u:ul,v:z1},{...at(ax,ay,z1),u:0,v:z1}];
-  if(clx>x1)worldPolyT(q(x1,y0,x1,y1,wid),col,wn(1,0,0),tex,0,dens,dens);
-  if(clx<x0)worldPolyT(q(x0,y1,x0,y0,wid),col,wn(-1,0,0),tex,0,dens,dens);
-  if(cly>y1)worldPolyT(q(x1,y1,x0,y1,len),col,wn(0,1,0),tex,0,dens,dens);
-  if(cly<y0)worldPolyT(q(x0,y0,x1,y0,len),col,wn(0,-1,0),tex,0,dens,dens);
-  if(clz>z1)worldPolyT([at(x0,y0,z1),at(x1,y0,z1),at(x1,y1,z1),at(x0,y1,z1)],tcol,wn(0,0,1),null,0);
-  else if(clz<z0)worldPolyT([at(x0,y0,z0),at(x1,y0,z0),at(x1,y1,z0),at(x0,y1,z0)],col,wn(0,0,-1)*.6+.2,null,0);
+  const fr=F.free;
+  if(fr||clx>x1)worldPolyT(q(x1,y0,x1,y1,wid),col,wn(1,0,0),tex,0,dens,dens);
+  if(fr||clx<x0)worldPolyT(q(x0,y1,x0,y0,wid),col,wn(-1,0,0),tex,0,dens,dens);
+  if(fr||cly>y1)worldPolyT(q(x1,y1,x0,y1,len),col,wn(0,1,0),tex,0,dens,dens);
+  if(fr||cly<y0)worldPolyT(q(x0,y0,x1,y0,len),col,wn(0,-1,0),tex,0,dens,dens);
+  if(fr||clz>z1)worldPolyT([at(x0,y0,z1),at(x1,y0,z1),at(x1,y1,z1),at(x0,y1,z1)],tcol,wn(0,0,1),null,0);
+  // the underside (only off the ground when recording): a shade can't be offset in a mesh, so the offset is folded into its factor
+  if(fr?z0>.3:clz<=z1&&clz<z0)worldPolyT([at(x0,y0,z0),at(x1,y0,z0),at(x1,y1,z0),at(x0,y1,z0)],col,fr?shadeK(wn(0,0,-1),.6+.2/AMB):wn(0,0,-1)*.6+.2,null,0);
 }
 // ---- cabins (v18) -----------------------------------------------------------------------
 // Each road vehicle's cabin, worked out once from its profile: where the glasshouse runs, the
@@ -3445,9 +3448,17 @@ function drawLanes(c){
 }
 function drawLots(c){
   for(const L of visible('lots',W.LOTS,DRAW_FAR+1200,posBox)){
-    if(L.k==='yard')continue;
+    if(L.k==='yard'||propKept(L))continue;   // (v21.29) a kept lot's ground is in its chunk's ground mesh
     const cx=L.x+L.w/2,cy=L.y+L.h/2,rad=Math.hypot(L.w,L.h)/2,d=Math.hypot(cx-c.x,cy-c.y)-rad;
     if(d>(L.k==='field'?DRAW_FAR:2600)||!inFrustum(cx,cy,rad+40))continue;
+    drawLotGround(L,d,c,cx,cy);
+  }
+  for(const L of W.LOTS)if(L.k==='yard'&&!propKept(L)){const cx=L.x+L.w/2,cy=L.y+L.h/2;if(Math.hypot(cx-c.x,cy-c.y)>1600||!inFrustum(cx,cy,L.w))continue;drawYard(L);}
+}
+// one lot's ground as drawLots draws it at d (from its edge); a yard's patch of earth
+function drawYard(L){const cx=L.x+L.w/2,cy=L.y+L.h/2;decal(blob(cx,cy,L.w*.36,L.h*.34,L.seed,12),.3,'#8a7b60',T.gravel,64/34,2.4);}
+function drawLotGround(L,d,c,cx,cy){
+  {
     if(L.k==='field'){
       const col=FIELD_COL[L.crop]||FIELD_COL.green;
       surfaceRect(L.x,L.y,L.w,L.h,.45,col[0],1.2,L.crop==='green'||L.crop==='hay'?'grass':'gravel',64/50);
@@ -3457,11 +3468,11 @@ function drawLots(c){
         const n=4+Math.floor(hash3(L.seed,1,11)*10),a=L.rows?0:Math.PI/2;
         for(let k=0;k<n;k++){const bx=L.x+20+hash3(L.seed,k,12)*(L.w-40),by=L.y+20+hash3(L.seed,k,13)*(L.h-40);drawItem({t:'bale',x:bx,y:by,a:a+(hash3(L.seed,k,14)-.5)*.6,round:true},L,c,false,d);}
       }
-      continue;
+      return;
     }
     const dr=DRIVE_IN.has(L.k)&&lotDrive(L);
     if(dr){const gravel=L.k==='drive'&&!L.paved||L.k==='scrap'||L.k==='containers';roadStrip(dr.a,dr.b,L.mall?54:L.k==='drive'?Math.min(L.w,L.h):L.k==='forecourt'?70:30,1.65,gravel?'#9a8f78':L.k==='drive'?'#a9aaa2':'#3b4245',3.2,0,0,gtex(gravel?T.gravel:L.k==='drive'?T.concrete:T.asphalt),ASPH_D);}
-    if(drawParcelLot(L,d,cx,cy))continue;
+    if(drawParcelLot(L,d,cx,cy))return;
     if(L.k==='parking'){
       surfaceRect(L.x,L.y,L.w,L.h,1.6,'#3b4245',3,'asphalt',ASPH_D);
       for(const q of[[L.x-2,L.y-2,L.w+4,2.5],[L.x-2,L.y+L.h-.5,L.w+4,2.5],[L.x-2,L.y,2.5,L.h],[L.x+L.w-.5,L.y,2.5,L.h]])surfaceRect(q[0],q[1],q[2],q[3],2.4,'#a8aba0',3.4,'concrete',64/30);
@@ -3481,8 +3492,6 @@ function drawLots(c){
       for(let i=0;i<4;i++){const h=hash3(L.seed,i,8),x=L.x+L.w*(.2+.6*h),y=L.y+L.h*(.2+.6*hash3(i,L.seed,9));decal(blob(x,y,L.w*(.18+.15*h),L.h*(.16+.14*h),L.seed*7+i,12),.35,'#8f7d5f',T.gravel,64/34,2.5);}
     }
   }
-  for(const L of W.LOTS)if(L.k==='yard'){const cx=L.x+L.w/2,cy=L.y+L.h/2;if(Math.hypot(cx-c.x,cy-c.y)>1600||!inFrustum(cx,cy,L.w))continue;
-    decal(blob(cx,cy,L.w*.36,L.h*.34,L.seed,12),.3,'#8a7b60',T.gravel,64/34,2.4);}
 }
 // Fences (opaque wooden boards or chain-link posts/rails; the mesh is in the translucent pass).
 const FENCE_H={wood:10.5,picket:8,chain:12.5,iron:11,rail:10,hedge:11,wall:9,hoarding:20};
@@ -3502,6 +3511,7 @@ function drawFences(c){
   const tt=sigTime();
   for(const L of visible('lots',W.LOTS,2800,posBox)){
     const f=L.fence;if(!f||f==='none')continue;
+    if(propKept(L)&&!PROP_FB.has(L))continue;   // (v21.29) in its props mesh, unless a segment is down
     const cx=L.x+L.w/2,cy=L.y+L.h/2,d=Math.hypot(cx-c.x,cy-c.y)-Math.max(L.w,L.h)/2;if(d>(f==='hoarding'||f==='hedge'?1600:1100)||!inFrustum(cx,cy,Math.max(L.w,L.h)))continue;
     const near=d<450;
     fenceRuns(L,(r,g,k)=>{if(r)drawFenceRun(L,f,r,near,d);else if(d<900)drawFallenFence(L,f,g,fenceFall(k,tt),k.fall);});
@@ -3573,7 +3583,7 @@ function drawWreck(w,stackZ=0){
   for(const[x,y]of[[13,9.4],[13,-9.4],[-13,9.4],[-13,-9.4]])localBox(F,x,y,6,1,1.2,4,'#2a2420');
 }
 function drawWrecks(c){
-  for(const L of W.LOTS){if(!L.wrecks||!L.wrecks.length)continue;const cx=L.x+L.w/2,cy=L.y+L.h/2;if(Math.hypot(cx-c.x,cy-c.y)>1800||!inFrustum(cx,cy,Math.max(L.w,L.h)))continue;
+  for(const L of W.LOTS){if(!L.wrecks||!L.wrecks.length||propKept(L))continue;const cx=L.x+L.w/2,cy=L.y+L.h/2;if(Math.hypot(cx-c.x,cy-c.y)>1800||!inFrustum(cx,cy,Math.max(L.w,L.h)))continue;
     for(const w of L.wrecks){drawWreck(w);if(w.stack)drawWreck({...w,a:w.a+.25,flat:true,col:PAINT_ALT[(L.seed+Math.round(w.x))%PAINT_ALT.length]},w.flat?5.5:14);}}
 }
 const PAINT_ALT=['#7a2f2a','#2f4a6a','#6a6a2f','#3f5f4a','#8a8a8a','#5a3f6a'];
@@ -3925,12 +3935,14 @@ function drawItem(it,L,c,night,d){
       const fr=at(m,it.a,1.2);emitLevel=night?120:0;worldBox(fr,it.a+Math.PI/2,60,.4,g+32,g+52,it.col);worldBox(at(fr,it.a,.3,(hash3(it.seed,1,1)-.5)*30),it.a+Math.PI/2,18,.4,g+36,g+48,'#f4f4ee');emitLevel=0;break;}
   }
 }
+const LIVE_ITEM=new Set(['pole','canopy']);   // (v21.29) lot items drawn each frame: wires that face the camera, a canopy's underside and light
 function drawLotItems(c,night){
   for(const L of W.LOTS){
     if(!L.items||!L.items.length)continue;
     const cx=L.x+L.w/2,cy=L.y+L.h/2,rad=Math.hypot(L.w,L.h)/2,d=Math.hypot(cx-c.x,cy-c.y)-rad,big=L.k==='site'||L.k==='forecourt'||L.k==='verge'||L.k==='plant'||L.k==='works'||L.k==='tankfarm';
     if(d>(big?2400:L.k==='cemetery'?700:1100)||!inFrustum(cx,cy,rad+80))continue;
-    for(const it of L.items){if(d>500&&(it.t==='beds'||it.t==='plot'||it.t==='stone'||it.t==='bbq'||it.t==='kennel'||it.t==='springer'))continue;drawItem(it,L,c,night,d);}
+    const kept=propKept(L);   // (v21.29) in its props mesh but for what turns to the camera or lights the ground
+    for(const it of L.items){if(kept&&!LIVE_ITEM.has(it.t))continue;if(d>500&&(it.t==='beds'||it.t==='plot'||it.t==='stone'||it.t==='bbq'||it.t==='kennel'||it.t==='springer'))continue;drawItem(it,L,c,night,d);}
   }
 }
 // Drive-in multi-storey car park (see the deck notes in world.js): floors with undersides you
@@ -4399,7 +4411,7 @@ function updateAmbient(dt){
 function onClientUnit(kind,u){
   if(u.pieces&&u.pieces.length)GROUND[kind==='load'?'add':'remove'](u.pieces);
   visUnit(kind,u);   // the spatial index (visible) takes the unit's items in or out
-  treeUnit(kind,u);bldUnit(kind,u);
+  treeUnit(kind,u);bldUnit(kind,u);propUnit(kind,u);
   if(kind==='load'){
     if(u.S&&!FAR_REC.has(u.key))keepFarRecord(farRecord(farTownData(W,u),performance.now()));
     addStreetDetail(u);addLitterFor(u);addAmbientFor(u);
@@ -4770,38 +4782,44 @@ function drawStreetProps(c,night){
   for(const p of signalProps){
     if(d2(p.x,p.y)>1500*1500||!inFrustum(p.x,p.y,50))continue;
     const k=knockOf(p.id);if(k){drawProp(p,propPose(p,k,tt),night);continue;}
-    const g=groundZ(p.x,p.y),S=W.signalOf(p.sig),st=p._st||cityStyle(null),pole=st.mount==='post'?'#2c3336':st.pole;
-    matLevel=4;prismW({x:p.x,y:p.y,z:g},{x:p.x,y:p.y,z:g+(st.mount==='post'?40:52)},st.mount==='post'?1:1.5,st.mount==='post'?.8:1.2,8,[1,0,0],pole);matLevel=0;
-    drawSignalHead(p.x,p.y,g+29,p.f1,W.signalState(S,tt,0),night);
-    drawSignalHead(p.x,p.y,g+17,p.f2,W.signalState(S,tt,1),night);
-    if(S&&st.mount!=='post'&&d2(p.x,p.y)<900*900)signalOverhead(p,S,g,st,tt,night,c);
+    drawSignal(p,c,tt,night,propKept(p)?'live':'all',d2(p.x,p.y));   // (v21.29) a kept one: its pole and arms are in the props mesh
   }
   W.propsNear(c.x,c.y,PROP_R+20,p=>{   // (v21.27: out to 120 m, from 76; they appeared close ahead when driving)
     if(p.k==='lamp'||p.k==='signal')return;
-    const k=knockOf(p.id),pose=k?propPose(p,k,tt):null,x=pose?pose.x:p.x,y=pose?pose.y:p.y;
+    const k=knockOf(p.id);if(!k&&propKept(p))return;   // (v21.29) standing in a kept chunk: in its props mesh
+    const pose=k?propPose(p,k,tt):null,x=pose?pose.x:p.x,y=pose?pose.y:p.y;
     if(d2(x,y)>PROP_R*PROP_R||!inFrustum(x,y,24))return;
     drawProp(p,pose,night);
   });
+}
+// (v21.29) A signal: part 'static' (the pole, mast arms and span wires: what a props mesh holds), 'live' (the heads, which
+// change, the street names, which face the camera, and a span's middle, drawn once per junction a frame) or 'all'.
+function drawSignal(p,c,tt,night,part,dd2){
+  const g=groundZ(p.x,p.y),S=W.signalOf(p.sig),st=p._st||cityStyle(null),pole=st.mount==='post'?'#2c3336':st.pole;
+  if(part!=='live'){matLevel=4;prismW({x:p.x,y:p.y,z:g},{x:p.x,y:p.y,z:g+(st.mount==='post'?40:52)},st.mount==='post'?1:1.5,st.mount==='post'?.8:1.2,8,[1,0,0],pole);matLevel=0;}
+  if(part!=='static'){drawSignalHead(p.x,p.y,g+29,p.f1,W.signalState(S,tt,0),night);drawSignalHead(p.x,p.y,g+17,p.f2,W.signalState(S,tt,1),night);}
+  if(S&&st.mount!=='post'&&dd2<900*900)signalOverhead(p,S,g,st,tt,night,c,part);
 }
 // Signals over the road (v18.1). Mast arms: each corner pole reaches out over one road (the poles
 // alternate, so every approach gets one) with two heads over the lanes and the cross street's
 // name. Span wires: wires from every pole to the middle, the heads and name signs hanging there.
 const SPAN_DONE=new Set();let spanFrame=-1;
-function signalOverhead(p,S,g,st,tt,night,c){
+function signalOverhead(p,S,g,st,tt,night,c,part='all'){
   const r=W.roadPaths[S.roads[0]],o=W.roadPaths[S.roads[1]];if(!r||!o)return;
-  const P=sampleRoad(r,S.s[0]),Q=sampleRoad(o,S.s[1]),words=(p.x-c.x)**2+(p.y-c.y)**2<300*300;
+  const P=sampleRoad(r,S.s[0]),Q=sampleRoad(o,S.s[1]),words=part!=='static'&&(p.x-c.x)**2+(p.y-c.y)**2<300*300,fix=part!=='live',live=part!=='static';
   if(st.mount==='mast'){
     const sx=Math.sign((p.x-P.x)*P.tx+(p.y-P.y)*P.ty),sy=Math.sign(-(p.x-P.x)*P.ty+(p.y-P.y)*P.tx),overR=sx*sy<0;
     const R=overR?r:o,B=overR?P:Q,face=overR?p.f1:p.f2,axis=overR?0:1,cross=streetName(overR?o:r);
     const k=(p.x-B.x)*B.tx+(p.y-B.y)*B.ty,fx=B.x+B.tx*k,fy=B.y+B.ty*k,dx=fx-p.x,dy=fy-p.y,dist=Math.hypot(dx,dy)||1,ux=dx/dist,uy=dy/dist,len=dist+R.half*.55,z=g+49;
-    matLevel=4;prismW({x:p.x,y:p.y,z},{x:p.x+ux*len,y:p.y+uy*len,z:z+1.5},.8,.55,6,[0,0,1],st.pole);
-    prismW({x:p.x,y:p.y,z:z-7},{x:p.x+ux*len*.4,y:p.y+uy*len*.4,z},.35,.35,4,[0,0,1],st.pole);matLevel=0;   // the brace
-    for(const t of[dist-R.half*.35,dist+R.half*.3]){const hx=p.x+ux*t,hy=p.y+uy*t;worldBox({x:hx,y:hy},0,.6,.6,z-1.4,z,'#23292c');drawSignalHead(hx,hy,z-12,face,W.signalState(S,tt,axis),night);}
+    if(fix){matLevel=4;prismW({x:p.x,y:p.y,z},{x:p.x+ux*len,y:p.y+uy*len,z:z+1.5},.8,.55,6,[0,0,1],st.pole);
+      prismW({x:p.x,y:p.y,z:z-7},{x:p.x+ux*len*.4,y:p.y+uy*len*.4,z},.35,.35,4,[0,0,1],st.pole);matLevel=0;}   // the brace
+    for(const t of[dist-R.half*.35,dist+R.half*.3]){const hx=p.x+ux*t,hy=p.y+uy*t;if(fix)worldBox({x:hx,y:hy},0,.6,.6,z-1.4,z,'#23292c');if(live)drawSignalHead(hx,hy,z-12,face,W.signalState(S,tt,axis),night);}
     const nw=Math.max(10,textW(cross,1.6)+3),t0=dist*.45,cx=p.x+ux*t0,cy=p.y+uy*t0,fn=[Math.cos(face),Math.sin(face)];
-    matLevel=4;worldBox({x:cx,y:cy},Math.atan2(uy,ux),nw,.4,z-4.2,z-.8,st.blade.bg);matLevel=0;
+    if(fix){matLevel=4;worldBox({x:cx,y:cy},Math.atan2(uy,ux),nw,.4,z-4.2,z-.8,st.blade.bg);matLevel=0;}
     if(words&&(c.x-cx)*fn[0]+(c.y-cy)*fn[1]>0)drawText(cross,cx+fn[0]*.3,cy+fn[1]*.3,z-2.5,[fn[1],-fn[0],0],[0,0,1],1.6,st.blade.fg);
   }else{   // span wire
-    const zt=g+47;matLevel=4;prismW({x:p.x,y:p.y,z:zt},{x:S.x,y:S.y,z:zt-3},.18,.18,4,[0,0,1],'#1c1f21');matLevel=0;
+    const zt=g+47;if(fix){matLevel=4;prismW({x:p.x,y:p.y,z:zt},{x:S.x,y:S.y,z:zt-3},.18,.18,4,[0,0,1],'#1c1f21');matLevel=0;}
+    if(!live)return;
     if(spanFrame!==frameNo){SPAN_DONE.clear();spanFrame=frameNo;}
     if(SPAN_DONE.has(S.id))return;SPAN_DONE.add(S.id);
     worldBox({x:S.x,y:S.y},0,2.2,2.2,zt-6,zt-3,'#23292c');
@@ -5157,6 +5175,170 @@ function drawBuildingChunks(c,lit,tNow){
     for(const[C,w]of todo){const done=bldWork(C,w,until);if(done)bldTodo--;if(!done||performance.now()>=until)break;}
   }
 }
+// ---- props, lots and their furniture as GPU meshes (v21.29) ----------------------------------------------------
+// A unit's street props, lamps, signals' poles and arms, lots' ground, fences, lot furniture and wrecks are kept in
+// chunks (CHUNK square, by their centre), each with two meshes: the lots' ground (drawn with the ground) and the rest.
+// The drawers decide what to draw by distance in steps (a lamp's detail within 90 m, a fence's boards within 45 m):
+// an object is recorded at a distance inside each step, by day and lit, and a polygon the same in neighbouring steps is
+// kept once with the range it shows over (gl-renderer MESH_PROP). Until a chunk is ready its things are drawn the old
+// way. What moves (a knocked prop, a lot whose fence is down) is hidden in the mesh by its centre (propHide, up to 32
+// nearest) and drawn the old way; what turns to the camera or changes by itself stays per frame in the drawers.
+// A chunk's meshes come in two parts: near, what shows within PROP_SPLIT of an object (built only within that of the chunk),
+// and far, what shows beyond it (fields, big lots, lamps' heads at night), so the chunks out to the drawing distance hold
+// little. Recording takes up to PROP_MS a frame (less while nothing near is waiting), nearest first.
+const PROP_MS=2,PROP_MS_FAR=.6,PROP_KEEP=2800,PROP_SPLIT=3000,PROP_UNITS=new Map();
+let propMeshes=true,propTodo=0,propKeyN=0;const PROP_FB=new Set(),PROP_UID=new Map(),SHP={h:0};
+const LAMP_EDGES=[900,2400],ITEM_EDGES=[500,700,900,1100],FENCE_EDGES=[260,300,450,700];
+// the distances where drawLotGround changes a lot's ground, by kind (drawLots, drawParcelLot)
+const LOT_EDGES={field:[750,1500],garden:[1500],forecourt:[900],court:[900],depot:[900],site:[900],pen:[900],cemetery:[1000],pitch:[1200],parking:[1100],plaza:[1200],scrap:[1200]};
+const PF_FADE=1,PF_UNIT=2;   // MESH_PROP's tag bits: fade over the last 60 m of the reach; with the unit's fade-on
+// is this thing's chunk drawn from its meshes this frame?
+const propKept=it=>!!it._pc&&it._pc.on===frameNo;
+function propUnit(kind,u){
+  if(kind!=='load'){const L=PROP_UNITS.get(u);if(L)for(const C of L)propDrop(C);PROP_UNITS.delete(u);for(const L2 of u.lots||[])if(L2.uid)PROP_UID.delete(L2.uid);return;}
+  const m=new Map(),at=(x,y)=>{const ix=Math.floor(x/CHUNK),iy=Math.floor(y/CHUNK),k=ix*65536+iy;let C=m.get(k);
+    if(!C)m.set(k,C={u,x:ix*CHUNK,y:iy*CHUNK,props:[],signals:[],lamps:[],lots:[],reach:0,rad:200,top:400,near:null,far:null,on:-1,dmin:0,view:false});return C;};
+  const add=(C,it,list,r)=>{C[list].push(it);it._pc=C;C.reach=Math.max(C.reach,r);};
+  for(const p of u.props||[]){if(p.k==='lamp')continue;add(at(p.x,p.y),p,p.k==='signal'?'signals':'props',p.k==='signal'?1500:PROP_R);}
+  for(const l of u.lamps||[]){add(at(l.x,l.y),l,'lamps',4200);if(l.pid!==undefined){const lp=W.propOf(l.pid);if(lp)lp._lamp=l;}}
+  for(const L of u.lots||[]){const cx=L.x+L.w/2,cy=L.y+L.h/2,rad=Math.hypot(L.w,L.h)/2;add(at(cx,cy),L,'lots',(L.k==='field'?DRAW_FAR:2600)+rad);if(L.uid)PROP_UID.set(L.uid,L);}
+  PROP_UNITS.set(u,[...m.values()]);
+}
+// C.near, C.far: { ground, solid (meshes or null), done } or a job under way ({ job }), or null
+function propDrop(C,which){for(const w of which?[which]:['near','far']){const B=C[w];if(B&&GLR)for(const M of[B.ground,B.solid])if(M)GLR.meshFree(M);C[w]=null;}}
+function propReset(){for(const L of PROP_UNITS.values())for(const C of L)propDrop(C);}
+function propGPULost(){for(const L of PROP_UNITS.values())for(const C of L)C.near=C.far=null;}
+// A polygon's identity for merging steps: its corners, colour, shade (by its normal), texture and the rest of its slots.
+const TEX_ID=new WeakMap();let texIdN=0;
+const texId=t=>{if(!t)return 0;let i=TEX_ID.get(t);if(!i)TEX_ID.set(t,i=++texIdN);return i;};
+function recKey(M,L,i){
+  const P=L[i],mul=L[i+2];let k='';
+  for(const p of P)k+=p.x+','+p.y+','+p.z+','+p.u+','+p.v+';';
+  const col=L[i+1];k+='|'+(typeof col==='string'?col:col.join(','));
+  if(mul<0){const q=(-mul-1)*3;k+='|n'+M.normals[q]+','+M.normals[q+1]+','+M.normals[q+2]+','+(M.factors[q/3]??1);}else k+='|m'+mul;
+  k+='|'+texId(L[i+3]);for(let s2=4;s2<REC_SLOTS;s2++)k+='|'+L[i+s2];
+  return k;
+}
+// One object into a props mesh M (its ranges in R): draw(d, lit) at a distance inside each step of edges (in the drawer's
+// own d, out to cut, where the drawer stops); dc = d + off is the distance from the object's centre (oi in M.objs).
+// night: it draws differently lit, so each step is recorded twice. flags: PF_* for its last step's reach.
+// far: only what shows beyond PROP_SPLIT (from it), else only what shows within it (out to it).
+function recProp(M,R,oi,edges,cut,off,night,flags,draw,far){
+  const S=PROP_SPLIT-off,steps=propSteps(edges,cut).filter(([lo,hi])=>far?hi>S:lo<S),out=new Map(),e0=emitLevel,t0=toneLevel,m0=matLevel;
+  if(!steps.length)return;
+  const last=steps[steps.length-1][1]===cut;
+  for(const lit of night?[false,true]:[null]){
+    const lists=steps.map(([,,d])=>{
+      const L=[],q=M.rec;M.rec=L;camFree=true;recTag=0;recFace=0;
+      try{intoMesh(M,()=>draw(d,!!lit));}finally{M.rec=q;camFree=false;recTag=0;recFace=0;emitLevel=e0;toneLevel=t0;matLevel=m0;}
+      return L;
+    });
+    const keys=lists.map(L=>{const K=[];for(let i=0;i<L.length;i+=REC_SLOTS)K.push(recKey(M,L,i));return K;});
+    const bit=lit===null?3:lit?2:1;
+    for(const r of stepRuns(keys)){
+      // the same polygon by day and lit is kept once; one drawn twice in a step stays twice
+      let inner=steps[r.b0][0]===-Infinity?0:steps[r.b0][0]+off,reach=steps[r.b1][1]+off;
+      if(far)inner=Math.max(inner,PROP_SPLIT);else reach=Math.min(reach,PROP_SPLIT);
+      const key=keys[r.b0][r.j]+'@'+inner+'@'+reach;
+      let A=out.get(key);if(!A)out.set(key,A=[]);
+      let e=A.find(q=>!(q.v&bit));
+      if(!e)A.push(e={L:lists[r.b0],i:r.j*REC_SLOTS,inner,reach,last:last&&r.b1===steps.length-1&&reach===steps[r.b1][1]+off,v:0,o:r.b0*1e6+r.j});
+      e.v|=bit;
+    }
+  }
+  // in the order drawn (step by step), so coplanar pieces at the same bias lie as they did
+  const all=[];for(const A of out.values())for(const e of A)all.push(e);all.sort((a,b)=>a.o-b.o);
+  for(const e of all){
+    const ver=e.v===3?0:e.v===1?OBJ_DAY:OBJ_NIGHT,fl=(e.last?flags&PF_FADE:0)|(flags&PF_UNIT);
+    for(let k=0;k<REC_SLOTS;k++)M.rec.push(k===11?oi<<8|ver|fl:e.L[e.i+k]);
+    R.push(e.inner,e.reach);
+  }
+}
+// what a chunk's things are, one object at a time: [mesh ('ground'|'solid'), record()]; far: only those seen past PROP_SPLIT
+function propWorks(C,far){
+  const W2=[],add=(mesh,cx,cy,reach,fn)=>{if(!far||reach>PROP_SPLIT)W2.push([mesh,(M,R)=>fn(M,R,M.objs.push({cx,cy,flags:0})-1)]);};
+  for(const p of C.props)add('solid',p.x,p.y,PROP_R,(M,R,oi)=>recProp(M,R,oi,[],PROP_R,0,true,0,(d,lt)=>drawProp(p,null,lt),far));
+  for(const p of C.signals)add('solid',p.x,p.y,1500,(M,R,oi)=>recProp(M,R,oi,[900],1500,0,false,0,d=>drawSignal(p,CAMFREE,0,false,'static',d*d),far));
+  for(const l of C.lamps)add('solid',l.x,l.y,4200,(M,R,oi)=>recProp(M,R,oi,LAMP_EDGES,4200,0,true,PF_FADE|PF_UNIT,(d,lt)=>drawLamp(l,{x:l.x+d,y:l.y,z:NaN},lt),far));
+  for(const L of C.lots){
+    const cx=L.x+L.w/2,cy=L.y+L.h/2,rad=Math.hypot(L.w,L.h)/2,cut=L.k==='field'?DRAW_FAR:2600;
+    if(L.k==='yard')add('ground',cx,cy,1600,(M,R,oi)=>recProp(M,R,oi,[],1600,0,false,0,()=>drawYard(L),far));
+    else add('ground',cx,cy,cut+rad,(M,R,oi)=>recProp(M,R,oi,LOT_EDGES[L.k]||[],cut,rad,false,0,d=>drawLotGround(L,d,CAMFREE,cx,cy),far));
+    const f=L.fence;
+    if(f&&f!=='none'){const half=Math.max(L.w,L.h)/2,fc=f==='hoarding'||f==='hedge'?1600:1100;
+      add('solid',cx+.125,cy,fc+half,(M,R,oi)=>recProp(M,R,oi,FENCE_EDGES,fc,half,false,0,d=>fenceRunsWhole(L,r=>drawFenceRun(L,f,r,d<450,d)),far));}
+    if(L.items&&L.items.length&&L.items.some(it=>!LIVE_ITEM.has(it.t))){
+      const big=L.k==='site'||L.k==='forecourt'||L.k==='verge'||L.k==='plant'||L.k==='works'||L.k==='tankfarm',ic=big?2400:L.k==='cemetery'?700:1100;
+      add('solid',cx,cy,ic+rad,(M,R,oi)=>recProp(M,R,oi,ITEM_EDGES,ic,rad,true,0,(d,lt)=>{
+        for(const it of L.items){if(LIVE_ITEM.has(it.t))continue;if(d>500&&(it.t==='beds'||it.t==='plot'||it.t==='stone'||it.t==='bbq'||it.t==='kennel'||it.t==='springer'))continue;drawItem(it,L,CAMFREE,lt,d);}},far));}
+    if(L.wrecks&&L.wrecks.length)add('solid',cx+.0625,cy,1800,(M,R,oi)=>recProp(M,R,oi,[],1800,0,false,0,()=>{
+      for(const w of L.wrecks){drawWreck(w);if(w.stack)drawWreck({...w,a:w.a+.25,flat:true,col:PAINT_ALT[(L.seed+Math.round(w.x))%PAINT_ALT.length]},w.flat?5.5:14);}},far));
+  }
+  return W2;
+}
+// a lot's fence as runs, as if nothing were broken (a lot with a segment down is drawn the old way)
+function fenceRunsWhole(L,fn){
+  let run=null;
+  for(const g of W.fenceSegs(L)){
+    if(run&&run.side===g.side&&Math.abs(run.x1-g.x0)<.01&&Math.abs(run.y1-g.y0)<.01){run.x1=g.x1;run.y1=g.y1;}
+    else{if(run)fn(run);run={side:g.side,x0:g.x0,y0:g.y0,x1:g.x1,y1:g.y1,nx:g.nx,ny:g.ny};}
+  }
+  if(run)fn(run);
+}
+// some more of a chunk's near or far recording; true when its meshes are made (packed in a slice of their own)
+function propWork(C,w,until){
+  const B=C[w]||(C[w]={job:{i:0,works:propWorks(C,w==='far'),g:{rec:[],normals:[0,0,1],factors:[],objs:[]},s:{rec:[],normals:[0,0,1],factors:[],objs:[]},gR:[],sR:[]},done:false});
+  const J=B.job;
+  while(J.i<J.works.length){const[m,fn]=J.works[J.i++];if(m==='ground')fn(J.g,J.gR);else fn(J.s,J.sR);if(performance.now()>=until)return false;}
+  const mk=(M,R)=>M.rec.length?GLR.meshCreate(packMesh(M.rec,M.normals,C.x,C.y,rgbaColor,M.factors,M.objs,R),true):null;
+  B.ground=mk(J.g,J.gR);B.solid=mk(J.s,J.sR);B.job=null;B.done=true;return true;
+}
+// Each frame, before the ground: which chunks are drawn from their meshes (C.on), what they hide, and some recording.
+function propFrame(c){
+  propTodo=0;PROP_FB.clear();
+  if(!(propMeshes&&GLR&&groundMeshes)){GLR&&GLR.propHide([]);return;}
+  const tNow=performance.now(),lit=env.night>.3&&gridK>.5,todo=[],drawn=[],SHW=glFrame.shadow;let shH=7;
+  let nearWait=false;
+  for(const L of PROP_UNITS.values())for(const C of L){
+    const dmin=Math.hypot(Math.max(C.x-c.x,0,c.x-C.x-CHUNK),Math.max(C.y-c.y,0,c.y-C.y-CHUNK));C.dmin=dmin;
+    if(C.near&&dmin>PROP_SPLIT+PROP_KEEP)propDrop(C,'near');
+    if(C.far&&dmin>C.reach+PROP_KEEP)propDrop(C,'far');
+    if(dmin>=C.reach)continue;
+    const wantNear=dmin<PROP_SPLIT,wantFar=C.reach>PROP_SPLIT;
+    let ready=true;
+    if(wantNear&&!(C.near&&C.near.done)){todo.push([C,'near']);ready=false;nearWait=true;}
+    if(wantFar&&!(C.far&&C.far.done)){todo.push([C,'far']);ready=false;if(wantNear)nearWait=true;}
+    if(!ready)continue;
+    C.view=inFrustumFar(C.x+CHUNK/2,C.y+CHUNK/2,CHUNK*.71+C.rad,C.reach);
+    drawn.push(C);C.on=frameNo;
+  }
+  // what is drawn the old way: knocked props, lots with a segment of fence down (nearest 32; past that, their chunk)
+  const H=[],d2=(x,y)=>(x-c.x)**2+(y-c.y)**2;
+  forEachKnock(k=>{const p=W.propOf(k.id);if(!p)return;const it=p.k==='lamp'?p._lamp:p;if(!it||!propKept(it))return;H.push([d2(it.x,it.y),it.x,it.y,it._pc]);});
+  for(const key of fenceBreakKeys()){const L=PROP_UID.get(key.slice(0,key.indexOf(':')));if(!L||PROP_FB.has(L))continue;PROP_FB.add(L);if(!propKept(L))continue;const cx=L.x+L.w/2+.125,cy=L.y+L.h/2;H.push([d2(cx,cy),cx,cy,L._pc]);}
+  H.sort((a,b)=>a[0]-b[0]);
+  const list=[];for(const h of H){if(h[3].on!==frameNo)continue;if(list.length<64)list.push(h[1],h[2]);else h[3].on=-1;}
+  GLR.propHide(list);
+  for(const C of drawn){
+    if(C.on!==frameNo)continue;
+    const near=C.dmin<400,uf=unitFade(C.u,tNow),sh=SHW&&shadowReaches(C);
+    for(const B of[C.dmin<PROP_SPLIT?C.near:null,C.reach>PROP_SPLIT?C.far:null]){
+      if(!B)continue;
+      if(sh&&B.solid)shH=shH*31+meshSerial(B.solid)|0;
+      if(!C.view){if(sh&&B.solid)GLR.propShadow(B.solid,lit,uf);continue;}
+      if(B.ground)GLR.propMesh(B.ground,true,near,lit,uf);
+      if(B.solid)GLR.propMesh(B.solid,false,near,lit,uf);
+    }
+  }
+  if(SHW&&shH!==SHP.h){SHP.h=shH;SHW.redraw=true;}
+  propTodo=todo.length;
+  if(todo.length){
+    // nearest first, a chunk's near part then its far; while nothing within PROP_SPLIT waits, a smaller slice
+    todo.sort((a,b)=>a[0].dmin+(a[1]==='far'?1:0)-(b[0].dmin+(b[1]==='far'?1:0)));
+    const until=performance.now()+(nearWait?PROP_MS:PROP_MS_FAR);
+    for(const[C,w]of todo){const done=propWork(C,w,until);if(done)propTodo--;if(!done||performance.now()>=until)break;}
+  }
+}
 // One building as drawObjects draws it (meshed: its mesh is drawn, so only what the mesh can't hold).
 function drawBuildingAt(b, c, lit, tNow, meshed) {
   const x = b.x + b.w / 2, y = b.y + b.h / 2, rad = Math.max(b.w, b.h), d2 = (x - c.x) ** 2 + (y - c.y) ** 2, u = b._u, town = !!(u && u.S), uf = unitFade(u, tNow);
@@ -5192,7 +5374,7 @@ function drawObjects(c) {
   else for (const b of visible('buildings', buildings, Math.max(DRAW_FAR, farReach), posBox)) drawBuildingAt(b, c, lit, tNow, false);
   drawTrees(c, tNow);
   // lamps hand over to the far layer's points of light from 3600 out
-  { const tt = sigTime(), vl = visible('lamps', lamps, 4200, posXY); for (let i = 0; i < vl.length; i++) { const l = vl[i], d2 = dist2(l.x, l.y); if (!inFrustum(l.x, l.y, 70) || d2 > 4200 * 4200 || !doorOpen(0, unitFade(l._u, tNow) * (1 - smooth01((Math.sqrt(d2) - 3600) / 600)))) continue; const lp = l.pid !== undefined ? W.propOf(l.pid) : null, k = lp && knockOf(lp.id); if (k) drawProp(lp, propPose(lp, k, tt), lit); else drawLamp(l, c, lit); } }
+  { const tt = sigTime(), vl = visible('lamps', lamps, 4200, posXY); for (let i = 0; i < vl.length; i++) { const l = vl[i], d2 = dist2(l.x, l.y); if (propKept(l) && !(l.pid !== undefined && knockOf(l.pid))) continue; if (!inFrustum(l.x, l.y, 70) || d2 > 4200 * 4200 || !doorOpen(0, unitFade(l._u, tNow) * (1 - smooth01((Math.sqrt(d2) - 3600) / 600)))) continue; const lp = l.pid !== undefined ? W.propOf(l.pid) : null, k = lp && knockOf(lp.id); if (k) drawProp(lp, propPose(lp, k, tt), lit); else drawLamp(l, c, lit); } }
   doorClose();
   drawDebris(c);
   drawClutter(c);
@@ -6072,7 +6254,7 @@ function setupRenderer() {
   // gone. Nothing is drawn until the browser gives graphics back, then a fresh renderer takes over.
   const cv = GLR.canvas;
   cv.addEventListener('webglcontextlost', e => { e.preventDefault(); gfxLost = true; console.warn('[gl] graphics context lost'); });
-  cv.addEventListener('webglcontextrestored', () => { GROUND.lost(); farGPULost(); treeGPULost(); bldGPULost(); farGroundReset(true); setupRenderer(); gfxLost = false; console.info('[gl] graphics context restored'); });
+  cv.addEventListener('webglcontextrestored', () => { GROUND.lost(); farGPULost(); treeGPULost(); bldGPULost(); propGPULost(); farGroundReset(true); setupRenderer(); gfxLost = false; console.info('[gl] graphics context restored'); });
 }
 // ===========================================================================
 // INTERIORS (v20.0; in 3D since v20.1): inside a building, an isometric cutaway. The rooms are
@@ -6233,7 +6415,7 @@ function render(dt) {
   drawSky(c);
   GLR.setLayer(0);
   let rt = performance.now();
-  farGroundFrame(); drawFarTerrain(c); drawTerrain(c); drawFarRoads(c); drawWater(c); drawSurfaces(c); drawAirportGround(c); drawRoads(c); drawStreetGround(c); drawSkids(c); drawBuildingShadows(c);
+  farGroundFrame(); drawFarTerrain(c); drawTerrain(c); drawFarRoads(c); drawWater(c); propFrame(c); drawSurfaces(c); drawAirportGround(c); drawRoads(c); drawStreetGround(c); drawSkids(c); drawBuildingShadows(c);
   GLR.setLayer(1);
   let rt1 = performance.now(); perfParts.ground = rt1 - rt; rt = rt1;
   STACKS_DRAWN.length = 0; FAR_STACKS.length = 0;
@@ -7229,5 +7411,5 @@ window.__pm = { meshCheck: bldMeshCheck, meshAudit: bldMeshAudit, meshRewire: ()
   // v21.22, which draw a triangle with hidden corners as a sheet (since v21.22 such a triangle is dropped)
   get sunShadows() { return sunShadowsOn; }, set sunShadows(v) { sunShadowsOn = !!v; }, get shadowMap() { return GLR ? GLR.shadowDebug : 0; }, set shadowMap(v) { if (GLR) GLR.shadowDebug = v; }, get shadowInfo() { return GLR ? { ...GLR.shadowInfo, centres: SHK.n } : null; },
   get localLights() { return localLightsOn; }, set localLights(v) { localLightsOn = !!v; }, get lightGrid() { return lightGridDbg; }, set lightGrid(v) { lightGridDbg = +v || 0; }, get lights() { return LL_LIST.length; }, get glowColours() { return [...GLOW_COL]; }, get lightData() { return { list: LL_LIST.slice(), out: { n: LL_OUT.n, ox: LL_OUT.ox, oy: LL_OUT.oy, ll: Array.from(LL_OUT.ll), grid: Array.from(LL_OUT.grid) } }; },
-  get objDebug() { return GLR ? GLR.objDebug : 0; }, set objDebug(v) { if (GLR) GLR.objDebug = v; }, get paused() { return paused; }, get bldTodo() { return bldTodo; }, get deep() { return deepOn; }, set deep(v) { deepOn = !!v; for (const L of BLD_UNITS.values()) for (const C of L) bldDrop(C); }, get groundDetail() { return GLR.groundDetail; }, set groundDetail(v) { GLR.groundDetail = v; }, get wallDetail() { return GLR.wallDetail; }, set wallDetail(v) { GLR.wallDetail = v; }, get wallJoints() { return GLR.wallJoints; }, set wallJoints(v) { GLR.wallJoints = v; }, get consoleUI() { return consoleUI; }, get waveU() { return waveU; }, get haroldPed() { return haroldPed; }, turnTile, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR.postInfo; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, set meshes(v) { groundMeshes = !!v; }, set farInst(v) { farInst = !!v; }, set treeInst(v) { treeInst = !!v; }, set bldMeshes(v) { bldMeshes = !!v; }, get models() { return modelsOn; }, set models(v) { modelsOn = !!v; }, get peopleModels() { return peopleOn; }, set peopleModels(v) { peopleOn = !!v; }, get stagePeople() { return stagePeople; }, set stagePeople(v) { stagePeople = Array.isArray(v) ? v : []; }, get people() { return { files: Object.keys(PEOPLE), notes: PEOPLE_NOTES.slice(), drawn: GLR ? GLR.personInfo.drawn : 0 }; }, set door(v) { doorHold = +v || 0; }, get farModels() { return farModels; }, set farModels(v) { farModels = !!v; }, get modelInfo() { return { loaded: Object.keys(MODELS).filter(t => MODELS[t].gpu), far: Object.keys(MODELS).filter(t => MODELS[t].far && MODELS[t].far.gpu), notes: MODEL_NOTES, ...GLR.modelInfo }; }, get bldGPU() { let chunks = 0, far = 0, near = 0, bytes = 0; for (const L of BLD_UNITS.values()) for (const C of L) { chunks++; for (const k of ['far', 'near']) { const B = C[k]; if (B && B.done) { if (k === 'far') far++; else near++; if (B.mesh) bytes += B.mesh.bytes; } } } return { chunks, far, near, pending: bldTodo, mb: +(bytes / 1048576).toFixed(1) }; }, get treeGPU() { const I = GLR.treeInfo; let tiles = 0, packed = 0; for (const L of TREE_UNITS.values()) for (const T of L) { tiles++; if (T.pk) packed++; } return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, trees: I.trees, tiles, packed, pending: treeTodo }; }, get ground() { return { ...GROUND.info, buffers: GLR.meshes.n, drawn: GLR.meshes.drawn, mb: +(GLR.meshes.bytes / 1048576).toFixed(1) }; }, clearGroundWorst() { GROUND.clearWorst(); }, get farGPU() { const I = GLR.instances; return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, blocks: I.blocks, records: FAR_GPU.size }; }, loseContext() { GLR.loseContext(); }, get gfxLost() { return gfxLost; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR.triangles; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return 'gpu'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
+  get objDebug() { return GLR ? GLR.objDebug : 0; }, set objDebug(v) { if (GLR) GLR.objDebug = v; }, get paused() { return paused; }, get bldTodo() { return bldTodo; }, get deep() { return deepOn; }, set deep(v) { deepOn = !!v; for (const L of BLD_UNITS.values()) for (const C of L) bldDrop(C); }, get groundDetail() { return GLR.groundDetail; }, set groundDetail(v) { GLR.groundDetail = v; }, get wallDetail() { return GLR.wallDetail; }, set wallDetail(v) { GLR.wallDetail = v; }, get wallJoints() { return GLR.wallJoints; }, set wallJoints(v) { GLR.wallJoints = v; }, get consoleUI() { return consoleUI; }, get waveU() { return waveU; }, get haroldPed() { return haroldPed; }, turnTile, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR.postInfo; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, set meshes(v) { groundMeshes = !!v; }, set farInst(v) { farInst = !!v; }, set treeInst(v) { treeInst = !!v; }, set bldMeshes(v) { bldMeshes = !!v; }, get propMeshes() { return propMeshes; }, set propMeshes(v) { propMeshes = !!v; }, get propGPU() { let chunks = 0, done = 0, bytes = 0, tris = 0; for (const L of PROP_UNITS.values()) for (const C of L) { chunks++; for (const B of [C.near, C.far]) if (B && B.done) { done++; for (const M of [B.ground, B.solid]) if (M) { bytes += M.bytes; tris += (M.opaque + M.trans) / 3; } } } return { chunks, done, pending: propTodo, mb: +(bytes / 1048576).toFixed(1), tris, drawn: GLR ? GLR.propInfo.drawn : 0, hidden: GLR ? GLR.propInfo.hidden : 0 }; }, get models() { return modelsOn; }, set models(v) { modelsOn = !!v; }, get peopleModels() { return peopleOn; }, set peopleModels(v) { peopleOn = !!v; }, get stagePeople() { return stagePeople; }, set stagePeople(v) { stagePeople = Array.isArray(v) ? v : []; }, get people() { return { files: Object.keys(PEOPLE), notes: PEOPLE_NOTES.slice(), drawn: GLR ? GLR.personInfo.drawn : 0 }; }, set door(v) { doorHold = +v || 0; }, get farModels() { return farModels; }, set farModels(v) { farModels = !!v; }, get modelInfo() { return { loaded: Object.keys(MODELS).filter(t => MODELS[t].gpu), far: Object.keys(MODELS).filter(t => MODELS[t].far && MODELS[t].far.gpu), notes: MODEL_NOTES, ...GLR.modelInfo }; }, get bldGPU() { let chunks = 0, far = 0, near = 0, bytes = 0; for (const L of BLD_UNITS.values()) for (const C of L) { chunks++; for (const k of ['far', 'near']) { const B = C[k]; if (B && B.done) { if (k === 'far') far++; else near++; if (B.mesh) bytes += B.mesh.bytes; } } } return { chunks, far, near, pending: bldTodo, mb: +(bytes / 1048576).toFixed(1) }; }, get treeGPU() { const I = GLR.treeInfo; let tiles = 0, packed = 0; for (const L of TREE_UNITS.values()) for (const T of L) { tiles++; if (T.pk) packed++; } return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, trees: I.trees, tiles, packed, pending: treeTodo }; }, get ground() { return { ...GROUND.info, buffers: GLR.meshes.n, drawn: GLR.meshes.drawn, mb: +(GLR.meshes.bytes / 1048576).toFixed(1) }; }, clearGroundWorst() { GROUND.clearWorst(); }, get farGPU() { const I = GLR.instances; return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, blocks: I.blocks, records: FAR_GPU.size }; }, loseContext() { GLR.loseContext(); }, get gfxLost() { return gfxLost; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR.triangles; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return 'gpu'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
 })();

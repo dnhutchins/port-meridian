@@ -38,7 +38,10 @@ const n8 = v => Math.round(Math.max(-1, Math.min(1, v)) * 127) & 255;
 // objs (building meshes): a polygon's tag is objs index << 8 | facing << 4 | version bits, objs[i] = { cx, cy, flags };
 // facing (1 +x, 2 -x, 3 +y, 4 -y): seen from that side only; 5, 6: from the upper or lower side of its own plane,
 // whose normal goes in the tag's last two bytes (octahedral).
-export function packMesh(rec, normals, ox, oy, parse, factors = null, objs = null) {
+// (v21.29) ranges (a props mesh, gl-renderer MESH_PROP): two numbers a polygon, where it shows from and its reach, from its
+// object's centre; they go where a building mesh keeps its facing (aSide, and the tag's last two bytes, whole units).
+// A props polygon is seen from every side, and its tag's low bits are MESH_PROP's (fade, unit fade, day, lit).
+export function packMesh(rec, normals, ox, oy, parse, factors = null, objs = null, ranges = null) {
   const S = objs ? MESH_OBJ_STRIDE : MESH_STRIDE, FW = S / 4;
   const rgbaColor = c => typeof c === 'string' ? parse(c) : c;   // (a colour is a string or, as worldPolyT takes it too, [r, g, b, a])
   let nv = 0, nt = 0, nTrans = 0;
@@ -55,7 +58,7 @@ export function packMesh(rec, normals, ox, oy, parse, factors = null, objs = nul
     if (mul < 0) { const q = (-mul - 1) * 3; if (!(q + 2 < normals.length) || q % 3) throw new Error('mesh: a shade was changed after it was taken'); nrm = n8(normals[q]) | n8(normals[q + 1]) << 8 | n8(normals[q + 2]) << 16; if (factors && factors[q / 3] !== undefined) k = factors[q / 3]; } else k = mul;
     const c8 = q => Math.max(0, Math.min(255, Math.round(q * k))), mode = tex ? (tex.proc ? 4 : tex.cutout ? 2 : tex.emit ? 3 : 1) : 0;
     const tr = trans(i), a = tr ? Math.round(col[3] * 255) : 255, r = c8(col[0]), g = c8(col[1]), b = c8(col[2]), ne = tex ? Math.max(0, Math.min(255, Math.round(rec[i + 9] * 255))) : 0, base = v;
-    const st = rec[i + 10] | 0, sty = (tex && tex.proc ? tex.sty : 0) | (st >> 8 & 255), tag = rec[i + 11] | 0, ob0 = objs ? objs[tag >> 8] : null, face = tag >> 4 & 7, po = ob0 && face >= 5 ? planeOct(pts, face === 5) : null;
+    const st = rec[i + 10] | 0, sty = (tex && tex.proc ? tex.sty : 0) | (st >> 8 & 255), tag = rec[i + 11] | 0, ob0 = objs ? objs[tag >> 8] : null, face = ranges ? 0 : tag >> 4 & 7, po = ob0 && face >= 5 ? planeOct(pts, face === 5) : null;
     // (v21.15) one-sided: the plane's offset along the normal the shader uses, at the polygon's centre. Deciding the side
     // from each corner's own position split a polygon whose plane the camera was within a few centimetres of (the normal
     // is two bytes, not exact): the hidden corners went behind the camera and the rest drew a sheet out to the middle
@@ -74,10 +77,37 @@ export function packMesh(rec, normals, ox, oy, parse, factors = null, objs = nul
       u8[ob + 24] = tex ? tex.glIndex : 0; u8[ob + 25] = mode; u8[ob + 26] = st & 255; u8[ob + 27] = ne;
       u8[ob + 28] = st >> 16 & 255; u8[ob + 29] = sty;
       u32[o + 8] = nrm; f[o + 9] = rec[i + 4];
-      if (ob0) { f[o + 10] = ob0.cx - ox; f[o + 11] = ob0.cy - oy; u8[ob + 48] = (tag & 15) | ob0.flags | (tag & OBJ_DEEP); u8[ob + 49] = face; if (po) { u8[ob + 50] = po[0]; u8[ob + 51] = po[1]; } f[o + 13] = side; }
+      if (ob0 && ranges) { const q = (i / REC_SLOTS) * 2, rch = Math.max(0, Math.min(65535, Math.round(ranges[q + 1]))); f[o + 10] = ob0.cx - ox; f[o + 11] = ob0.cy - oy; u8[ob + 48] = tag & 15; u8[ob + 49] = 0; u8[ob + 50] = rch & 255; u8[ob + 51] = rch >> 8; f[o + 13] = ranges[q]; }
+      else if (ob0) { f[o + 10] = ob0.cx - ox; f[o + 11] = ob0.cy - oy; u8[ob + 48] = (tag & 15) | ob0.flags | (tag & OBJ_DEEP); u8[ob + 49] = face; if (po) { u8[ob + 50] = po[0]; u8[ob + 51] = po[1]; } f[o + 13] = side; }
       v++;
     }
     for (let t = 1; t < n - 1; t++) { if (tr) { idx[it++] = base; idx[it++] = base + t; idx[it++] = base + t + 1; } else { idx[io++] = base; idx[io++] = base + t; idx[io++] = base + t + 1; } }
   }
   return { verts: u8, idx, opaque: (nt - nTrans) * 3, trans: nTrans * 3, ox, oy, box: [x0, y0, z0, x1, y1, z1] };
+}
+
+// (v21.29) A props mesh records an object at a distance inside each step its drawer distinguishes (game.js recProp).
+// propSteps: the steps of edges (in the drawer's distance, ascending) up to cut, where the drawer stops: [lo, hi, d],
+// d the distance it is recorded at (lo -Infinity for the first).
+export function propSteps(edges, cut) {
+  const S = []; let lo = -Infinity;
+  for (const e of edges) { if (e >= cut) break; S.push([lo, e]); lo = e; }
+  S.push([lo, cut]);
+  return S.map(([l, h]) => [l, h, l === -Infinity ? Math.min(h - 1, Math.max(0, h * .5)) : h === cut ? Math.min((l + h) / 2, l + 300) : (l + h) / 2]);
+}
+// stepRuns: the polygons of each step by identity (keys, in the order drawn; a repeated key counts as another polygon),
+// as runs over consecutive steps: { b0, b1, j } (j its index in step b0), so one the same in neighbouring steps is kept once.
+export function stepRuns(keysByStep) {
+  let open = new Map(); const runs = [];
+  keysByStep.forEach((keys, b) => {
+    const seen = new Map(), now = new Map();
+    keys.forEach((k0, j) => {
+      const n = (seen.get(k0) || 0) + 1; seen.set(k0, n); const k = k0 + '#' + n, o = open.get(k);
+      if (o) { now.set(k, o); open.delete(k); } else now.set(k, { b0: b, j });
+    });
+    for (const o of open.values()) runs.push({ ...o, b1: b - 1 });
+    open = now;
+  });
+  for (const o of open.values()) runs.push({ ...o, b1: keysByStep.length - 1 });
+  return runs;
 }

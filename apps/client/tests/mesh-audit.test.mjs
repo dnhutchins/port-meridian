@@ -22,5 +22,6 @@ test('OBJ_CUT (v21.21, the default since v21.22): a triangle with a hidden corne
   assert.match(gl, /#ifdef OBJ_CUT\n {4}vHid=\(hide\|\|ob<=0\.0\)\?1\.0:0\.0;\n#endif/);
   assert.match(gl, /void main\(\)\{\n#ifdef OBJ_CUT\n {2}if\(vHid>0\.0\) discard;\n#endif/);
   // the picture's and (v21.27) the shadow pass's: the same triangles go in both
-  assert.equal((gl.match(/discard;\n#endif/g) || []).length, 2, 'the drop only in the OBJ_CUT builds');
+  // (v21.29) and the true-depth pass of the lots' ground (a props mesh)
+  assert.equal((gl.match(/discard;\n#endif/g) || []).length, 3, 'the drop only in the OBJ_CUT builds');
 });
