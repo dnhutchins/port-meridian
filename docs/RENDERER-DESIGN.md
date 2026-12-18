@@ -635,6 +635,41 @@ The next item in `docs/DETAIL-PLAN.md` (order set 2026-12-16): people as rigged 
 - **Shadows:** people are drawn in the shadow pass with the same program (`SKIN` with `SHADOW`), so they cast with their real shape every frame.
 - **Review:** `dev-tools/people-shots.mjs` stands people in a road near the start (`__pm.stagePeople`) and shoots seven sheets (outfits, four turns, poses, face, night, rain, far) with the models and with the built-in drawing. `camera-shots.mjs` waits for the people's files and takes `PM_SET` to set switches (`'{"peopleModels":false}'`).
 
+## Step 9 (v21.29): props, lots and building extras kept on the GPU
+
+The first of the two open rows of `docs/DETAIL-PLAN.md`; the story now waits until both are done (order changed 2026-12-18). This section is the plan against the code as it is after v21.28.
+
+### v21.29: where it stands
+
+- **Rebuilt every frame on the CPU,** polygon by polygon, as the whole world once was: street props (`drawStreetProps`: benches, bins, hydrants, news boxes, bollards… out to 120 m), lamp posts (`drawLamp`, two levels by distance, to 420 m), traffic signal poles and their arms (`drawStreetProps`, `signalOverhead`), road signs and billboards (`drawSigns`), fences (`drawFences`, `drawFenceMesh` for chain-link), lot furniture (`drawLotItems`), wrecks (`drawWrecks`), ramps, building entrances and steps (`drawEntrance`, `towerEntrance`), and the lots' ground: car parks with their bays, plazas, fields with rows and bales, scrap and vacant lots (`drawLots`, inside `drawSurfaces`).
+- **Already on the GPU:** ground, roads, buildings (walls, roofs, windows), far towns, tree cards, vehicles and people.
+- **Measured once** (CPU profile, `dev-tools/perf.mjs`, this machine's i5-4590, seed harbor-falcon-42; typical frame 17 ms of CPU): the drawers above cost about **2.1 ms a frame standing downtown** and **2.8 ms driving through the metro**. The largest single item driving is lot ground (0.8 ms), then clutter (0.5), lamps and props (0.4 each), lot furniture and fences.
+- **What changes by itself:** knocked props tumble and lie where they fell (`knockOf`, `propPose`); fence segments break and fall (`fenceBreakOf`); signal heads change colour; tower beacons blink; lamp heads light at night and go out with the grid (`gridK`).
+- **What depends on the camera:** an entrance is drawn only from in front; graffiti, shop signs and street-name words only close up; rooftop signs only downtown and not with the free camera.
+
+### v21.29: proposal
+
+1. **A props mesh per chunk,** recorded once by the same scene code and packed as building meshes are (`bldWork`, `packMesh`, the `MESH_OBJ` program): street props, lamp posts, signal poles and arms, road signs and billboards, standing fences (chain-link's see-through panels go in the translucent pass as now), lot furniture, wrecks, ramps, entrances and steps. Recorded in the background within the existing time budget, nearest chunks first; until a chunk's mesh is ready its props are drawn the old way, so both must look the same.
+2. **Each object keeps its own reach.** Every vertex already carries its object's centre (`aObj`); a byte in its tag gives the distance it fades out over (props 120 m, signs 52 to 180 m, fences 110 to 160 m, lot furniture 110 to 240 m), so the shader fades each object as the screen door does now. Where today's drawing has two levels by distance (lamp posts at 90 m, fence posts at 45 m) both are recorded and tagged near or far, as building windows are (`OBJ_DEEP`).
+3. **Lot ground goes into the ground chunks** (the same recording as roads and terrain), so it is drawn and shadowed with the ground.
+4. **What moves stays per frame:** a knocked prop or a broken fence segment is hidden in the mesh by a short list of object centres (the shader already hides two: `uHide`; this makes it 32) and drawn the old way while it tumbles and where it lies. If more than 32 in view are knocked, the chunk is recorded again without them. Signal heads, beacons, graffiti, shop extras, rooftop signs, street-name words, litter and debris stay as they are. Lamp heads go into the mesh with their glow as windows do (`aEx`, scaled at night).
+5. **One side only:** entrances are seen from in front only; they are tagged one-sided as gable ends are (`aSide`), so the hide is decided once per polygon (the rule from v21.15).
+6. **Shadows:** the props mesh is drawn into the kept shadow depth with the buildings, so props cast as buildings do; knocked ones cast with the frame's polygons.
+7. **Switch:** `__pm.propMeshes` (off: everything the old way), for comparison and timing.
+
+The plan's "knocked-over props as instances" is dropped: few are knocked at once, and they already draw from one routine (`drawProp`).
+
+### v21.29: costs and how it is checked
+
+- **Gain:** most of the 2.1 to 2.8 ms of CPU a frame above. The GPU draws the same triangles from kept buffers instead of a fresh upload. Measured once (CPU profile before and after; frame time on the HD 4600) and reported. Your F3 decides.
+- **Picture:** should not change. Camera shots against v21.28 within 0.1% of pixels, with the switch on and off; shots of a knocked prop and a broken fence by eye.
+- **Tests:** a chunk's props mesh holds every prop, sign, fence and lot item in the chunk, and nothing of what stays per frame; a knocked prop is hidden in the mesh and drawn per frame; each vertex's reach byte matches the drawer's distance; the shaders keep `shClip` last.
+
+### v21.29: open questions
+
+1. **Lots' ground:** in this release (recommended: it is the largest single cost when driving), or a release of its own after the props?
+2. **Knocked props:** hidden by a list and drawn per frame as now (recommended), or instances as the plan first said?
+
 ## How each step is checked
 
 - **Picture:** `camera-shots.mjs` before and after, limit 0.1% of pixels. Anything above is looked at and either fixed or listed in the changelog as intended. Step 1 adds shots at dawn and dusk, during the light wave, and while moving.

@@ -1,6 +1,6 @@
 # Detail plan: more detailed models, meshes and textures
 
-Status: **agreed 2026-12-14; v21.7 to v21.28 are built; order below updated 2026-12-16.** The order changed at v21.8 (see below). It follows a review of `main` at v21.6 and the method of `docs/RENDERER-DESIGN.md`.
+Status: **agreed 2026-12-14; v21.7 to v21.28 are built; order below updated 2026-12-18.** The order changed at v21.8 (see below). It follows a review of `main` at v21.6 and the method of `docs/RENDERER-DESIGN.md`.
 
 ## Where detail stands (v21.6)
 
@@ -41,9 +41,8 @@ After v21.11, in order (updated 2026-12-16):
 2. The issues noted from play, fixed right after step 6: v21.24 facades (a drawn entrance on full-glass towers, houses' upper windows clear of the roof; built); v21.25 one interior per entrance, which changes the generated world (generator bump), so the parked-pickup overlap below goes with it; built (a shop behind every unit's door, a doorway inside for every door of a single business; the relay's office, with one door, is unchanged).
 3. Step 7: local lights first (v21.26, built; each town's glow from its buildings' lights came with it), then the sun shadow map (v21.27, built).
 4. People: rigged model files, which need skinning in the shader (v21.28, built: varied clothes, everyone in one release, poses in code).
-5. The story (lessons, then v22.0 combat) resumes once the engine is further along.
-
-The table's two open rows (props and building extras on the GPU, per-pixel light for the world) still wait; the tower entrance in v21.24 may start the first.
+5. The table's two open rows (order changed 2026-12-18: the engine work is finished first): props, lots and building extras kept on the GPU (v21.29, step 9 of `docs/RENDERER-DESIGN.md`), then per-pixel light for the world.
+6. The story (lessons, then v22.0 combat), last.
 
 ## How each release is checked
 
