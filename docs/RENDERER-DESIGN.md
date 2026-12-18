@@ -620,11 +620,11 @@ The next item in `docs/DETAIL-PLAN.md` (order set 2026-12-16): people as rigged 
 - **Picture:** `dev-tools/model-shots.mjs` gains a people sheet: both bodies and the player's figure from four sides, walking, sprinting, seated, knocked down, with each hair part, by day and night, beside today's drawing. Judged by eye, as the vehicles were. Camera shots before and after: people change; the rest must stay within 0.1%.
 - **Tests:** the files match the generator; every vertex's weights add up to one and name real bones; the seated figure's head stays under every vehicle model's roof (`cars.test.mjs`, re-run against the new body); the skin shader keeps `shClip` last (`sun-shadows.test.mjs`); a pose put through the bones matches today's joint positions within a few centimetres at hips, knees, feet, shoulders, elbows, hands and head (so the gait and seats are the same).
 
-### v21.28: questions
+### v21.28: decisions (2026-12-17)
 
-1. **Poses:** in code from today's formulas (proposed), or animation clips in the files (walk, run, sit, fall), which a hand-made file could replace but which need a blend for every speed in between and lose the seated variants?
-2. **Look:** today's people made smooth, at today's proportions and clothes (proposed, like v21.8 before v21.9), or go straight to more varied clothes (coats, dresses, skirts, hoods) in this release?
-3. **Scope:** everyone in one release (proposed: one skeleton, one pose code), or street pedestrians first with the player, drivers and the people indoors in the next?
+1. **Poses:** worked out in code from today's formulas; the files carry no animation.
+2. **Look:** straight to more varied clothes in this release: coats, dresses, skirts and hoods as well as today's tops and trousers.
+3. **Scope:** everyone in one release: pedestrians, the neighbourhood's people, Harold, drivers and passengers, the player, remote players and the people indoors.
 
 ## How each step is checked
 
