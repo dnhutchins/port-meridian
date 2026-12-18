@@ -1,5 +1,16 @@
 # Changelog
 
+## v21.30 — Knocked signals fall as they stood
+
+Client only: the protocol (46) and the world (generator 35) are unchanged. Builds on v21.29. A fix reported after the bigger signals came in (v18.1).
+
+- **The bug:** a knocked traffic signal was drawn by `drawProp`'s own `signal` shape, the 4 m post with two heads, whatever the city's mount. Hitting a mast-arm pole or a span-wire city's pole swapped it for the small post as it fell.
+- **Now:** a knocked signal is drawn as `drawSignal` draws it standing: the city's pole (5.2 m and thicker for mast arms and span wires, its colour), the two heads on it facing their roads, and for a mast arm the arm, its brace, the name blade and the two hanging heads, all dark. The arm's geometry comes from one place, `signalMast`, which the standing signal (`signalOverhead`) now uses too, so the two can't drift apart again. A span pole falls without its wire (the hub and the other poles stay).
+- **The fall:** a pole falls away from what hit it, so its arm could end up pointing straight up. A mast pole now turns on its own axis as it falls (to the nearer side, eased over the fall) so the arm lands flat beside it. `subFrame` (a turned frame inside a vehicle frame) does the turning for the arm and each head.
+- **Checked:** all tests pass; lint is clean. A mast-arm signal knocked in a headless page with the GPU, photographed mid-fall and lying down; the same pole set to span and to post (the nearest town has only mast arms, so the other two styles were set by hand in the page). Camera shots against v21.29 (standing signals, after `signalOverhead` moved its arm into `signalMast`): 4 of 56 over 0.1% (13-3-eye 1.04%, 13-6-eye 0.18%, 13-5-eye 0.13%, 13-3-chase 0.12%), every difference in trees still loading as stand-ins in one run (the known timing effect), none at a signal.
+- **Not checked:** a span-wire city's own signal knocked in play; multiplayer (a knock from the server takes the same drawing).
+- **Caveats:** the street-name words are not drawn on a fallen blade, and the heads on the pole can sink into the ground once it lies down, as the old post's did.
+
 ## v21.29 — Street furniture kept on the graphics card
 
 Client only: the protocol (46) and the world (generator 35) are unchanged; no new files. Builds on v21.28. Step 9 of `docs/RENDERER-DESIGN.md` (decided 2026-12-18: lots' ground in this release; knocked props hidden in the kept copy and drawn the old way). From this release the engine work comes first and the story last (`docs/DETAIL-PLAN.md`).
