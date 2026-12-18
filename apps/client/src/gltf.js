@@ -141,3 +141,76 @@ export function readModel(buffer, { scale = 1 } = {}) {
   }
   return { verts, idx: nv > 65535 ? Uint32Array.from(I) : Uint16Array.from(I), parts, box, triangles: I.length / 3, notes };
 }
+
+// ---- people (v21.28): a skinned file ----
+// readPerson(arrayBuffer, { bones, slots }) returns one vertex buffer and one index buffer for the whole file,
+// in the rig's rest pose in the game's frame, and one index range per node:
+//   { verts: ArrayBuffer (PERSON_STRIDE bytes a vertex: position 3f · normal 3i8 and the colour slot · colour 4u8 ·
+//     bones 4u8 · weights 4u8), idx, parts: { name: { first, count } }, triangles, notes }
+// bones: the game's bone names (people.js BONES); the file's joints are matched to them by name, and a joint
+// the game lacks is refused. slots: the slot names (people.js SLOTS); a primitive's material "slot_<name>" says
+// which of the person's colours its vertex colours are multiplied by. Vertices are taken as they stand in the file
+// (glTF draws a skinned mesh from its bind pose, whatever its node's place); the game poses them bone by bone from
+// its own rest skeleton, so a hand-made file must be built in that rest pose (people.js restJoints).
+export const PERSON_STRIDE = 28;
+export function readPerson(buffer, { bones, slots, scale = 1 } = {}) {
+  const { json, bin } = parseGlb(buffer), notes = [];
+  if (!json.skins?.length) fail('it has no skin');
+  const accessor = (i, want) => {
+    const a = json.accessors?.[i]; if (!a) fail('accessor ' + i + ' is missing');
+    if (a.sparse) fail('sparse accessors are not supported');
+    const v = json.bufferViews?.[a.bufferView]; if (!v || !bin) fail('accessor ' + i + ' has no data');
+    const [, size] = COMPONENTS[a.componentType] || fail('component type ' + a.componentType), w = WIDTH[a.type] || fail('accessor type ' + a.type);
+    if (want && !want.includes(a.type)) fail('expected ' + want.join(' or ') + ', found ' + a.type);
+    const stride = v.byteStride || size * w, start = (v.byteOffset || 0) + (a.byteOffset || 0);
+    if (start + stride * (a.count - 1) + size * w > bin.byteLength) fail('accessor ' + i + ' runs past the end of the data');
+    const out = new Float64Array(a.count * w), dv = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
+    const get = { 5120: 'getInt8', 5121: 'getUint8', 5122: 'getInt16', 5123: 'getUint16', 5125: 'getUint32', 5126: 'getFloat32' }[a.componentType];
+    const k = a.normalized ? { 5120: 127, 5121: 255, 5122: 32767, 5123: 65535 }[a.componentType] || 1 : 1;
+    for (let n = 0; n < a.count; n++) for (let c = 0; c < w; c++) out[n * w + c] = dv[get](start + n * stride + c * size, true) / k;
+    return { data: out, count: a.count, width: w };
+  };
+  if (json.animations?.length) notes.push('animations are not read: the game poses people itself');
+  const K = 10 * scale, toGame = (X, Y, Z) => [Z * K, -X * K, Y * K];
+  const V = [], I = [], parts = {};
+  let nv = 0;
+  for (const node of json.nodes || []) {
+    if (node.mesh === undefined) continue;
+    const skin = json.skins[node.skin ?? 0] || fail('node ' + (node.name || '') + ' names no skin');
+    const map = skin.joints.map(j => { const n = json.nodes[j]?.name, b = bones.indexOf(n); if (b < 0) fail('joint ' + n + ' is not one of the game\'s bones'); return b; });
+    const mesh = json.meshes?.[node.mesh] || fail('mesh ' + node.mesh + ' is missing'), first = I.length;
+    for (const pr of mesh.primitives || []) {
+      if (pr.mode !== undefined && pr.mode !== 4) fail('only triangle lists are read');
+      if (pr.targets?.length) fail('morph targets are not supported');
+      for (const at of ['POSITION', 'NORMAL', 'JOINTS_0', 'WEIGHTS_0']) if (pr.attributes?.[at] === undefined) fail('a primitive has no ' + at);
+      const P = accessor(pr.attributes.POSITION, ['VEC3']), n = P.count, Nn = accessor(pr.attributes.NORMAL, ['VEC3']).data;
+      const Jn = accessor(pr.attributes.JOINTS_0, ['VEC4']).data, Wn = accessor(pr.attributes.WEIGHTS_0, ['VEC4']).data;
+      const C = pr.attributes.COLOR_0 !== undefined ? accessor(pr.attributes.COLOR_0, ['VEC3', 'VEC4']) : null;
+      const mat = json.materials?.[pr.material] || {}, bc = mat.pbrMetallicRoughness?.baseColorFactor || [1, 1, 1, 1], name = mat.name || '';
+      let slot = slots.indexOf(name.replace(/^slot_/, ''));
+      if (slot < 0) { slot = slots.indexOf('own'); notes.push(`material ${name || pr.material} names no slot: drawn in its own colour`); }
+      const ix = pr.indices !== undefined ? accessor(pr.indices, ['SCALAR']).data : Float64Array.from({ length: n }, (_, k) => k);
+      if (ix.length % 3) fail('an index count is not a multiple of three');
+      for (let k = 0; k < n; k++) {
+        const g = toGame(P.data[k * 3], P.data[k * 3 + 1], P.data[k * 3 + 2]), m = toGame(Nn[k * 3], Nn[k * 3 + 1], Nn[k * 3 + 2]), l = Math.hypot(m[0], m[1], m[2]) || 1;
+        const col = [0, 1, 2].map(q => srgb(bc[q] * (C ? C.data[k * C.width + q] : 1)));
+        const jw = [0, 1, 2, 3].map(q => [map[Jn[k * 4 + q]] ?? 0, Wn[k * 4 + q]]), ws = jw.reduce((a, q) => a + q[1], 0) || 1;
+        V.push(g[0], g[1], g[2], m[0] / l, m[1] / l, m[2] / l, slot, col[0], col[1], col[2], ...jw.flatMap(q => [q[0], q[1] / ws]));
+      }
+      for (let t = 0; t < ix.length; t++) { if (ix[t] >= n) fail('an index points past its vertices'); I.push(nv + ix[t]); }
+      nv += n;
+    }
+    parts[node.name || mesh.name || 'part' + Object.keys(parts).length] = { first, count: I.length - first };
+  }
+  if (!nv) fail('no triangles');
+  const S = 18, verts = new ArrayBuffer(nv * PERSON_STRIDE), f32 = new Float32Array(verts), i8 = new Int8Array(verts), u8 = new Uint8Array(verts);
+  for (let k = 0; k < nv; k++) {
+    const s = k * S, o = k * PERSON_STRIDE;
+    f32[o / 4] = V[s]; f32[o / 4 + 1] = V[s + 1]; f32[o / 4 + 2] = V[s + 2];
+    i8[o + 12] = Math.round(V[s + 3] * 127); i8[o + 13] = Math.round(V[s + 4] * 127); i8[o + 14] = Math.round(V[s + 5] * 127); i8[o + 15] = V[s + 6];
+    u8[o + 16] = Math.round(V[s + 7] * 255); u8[o + 17] = Math.round(V[s + 8] * 255); u8[o + 18] = Math.round(V[s + 9] * 255); u8[o + 19] = 255;
+    const w = [V[s + 11], V[s + 13], V[s + 15], V[s + 17]].map(v => Math.round(v * 255)); w[0] += 255 - w.reduce((a, v) => a + v, 0);
+    for (let q = 0; q < 4; q++) { u8[o + 20 + q] = V[s + 10 + q * 2]; u8[o + 24 + q] = w[q]; }
+  }
+  return { verts, idx: nv > 65535 ? Uint32Array.from(I) : Uint16Array.from(I), parts, triangles: I.length / 3, notes };
+}

@@ -14,6 +14,9 @@ await p.goto(`http://localhost:${port}/#seed=harbor-falcon-42`);
 await p.waitForFunction(() => window.__pm && document.getElementById('startButton'), null, { timeout: 120000 });
 await p.click('#startButton'); await p.waitForTimeout(1500);
 await p.addStyleTag({ content: '.ui>*{display:none!important}' });
+// (v21.28) wait for the people's files where the build has them; PM_SET='{"peopleModels":false}' sets __pm switches first
+await p.waitForFunction(() => !__pm.people || __pm.people.files.length >= 3, null, { timeout: 60000 }).catch(() => console.log(port, 'people files not loaded'));
+if (process.env.PM_SET) await p.evaluate(s => Object.assign(__pm, JSON.parse(s)), process.env.PM_SET);
 const cams = await p.evaluate(() => {
   const pm = __pm, W = pm.W; pm.step(1 / 30); pm.scaleLock = true; pm.setScale(1); pm.weather('clear');
   // Let the ground meshes (v21.4), buildings and trees (v21.6), litter and weather settle, at a tiny render scale so it doesn't take forever.

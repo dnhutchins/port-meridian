@@ -77,8 +77,11 @@ test('the door opens and shuts again with getting in and out', () => {
 });
 
 test('the seated pose, the queue of figures, and getting in drawn in place of walking', () => {
-  assert.match(game, /const sit=clamp\(p\.sit\|\|0,0,1\),ns=1-sit/, 'drawHero blends into the seated pose');
-  assert.match(game, /SEATED\.push\(poseFigure\(/); assert.match(game, /for \(const f of SEATED\) drawHero\(f\); SEATED\.length = 0;/);
+  // (v21.28) the pose lives in people.js, shared by drawHero and the people's model files; drawPerson draws either
+  const people = readFileSync(new URL('../src/people.js', import.meta.url), 'utf8');
+  assert.match(people, /const sit = clamp\(p\.sit \|\| 0, 0, 1\), ns = 1 - sit/, 'heroPose blends into the seated pose');
+  assert.match(game, /const PZ=heroPose\(p,base\)/, 'drawHero takes its pose from people.js');
+  assert.match(game, /SEATED\.push\(poseFigure\(/); assert.match(game, /for \(const f of SEATED\) drawPerson\(f, 2\); SEATED\.length = 0;/);
   assert.match(game, /boardAnim\(localAvatar, 'in', currentVehicle, boardPrev\.foot\)/);
   assert.match(game, /boardAnim\(p, 'in', vehicleById\.get\(is\)/, 'other players are animated too');
   assert.match(game, /!boardingOf\(localAvatar, 'out'\) && inFrustum/, 'the walking figure waits for the getting-out one');

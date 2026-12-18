@@ -1,6 +1,8 @@
-# Port Meridian v21.27
+# Port Meridian v21.28
 
 A procedurally generated open world in the browser with a cyberpunk blackout story: the grid is down, and you bring the power back plant by plant. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world. The story is being built for solo play first; the multiplayer server is still included.
+
+**v21.28 — People.** Everyone in the world is now a smooth, jointed body: elbows, knees and shoulders bend instead of meeting as boxes, faces have eyes, brows, a nose, lips and ears, and the light falls across them per pixel. People dress differently: fitted tops with short or long sleeves, hoodies, long coats, skirts and dresses, and four kinds of hair; in the rain a hoodie's hood goes up. They walk, run, sit and fall exactly as before, and your own figure keeps its open jacket.
 
 **v21.27 — Sun shadows; street lights further out.** Near you, shadows now have their true shape: a building's shadow lies across cars, people and walls, and every car, person, lamp post and tree casts its own; beyond about 150 m the flat shadows carry on, as dark as before. Street lamps light the road further ahead and street furniture is drawn further out, so they no longer switch on close in front when driving.
 
@@ -181,7 +183,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v21.27` | Local image tags |
+| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v21.28` | Local image tags |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | Containers are `<prefix>-server` and `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Client and server ports (host mode listens on them directly) |
@@ -221,6 +223,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 - **From 20.0 to 20.1:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `41` (the furniture you walk round inside changed): client and server must both be 20.1. Nothing to clear.
 - **From 20.1 to 20.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `42` (a new aircraft, and vehicle speeds in snapshots are now whole units/s): client and server must both be 20.2. Nothing to clear.
 - **From 20.2 to 20.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only (smooth camera in flight); protocol still `42`. Nothing to clear.
+- **From 21.27 to 21.28:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged. The client image carries six new model files (`person-*.glb`, `player*.glb`, `people.json`).
 - **From 21.26 to 21.27:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged.
 - **From 21.25 to 21.26:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged.
 - **From 21.24 to 21.25:** extract into a fresh folder, copy `.env.docker` (and music), build, run. The world changed (generator `35`, protocol `46`): shops' insides and a few parked cars, so client and server must both be 21.25. Nothing to clear: no course, ramp or record moved, and the server keeps no one inside a building.
