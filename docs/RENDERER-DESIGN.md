@@ -715,6 +715,11 @@ The last open row of `docs/DETAIL-PLAN.md` ("mesh vertices carry their own surfa
 1. **What is smoothed:** cylinders, domes and terrain, with every flat shape kept crisp (recommended), or also the far ground?
 2. **The per-frame program:** lit per pixel too, so kept and old-way copies match (recommended; 4 bytes more per per-frame vertex), or left baked, accepting that a pole's shading changes when its chunk is ready?
 
+### v21.31: decisions (2026-12-18)
+
+1. **Smoothed:** cylinders, domes and terrain; every flat shape stays crisp; far towns and the far ground unchanged.
+2. **The per-frame program:** lit per pixel too, so kept and old-way copies match.
+
 ## How each step is checked
 
 - **Picture:** `camera-shots.mjs` before and after, limit 0.1% of pixels. Anything above is looked at and either fixed or listed in the changelog as intended. Step 1 adds shots at dawn and dusk, during the light wave, and while moving.
