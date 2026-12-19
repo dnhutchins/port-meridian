@@ -53,3 +53,17 @@ The story resumes after the engine work (order of 2026-12-18). This is the plan 
 2. **Lesson 2's job:** sharing loads between breakers under their ratings (recommended), or something else you had in mind for *Resistance*?
 3. **Substations:** one in the spawn town, drawn on an existing lot (recommended; no generator change), or generated in every town now, ready for v22.0's raids (a generator bump)?
 4. **Harold's calls:** by radio (recommended), or in person each time with the scene camera?
+
+## Decisions (2026-12-18)
+
+1. **Lesson 1:** the continuity tester.
+2. **Lesson 2:** sharing the load between breakers.
+3. **Substation:** one, in the spawn town, drawn on an existing lot; the generator is unchanged.
+4. **How lessons are given** (the user's own answer): "After each encounter he gives you an address, then you go to each of those locations, and meet an electron that introduces each mission." So:
+   - Harold's first scene ends with the first address. When lesson 1 is done, Harold gives the second address over the commlink (a short call; the in-person scene stays his first meeting).
+   - At each address an **Electron** waits by the door and meets you in person (the scene camera and the traffic halt, as for Harold): **Farad** for *Continuity*, **Ohm** for *Resistance* (callsigns from the agreed list). They set the job and send you to the substation or the cabinet.
+   - An address is a building's door in the spawn town, worked out from the seed (like the relay), and named by its street in the dialogue.
+
+### The chain of missions
+
+`meet-harold` (ends with address 1) → `continuity` (go to address 1, meet Farad) → `continuity-trace` (from the substation fence along the cable to the street cabinet; the tester) → `resistance-call` (Harold on the commlink: address 2) → `resistance` (go to address 2, meet Ohm) → `resistance-load` (the commercial cabinet; share the load) → `lessons-done` (an open stub: Harold will be in touch; v22.0).
