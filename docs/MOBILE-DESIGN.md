@@ -1,6 +1,6 @@
 # v21.35: a phone HUD and touch controls
 
-Status: decided (see Decisions), being built.
+Status: built in v21.35 (see As built).
 
 ## The problem
 
@@ -117,3 +117,16 @@ brings them back. The drawer's handle stays, because it is also a way into the r
   - the touch controls hide with a pad and come back on a touch.
 - A test holds that every action the old eight buttons gave can still be reached by touch.
 - Not possible here: a real phone. The owner's phone is the final check.
+
+## As built (v21.35)
+
+- `apps/client/src/touch.js` holds the button sets by context, the drawer's actions, the USE caption (taken from the
+  vehicle card's "E · …" line) and the stick's run point. `setupTouch` in game.js moves the status, radio and chat
+  panels into the drawer, so their ids and handlers keep working. `updateTouchHUD` rebuilds the buttons only when the
+  context or the caption changes.
+- **Measured:** the HUD covers 20% of a 844×390 screen (was 54%) and 16% of a 390×844 screen (was 42%), drawer shut.
+- **Added during the build:**
+  - The pause screen drops the keyboard's help on a phone, and with a pad it shows only the pad's rows.
+  - The chat's welcome line says where the journal is on touch.
+  - `__pm.bm` reads the big map's view, for the review script.
+- **Not done:** a sheet-style map list in landscape (it stays a narrower side column).
