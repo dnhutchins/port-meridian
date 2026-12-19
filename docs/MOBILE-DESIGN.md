@@ -1,0 +1,119 @@
+# v21.35: a phone HUD and touch controls
+
+Status: decided (see Decisions), being built.
+
+## The problem
+
+Measured in a headless phone page (a 844×390 landscape and a 390×844 portrait view, with touch):
+
+- **Coverage:** the HUD covers **54%** of the screen in landscape and **42%** in portrait. Landscape is worse because
+  the small layout is chosen by width (`max-width: 700px`). A phone held sideways is 844 px wide, so it gets the
+  desktop panels: the status card, the radio and vehicle card, and the corner hints.
+- **Overlaps:** the eight touch buttons sit on top of the radar in landscape and over the radio card in portrait.
+  The objective line runs into the status card.
+- **Missing controls:** touch has no way to run on foot or to descend in an aircraft.
+- **Too many buttons:** eight fixed buttons (ENTER, BRAKE, LOG, HORN, TOW, PING, VIEW, RADIO) show whatever you are
+  doing. HORN shows on foot, and TOW shows in flight.
+- **Map and pause:** the big map pans and zooms only with a mouse. On a phone it cannot be dragged or pinched.
+- **With a controller:** a pad connected to a phone or tablet leaves every touch control on screen.
+
+## Goal
+
+The picture comes first on a phone. The radar stays as it is. Everything else is either a slim line at the top, a
+button that appears only when it applies, or tucked into a drawer you swipe out from a handle.
+
+## The phone layout (`body.mobile`)
+
+`body.mobile` is set on a touch device (the existing `pointer: coarse` test), whatever the screen's width. The
+width-based rules remain for small desktop windows.
+
+- **Status line**, top left: one row of small text with the clock, the power state (an icon, plus the lease when
+  power is borrowed) and the cash. The town, district and weather move into the drawer.
+- **Objective**, under the status line: one line, cut off with "…". A tap opens it in full for a few seconds.
+- **Radar**, top right: as it is, without its header and footer text. A tap opens the big map, as now.
+- **Speed**, in a vehicle only: a small number under the radar.
+- **Hidden:** the radio and vehicle card, the chat panel and the corner hints are not shown. They move into the drawer.
+- **Toasts** sit above the stick, out of the way of the buttons.
+- **Notched screens:** `viewport-fit=cover` with `env(safe-area-inset-*)` keeps panels clear of the notch and the
+  home bar.
+
+## The drawer
+
+A short handle tab sits on one edge of the screen. Dragging it, or tapping it, slides a panel out over about 60% of
+the screen in landscape (85% in portrait). A swipe back, or a tap outside it, closes it.
+The drag starts on the handle, so it does not fight the phone's own edge gestures.
+
+The drawer holds:
+
+1. **Now:**
+   - the town, district, weather, clock and cash;
+   - the power line: state, lease and services;
+   - the vehicle's name, speed and damage.
+2. **Radio:**
+   - station and track;
+   - back, next and mute, large enough for a thumb;
+   - volume.
+3. **Actions:** large buttons for:
+   - JOURNAL, MAP, CAMERA and PING;
+   - TOW and SKIP HOUR;
+   - the six emotes;
+   - CHAT (it opens the phone's own keyboard);
+   - PAUSE.
+4. **Chat:** the last few lines.
+
+## Touch controls that follow what you are doing
+
+The stick stays bottom left. The buttons bottom right are only the ones that apply now, two to four of them, large:
+
+| Where | Buttons |
+| --- | --- |
+| On foot | USE (it glows when there is something to use) |
+| Car | USE (get out), HANDBRAKE, HORN |
+| Plane / jet | USE (hold to bail out), CLIMB, DIVE, AIR BRAKE |
+| Helicopter | USE (hold to bail out), CLIMB, DESCEND |
+
+- **Running:** push the stick to its rim to run. This adds the missing run.
+- **Look:** drag anywhere else on the screen, as now.
+- **Indoors:** pinch to zoom the view.
+- **Everything else** (journal, tow, ping, camera, radio) is in the drawer.
+
+## A controller on a phone or tablet
+
+Once the pad is the last thing used (v21.34's `padprompts`), the stick and buttons are hidden. Touching the screen
+brings them back. The drawer's handle stays, because it is also a way into the radio.
+
+## Big map, panels and pause on a phone
+
+- **Big map:** drag with one finger to pan, pinch to zoom, tap a place to select it, long-press to drop a pin. The
+  side list becomes a sheet along the bottom.
+- **Dialogue, consoles, journal, pause:** these are checked at both phone sizes and made to fit without scrolling
+  where they can. The dialogue box goes full width at the bottom, and choices get thumb-sized rows.
+
+## Decisions (owner, 2026-12-19)
+
+- **Drawer:** it comes from the left edge, with the handle at mid-height above the stick.
+- **Pause:** the drawer does not pause the game. The world keeps going, so you can change station while driving.
+- **Buttons:** they follow what you are doing.
+
+## Not changed
+
+- The desktop layout, the keyboard and the gamepad.
+- The sim and the protocol (46) and the generator (35). Client-side only.
+
+## Checks
+
+- A headless phone page at 844×390 and 390×844, before and after:
+  - the share of the screen the HUD covers (target: under 20% in play, drawer shut);
+  - screenshots on foot, in a car, in a plane and indoors, with the drawer open;
+  - the big map;
+  - a conversation;
+  - the pause screen.
+- Touch emulated in that page:
+  - the drawer opens and closes;
+  - the radio buttons work;
+  - a run from the stick's rim;
+  - climb and dive in a plane;
+  - map pan and pinch;
+  - the touch controls hide with a pad and come back on a touch.
+- A test holds that every action the old eight buttons gave can still be reached by touch.
+- Not possible here: a real phone. The owner's phone is the final check.
