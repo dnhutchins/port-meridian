@@ -108,7 +108,7 @@ let cmdSeq = 0;
 const pendingCmds = [];
 const predOffset = { x: 0, y: 0 };
 let lastTp = -1;
-const inputBlocked = () => paused || chatOpen || !!menuOpen || !!consoleUI || !!dlg || !gameStarted || mapOpen;
+const inputBlocked = () => paused || chatOpen || !!menuOpen || !!consoleUI || !!dlg || !gameStarted || mapOpen || sceneOn();
 function readInput() {
   if (inputBlocked()) return { ...NEUTRAL_CMD, h: currentVehicle ? currentVehicle.a : footLookYaw, hb: !!currentVehicle };
   return {
@@ -5789,7 +5789,17 @@ function railNow(){
   const p=W.railPoint(L,run.s+run.dir*W.RAIL.carLen*.5,run.off);
   return{R,L,run,t,focus:{x:p.x,y:p.y,z:p.z+30},a:Math.atan2(p.ty*run.dir,p.tx*run.dir)};
 }
-let rideCam=null;
+let rideCam=null,sceneCam=null;
+// (v21.32) the scene camera: pulled out past you on the side away from Harold and turned 35 degrees to whichever side is
+// clear of buildings, looking just past you toward him, so he is seen running up; closer once you are talking
+function sceneCamPose(){
+  const H=haroldPed,gz=me.z??groundZ(me.x,me.y),dx=H.x-me.x,dy=H.y-me.y,d=Math.hypot(dx,dy)||1,hx=dx/d,hy=dy/d,talk=haroldMode==='talk';
+  const dist=talk?100:170,ht=talk?32:58,lead=Math.min(d*.4,talk?20:60),focus={x:me.x+hx*lead,y:me.y+hy*lead,z:gz+(talk?12:10)};
+  let best=null;
+  for(const side of[1,-1,2,-2]){const t=Math.atan2(-hy,-hx)+side*.61,x=me.x+Math.cos(t)*dist,y=me.y+Math.sin(t)*dist,z=Math.max(gz+ht,groundZ(x,y)+12);
+    if(!cameraBuildingAt(x,y,z)){best={x,y,z};break;}if(!best)best={x,y,z};}
+  return{...best,focus,yaw:Math.atan2(focus.y-best.y,focus.x-best.x),pitch:Math.atan2(focus.z-best.z,Math.hypot(focus.x-best.x,focus.y-best.y)),roll:0};
+}
 function desiredCameraPose(){
   const v=viewVeh();rideCam=railNow();if(rideCam&&!rideCam.run)rideCam=null;
   if(rideCam){   // riding: a chase view of the train, the mouse swings it round
@@ -5797,6 +5807,8 @@ function desiredCameraPose(){
     const x=f.x-Math.cos(h)*dist,y=f.y-Math.sin(h)*dist;   // (above the land too: in a tunnel the view stays over the hill)
     return{x,y,z:Math.max(f.z+ht,groundZ(x,y)+90,groundZ(f.x,f.y)+120),yaw:h,pitch:viewPitch-.18,roll:0};
   }
+  sceneCam=sceneOn()?sceneCamPose():null;
+  if(sceneCam)return sceneCam;
   if(cameraMode==='first'){
     const t=cameraTarget();
     return{x:t.x,y:t.y,z:t.z,yaw:v?v.a+lookYaw:footLookYaw,pitch:viewPitch,roll:v?(v.roll||0):0};
@@ -5860,7 +5872,7 @@ function updateCamera(dt){
     if(v&&camCarry.v===v){const w=smooth01((Math.abs(v.speed)-600)/1500);camera.x+=(v.x-camCarry.x)*w;camera.y+=(v.y-camCarry.y)*w;camera.z+=(vz-camCarry.z)*w;}
     camCarry.v=v;if(v){camCarry.x=v.x;camCarry.y=v.y;camCarry.z=vz;}}
   const pose=desiredCameraPose();
-  const follow=rideCam?14:cameraMode==='first'?(currentVehicle?40:18):(currentVehicle?9.5:7.5);
+  const follow=sceneCam?2.2:rideCam?14:cameraMode==='first'?(currentVehicle?40:18):(currentVehicle?9.5:7.5);
   const k=1-Math.exp(-dt*follow);
   camera.x+=(pose.x-camera.x)*k;camera.y+=(pose.y-camera.y)*k;camera.z+=(pose.z-camera.z)*k;
   // If smoothing would leave the camera inside a wall or below a ridge, snap
@@ -5880,6 +5892,7 @@ let debugCam=null;   // set via window.__pm.cam(...) for screenshots / inspectio
 function cameraState(){
   if(debugCam)return{...debugCam,roll:0,cos:Math.cos(debugCam.yaw),sin:Math.sin(debugCam.yaw)};
   const v=viewVeh();
+  if(sceneCam){const f=sceneCam.focus,yaw=Math.atan2(f.y-camera.y,f.x-camera.x),pitch=clamp(Math.atan2(f.z-camera.z,Math.max(1,Math.hypot(f.x-camera.x,f.y-camera.y))),-1.5,1.5);return{x:camera.x,y:camera.y,z:camera.z,yaw,pitch,roll:0,cos:Math.cos(yaw),sin:Math.sin(yaw)};}
   if(cameraMode==='first'){
     const pose=desiredCameraPose();
     const fs=Math.hypot(me.vx,me.vy),bob=fs>2?Math.sin(footBobTime)*Math.min(1,fs/48)*1.1:0;
@@ -6834,7 +6847,9 @@ function sendAction(msg) {
 // types it out, and sends back the choice. Also Harold on the street, and the light wave.
 // ===========================================================================
 let dlg = null;   // { node, chars }
-let haroldPed = null, waveU = null, waveKOut = 0, waveSeen = false;
+let haroldPed = null, haroldMode = null, waveU = null, waveKOut = 0, waveSeen = false;
+// (v21.32) Harold running up or talking: you stand still and the scene camera frames the two of you
+function sceneOn() { return !!haroldPed && (haroldMode === 'run' || haroldMode === 'talk') && !currentVehicle; }
 function dialogShow(node) {
   const sp = SPEAKERS[node.who] || SPEAKERS.sys, el = $('dialog');
   dlg = { node, chars: 0, tick: 0 }; keys = Object.create(null); dragging = false;
@@ -6883,8 +6898,8 @@ function updateScene(dt) {
     const dx = A.x - haroldPed.x, dy = A.y - haroldPed.y, d = Math.hypot(dx, dy);
     if (d > 400) { haroldPed.x = A.x; haroldPed.y = A.y; } else { const k = Math.min(1, dt * 12); haroldPed.x += dx * k; haroldPed.y += dy * k; }
     let da = A.a - haroldPed.a; da = Math.atan2(Math.sin(da), Math.cos(da)); haroldPed.a += da * Math.min(1, dt * 10);
-    haroldPed.speed = A.sp || 0; haroldPed.phase += dt * strideRate(haroldPed.speed);
-  } else haroldPed = null;
+    haroldPed.speed = A.sp || 0; haroldPed.phase += dt * strideRate(haroldPed.speed); haroldMode = A.m || null;
+  } else { haroldPed = null; haroldMode = null; }
   // the light wave: the lights snap to "on" at the source and the shader keeps the rest of the city dark until the front passes
   const Wv = status.campaign && status.campaign.wave;
   if (Wv) { if (!waveSeen) { waveSeen = true; waveKOut = gridK; gridK = 1; } waveU = [Wv.x, Wv.y, Wv.age * Wv.speed * (1 + Wv.age / 6), waveKOut]; }

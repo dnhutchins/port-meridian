@@ -92,6 +92,10 @@ test('server mode: commands need real-time budget, clock skip needs a majority v
   assert.equal(A.ack, 29);
   sim.queueCmds(1, cmds.slice(29)); for (let i = 0; i < 40; i++) sim.tick(1 / 30);
   assert.equal(A.ack, 60, 'all commands eventually run');
+  // (v21.32) the blackout's night holds until the power-on: no skipping, and the clock stands
+  const h0 = sim.clock; sim.voteHour(1); sim.voteHour(2); for (let i = 0; i < 30; i++) sim.tick(1 / 30);
+  assert.equal(sim.clock, h0, 'the night holds until the power comes back');
+  sim.campaign.flags.push('powered');
   const c0 = sim.clock; sim.voteHour(1); assert.equal(sim.clock, c0, 'one vote of three is not enough');
   sim.voteHour(2); assert.ok(Math.abs(sim.clock - c0 - 60) < 1, 'a majority skips the hour');
 });
