@@ -23,12 +23,12 @@
     <div class="mapfoot"><span id="mapSeed">PORT MERIDIAN</span><span id="mapCoords">—</span></div>
   </div>
   <div class="objective panel" id="objective"><b>FREE ROAM</b>&nbsp;&nbsp; Grab a car (E) · J opens your journal</div>
-  <div class="cornerhint">E ENTER · J JOURNAL · C TOW<br>Q PING · ENTER CHAT · T CLOCK<br>V CAMERA · R RADIO · ESC MENU</div>
+  <div class="cornerhint"><span class="kbonly">E ENTER · J JOURNAL · C TOW<br>Q PING · ENTER CHAT · T CLOCK<br>V CAMERA · R RADIO · ESC MENU</span><span class="padonly">Y ENTER / USE · ▲ PHONE · RB PING<br>◀ ▶ RADIO · VIEW CAMERA<br>MENU PAUSE AND MAP</span></div>
   <div class="bigtext" id="bigText"></div>
 
   <div class="bottomleft panel" id="chatPanel">
-    <div class="eyebrow">CITY CHAT <span class="chathint">ENTER to talk · Q to ping</span></div>
-    <div class="chatlog" id="chatLog"><div class="sys">Welcome. Press J for your journal and garage.</div></div>
+    <div class="eyebrow">CITY CHAT <span class="chathint"><span class="kbonly">ENTER to talk · Q to ping</span><span class="padonly">RB to ping · ▲ QUICK for emotes</span></span></div>
+    <div class="chatlog" id="chatLog"><div class="sys">Welcome. Press <span class="kbonly">J</span><span class="padonly">▲ on the D-pad</span> for your journal and garage.</div></div>
     <div class="chatinput"><input id="chatInput" maxlength="120" placeholder="Say something… (/1–/6 for emotes)" autocomplete="off" spellcheck="false"><div class="emotes" id="emoteRow"></div></div>
   </div>
 
@@ -62,7 +62,7 @@
 
   <div class="bigmap hidden" id="bigMap">
     <canvas id="bigMapCanvas"></canvas>
-    <div class="bmhead panel"><span class="bmtitle">MAP</span><span id="bmPlace">PORT MERIDIAN</span><span class="bmkeys">DRAG pan · WHEEL zoom · CLICK a place · DOUBLE-CLICK route · RIGHT-CLICK drop a pin · N / TAB / ESC close</span><button class="radiobutton" id="bmClose" aria-label="Close">×</button></div>
+    <div class="bmhead panel"><span class="bmtitle">MAP</span><span id="bmPlace">PORT MERIDIAN</span><span class="bmkeys"><span class="kbonly">DRAG pan · WHEEL zoom · CLICK a place · DOUBLE-CLICK route · RIGHT-CLICK drop a pin · N / TAB / ESC close</span><span class="padonly">LS pan · RT/LT zoom · A route to the crosshair · ▲▼ the list · Y clear · B close</span></span><button class="radiobutton" id="bmClose" aria-label="Close">×</button></div>
     <div class="bmside panel"><div class="bmcats" id="bmCats"></div><div class="bmsel" id="bmSel"></div><div class="bmlist" id="bmList"></div></div>
     <div class="bmzoom"><button id="bmIn" aria-label="Zoom in">+</button><button id="bmOut" aria-label="Zoom out">−</button><button id="bmMe" aria-label="Centre on me">◎</button></div>
   </div>
@@ -120,7 +120,7 @@
         </div>
         <div class="netstatus"><span id="netStatus">Offline · this tab hosts the city</span> · <span class="netroom" id="roomCode">Same seed + same server = same city for everyone.</span></div>
       </div>
-      <div class="footnote">WASD DRIVE · MOUSE LOOK · E ENTER · J JOURNAL · C TOW · Q PING · ENTER CHAT · V CAMERA · ESC MENU<br>PHONE/TABLET: LEFT STICK TO MOVE · DRAG TO LOOK · BUTTONS ON THE RIGHT</div>
+      <div class="footnote">WASD DRIVE · MOUSE LOOK · E ENTER · J JOURNAL · C TOW · Q PING · ENTER CHAT · V CAMERA · ESC MENU<br>CONTROLLER: Menu starts · X random city · Y today's city · the full layout is on the pause screen<br>PHONE/TABLET: LEFT STICK TO MOVE · DRAG TO LOOK · BUTTONS ON THE RIGHT</div>
     </div>
   </div>
 
@@ -129,12 +129,15 @@
       <div class="seedshare">CITY SEED <b id="pauseSeed"></b> · CASH <b id="statCash">$0</b></div>
       <input class="sharelink" id="shareLink" readonly aria-label="Share link" onclick="this.select()">
       <div class="pausestats" id="pauseStats"></div>
-      <div class="pausebtns"><button class="smallbtn" id="resumeButton">BACK TO THE CITY</button><button class="smallbtn" id="copySeed">COPY SHARE LINK</button><button class="smallbtn" id="newCity">NEW CITY…</button></div>
+      <div class="pausebtns"><button class="smallbtn" id="resumeButton">BACK TO THE CITY</button><button class="smallbtn" id="mapButton">MAP</button><button class="smallbtn" id="copySeed">COPY SHARE LINK</button><button class="smallbtn" id="newCity">NEW CITY…</button></div>
       <div class="pausekeys">
         <span><kbd>WASD</kbd> drive / walk</span><span><kbd>SHIFT</kbd> run / brake</span><span><kbd>SPACE</kbd> handbrake / climb</span><span><kbd>X</kbd> descend</span><span><kbd>W</kbd><kbd>S</kbd> throttle lever (planes, jets)</span><span>hold <kbd>E</kbd> bail out</span>
         <span><kbd>E</kbd> enter / use</span><span><kbd>J</kbd> journal</span><span><kbd>C</kbd> tow</span><span><kbd>H</kbd> horn</span>
         <span><kbd>Q</kbd> ping</span><span><kbd>ENTER</kbd> chat</span><span><kbd>T</kbd> skip hour (vote)</span><span><kbd>V</kbd> camera</span>
-        <span><kbd>R</kbd>/<kbd>1-3</kbd> radio</span><span><kbd>M</kbd> mute</span><span><kbd>G</kbd> ground textures</span><span><kbd>F</kbd> fullscreen</span><span><kbd>🎮</kbd> RT/LT drive · A enter · B handbrake/run</span><span><kbd>🎮</kbd> Y camera · X horn · RB ping · Back journal</span>
+        <span><kbd>R</kbd>/<kbd>1-3</kbd> radio</span><span><kbd>M</kbd> mute</span><span><kbd>G</kbd> ground textures</span><span><kbd>F</kbd> fullscreen</span>
+        <span><kbd>🎮</kbd> on foot: LS walk · RS look · hold A run · Y enter / use / talk · RB ping</span><span><kbd>🎮</kbd> car: RT/LT gas / brake · RB handbrake · X brake · L3 horn · hold R3 look behind · Y get out</span>
+        <span><kbd>🎮</kbd> plane: RT/LT throttle · LS turn, pull back to climb · LB/RB turn · B air brake · hold Y bail out</span><span><kbd>🎮</kbd> helicopter: RT/LT climb / descend · LS fly and turn · LB/RB turn</span>
+        <span><kbd>🎮</kbd> D-pad ▲ phone (journal; LB/RB for QUICK) · ◀ ▶ radio · View camera · Menu pause (MAP)</span><span><kbd>🎮</kbd> panels: D-pad or LS move · A pick · B back · map: RT/LT zoom · A route · Y clear</span>
       </div>
       <div class="renderrow">LOOK <b id="postName">FULL</b> <button class="smallbtn" id="postToggle">CHANGE</button></div>
       <div class="renderrow">WEATHER <b id="weatherName">LIVE</b> <button class="smallbtn" id="weatherToggle">CHANGE</button> &nbsp; CITY DENSITY <b id="densityName">FULL</b> <button class="smallbtn" id="densityToggle">CHANGE</button></div>

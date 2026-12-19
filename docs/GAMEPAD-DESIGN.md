@@ -1,6 +1,6 @@
 # v21.34: gamepad controls
 
-Status: decided (see Decisions), being built.
+Status: built in v21.34 (see As built).
 
 ## The problem
 
@@ -126,3 +126,17 @@ not change.
 - In a headless page with a fake pad: play the relay and both lessons, pick a dialogue choice, route on the big map,
   and change a pause setting.
 - The owner's real Xbox controller is the final check. This sandbox has no pad.
+
+## As built (v21.34)
+
+- The layout is in `apps/client/src/gamepad.js` and has no DOM. `PLAY` holds the buttons per context, `padDrive` the
+  drive command, `padEdges` the new presses and `padNav` the stick's repeat in panels. `QUICK` is the phone's page,
+  `REACH` the route to each key and `padText` the prompts. `pollGamepad` in game.js does the actions.
+- **Added during the build:**
+  - Two held keys had no place in the plan. Shift (brake without reversing in a car, air brake in a plane) went to
+    X in a car and B in a plane.
+  - In the journal, LB and RB switch between JOURNAL and QUICK. The journal also has a QUICK item.
+  - The HUD's corner hints, the chat and map hints and the start screen's footnote follow the device, using
+    `kbonly`/`padonly` spans.
+- **Fixed on the way:** offline, the pause screen returned from the frame before the pad was read.
+- **Not done:** rumble, an on-screen keyboard, and PlayStation labels.
