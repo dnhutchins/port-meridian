@@ -1,5 +1,24 @@
 # Changelog
 
+## v21.34 — The controller does everything
+
+Client-side only: protocol 46 and generator 35 are unchanged. Builds on v21.33. You played on an Xbox controller and kept needing the keyboard; now every function has a button, laid out as GTA V's default controls wherever the game has the same function (`docs/GAMEPAD-DESIGN.md`, decided 2026-12-19). Only typed text (chat messages, the seed box) still needs a keyboard.
+
+- **On foot:** left stick walks, right stick looks, hold A to run, Y enters a vehicle, uses or talks, RB pings.
+- **In a car:** RT/LT gas and brake (reverse), RB handbrake, X brakes without reversing, L3 horn, hold R3 to look behind, Y gets out.
+- **In the air:** planes and jets: RT/LT the throttle lever, left stick turns, pull it back to climb and push to dive, LB/RB turn too, B air brake, hold Y to bail out. Helicopters: RT/LT climb and descend, the stick flies and turns. Before, climb was B and descend LB.
+- **Everywhere in play:** D-pad up is the phone (the journal), D-pad left and right step the radio back and forward, View changes the camera, Menu pauses.
+- **The phone's QUICK page** (journal ▸ QUICK, or LB/RB in the journal): the keyboard's one-key actions that have no button of their own: tow, skip the hour, ping, the three radio presets, mute, ground textures, fullscreen, frame timings and the six emotes. Keyboard players see it too.
+- **Panels:** the D-pad or left stick moves, A picks, B goes back. Dialogue choices light up and A picks one (before, only the number keys could). The relay and lesson consoles move with the D-pad and act on A; before, A closed them and the D-pad called a tow. The pause and start screens light their buttons in turn and A presses one; on the start screen Menu starts, X rolls a random city and Y today's.
+- **The big map** opens from the pause screen's new MAP button (as GTA's does): the left stick pans under a crosshair, RT/LT zoom, A routes to the place under the crosshair (or drops a pin there), Y clears the route, D-pad up and down step through the list, B closes.
+- **Indoors** the right stick zooms the view, as the mouse wheel does.
+- **Prompts follow the device you last used:** with the pad, the dialogue's footer, the corner hints, the chat and map hints and the game's own messages ("press E", "press C") name the pad's buttons.
+- **Fixed on the way:** offline, the pause screen stopped the frame loop before the pad was read, so the pad could not resume or press anything there. The browser's refusal of fullscreen (it does not count a pad button as a user's gesture) now says so instead of doing nothing.
+- **The layout lives in `apps/client/src/gamepad.js`** (no DOM: the buttons per context, the drive command, new presses, the stick's repeat in panels, the QUICK page and the prompts); game.js does the actions.
+- **Checked:** all tests pass; lint is clean. New `gamepad.test.mjs`: every key `pressKey` handles has a route from the pad (a play button, the QUICK page, or the pause screen's MAP) and each route exists; the play buttons; the drive command for foot, car, plane and helicopter; new presses and the stick's repeat; the panels' wiring; the prompts. A headless page played with a fake Xbox pad and no keyboard, 21 checks, all passed: start, Farad's conversation with a choice picked by D-pad and A, walking and running, the phone and a QUICK action, pause to MAP, panning, zooming, routing and clearing on the map, changing a pause setting, resuming, the continuity cabinet (open, probe, close), and a car (in, drive, handbrake, out).
+- **Not checked:** a real controller (this machine has none), how the stick's sensitivities feel, aircraft flown from the pad in a page (the drive command is tested in Node), a PlayStation pad, the touch controls with a pad connected.
+- **Caveats:** labels are Xbox letters on any pad. FULLSCREEN from the pad is likely refused by the browser (F or the browser's own key works). COPY SHARE LINK from the pad may be refused the same way. Typed chat needs a keyboard; the emotes are on the QUICK page.
+
 ## v21.33 — Lessons 1 and 2: Continuity and Resistance
 
 Protocol 46 and generator 35 are unchanged: the lesson sites are worked out from the spawn town's existing lots, houses, shops and roads, and the panels' answers travel in the relay console's message. The missions and scenes live in the shared simulation, so the client and the server change together. Builds on v21.32. The story's first lessons, as designed in `docs/LESSONS-DESIGN.md` (decided 2026-12-18).

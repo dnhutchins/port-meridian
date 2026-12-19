@@ -27,6 +27,7 @@ import { packMesh, propSteps, stepRuns, MESH_OBJ_STRIDE, REC_SLOTS, OBJ_NEAR, OB
 import { createGroundChunks, CHUNK } from './ground-chunks.js';
 import { buildMaterials, windowLine } from './textures.js';
 import { PROFILES, doorSpan } from './vehicle-shapes.js';
+import { BTN, PLAY, QUICK, deadZone, padDrive, padEdges, padNav, padText } from './gamepad.js';
 import { readModel, readPerson } from './gltf.js';
 import { pedPose, heroPose, VS, WS, BONES, SLOTS, restJoints, boneJoints, boneMatrices } from './people.js';
 import { buildLights, LL_MAX, LG_N } from './local-lights.js';
@@ -377,7 +378,7 @@ function removeVehicle(id) {
 // ===========================================================================
 // MESSAGES & FEEDBACK
 // ===========================================================================
-function toast(msg) { const el = $('toast'); el.textContent = msg; el.classList.add('show'); toastTimer = 2.8; }
+function toast(msg) { const el = $('toast'); el.textContent = padPrompts() ? padText(msg) : msg; el.classList.add('show'); toastTimer = 2.8; }
 let bigTimer = 0;
 function bigText(text, cls = '', seconds = 1.6) { const el = $('bigText'); el.textContent = text; el.className = 'bigtext show ' + cls; bigTimer = seconds; }
 function addChat(name, color, text, system = false) {
@@ -6164,6 +6165,7 @@ function drawBigMap() {
   { const o = viewVeh() || me, q = bmToScreen(o.x, o.y), a = currentVehicle ? currentVehicle.a : footLookYaw; g.save(); g.translate(q.x, q.y); g.rotate(a); g.fillStyle = '#fff'; g.strokeStyle = '#0b141c'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(11, 0); g.lineTo(-7, 7); g.lineTo(-3, 0); g.lineTo(-7, -7); g.closePath(); g.fill(); g.stroke(); g.restore(); }
   // scale bar
   { const want = 120 / s, mag = 10 ** Math.floor(Math.log10(want)), u = [1, 2, 5, 10].map(k => k * mag).filter(v => v <= want).pop() || mag, w = u * s, x0 = 70, y0 = Hd - 26; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(x0, y0 - 5); g.lineTo(x0, y0); g.lineTo(x0 + w, y0); g.lineTo(x0 + w, y0 - 5); g.stroke(); g.fillStyle = '#fff'; g.font = '800 10px system-ui,sans-serif'; g.textAlign = 'left'; g.fillText(u >= 10000 ? `${u / 10000} km` : `${u / 10} m`, x0 + w + 8, y0 - 3); }
+  if (padPrompts()) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(Wd / 2 - 12, Hd / 2); g.lineTo(Wd / 2 - 4, Hd / 2); g.moveTo(Wd / 2 + 4, Hd / 2); g.lineTo(Wd / 2 + 12, Hd / 2); g.moveTo(Wd / 2, Hd / 2 - 12); g.lineTo(Wd / 2, Hd / 2 - 4); g.moveTo(Wd / 2, Hd / 2 + 4); g.lineTo(Wd / 2, Hd / 2 + 12); g.stroke(); }   // (v21.34) the pad's crosshair: A routes here
   $('bmPlace').textContent = placeName(bm.x, bm.y).toUpperCase();
 }
 function poiAtScreen(sx, sy) { let best = null, bd = 15; for (const P of bm.pois) { if (!bm.cats[P.kind] && P !== bm.sel) continue; const p = bmToScreen(P.x, P.y), d = Math.hypot(p.x - sx, p.y - sy); if (d < bd) { bd = d; best = P; } } return best; }
@@ -6785,40 +6787,90 @@ function drawDebris(c){
 }
 
 // ===========================================================================
-// GAMEPAD (standard mapping): RT/LT throttle/brake, left stick steer/walk, right stick look
+// GAMEPAD (v21.34, gamepad.js and docs/GAMEPAD-DESIGN.md): GTA V's layout where the game has the function; every
+// panel moves with the D-pad or the left stick, A picks, B goes back. Nothing needs the keyboard but typed text.
 // ===========================================================================
-const pad = { on: false, f: 0, s: 0, run: false, hb: false, dn: false, lx: 0, ly: 0, prev: [], announced: false };
-let menuSel = 0;
+const pad = { on: false, f: 0, s: 0, run: false, hb: false, dn: false, back: false, st: {}, announced: false };
+let menuSel = 0, lastInput = 'keys', dlgSel = 0, padFocus = 0;
+const padPrompts = () => pad.on && lastInput === 'pad';
+function padIdle() { pad.f = pad.s = 0; pad.run = pad.hb = pad.dn = pad.back = false; }
+// pause and start: the D-pad walks a highlight over the page's buttons, A presses it
+function padButtons(root) { return [...root.querySelectorAll('button')].filter(b => b.offsetParent !== null && !b.disabled); }
+function padFocusMove(root, steps, edges) {
+  const list = padButtons(root); if (!list.length) return;
+  for (const d of steps) padFocus = (padFocus + (d === 'DOWN' || d === 'RIGHT' ? 1 : list.length - 1)) % list.length;
+  padFocus = Math.min(padFocus, list.length - 1);
+  list.forEach((b, i) => b.classList.toggle('padfocus', i === padFocus));
+  if (edges.has('A')) list[padFocus].click();
+}
+function padFocusClear() { for (const b of document.querySelectorAll('.padfocus')) b.classList.remove('padfocus'); }
 function pollGamepad(dt) {
   const list = navigator.getGamepads ? navigator.getGamepads() : [];
   let g = null; for (const x of list) if (x && x.connected) { g = x; break; }
-  if (!g) { pad.on = false; pad.f = pad.s = 0; pad.run = pad.hb = pad.dn = false; return; }
+  if (!g) { if (pad.on) { padFocusClear(); pad.on = false; promptsChanged(); } padIdle(); return; }
   if (!pad.announced) { pad.announced = true; toast(`🎮 ${g.id.split('(')[0].trim() || 'Gamepad'} connected`); }
   pad.on = true;
-  const val = i => g.buttons[i] ? g.buttons[i].value : 0, down = i => !!(g.buttons[i] && g.buttons[i].pressed), ax = i => { const v = g.axes[i] || 0; return Math.abs(v) < .16 ? 0 : (v - Math.sign(v) * .16) / .84; };
-  const v = currentVehicle, plane = v && isAir(v.type);
-  if (v) { pad.f = clamp(val(7) - val(6), -1, 1); pad.s = ax(0); pad.hb = down(1); pad.run = false; pad.dn = plane && down(4); }
-  else { pad.f = -ax(1); pad.s = ax(0); pad.run = down(1) || val(7) > .5; pad.hb = false; pad.dn = false; }
-  pad.lx = ax(2); pad.ly = ax(3);
-  if (gameStarted && !paused && !menuOpen && (pad.lx || pad.ly)) applyLook(pad.lx * dt * 1100, pad.ly * dt * 700);
-  const edge = i => { const p = down(i), e = p && !pad.prev[i]; pad.prev[i] = p; return e; };
-  if (menuOpen) {
-    const items = menuItems().filter(it => it.run);
-    if (edge(12)) menuSel = (menuSel + items.length - 1) % Math.max(1, items.length);
-    if (edge(13)) menuSel = (menuSel + 1) % Math.max(1, items.length);
-    if (edge(0) && items[menuSel]) { const it = items[menuSel]; menuKey(it.key === 'Esc' ? 'Escape' : /^\d$/.test(it.key) ? 'Digit' + it.key : 'Key' + it.key); }
-    if (edge(1) || edge(8)) menuKey('Escape');
-    for (const i of [2, 3, 4, 5, 9]) edge(i);
-    textCache.delete('h:actMenuBody'); renderMenu();
+  const val = i => g.buttons[i] ? g.buttons[i].value : 0, down = i => !!(g.buttons[i] && g.buttons[i].pressed), ax = i => deadZone(g.axes[i] || 0);
+  const edges = padEdges(pad.st, down);
+  if (edges.size || ax(0) || ax(1) || ax(2) || ax(3) || val(BTN.LT) > .1 || val(BTN.RT) > .1) { if (lastInput !== 'pad') { lastInput = 'pad'; promptsChanged(); } }
+  const panel = !gameStarted || paused || !!menuOpen || mapOpen || !!dlg || !!consoleUI || chatOpen;
+  const steps = panel ? padNav(pad.st, edges, ax, dt) : (pad.st.nav = null, []);
+  if (panel) padIdle();
+  if (!gameStarted) {   // the start screen: Menu starts, X a random city, Y today's; the D-pad walks the buttons
+    if (edges.has('MENU')) { startGame(); return; }
+    if (edges.has('X')) $('seedRandom').click(); if (edges.has('Y')) $('seedDaily').click();
+    if (!document.querySelector('#startOverlay .padfocus')) padFocus = Math.max(0, padButtons($('startOverlay')).indexOf($('startButton')));
+    padFocusMove($('startOverlay'), steps, edges); return;
+  }
+  if (paused) { if (edges.has('B') || edges.has('MENU')) { padFocusClear(); setPaused(false); return; } padFocusMove($('pauseOverlay'), steps, edges); return; }
+  if (chatOpen) { if (edges.has('B')) closeChat(); return; }
+  if (dlg) {
+    const n = dlg.node, k = n.choices ? n.choices.length : 0;
+    for (const d of steps) if (k && (d === 'UP' || d === 'DOWN')) { dlgSel = (dlgSel + (d === 'DOWN' ? 1 : k - 1)) % k; dialogHighlight(); }
+    if (edges.has('A') || edges.has('Y')) { if (k && dlg.chars >= n.text.length) dialogPick(dlgSel); else dialogKey('KeyE'); }
     return;
   }
-  if (!gameStarted) { if (edge(0) || edge(9)) startGame(); return; }
-  if (paused) { if (edge(9) || edge(0)) { setPaused(false); } for (const i of [1, 2, 3, 4, 5, 8, 12, 13]) edge(i); return; }
-  const map = { 0: 'KeyE', 2: 'KeyH', 3: 'KeyV', 5: 'KeyQ', 8: 'KeyJ', 9: 'Escape', 12: 'KeyC', 13: 'KeyT', 14: 'KeyM', 15: 'KeyR' };
-  if (!plane) map[4] = 'KeyR';
-  if (pad.aHeld && !down(0)) keys.KeyE = false; pad.aHeld = down(0);   // so holding A can bail out of an aircraft
-  for (const [i, code] of Object.entries(map)) if (edge(+i)) pressKey(code);
-  for (const i of [1, 4, 6, 7]) edge(i);
+  if (consoleUI) {
+    for (const d of steps) consoleKey('Arrow' + d[0] + d.slice(1).toLowerCase());
+    if (edges.has('A')) consoleKey('Space'); else if (edges.has('B')) consoleKey('Escape');
+    return;
+  }
+  if (menuOpen) {
+    const items = menuItems().filter(it => it.run), n = Math.max(1, items.length);
+    for (const d of steps) {
+      if (d === 'UP') menuSel = (menuSel + n - 1) % n; else if (d === 'DOWN') menuSel = (menuSel + 1) % n;
+      else if (menuOpen === 'garage') menuKey('Arrow' + d[0] + d.slice(1).toLowerCase());   // the paint colour
+    }
+    if ((edges.has('LB') || edges.has('RB')) && (menuOpen === 'main' || menuOpen === 'quick')) { menuOpen = menuOpen === 'main' ? 'quick' : 'main'; menuSel = 0; }
+    if (edges.has('A') && items[menuSel]) runMenuItem(items[menuSel]);
+    else if (edges.has('B') || edges.has('MENU')) menuKey('Escape');
+    if (menuOpen) { menuSel = Math.min(menuSel, Math.max(0, menuItems().filter(it => it.run).length - 1)); textCache.delete('h:actMenuBody'); renderMenu(); }
+    return;
+  }
+  if (mapOpen) {   // the stick pans under the crosshair, the triggers zoom, A routes there, Y clears, D-pad up/down step the list
+    const lx = ax(0), ly = ax(1); if (lx || ly) { bm.x += lx * dt * 520 / bm.s; bm.y += ly * dt * 520 / bm.s; }
+    const z = val(BTN.RT) - val(BTN.LT); if (Math.abs(z) > .05) bmZoom(Math.exp(z * dt * 2.2));
+    if (edges.has('A')) { const { Wd, Hd } = bmView(); const P = poiAtScreen(Wd / 2, Hd / 2) || { kind: 'pin', name: 'Pin · ' + placeName(bm.x, bm.y), x: bm.x, y: bm.y }; bm.sel = P; setGps(P); renderBmSide(); }
+    else if (edges.has('Y')) { clearGps(); renderBmSide(); }
+    else if (edges.has('B') || edges.has('MENU')) closeBigMap();
+    else if (edges.has('UP') || edges.has('DOWN')) {
+      const L = bm.pois.filter(q => bm.cats[q.kind]).slice(0, 80); if (L.length) { const i = L.indexOf(bm.sel), j = i < 0 ? 0 : (i + (edges.has('DOWN') ? 1 : L.length - 1)) % L.length; bm.sel = L[j]; bm.x = L[j].x; bm.y = L[j].y; if (bm.s < .08) bm.s = .08; renderBmSide(); }
+    }
+    return;
+  }
+  // play
+  const v = currentVehicle, ctx = v ? (isAir(v.type) ? 'air' : 'car') : 'foot';
+  const D = padDrive(ctx, val, ax, !!v && v.type === 'heli');
+  pad.f = D.f; pad.s = D.s; pad.run = D.run; pad.hb = D.hb; pad.dn = D.dn; pad.back = D.back;
+  const rx = ax(2), ry = ax(3);
+  if (me && me.inside) { if (ry) ISO.zoom = clamp(ISO.zoom * Math.exp(-ry * dt * 1.4), .6, 1.8); }   // the view inside: the right stick zooms
+  else if (rx || ry) applyLook(rx * dt * 1100, ry * dt * 700);
+  if (pad.back && (viewVeh() || rideCam)) { lookYaw = Math.PI; lookIdle = 0; }   // R3 held: look behind
+  else if (pad.backWas) lookIdle = 2;   // let go: the view swings back
+  pad.backWas = pad.back;
+  if (pad.yHeld && !down(BTN.Y)) keys.KeyE = false; pad.yHeld = down(BTN.Y);   // holding Y bails out of an aircraft
+  const map = PLAY[ctx];
+  for (const name of edges) { const a = map[name]; if (!a) continue; if (a === 'radioPrev') setStation(stationIndex - 1); else pressKey(a); }
 }
 
 // ===========================================================================
@@ -6926,7 +6978,7 @@ const ACTOR_LOOK = {
 function sceneOn() { return !!scenePed && (sceneMode === 'run' || sceneMode === 'talk') && !currentVehicle; }
 function dialogShow(node) {
   const sp = SPEAKERS[node.who] || SPEAKERS.sys, el = $('dialog');
-  dlg = { node, chars: 0, tick: 0 }; keys = Object.create(null); dragging = false;
+  dlg = { node, chars: 0, tick: 0 }; dlgSel = 0; keys = Object.create(null); dragging = false;
   if (document.pointerLockElement) document.exitPointerLock?.();
   el.dataset.who = node.who; $('dlgGlyph').textContent = sp.glyph || '·'; $('dlgName').textContent = sp.name; $('dlgTag').textContent = sp.tag;
   el.classList.remove('hidden');
@@ -6937,10 +6989,18 @@ function dialogShow(node) {
     const b = document.createElement('button'); b.className = 'dlgchoice'; b.type = 'button'; b.innerHTML = `<kbd>${i + 1}</kbd><span></span>`; b.lastChild.textContent = t;
     b.addEventListener('click', () => dialogPick(i)); box.appendChild(b);
   });
+  dialogHighlight();
   box.style.display = 'none';
   $('dlgFoot').classList.toggle('hide', !!node.wait || !!node.choices);
   el.classList.toggle('hidden', !!node.wait);   // a beat that plays out (the lights going on): the box gets out of the way
-  $('dlgFoot').innerHTML = node.end ? '<kbd>E</kbd> CLOSE' : '<kbd>E</kbd> CONTINUE';
+  $('dlgFoot').innerHTML = `<kbd>${padPrompts() ? 'A' : 'E'}</kbd> ${node.end ? 'CLOSE' : 'CONTINUE'}`;
+}
+// (v21.34) with a pad, the choice the D-pad is on is lit and A picks it
+function dialogHighlight() { [...$('dlgChoices').children].forEach((b, i) => b.classList.toggle('sel', padPrompts() && i === dlgSel)); }
+// the last device used changes the prompts: the dialogue's footer and choices, and the help card's rows
+function promptsChanged() {
+  document.body.classList.toggle('padprompts', padPrompts());
+  if (dlg) { const f = $('dlgFoot'); if (f.firstChild) f.firstChild.textContent = padPrompts() ? 'A' : 'E'; dialogHighlight(); }
 }
 function dialogClose() { dlg = null; $('dialog').classList.add('hidden'); keys = Object.create(null); }
 function dialogPick(i) { if (!dlg) return; const n = dlg.node; if (n.wait || (n.choices && !n.choices[i])) return; if (dlg.chars < n.text.length) return; sendAction({ t: 'scene', i }); sfx.blip(); }
@@ -7186,6 +7246,12 @@ function menuItems() {
     items.push({ key: 'Esc', label: 'BACK', run: () => { menuOpen = 'main'; } });
     return items;
   }
+  if (menuOpen === 'quick') {   // (v21.34) the phone's second page: every one-key action, so the pad reaches them all
+    for (const q of QUICK) items.push({ key: q.key, label: q.label, run: () => { closeMenu(); pressKey(q.code); } });
+    EMOTES.forEach((e, i) => items.push({ key: 'E' + (i + 1), label: `EMOTE ${e}`, run: () => { closeMenu(); sendAction({ t: 'emote', e: i }); } }));
+    items.push({ key: 'Esc', label: 'BACK', run: () => { menuOpen = 'main'; } });
+    return items;
+  }
   // the journal: where the story stands (read-only rows), then the garage
   const C = s.campaign;
   if (C) {
@@ -7196,6 +7262,7 @@ function menuItems() {
     if (C.access.length || C.equipment.length) items.push({ key: '▣', label: 'ACCESS & GEAR', sub: esc([...C.access, ...C.equipment].map(x => x.replace(/-/g, ' ')).join(' · ')), run: null });
   }
   items.push({ key: '1', label: 'GARAGE', sub: `${(s.garage || []).length} car${(s.garage || []).length === 1 ? '' : 's'} owned${s.mech ? ' · on a mechanic pad' : s.sale ? ` · buy this car $${s.sale.price}` : ''}`, run: () => { menuOpen = 'garage'; } });
+  items.push({ key: '2', label: 'QUICK', sub: 'Tow · skip the hour · ping · emotes · radio presets · mute · settings', run: () => { menuOpen = 'quick'; } });
   return items;
 }
 let paintPick = 0;
@@ -7203,17 +7270,23 @@ function renderMenu() {
   const items = menuItems();
   let k = 0; const sel = pad.on ? menuSel : -1;
   setHTML('actMenuBody', items.map(it => `<button class="menuitem${it.run ? '' : ' off'}${it.run && k++ === sel ? ' sel' : ''}" data-k="${esc(it.key)}"><kbd>${esc(it.key)}</kbd><span><b>${esc(it.label)}</b>${it.sub ? `<small>${it.sub}</small>` : ''}</span></button>`).join(''));
-  setText('actMenuTitle', menuOpen === 'garage' ? 'GARAGE' : menuOpen === 'rail' ? `TICKETS · ${status.station ? status.station.name : ''}` : 'JOURNAL');
+  setText('actMenuTitle', menuOpen === 'garage' ? 'GARAGE' : menuOpen === 'quick' ? 'QUICK' : menuOpen === 'rail' ? `TICKETS · ${status.station ? status.station.name : ''}` : 'JOURNAL');
 }
-function openMenu(which) { menuOpen = which; $('actMenu').classList.remove('hidden'); textCache.delete('h:actMenuBody'); renderMenu(); if (document.pointerLockElement) document.exitPointerLock?.(); }
+function openMenu(which) { menuOpen = which; menuSel = 0; $('actMenu').classList.remove('hidden'); textCache.delete('h:actMenuBody'); renderMenu(); if (document.pointerLockElement) document.exitPointerLock?.(); }
 function closeMenu() { menuOpen = null; $('actMenu').classList.add('hidden'); }
 function menuKey(code) {
-  if (code === 'Escape' || code === 'KeyJ') { if (menuOpen === 'garage' && code === 'Escape') { menuOpen = 'main'; renderMenu(); } else closeMenu(); return true; }
+  if (code === 'Escape' || code === 'KeyJ') { if ((menuOpen === 'garage' || menuOpen === 'quick') && code === 'Escape') { menuOpen = 'main'; renderMenu(); } else closeMenu(); return true; }
   if (menuOpen === 'garage' && (code === 'ArrowLeft' || code === 'ArrowRight' || code === 'KeyA' || code === 'KeyD')) { paintPick = (paintPick + (code === 'ArrowLeft' || code === 'KeyA' ? -1 : 1) + PAINT_SHOP.length) % PAINT_SHOP.length; textCache.delete('h:actMenuBody'); renderMenu(); return true; }
   const key = code.startsWith('Digit') ? code.slice(5) : code.startsWith('Key') ? code.slice(3) : code;
   const it = menuItems().find(i => i.key === key);
-  if (it && it.run) { const wasGarage = menuOpen === 'garage'; it.run(); if (menuOpen === 'main' || (!wasGarage && menuOpen !== 'garage')) { if (menuOpen === 'main') { textCache.delete('h:actMenuBody'); renderMenu(); } else closeMenu(); } else { textCache.delete('h:actMenuBody'); renderMenu(); } }
+  if (it && it.run) runMenuItem(it);
   return true;
+}
+// after an item: a page of its own (main, garage) is drawn again; a page change shows the new page; the QUICK page closes
+function runMenuItem(it) {
+  const before = menuOpen; it.run(); if (!menuOpen) return;
+  if (menuOpen !== before) menuSel = 0;
+  if (menuOpen === before && before !== 'main' && before !== 'garage') closeMenu(); else { textCache.delete('h:actMenuBody'); renderMenu(); }
 }
 $('actMenuBody').addEventListener('click', e => { const b = e.target.closest('.menuitem'); if (!b) return; const k = b.dataset.k; menuKey(k === 'Esc' ? 'Escape' : /^\d$/.test(k) ? 'Digit' + k : 'Key' + k); });
 $('actMenuClose').addEventListener('click', closeMenu);
@@ -7310,7 +7383,7 @@ function applyLook(mx, my) {
   else { footLookYaw = angleWrap(footLookYaw + mx * .0024); footLookTouched = true; }
   viewPitch = clamp(viewPitch - my * .0017, -1.5, 1.5);   // right up to the sky, right down at your feet
 }
-canvas.addEventListener('mousedown', () => { if (!gameStarted || paused || menuOpen || chatOpen || mapOpen || consoleUI || dlg) return; dragging = true; if (!pointerLocked) requestLock(); });
+canvas.addEventListener('mousedown', () => { if (lastInput !== 'keys') { lastInput = 'keys'; promptsChanged(); } if (!gameStarted || paused || menuOpen || chatOpen || mapOpen || consoleUI || dlg) return; dragging = true; if (!pointerLocked) requestLock(); });
 addEventListener('mouseup', () => { dragging = false; });
 document.addEventListener('mousemove', e => { if (!gameStarted || paused || menuOpen || mapOpen || (!pointerLocked && !dragging)) return; applyLook(e.movementX || 0, e.movementY || 0); });
 document.addEventListener('pointerlockchange', () => {
@@ -7325,7 +7398,7 @@ document.addEventListener('pointerlockchange', () => {
 });
 function setPaused(p) {
   if (!gameStarted) return;
-  paused = p; $('pauseOverlay').classList.toggle('hidden', !p); keys = Object.create(null); dragging = false;
+  paused = p; $('pauseOverlay').classList.toggle('hidden', !p); keys = Object.create(null); dragging = false; padFocus = 0; padFocusClear();
   $('pauseNote').textContent = mode === 'online' ? 'The shared city keeps moving — your car brakes while you’re here.' : 'The city can wait. Your radio can’t.';
   if (p) {
     refreshSettingsUI();
@@ -7350,7 +7423,7 @@ function startGame() {
   if (home) { me.a = W.SPAWN.a; footLookYaw = me.a; footLookTouched = false; }
   startRadio(); toast(home ? 'Back in Port Meridian. Your car is right here: E to get in · drag to look · J for activities.' : 'Welcome to Port Meridian. Click or drag to look · J for activities.'); requestLock();
 }
-function toggleFullscreen() { if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {}); else document.exitFullscreen?.(); }
+function toggleFullscreen() { if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => toast('The browser refused fullscreen from here: press F, or its own fullscreen key.')); else document.exitFullscreen?.(); }
 function defaultGameServerUrl() {
   const saved = store.get('pm.server.v9', '');
   if (saved) return saved;
@@ -7411,6 +7484,7 @@ function leaveOnline(msg) {
 $('connectButton').addEventListener('click', goOnline);
 $('startButton').addEventListener('click', startGame);
 $('resumeButton').addEventListener('click', () => { setPaused(false); requestLock(); });
+$('mapButton').addEventListener('click', () => { setPaused(false); openBigMap(); });   // (v21.34) the big map from pause, as GTA's
 // weather + city density (offline settings; an online city uses the server's)
 const DENSITY_ORDER = ['full', 'medium', 'light', 'off'];
 function refreshSettingsUI() {
@@ -7476,7 +7550,7 @@ function pressKey(code, repeat = false, raw = code) {
     case 'Digit1': setStation(0); break; case 'Digit2': setStation(1); break; case 'Digit3': setStation(2); break;
   }
 }
-addEventListener('keydown', e => { if (e.target && e.target.tagName === 'INPUT') return; if (PREVENT.has(e.code)) e.preventDefault(); pressKey(KEYMAP[e.code] || e.code, e.repeat, e.code); });
+addEventListener('keydown', e => { if (lastInput !== 'keys') { lastInput = 'keys'; promptsChanged(); } if (e.target && e.target.tagName === 'INPUT') return; if (PREVENT.has(e.code)) e.preventDefault(); pressKey(KEYMAP[e.code] || e.code, e.repeat, e.code); });
 addEventListener('keyup', e => { keys[KEYMAP[e.code] || e.code] = false; });
 // (v21.17) out of focus the game keeps running (a flight left on screen); only the held keys and a drag are let go. ESC pauses.
 addEventListener('blur', () => { keys = Object.create(null); dragging = false; lastBlur = performance.now(); });
@@ -7539,7 +7613,7 @@ function frame(ts) {
   if (!last) last = ts;
   const raw = Math.max(0, (ts - last) / 1000); last = ts;
   const dt = Math.min(mode === 'online' ? .25 : .1, raw);
-  if (paused && mode === 'offline') { updateAudio(dt); return; }
+  if (paused && mode === 'offline') { pollGamepad(dt); updateAudio(dt); return; }   // (v21.34) the pad works the pause screen too
   frameNo++; boardClock += dt;
   const pt0 = performance.now();
   streamClient(gameStarted ? streamBudget() : 12);

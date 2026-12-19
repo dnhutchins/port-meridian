@@ -309,3 +309,10 @@ h1.glitch{position:relative;text-shadow:-2px 0 rgba(255,43,214,.85),2px 0 rgba(2
 .dlgchoice kbd{flex:none}
 .dlgfoot{margin-top:8px;font:400 9px var(--mono);letter-spacing:.2em;color:var(--muted);text-align:right}
 .dlgfoot.hide{visibility:hidden}
+/* (v21.34) the pad's highlight on pause and start buttons, and on a dialogue choice */
+.smallbtn.padfocus,button.padfocus{outline:2px solid var(--mag,#ff2bd6);outline-offset:2px;background:rgba(255,43,214,.16)}
+.dlgchoice.sel{background:rgba(255,43,214,.14);border-color:var(--mag)}
+/* (v21.34) hints follow the last device used: body.padprompts once the pad was */
+.padonly{display:none}
+body.padprompts .padonly{display:inline}
+body.padprompts .kbonly{display:none}
