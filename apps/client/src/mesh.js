@@ -31,7 +31,7 @@ export function octNormal(b0, b1) {
 }
 const FACE_AXES = [null, [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]];
 // a normal is four signed bytes, read normalized: x, y, z, and w = 1 (127) for not shaded
-const n8 = v => Math.round(Math.max(-1, Math.min(1, v)) * 127) & 255;
+export const n8 = v => Math.round(Math.max(-1, Math.min(1, v)) * 127) & 255;
 // rec: the recording. A negative mul is -(k+1): shade with the k-th normal in normals (x,y,z triples), times
 // factors[k] if there is one (a shade taken and then scaled, see shadeK in game.js); otherwise it is a plain
 // factor. Opaque triangles come first in the index list, then see-through ones.
@@ -76,7 +76,8 @@ export function packMesh(rec, normals, ox, oy, parse, factors = null, objs = nul
       u8[ob + 20] = r; u8[ob + 21] = g; u8[ob + 22] = b; u8[ob + 23] = a;
       u8[ob + 24] = tex ? tex.glIndex : 0; u8[ob + 25] = mode; u8[ob + 26] = st & 255; u8[ob + 27] = ne;
       u8[ob + 28] = st >> 16 & 255; u8[ob + 29] = sty;
-      u32[o + 8] = nrm; f[o + 9] = rec[i + 4];
+      // (v21.31) a smooth surface (a shaded polygon whose points carry N): each corner its own direction, w -1 (lit per pixel)
+      u32[o + 8] = mul < 0 && p.N ? n8(p.N[0]) | n8(p.N[1]) << 8 | n8(p.N[2]) << 16 | 129 << 24 : nrm; f[o + 9] = rec[i + 4];
       if (ob0 && ranges) { const q = (i / REC_SLOTS) * 2, rch = Math.max(0, Math.min(65535, Math.round(ranges[q + 1]))); f[o + 10] = ob0.cx - ox; f[o + 11] = ob0.cy - oy; u8[ob + 48] = tag & 15; u8[ob + 49] = 0; u8[ob + 50] = rch & 255; u8[ob + 51] = rch >> 8; f[o + 13] = ranges[q]; }
       else if (ob0) { f[o + 10] = ob0.cx - ox; f[o + 11] = ob0.cy - oy; u8[ob + 48] = (tag & 15) | ob0.flags | (tag & OBJ_DEEP); u8[ob + 49] = face; if (po) { u8[ob + 50] = po[0]; u8[ob + 51] = po[1]; } f[o + 13] = side; }
       v++;

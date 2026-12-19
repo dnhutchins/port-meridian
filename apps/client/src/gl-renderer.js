@@ -10,7 +10,7 @@
 // procedurally (same bays, floors and lit windows), filtered for distance. aMat.zw is a
 // screen-door range: the polygon shows only where the 8×8 Bayer threshold falls in [z,w), so two
 // levels of detail can cross-fade with opaque geometry (no sorting, no double-blended seams).
-import { MESH_STRIDE, MESH_OBJ_STRIDE, DEEP_R } from './mesh.js';
+import { MESH_STRIDE, MESH_OBJ_STRIDE, DEEP_R, n8 } from './mesh.js';
 import { WALL, ROWS, FLOOR, LINE_GAP } from './textures.js';
 const glf = v => Number(v).toFixed(1);   // a number as a GLSL float
 const cuts = rs => '(' + rs.map(r => `inR(q,vec4(${r.map(glf).join(',')}))`).join('||') + ')';   // (v21.23) any of WALL's rectangles
@@ -22,11 +22,12 @@ const VS = `
 // (v21.3) The vertex shader projects. aPos is the vertex in world space relative to the camera (the
 // CPU subtracts the camera in double precision, so float32 is plenty); yaw, pitch and focal length
 // arrive as uniforms. The old pipeline sent screen-space x, y and view depth d and divided on the CPU.
-layout(location=0) in vec3 aPos;
+layout(location=0) in vec3 aPos; layout(location=1) in vec4 aNrm;
 layout(location=2) in vec2 aUV;
 layout(location=3) in vec4 aCol; layout(location=4) in vec4 aEx; layout(location=5) in float aBias; layout(location=6) in vec4 aMat;
 uniform vec2 uScreen; uniform float uBiasOn; uniform vec2 uYaw; uniform vec2 uProj; uniform vec2 uPitch;
 out vec2 vUV; out vec4 vCol; flat out vec4 vEx; flat out vec4 vMat; out float vD; out vec3 vP;
+out vec4 vNs;   // (v21.31) a smooth surface's own direction at this corner (w 1), its colour unlit; w 0: lit already
 const float N=4.0, F=70000.0, ZA=(F+N)/(F-N), ZB=2.0*F*N/(F-N);
 #ifdef SHADOW
 // (v21.27) the sun's shadow map: a point is slid along the sun's direction onto the ground plane (uShA.xy, the
@@ -44,7 +45,7 @@ void main(){
   float db=max(d-aBias*uBiasOn, 1.0);
   float cz=d>=N ? ZA*d-ZB*d/db : ZA*d-ZB;   // depth bias only where the vertex is in front of the near plane
   gl_Position=vec4(cx, cy, cz, d);
-  vP=aPos; vUV=aUV; vCol=aCol; vEx=aEx; vD=d; vMat=aMat*255.0;
+  vP=aPos; vUV=aUV; vCol=aCol; vEx=aEx; vD=d; vMat=aMat*255.0; vNs=aNrm.w<-0.5?vec4(aNrm.xyz,1.0):vec4(0.0);
 #ifdef SHADOW
   gl_Position=shClip(aPos);
 #endif
@@ -59,6 +60,7 @@ const MESH_VS = `
 layout(location=0) in vec3 aPos; layout(location=1) in vec4 aNrm; layout(location=2) in vec2 aUV;
 layout(location=3) in vec4 aCol; layout(location=4) in vec4 aEx; layout(location=5) in float aBias; layout(location=6) in vec4 aMat;
 uniform vec2 uScreen; uniform float uBiasOn; uniform vec2 uYaw; uniform vec2 uProj; uniform vec2 uPitch; uniform vec3 uOff; uniform vec3 uSun; uniform vec2 uAmbDif; uniform float uNightE; uniform vec2 uDoor;
+out vec4 vNs;   // (v21.31) as in VS: w 1 a smooth corner's direction (aNrm.w -1), lit per pixel
 out vec2 vUV; out vec4 vCol; flat out vec4 vEx; flat out vec4 vMat; flat out float vB; out float vD; out vec3 vP;
 const float N=4.0, F=70000.0, ZA=(F+N)/(F-N), ZB=2.0*F*N/(F-N);
 #ifdef MESH_OBJ
@@ -130,7 +132,8 @@ void main(){
   if(d>=N) cz=ZA*d-ZB*d/max(d-aBias*uBiasOn,1.0);
 #endif
   gl_Position=vec4(2.0*uProj.x*r/uScreen.x, (1.0-2.0*uProj.y/uScreen.y)*d+2.0*uProj.x*zc/uScreen.y, cz, d);
-  float k=aNrm.w>0.5?1.0:uAmbDif.x+uAmbDif.y*max(dot(aNrm.xyz,uSun),0.0);
+  bool sm=aNrm.w<-0.5; vNs=sm?vec4(aNrm.xyz,1.0):vec4(0.0);
+  float k=(aNrm.w>0.5||sm)?1.0:uAmbDif.x+uAmbDif.y*max(dot(aNrm.xyz,uSun),0.0);
   vP=p; vUV=aUV; vCol=vec4(aCol.rgb*k*0.5,aCol.a); vEx=vec4(aEx.xyz,aEx.w*uNightE); vMat=aMat*255.0; if(uDoor.y>0.0) vMat.zw=uDoor; vB=aBias*uBiasOn; vD=d;
 #ifdef MESH_OBJ
   vMat.zw=ob<255.0?vec2(0.0,ob):vec2(0.0);
@@ -337,6 +340,9 @@ flat in float vB;
 #ifdef MODEL
 in vec3 vN;
 #endif
+#ifdef SMOOTHN
+in vec4 vNs; uniform int uPixL;
+#endif
 #ifdef MESH_EDGE
 uniform float uReach; uniform float uInner;
 #endif
@@ -429,7 +435,13 @@ void main(){
   // a loaded model brings its own normals: light it here, per pixel, with the formula the CPU bakes in elsewhere
   { vec3 n=normalize(vN); c*=uAmbDif.x+uAmbDif.y*max(dot(n,uSun),0.0); Nf=dot(n,vP)>0.0?-n:n; }
 #endif
-  vec3 N=Nf; float gloss=0.04, cav=1.0, wetK=1.0;
+  // (v21.31) Ns, what the light and the surface detail are built on: a smooth surface's own direction (its colour comes
+  // unlit, sm), else the flat face. Nf stays the true face for the shadow map's tests. __pm.pixelLight off: the face.
+  vec3 Ns=Nf; bool sm=false;
+#ifdef SMOOTHN
+  if(vNs.w>0.5){ sm=true; if(uPixL>0){ vec3 n=normalize(vNs.xyz); Ns=dot(n,vP)>0.0?-n:n; } }
+#endif
+  vec3 N=Ns; float gloss=0.04, cav=1.0, wetK=1.0;
   if(mode==4){
     // uv are the facade textures' own coordinates (tiles of 4 floors; 4 bays, a tower 8 columns)
     int tb=int(vMat.y+0.5), sty=tb&7, tone=(tb>>3)&15; bool mixed=(tb&128)!=0;
@@ -537,10 +549,10 @@ void main(){
     vec4 m=texture(uMatTex,uvl);
     vec2 nxy=(m.rg*2.0-1.0+dnx)*uDetail; vec3 nm=vec3(nxy, sqrt(max(0.05,1.0-dot(nxy,nxy))));
     vec2 dux=dFdx(vUV), duy=dFdy(vUV);
-    vec3 p2=cross(dpy,Nf), p1=cross(Nf,dpx);
+    vec3 p2=cross(dpy,Ns), p1=cross(Ns,dpx);
     vec3 Tg=p2*dux.x+p1*duy.x, Bg=p2*dux.y+p1*duy.y;
     float mx=max(dot(Tg,Tg),dot(Bg,Bg));
-    if(mx>1e-24){ float im=inversesqrt(mx); N=normalize(Tg*im*nm.x+Bg*im*nm.y+Nf*nm.z); if(dot(N,Nf)<0.2) N=Nf; }
+    if(mx>1e-24){ float im=inversesqrt(mx); N=normalize(Tg*im*nm.x+Bg*im*nm.y+Ns*nm.z); if(dot(N,Ns)<0.2) N=Ns; }
     gloss=m.b; cav=mix(1.0,m.a,uDetail);
     if(mode==3){ float ev=t.a*vEx.w; int tb=int(vMat.y+0.5); vec3 wc=TONES[min((tb>>3)&15,11)];
       if(li==uFacL.x||li==uFacL.y||li==uFacL.z||li==uFacL.w){ ivec2 wi=ivec2(floor(vUV*vec2(li==uFacL.y?8.0:4.0,4.0)));
@@ -557,7 +569,7 @@ void main(){
     vec2 g=vec2(vn(wp*0.03+vec2(uTime*0.25,0.0))-vn(wp*0.03+vec2(uTime*0.25+0.37,0.0)),
                 vn(wp*0.045+vec2(0.0,uTime*0.3))-vn(wp*0.045+vec2(0.37,uTime*0.3)));
     g+=vec2(vn(wp*0.13-uTime*0.6)-0.5, vn(wp*0.13+9.0+uTime*0.5)-0.5)*0.35;
-    N=normalize(Nf+vec3(g*1.2,0.0));
+    N=normalize(Ns+vec3(g*1.2,0.0));
   }
   else if(mat==4){ gloss=max(gloss,0.6); refl=0.25; }
   else if(mat==7){   // open water (lakes, rivers): broad slow swell, fine ripples only up close
@@ -565,21 +577,21 @@ void main(){
     vec2 g=vec2(vn(wp*0.011+vec2(uTime*0.07,0.0))-vn(wp*0.011+vec2(uTime*0.07+0.37,0.0)),
                 vn(wp*0.016+vec2(0.0,uTime*0.09))-vn(wp*0.016+vec2(0.37,uTime*0.09)));
     g+=vec2(vn(wp*0.07-uTime*0.35)-0.5, vn(wp*0.07+9.0+uTime*0.3)-0.5)*0.5*fade;
-    N=normalize(Nf+vec3(g*mix(0.12,0.55,fade),0.0));
+    N=normalize(Ns+vec3(g*mix(0.12,0.55,fade),0.0));
     gloss=0.9; refl=0.55;
   }
   // weather: wet surfaces darken and turn glossy; puddles collect on flat hard ground, rippled by rain
   if(uWet.x>0.001 && mat!=3 && mat!=7 && emit<0.5){
-    float up=smoothstep(0.45,0.9,Nf.z), w=uWet.x*mix(0.25,1.0,up);
+    float up=smoothstep(0.45,0.9,Ns.z), w=uWet.x*mix(0.25,1.0,up);
     c*=1.0-0.36*w*(1.0-gloss*0.6);
     gloss=mix(gloss,max(gloss,0.72*wetK),w); refl=max(refl,0.3*w*wetK);
-    N=normalize(mix(N,Nf,w*wetK*mix(0.55,1.0,smoothstep(150.0,700.0,vD))));   // water films over the fine surface detail
+    N=normalize(mix(N,Ns,w*wetK*mix(0.55,1.0,smoothstep(150.0,700.0,vD))));   // water films over the fine surface detail
     if(up>0.5 && wetK>0.9){
       float pn=vn(wp*0.0032)*0.72+vn(wp*0.011+3.7)*0.28, th=0.74-0.14*uWet.x;
       float pm=smoothstep(th,th+0.05,pn)*up*smoothstep(0.15,0.5,uWet.x);
       if(pm>0.0){
         vec2 rg=vec2(vn(wp*0.16+vec2(uTime*3.0,0.0))-0.5, vn(wp*0.16+vec2(5.0,-uTime*2.6))-0.5)*uWet.y*0.3*smoothstep(420.0,80.0,vD);
-        N=normalize(mix(N,normalize(Nf+vec3(rg,0.0)),pm)); gloss=mix(gloss,0.95,pm); refl=mix(refl,0.6,pm); c*=1.0-0.3*pm;
+        N=normalize(mix(N,normalize(Ns+vec3(rg,0.0)),pm)); gloss=mix(gloss,0.95,pm); refl=mix(refl,0.6,pm); c*=1.0-0.3*pm;
       }
     }
   }
@@ -592,12 +604,13 @@ void main(){
 #ifndef NOLOCAL
   if(uShOn>0 && lf>0.0){ shs=uShK.x*(1.0-sunVis(vP,Nf))*clamp(lp/max(uSun.z,0.2),0.0,1.0); if(uShOn==2){ outColor=vec4(vec3(1.0-shs/max(uShK.x,0.01)),1.0); return; } }
 #endif
-  c*=clamp((amb+dif*lp)/max(amb+dif*lf,0.05),0.55,1.6)*mix(1.0,cav,0.8);
+  // flat: relative to the face's light, baked in the colour; smooth (v21.31): the whole light here
+  c*=(sm?amb+dif*lp:clamp((amb+dif*lp)/max(amb+dif*lf,0.05),0.55,1.6))*mix(1.0,cav,0.8);
   float sunlit=clamp(dif*lp/(amb+dif*lp+0.001)*1.6,0.0,1.0)*(1.0-shs*2.5);
   c*=mix(vec3(0.9,0.95,1.08),uSunCol,sunlit);
   // large-scale weathering/colour drift on upward surfaces breaks visible tiling
   float mv=vn(wp*0.0016)*0.6+vn(wp*0.0061)*0.4;
-  c*=mix(1.0,0.84+0.32*mv,smoothstep(0.55,0.9,Nf.z)*(mode>0?1.0:0.5));
+  c*=mix(1.0,0.84+0.32*mv,smoothstep(0.55,0.9,Ns.z)*(mode>0?1.0:0.5));
   // (v21.26) local lights: added to the night's light, so a wall facing a lamp is lit and its back isn't
   vec3 loc=vec3(0.0);
 #ifndef NOLOCAL
@@ -784,12 +797,12 @@ void main(){
   }
   o=c;
 }`;
-const STRIDE = 36, FLOATS = 9, TEX_BIAS = 1048576;
+const STRIDE = 40, FLOATS = 10, TEX_BIAS = 1048576;
 class VList {
   constructor(cap = 4096) { this.n = 0; this.alloc(cap); }
   alloc(verts) {
     const buf = new ArrayBuffer(verts * STRIDE), old = this.u8;
-    this.buf = buf; this.f32 = new Float32Array(buf); this.u8 = new Uint8Array(buf); this.cap = verts;
+    this.buf = buf; this.f32 = new Float32Array(buf); this.u32 = new Uint32Array(buf); this.u8 = new Uint8Array(buf); this.cap = verts;
     if (old) this.u8.set(old.subarray(0, this.n * STRIDE));
   }
   ensure(k) { if (this.n + k > this.cap) this.alloc(Math.max(this.cap * 2, this.n + k)); }
@@ -800,9 +813,10 @@ export function createGLBackend(textureList) {
   const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: true, stencil: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
   if (!gl) return null;
   const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
-  const UNIFORMS = ['uDbg', 'uFacL', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uPitch', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uWave', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uGDet', 'uDetL', 'uWDet', 'uWJnt', 'uWDetL', 'uFacP', 'uAnti', 'uWet', 'uFogLin', 'uOff', 'uNightE', 'uReach', 'uFarA', 'uFarB', 'uInner', 'uDoor', 'uLampA', 'uLampB', 'uTreeL', 'uTreeT', 'uObj', 'uHide', 'uAxF', 'uAxR', 'uAxU', 'uTint', 'uMP', 'uLN', 'uLGo', 'uLDbg', 'uShOn', 'uShA', 'uShB', 'uShK', 'uBones', 'uPal', 'uHideP', 'uHideN'];
+  const UNIFORMS = ['uDbg', 'uFacL', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uPitch', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uWave', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uGDet', 'uDetL', 'uWDet', 'uWJnt', 'uWDetL', 'uFacP', 'uAnti', 'uWet', 'uFogLin', 'uOff', 'uNightE', 'uReach', 'uFarA', 'uFarB', 'uInner', 'uDoor', 'uLampA', 'uLampB', 'uTreeL', 'uTreeT', 'uObj', 'uHide', 'uAxF', 'uAxR', 'uAxU', 'uTint', 'uMP', 'uLN', 'uLGo', 'uLDbg', 'uShOn', 'uShA', 'uShB', 'uShK', 'uBones', 'uPal', 'uHideP', 'uHideN', 'uPixL'];
   // one scene program: its uniforms, with the settings that hardly change given their defaults
   function sceneProgram(vs, fs, defs = []) {
+    if ((vs === VS || vs === MESH_VS) && fs === FS) defs = [...defs, 'SMOOTHN'];   // (v21.31) the world's smooth surfaces
     const head = '#version 300 es\n' + defs.map(d => `#define ${d}\n`).join(''), p = gl.createProgram();
     gl.attachShader(p, sh(gl.VERTEX_SHADER, head + vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, head + fs)); gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
@@ -923,6 +937,7 @@ export function createGLBackend(textureList) {
     gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 4, gl.UNSIGNED_BYTE, true, STRIDE, 24);
     gl.enableVertexAttribArray(5); gl.vertexAttribPointer(5, 1, gl.FLOAT, false, STRIDE, 28);
     gl.enableVertexAttribArray(6); gl.vertexAttribPointer(6, 4, gl.UNSIGNED_BYTE, true, STRIDE, 32);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.BYTE, true, STRIDE, 36);   // (v21.31) normal: w -1 smooth, 0 lit already
     return L;
   }
   // lists[layer][0=opaque,1=translucent,2=glow,3=shadow]
@@ -940,6 +955,7 @@ export function createGLBackend(textureList) {
     u[ob + 20] = r; u[ob + 21] = g; u[ob + 22] = b; u[ob + 23] = a;
     u[ob + 24] = li; u[ob + 25] = mode; u[ob + 26] = emit; u[ob + 27] = nightE;
     f[o + 7] = bias; u[ob + 32] = mat; u[ob + 33] = sty; u[ob + 34] = d0; u[ob + 35] = d1;
+    if (p.sm) { u[ob + 36] = n8(p.nx); u[ob + 37] = n8(p.ny); u[ob + 38] = n8(p.nz); u[ob + 39] = 129; } else L.u32[o + 9] = 0;
     L.n++;
   }
   const c8 = v => v <= 0 ? 0 : v >= 510 ? 255 : (v * .5) | 0;
@@ -1302,7 +1318,7 @@ export function createGLBackend(textureList) {
     gl.uniform2f(U.uFogRange, env.fogStart, env.fogEnd);
     gl.uniform3f(U.uWarm, 1.0, 214 / 255, 150 / 255);
     gl.uniform2f(U.uYaw, f.cos, f.sin); gl.uniform2f(U.uProj, f.focal, f.center ?? f.horizon); gl.uniform2f(U.uPitch, f.pcos ?? 1, f.psin ?? 0); gl.uniform2f(U.uCamXY, f.x, f.y); { const wv = env.wave; if (wv) gl.uniform4f(U.uWave, wv[0], wv[1], wv[2], wv[3]); else gl.uniform4f(U.uWave, 0, 0, -1, 1); }
-    gl.uniform3f(U.uSun, f.sun[0], f.sun[1], f.sun[2]); gl.uniform2f(U.uAmbDif, f.amb, f.dif);
+    gl.uniform3f(U.uSun, f.sun[0], f.sun[1], f.sun[2]); gl.uniform2f(U.uAmbDif, f.amb, f.dif); if (U.uPixL) gl.uniform1i(U.uPixL, f.pixelLight === false ? 0 : 1);
     gl.uniform3f(U.uSky, env.top[0] / 255, env.top[1] / 255, env.top[2] / 255); gl.uniform3f(U.uHor, env.hor[0] / 255, env.hor[1] / 255, env.hor[2] / 255);
     gl.uniform3f(U.uSunCol, f.sunCol[0], f.sunCol[1], f.sunCol[2]); gl.uniform1f(U.uTime, f.time % 1000); gl.uniform1f(U.uDetail, detail); gl.uniform1f(U.uGDet, groundDetail && detail > 0 ? 1 : 0); gl.uniform1f(U.uWDet, wallDetail && detail > 0 ? 1 : 0); gl.uniform1f(U.uWJnt, wallJoints ? 1 : 0);
     gl.uniform2f(U.uWet, env.wet || 0, env.rain || 0); gl.uniform1f(U.uFogLin, env.fogLin || 0);

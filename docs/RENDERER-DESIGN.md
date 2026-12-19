@@ -685,6 +685,50 @@ The plan's "knocked-over props as instances" is dropped: few are knocked at once
 - **What moves:** knocked props (a knocked lamp by its lamp) and every lot with a fence segment down are hidden by centre (32 nearest; past that their chunk is drawn the old way) and drawn the old way.
 - **Shadows:** the kept parts cast into the kept shadow depth with the buildings. A lamp head above the top of the screen now casts; before, the frame's polygons were cut to the view before they cast.
 
+## Step 10 (v21.31): per-pixel light for the world
+
+The last open row of `docs/DETAIL-PLAN.md` ("mesh vertices carry their own surface direction and a smooth flag; baked face shading retired on retained geometry"). After it, the engine rows are done and the story comes next. This section is the plan against the code as it is after v21.30.
+
+### v21.31: where it stands
+
+- **Light per polygon, not per pixel.** Kept meshes (ground, roads, buildings, props; `packMesh`) carry one surface direction per polygon, packed into the vertex's 4-byte normal slot (`aNrm`, the same value at every corner; `w` = 1 means "not shaded"). `MESH_VS` turns it into one brightness for the whole polygon (`k = amb + dif * max(dot(n, sun), 0)`) and multiplies it into the colour. The pixel shader then rebuilds the flat face direction from screen derivatives (`Nf`) and only adds bump detail relative to it (`(amb + dif*lp) / (amb + dif*lf)`, clamped 0.55 to 1.6).
+- **Baked on the CPU:** what is drawn every frame (near trees, entrances, road signs, ramps, litter, clutter, knocked props, anything not yet kept) goes through the per-frame program `VS`, which has no normal at all: `shadeN` returns the finished brightness and it is multiplied into the colour before upload.
+- **What it looks like:** round things are drawn as flat stripes (`prismW` cylinders of 6 to 10 sides: lamp posts, poles, bins, barrels, tanks, pipes; `ellipsoidW` domes and bags); hills are 14 m triangles each lit flat (`terrainCell`, `terrainTri`), so a slope shows its facets in low sun. Boxes and walls are flat and look right.
+- **Already per pixel:** vehicles and people (`MODEL_VS`, `vN`), local lights at night, the sun's glints, the shadow map's facing test, wet ground.
+
+### v21.31: proposal
+
+1. **A direction per vertex,** in the slot it already has (no memory change). Recording gives a point its own direction where the shape is smooth: `prismW` the radial direction at each corner (with its taper), `ellipsoidW` the surface direction, terrain the slope of `terrainHeight` at the corner (worked out from the heights around it, so neighbouring cells agree and the hills shade smoothly across their edges). Everything else keeps its face's direction at every corner, so boxes, walls, roofs and kerbs stay crisp: that is the "smooth flag".
+2. **Light worked out per pixel** in the world programs: the vertex shader passes the direction on (`vN`) instead of a brightness; the pixel shader lights `amb + dif * max(dot(N, sun), 0)` with the bump-detailed direction built on it. The relative bump trick and its clamp go. `Nf` (the true flat face) stays for what needs the real surface: the shadow map's facing test, the "upward surface" tests for wet ground and weathering.
+3. **The per-frame program too** (`VS`): it gets the same normal input, so something drawn the old way and its kept copy light the same (otherwise a pole would change shading the moment its chunk is ready). Per-frame polygons gain 4 bytes a vertex.
+4. **Far programs unchanged:** far towns, far instances and tree cards (`INST_VS`, `TREE_VS`, `NOLOCAL`) are too far for it to show.
+5. **Switch:** `__pm.pixelLight` (off: the brightness per polygon as now), for comparison and timing.
+
+### v21.31: costs and how it is checked
+
+- **Picture:** changes on purpose: round things shade smoothly, hills lose their facets, glints run along poles. Flat things (walls, roofs, roads, boxes) should not change: camera shots with the switch on and off, every difference looked at; a before-and-after sheet of poles, tanks and hills in low sun for your approval.
+- **GPU:** one more dot product per pixel and a direction passed instead of a brightness; measured once on the HD 4600 (switch on and off, alternated). CPU: recording a few more numbers per point, measured once.
+- **Tests:** packed vertices of a cylinder carry radial directions and a box's corners its face's; terrain corners shared by two cells get the same direction; the per-frame program reads the normal; `shClip` stays last.
+
+### v21.31: open questions
+
+1. **What is smoothed:** cylinders, domes and terrain, with every flat shape kept crisp (recommended), or also the far ground?
+2. **The per-frame program:** lit per pixel too, so kept and old-way copies match (recommended; 4 bytes more per per-frame vertex), or left baked, accepting that a pole's shading changes when its chunk is ready?
+
+### v21.31: decisions (2026-12-18)
+
+1. **Smoothed:** cylinders, domes and terrain; every flat shape stays crisp; far towns and the far ground unchanged.
+2. **The per-frame program:** lit per pixel too, so kept and old-way copies match.
+
+### As built (v21.31)
+
+- **Which polygons:** a shaded polygon whose points carry `p.N` is smooth; it must have been given exactly `shadeN` of its face (no factor), so its colour can go up unlit. `prismW` gives every corner its radial direction tilted by the taper, from 6 sides (fewer are boxes); its cap stays flat. `ellipsoidW` gives the true direction of the squashed surface. Terrain corners take theirs from the heights 7 m round the corner (`terrainN`), so cells that share a corner agree; each triangle still picks grass or rock by its own slope.
+- **Kept meshes:** `packMesh` writes a smooth corner's own direction in the normal slot it had, `w` = -1; `MESH_VS` then bakes no light into the colour. No size change.
+- **Per frame:** the vertex is 40 bytes (was 36), the normal at 36 (location 1, as in the meshes); `viewPoly` carries the direction, and interpolates it where a polygon is cut at the near plane.
+- **Pixel shader:** `Ns` is the smooth direction (oriented to the camera) or the face; the bump and grain detail, the wet-ground and weathering tests are built on it; a smooth surface takes the whole light `amb + dif * max(dot(N, sun), 0)`, a flat one keeps the relative step with its clamp. `Nf`, the true face from screen derivatives, stays for the shadow map. Only `VS` and `MESH_VS` with the main pixel shader get `SMOOTHN`; the far, tree and model programs are unchanged.
+- **The switch** `__pm.pixelLight` sends `uPixL`: off, a smooth surface is lit by its face, as before; turning it resets `lightKey`, so cached per-frame recordings are made again.
+- **What it looks like:** slight. In the same frame, off against on: a lamp post's lit side rolls smoothly instead of a flat stripe (up to 29 of 255 on its edge), a hillside loses its triangle edges (up to 18), bushes shade round; 0.06 to 0.4% of pixels change by more than 2. The camera shots could not show it: their runs differ by 0.2 to 0.7% from tree loading alone.
+
 ## How each step is checked
 
 - **Picture:** `camera-shots.mjs` before and after, limit 0.1% of pixels. Anything above is looked at and either fixed or listed in the changelog as intended. Step 1 adds shots at dawn and dusk, during the light wave, and while moving.
