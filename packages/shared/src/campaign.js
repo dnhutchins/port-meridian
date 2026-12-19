@@ -38,11 +38,60 @@ export const MISSIONS = {
     },
     next: 'continuity'
   },
-  // The first lesson. Nothing in the world completes it yet.
+  // (v21.33) The lessons. Harold's scene ends with an address; at each one an Electron waits by the door and
+  // sets the job (`meet`: who, from lessons.js lessonSites). Between the two, Harold calls on the commlink (`call`).
   'continuity': {
     title: 'LESSON 1 · CONTINUITY',
-    brief: 'Harold will call when the first lesson is ready: following a feeder from the substation fence back to the street. Until then the lights are borrowed, and the clock is running.',
-    hint: 'The first lesson is on its way. Watch the lease.',
+    brief: 'Harold gave you an address: {farad}. An Electron called Farad is waiting there with your first lesson.',
+    hint: 'Go to {farad} and talk to Farad at the door.',
+    scene: 'farad-intro', meet: 'farad',
+    done: { grant: { relationships: ['farad'] }, toast: 'LESSON 1 · Farad has sent you to the substation fence.' },
+    next: 'continuity-trace'
+  },
+  'continuity-trace': {
+    title: 'LESSON 1 · CONTINUITY',
+    brief: 'The residential feeder leaves the substation underground. Follow its cable markers from the fence to the street cabinet, find the open link with the tester and close it.',
+    hint: 'Go to the substation fence, then follow the orange cable markers. The commlink\'s meter rises while you are over the cable.',
+    console: 'continuity',
+    done: {
+      feeders: { residential: 'live' }, lock: ['residential'],
+      grant: { equipment: ['tester'] },
+      toast: 'RESIDENTIAL FEEDER LOCKED IN · The houses keep their lights when the lease runs out.'
+    },
+    next: 'resistance-call'
+  },
+  'resistance-call': {
+    title: 'LESSON 2 · RESISTANCE',
+    brief: 'Harold will call on the commlink.',
+    hint: 'Wait for Harold\'s call.',
+    scene: 'harold-call', call: 25,
+    done: { toast: 'LESSON 2 · Harold has given you a second address.' },
+    next: 'resistance'
+  },
+  'resistance': {
+    title: 'LESSON 2 · RESISTANCE',
+    brief: 'The second address is {ohm}. An Electron called Ohm keeps the commercial street running there.',
+    hint: 'Go to {ohm} and talk to Ohm at the door.',
+    scene: 'ohm-intro', meet: 'ohm',
+    done: { grant: { relationships: ['ohm'] }, toast: 'LESSON 2 · Ohm has shown you the commercial cabinet.' },
+    next: 'resistance-load'
+  },
+  'resistance-load': {
+    title: 'LESSON 2 · RESISTANCE',
+    brief: 'The borrowed current is cooking the commercial line. At the street cabinet, share the shops\' loads between the breakers so none of them goes over its rating.',
+    hint: 'Open the commercial cabinet outside Ohm\'s shop.',
+    console: 'resistance',
+    done: {
+      feeders: { commerce: 'live' }, lock: ['commerce'], flags: ['rank-static'],
+      toast: 'COMMERCIAL FEEDER LOCKED IN · The shops and the fuel pumps keep their power. Harold names you an Electron: rank STATIC.'
+    },
+    next: 'lessons-done'
+  },
+  // Nothing in the world completes it yet (v22.0).
+  'lessons-done': {
+    title: 'ELECTRON · STATIC',
+    brief: 'Two feeders are yours for good. The rest of the city still runs on borrowed time. Harold will be in touch.',
+    hint: 'The next lesson is on its way. Watch the lease.',
     open: true
   }
 };
@@ -56,12 +105,12 @@ export function createCampaign(seed, saved = null) {
     const L = saved.lease && Number.isFinite(saved.lease.left) && Number.isFinite(saved.lease.total) ? { left: Math.max(0, saved.lease.left), total: Math.max(1, saved.lease.total), warned: saved.lease.warned | 0 } : null;
     return {
       version: CAMPAIGN_VERSION, id: CAMPAIGN_ID, seed, mission: saved.mission, flags: strings(saved.flags), lease: L,
-      done: strings(saved.done), access: strings(saved.access), equipment: strings(saved.equipment), relationships: strings(saved.relationships),
+      done: strings(saved.done), locked: strings(saved.locked), access: strings(saved.access), equipment: strings(saved.equipment), relationships: strings(saved.relationships),
       grid: createGrid(saved.grid), plot: saved.plot && typeof saved.plot === 'object' ? { ...saved.plot } : newPlot()
     };
   }
   return {
-    version: CAMPAIGN_VERSION, id: CAMPAIGN_ID, seed, mission: 'dark-city', done: [], flags: [], lease: null,
+    version: CAMPAIGN_VERSION, id: CAMPAIGN_ID, seed, mission: 'dark-city', done: [], locked: [], flags: [], lease: null,
     access: [], equipment: [], relationships: [], grid: createGrid(), plot: newPlot()
   };
 }
@@ -80,6 +129,8 @@ export function completeMission(c, id) {
   c.done.push(id);
   for (const [f, level] of Object.entries(M.done.feeders || {})) setFeeder(c.grid, f, level);
   for (const k of ['access', 'equipment', 'relationships']) for (const g of M.done.grant?.[k] || []) if (!c[k].includes(g)) c[k].push(g);
+  for (const f of M.done.lock || []) if (!c.locked.includes(f)) c.locked.push(f);
+  for (const f of M.done.flags || []) setFlag(c, f);
   if (M.next && MISSIONS[M.next]) c.mission = M.next;
   return M.done.toast;
 }
@@ -110,15 +161,18 @@ export function tickLease(c, dt) {
 // the lease runs out: what was only borrowed drops to the Society's backup trickle
 export function expireLease(c) {
   c.lease = null;
-  for (const f of FEEDERS) if (c.grid.feeders[f.id] === 'live') setFeeder(c.grid, f.id, 'emergency');
+  for (const f of FEEDERS) if (c.grid.feeders[f.id] === 'live' && !c.locked.includes(f.id)) setFeeder(c.grid, f.id, 'emergency');   // (v21.33) a locked feeder stays
 }
 
-export function campaignSummary(c, site) {
+// `fill` replaces {name} in the texts (the lesson addresses); `target` is the objective's world position, which
+// the sim works out (the relay office's door, an Electron's door, the substation's gate, a cabinet)
+export const fillText = (t, fill) => fill ? String(t).replace(/\{(\w+)\}/g, (m, k) => fill[k] ?? m) : t;
+export function campaignSummary(c, target, fill = null) {
   const M = MISSIONS[c.mission];
   return {
-    id: c.id, mission: c.mission, title: M.title, brief: M.brief, hint: M.hint, open: !!M.open,
-    // the world position of the current objective, if it has one (the relay office's door)
-    target: M.console && site && !c.done.includes(c.mission) ? { x: site.x, y: site.y, buildingId: site.buildingId, console: M.console } : null,
+    id: c.id, mission: c.mission, title: M.title, brief: fillText(M.brief, fill), hint: fillText(M.hint, fill), open: !!M.open,
+    target: target && !c.done.includes(c.mission) ? { ...target, console: M.console || null } : null,
+    locked: [...c.locked], rank: hasFlag(c, 'rank-static') ? 'STATIC' : null,
     grid: { ...gridSummary(c.grid), ...(c.lease ? { label: 'BORROWED POWER' } : {}) },
     lease: c.lease ? { left: Math.max(0, Math.round(c.lease.left)), total: c.lease.total } : null,
     done: [...c.done], access: [...c.access], equipment: [...c.equipment], relationships: [...c.relationships]

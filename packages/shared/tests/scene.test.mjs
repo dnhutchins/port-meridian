@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as W from '../src/world.js';
 import { createSim, CLOCK_RATE } from '../src/sim.js';
 import { createCampaign, completeMission, grantLease, tickLease, expireLease, MISSIONS, LEASE_DAYS } from '../src/campaign.js';
-import { DIALOGUES, nodeView, dialogueNode } from '../src/dialogue.js';
+import { DIALOGUES, nodeView, dialogueNode, SPEAKERS } from '../src/dialogue.js';
 import { cityLight, FEEDERS } from '../src/grid.js';
 
 // v21.2: Harold, the lease and the light wave.
@@ -24,10 +24,10 @@ const run = (sim, secs) => { for (let i = 0; i < secs * 30; i++) sim.tick(1 / 30
 
 test('dialogue: every node leads somewhere real, and the views carry no effects', () => {
   for (const [id, D] of Object.entries(DIALOGUES)) {
-    assert.ok(D.nodes[D.start], `${id} start`); assert.ok(D.nodes[D.resume], `${id} resume`);
+    assert.ok(D.nodes[D.start], `${id} start`); if (D.resume) assert.ok(D.nodes[D.resume], `${id} resume`);
     for (const [nid, n] of Object.entries(D.nodes)) {
       for (const to of [n.next, ...(n.choices || []).map(c => c.next)].filter(Boolean)) assert.ok(D.nodes[to], `${id}.${nid} -> ${to}`);
-      assert.ok(n.text && ['harold', 'you', 'radio', 'sys'].includes(n.who), `${id}.${nid} speaks`);
+      assert.ok(n.text && n.who in SPEAKERS, `${id}.${nid} speaks`);
     }
   }
   const v = nodeView('harold-intro', 'n8'); assert.equal(v.who, 'radio'); assert.equal('effect' in v, false);

@@ -7,10 +7,15 @@
 //   choices  the player's lines; `set` names a flag to remember the choice by
 //   effect   something the sim does on entering the node: 'power-on' (the lease and the light wave)
 //   wait     seconds to hold on this node (no key needed) before moving on, for a beat that plays out
+// A text may name a lesson's address as {farad} or {ohm} (v21.33); the sim fills it in (nodeView's `fill`).
+// A conversation with `radio: true` comes over the commlink: nobody walks up, and the world carries on.
 export const SPEAKERS = {
   harold: { name: 'HAROLD', tag: 'SOCIETY OF WATT', glyph: 'H', color: '#ffb23e' },
   you: { name: 'YOU', tag: '', glyph: '◆', color: '#19f3ff' },
   radio: { name: 'SPARKS', tag: 'ON THE RADIO', glyph: '≈', color: '#ff2bd6' },
+  'harold-radio': { name: 'HAROLD', tag: 'ON THE COMMLINK', glyph: '≈', color: '#ffb23e' },
+  farad: { name: 'FARAD', tag: 'ELECTRON', glyph: 'F', color: '#6be38f' },
+  ohm: { name: 'OHM', tag: 'ELECTRON', glyph: 'Ω', color: '#8ab4ff' },
   sys: { name: '', tag: '', glyph: '', color: '#7f8db8' }
 };
 
@@ -64,8 +69,67 @@ export const DIALOGUES = {
           { t: 'Why me?', next: 'n14', set: 'curious' }
         ]
       },
-      n14: { who: 'harold', text: 'The catch is the corporation. The why is that you picked a good time to show up. The lessons come first; I\'ll ping your commlink when the first one is ready.', next: 'n15' },
-      n15: { who: 'harold', text: 'Keep your head down, keep the lights on. Welcome to the Society of Watt.' }
+      n14: { who: 'harold', text: 'The catch is the corporation. The why is that you picked a good time to show up. The lessons come first, and I don\'t teach them all myself.', next: 'n15' },
+      // (v21.33) the first address
+      n15: { who: 'harold', text: 'Go to {farad}. Ask for Farad. She knows every cable under this town, and she\'s expecting you.', next: 'n16' },
+      n16: { who: 'harold', text: 'Keep your head down, keep the lights on. Welcome to the Society of Watt.' }
+    }
+  },
+  // (v21.33) Lesson 1: Farad at her door
+  'farad-intro': {
+    start: 'f0',
+    nodes: {
+      f0: { who: 'farad', text: 'You\'re Harold\'s new one. The one who found cabinet four in the dark.', next: 'f1' },
+      f1: {
+        who: 'farad', text: 'I\'m Farad. Callsign, not a name. You\'ll get one too, if you last.',
+        choices: [
+          { t: 'Why Farad?', next: 'f2a' },
+          { t: 'What\'s the lesson?', next: 'f3' }
+        ]
+      },
+      f2a: { who: 'farad', text: 'A farad is how much charge a thing can hold. I hold a grudge about as well.', next: 'f3' },
+      f3: { who: 'farad', text: 'Lesson one is continuity. Current only flows if the path is whole, end to end. One broken link and everything after it is dead.', next: 'f4' },
+      f4: { who: 'farad', text: 'The houses round here hang off the residential feeder. It leaves the substation underground, and somewhere between the fence and the street, it\'s open.', next: 'f5' },
+      f5: { who: 'farad', text: 'Go to the substation fence. From there, follow the orange cable markers. Your commlink will hum louder the closer you are to the cable.', next: 'f6' },
+      f6: { who: 'farad', text: 'At the street cabinet, use this.', next: 'f7' },
+      f7: { who: 'sys', text: 'Farad hands you a continuity tester: two probes on coiled leads and a little speaker.', next: 'f8' },
+      f8: {
+        who: 'farad', text: 'Touch two terminals. If it beeps, everything between them is whole. Find the open link, then close it. Don\'t just poke at random. Think.',
+        choices: [
+          { t: 'Halve it, then halve it again.', next: 'f9a', set: 'bisect' },
+          { t: 'I\'ll manage.', next: 'f9b' }
+        ]
+      },
+      f9a: { who: 'farad', text: '(a short laugh) Harold was right about you. Go on.' },
+      f9b: { who: 'farad', text: 'We\'ll see. Go on.' }
+    }
+  },
+  // (v21.33) between the lessons: Harold on the commlink with the second address
+  'harold-call': {
+    start: 'c0', radio: true,
+    nodes: {
+      c0: { who: 'harold-radio', text: 'Electron-in-training, this is Harold. Farad says the houses held. Nice work.', next: 'c1' },
+      c1: { who: 'harold-radio', text: 'The shops are another story. Borrowed current is running hot on the commercial line, and something\'s going to trip.', next: 'c2' },
+      c2: { who: 'harold-radio', text: 'Go to {ohm}. Ohm keeps that street alive. Listen to him; he talks slow for a reason.' }
+    }
+  },
+  // (v21.33) Lesson 2: Ohm at his shop
+  'ohm-intro': {
+    start: 'o0',
+    nodes: {
+      o0: { who: 'ohm', text: 'Easy. Easy. No need to run. Nothing good in electricity happens in a hurry.', next: 'o1' },
+      o1: { who: 'ohm', text: 'I\'m Ohm. Lesson two is resistance. Everything that uses power pushes back against it, and how hard it pushes decides how much current it draws.', next: 'o2' },
+      o2: { who: 'ohm', text: 'Two-forty volts on the line. A heavy load with low resistance pulls a lot of amps. Pile too many on one breaker and it overheats, then it trips, then the street goes dark.', next: 'o3' },
+      o3: {
+        who: 'ohm', text: 'The corporation wired these shops however suited them. The cabinet out front is a mess.',
+        choices: [
+          { t: 'So I spread the load.', next: 'o4' },
+          { t: 'Why not just fit bigger breakers?', next: 'o3b', set: 'bigger-breakers' }
+        ]
+      },
+      o3b: { who: 'ohm', text: 'Because the breaker is there to save the wire, and the wire doesn\'t get bigger. Respect the rating.', next: 'o4' },
+      o4: { who: 'ohm', text: 'Move each shop to a breaker until none of them goes over what it\'s rated for. The meters will tell you. Take your time.', next: 'o5' },
+      o5: { who: 'ohm', text: 'And kid: resistance is what we are, too. Remember that when the corporation pushes.' }
     }
   }
 };
@@ -73,7 +137,7 @@ export const DIALOGUES = {
 export function dialogueNode(dialogue, nodeId) { return DIALOGUES[dialogue]?.nodes[nodeId] || null; }
 
 // what a client is shown for a node (no effects, no targets)
-export function nodeView(dialogue, nodeId) {
+export function nodeView(dialogue, nodeId, fill = null) {
   const n = dialogueNode(dialogue, nodeId); if (!n) return null;
-  return { id: nodeId, who: n.who, text: n.text, choices: n.choices ? n.choices.map(c => c.t) : null, wait: n.wait || 0, end: !n.next && !n.choices };
+  return { id: nodeId, who: n.who, text: fill ? n.text.replace(/\{(\w+)\}/g, (m, k) => fill[k] ?? m) : n.text, choices: n.choices ? n.choices.map(c => c.t) : null, wait: n.wait || 0, end: !n.next && !n.choices };
 }

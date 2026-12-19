@@ -46,7 +46,7 @@ test('campaign: finishing the relay mission grants and changes exactly what it s
   assert.deepEqual(c.access, ['municipal-network']); assert.deepEqual(c.equipment, ['commlink']);
   assert.equal(c.mission, 'meet-harold'); assert.deepEqual(c.done, ['dark-city']);
   assert.equal(completeMission(c, 'dark-city'), null, 'and not twice');
-  assert.equal(MISSIONS['continuity'].open, true);
+  assert.equal(MISSIONS['lessons-done'].open, true, '(v21.33) the lessons end on an open stub');
 });
 
 test('campaign: a client summary never carries the hidden plot', () => {

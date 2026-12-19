@@ -15,6 +15,7 @@ import { ISO_H, IN } from '@port-meridian/shared/interiors';
 import { CONSOLE_REACH } from '@port-meridian/shared/campaign';
 import { SPEAKERS } from '@port-meridian/shared/dialogue';
 import { createRelayPuzzle, rotateRelayTile, relayCircuitComplete, relayPoweredCells } from '@port-meridian/shared/relayPuzzle';
+import { streetName, lessonSites, cableDistance, continuityPuzzle, probeContinuity, loadPuzzle, breakerAmps, loadCheck, TERMINALS } from '@port-meridian/shared/lessons';
 import { PROP_SPEC, vehiclePropContacts, vehicleHitProp, footPropContacts, makeKnock, propPose, FENCE_SPEC, vehicleFenceContacts, vehicleHitFence, makeFenceBreak, fenceFall } from '@port-meridian/shared/props';
 import { weatherAt, fixedWeather, lightningAt, flashLevel, WEATHER_KINDS } from '@port-meridian/shared/weather';
 import { GAME_VERSION, dailySeed, normalizeCitySeed } from '@port-meridian/shared';
@@ -4501,23 +4502,7 @@ function cityStyle(S){
     pop:S?Math.round((big?60000:S.kind==='town'?9000:1200)*(.6+H(10)*.9)/10)*10:0,founded:1790+Math.floor(H(11)*130)};
   CITY_STYLE.set(key,st);if(S)CITY_STYLE.set(S.name,st);return st;
 }
-// ---- street names: generated from the road itself, the same in every tab
-const ST_WORDS=['OAK','ELM','MAPLE','CEDAR','BIRCH','WILLOW','ASH','PINE','HAZEL','LINDEN','CHESTNUT','LAUREL','ALDER','JUNIPER','MAGNOLIA','SPRUCE','HICKORY','POPLAR','HARBOR','MILL','MARKET','CHURCH','BRIDGE','CANAL','LAKE','RIVER','ORCHARD','MEADOW','QUARRY','FERRY','BEACON','LANTERN','SUMMIT','VALLEY','GROVE','STATION','UNION','FOUNDRY','WHARF','SPRING','GARDEN','HIGHLAND','PROSPECT','LIBERTY','SHERIDAN','ASHFORD','KESTREL','WREN','FALCON','HERON','SPARROW','CRANE','OSPREY','LARK','CLOVER','THISTLE','HEATHER','FERN','IVY','HOLLY','ROSE','DAISY','PRIMROSE','BRAMBLE'];
-const DT_AVES=['MAIN','MARKET','BROAD','HIGH','FRONT','STATE','CENTRAL','COURT','FEDERAL','WATER','EXCHANGE','CIVIC'];
-const ORD=n=>n+(n%100>10&&n%100<14?'TH':['TH','ST','ND','RD','TH','TH','TH','TH','TH','TH'][n%10]);
-function streetName(r){
-  if(!r)return'';if(r._sn!==undefined)return r._sn;
-  if(r.name)return r._sn=r.name;
-  const a=r.pts[0],b=r.pts[r.pts.length-1],dx=b.x-a.x,dy=b.y-a.y,vert=Math.abs(dy)>Math.abs(dx)*3,horz=Math.abs(dx)>Math.abs(dy)*3;
-  if(r.grid||r.kind==='avenue'||r.kind==='boulevard'){   // grid lines: one name the length of the line
-    const line=vert?Math.round((a.x+b.x)/2/330):Math.round((a.y+b.y)/2/330),hs=hash3(line,vert?1:2,9191);
-    if(r.grid)return r._sn=vert?DT_AVES[Math.floor(hs*DT_AVES.length)]+' ST':ORD(1+((line%14)+14)%14)+' ST';
-    if(vert||horz)return r._sn=(vert?ORD(1+((Math.round((a.x+b.x)/2/2400)%40)+40)%40)+' AVE':ST_WORDS[Math.floor(hs*ST_WORDS.length)]+(r.kind==='boulevard'?' BLVD':' AVE'));
-  }
-  const m=r.pts[r.pts.length>>1],hs=hash3(Math.round(m.x/40),Math.round(m.y/40),8383),w=ST_WORDS[Math.floor(hs*ST_WORDS.length)];
-  const suf=r.ring?'CT':r.wantCul?(hash3(hs*1e6|0,1,3)<.5?'CT':'CL'):r.kind==='bypass'?'PKWY':r.kind==='avenue'?'AVE':r.kind==='boulevard'?'BLVD':['ST','RD','LN','DR','WAY','PL','ST','RD'][Math.floor(hash3(hs*1e6|0,2,3)*8)];
-  return r._sn=w+' '+suf;
-}
+// ---- street names: generated from the road itself, the same in every tab (since v21.33 in shared lessons.js, imported above)
 // ---- placing them: per unit, from its roads and junctions
 // ---- interstate signs: a reassurance shield after each end of a stretch, and at each exit a green
 // guide sign ahead of the off-ramp, an EXIT sign in the gore, a stop sign where the off-ramp meets
@@ -5435,7 +5420,8 @@ function drawObjects(c) {
     doorClose();
   }
   for (const p of peds) { if (p.hidden) continue; const d2 = dist2(p.x, p.y); if (inFrustum(p.x, p.y, 20) && d2 < 3000 * 3000) drawPerson(p, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
-  if (haroldPed) { const d2 = dist2(haroldPed.x, haroldPed.y); if (inFrustum(haroldPed.x, haroldPed.y, 20) && d2 < 3000 * 3000) drawPerson(haroldPed, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
+  if (scenePed) { const d2 = dist2(scenePed.x, scenePed.y); if (inFrustum(scenePed.x, scenePed.y, 20) && d2 < 3000 * 3000) drawPerson(scenePed, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
+  drawLessonSites(c, night);
   for (const p of ambient) { if (p.hidden) continue; const d2 = dist2(p.x, p.y); if (d2 < 1200 * 1200 && inFrustum(p.x, p.y, 20)) drawPerson(p, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
   for (const p of stagePeople) { const d2 = dist2(p.x, p.y); drawPerson(p, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
   // (v18) you getting in or out: watch for the change, and draw that figure in place of the walking one
@@ -5793,7 +5779,7 @@ let rideCam=null,sceneCam=null;
 // (v21.32) the scene camera: pulled out past you on the side away from Harold and turned 35 degrees to whichever side is
 // clear of buildings, looking just past you toward him, so he is seen running up; closer once you are talking
 function sceneCamPose(){
-  const H=haroldPed,gz=me.z??groundZ(me.x,me.y),dx=H.x-me.x,dy=H.y-me.y,d=Math.hypot(dx,dy)||1,hx=dx/d,hy=dy/d,talk=haroldMode==='talk';
+  const H=scenePed,gz=me.z??groundZ(me.x,me.y),dx=H.x-me.x,dy=H.y-me.y,d=Math.hypot(dx,dy)||1,hx=dx/d,hy=dy/d,talk=sceneMode==='talk';
   const dist=talk?100:170,ht=talk?32:58,lead=Math.min(d*.4,talk?20:60),focus={x:me.x+hx*lead,y:me.y+hy*lead,z:gz+(talk?12:10)};
   let best=null;
   for(const side of[1,-1,2,-2]){const t=Math.atan2(-hy,-hx)+side*.61,x=me.x+Math.cos(t)*dist,y=me.y+Math.sin(t)*dist,z=Math.max(gz+ht,groundZ(x,y)+12);
@@ -6523,6 +6509,12 @@ function objectiveHTML() {
       const c = me.inside.I && me.inside.I.utilityCloset;
       return c ? `<b>${esc(C.title)}</b>&nbsp;&nbsp; The relay cabinet is in a back room · ${Math.round(Math.hypot(me.ix - c.interaction.x, me.iy - c.interaction.y) * WORLD_TO_METERS)} m` : `<b>${esc(C.title)}</b>&nbsp;&nbsp; ${esc(C.hint)}`;
     }
+    const cab = lessonCabinetNear();
+    if (cab) return `<b>${esc(C.title)}</b>&nbsp;&nbsp; <b>E: open the street cabinet</b>`;
+    if (C.cable !== undefined) {   // (v21.33) past the substation fence: the commlink's meter over the buried cable
+      const k = cableStrength(C.cable), n = Math.round(k * 10);
+      return `<b>${esc(C.title)}</b>&nbsp;&nbsp; CABLE <span class="cablebar">${'▮'.repeat(n)}${'▯'.repeat(10 - n)}</span> · ${k > .85 ? 'right over it' : k > .4 ? 'close' : k > 0 ? 'faint' : 'no signal: back to the last marker'} · follow the orange markers`;
+    }
     return `<b>${esc(C.title)}</b>&nbsp;&nbsp; ${esc(C.hint)}${T ? ` · ${m(T.x, T.y)} m` : ''}`;
   }
   return '<b>FREE ROAM</b>&nbsp;&nbsp; Grab a car (E) · J opens the journal · Q pings · Enter chats';
@@ -6552,7 +6544,7 @@ function updateHUD(dt) {
     else { setText('vehName', 'ON FOOT'); setText('vehSub', 'PEDESTRIAN · EXPLORE'); }
   }
   setHTML('objective', objectiveHTML());
-  updateScene(dt);
+  updateScene(dt); updateCableHum(dt);
   { const G = status.campaign && status.campaign.grid, tgt = G ? clamp(G.light * 3, 0, 1) : 1; gridK += (tgt - gridK) * Math.min(1, dt * 1.5);   // the city's lights come up over a second or two
    // the grid chip: how dark the city is
     $('gridChip').classList.toggle('show', !!G); if (G) { setText('gridLabel', G.label); setText('gridLease', leaseText(status.campaign.lease)); $('gridLease').classList.toggle('low', !!status.campaign.lease && status.campaign.lease.left < status.campaign.lease.total / 12); $('gridChip').dataset.level = G.light < .05 ? 'dark' : G.light < 1 ? 'part' : 'full'; } }
@@ -6843,13 +6835,95 @@ function sendAction(msg) {
   }
 }
 // ===========================================================================
+// LESSON SITES (v21.33) — the substation, the two street cabinets and the buried cable's markers, where
+// lessons.js says they are (worked out from the spawn town, the same in the sim). Drawn each frame near the
+// camera: a few dozen boxes.
+// ===========================================================================
+let lessonS = null;
+function lessonSitesReady() { if (!lessonS && W.relaySite()) lessonS = lessonSites(); return lessonS; }
+const cableStrength = d => clamp(1 - (d - 25) / 375, 0, 1);   // full within 2.5 m of the cable, nothing past 40 m
+function lessonCabinetNear() {
+  const C = status.campaign, S = lessonSitesReady(); if (!C || !S || me.inside || currentVehicle) return null;
+  const c = C.mission === 'continuity-trace' ? S.cabinets.residential : C.mission === 'resistance-load' ? S.cabinets.commerce : null;
+  return c && Math.hypot(me.x - c.x, me.y - c.y) <= 30 ? c : null;
+}
+function drawCabinet(q, live, night) {
+  const g = groundZ(q.x, q.y);
+  worldBox(q, q.a, 6, 14, g, g + 15, '#3d6a4b', '#335a40');
+  worldBox(at(q, q.a, 3.1), q.a, .4, 12.4, g + 1.5, g + 13.5, '#46795a');   // the doors
+  worldBox(at(q, q.a, 3.4, -4), q.a, .5, 1, g + 7, g + 9, '#c8ccd0');       // the handle
+  worldBox(at(q, q.a, 3.2, 3), q.a, .3, 4, g + 10.5, g + 12.5, '#e6d24a');  // the warning label
+  if (live) { emitLevel = 200; worldBox(at(q, q.a, 3.4, 5), q.a, .4, 1.2, g + 13, g + 14, (nowS() % 1.2) < .6 ? '#ffb23e' : '#5a3a10'); emitLevel = 0; }
+}
+function drawSubstation(S, night) {
+  const B = S.substation, g = groundZ(B.cx, B.cy), x0 = B.x + 4, y0 = B.y + 4, x1 = B.x + B.w - 4, y1 = B.y + B.h - 4;
+  fp([{ x: x0, y: y0, z: g + 1.5 }, { x: x1, y: y0, z: g + 1.5 }, { x: x1, y: y1, z: g + 1.5 }, { x: x0, y: y1, z: g + 1.5 }], '#77736b');   // gravel
+  // the chain-link fence: posts, a top rail and see-through mesh, with a gap for the gate on the street side
+  const G = B.gate, gx = clamp(G ? G.x : B.cx, x0, x1), gy = clamp(G ? G.y : B.cy, y0, y1);
+  const sides = [[x0, y0, x1, y0], [x1, y0, x1, y1], [x1, y1, x0, y1], [x0, y1, x0, y0]];
+  for (const [ax, ay, bx, by] of sides) {
+    const L = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.round(L / 30)), ux = (bx - ax) / L, uy = (by - ay) / L, ang = Math.atan2(uy, ux);
+    for (let i = 0; i < n; i++) {
+      const sx = ax + ux * L * i / n, sy = ay + uy * L * i / n, ex = ax + ux * L * (i + 1) / n, ey = ay + uy * L * (i + 1) / n, mx = (sx + ex) / 2, my = (sy + ey) / 2;
+      worldBox({ x: sx, y: sy }, ang, 1.2, 1.2, g, g + 24, '#8c9196');
+      if (Math.hypot(mx - gx, my - gy) < 22) continue;   // the gate
+      worldBox({ x: mx, y: my }, ang, L / n, .6, g + 23, g + 24, '#8c9196');
+      fp([{ x: sx, y: sy, z: g + 1 }, { x: ex, y: ey, z: g + 1 }, { x: ex, y: ey, z: g + 23 }, { x: sx, y: sy, z: g + 23 }], 'rgba(150,156,162,.28)');
+    }
+    // a warning sign on each side
+    worldBox({ x: (ax + bx) / 2 - uy * .8, y: (ay + by) / 2 + ux * .8 }, ang, 7, .4, g + 12, g + 18, '#e6d24a');
+  }
+  // two transformers with radiator fins and bushings, a steel gantry, and the control hut
+  const T = [[B.cx - B.w * .18, B.cy - B.h * .08], [B.cx + B.w * .12, B.cy - B.h * .08]];
+  for (const [tx, ty] of T) {
+    const p = { x: tx, y: ty };
+    worldBox(p, 0, 20, 15, g, g + 2, '#9a9892');
+    worldBox(p, 0, 17, 12, g + 2, g + 21, '#7b8879', '#6a7668');
+    for (const o of [-6, -2, 2, 6]) { worldBox({ x: tx + o, y: ty - 7.6 }, 0, 1, 3, g + 4, g + 18, '#6f7b6d'); worldBox({ x: tx + o, y: ty + 7.6 }, 0, 1, 3, g + 4, g + 18, '#6f7b6d'); }
+    for (const o of [-5, 0, 5]) { worldBox({ x: tx + o, y: ty }, 0, 1.6, 1.6, g + 21, g + 29, '#8a4f32'); worldBox({ x: tx + o, y: ty }, 0, 2.4, 2.4, g + 29, g + 30, '#c9c9c4'); }
+  }
+  const gxA = B.cx + B.w * .32;
+  for (const o of [-1, 1]) worldBox({ x: gxA, y: B.cy + o * B.h * .3 }, 0, 2, 2, g, g + 46, '#8b9096');
+  worldBox({ x: gxA, y: B.cy }, Math.PI / 2, B.h * .6 + 2, 2, g + 42, g + 45, '#8b9096');
+  for (const o of [-.15, 0, .15]) worldBox({ x: gxA, y: B.cy + o * B.h }, 0, 1.4, 1.4, g + 34, g + 42, '#8a4f32');
+  const hut = { x: B.cx - B.w * .2, y: B.cy + B.h * .3 };
+  worldBox(hut, 0, 34, 20, g, g + 26, '#b5ae9f', '#55585b');
+  worldBox({ x: hut.x, y: hut.y - 10.2 }, 0, 8, .4, g, g + 20, '#59626b');   // the door
+  if (night) { emitLevel = 220; worldBox({ x: hut.x, y: hut.y - 10.6 }, 0, 3, 1, g + 21, g + 22.5, '#ffe2a0'); emitLevel = 0; }
+}
+function drawLessonSites(c, night) {
+  const S = lessonSitesReady(); if (!S) return;
+  const near = (x, y, r) => Math.abs(x - c.x) < r && Math.abs(y - c.y) < r && inFrustum(x, y, 60);
+  if (S.substation && near(S.substation.cx, S.substation.cy, 2600)) drawSubstation(S, night);
+  const M = status.campaign && status.campaign.mission;
+  for (const [k, q] of Object.entries(S.cabinets)) if (q && near(q.x, q.y, 1800)) drawCabinet(q, (k === 'residential' && M === 'continuity-trace') || (k === 'commerce' && M === 'resistance-load'), night);
+  for (const q of S.markers || []) if (near(q.x, q.y, 1500)) {
+    const g = groundZ(q.x, q.y);
+    worldBox(q, q.a, 1.6, 1.6, g, g + 9, '#e8e4da');
+    if (night) emitLevel = 90; worldBox(q, q.a, 1.9, 1.9, g + 9, g + 11.5, '#ff7a1a'); emitLevel = 0;
+  }
+}
+// the commlink's hum over the cable: a tick that comes faster as the signal rises
+let cableTickT = 0;
+function updateCableHum(dt) {
+  const C = status.campaign; if (!C || C.cable === undefined) return;
+  const k = cableStrength(C.cable); if (k <= 0) return;
+  if ((cableTickT -= dt) <= 0) { cableTickT = 1.4 - k * 1.15; sfx.beep(false); }
+}
+// ===========================================================================
 // CONVERSATIONS (v21.2) — the sim owns the script; this draws whichever node it is on (status.scene),
 // types it out, and sends back the choice. Also Harold on the street, and the light wave.
 // ===========================================================================
 let dlg = null;   // { node, chars }
-let haroldPed = null, haroldMode = null, waveU = null, waveKOut = 0, waveSeen = false;
+let scenePed = null, sceneMode = null, waveU = null, waveKOut = 0, waveSeen = false;
 // (v21.32) Harold running up or talking: you stand still and the scene camera frames the two of you
-function sceneOn() { return !!haroldPed && (haroldMode === 'run' || haroldMode === 'talk') && !currentVehicle; }
+// (v21.33) how each scene's person looks (`ri` seeds the outfit)
+const ACTOR_LOOK = {
+  harold: { ri: 9171, shirt: '#ff7a1a', pants: '#232a36', skin: '#c9946c', hair: '#b8bcc6' },
+  farad: { ri: 9244, shirt: '#3f9e5a', pants: '#2a2f38', skin: '#8d5a3b', hair: '#1c1612', longHair: true },
+  ohm: { ri: 9310, shirt: '#3d5fa8', pants: '#3a3226', skin: '#d6a47e', hair: '#5a4632', longHair: false }
+};
+function sceneOn() { return !!scenePed && (sceneMode === 'run' || sceneMode === 'talk') && !currentVehicle; }
 function dialogShow(node) {
   const sp = SPEAKERS[node.who] || SPEAKERS.sys, el = $('dialog');
   dlg = { node, chars: 0, tick: 0 }; keys = Object.create(null); dragging = false;
@@ -6891,15 +6965,16 @@ function updateScene(dt) {
     if (was < len) { dlg.chars = Math.min(len, was + dt * 62); const k = Math.floor(dlg.chars); if (k !== Math.floor(was)) { $('dlgText').textContent = n.text.slice(0, k); if (k % 3 === 0 && n.who !== 'sys') sfx.blip(); } }
     else if (n.choices && $('dlgChoices').style.display === 'none') $('dlgChoices').style.display = 'flex';
   }
-  // Harold, from the sim's actor list
-  const A = (status.actors || []).find(a => a.id === 'harold');
+  // the person in the scene (Harold, or since v21.33 an Electron at their door), from the sim's actor list
+  const A = (status.actors || [])[0];
   if (A) {
-    if (!haroldPed) haroldPed = { ri: 9171, x: A.x, y: A.y, a: A.a, phase: 0, speed: 0, panic: 0, down: 0, shirt: '#ff7a1a', pants: '#232a36', skin: '#c9946c', hair: '#b8bcc6' };
-    const dx = A.x - haroldPed.x, dy = A.y - haroldPed.y, d = Math.hypot(dx, dy);
-    if (d > 400) { haroldPed.x = A.x; haroldPed.y = A.y; } else { const k = Math.min(1, dt * 12); haroldPed.x += dx * k; haroldPed.y += dy * k; }
-    let da = A.a - haroldPed.a; da = Math.atan2(Math.sin(da), Math.cos(da)); haroldPed.a += da * Math.min(1, dt * 10);
-    haroldPed.speed = A.sp || 0; haroldPed.phase += dt * strideRate(haroldPed.speed); haroldMode = A.m || null;
-  } else { haroldPed = null; haroldMode = null; }
+    if (scenePed && scenePed.who !== A.id) scenePed = null;
+    if (!scenePed) scenePed = { who: A.id, x: A.x, y: A.y, a: A.a, phase: 0, speed: 0, panic: 0, down: 0, ...(ACTOR_LOOK[A.id] || ACTOR_LOOK.harold) };
+    const dx = A.x - scenePed.x, dy = A.y - scenePed.y, d = Math.hypot(dx, dy);
+    if (d > 400) { scenePed.x = A.x; scenePed.y = A.y; } else { const k = Math.min(1, dt * 12); scenePed.x += dx * k; scenePed.y += dy * k; }
+    let da = A.a - scenePed.a; da = Math.atan2(Math.sin(da), Math.cos(da)); scenePed.a += da * Math.min(1, dt * 10);
+    scenePed.speed = A.sp || 0; scenePed.phase += dt * strideRate(scenePed.speed); sceneMode = A.m || null;
+  } else { scenePed = null; sceneMode = null; }
   // the light wave: the lights snap to "on" at the source and the shader keeps the rest of the city dark until the front passes
   const Wv = status.campaign && status.campaign.wave;
   if (Wv) { if (!waveSeen) { waveSeen = true; waveKOut = gridK; gridK = 1; } waveU = [Wv.x, Wv.y, Wv.age * Wv.speed * (1 + Wv.age / 6), waveKOut]; }
@@ -6911,13 +6986,103 @@ function updateScene(dt) {
 // ===========================================================================
 let consoleUI = null;   // { id, puzzle, rot[], sel, awaiting }
 const CON_TILE = 64, CON_DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+const CONSOLE_TEXT = {
+  relay: ['MUNICIPAL RELAY · CABINET 4', 'Turn the couplers (click or Space) until the feed on the left reaches the output on the right.'],
+  continuity: ['RESIDENTIAL FEEDER · STREET CABINET', 'Click two terminals to test between them: a beep means every link between them is whole. Then click the open link to replace it.'],
+  resistance: ['COMMERCIAL FEEDER · STREET CABINET', 'Click a breaker on each shop\'s row (or arrows and 1 to 3) until no breaker is over its rating. Amps = 240 V ÷ the load\'s resistance.']
+};
 function openConsole(m) {
-  if (m.id !== 'relay' || consoleUI) return;
+  if (consoleUI) return;
+  if (m.id === 'continuity' || m.id === 'resistance') return openLessonPanel(m);
+  if (m.id !== 'relay') return;
+  consoleHead('relay');
   const puzzle = createRelayPuzzle(m.seed, m.key);
   consoleUI = { id: m.id, puzzle, rot: puzzle.tiles.map(t => t.rotation), sel: puzzle.start[1] * puzzle.size + 1, awaiting: false };
   keys = Object.create(null); dragging = false;
   $('consoleOverlay').classList.remove('hidden'); if (document.pointerLockElement) document.exitPointerLock?.();
   drawConsole();
+}
+function consoleHead(id) { const T = CONSOLE_TEXT[id]; $('consoleOverlay').querySelector('.consolehead b').textContent = T[0]; $('consoleSub').textContent = T[1]; $('consoleOverlay').setAttribute('aria-label', T[0]); }
+// (v21.33) the lesson panels. Continuity: 8 terminals and the 7 links between them, one open; you pick two terminals
+// to test (`pick`), and a link to replace. Resistance: each shop's load on one of three breakers.
+function openLessonPanel(m) {
+  consoleHead(m.id);
+  const C = consoleUI = { id: m.id, awaiting: false, sel: 0 };
+  if (m.id === 'continuity') { C.puzzle = continuityPuzzle(m.seed); C.pick = -1; C.log = []; }
+  else { C.puzzle = loadPuzzle(m.seed); C.assign = C.puzzle.start.slice(); }
+  keys = Object.create(null); dragging = false;
+  $('consoleOverlay').classList.remove('hidden'); if (document.pointerLockElement) document.exitPointerLock?.();
+  drawConsole();
+}
+const CT_X = i => 28 + i * 56, CT_Y = 150;   // continuity: terminal i's place on the canvas
+function lessonAct(i) {   // continuity: items alternate terminal (even) and link (odd); resistance: i = load * 3 + breaker
+  const C = consoleUI; if (!C || C.awaiting || C.done) return;
+  C.fault = null;
+  if (C.id === 'continuity') {
+    if (i % 2 === 0) {
+      const t = i / 2;
+      if (C.pick < 0 || C.pick === t) { C.pick = C.pick === t ? -1 : t; sfx.blip(); }
+      else { const a = Math.min(C.pick, t), b = Math.max(C.pick, t), ok = probeContinuity(C.puzzle, a, b); C.log.unshift({ a, b, ok }); C.log.length = Math.min(C.log.length, 6); C.pick = -1; sfx.beep(ok); }
+    } else { C.awaiting = true; C.tried = (i - 1) / 2; sendAction({ t: 'console', id: C.id, rot: [(i - 1) / 2] }); }
+  } else {
+    const L = Math.floor(i / 3), b = i % 3; C.assign[L] = b; C.sel = i; sfx.beep(false);
+    if (loadCheck(C.puzzle, C.assign)) { C.awaiting = true; sendAction({ t: 'console', id: C.id, rot: C.assign.slice() }); }
+  }
+  drawConsole();
+}
+function lessonKey(code) {
+  const C = consoleUI;
+  if (C.id === 'continuity') {
+    if (code === 'ArrowLeft' || code === 'KeyA') C.sel = Math.max(0, C.sel - 1); else if (code === 'ArrowRight' || code === 'KeyD') C.sel = Math.min(TERMINALS * 2 - 2, C.sel + 1);
+    else if (code === 'Space' || code === 'Enter') { lessonAct(C.sel); return; } else return;
+  } else {
+    const n = C.puzzle.loads.length; let L = Math.floor(C.sel / 3), b = C.sel % 3;
+    if (code === 'ArrowUp' || code === 'KeyW') L = Math.max(0, L - 1); else if (code === 'ArrowDown' || code === 'KeyS') L = Math.min(n - 1, L + 1);
+    else if (code === 'ArrowLeft' || code === 'KeyA') b = Math.max(0, b - 1); else if (code === 'ArrowRight' || code === 'KeyD') b = Math.min(2, b + 1);
+    else if (/^Digit[1-3]$/.test(code)) { lessonAct(L * 3 + (+code.slice(5) - 1)); return; }
+    else if (code === 'Space' || code === 'Enter') { lessonAct(L * 3 + b); return; } else return;
+    C.sel = L * 3 + b;
+  }
+  drawConsole();
+}
+function drawLessonPanel(g, cv) {
+  const C = consoleUI, P = C.puzzle, W2 = cv.width;
+  g.font = '600 15px ui-monospace, monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  if (C.id === 'continuity') {
+    for (let k = 0; k < TERMINALS - 1; k++) {   // the links all look the same: only the tester tells
+      const x0 = CT_X(k), x1 = CT_X(k + 1), sel = C.sel === k * 2 + 1, fixed = C.done && k === P.broken;
+      g.strokeStyle = fixed ? '#39ff9c' : sel ? '#ff2bd6' : '#4a3d78'; g.lineWidth = sel ? 8 : 6; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(x0 + 12, CT_Y); g.lineTo(x1 - 12, CT_Y); g.stroke();
+      g.fillStyle = '#7f8db8'; g.fillText(`L${k + 1}`, (x0 + x1) / 2, CT_Y + 26);
+    }
+    for (let t = 0; t < TERMINALS; t++) {
+      const x = CT_X(t), sel = C.sel === t * 2, pk = C.pick === t;
+      g.fillStyle = pk ? '#ffb23e' : '#0d1020'; g.strokeStyle = sel ? '#ff2bd6' : '#19f3ff'; g.lineWidth = sel ? 3 : 2;
+      g.beginPath(); g.arc(x, CT_Y, 12, 0, 7); g.fill(); g.stroke();
+      g.fillStyle = pk ? '#04050c' : '#e6fdff'; g.fillText(P.terminals[t], x, CT_Y - 30);
+    }
+    g.textAlign = 'left'; g.fillStyle = '#7f8db8'; g.fillText(C.pick >= 0 ? `PROBE ON ${P.terminals[C.pick]} · pick the second terminal` : 'TESTER · pick two terminals', 20, 230);
+    C.log.forEach((L, i) => { g.fillStyle = L.ok ? '#39ff9c' : '#ff6a8a'; g.fillText(`${P.terminals[L.a]} – ${P.terminals[L.b]}   ${L.ok ? 'BEEP · whole' : 'silent · open between them'}`, 20, 262 + i * 26); });
+    return;
+  }
+  const amps = breakerAmps(P, C.assign);
+  for (let b = 0; b < 3; b++) {   // the breakers: load against rating
+    const x = 190 + b * 90, over = amps[b] > P.ratings[b] + 1e-9, k = Math.min(1.4, amps[b] / P.ratings[b]);
+    g.fillStyle = '#0d1020'; g.fillRect(x - 36, 20, 72, 92);
+    g.fillStyle = over ? '#ff2bd6' : k > .85 ? '#ffb23e' : '#19f3ff'; g.fillRect(x - 30, 106 - 80 * Math.min(1, k), 60, 80 * Math.min(1, k));
+    g.fillStyle = '#e6fdff'; g.fillText(`B${b + 1}`, x, 10); g.fillText(`${Math.round(amps[b] * 10) / 10} / ${P.ratings[b]} A`, x, 124);
+  }
+  P.loads.forEach((L, i) => {
+    const y = 160 + i * 46;
+    g.textAlign = 'left'; g.font = '600 13px ui-monospace, monospace'; g.fillStyle = '#e6fdff'; g.fillText(L.name, 8, y - 4); g.fillStyle = '#7f8db8'; g.fillText(`${L.ohm} Ω · ${L.amps} A`, 8, y + 12);
+    g.textAlign = 'center'; g.font = '600 15px ui-monospace, monospace';
+    for (let b = 0; b < 3; b++) {
+      const x = 190 + b * 90, on = C.assign[i] === b, sel = C.sel === i * 3 + b;
+      g.fillStyle = on ? '#19f3ff' : '#0d1020'; g.strokeStyle = sel ? '#ff2bd6' : 'rgba(25,243,255,.25)'; g.lineWidth = sel ? 3 : 1.5;
+      g.beginPath(); g.roundRect(x - 34, y - 14, 68, 30, 6); g.fill(); g.stroke();
+      g.fillStyle = on ? '#04050c' : '#4a5a80'; g.fillText(on ? 'ON' : `B${b + 1}`, x, y + 1);
+    }
+  });
 }
 function closeConsole() { consoleUI = null; $('consoleOverlay').classList.add('hidden'); }
 function consoleResult(m) {
@@ -6936,6 +7101,7 @@ function turnTile(i) {
 function consoleKey(code) {
   const C = consoleUI, n = C.puzzle.size;
   if (code === 'Escape' || code === 'KeyE') { closeConsole(); return; }
+  if (C.id !== 'relay') { lessonKey(code); return; }
   let x = C.sel % n, y = Math.floor(C.sel / n);
   if (code === 'ArrowLeft' || code === 'KeyA') x = Math.max(0, x - 1); else if (code === 'ArrowRight' || code === 'KeyD') x = Math.min(n - 1, x + 1);
   else if (code === 'ArrowUp' || code === 'KeyW') y = Math.max(0, y - 1); else if (code === 'ArrowDown' || code === 'KeyS') y = Math.min(n - 1, y + 1);
@@ -6945,6 +7111,14 @@ function consoleKey(code) {
 }
 function drawConsole() {
   const C = consoleUI; if (!C) return;
+  if (C.id !== 'relay') {
+    const cv = $('consoleCanvas'), g = cv.getContext('2d');
+    g.clearRect(0, 0, cv.width, cv.height); g.fillStyle = '#04050c'; g.fillRect(0, 0, cv.width, cv.height);
+    drawLessonPanel(g, cv);
+    const feed = $('consoleFeed'), ok = C.done; feed.classList.toggle('live', !!ok);
+    feed.textContent = ok ? (C.id === 'continuity' ? 'LINK REPLACED · FEEDER CONTINUOUS' : 'LOAD SHARED · ALL BREAKERS IN RATING') : C.awaiting ? 'VERIFYING…' : C.fault || (C.id === 'continuity' ? 'FEEDER OPEN' : 'OVERLOAD');
+    return;
+  }
   const cv = $('consoleCanvas'), g = cv.getContext('2d'), P = C.puzzle, n = P.size, T = CON_TILE;
   const live = relayPoweredCells(P, C.rot), ok = C.done || (relayCircuitComplete(P, C.rot));
   g.clearRect(0, 0, cv.width, cv.height); g.fillStyle = '#04050c'; g.fillRect(0, 0, cv.width, cv.height);
@@ -6968,6 +7142,18 @@ function drawConsole() {
 }
 $('consoleCanvas').addEventListener('pointerdown', e => {
   const C = consoleUI; if (!C) return;
+  if (C.id !== 'relay') {   // (v21.33) the lesson panels, in canvas pixels
+    const r = e.currentTarget.getBoundingClientRect(), cv = e.currentTarget, x = (e.clientX - r.left) / r.width * cv.width, y = (e.clientY - r.top) / r.height * cv.height;
+    if (C.id === 'continuity') {
+      if (Math.abs(y - CT_Y) > 26) return;
+      for (let t = 0; t < TERMINALS; t++) if (Math.abs(x - CT_X(t)) < 16) { C.sel = t * 2; lessonAct(t * 2); return; }
+      for (let k = 0; k < TERMINALS - 1; k++) if (x > CT_X(k) + 16 && x < CT_X(k + 1) - 16) { C.sel = k * 2 + 1; lessonAct(k * 2 + 1); return; }
+    } else {
+      const i = Math.round((y - 160) / 46), b = Math.round((x - 190) / 90);
+      if (i >= 0 && i < C.puzzle.loads.length && b >= 0 && b < 3 && Math.abs(x - 190 - b * 90) < 36 && Math.abs(y - 160 - i * 46) < 18) lessonAct(i * 3 + b);
+    }
+    return;
+  }
   const r = e.currentTarget.getBoundingClientRect(), n = C.puzzle.size, x = Math.floor((e.clientX - r.left) / r.width * n), y = Math.floor((e.clientY - r.top) / r.height * n);
   if (x >= 0 && y >= 0 && x < n && y < n) turnTile(y * n + x);
 });
@@ -7465,5 +7651,5 @@ window.__pm = { meshCheck: bldMeshCheck, meshAudit: bldMeshAudit, meshRewire: ()
   // v21.22, which draw a triangle with hidden corners as a sheet (since v21.22 such a triangle is dropped)
   get sunShadows() { return sunShadowsOn; }, set sunShadows(v) { sunShadowsOn = !!v; }, get shadowMap() { return GLR ? GLR.shadowDebug : 0; }, set shadowMap(v) { if (GLR) GLR.shadowDebug = v; }, get shadowInfo() { return GLR ? { ...GLR.shadowInfo, centres: SHK.n } : null; },
   get localLights() { return localLightsOn; }, set localLights(v) { localLightsOn = !!v; }, get lightGrid() { return lightGridDbg; }, set lightGrid(v) { lightGridDbg = +v || 0; }, get lights() { return LL_LIST.length; }, get glowColours() { return [...GLOW_COL]; }, get lightData() { return { list: LL_LIST.slice(), out: { n: LL_OUT.n, ox: LL_OUT.ox, oy: LL_OUT.oy, ll: Array.from(LL_OUT.ll), grid: Array.from(LL_OUT.grid) } }; },
-  get objDebug() { return GLR ? GLR.objDebug : 0; }, set objDebug(v) { if (GLR) GLR.objDebug = v; }, get paused() { return paused; }, get bldTodo() { return bldTodo; }, get deep() { return deepOn; }, set deep(v) { deepOn = !!v; for (const L of BLD_UNITS.values()) for (const C of L) bldDrop(C); }, get groundDetail() { return GLR.groundDetail; }, set groundDetail(v) { GLR.groundDetail = v; }, get wallDetail() { return GLR.wallDetail; }, set wallDetail(v) { GLR.wallDetail = v; }, get wallJoints() { return GLR.wallJoints; }, set wallJoints(v) { GLR.wallJoints = v; }, get consoleUI() { return consoleUI; }, get waveU() { return waveU; }, get haroldPed() { return haroldPed; }, turnTile, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR.postInfo; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, set meshes(v) { groundMeshes = !!v; }, set farInst(v) { farInst = !!v; }, set treeInst(v) { treeInst = !!v; }, set bldMeshes(v) { bldMeshes = !!v; }, get propMeshes() { return propMeshes; }, set propMeshes(v) { propMeshes = !!v; }, get pixelLight() { return pixelLight; }, set pixelLight(v) { pixelLight = !!v; lightKey = ''; }, get propGPU() { let chunks = 0, done = 0, bytes = 0, tris = 0; for (const L of PROP_UNITS.values()) for (const C of L) { chunks++; for (const B of [C.near, C.far]) if (B && B.done) { done++; for (const M of [B.ground, B.solid]) if (M) { bytes += M.bytes; tris += (M.opaque + M.trans) / 3; } } } return { chunks, done, pending: propTodo, mb: +(bytes / 1048576).toFixed(1), tris, drawn: GLR ? GLR.propInfo.drawn : 0, hidden: GLR ? GLR.propInfo.hidden : 0 }; }, get models() { return modelsOn; }, set models(v) { modelsOn = !!v; }, get peopleModels() { return peopleOn; }, set peopleModels(v) { peopleOn = !!v; }, get stagePeople() { return stagePeople; }, set stagePeople(v) { stagePeople = Array.isArray(v) ? v : []; }, get people() { return { files: Object.keys(PEOPLE), notes: PEOPLE_NOTES.slice(), drawn: GLR ? GLR.personInfo.drawn : 0 }; }, set door(v) { doorHold = +v || 0; }, get farModels() { return farModels; }, set farModels(v) { farModels = !!v; }, get modelInfo() { return { loaded: Object.keys(MODELS).filter(t => MODELS[t].gpu), far: Object.keys(MODELS).filter(t => MODELS[t].far && MODELS[t].far.gpu), notes: MODEL_NOTES, ...GLR.modelInfo }; }, get bldGPU() { let chunks = 0, far = 0, near = 0, bytes = 0; for (const L of BLD_UNITS.values()) for (const C of L) { chunks++; for (const k of ['far', 'near']) { const B = C[k]; if (B && B.done) { if (k === 'far') far++; else near++; if (B.mesh) bytes += B.mesh.bytes; } } } return { chunks, far, near, pending: bldTodo, mb: +(bytes / 1048576).toFixed(1) }; }, get treeGPU() { const I = GLR.treeInfo; let tiles = 0, packed = 0; for (const L of TREE_UNITS.values()) for (const T of L) { tiles++; if (T.pk) packed++; } return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, trees: I.trees, tiles, packed, pending: treeTodo }; }, get ground() { return { ...GROUND.info, buffers: GLR.meshes.n, drawn: GLR.meshes.drawn, mb: +(GLR.meshes.bytes / 1048576).toFixed(1) }; }, clearGroundWorst() { GROUND.clearWorst(); }, get farGPU() { const I = GLR.instances; return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, blocks: I.blocks, records: FAR_GPU.size }; }, loseContext() { GLR.loseContext(); }, get gfxLost() { return gfxLost; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR.triangles; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return 'gpu'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
+  get objDebug() { return GLR ? GLR.objDebug : 0; }, set objDebug(v) { if (GLR) GLR.objDebug = v; }, get paused() { return paused; }, get lessons() { return lessonSitesReady(); }, get bldTodo() { return bldTodo; }, get deep() { return deepOn; }, set deep(v) { deepOn = !!v; for (const L of BLD_UNITS.values()) for (const C of L) bldDrop(C); }, get groundDetail() { return GLR.groundDetail; }, set groundDetail(v) { GLR.groundDetail = v; }, get wallDetail() { return GLR.wallDetail; }, set wallDetail(v) { GLR.wallDetail = v; }, get wallJoints() { return GLR.wallJoints; }, set wallJoints(v) { GLR.wallJoints = v; }, get consoleUI() { return consoleUI; }, get waveU() { return waveU; }, get scenePed() { return scenePed; }, turnTile, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR.postInfo; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, set meshes(v) { groundMeshes = !!v; }, set farInst(v) { farInst = !!v; }, set treeInst(v) { treeInst = !!v; }, set bldMeshes(v) { bldMeshes = !!v; }, get propMeshes() { return propMeshes; }, set propMeshes(v) { propMeshes = !!v; }, get pixelLight() { return pixelLight; }, set pixelLight(v) { pixelLight = !!v; lightKey = ''; }, get propGPU() { let chunks = 0, done = 0, bytes = 0, tris = 0; for (const L of PROP_UNITS.values()) for (const C of L) { chunks++; for (const B of [C.near, C.far]) if (B && B.done) { done++; for (const M of [B.ground, B.solid]) if (M) { bytes += M.bytes; tris += (M.opaque + M.trans) / 3; } } } return { chunks, done, pending: propTodo, mb: +(bytes / 1048576).toFixed(1), tris, drawn: GLR ? GLR.propInfo.drawn : 0, hidden: GLR ? GLR.propInfo.hidden : 0 }; }, get models() { return modelsOn; }, set models(v) { modelsOn = !!v; }, get peopleModels() { return peopleOn; }, set peopleModels(v) { peopleOn = !!v; }, get stagePeople() { return stagePeople; }, set stagePeople(v) { stagePeople = Array.isArray(v) ? v : []; }, get people() { return { files: Object.keys(PEOPLE), notes: PEOPLE_NOTES.slice(), drawn: GLR ? GLR.personInfo.drawn : 0 }; }, set door(v) { doorHold = +v || 0; }, get farModels() { return farModels; }, set farModels(v) { farModels = !!v; }, get modelInfo() { return { loaded: Object.keys(MODELS).filter(t => MODELS[t].gpu), far: Object.keys(MODELS).filter(t => MODELS[t].far && MODELS[t].far.gpu), notes: MODEL_NOTES, ...GLR.modelInfo }; }, get bldGPU() { let chunks = 0, far = 0, near = 0, bytes = 0; for (const L of BLD_UNITS.values()) for (const C of L) { chunks++; for (const k of ['far', 'near']) { const B = C[k]; if (B && B.done) { if (k === 'far') far++; else near++; if (B.mesh) bytes += B.mesh.bytes; } } } return { chunks, far, near, pending: bldTodo, mb: +(bytes / 1048576).toFixed(1) }; }, get treeGPU() { const I = GLR.treeInfo; let tiles = 0, packed = 0; for (const L of TREE_UNITS.values()) for (const T of L) { tiles++; if (T.pk) packed++; } return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, trees: I.trees, tiles, packed, pending: treeTodo }; }, get ground() { return { ...GROUND.info, buffers: GLR.meshes.n, drawn: GLR.meshes.drawn, mb: +(GLR.meshes.bytes / 1048576).toFixed(1) }; }, clearGroundWorst() { GROUND.clearWorst(); }, get farGPU() { const I = GLR.instances; return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, blocks: I.blocks, records: FAR_GPU.size }; }, loseContext() { GLR.loseContext(); }, get gfxLost() { return gfxLost; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR.triangles; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return 'gpu'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
 })();

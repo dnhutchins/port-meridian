@@ -66,7 +66,7 @@ npm run check                   # shared, client and server tests
 - **No real brands and no copyrighted characters** in names, models or art.
 - **Determinism:** nothing in `packages/shared` may depend on time, random numbers without the seed, or the order chunks are built in. The shared tests enforce this.
 
-## State at v21.32
+## State at v21.33
 
 - Protocol 46, generator 35.
 - The deployed site may run an older version than `main`; it only changes when its images are rebuilt.
@@ -88,4 +88,5 @@ npm run check                   # shared, client and server tests
 - Knocked signals (v21.30): `drawProp`'s `signal` draws the standing shape from the city's style (`p._st`), the mast arm from `signalMast` (shared with `signalOverhead`); change a signal's shape in both drawings.
 - Per-pixel light for the world (v21.31): a shaded polygon whose points carry `p.N` (a unit direction per corner) is lit per pixel: `prismW` from 6 sides (caps stay flat), `ellipsoidW` and terrain corners (`terrainN`, from the heights round the corner, so shared corners agree). Such a polygon must be given exactly `shadeN` of its face, with no factor (its colour goes up unlit). Kept meshes mark a smooth corner with normal `w` = -1 (`packMesh`); the per-frame vertex is 40 bytes with the same normal at 36. The pixel shader builds the light and surface detail on `Ns` (the smooth direction, or the face) and keeps `Nf`, the true face, for the shadow map's tests. Flat shapes are lit as before. Switch: `__pm.pixelLight`.
 - Harold's scene (v21.32): the clock starts at 21:30 (`CLOCK_START`) and stands while the campaign has no `powered` flag (`clockHeld`; the T key is refused), so the blackout is night until the power-on; the story may explain the endless night later. The power-on fires on the pause node (`n8b`), not the radio line. While Harold runs up or talks (`harold.mode`, sent as the actor's `m`), traffic within 60 m stops (`sceneHalts`), and on foot the client blocks movement and uses a scene camera (`sceneOn`, `sceneCamPose`: 17 m out away from Harold, 10 m while talking).
-- Next, per `docs/DETAIL-PLAN.md`: every detail row is built; the story comes next (lessons, then v22.0 combat).
+- Lessons 1 and 2 (v21.33, `docs/LESSONS-DESIGN.md`): Harold's scene ends with an address; Electrons (Farad, Ohm) wait at their doors (`meet` in a mission; the scene's actor is `actor`, with modes run, wait, talk, leave) and Harold calls between lessons (`call`; a dialogue with `radio: true`). The places come from `lessonSites()` in `packages/shared/src/lessons.js`, worked out once from the spawn town (derived, never listed; the client draws the substation, cabinets and cable markers from it). The panels' answers come in the console message's `rot` and only the sim checks them (`lessonSolve`). A finished lesson locks a feeder (`done.lock`, `campaign.locked`): it stays live after the lease. Street names live in lessons.js now. A dialogue line may name `{farad}` or `{ohm}` (filled by `nodeView`'s `fill`).
+- Next: v22.0, turn-based combat and lessons 3 to 5 (`lessons-done` is the open stub).
