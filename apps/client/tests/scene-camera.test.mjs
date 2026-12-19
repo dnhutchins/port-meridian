@@ -8,9 +8,9 @@ const game = readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
 const sim = readFileSync(new URL('../../../packages/shared/src/sim.js', import.meta.url), 'utf8');
 
 test('scene camera: input is blocked and the camera takes over while Harold runs up or talks, on foot', () => {
-  assert.match(game, /function sceneOn\(\) \{ return !!haroldPed && \(haroldMode === 'run' \|\| haroldMode === 'talk'\) && !currentVehicle; \}/);
+  assert.match(game, /function sceneOn\(\) \{ return !!scenePed && \(sceneMode === 'run' \|\| sceneMode === 'talk'\) && !currentVehicle; \}/);
   assert.match(game, /const inputBlocked = \(\) => [^\n]*\|\| sceneOn\(\);/);
-  assert.match(game, /haroldMode = A\.m \|\| null;/);
+  assert.match(game, /sceneMode = A\.m \|\| null;/);
   // the pose: pulled out on the side away from Harold, looking just past you toward him; closer once talking
   assert.match(game, /const dist=talk\?100:170,ht=talk\?32:58,/);
   assert.match(game, /for\(const side of\[1,-1,2,-2\]\)\{const t=Math\.atan2\(-hy,-hx\)\+side\*\.61,/);
@@ -18,7 +18,7 @@ test('scene camera: input is blocked and the camera takes over while Harold runs
   // looked at ahead of first person and the vehicle views
   const cs = game.slice(game.indexOf('function cameraState(){'));
   assert.ok(cs.indexOf('if(sceneCam)') < cs.indexOf("if(cameraMode==='first')"), 'the scene camera comes before first person');
-  assert.match(sim, /sp: Math\.round\(harold\.sp\), m: harold\.mode \}\];/);
+  assert.match(sim, /sp: Math\.round\(actor\.sp\), m: actor\.mode \}\];/, "(v21.33) the scene's actor: Harold or an Electron");
 });
 
 test('scene: traffic near the conversation halts and waits, and the night holds until the power-on', () => {

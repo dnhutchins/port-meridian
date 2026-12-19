@@ -67,3 +67,10 @@ The story resumes after the engine work (order of 2026-12-18). This is the plan 
 ### The chain of missions
 
 `meet-harold` (ends with address 1) → `continuity` (go to address 1, meet Farad) → `continuity-trace` (from the substation fence along the cable to the street cabinet; the tester) → `resistance-call` (Harold on the commlink: address 2) → `resistance` (go to address 2, meet Ohm) → `resistance-load` (the commercial cabinet; share the load) → `lessons-done` (an open stub: Harold will be in touch; v22.0).
+
+## As built (v21.33)
+
+- As proposed, with the decisions above. The places are in `lessons.js` (`lessonSites`); the missions in `campaign.js`; the scenes in `dialogue.js`; the sim's part in `sim.js` (`missionTarget`, `meetElectron`, `lessonConsoleNear`, `checkFence`, `lessonSolve`); the drawings, the cable meter and the panels in game.js (`drawLessonSites`, `objectiveHTML`, `openLessonPanel`).
+- The marker on the map points at the substation gate until you reach it (within 20 m); past the fence there is no marker, only the CABLE meter (full within 2.5 m of the cable, nothing past 40 m).
+- Harold's call comes 25 s of play after lesson 1, when you are on foot or stopped.
+- Not solid: the substation, the cabinets and the marker posts are drawn each frame and can be walked through. A later release can make them solid (`entranceParts`-style) or keep them on the GPU with the props.

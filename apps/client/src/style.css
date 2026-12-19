@@ -164,7 +164,7 @@
 @keyframes gridflick{0%,100%{opacity:1}46%{opacity:.25}48%{opacity:1}52%{opacity:.2}}
 .console{position:absolute;inset:0;z-index:30;display:grid;place-items:center;background:rgba(2,6,10,.62)}
 .console.hidden{display:none}
-.consolebox{padding:14px 16px 12px;text-align:center;border:1px solid rgba(100,228,232,.35);box-shadow:0 0 40px rgba(100,228,232,.12)}
+.consolebox{pointer-events:auto;padding:14px 16px 12px;text-align:center;border:1px solid rgba(100,228,232,.35);box-shadow:0 0 40px rgba(100,228,232,.12)}
 .consolehead{display:flex;justify-content:space-between;align-items:center;gap:20px;font-size:10px;letter-spacing:.22em;color:var(--cyan)}
 .consolesub{font-size:10.5px;color:var(--muted);margin:6px 0 10px;max-width:448px}
 #consoleCanvas{display:block;margin:0 auto;border-radius:8px;background:#06090d;cursor:pointer;max-width:min(448px,86vw);height:auto;touch-action:manipulation}

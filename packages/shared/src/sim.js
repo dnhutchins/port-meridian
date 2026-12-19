@@ -13,6 +13,7 @@ import { serviceState } from './grid.js';
 import { createCampaign, completeMission, campaignSummary, CONSOLE_REACH, MISSIONS, LEASE_DAYS, grantLease, tickLease, expireLease, hasFlag, setFlag } from './campaign.js';
 import { DIALOGUES, dialogueNode, nodeView } from './dialogue.js';
 import { createRelayPuzzle, relayCircuitComplete } from './relayPuzzle.js';
+import { lessonSites, cableDistance, continuityPuzzle, continuityCheck, loadPuzzle, loadCheck } from './lessons.js';
 import { PROP_SPEC, PROP_RESPAWN, vehiclePropContacts, vehicleHitProp, footPropContacts, makeKnock, FENCE_SPEC, FENCE_RESPAWN, vehicleFenceContacts, vehicleHitFence, makeFenceBreak } from './props.js';
 
 const { TYPES, vehicles, peds, roadPaths, MECHANICS, RACES, SIGNALS, signalState, clamp, dist, angleWrap, inRect, sampleRoad,
@@ -55,7 +56,7 @@ export function createSim(opts = {}) {
   const campaign = createCampaign(W.worldSeed(), opts.campaign);
   const grid = campaign.grid;
   const saveCampaign = () => opts.onCampaign?.(JSON.parse(JSON.stringify(campaign)));
-  let scene = null, harold = null, wave = null, leaseSaveT = 0;   // (v21.2) the conversation, Harold's body, the light wave
+  let scene = null, actor = null, wave = null, leaseSaveT = 0, callT = 0;   // (v21.2) the conversation, the body in it (Harold; v21.33 an Electron), the light wave; (v21.33) the wait for a commlink call
   let clock = CLOCK_START, elapsed = 0, vote = null, voteCooldown = 0, respawnT = 0;
 
   const toast = (P, text) => emit(P.id, { t: 'toast', text });
@@ -417,6 +418,7 @@ export function createSim(opts = {}) {
       return;
     }
     if (P.inside) { insideInteract(P); return; }
+    { const c = lessonConsoleNear(P); if (c) { openConsole(P, c); return; } }
     const door = W.doorAtPoint(P.x, P.y, 16, P.z), v = nearestVehicle(P);
     if (door && (!v || Math.hypot(v.x - P.x, v.y - P.y) > 30)) { enterBuilding(P, door.b, door.door); return; }
     if (!v) { toast(P, 'No vehicle nearby.'); return; }
@@ -874,17 +876,31 @@ export function createSim(opts = {}) {
     const c = relayCabinet();
     return c && P.inside && P.inside.id === c.b.id && Math.hypot(P.ix - c.x, P.iy - c.y) <= CONSOLE_REACH ? 'relay' : null;
   }
-  function openConsole(P) {
+  function openConsole(P, which = 'relay') {
+    if (which !== 'relay') return emit(P.id, { t: 'console', id: which, seed: W.worldSeed(), key: which });
     if (campaign.done.includes('dark-city')) return toast(P, 'The relay is stable. The emergency circuit is carrying its limited load.');
     emit(P.id, { t: 'console', id: 'relay', seed: W.worldSeed(), key: relayBuilding().id });
   }
   function consoleSolve(id, which, rot) {
     const P = players.get(id); if (!P) return false;
+    if (which === 'continuity' || which === 'resistance') return lessonSolve(P, which, rot);
     if (which !== 'relay' || consoleNear(P) !== 'relay') { emit(P.id, { t: 'console-result', ok: false, text: 'CONNECTION LOST · Return to the cabinet.' }); return false; }
     if (campaign.done.includes('dark-city')) { emit(P.id, { t: 'console-result', ok: true }); return true; }
     const puzzle = createRelayPuzzle(W.worldSeed(), relayBuilding().id);
     if (!relayCircuitComplete(puzzle, rot)) { emit(P.id, { t: 'console-result', ok: false, text: 'SIGNAL OPEN · Every connector must mate cleanly from feed to output.' }); return false; }
     const text = completeMission(campaign, 'dark-city');
+    if (text) { saveCampaign(); broadcast({ t: 'toast', text }); emit(P.id, { t: 'fx', k: 'chime', good: true }); }
+    emit(P.id, { t: 'console-result', ok: true });
+    return true;
+  }
+  // (v21.33) the lesson panels: the answer is in `rot` (the open link's number; or each load's breaker)
+  function lessonSolve(P, which, ans) {
+    const M = MISSIONS[campaign.mission];
+    if (!M || M.console !== which || lessonConsoleNear(P) !== which) { emit(P.id, { t: 'console-result', ok: false, text: 'CONNECTION LOST · Return to the cabinet.' }); return false; }
+    const seed = W.worldSeed();
+    const ok = which === 'continuity' ? continuityCheck(continuityPuzzle(seed), ans[0]) : loadCheck(loadPuzzle(seed), ans);
+    if (!ok) { emit(P.id, { t: 'console-result', ok: false, text: which === 'continuity' ? 'STILL OPEN · That link was whole. Test again.' : 'OVERLOAD · A breaker is still over its rating.' }); return false; }
+    const text = completeMission(campaign, campaign.mission);
     if (text) { saveCampaign(); broadcast({ t: 'toast', text }); emit(P.id, { t: 'fx', k: 'chime', good: true }); }
     emit(P.id, { t: 'console-result', ok: true });
     return true;
@@ -907,7 +923,46 @@ export function createSim(opts = {}) {
   function clockHeld() { return !hasFlag(campaign, 'powered'); }
   // (v21.32) while Harold runs up and talks, traffic near the conversation pulls up and waits
   const SCENE_HALT_R = 600;
-  function sceneHalts(v) { if (!harold || harold.mode === 'leave') return false; const P = scene && players.get(scene.pid), c = P || harold; return Math.abs(v.x - c.x) < SCENE_HALT_R && Math.abs(v.y - c.y) < SCENE_HALT_R; }
+  function sceneHalts(v) { if (!actor || (actor.mode !== 'run' && actor.mode !== 'talk')) return false; const P = scene && players.get(scene.pid), c = P || actor; return Math.abs(v.x - c.x) < SCENE_HALT_R && Math.abs(v.y - c.y) < SCENE_HALT_R; }
+  // (v21.33) the lesson addresses, for {farad} and {ohm} in briefs and lines
+  function lessonFill() { const S = lessonSites(); return { farad: S.farad ? S.farad.address : 'the address Harold gave you', ohm: S.ohm ? S.ohm.address : 'the address Harold gave you' }; }
+  // the current objective's world position: the relay office's door, an Electron's door, the substation's gate, a cabinet
+  function missionTarget(P) {
+    const M = MISSIONS[campaign.mission]; if (!M) return null;
+    if (M.console === 'relay') return relayTarget();
+    const S = lessonSites(), at = q => q ? { x: Math.round(q.x), y: Math.round(q.y) } : null;
+    if (M.meet) return at(S[M.meet]);
+    if (M.console === 'continuity') return hasFlag(campaign, 'fence') ? null : at(S.substation && S.substation.gate);   // past the fence, the cable is the guide
+    if (M.console === 'resistance') return at(S.cabinets.commerce);
+    return null;
+  }
+  // an Electron waits a step out from their door while you are within 150 m; on foot within 9 m, the scene starts
+  const MEET_SHOW = 1500, MEET_TALK = 90;
+  function meetElectron(M, free) {
+    const S = lessonSites(), spot = S[M.meet]; if (!spot) return;
+    const sx = spot.x + Math.cos(spot.a) * 22, sy = spot.y + Math.sin(spot.a) * 22;
+    let near = null, nd = Infinity;
+    for (const P of players.values()) { if (P.inside) continue; const d = Math.hypot(P.x - sx, P.y - sy); if (d < nd) { nd = d; near = P; } }
+    if (!actor && near && nd < MEET_SHOW) actor = { id: M.meet, x: sx, y: sy, a: spot.a, sp: 0, mode: 'wait', home: { x: spot.x, y: spot.y }, pid: near.id };
+    if (!actor || actor.id !== M.meet) return;
+    if (actor.mode === 'wait') {
+      if (!near || nd > MEET_SHOW * 1.3) { actor = null; return; }
+      actor.pid = near.id;
+      if (nd < MEET_TALK && free(near)) { actor.mode = 'talk'; scene = { id: M.scene, pid: near.id, node: null, t: 0 }; enterNode(DIALOGUES[M.scene].start); }
+    }
+  }
+  // (v21.33) where the lesson cabinets are and whether you stand at one (on foot, outdoors)
+  const CAB_REACH = 30, FENCE_REACH = 200;
+  function lessonConsoleNear(P) {
+    const M = MISSIONS[campaign.mission]; if (!M || P.inside || P.vehicle || P.riding) return null;
+    const S = lessonSites(), c = M.console === 'continuity' ? S.cabinets.residential : M.console === 'resistance' ? S.cabinets.commerce : null;
+    return c && Math.hypot(P.x - c.x, P.y - c.y) <= CAB_REACH ? M.console : null;
+  }
+  function checkFence(P) {
+    const M = MISSIONS[campaign.mission]; if (!M || M.console !== 'continuity' || hasFlag(campaign, 'fence')) return;
+    const g = lessonSites().substation?.gate;
+    if (g && !P.inside && Math.hypot(P.x - g.x, P.y - g.y) < FENCE_REACH) { setFlag(campaign, 'fence'); saveCampaign(); toast(P, 'SUBSTATION · The residential feeder goes underground here. Follow the orange cable markers; the commlink hums louder over the cable.'); }
+  }
   function startScene(P) {
     const M = MISSIONS[campaign.mission], D = M && DIALOGUES[M.scene]; if (!D) return;
     // where Harold comes from: the first direction with a clear run to the player, starting from the street
@@ -920,14 +975,14 @@ export function createSim(opts = {}) {
       if (from) break;
     }
     if (!from) from = { x: P.x + 200, y: P.y, ang: 0 };
-    harold = { x: from.x, y: from.y, a: Math.atan2(P.y - from.y, P.x - from.x), sp: FOOT_RUN, mode: 'run', home: { x: from.x, y: from.y } };
+    actor = { id: 'harold', x: from.x, y: from.y, a: Math.atan2(P.y - from.y, P.x - from.x), sp: FOOT_RUN, mode: 'run', home: { x: from.x, y: from.y } };
     scene = { id: M.scene, pid: P.id, node: null, t: 0 };
   }
   function enterNode(nodeId) {
     const n = dialogueNode(scene.id, nodeId); if (!n) return endScene();
     scene.node = nodeId; scene.t = 0;
     if (n.effect === 'power-on') powerOn();
-    emit(scene.pid, { t: 'scene', node: nodeView(scene.id, nodeId) });
+    emit(scene.pid, { t: 'scene', node: nodeView(scene.id, nodeId, lessonFill()) });
   }
   function powerOn() {
     const R = relayTarget();
@@ -937,7 +992,7 @@ export function createSim(opts = {}) {
   }
   function endScene() {
     const id = scene && scene.id; scene = null;
-    if (harold) harold.mode = 'leave';
+    if (actor) actor.mode = 'leave';
     const M = MISSIONS[campaign.mission];
     if (M && M.scene === id) {
       const text = completeMission(campaign, campaign.mission);
@@ -966,23 +1021,37 @@ export function createSim(opts = {}) {
     else if (ev === 'warn-hours') { saveCampaign(); notice('BORROWED POWER · Six hours left. The corporation is closing in.'); }
     else if (campaign.lease && (leaseSaveT -= dt) <= 0) { leaseSaveT = 15; saveCampaign(); }
     const M = MISSIONS[campaign.mission];
-    if (!scene && !harold && M && M.scene) {   // on the street, on foot, with the circuit closed: Harold comes
-      for (const P of players.values()) if (!P.inside && !P.vehicle && !P.riding && !P.dead && !P.rail) { startScene(P); break; }
+    const free = P => !P.inside && !P.vehicle && !P.riding && !P.dead && !P.rail;
+    if (!scene && !actor && M && M.scene && !M.meet && !M.call) {   // on the street, on foot, with the circuit closed: Harold comes
+      for (const P of players.values()) if (free(P)) { startScene(P); break; }
     }
-    if (!harold) return;
+    if (!scene && M && M.call) {   // (v21.33) a commlink call, a little while after the last job: on foot, or stopped
+      if ((callT += dt) >= M.call) for (const P of players.values()) if (!P.dead && !P.rail && !P.inside && (!P.vehicle || Math.abs(P.vehicle.speed) < 10)) { callT = 0; scene = { id: M.scene, pid: P.id, node: null, t: 0, radio: true }; enterNode(DIALOGUES[M.scene].start); break; }
+    } else callT = 0;
+    if (!scene && M && M.meet && !campaign.done.includes(campaign.mission)) meetElectron(M, free);
+    if (M && M.console === 'continuity') for (const P of players.values()) checkFence(P);
+    if (scene && scene.radio) {   // nobody walks up; a 'wait' node still plays out
+      const n = dialogueNode(scene.id, scene.node);
+      if (!players.get(scene.pid)) scene = null;
+      else if (n && n.wait) { scene.t += dt; if (scene.t >= n.wait) { if (n.next) enterNode(n.next); else endScene(); } }
+    }
+    if (!actor) return;
     const P = scene ? players.get(scene.pid) : null;
-    if (scene && !P) { scene = null; harold.mode = 'leave'; }
-    if (harold.mode === 'run' && P) {
-      const dx = P.x - harold.x, dy = P.y - harold.y, d = Math.hypot(dx, dy);
-      if (d < 70) { harold.mode = 'talk'; harold.sp = 0; const D = DIALOGUES[scene.id]; enterNode(hasFlag(campaign, 'powered') ? D.resume : D.start); }
-      else { const s = Math.min(d, FOOT_RUN * dt); harold.x += dx / d * s; harold.y += dy / d * s; harold.a = Math.atan2(dy, dx); harold.sp = FOOT_RUN; }
-    } else if (harold.mode === 'talk' && P) {
-      harold.a = Math.atan2(P.y - harold.y, P.x - harold.x);
+    if (scene && !P) { scene = null; actor.mode = 'leave'; }
+    if (actor.mode === 'run' && P) {
+      const dx = P.x - actor.x, dy = P.y - actor.y, d = Math.hypot(dx, dy);
+      if (d < 70) { actor.mode = 'talk'; actor.sp = 0; const D = DIALOGUES[scene.id]; enterNode(hasFlag(campaign, 'powered') ? D.resume : D.start); }
+      else { const s = Math.min(d, FOOT_RUN * dt); actor.x += dx / d * s; actor.y += dy / d * s; actor.a = Math.atan2(dy, dx); actor.sp = FOOT_RUN; }
+    } else if (actor.mode === 'talk' && P) {
+      actor.a = Math.atan2(P.y - actor.y, P.x - actor.x);
       const n = scene && dialogueNode(scene.id, scene.node);
       if (n && n.wait) { scene.t += dt; if (scene.t >= n.wait) { if (n.next) enterNode(n.next); else endScene(); } }
-    } else if (harold.mode === 'leave') {
-      const dx = harold.home.x - harold.x, dy = harold.home.y - harold.y, d = Math.hypot(dx, dy);
-      if (d < 30) harold = null; else { const s = FOOT_RUN * dt; harold.x += dx / d * s; harold.y += dy / d * s; harold.a = Math.atan2(dy, dx); harold.sp = FOOT_RUN; }
+    } else if (actor.mode === 'wait') {
+      // (v21.33) an Electron at the door: turns to face you as you come
+      const Q = players.get(actor.pid); if (Q) actor.a = Math.atan2(Q.y - actor.y, Q.x - actor.x);
+    } else if (actor.mode === 'leave') {
+      const dx = actor.home.x - actor.x, dy = actor.home.y - actor.y, d = Math.hypot(dx, dy);
+      if (d < 30) actor = null; else { const s = FOOT_RUN * dt; actor.x += dx / d * s; actor.y += dy / d * s; actor.a = Math.atan2(dy, dx); actor.sp = FOOT_RUN; }
     }
   }
 
@@ -1110,10 +1179,11 @@ export function createSim(opts = {}) {
     const P = players.get(id); if (!P) return null;
     const v = P.vehicle, m = v && !W.AIR.has(v.type) ? mechanicFor(v) : null, tow = P.tow;
     const st = { cash: P.cash, stats: P.stats, riding: P.riding, garage: P.garage, owned: P.ownedCarId, vid: v ? v.id : null };
-    st.campaign = campaignSummary(campaign, relayTarget());
+    st.campaign = campaignSummary(campaign, missionTarget(P), lessonFill());
+    { const M = MISSIONS[campaign.mission]; if (M && M.console === 'continuity' && hasFlag(campaign, 'fence')) st.campaign.cable = Math.round(Math.min(9999, cableDistance(P.x, P.y))); }
     if (wave) st.campaign.wave = { x: wave.x, y: wave.y, age: +wave.age.toFixed(2), speed: WAVE_SPEED, time: WAVE_TIME };
-    if (harold) st.actors = [{ id: 'harold', x: Math.round(harold.x), y: Math.round(harold.y), a: +harold.a.toFixed(3), sp: Math.round(harold.sp), m: harold.mode }];
-    if (scene && scene.node && scene.pid === id) st.scene = nodeView(scene.id, scene.node);
+    if (actor) st.actors = [{ id: actor.id, x: Math.round(actor.x), y: Math.round(actor.y), a: +actor.a.toFixed(3), sp: Math.round(actor.sp), m: actor.mode }];
+    if (scene && scene.node && scene.pid === id) st.scene = nodeView(scene.id, scene.node, lessonFill());
     if (P.rail) { st.rail = { ...P.rail, fare: RAIL_FARE }; if (P.rail.phase === 'ticket') { const L = railLineOf(P.rail); if (L) { const T = trainAt(L, P.rail); st.rail.standing = T.standing; st.rail.arrives = T.arrives; st.rail.board = canBoard(P, P.rail, L); } } }
     if (!v && !P.riding) {
       const M = !P.rail && W.ticketMachineNear(P.x, P.y, P.z, 30);   // at a ticket machine: where you can go, from which platform, and when

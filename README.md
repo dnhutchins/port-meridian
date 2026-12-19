@@ -1,6 +1,8 @@
-# Port Meridian v21.32
+# Port Meridian v21.33
 
 A procedurally generated open world in the browser with a cyberpunk blackout story: the grid is down, and you bring the power back plant by plant. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world. The story is being built for solo play first; the multiplayer server is still included.
+
+**v21.33 — The first lessons.** Harold now sends you to an address, where an Electron of the Society meets you at the door. Farad teaches *Continuity*: follow a buried cable from the town's substation along its marker posts, with your commlink humming louder over it, to a street cabinet, and find the broken link with a tester. Then Harold calls with a second address, where Ohm teaches *Resistance*: share the shops' loads between breakers so none overloads. Each lesson keeps one part of the city lit for good when the borrowed power runs out.
 
 **v21.32 — Harold's scene, tightened.** The blackout now starts at night and stays dark until the Society throws the switch. When Harold comes running, you stand still and the camera pulls back to show him crossing the street toward you, then closes in while you talk; traffic nearby pulls up and waits instead of running you down. The lights now come on in the pause after the radio answers, so the wave across the city plays with nothing on screen.
 
@@ -191,7 +193,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v21.32` | Local image tags |
+| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v21.33` | Local image tags |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | Containers are `<prefix>-server` and `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Client and server ports (host mode listens on them directly) |
@@ -231,6 +233,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 - **From 20.0 to 20.1:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `41` (the furniture you walk round inside changed): client and server must both be 20.1. Nothing to clear.
 - **From 20.1 to 20.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `42` (a new aircraft, and vehicle speeds in snapshots are now whole units/s): client and server must both be 20.2. Nothing to clear.
 - **From 20.2 to 20.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only (smooth camera in flight); protocol still `42`. Nothing to clear.
+- **From 21.32 to 21.33:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `46` and generator `35` are unchanged; the client and server change together (the lessons are in the shared simulation), so rebuild both images. A saved campaign carries on: one that was waiting on the old lesson stub (`continuity`) now asks you to go to Farad's address.
 - **From 21.31 to 21.32:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `46` and generator `35` are unchanged; the client and server change together (the scene and the clock are in the shared simulation), so rebuild both images.
 - **From 21.30 to 21.31:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged.
 - **From 21.29 to 21.30:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged.

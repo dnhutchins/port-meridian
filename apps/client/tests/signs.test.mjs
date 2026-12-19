@@ -3,14 +3,15 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as W from '../../../packages/shared/src/world.js';
 import { FONT5x7 } from '../src/textures.js';
+import { streetName, ST_WORDS, DT_AVES, ORD } from '../../../packages/shared/src/lessons.js';   // (v21.33) street names moved to shared: lessons name addresses
 
 // v18.1: signs. Every word a sign can show is in the sign font; each city has its own way with
 // signs (one style across a metro); street names are generated from the road, the same everywhere.
 const game = readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
 const block = (start, end) => { const a = game.indexOf(start); assert.ok(a >= 0, start); return game.slice(a, game.indexOf(end, a)); };
-const src = [block('const BLADES=', '// ---- street names'), block('const ST_WORDS=', '// ---- placing them'), block('const ADS=[', '// a logo in a'), block('const ROOF_BRANDS=', 'const ROOF_LIT=')].join('\n');
-const mk = new Function('hash3', `${src}\nreturn { cityStyle, streetName, ADS, ROOF_BRANDS, ST_WORDS, DT_AVES, ORD };`);
-const { cityStyle, streetName, ADS, ROOF_BRANDS, ST_WORDS, DT_AVES, ORD } = mk(W.hash3);
+const src = [block('const BLADES=', '// ---- street names'), block('const ADS=[', '// a logo in a'), block('const ROOF_BRANDS=', 'const ROOF_LIT=')].join('\n');
+const mk = new Function('hash3', `${src}\nreturn { cityStyle, ADS, ROOF_BRANDS };`);
+const { cityStyle, ADS, ROOF_BRANDS } = mk(W.hash3);
 
 test('signs: every word on any sign is in the sign font', () => {
   const words = [...ADS.flatMap(a => [a.brand, a.line]), ...ROOF_BRANDS, ...ST_WORDS, ...DT_AVES, 'STOP', 'ALL WAY', 'YIELD', 'SPEED', 'LIMIT', 'DEAD', 'END', 'POP. 12,340', 'EST. 1866', 'ST RD LN DR WAY PL CT CL AVE BLVD PKWY', '0123456789', ORD(1), ORD(2), ORD(3), ORD(11), ORD(22)];
