@@ -720,6 +720,15 @@ The last open row of `docs/DETAIL-PLAN.md` ("mesh vertices carry their own surfa
 1. **Smoothed:** cylinders, domes and terrain; every flat shape stays crisp; far towns and the far ground unchanged.
 2. **The per-frame program:** lit per pixel too, so kept and old-way copies match.
 
+### As built (v21.31)
+
+- **Which polygons:** a shaded polygon whose points carry `p.N` is smooth; it must have been given exactly `shadeN` of its face (no factor), so its colour can go up unlit. `prismW` gives every corner its radial direction tilted by the taper, from 6 sides (fewer are boxes); its cap stays flat. `ellipsoidW` gives the true direction of the squashed surface. Terrain corners take theirs from the heights 7 m round the corner (`terrainN`), so cells that share a corner agree; each triangle still picks grass or rock by its own slope.
+- **Kept meshes:** `packMesh` writes a smooth corner's own direction in the normal slot it had, `w` = -1; `MESH_VS` then bakes no light into the colour. No size change.
+- **Per frame:** the vertex is 40 bytes (was 36), the normal at 36 (location 1, as in the meshes); `viewPoly` carries the direction, and interpolates it where a polygon is cut at the near plane.
+- **Pixel shader:** `Ns` is the smooth direction (oriented to the camera) or the face; the bump and grain detail, the wet-ground and weathering tests are built on it; a smooth surface takes the whole light `amb + dif * max(dot(N, sun), 0)`, a flat one keeps the relative step with its clamp. `Nf`, the true face from screen derivatives, stays for the shadow map. Only `VS` and `MESH_VS` with the main pixel shader get `SMOOTHN`; the far, tree and model programs are unchanged.
+- **The switch** `__pm.pixelLight` sends `uPixL`: off, a smooth surface is lit by its face, as before; turning it resets `lightKey`, so cached per-frame recordings are made again.
+- **What it looks like:** slight. In the same frame, off against on: a lamp post's lit side rolls smoothly instead of a flat stripe (up to 29 of 255 on its edge), a hillside loses its triangle edges (up to 18), bushes shade round; 0.06 to 0.4% of pixels change by more than 2. The camera shots could not show it: their runs differ by 0.2 to 0.7% from tree loading alone.
+
 ## How each step is checked
 
 - **Picture:** `camera-shots.mjs` before and after, limit 0.1% of pixels. Anything above is looked at and either fixed or listed in the changelog as intended. Step 1 adds shots at dawn and dusk, during the light wave, and while moving.

@@ -1,6 +1,6 @@
 {
   "name": "port-meridian",
-  "version": "0.21.30",
+  "version": "0.21.31",
   "private": true,
   "type": "module",
   "scripts": {
