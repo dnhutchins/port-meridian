@@ -54,9 +54,12 @@ test('scene: leaving the office brings Harold; his talk lights the city on a lea
   assert.equal(sim.campaign.mission, 'meet-harold');
   run(sim, .2);
   let st = sim.statusFor(1); assert.equal(st.actors?.[0]?.id, 'harold', 'Harold is on the street'); assert.equal(st.scene, undefined, 'still running up');
+  assert.equal(st.actors[0].m, 'run', '(v21.32) his mode, for the scene camera');
+  const clk0 = sim.clock; assert.ok(clk0 >= 20.5 * 60, '(v21.32) the blackout starts at night');
   const d0 = Math.hypot(st.actors[0].x - P.x, st.actors[0].y - P.y); assert.ok(d0 > 250, `he starts a way off (${d0 | 0})`);
   run(sim, 12);
-  st = sim.statusFor(1); assert.equal(st.scene.id, 'n0', 'he arrives and speaks'); assert.equal(last(out, 'scene').node.who, 'harold');
+  st = sim.statusFor(1); assert.equal(st.scene.id, 'n0', 'he arrives and speaks'); assert.equal(st.actors[0].m, 'talk');
+  assert.equal(sim.clock, clk0, '(v21.32) and the night holds until the lights come back'); assert.equal(last(out, 'scene').node.who, 'harold');
   assert.equal(st.campaign.grid.label, 'EMERGENCY POWER', 'the city is still dark');
   // a choice node does not advance on a bare key, and a junk choice is refused
   assert.equal(sim.sceneChoose(1, 0), true, 'n0 advances');
@@ -64,15 +67,17 @@ test('scene: leaving the office brings Harold; his talk lights the city on a lea
   assert.ok(sim.campaign.flags.includes('asked-name'), 'the choice is remembered');
   // on to the radio line
   for (let i = 0; i < 30 && sim.statusFor(1).scene?.id !== 'n8'; i++) sim.sceneChoose(1, 0);
-  assert.equal(sim.statusFor(1).scene.id, 'n8', 'the radio answers; the lights go on as that line appears');
-  assert.equal(last(out, 'fx').k, 'surge');
-  sim.sceneChoose(1, 0);   // n8 -> n8b: the beat that lets the wave play
+  assert.equal(sim.statusFor(1).scene.id, 'n8', 'the radio answers');
+  assert.ok(!out.some(([, m]) => m.t === 'fx' && m.k === 'surge'), '(v21.32) the lights wait for the pause, not this line');
+  assert.equal(sim.statusFor(1).campaign.grid.label, 'EMERGENCY POWER');
+  sim.sceneChoose(1, 0);   // n8 -> n8b: the beat that lets the wave play, and the lights go on with it
   assert.equal(sim.statusFor(1).scene.id, 'n8b');
+  assert.equal(last(out, 'fx').k, 'surge');
   const C = sim.statusFor(1).campaign;
   assert.equal(C.grid.label, 'BORROWED POWER'); assert.equal(C.grid.light, 1); assert.equal(C.lease.left, 5760);
   assert.ok(C.wave && C.wave.age < .1, 'the wave has started'); assert.equal(typeof C.wave.x, 'number');
   assert.equal(sim.sceneChoose(1, 0), false, 'the beat plays out by itself');
-  run(sim, 8); assert.equal(sim.statusFor(1).scene.id, 'n9'); run(sim, 7); assert.equal(sim.statusFor(1).campaign.wave, undefined, 'the wave is over');
+  run(sim, 8); assert.equal(sim.statusFor(1).scene.id, 'n9'); assert.ok(sim.clock > clk0, '(v21.32) with the power back, the clock runs'); run(sim, 7); assert.equal(sim.statusFor(1).campaign.wave, undefined, 'the wave is over');
   assert.ok(sim.statusFor(1).campaign.lease.left < 5760 - 14);
   for (let i = 0; i < 30 && sim.statusFor(1).scene; i++) sim.sceneChoose(1, 0);
   assert.equal(sim.statusFor(1).scene, undefined, 'the conversation ends');

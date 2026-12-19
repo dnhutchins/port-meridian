@@ -25,7 +25,7 @@ export function pedLook(id) { const h = k => W.hash3(id, k, 4242); return { shir
 // Small integer ids for things that travel in snapshots (16 bits), recycled.
 function idPool() { const free = []; let next = 1; return { take() { return free.length ? free.pop() : (next < 65000 ? next++ : 1); }, give(id) { if (id > 0 && id < 65001) free.push(id); }, reset() { free.length = 0; next = 1; } }; }
 
-export const CLOCK_START = 14 * 60 + 32;
+export const CLOCK_START = 21 * 60 + 30;   // (v21.32) the blackout starts at night, and the night holds until the lights come back (clockHeld)
 export const CLOCK_RATE = 0.75;               // in-game minutes per real second (~32 min day)
 export const TYPE_PRICE = { compact: 900, sport: 2600, pickup: 1300, van: 1200, truck: 1800, bus: 2200, tow: 1600 };
 export const PAINT_SHOP = ['#e0e4e0', '#2f3a40', '#d16b58', '#c0392b', '#e3a63a', '#3d6e5a', '#2f6f8f', '#7b4f9a', '#e36a50', '#f2d14b'];
@@ -504,10 +504,12 @@ export function createSim(opts = {}) {
       for (const p of peds) { if (p.hidden) continue; const dx = p.x - v.x, dy = p.y - v.y; if (dx * dx + dy * dy > (look + 40) ** 2) continue; probe(p.x, p.y, sp.width * .5 + 5, sp.length * .5 + 5, false); }
       const cruise = ai.cruise * (road.ist ? 2.1 : road.ramp ? 1.25 : road.kind === 'highway' ? 1.6 : road.kind === 'country' ? 1.3 : 1);
       let target = cruise; if (gap < look) target = cruise * clamp((gap - 10) / look, 0, 1);
+      const halted = sceneHalts(v); if (halted) target = 0;
       ai.speed += target > ai.speed ? Math.min(target - ai.speed, 110 * dt) : Math.max(target - ai.speed, -420 * dt);
       if (target < 4 && ai.speed < 6) {
         ai.wait += atSignal ? 0 : dt;
-        if (byPlayer && ai.wait > 1.2 && ai.honk <= 0) { emit({ near: { x: v.x, y: v.y, r: 700 } }, { t: 'fx', k: 'horn', x: v.x, y: v.y, soft: true }); ai.honk = 3 + rnd() * 2; }
+        if (halted) ai.wait = 0;   // (no horn, no turning round: it waits for the scene)
+        else if (byPlayer && ai.wait > 1.2 && ai.honk <= 0) { emit({ near: { x: v.x, y: v.y, r: 700 } }, { t: 'fx', k: 'horn', x: v.x, y: v.y, soft: true }); ai.honk = 3 + rnd() * 2; }
         if (ai.wait > 20 && !roadPaths[ai.ri]?.oneway) { ai.dir *= -1; ai.wait = 0; }
       } else ai.wait = Math.max(0, ai.wait - dt);
       ai.honk -= dt; ai.cool -= dt;
@@ -901,6 +903,11 @@ export function createSim(opts = {}) {
     }
     return true;
   };
+  // (v21.32) the blackout's night doesn't end by itself: the clock stands until the Society's power-on
+  function clockHeld() { return !hasFlag(campaign, 'powered'); }
+  // (v21.32) while Harold runs up and talks, traffic near the conversation pulls up and waits
+  const SCENE_HALT_R = 600;
+  function sceneHalts(v) { if (!harold || harold.mode === 'leave') return false; const P = scene && players.get(scene.pid), c = P || harold; return Math.abs(v.x - c.x) < SCENE_HALT_R && Math.abs(v.y - c.y) < SCENE_HALT_R; }
   function startScene(P) {
     const M = MISSIONS[campaign.mission], D = M && DIALOGUES[M.scene]; if (!D) return;
     // where Harold comes from: the first direction with a clear run to the player, starting from the street
@@ -1043,6 +1050,7 @@ export function createSim(opts = {}) {
   }
   function voteHour(id) {
     const P = players.get(id); if (!P) return;
+    if (clockHeld()) return toast(P, 'The night holds. Nothing moves the clock until the power comes back.');
     if (offline || players.size <= 1) { clock += 60; emit(P.id, { t: 'toast', text: 'Time skipped one hour.' }); return; }
     if (elapsed < voteCooldown) return toast(P, `The clock was just changed — wait ${Math.ceil(voteCooldown - elapsed)} s.`);
     if (!vote) { vote = { yes: new Set([id]), t: 20, by: P.name }; notice(`🕐 ${P.name} wants to skip an hour — press T to agree.`); }
@@ -1060,7 +1068,7 @@ export function createSim(opts = {}) {
   const currentWeather = () => weatherFix ? fixedWeather(weatherFix) : weatherAt(W.seedNumber(), elapsed);
   let tiltTick = 0;
   function tick(dt) {
-    elapsed += dt; clock += dt * CLOCK_RATE;
+    elapsed += dt; if (!clockHeld()) clock += dt * CLOCK_RATE;
     weather = currentWeather(); setWetness(weather.wet);
     if (vote) { vote.t -= dt; if (vote.t <= 0) { vote = null; notice('🕐 Not enough votes — the clock stays put.'); } }
     for (const P of players.values()) { processPlayer(P, dt); if (P.rail) updateRail(P); }
@@ -1104,7 +1112,7 @@ export function createSim(opts = {}) {
     const st = { cash: P.cash, stats: P.stats, riding: P.riding, garage: P.garage, owned: P.ownedCarId, vid: v ? v.id : null };
     st.campaign = campaignSummary(campaign, relayTarget());
     if (wave) st.campaign.wave = { x: wave.x, y: wave.y, age: +wave.age.toFixed(2), speed: WAVE_SPEED, time: WAVE_TIME };
-    if (harold) st.actors = [{ id: 'harold', x: Math.round(harold.x), y: Math.round(harold.y), a: +harold.a.toFixed(3), sp: Math.round(harold.sp) }];
+    if (harold) st.actors = [{ id: 'harold', x: Math.round(harold.x), y: Math.round(harold.y), a: +harold.a.toFixed(3), sp: Math.round(harold.sp), m: harold.mode }];
     if (scene && scene.node && scene.pid === id) st.scene = nodeView(scene.id, scene.node);
     if (P.rail) { st.rail = { ...P.rail, fare: RAIL_FARE }; if (P.rail.phase === 'ticket') { const L = railLineOf(P.rail); if (L) { const T = trainAt(L, P.rail); st.rail.standing = T.standing; st.rail.arrives = T.arrives; st.rail.board = canBoard(P, P.rail, L); } } }
     if (!v && !P.riding) {

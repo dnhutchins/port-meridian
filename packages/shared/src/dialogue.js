@@ -43,8 +43,9 @@ export const DIALOGUES = {
       n5: { who: 'harold', text: 'We\'re the Society of Watt. My Electrons raid the substations they rerouted and pull the current back where it belongs. This time, here.', next: 'n6' },
       n6: { who: 'harold', text: 'Your cabinet was the last link. Without it the line dies at the substation fence. Hold on.', next: 'n7' },
       n7: { who: 'harold', text: '(into a walkie-talkie) Sparks, cabinet four is closed. All circuits closed — switch now.', next: 'n8' },
-      n8: { who: 'radio', text: 'Copy, Harold. Throwing it.', effect: 'power-on', next: 'n8b' },
-      n8b: { who: 'sys', text: '…', wait: 7.5, next: 'n9' },
+      n8: { who: 'radio', text: 'Copy, Harold. Throwing it.', next: 'n8b' },
+      // (v21.32) the lights come on with the pause, not with the line before it
+      n8b: { who: 'sys', text: '…', wait: 7.5, effect: 'power-on', next: 'n9' },
       n9: { who: 'harold', text: 'There she goes. Twenty-six years, and I still get goosebumps.', next: 'n10' },
       n10: { who: 'harold', text: 'Now the bad news. It\'s borrowed. Three days, maybe. The corporation will notice the draw and cut us off, and then it\'s dark again.', next: 'n11' },
       n11: {

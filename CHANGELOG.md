@@ -1,5 +1,17 @@
 # Changelog
 
+## v21.32 — Harold's scene, tightened
+
+Protocol 46 and generator 35 are unchanged; the scene and the clock live in the shared simulation, so the client and the server change together. Builds on v21.31. Four fixes you asked for after playing the Harold scene.
+
+- **The lights come on with the pause.** The power-on was tied to the radio's line ("Copy, Harold. Throwing it."), so the surge and the light wave started while that line was on screen and the 7.5 s pause came only after you clicked past it. It now fires as the pause begins (`n8b` in dialogue.js): you click past the radio, the text clears, and the wave crosses the city.
+- **A scene camera.** While Harold runs up and talks you stand still (movement is blocked, as in a menu) and the camera pulls back to about 17 m on the side away from him, turned to whichever side is clear of buildings, looking just past you toward him, so you see him come; once he is talking it closes to 10 m for the two of you. It eases in and out and hands back to your own camera when he leaves. The sim now sends his mode with his position (`m`: run, talk, leave).
+- **Traffic waits.** While Harold is on the street, every traffic car within 60 m of the conversation brakes to a stop and waits (no horn, no turning round) until he leaves. Before, cars stopped only for something in their lane and could run into you or him.
+- **The blackout is night.** Every game started at 14:32 and a day lasts about 32 minutes of play, so the scene was in daylight unless you took ten minutes in the office. The clock now starts at 21:30 and stands still until the Society's power-on (the T key says the night holds); after it, the clock runs as before. A save whose lights were already thrown starts at 21:30 and runs. Holding the night is a first step toward the story explaining it, which waits for later.
+- **Checked:** all tests pass; lint is clean. `scene.test.mjs` now holds the surge back on the radio line and fires it on the pause, checks the night start and that the clock stands until the power-on and runs after, and Harold's mode; `engine.test.mjs`: the hour vote is refused while the night holds and works after; new `scene-camera.test.mjs` (the input block, the camera's pose and order, the traffic halt and the clock hold in the code). Played headless with the GPU: Harold ran up from 62 m and stopped at 6.7 m, the camera stood 16 to 17 m out during his run and 10 m while talking, both traffic cars within 60 m stopped (one had been doing 13 m/s) and stayed stopped, the clock read 21:30 until the pause and moved after it.
+- **Not checked:** how the camera feels in play (two headless views, at night); the scene in multiplayer.
+- **Caveats:** in multiplayer the night holds for the whole room until someone's Society scene throws the switch (the campaign is the room's). Cars already in the middle of a junction stop where they are. The scene camera ignores the mouse.
+
 ## v21.31 — Light per pixel on the world
 
 Client only: the protocol (46) and the world (generator 35) are unchanged. Builds on v21.30. Step 10 of `docs/RENDERER-DESIGN.md`, the last open row of `docs/DETAIL-PLAN.md` (decided 2026-12-18: round things and hills smoothed, flat shapes kept crisp, far ground unchanged; what is drawn every frame lit per pixel too). Every detail row is now built; the story comes next.
