@@ -120,3 +120,10 @@ Against the code at v22.1. The story stops at `load-done` with residential, comm
 2. **The jammer drone:** it **jams the arc caster** within 3 squares (recommended; you answer with the baton or the Pulse, which shorts drones). Or it **jams your sight** (the fog closes in within 4 squares of it). Or both.
 3. **The new tool:** **the coil** (recommended): a trap set on a square within 4; the first opponent to step on it is stunned for its next turn (one action, 20 charge). Or no new tool, but upgrades: the arc's range to 14 and the charge to 120.
 4. **Where:** the town's **plant**, among its own buildings (recommended). Or another fenced yard on an empty lot, as in lesson 3.
+
+### Decisions (2026-12-19)
+
+1. **The panel:** transformer taps. Three loads, each on its own secondary winding; set each winding's tap so its voltage matches, then close the core. The primary is live and can't be touched.
+2. **The jammer drone** jams the arc caster within 3 squares of it.
+3. **The new tool:** the coil, a trap set on a square within 4 (one action, 20 charge); the first opponent to step on it loses its next turn.
+4. **Where:** the town's plant, among its own buildings.
