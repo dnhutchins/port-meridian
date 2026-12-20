@@ -1,5 +1,27 @@
 # Changelog
 
+## v22.2 — Lesson 4, *Induction*
+
+Protocol 48 (the coil's action, the fight's coils, and the jammed and stunned flags travel with the fight); generator 35 is unchanged: the plant and its transformer bay are worked out from the spawn town's own plant lot. Builds on v22.1. The design is in `docs/COMBAT-DESIGN.md`, "Lesson 4" (decided 2026-12-19).
+
+- **The story goes on.** After lesson 3, Harold calls: the plant's big transformer is failing, the whole industrial line hangs off it on borrowed current, and the corporation has put a new kind of drone on it. **Farad meets you at the plant gate**, teaches induction, and warns you about the jammer.
+- **The plant** is the spawn town's own plant lot, fought among its own buildings (full cover), pipe-rack posts and barrels (half cover), with a transformer bay and a few barriers added on open ground. The grid starts at the gate. The same rules as lesson 3: walk in and they see you, breach at the gate and you move first. Knocked out, you wake at Farad's door.
+- **The jammer drone:** within 3 squares of it, your arc caster won't fire. Its field shows on the grid in magenta, the HUD says JAMMED, and a jammed shot is refused with the reason, costing nothing. It flies in close to keep you in its field. Answer it with the baton, or short it with the Pulse.
+- **The tap changer**, the lesson's panel: the transformer's primary is live (its volts and turns shown, *do not touch*), and three plant loads each need a voltage on their own secondary winding. Each winding gives the primary's volts per turn times its turns. Set each winding's tap with the core open, then close the core, and the meters read. Touching the primary, or changing a tap with the core closed, is an ARC FLASH that resets the panel. Each seed has one answer.
+- **Reward:** the industrial feeder is locked in (live after the lease), the rank **CURRENT**, and the **induction coil**: a trap set on an open square in sight within 4 (one action, 20 charge, one at a time). The first opponent to step on it stops there and loses its next turn. Opponents never know where it is. Key 4, the pad's X (next tool) or the COIL button on touch.
+- **Also:** the fight code now serves any site (`FIGHT_SITES` in sim.js), and the USE prompt names the panel (the switchgear, the tap changer). The story now stops at `induction-done`, an open stub, with civic the one feeder left.
+- **Checked:**
+  - All tests pass; lint is clean.
+  - New `induction.test.mjs` (4): the plant for both test seeds, the same each time, with Farad outside the gate and nothing new in a building; the tap puzzle over 8 seeds (its answer, one answer only, the core rule, bad answers refused); a full run of lesson 4, from Harold's call through Farad at the gate, the breach, a jammed shot refused, the win and the panel to industrial locked in, CURRENT and the coil; knocked out at the plant, you wake at Farad's door, and the coil goes into the fight.
+  - Two new combat tests: the jammer (the field, a refused shot, the Pulse shorts it, it closes in) and the coil (where it may go, one at a time, catching a guard, the lost turn, opponents not knowing).
+  - Over 16 seeds every spawn town has a plant with its bay, and no added part stands in a building.
+  - A headless page on this machine's Intel GPU, 16 checks, all passed: the plant gate, the breach, the jammer in the fight, the coil by key 4 and a mouse click, JAMMED in the HUD and a refused shot, the win, and the tap changer worked by clicks (both arc flashes, the taps, closing the core) through to CURRENT.
+- **Not checked:**
+  - The fight's balance with the jammer. The rules are tested, but I didn't run a win-rate sweep for the plant the way I did for lesson 3.
+  - The plant fight on your RTX 3080 Ti.
+  - Lesson 4 on a phone, and with a real gamepad.
+- **Caveats:** online play still never starts a fight, so lesson 4, like lesson 3, stops at the gate online. The plant's chain fence counts as half cover where it crosses the grid.
+
 ## v22.1 — No browser bar on a phone
 
 Client only: protocol 47 and generator 35 are unchanged. Builds on v22.0. On a phone the browser's address bar and buttons took a slice of the screen; now the game can fill it (`docs/MOBILE-DESIGN.md`, "The browser's bars").

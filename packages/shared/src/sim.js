@@ -13,8 +13,8 @@ import { serviceState } from './grid.js';
 import { createCampaign, completeMission, campaignSummary, CONSOLE_REACH, MISSIONS, LEASE_DAYS, grantLease, tickLease, expireLease, hasFlag, setFlag } from './campaign.js';
 import { DIALOGUES, dialogueNode, nodeView } from './dialogue.js';
 import { createRelayPuzzle, relayCircuitComplete } from './relayPuzzle.js';
-import { lessonSites, cableDistance, continuityPuzzle, continuityCheck, loadPuzzle, loadCheck, raidSolid } from './lessons.js';
-import { N as FN, CELL as FCELL, HIGH as FHIGH, LOW as FLOW, buildGrid, createFight, current as fightCurrent, playerOf as fightPlayer, act as fightAct, foePlan, canSee as fightSees, cellCentre, cellAt, idx as fIdx, fightView, options as fightOptions, CHARGE_MAX } from './combat.js';
+import { lessonSites, cableDistance, continuityPuzzle, continuityCheck, loadPuzzle, loadCheck, raidSolid, inductionPuzzle, inductionCheck } from './lessons.js';
+import { N as FN, CELL as FCELL, HIGH as FHIGH, LOW as FLOW, buildGrid, createFight, current as fightCurrent, playerOf as fightPlayer, act as fightAct, foePlan, canSee as fightSees, cellCentre, cellAt, idx as fIdx, fightView, options as fightOptions, CHARGE_MAX, KINDS as FKINDS } from './combat.js';
 import { PROP_SPEC, PROP_RESPAWN, vehiclePropContacts, vehicleHitProp, footPropContacts, makeKnock, FENCE_SPEC, FENCE_RESPAWN, vehicleFenceContacts, vehicleHitFence, makeFenceBreak } from './props.js';
 
 const { TYPES, vehicles, peds, roadPaths, MECHANICS, RACES, SIGNALS, signalState, clamp, dist, angleWrap, inRect, sampleRoad,
@@ -886,7 +886,7 @@ export function createSim(opts = {}) {
   }
   function consoleSolve(id, which, rot) {
     const P = players.get(id); if (!P) return false;
-    if (which === 'continuity' || which === 'resistance' || which === 'load') return lessonSolve(P, which, rot);
+    if (which === 'continuity' || which === 'resistance' || which === 'load' || which === 'induction') return lessonSolve(P, which, rot);
     if (which !== 'relay' || consoleNear(P) !== 'relay') { emit(P.id, { t: 'console-result', ok: false, text: 'CONNECTION LOST · Return to the cabinet.' }); return false; }
     if (campaign.done.includes('dark-city')) { emit(P.id, { t: 'console-result', ok: true }); return true; }
     const puzzle = createRelayPuzzle(W.worldSeed(), relayBuilding().id);
@@ -901,8 +901,8 @@ export function createSim(opts = {}) {
     const M = MISSIONS[campaign.mission];
     if (!M || M.console !== which || lessonConsoleNear(P) !== which) { emit(P.id, { t: 'console-result', ok: false, text: 'CONNECTION LOST · Return to the cabinet.' }); return false; }
     const seed = W.worldSeed();
-    const ok = which === 'continuity' ? continuityCheck(continuityPuzzle(seed), ans[0]) : loadCheck(loadPuzzle(seed, which), ans);
-    if (!ok) { emit(P.id, { t: 'console-result', ok: false, text: which === 'continuity' ? 'STILL OPEN · That link was whole. Test again.' : which === 'load' ? 'OVERLOAD · A transformer is still over its rating, or a feeder is still on the export line.' : 'OVERLOAD · A breaker is still over its rating.' }); return false; }
+    const ok = which === 'continuity' ? continuityCheck(continuityPuzzle(seed), ans[0]) : which === 'induction' ? inductionCheck(inductionPuzzle(seed), ans) : loadCheck(loadPuzzle(seed, which), ans);
+    if (!ok) { emit(P.id, { t: 'console-result', ok: false, text: which === 'continuity' ? 'STILL OPEN · That link was whole. Test again.' : which === 'load' ? 'OVERLOAD · A transformer is still over its rating, or a feeder is still on the export line.' : which === 'induction' ? 'WRONG VOLTAGE · A winding is on the wrong tap, or the core is open.' : 'OVERLOAD · A breaker is still over its rating.' }); return false; }
     const text = completeMission(campaign, campaign.mission);
     if (text) { saveCampaign(); broadcast({ t: 'toast', text }); emit(P.id, { t: 'fx', k: 'chime', good: true }); }
     emit(P.id, { t: 'console-result', ok: true });
@@ -928,22 +928,22 @@ export function createSim(opts = {}) {
   const SCENE_HALT_R = 600;
   function sceneHalts(v) { if (!actor || (actor.mode !== 'run' && actor.mode !== 'talk')) return false; const P = scene && players.get(scene.pid), c = P || actor; return Math.abs(v.x - c.x) < SCENE_HALT_R && Math.abs(v.y - c.y) < SCENE_HALT_R; }
   // (v21.33) the lesson addresses, for {farad} and {ohm} in briefs and lines
-  function lessonFill() { const S = lessonSites(), a = q => q ? q.address : 'the address Harold gave you'; return { farad: a(S.farad), ohm: a(S.ohm), henry: a(S.henry) }; }
+  function lessonFill() { const S = lessonSites(), a = q => q ? q.address : 'the address Harold gave you'; return { farad: a(S.farad), ohm: a(S.ohm), henry: a(S.henry), plant: a(S.plant) }; }
   // the current objective's world position: the relay office's door, an Electron's door, the substation's gate, a cabinet
   function missionTarget(P) {
     const M = MISSIONS[campaign.mission]; if (!M) return null;
     if (M.console === 'relay') return relayTarget();
     const S = lessonSites(), at = q => q ? { x: Math.round(q.x), y: Math.round(q.y) } : null;
-    if (M.meet) return at(S[M.meet]);
+    if (M.meet) return at(M.meetAt ? S[M.meetAt] && S[M.meetAt].meet : S[M.meet]);   // (v22.2) meetAt: somewhere else than their door
     if (M.console === 'continuity') return hasFlag(campaign, 'fence') ? null : at(S.substation && S.substation.gate);   // past the fence, the cable is the guide
     if (M.console === 'resistance') return at(S.cabinets.commerce);
-    if (M.fight === 'raid') return S.raid ? at(hasFlag(campaign, 'raid-won') ? S.raid.panel : S.raid.gate) : null;
+    if (M.fight) return S[M.fight] ? at(siteWon(M.fight) ? S[M.fight].panel : S[M.fight].gate) : null;   // (v22.2: any fight's site)
     return null;
   }
   // an Electron waits a step out from their door while you are within 150 m; on foot within 9 m, the scene starts
   const MEET_SHOW = 1500, MEET_TALK = 90;
   function meetElectron(M, free) {
-    const S = lessonSites(), spot = S[M.meet]; if (!spot) return;
+    const S = lessonSites(), spot = M.meetAt ? S[M.meetAt] && S[M.meetAt].meet : S[M.meet]; if (!spot) return;
     const sx = spot.x + Math.cos(spot.a) * 22, sy = spot.y + Math.sin(spot.a) * 22;
     let near = null, nd = Infinity;
     for (const P of players.values()) { if (P.inside) continue; const d = Math.hypot(P.x - sx, P.y - sy); if (d < nd) { nd = d; near = P; } }
@@ -959,7 +959,7 @@ export function createSim(opts = {}) {
   const CAB_REACH = 30, FENCE_REACH = 200;
   function lessonConsoleNear(P) {
     const M = MISSIONS[campaign.mission]; if (!M || P.inside || P.vehicle || P.riding) return null;
-    const S = lessonSites(), c = M.console === 'continuity' ? S.cabinets.residential : M.console === 'resistance' ? S.cabinets.commerce : M.console === 'load' && S.raid && hasFlag(campaign, 'raid-won') ? S.raid.panel : null;
+    const S = lessonSites(), c = M.console === 'continuity' ? S.cabinets.residential : M.console === 'resistance' ? S.cabinets.commerce : M.fight && S[M.fight] && siteWon(M.fight) ? S[M.fight].panel : null;
     return c && Math.hypot(P.x - c.x, P.y - c.y) <= CAB_REACH ? M.console : null;
   }
   function checkFence(P) {
@@ -972,10 +972,16 @@ export function createSim(opts = {}) {
   // breach the gate with E (you do). Then the world freezes: only the fight's turns run, paced so the client can show
   // each move and shot. Won: the yard stays quiet and the hut's panel opens. Lost: you wake at Henry's door. Fled
   // (from the grid's edge): the guards go back to their posts. Online play doesn't start fights (multiplayer is parked).
-  let fight = null, fightWait = 0, fightTries = 0, raidCool = false, raidDown = null, chargeT = 0;
+  // (v22.2) the places a fight can be, by the mission's `fight`: lesson 3's yard and lesson 4's plant
+  const FIGHT_SITES = {
+    raid: { wake: 'henry', who: 'Henry', won: 'THE YARD IS QUIET · The guards are stunned and the drones are down. Get to the control hut\'s panel.' },
+    plant: { wake: 'farad', who: 'Farad', won: 'THE PLANT IS QUIET · The guards are stunned, the drones and the jammer are down. Get to the transformer bay\'s panel.' }
+  };
+  let fight = null, fightWait = 0, fightTries = 0, raidCool = false, raidDown = null, chargeT = 0;   // raidDown: { key, list }
   const FIGHT_PACE = { move: .25, step: .11, shot: .85, pulse: 1.1, over: .45, wait: .25, round: .7, turn: .35, down: .5, end: 1.2 };
-  const raidWon = () => hasFlag(campaign, 'raid-won');
-  const fightSite = () => { const M = MISSIONS[campaign.mission]; return M && M.fight === 'raid' && !raidWon() ? lessonSites().raid : null; };
+  const siteWon = key => hasFlag(campaign, key + '-won');
+  const fightKey = () => { const M = MISSIONS[campaign.mission]; return M && M.fight && FIGHT_SITES[M.fight] ? M.fight : null; };
+  const fightSite = () => { const k = fightKey(); return k && !siteWon(k) ? lessonSites()[k] : null; };
   let raidGrid = null;   // the yard's static grid (posts and parts only), for spotting before a fight starts
   function fightGrid(R, withCars) {
     const ox = Math.round(R.cx - FN * FCELL / 2), oy = Math.round(R.cy - FN * FCELL / 2), z = W.terrainHeight(R.cx, R.cy);
@@ -1004,10 +1010,11 @@ export function createSim(opts = {}) {
     const G = fightGrid(R, true), taken = new Set(), at = (x, y) => cellAt(G, x, y);
     const pc = at(P.x, P.y), [px, py] = freeSquare(G, Math.max(0, Math.min(FN - 1, pc.cx)), Math.max(0, Math.min(FN - 1, pc.cy)), taken, false); taken.add(fIdx(px, py));
     const fighters = [{ id: 'P', side: 'player', kind: 'player', cx: px, cy: py, charge: campaign.kit.charge, tools: campaign.kit.tools.slice(), face: P.a }];
-    for (const q of R.posts) { const c = at(q.x, q.y), [x, y] = freeSquare(G, c.cx, c.cy, taken, q.kind === 'drone'); taken.add(fIdx(x, y)); fighters.push({ id: q.id, side: 'foe', kind: q.kind, cx: x, cy: y, face: Math.atan2(py - y, px - x) }); }
+    for (const q of R.posts) { const c = at(q.x, q.y), [x, y] = freeSquare(G, c.cx, c.cy, taken, !!FKINDS[q.kind].fly); taken.add(fIdx(x, y)); fighters.push({ id: q.id, side: 'foe', kind: q.kind, cx: x, cy: y, face: Math.atan2(py - y, px - x) }); }
     fightTries++;
-    const F = createFight({ seed: `${W.worldSeed()}|raid|${fightTries}`, ox: G.ox, oy: G.oy, z: G.z, grid: G.grid, fighters, first });
-    fight = { F, pid: P.id, kind: 'raid' }; fightWait = FIGHT_PACE.round + .6;
+    const key = fightKey();
+    const F = createFight({ seed: `${W.worldSeed()}|${key}|${fightTries}`, ox: G.ox, oy: G.oy, z: G.z, grid: G.grid, fighters, first });
+    fight = { F, pid: P.id, kind: key }; fightWait = FIGHT_PACE.round + .6;
     if (P.vehicle) { P.vehicle = null; hop(P); }
     P.vx = P.vy = 0; P.cmds.length = 0; placeFighter(P);
     emit(P.id, { t: 'fx', k: 'fight', first });
@@ -1046,21 +1053,21 @@ export function createSim(opts = {}) {
     if (f && f.side === 'foe') { const a = foePlan(F); if (!fightStep(F, f.id, a).ok) fightStep(F, f.id, { k: 'end' }); placeFighter(P); }
   }
   function endFight(P) {
-    const F = fight.F, me = fightPlayer(F), R = lessonSites().raid;
+    const F = fight.F, me = fightPlayer(F), key = fight.kind, R = lessonSites()[key], X = FIGHT_SITES[key];
     campaign.kit.charge = Math.max(0, Math.min(CHARGE_MAX, me ? me.charge : campaign.kit.charge));
     const res = F.result; fight = null; fightWait = 0;
-    if (!R) return;
+    if (!R || !X) return;
     if (res === 'won') {
-      setFlag(campaign, 'raid-won');
-      raidDown = F.fighters.filter(f => f.side === 'foe').map(f => { const c = cellCentre(F, f.cx, f.cy); return { id: f.id, kind: f.kind, x: Math.round(c.x), y: Math.round(c.y) }; });
+      setFlag(campaign, key + '-won');
+      raidDown = { key, list: F.fighters.filter(f => f.side === 'foe').map(f => { const c = cellCentre(F, f.cx, f.cy); return { id: f.id, kind: f.kind, x: Math.round(c.x), y: Math.round(c.y) }; }) };
       saveCampaign(); chime(P);
-      toast(P, 'THE YARD IS QUIET · The guards are stunned and the drones are down. Get to the control hut\'s panel.');
+      toast(P, X.won);
     } else if (res === 'lost') {
-      const H = lessonSites().henry, loss = Math.min(P.cash, Math.max(0, Math.round(P.cash * .1)));
+      const H = lessonSites()[X.wake], loss = Math.min(P.cash, Math.max(0, Math.round(P.cash * .1)));
       P.cash -= loss; P.dirty = true; campaign.kit.charge = CHARGE_MAX; saveCampaign();
       if (H) { P.x = H.x + Math.cos(H.a) * 26; P.y = H.y + Math.sin(H.a) * 26; P.a = H.a; } hop(P);
       chime(P, false);
-      toast(P, `KNOCKED OUT · You wake up at Henry's door with a headache${loss ? ` and $${loss} lighter` : ''}. He's topped up your charge. Try again.`);
+      toast(P, `KNOCKED OUT · You wake up at ${X.who}'s door with a headache${loss ? ` and $${loss} lighter` : ''}. ${X.who === 'Henry' ? 'He\'s' : 'She\'s'} topped up your charge. Try again.`);
     } else {
       raidCool = true; saveCampaign();
       toast(P, 'You slip away. The guards go back to their posts. Come back when you\'re ready.');
@@ -1078,7 +1085,7 @@ export function createSim(opts = {}) {
       const d = Math.hypot(P.x - R.cx, P.y - R.cy);
       if (raidCool) { if (d > 600) raidCool = false; continue; }
       if (d > 500) continue;
-      if (!raidGrid || raidGrid.seed !== W.worldSeed()) raidGrid = { seed: W.worldSeed(), ...fightGrid(R, false) };
+      if (!raidGrid || raidGrid.seed !== W.worldSeed() || raidGrid.key !== fightKey()) raidGrid = { seed: W.worldSeed(), key: fightKey(), ...fightGrid(R, false) };
       // unalerted, they watch the yard: walk in without breaching and they see you; outside the fence or in the gate, never
       if (P.x < R.x + 6 || P.x > R.x + R.w - 6 || P.y < R.y + 6 || P.y > R.y + R.h - 6 || Math.hypot(P.x - R.door.x, P.y - R.door.y) < 20) continue;
       const G = raidGrid, c = cellAt(G, P.x, P.y); if (c.cx < 0 || c.cy < 0 || c.cx >= FN || c.cy >= FN) continue;
@@ -1330,7 +1337,7 @@ export function createSim(opts = {}) {
       const F = fight.F, f = fightCurrent(F), me = fightPlayer(F);
       st.combat = { ...fightView(F), grid: F.grid.join(''), busy: fightWait > 0, mine: !!f && f.side === 'player' && fightWait <= 0, opts: f && f.side === 'player' ? fightOptions(F, me) : null };
     }
-    if (MISSIONS[campaign.mission]?.fight === 'raid') { st.campaign.raid = raidWon() ? 'won' : 'guarded'; if (raidDown) st.raidDown = raidDown; if (breachNear(P)) st.breach = true; }
+    { const k = fightKey(); if (k) { st.campaign.raid = siteWon(k) ? 'won' : 'guarded'; st.campaign.fightAt = k; if (raidDown && raidDown.key === k) st.raidDown = raidDown.list; if (breachNear(P)) st.breach = true; } }   // (v22.2: `raid` is the current site's state)
     if (P.rail) { st.rail = { ...P.rail, fare: RAIL_FARE }; if (P.rail.phase === 'ticket') { const L = railLineOf(P.rail); if (L) { const T = trainAt(L, P.rail); st.rail.standing = T.standing; st.rail.arrives = T.arrives; st.rail.board = canBoard(P, P.rail, L); } } }
     if (!v && !P.riding) {
       const M = !P.rail && W.ticketMachineNear(P.x, P.y, P.z, 30);   // at a ticket machine: where you can go, from which platform, and when

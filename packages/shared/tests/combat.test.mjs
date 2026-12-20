@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { N, CELL, LOW, HIGH, MOVE, KINDS, TOOLS, buildGrid, idx, createFight, current, fighter, playerOf, act, foePlan, canSee, sightOf, coverAgainst, hitChance, reach, pathTo, options, fightView } from '../src/combat.js';
+import { N, CELL, LOW, HIGH, MOVE, KINDS, TOOLS, buildGrid, idx, createFight, current, fighter, playerOf, act, foePlan, canSee, sightOf, coverAgainst, hitChance, reach, pathTo, options, fightView, jammedAt } from '../src/combat.js';
 
 // v22.0: the turn-based fight's rules. Pure: no world needed, grids are drawn by hand.
 const open = () => new Array(N * N).fill(0);
@@ -147,4 +147,52 @@ test('charge, fleeing and the end of a fight', () => {
   for (let i = 0; i < 20 && !W.result; i++) act(W, current(W).id, current(W).side === 'player' ? { k: 'attack', target: 'g', tool: 'baton' } : foePlan(W));
   assert.ok(W.result === 'won' || W.result === 'lost'); assert.ok(W.log.some(e => e.k === 'end'));
   assert.equal(act(W, 'P', { k: 'end' }).ok, false, 'nothing after the end');
+});
+
+// v22.2: lesson 4's jammer and coil
+const jammer = (id, cx, cy) => ({ id, side: 'foe', kind: 'jammer', cx, cy });
+test('the jammer drone stops the arc caster within 3 squares of it; the baton and the Pulse still work', () => {
+  const F = fight(open(), [me(10, 10, { tools: ['arc', 'baton', 'pulse'] }), jammer('j', 12, 11), guard('g', 10, 16)]), P = playerOf(F);
+  assert.equal(current(F), P, 'a breach: you first');
+  assert.equal(jammedAt(F, P), true); assert.equal(options(F, P).jammed, true);
+  assert.equal(hitChance(F, P, fighter(F, 'g'), 'arc'), 0, 'no arc shot from inside the field');
+  const r = act(F, 'P', { k: 'attack', target: 'g', tool: 'arc' }); assert.equal(r.ok, false); assert.match(r.why, /Jammed/);
+  assert.equal(P.charge, 100, 'nothing spent on a jammed shot');
+  // out of its field the arc works again; the field is the jammer's, so the guard's rifle never jams
+  assert.ok(hitChance(F, P, fighter(F, 'g'), 'arc', 6, 10) > 0, 'four squares from it: clear');
+  assert.equal(jammedAt(F, fighter(F, 'g')), false, 'it jams only its opponents');
+  assert.ok(hitChance(F, fighter(F, 'g'), P, 'rifle') > 0);
+  // the Pulse shorts it
+  assert.equal(act(F, 'P', { k: 'pulse' }).ok, true); assert.equal(fighter(F, 'j').down, true, 'nine to a drone: shorted');
+  assert.equal(jammedAt(F, P), false, 'a downed jammer jams nothing');
+  // it tries to keep you in its field
+  const G = fight(open(), [me(5, 5), jammer('j', 20, 20)], 'foe', 'jam-chase');
+  for (let i = 0; i < 30 && G.round < 4; i++) { const f = current(G); act(G, f.id, f.side === 'player' ? { k: 'end' } : foePlan(G)); }
+  const j = fighter(G, 'j'); assert.ok(Math.hypot(j.cx - 5, j.cy - 5) <= 3.5, `in three rounds it has you in its field (${j.cx},${j.cy})`);
+});
+
+test('the coil: set on open ground in sight within 4; the first opponent onto it stops there and loses its next turn', () => {
+  const g = put(open(), 12, 10, HIGH);
+  const F = fight(g, [me(10, 10, { tools: ['arc', 'coil'] }), guard('g', 20, 10)], 'player', 'coil-1'), P = playerOf(F);
+  assert.match(act(F, 'P', { k: 'trap', cx: 15, cy: 10 }).why, /Too far/, 'five squares off');
+  assert.match(act(F, 'P', { k: 'trap', cx: 12, cy: 10 }).why, /open ground/, 'not on a wall');
+  assert.match(act(F, 'P', { k: 'trap', cx: 10, cy: 10 }).why, /open ground/, 'not under your feet');
+  const ok = act(F, 'P', { k: 'trap', cx: 13, cy: 11 }); assert.equal(ok.ok, true, ok.why);
+  assert.equal(P.charge, 80, 'twenty charge'); assert.equal(P.ap, 1, 'one action');
+  assert.deepEqual(fightView(F).traps, [{ cx: 13, cy: 11 }], 'you see your coil');
+  assert.equal(act(F, 'P', { k: 'trap', cx: 11, cy: 13 }).ok, true); assert.deepEqual(F.traps.map(q => [q.cx, q.cy]), [[11, 13]], 'one at a time');
+  // the guard walks onto it
+  while (current(F) && current(F).side === 'player') act(F, 'P', { k: 'end' });
+  const G0 = fighter(F, 'g'); assert.equal(current(F), G0);
+  G0.cx = 15; G0.cy = 13;
+  const r = act(F, 'g', { k: 'move', cx: 9, cy: 13 }); assert.equal(r.ok, true, r.why);
+  assert.deepEqual([G0.cx, G0.cy], [11, 13], 'stopped on the coil'); assert.equal(G0.stun, 1); assert.equal(F.traps.length, 0, 'the coil is spent');
+  assert.ok(F.log.some(e => e.k === 'sprung' && e.id === 'g'));
+  // its next turn is lost: the next round goes straight past it
+  let rounds = F.round; while (F.round === rounds && !F.result) act(F, current(F).id, { k: 'end' });
+  assert.ok(F.log.some(e => e.k === 'stunned' && e.id === 'g'), 'the lost turn is told');
+  assert.notEqual(current(F) && current(F).id, 'g');
+  assert.equal(G0.stun, 0, 'one turn only');
+  // the opponents never know where it is: their plans don't read F.traps
+  assert.ok(!/traps/.test(foePlan.toString()));
 });

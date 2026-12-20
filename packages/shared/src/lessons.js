@@ -144,9 +144,17 @@ export function lessonSites() {
   const RL = rl.find(L => bare(L) && pavementBy(L.x + L.w / 2, L.y + L.h / 2) && gateOk(L)) || null;
   const raid = RL ? raidSite(RL, pavementBy(RL.x + RL.w / 2, RL.y + RL.h / 2)) : null;
   const henry = pickFrom(houses, b => b !== farad && far(b, R.x, R.y, 1500, 12000)) || houses.find(b => b !== farad) || null;
+  // (v22.2) lesson 4: the town's plant, its own fence and buildings kept; the one whose gate meets a pavement, the
+  // most open first
+  const PL = spawnLots().filter(L => L.k === 'plant' && L.fence !== 'none').sort(byPos).map(L => ({ L, g: lotGate(L) })).filter(o => o.g)[0] || null;
+  const plant = PL ? plantSite(PL.L, PL.g) : null;
+  if (plant) {   // Farad waits outside the gate (an Electron stands 2.2 m out from `meet`, facing `a`); the plant's address
+    const G = PL.g; plant.meet = { x: G.x + G.nx * 14, y: G.y + G.ny * 14, a: Math.atan2(G.ny, G.nx) };
+    plant.address = addressOf(G.x, G.y);
+  }
   SITES = {
     seed, substation: sub,
-    raid, henry: henry ? { ...personAt(henry), address: addressOf(henry.x + henry.w / 2, henry.y + henry.h / 2) } : null,
+    raid, plant, henry: henry ? { ...personAt(henry), address: addressOf(henry.x + henry.w / 2, henry.y + henry.h / 2) } : null,
     farad: farad ? { ...personAt(farad), address: addressOf(farad.x + farad.w / 2, farad.y + farad.h / 2) } : null,
     ohm: ohm ? { ...personAt(ohm), address: addressOf(ohm.x + ohm.w / 2, ohm.y + ohm.h / 2) } : null,
     cabinets: { residential: cab1 && { x: cab1.x, y: cab1.y, a: cab1.a }, commerce: cab2 && { x: cab2.x, y: cab2.y, a: cab2.a } },
@@ -207,6 +215,72 @@ export function raidSolid(S, x, y) {
   }
   return c;
 }
+// ---- (v22.2) lesson 4: the plant. Its fence, buildings, pipe racks and barrels stay as the world has them; the
+// transformer bay is added on open ground. A plant is longer than the fight's grid (48 m), so the grid's middle
+// (cx, cy) is 21 m in from the gate, and the gate is on the grid's edge.
+const SIDE_OF = 'NSWE';   // a lot's fence sides 0..3
+// the lot's own gate: the middle of its gate side, and the pavement in front of it (null if none is near)
+function lotGate(L) {
+  const i = L.gate, sd = SIDE_OF[i], mx = sd === 'W' ? L.x : sd === 'E' ? L.x + L.w : L.x + L.w / 2, my = sd === 'N' ? L.y : sd === 'S' ? L.y + L.h : L.y + L.h / 2;
+  const nx = sd === 'W' ? -1 : sd === 'E' ? 1 : 0, ny = sd === 'N' ? -1 : sd === 'S' ? 1 : 0;
+  const pv = pavementBy(mx + nx * 30, my + ny * 30); if (!pv || Math.hypot(pv.x - mx, pv.y - my) > 260) return null;
+  return { x: mx, y: my, nx, ny, side: sd, pave: pv };
+}
+const PLANT_IN = 210;
+function plantSite(L, G) {
+  const ix = -G.nx, iy = -G.ny, cx = G.x + ix * PLANT_IN, cy = G.y + iy * PLANT_IN, z = W.terrainHeight(cx, cy);
+  // (u, v) → world: u across the gate side (from the grid's left as you walk in), v in from the gate
+  const at = (u, v) => ({ x: G.x + ix * v + iy * u, y: G.y + iy * v - ix * u });
+  const box = (kind, u, v, bu, bv, h, cover) => { const p = at(u, v), sw = G.side === 'N' || G.side === 'S'; return { kind, x: p.x - (sw ? bu : bv) / 2, y: p.y - (sw ? bv : bu) / 2, w: sw ? bu : bv, h: sw ? bv : bu, z: h, cover }; };
+  const inLot = (x, y, m) => x > L.x + m && x < L.x + L.w - m && y > L.y + m && y < L.y + L.h - m;
+  const parts = [];
+  // what the lot already holds: a pipe rack's posts (half cover; its run is overhead) and the barrels
+  for (const it of L.items || []) if (it.t === 'piperack') {
+    for (let k = 0; k <= it.n; k++) { const x = it.x0 + (it.x1 - it.x0) * k / it.n, y = it.y0 + (it.y1 - it.y0) * k / it.n; parts.push({ kind: 'rackpost', x: x - 3, y: y - 3, w: 6, h: 6, z: it.h, cover: 1, keep: true }); }
+  }
+  for (const p of L.props || []) if (p.k !== 'cone') parts.push({ kind: p.k, x: p.x - 5, y: p.y - 5, w: 10, h: 10, z: 10, cover: 1, keep: true });
+  const clear = (b, m = 8) => {   // open ground for a new part: no building, no part, inside the lot
+    if (!inLot(b.x, b.y, 10) || !inLot(b.x + b.w, b.y + b.h, 10)) return false;
+    for (let y = b.y - m; y <= b.y + b.h + m; y += 6) for (let x = b.x - m; x <= b.x + b.w + m; x += 6) if (W.solidAt(x, y, 3, 3, z, 2)) return false;
+    return !parts.some(p => p.x < b.x + b.w + m && p.x + p.w > b.x - m && p.y < b.y + b.h + m && p.y + p.h > b.y - m);
+  };
+  // the transformer bay, deep in the grid: two transformers side by side, the panel in front of them
+  let bay = null;
+  for (const v of [330, 300, 360, 270, 390, 240]) { for (const u of [0, -60, 60, -120, 120, -170, 170]) { const b = box('bay', u, v, 64, 30, 0, 0); if (clear(b, 14)) { bay = { u, v }; break; } } if (bay) break; }
+  if (!bay) bay = { u: 0, v: 330 };
+  for (const k of [-1, 1]) parts.push(box('transformer', bay.u + k * 16, bay.v + 4, 24, 20, 24, 2));
+  // concrete barriers inside the gate (somewhere to go on the way in) and a cable drum or two, where there is room
+  for (const [kind, u, v, bu, bv, h, c] of [['barrier', -70, 55, 18, 5, 8, 1], ['barrier', 70, 55, 18, 5, 8, 1], ['drum', -120, 170, 9, 9, 9, 1], ['drum', 110, 220, 9, 9, 9, 1], ['barrier', 0, 150, 18, 5, 8, 1]]) {
+    const b = box(kind, u, v, bu, bv, h, c); if (clear(b, 4)) parts.push(b);
+  }
+  const panel = at(bay.u, bay.v - 22);
+  // the security team: two guards and a drone round the bay, the jammer near the gate side
+  const post = (id, kind, u, v) => ({ id, kind, ...at(u, v) });
+  const posts = [post('g1', 'guard', bay.u - 70, bay.v - 40), post('g2', 'guard', bay.u + 75, bay.v - 90), post('d1', 'drone', bay.u + 40, bay.v - 150), post('j1', 'jammer', bay.u - 30, 190)];
+  return { x: L.x, y: L.y, w: L.w, h: L.h, cx, cy, gate: G.pave, side: G.side, own: true, door: at(0, 6), parts, fence: W.fenceSegs(L).map(f => ({ ax: f.x0, ay: f.y0, bx: f.x1, by: f.y1 })), posts, panel: { x: panel.x, y: panel.y }, bay: at(bay.u, bay.v) };
+}
+
+// ---- (v22.2) lesson 4's panel, *Induction*: the plant transformer's three secondary windings. The primary is live
+// (V1 over N1 turns: so many volts a turn); each load needs a voltage, so its winding needs that many turns. Set the
+// taps with the core open (it is dead then), close the core, and every meter reads true.
+export const TAPS = [20, 30, 40, 50, 60, 80, 100, 120, 150];
+const PLANT_LOADS = ['ARC FURNACE', 'PUMP HOUSE', 'CONVEYOR LINE', 'COMPRESSORS', 'KILN', 'GANTRY CRANE', 'YARD LIGHTS', 'CONTROL ROOM'];
+export function inductionPuzzle(seed, key = 'induction') {
+  const r = rngOf(seed, key + '|taps-v1'), pick = a => a.splice(Math.floor(r() * a.length), 1)[0];
+  const vpt = [2, 3, 4, 5, 6][Math.floor(r() * 5)], n1 = [400, 600, 800, 1000, 1200][Math.floor(r() * 5)];
+  const names = PLANT_LOADS.slice(), taps = [0, 1, 2, 3, 4, 5, 6, 7, 8], loads = [];
+  for (let i = 0; i < 3; i++) { const t = pick(taps); loads.push({ name: pick(names), volts: TAPS[t] * vpt, tap: t }); }
+  const start = loads.map(L => { let t; do t = Math.floor(r() * TAPS.length); while (t === L.tap); return t; });
+  return { v1: vpt * n1, n1, loads: loads.map(L => ({ name: L.name, volts: L.volts })), answer: loads.map(L => L.tap), start, taps: TAPS };
+}
+// a winding's voltage with the core closed (0 with it open)
+export const windingVolts = (P, tap, core) => core ? P.v1 * TAPS[tap] / P.n1 : 0;
+// the answer: [tap0, tap1, tap2, core (1 closed)]
+export function inductionCheck(P, a) {
+  if (!Array.isArray(a) || a.length !== 4 || a[3] !== 1) return false;
+  return P.loads.every((L, i) => Number.isInteger(a[i]) && a[i] >= 0 && a[i] < TAPS.length && Math.abs(windingVolts(P, a[i], 1) - L.volts) < 1e-6);
+}
+
 // how close (x, y) is to the buried cable, in world units (Infinity with no route)
 export function cableDistance(x, y) {
   const S = lessonSites(), P = S.route; if (!P || P.length < 2) return Infinity;

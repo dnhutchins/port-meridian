@@ -10,7 +10,7 @@ const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 
 // a cycle reaches what its steps would: the next tool reaches every tool, the next target every target
-const covers = acts => { const s = new Set(acts); if (s.has('tool-next')) for (const t of ['tool:arc', 'tool:baton', 'tool:pulse']) s.add(t); if (['tool:arc', 'tool:baton', 'tool:pulse'].every(t => s.has(t))) s.add('tool-next'); if (s.has('target-next')) s.add('target-prev'); if (s.has('target-prev')) s.add('target-next'); return s; };
+const covers = acts => { const s = new Set(acts); if (s.has('tool-next')) for (const t of ['tool:arc', 'tool:baton', 'tool:pulse', 'tool:coil']) s.add(t); if (['tool:arc', 'tool:baton', 'tool:pulse', 'tool:coil'].every(t => s.has(t))) s.add('tool-next'); if (s.has('target-next')) s.add('target-prev'); if (s.has('target-prev')) s.add('target-next'); return s; };
 
 test('combat: every action is reachable from the keys, the pad and touch', () => {
   const keys = covers(Object.values(CB_KEYS)), pad = covers(Object.values(CB_PAD)), touch = covers(CB_TOUCH.map(b => b.act));

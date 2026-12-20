@@ -1,6 +1,8 @@
-# Port Meridian v22.1
+# Port Meridian v22.2
 
 A procedurally generated open world in the browser with a cyberpunk blackout story: the grid is down, and you bring the power back plant by plant. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world. The story is being built for solo play first; the multiplayer server is still included.
+
+**v22.2 — Lesson 4, *Induction*.** Harold sends you to the town's plant, where Farad teaches induction at the gate. Inside, the guards have a jammer drone: within a few metres of it your arc caster won't fire, so short it with the Pulse or close in with the baton. Then set the plant transformer's taps without touching the live primary (a winding's volts are the primary's volts per turn times its turns) and close the core. You lock in the industrial feeder, become a CURRENT, and earn the induction coil, a trap that costs an opponent its next turn.
 
 **v22.1 — No browser bar on a phone.** On Android and iPad, tapping PLAY now fills the screen, and the drawer's first button brings fullscreen back after you switch apps. On an iPhone, where Safari won't let a page hide its bars, add the game to the home screen (Share → Add to Home Screen) and play from the icon: it opens with no bars at all. The start screen says so once.
 
@@ -175,7 +177,7 @@ Coming from 12.x, that's all. From an older version, see [Upgrading](#upgrading)
 |---|---|
 | Mouse | point at a square or an opponent; click to walk there or strike |
 | WASD / arrows · Enter or F | move the cursor a square · act |
-| 1–3 · R | pick a tool · next tool |
+| 1–4 · R | pick a tool (arc, baton, Pulse, coil) · next tool |
 | Tab · O · Space · X | next target · overwatch (both actions) · end turn · slip away (from the grid's edge) |
 | Q / E · C | turn the view a quarter · back to you |
 | Pad | left stick cursor, A act, X next tool, Y end turn, D-pad ↑ overwatch, ↓ slip away, ← → targets, LB/RB turn the view, B back to you |
@@ -213,7 +215,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v22.1` | Local image tags |
+| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v22.2` | Local image tags |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | Containers are `<prefix>-server` and `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Client and server ports (host mode listens on them directly) |
@@ -254,6 +256,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 - **From 20.1 to 20.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `42` (a new aircraft, and vehicle speeds in snapshots are now whole units/s): client and server must both be 20.2. Nothing to clear.
 - **From 20.2 to 20.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only (smooth camera in flight); protocol still `42`. Nothing to clear.
 - **From 21.34 to 21.35:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged.
+- **From 22.1 to 22.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `48` (lesson 4: the coil and the jammer): client and server must both be 22.2. The world is unchanged (generator `35`); saves carry over, and a save finished at lesson 3 goes on to Harold's next call. Nothing to clear.
 - **From 22.0 to 22.1:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only: protocol `47` and generator `35` are unchanged. Rebuild the client image, so nginx serves the new manifest with its type.
 - **From 21.35 to 22.0:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `47` (fights and lesson 3): client and server must both be 22.0. The world is unchanged (generator `35`), and saves carry over: an old save simply has no tools yet. Nothing to clear.
 - **From 21.33 to 21.34:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged. Aircraft on a pad change: climb and dive are now the left stick (planes) or the triggers (helicopters), not B and LB.

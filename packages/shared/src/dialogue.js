@@ -159,6 +159,32 @@ export const DIALOGUES = {
       y4: { who: 'henry', text: 'Walk up to the gate and breach it, and you get the first move. Get spotted on the way and they do.', next: 'y5' },
       y5: { who: 'henry', text: 'Once the yard is quiet, the control hut has the switchgear. Move the city\'s feeders off the export line. Charge refills at any live street lamp, so keep the lights on.' }
     }
+  },
+  // (v22.2) Lesson 4, Induction
+  'harold-call-4': {
+    start: 'h0', radio: true,
+    nodes: {
+      h0: { who: 'harold-radio', text: 'Spark. The trains are running, and Henry hasn\'t stopped talking about you.', next: 'h1' },
+      h1: { who: 'harold-radio', text: 'The works are next. The plant\'s big transformer is failing, and the whole industrial line is hanging off it on borrowed current. The corporation has put a new kind of drone on it.', next: 'h2' },
+      h2: { who: 'harold-radio', text: 'Farad will meet you at the plant gate, {plant}. Induction was her first love. Listen to her.' }
+    }
+  },
+  'farad-induction': {
+    start: 'f0',
+    nodes: {
+      f0: { who: 'farad', text: 'There you are. Lesson four is induction. A current in one coil makes a current in another, and the two never touch.', next: 'f1' },
+      f1: { who: 'farad', text: 'Inside, the transformer\'s primary is live, thousands of volts\' worth of no. You never touch it. You work the secondary windings, and they take whatever the core induces in them.', next: 'f2' },
+      f2: {
+        who: 'farad', text: 'Each winding\'s voltage is the primary\'s volts per turn times its own turns. Pick the tap with the right number of turns, then close the core.',
+        choices: [
+          { t: 'Why not change the taps with the core closed?', next: 'f2b' },
+          { t: 'What about the new drone?', next: 'f3' }
+        ]
+      },
+      f2b: { who: 'farad', text: 'Because then the winding is live and the tap arcs in your hand. Open the core, change the tap, close it again. Every time.', next: 'f3' },
+      f3: { who: 'farad', text: 'Two guards, a drone, and a jammer. Within a few metres of the jammer your arc caster won\'t fire. Short it with the Pulse, or get close with the baton.', next: 'f4' },
+      f4: { who: 'farad', text: 'Breach the gate and you go first, the same as with Henry. Knocked out, you wake at my door. Off you go, Spark.' }
+    }
   }
 };
 

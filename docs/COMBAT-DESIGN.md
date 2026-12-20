@@ -127,3 +127,11 @@ Against the code at v22.1. The story stops at `load-done` with residential, comm
 2. **The jammer drone** jams the arc caster within 3 squares of it.
 3. **The new tool:** the coil, a trap set on a square within 4 (one action, 20 charge); the first opponent to step on it loses its next turn.
 4. **Where:** the town's plant, among its own buildings.
+
+### As built (v22.2)
+
+As decided, with these settled while building:
+- **Numbers:** the jammer has 5 health, initiative 7, sight 10, a zapper, and a field of 3 squares. While outside its field it spends its first action closing in, and it prefers to stand 2 to 3 squares from where it last saw you. The coil reaches 4 squares, needs open ground in sight, costs 20 charge and one action, and only one is out at a time. It stops a mover on its square, and the lost turn is the mover's next one.
+- **The plant:** the spawn town's first plant lot (by position) whose gate meets a pavement; all 16 seeds tried had one. Two guards, a drone and the jammer. The transformer bay goes on the first clear spot found deep in the grid; the barriers and drums only where there is room.
+- **The panel:** volts per turn of 2 to 6 and primaries of 400 to 1,200 turns; taps of 20 to 150 turns; three loads on different taps, so there is one answer. Every winding starts on a wrong tap.
+- **Not done:** a win-rate sweep for the plant fight; fights online.
