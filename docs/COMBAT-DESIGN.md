@@ -186,3 +186,10 @@ Seeded per game, one right point (or a narrow band), checked by the sim like the
    - **Everyone on City Hall's steps** (recommended): Harold, Farad, Ohm, Henry (and Joule) stand there when the lights come back, and Harold names you. This needs a scene with several actors at once (new work: the scene code knows one actor).
    - **Harold alone**, in person at the plaza (the scene as it is).
    - **On the radio**, with each Electron saying a line.
+
+### Decisions (2026-12-20)
+
+1. **Order:** the short first, then the fight. The cabinet stands outside the fence. The right short drops the fence and the floodlights, and you breach in the dark and move first. A short that trips the civic breaker alerts the guards: City Hall goes dark, the panel resets, and the fight starts without your first move.
+2. **The teacher:** **Joule**, a new Electron, who meets you at the plaza's corner.
+3. **The callsign:** Harold offers three, drawn from the seed out of Volt, Ampere, Tesla, Weber, Hertz, Siemens, Gauss and Kelvin, and you choose one.
+4. **The ceremony:** everyone on City Hall's steps (Harold, Farad, Ohm, Henry and Joule) as the lights come back, and Harold names you. The scene code learns to show several actors at once.
