@@ -4,6 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>PORT MERIDIAN — Neon Noir</title>
+<!-- (v22.1) played from the home screen: no browser bars (the manifest on Android, Apple's tags on an iPhone) -->
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#05070f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Port Meridian">
+<link rel="apple-touch-icon" href="/icons/icon-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
 <link rel="stylesheet" href="/src/style.css">
 </head>
 <body>
@@ -136,6 +145,7 @@
         <div class="feature"><b>🎓 SOCIETY OF WATT</b>A lineman called Harold needs one more Electron. The lease on the lights is short.</div>
       </div>
       <div class="seedrow"><label for="seedInput">CITY SEED</label><input id="seedInput" spellcheck="false" autocomplete="off" maxlength="40" aria-label="City seed"><button class="smallbtn" id="seedRandom" title="Roll a new city">🎲</button><button class="smallbtn" id="seedDaily" title="Today's city — the same for everyone">📅 DAILY<span class="dailybadge" id="dailyBadge">●</span></button></div>
+      <div class="hometip hidden" id="homeTip"><b>NO BROWSER BAR</b>An iPhone won't let a page hide Safari's bars: tap <b>Share</b>, then <b>Add to Home Screen</b>, and play from the icon. That copy keeps its own saves. <button class="smallbtn" id="homeTipOk" type="button">GOT IT</button></div>
       <div class="netpanel">
         <div class="netfields">
           <input id="playerName" aria-label="Player name" maxlength="20" value="Driver" placeholder="Your name">

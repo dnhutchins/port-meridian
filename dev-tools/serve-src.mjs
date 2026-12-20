@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 const root = path.resolve(process.argv[2]), port = +(process.argv[3] || 5199);
 const client = path.join(root, 'apps/client'), shared = path.join(root, 'packages/shared/src');
-const types = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.html': 'text/html', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png' };
+const types = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.html': 'text/html', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 function rewrite(src) {
   return src
     .replace(/(['"])@port-meridian\/shared\/([\w-]+)\1/g, (m, q, n) => `${q}/shared/${n}.js${q}`)

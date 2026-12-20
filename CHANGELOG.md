@@ -1,5 +1,24 @@
 # Changelog
 
+## v22.1 — No browser bar on a phone
+
+Client only: protocol 47 and generator 35 are unchanged. Builds on v22.0. On a phone the browser's address bar and buttons took a slice of the screen; now the game can fill it (`docs/MOBILE-DESIGN.md`, "The browser's bars").
+
+- **Android and iPad:** tapping PLAY SOLO or PLAY ONLINE puts the game in fullscreen. Leaving the app drops fullscreen (the browser's rule), so **FULLSCREEN** is now the first button in the drawer to get back in (and out).
+- **iPhone:** Apple lets no page hide Safari's bars (every iPhone browser is Safari underneath), but a game added to the home screen opens with none. The start screen says so once: *Share → Add to Home Screen*, then play from the icon; GOT IT puts the tip away. That copy keeps its own saves, apart from the browser's.
+- **Add to Home Screen** works on both: a web app manifest (`display: fullscreen`), Apple's web-app tags with a see-through status bar (the HUD already keeps clear of the notch), and icons of the game's ◆ mark (180, 192, 512 and a maskable 512), drawn by the new `dev-tools/make-icons.mjs`. On Android, Chrome may also offer to install it.
+- **Also:** PLAY on a phone no longer asks for pointer lock; there's no mouse to lock.
+- **Checked:**
+  - All tests pass; lint is clean.
+  - Two new tests in `touch.test.mjs`. One covers the plan by device: Android and iPad, an iPhone in Safari, either from the home screen, and a browser without fullscreen; plus what a device reports (Safari's prefixed names, fullscreen switched off, both display modes). The other covers the wiring, the manifest and every icon (a PNG of the size it claims), and nginx's manifest type.
+  - A headless phone page, 16 checks, all passed. On Android, PLAY goes fullscreen and the drawer button comes back in after leaving and goes out again. On an iPhone (no fullscreen API), the tip shows, GOT IT keeps it away after a reload, and PLAY starts. From either home screen, no tip, no button, and no fullscreen request. On a desktop, none of it.
+  - The dev server serves the manifest as `application/manifest+json`.
+- **Not checked:**
+  - A real phone, which is the only true test of whether the bars go. Headless Chrome grants fullscreen without bars to hide.
+  - Safari itself: the iPhone was imitated by removing the fullscreen API, and the home-screen launch by faking the display mode.
+  - The nginx change in a built image (no Docker or nginx on this machine).
+- **Caveats:** a home-screen copy on an iPhone starts with fresh saves. The tip shows once per browser.
+
 ## v22.0 — Turn-based combat; lesson 3, *Load*
 
 Protocol 47 (a fight's state travels in the status, and the client sends its moves as a `combat` action); generator 35 is unchanged: the substation's yard and Henry's house are worked out from the spawn town's existing lots and houses. Builds on v21.35. The design is in `docs/COMBAT-DESIGN.md` (decided 2026-12-19). Fights are solo only for now; online, the server never starts one.
