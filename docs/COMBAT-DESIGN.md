@@ -83,3 +83,14 @@ Charge refills at any live feeder's street cabinet or lamp post outside combat, 
 4. **Turns: initiative order** (Shadowrun's own), not by side. Each round every fighter rolls initiative from the fight's seed (a base from their kind plus a roll), and they act from highest to lowest, sides mixed. On their turn a fighter has **2 action points** as proposed: move up to 6 squares for 1, attack for 1 (ends the turn), overwatch for 2. The order of the round is shown along the top of the screen.
 
 So the pad's bumpers turn the camera in a fight; cycling targets moves to the D-pad's left and right.
+
+## As built (v22.0)
+
+As decided above, with these settled while building:
+
+- **Numbers:** the player has 14 health, guards 6, drones 4. The arc caster hits for 4–5 at 80% (range 12, 10 charge), the baton for 3 at 90% (adjacent, free), the Pulse for 9 to drones and 1 to guards in a 3.2-square radius (35 charge). Guards' rifles hit for 2–3 at 70%, the stick for 3 at 85%, a drone's zap for 2 at 70% within 7. A chance falls 3% a square past four, cover takes 20 or 40, and the result stays within 5–95%. Initiative is a base (player 8, guard 6, drone 9) plus a d6 each round. A breach gives you +6 in round 1; an ambush gives them +3. With these, a simple scripted player wins about 70% of breaches and about 50% of ambushes (300 seeds).
+- **Spotting:** unalerted guards watch the yard, not the street. They see you only inside the fence, within 7 squares, and never in the gate itself, so the gate can always be breached, however small the yard. Once a fight is on they see their full range.
+- **The yard** is an empty vacant lot of 20 to 46 m in the spawn town, away from lesson 1's lot, and the farthest such lot from the relay. A lot's old wreck stands in the grid as half cover. If the lot has its own fence, that fence and its gate are the yard's, and only a lot whose gate faces the street is used. Of 16 seeds tried, all had a yard.
+- **The view:** the camera stands 30 m out at a pitch of −0.82 and follows the fighter whose turn it is. On your turn, keys or the pad pull it halfway toward the cursor; the mouse never moves it (the square under the pointer would slide). The sky is black in a fight.
+- **Losing** costs 10% of your cash and wakes you at Henry's door with full charge. Slipping away cools the yard until you are 60 m off.
+- **Not done:** fights online (the server ignores `combat`); a fight anywhere but the substation; the Pulse's own release beat (it comes with lesson 3's reward and is first used in lesson 4).

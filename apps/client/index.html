@@ -25,6 +25,19 @@
   <div class="objective panel" id="objective"><b>FREE ROAM</b>&nbsp;&nbsp; Grab a car (E) · J opens your journal</div>
   <div class="cornerhint"><span class="kbonly">E ENTER · J JOURNAL · C TOW<br>Q PING · ENTER CHAT · T CLOCK<br>V CAMERA · R RADIO · ESC MENU</span><span class="padonly">Y ENTER / USE · ▲ PHONE · RB PING<br>◀ ▶ RADIO · VIEW CAMERA<br>MENU PAUSE AND MAP</span></div>
   <div class="bigtext" id="bigText"></div>
+  <!-- (v22.0) a fight: the round's order, your health, charge and action points, your tools and what to do -->
+  <div class="combathud hidden" id="combatHUD" aria-label="Fight">
+    <div class="cbtop"><span class="cbround" id="cbRound">ROUND 1</span><div class="cborder" id="cbOrder"></div></div>
+    <div class="cbbottom">
+      <div class="cbstats">
+        <div class="cbbar"><span>HEALTH</span><div><i id="cbHp"></i></div><b id="cbHpT">14/14</b></div>
+        <div class="cbbar charge"><span>CHARGE</span><div><i id="cbCharge"></i></div><b id="cbChargeT">100</b></div>
+        <div class="cbap"><span>ACTIONS</span><span id="cbAp"></span></div>
+      </div>
+      <div class="cbtools" id="cbTools"></div>
+      <div class="cbhint" id="cbHint"></div>
+    </div>
+  </div>
   <!-- (v21.35) the phone's slim status line, speed under the radar, and the drawer the panels move into -->
   <div class="mstatus" id="mStatus"><b id="mClock">21:30</b><span id="mPower" data-level="dark">⚡</span><span id="mCash">$0</span></div>
   <div class="mspeed" id="mSpeed"></div>

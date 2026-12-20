@@ -87,10 +87,39 @@ export const MISSIONS = {
     },
     next: 'lessons-done'
   },
-  // Nothing in the world completes it yet (v22.0).
+  // (v22.0) Lesson 3, Load: Harold calls with a third address; Henry arms you (`kit`); the regional substation is a
+  // fight (`fight`), then its control hut's panel (`console`)
   'lessons-done': {
-    title: 'ELECTRON · STATIC',
-    brief: 'Two feeders are yours for good. The rest of the city still runs on borrowed time. Harold will be in touch.',
+    title: 'LESSON 3 · LOAD',
+    brief: 'Two feeders are yours for good. The rest of the city still runs on borrowed time. Harold will call.',
+    hint: 'Wait for Harold\'s call.',
+    scene: 'harold-call-3', call: 25,
+    done: { toast: 'LESSON 3 · Harold has given you a third address.' },
+    next: 'load'
+  },
+  'load': {
+    title: 'LESSON 3 · LOAD',
+    brief: 'The third address is {henry}. Henry runs the Society\'s raids.',
+    hint: 'Go to {henry} and talk to Henry at the door.',
+    scene: 'henry-intro', meet: 'henry',
+    done: { grant: { relationships: ['henry'] }, kit: { tools: ['arc', 'baton'], charge: 100 }, toast: 'LESSON 3 · Henry has given you an arc caster and an insulated baton.' },
+    next: 'load-raid'
+  },
+  'load-raid': {
+    title: 'LESSON 3 · LOAD',
+    brief: 'The regional substation on the edge of town feeds the corporation first. Get past its two guards and two drones, then move the city\'s feeders off the export line at the control hut.',
+    hint: 'Go to the regional substation. At the gate, E breaches the fence and you move first.',
+    fight: 'raid', console: 'load',
+    done: {
+      feeders: { transit: 'live' }, lock: ['transit'], flags: ['rank-spark'], kit: { tools: ['pulse'] },
+      toast: 'TRANSIT FEEDER LOCKED IN · The trains keep running when the lease runs out. Henry names you rank SPARK and gives you the Pulse.'
+    },
+    next: 'load-done'
+  },
+  // Nothing in the world completes it yet (v22.1: lesson 4).
+  'load-done': {
+    title: 'ELECTRON · SPARK',
+    brief: 'Three feeders are yours for good. Harold will be in touch.',
     hint: 'The next lesson is on its way. Watch the lease.',
     open: true
   }
@@ -106,13 +135,19 @@ export function createCampaign(seed, saved = null) {
     return {
       version: CAMPAIGN_VERSION, id: CAMPAIGN_ID, seed, mission: saved.mission, flags: strings(saved.flags), lease: L,
       done: strings(saved.done), locked: strings(saved.locked), access: strings(saved.access), equipment: strings(saved.equipment), relationships: strings(saved.relationships),
-      grid: createGrid(saved.grid), plot: saved.plot && typeof saved.plot === 'object' ? { ...saved.plot } : newPlot()
+      grid: createGrid(saved.grid), plot: saved.plot && typeof saved.plot === 'object' ? { ...saved.plot } : newPlot(), kit: kitOf(saved.kit)
     };
   }
   return {
     version: CAMPAIGN_VERSION, id: CAMPAIGN_ID, seed, mission: 'dark-city', done: [], locked: [], flags: [], lease: null,
-    access: [], equipment: [], relationships: [], grid: createGrid(), plot: newPlot()
+    access: [], equipment: [], relationships: [], grid: createGrid(), plot: newPlot(), kit: kitOf(null)
   };
+}
+// (v22.0) what you carry into a fight: tools (combat.js TOOLS) and the charge they draw on (older saves: nothing yet)
+export const KIT_TOOLS = ['arc', 'baton', 'pulse'];
+function kitOf(k) {
+  const tools = Array.isArray(k?.tools) ? KIT_TOOLS.filter(t => k.tools.includes(t)) : [];
+  return { tools, charge: Number.isFinite(k?.charge) ? Math.max(0, Math.min(100, Math.round(k.charge))) : 0 };
 }
 
 // The campaign's hidden truth: the regional plant is running; its output is being diverted to a
@@ -131,6 +166,7 @@ export function completeMission(c, id) {
   for (const k of ['access', 'equipment', 'relationships']) for (const g of M.done.grant?.[k] || []) if (!c[k].includes(g)) c[k].push(g);
   for (const f of M.done.lock || []) if (!c.locked.includes(f)) c.locked.push(f);
   for (const f of M.done.flags || []) setFlag(c, f);
+  if (M.done.kit) { for (const t of M.done.kit.tools || []) if (!c.kit.tools.includes(t)) c.kit.tools.push(t); if (M.done.kit.charge !== undefined) c.kit.charge = M.done.kit.charge; }
   if (M.next && MISSIONS[M.next]) c.mission = M.next;
   return M.done.toast;
 }
@@ -172,7 +208,8 @@ export function campaignSummary(c, target, fill = null) {
   return {
     id: c.id, mission: c.mission, title: M.title, brief: fillText(M.brief, fill), hint: fillText(M.hint, fill), open: !!M.open,
     target: target && !c.done.includes(c.mission) ? { ...target, console: M.console || null } : null,
-    locked: [...c.locked], rank: hasFlag(c, 'rank-static') ? 'STATIC' : null,
+    locked: [...c.locked], rank: hasFlag(c, 'rank-spark') ? 'SPARK' : hasFlag(c, 'rank-static') ? 'STATIC' : null,
+    kit: { tools: [...c.kit.tools], charge: c.kit.charge },
     grid: { ...gridSummary(c.grid), ...(c.lease ? { label: 'BORROWED POWER' } : {}) },
     lease: c.lease ? { left: Math.max(0, Math.round(c.lease.left)), total: c.lease.total } : null,
     done: [...c.done], access: [...c.access], equipment: [...c.equipment], relationships: [...c.relationships]
