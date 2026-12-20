@@ -22,9 +22,10 @@ export const OVERWATCH_PCT = 15;        // taken off a reaction shot
 
 // What each side carries. range in squares; base chance in percent; damage low..high; charge used per use.
 export const TOOLS = {
-  arc: { label: 'ARC CASTER', range: 12, base: 80, dmg: [4, 5], charge: 10 },
+  arc: { label: 'ARC CASTER', range: 12, base: 80, dmg: [4, 5], charge: 10, jam: true },   // jam: a jammer drone near the one using it stops it (v22.2)
   baton: { label: 'INSULATED BATON', melee: true, base: 90, dmg: [3, 3], charge: 0 },
   pulse: { label: 'PULSE', radius: 3.2, charge: 35, dmgDrone: 9, dmgGuard: 1 },
+  coil: { label: 'INDUCTION COIL', trap: true, reach: 4, charge: 20 },   // (v22.2) set on a square in sight within 4; the first opponent onto it loses its next turn
   rifle: { label: 'SHOCK RIFLE', range: 12, base: 70, dmg: [2, 3], charge: 0 },
   stick: { label: 'STUN BATON', melee: true, base: 85, dmg: [3, 3], charge: 0 },
   zap: { label: 'ZAPPER', range: 7, base: 70, dmg: [2, 2], charge: 0 }
@@ -32,7 +33,8 @@ export const TOOLS = {
 export const KINDS = {
   player: { hp: 14, init: 8, sight: 14 },
   guard: { hp: 6, init: 6, sight: 12, tools: ['rifle', 'stick'] },
-  drone: { hp: 4, init: 9, sight: 10, fly: true, tools: ['zap'] }
+  drone: { hp: 4, init: 9, sight: 10, fly: true, tools: ['zap'] },
+  jammer: { hp: 5, init: 7, sight: 10, fly: true, tools: ['zap'], jam: 3 }   // (v22.2) jams the arc caster within 3 squares of it
 };
 export const CHARGE_MAX = 100;
 
@@ -62,7 +64,7 @@ export const gridString = g => g.join('');
 // ---- the fight
 // fighters: [{ id, side: 'player'|'foe', kind, cx, cy, charge?, tools? }]; first: 'player' (you struck first), 'foe' (they saw you)
 export function createFight({ seed, ox, oy, grid, fighters, first = 'foe', z = 0 }) {
-  const F = { seed: String(seed), rs: seedOf(seed), ox, oy, z, n: N, cell: CELL, grid: grid.slice(), fighters: [], round: 0, order: [], turn: -1, seen: new Array(N * N).fill(0), known: null, log: [], seq: 0, result: null, first };
+  const F = { seed: String(seed), rs: seedOf(seed), ox, oy, z, n: N, cell: CELL, grid: grid.slice(), fighters: [], traps: [], round: 0, order: [], turn: -1, seen: new Array(N * N).fill(0), known: null, log: [], seq: 0, result: null, first };
   for (const f of fighters) {
     const K = KINDS[f.kind];
     F.fighters.push({ id: f.id, side: f.side, kind: f.kind, cx: f.cx, cy: f.cy, hp: K.hp, max: K.hp, ap: 0, over: false, down: false, init: 0, face: f.face ?? 0, charge: f.charge ?? 0, tools: (f.tools || K.tools || []).slice() });
@@ -97,6 +99,7 @@ function nextTurn(F) {
     F.turn++;
     if (F.turn >= F.order.length) return nextRound(F);
     const f = fighter(F, F.order[F.turn]);
+    if (f && !f.down && f.stun) { f.stun = 0; say(F, { k: 'stunned', id: f.id }); continue; }   // caught in a coil: this turn is lost
     if (f && !f.down) { f.ap = AP; f.over = false; say(F, { k: 'turn', id: f.id, round: F.round }); return; }
   }
 }
@@ -156,9 +159,14 @@ export function coverAgainst(F, t, ax, ay) {
   }
   return c;
 }
+// (v22.2) is a fighter at (cx, cy) inside an opponent's jamming field?
+export function jammedAt(F, f, cx = f.cx, cy = f.cy) {
+  return F.fighters.some(o => !o.down && o.side !== f.side && KINDS[o.kind].jam && dist(o.cx, o.cy, cx, cy) <= KINDS[o.kind].jam);
+}
 // the chance (percent) that `a` hits `t` with a tool from a's own square (or from (fx, fy))
 export function hitChance(F, a, t, tool, fx = a.cx, fy = a.cy) {
-  const T = TOOLS[tool]; if (!T || T.radius) return 0;
+  const T = TOOLS[tool]; if (!T || T.radius || T.trap) return 0;
+  if (T.jam && jammedAt(F, a, fx, fy)) return 0;
   const d = dist(fx, fy, t.cx, t.cy);
   if (T.melee) return Math.max(Math.abs(fx - t.cx), Math.abs(fy - t.cy)) <= 1 ? T.base : 0;
   if (d > T.range || !canSee(F, { ...a, cx: fx, cy: fy }, t.cx, t.cy, T.range)) return 0;
@@ -200,6 +208,7 @@ export function options(F, f) {
     ap: f.ap,
     tools: f.tools.filter(t => (TOOLS[t].charge || 0) <= (f.side === 'player' ? f.charge : Infinity)),
     overwatch: f.ap >= AP && f.tools.some(t => TOOLS[t].range),
+    jammed: jammedAt(F, f),
     flee: f.side === 'player' && (f.cx === 0 || f.cy === 0 || f.cx === N - 1 || f.cy === N - 1)
   };
 }
@@ -223,6 +232,12 @@ function doAct(F, f, a) {
     for (const [sx, sy] of p) {
       f.face = Math.atan2(sy - f.cy, sx - f.cx); f.cx = sx; f.cy = sy; walked.push([sx, sy]);
       if (f.side === 'player') { F.known = null; updateSeen(F); }
+      const ti = f.side === 'foe' ? F.traps.findIndex(q => q.cx === sx && q.cy === sy) : -1;
+      if (ti >= 0) {   // (v22.2) onto a coil: stopped here, and the next turn is lost
+        F.traps.splice(ti, 1); f.stun = 1; f.ap = 0;
+        say(F, { k: 'move', id: f.id, path: walked.splice(0), ap: 0 }); say(F, { k: 'sprung', id: f.id, cx: sx, cy: sy });
+        break;
+      }
       if (reactions(F, f, walked)) break;
     }
     if (walked.length) say(F, { k: 'move', id: f.id, path: walked, ap: f.ap });
@@ -234,6 +249,7 @@ function doAct(F, f, a) {
     if (!t || t.down || t.side === f.side) return { ok: false, why: 'No target.' };
     if (!T || T.radius || !f.tools.includes(tool)) return { ok: false, why: 'You don\'t have that.' };
     if (f.side === 'player' && (T.charge || 0) > f.charge) return { ok: false, why: 'Not enough charge.' };
+    if (T.jam && jammedAt(F, f)) return { ok: false, why: 'Jammed: a jammer drone is within 3 squares.' };
     const ch = hitChance(F, f, t, tool); if (!ch) return { ok: false, why: T.melee ? 'Too far for a baton.' : 'No clear shot.' };
     if (f.side === 'player') f.charge -= T.charge || 0;
     f.face = Math.atan2(t.cy - f.cy, t.cx - f.cx);
@@ -252,6 +268,17 @@ function doAct(F, f, a) {
     }
     say(F, { k: 'pulse', id: f.id, hits });
     for (const h of hits) { const t = fighter(F, h.id); if (t.hp <= 0 && !t.down) { t.down = true; say(F, { k: 'down', id: t.id }); } }
+    return { ok: true };
+  }
+  if (a.k === 'trap') {   // (v22.2) the coil: one at a time (a new one takes the old one's place)
+    const T = TOOLS.coil, cx = a.cx | 0, cy = a.cy | 0;
+    if (!f.tools.includes('coil')) return { ok: false, why: 'You don\'t have the coil.' };
+    if (f.charge < T.charge) return { ok: false, why: 'Not enough charge.' };
+    if (!inGrid(cx, cy) || F.grid[idx(cx, cy)] !== 0 || occupied(F, cx, cy) || (cx === f.cx && cy === f.cy)) return { ok: false, why: 'The coil needs open ground.' };
+    if (dist(f.cx, f.cy, cx, cy) > T.reach || !canSee(F, f, cx, cy, T.reach)) return { ok: false, why: 'Too far for the coil.' };
+    f.charge -= T.charge; f.ap -= 1;
+    F.traps = [{ cx, cy, by: f.id }];
+    say(F, { k: 'trap', id: f.id, cx, cy });
     return { ok: true };
   }
   if (a.k === 'over') {
@@ -301,7 +328,9 @@ export function foePlan(F) {
   if (tgt && melee && hitChance(F, f, tgt, melee)) return { k: 'attack', target: P.id, tool: melee };
   const chNow = tgt && gun ? hitChance(F, f, tgt, gun) : 0;
   const coverNow = tgt ? coverAgainst(F, f, P.cx, P.cy) : 0;
-  if (chNow >= (f.ap >= AP ? (K.fly || coverNow ? 45 : 70) : 20)) return { k: 'attack', target: P.id, tool: gun };
+  // a jammer outside its field spends its first action closing in (its field is worth more than a zap)
+  const closing = K.jam && known && f.ap >= AP && dist(f.cx, f.cy, known.cx, known.cy) > K.jam;
+  if (!closing && chNow >= (f.ap >= AP ? (K.fly || coverNow ? 45 : 70) : 20)) return { k: 'attack', target: P.id, tool: gun };
   if (!known) return { k: 'end' };
   // a square to move to, this action point's reach: cover from where you are (or were), a shot at you, not too far off
   const R = reach(F, f, MOVE), best = { s: -Infinity, cx: f.cx, cy: f.cy };
@@ -309,10 +338,10 @@ export function foePlan(F) {
   for (const [k] of R.cost) {
     const cx = k % N, cy = Math.floor(k / N), d = dist(cx, cy, known.cx, known.cy);
     if (d < 1.5) continue;
-    let s = -d * (K.fly ? .3 : .6);
+    let s = K.jam ? -Math.abs(d - 2.5) * 6 : -d * (K.fly ? .3 : .6);   // a jammer keeps you inside its field
     if (!K.fly) s += coverAgainst(F, { ...f, cx, cy }, known.cx, known.cy) * 22;
     if (gun) { const ch = hitChance(F, { ...f }, kp, gun, cx, cy); s += ch ? 25 + ch * .4 : 0; }
-    if (K.fly && d < 3) s -= 15;
+    if (K.fly && !K.jam && d < 3) s -= 15;
     s += roll(F) * 2;   // two guards with the same choice don't always take the same square
     if (s > best.s) { best.s = s; best.cx = cx; best.cy = cy; }
   }
@@ -331,8 +360,8 @@ export function fightView(F) {
     ox: F.ox, oy: F.oy, z: F.z, n: N, cell: CELL, round: F.round, result: F.result,
     order: F.order.filter(id => { const f = fighter(F, id); return f && !f.down && show(f); }),
     turn: cur && show(cur) ? cur.id : (cur ? '?' : null),
-    fighters: F.fighters.filter(show).map(f => ({ id: f.id, side: f.side, kind: f.kind, cx: f.cx, cy: f.cy, hp: f.hp, max: f.max, ap: f.ap, over: f.over, down: f.down, face: +f.face.toFixed(2), charge: f.side === 'player' ? f.charge : undefined, tools: f.side === 'player' ? f.tools.slice() : undefined })),
-    vis: vis.join(''), seen: F.seen.join(''),
+    fighters: F.fighters.filter(show).map(f => ({ id: f.id, side: f.side, kind: f.kind, cx: f.cx, cy: f.cy, hp: f.hp, max: f.max, ap: f.ap, over: f.over, down: f.down, face: +f.face.toFixed(2), charge: f.side === 'player' ? f.charge : undefined, tools: f.side === 'player' ? f.tools.slice() : undefined, stun: f.stun ? 1 : 0 })),
+    vis: vis.join(''), seen: F.seen.join(''), traps: F.traps.map(q => ({ cx: q.cx, cy: q.cy })),
     log: F.log.filter(e => logShown(F, e, vis)).slice(-12)
   };
 }
@@ -341,5 +370,6 @@ function logShown(F, e, vis) {
   if (!e.id) return true;
   const f = fighter(F, e.id); if (!f || f.side === 'player') return true;
   if (e.k === 'move') return e.path.some(([x, y]) => vis[idx(x, y)]);
+  if (e.k === 'sprung') return true;   // your coil tells you when it catches something
   return f.down || vis[idx(f.cx, f.cy)] || e.k === 'shot';
 }

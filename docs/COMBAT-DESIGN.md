@@ -94,3 +94,44 @@ As decided above, with these settled while building:
 - **The view:** the camera stands 30 m out at a pitch of −0.82 and follows the fighter whose turn it is. On your turn, keys or the pad pull it halfway toward the cursor; the mouse never moves it (the square under the pointer would slide). The sky is black in a fight.
 - **Losing** costs 10% of your cash and wakes you at Henry's door with full charge. Slipping away cools the yard until you are 60 m off.
 - **Not done:** fights online (the server ignores `combat`); a fight anywhere but the substation; the Pulse's own release beat (it comes with lesson 3's reward and is first used in lesson 4).
+
+## Lesson 4, *Induction* (v22.2): proposal
+
+Against the code at v22.1. The story stops at `load-done` with residential, commerce and transit locked in. Civic and industrial still fall back when the lease runs out: lesson 4 takes **industrial**, lesson 5 civic.
+
+### How it runs
+
+1. **Harold calls** (`load-done` becomes his call, as `lessons-done` did). The town's works are drawing on the borrowed current through a failing transformer at the industrial plant, and the grid operator has put a new kind of drone on it.
+2. **Farad meets you at the plant's gate.** Faraday found induction, so his Electron namesake teaches it. He explains: you never touch the live side; you work what it induces.
+3. **The fight**, in the plant's yard: guards, drones and a **jammer drone** (see the questions). The plant is a real `plant` or `works` lot of the spawn town, chosen from the town (derived, not listed), with its own buildings on the grid as full cover. The yard is not empty: it has the tank farm, pipe racks and the plant's walls.
+4. **The job**, at the plant's transformer bay: a panel, checked by the sim (see the questions).
+5. **Reward:** the industrial feeder is locked in, the rank **CURRENT**, and a new tool (see the questions). Harold calls back with lesson 5's hook (a deliberate short to bring down a security grid).
+
+### Technical shape
+
+- `plantSite` in lessons.js, like `raidSite`, over a lot that has buildings. `fightGrid` already marks buildings as full cover; the yard's own parts (a transformer bay, pipe racks, drums) are added where the lot is open.
+- The jammer is a new `KINDS` entry and the new tool a new `TOOLS` entry in combat.js; the opponents' plan learns to keep the jammer near the player.
+- A new panel in lessons.js (`inductionPuzzle`), checked only by the sim, as `loadPuzzle` is.
+- Versions: protocol 48 if a message or status field changes (likely: the jammer's field in the fight view); generator unchanged.
+
+### Open questions
+
+1. **The panel's job:** **transformer taps** (recommended): three plant loads each need a voltage; you set the secondary winding's taps (turns ratios) and close the core, while the primary stays live and untouchable (a touch flashes and resets). Or an **inductive pickup**: place a coil beside a live cable to draw power for a dead plant without contact, finding the spot where the field is strongest.
+2. **The jammer drone:** it **jams the arc caster** within 3 squares (recommended; you answer with the baton or the Pulse, which shorts drones). Or it **jams your sight** (the fog closes in within 4 squares of it). Or both.
+3. **The new tool:** **the coil** (recommended): a trap set on a square within 4; the first opponent to step on it is stunned for its next turn (one action, 20 charge). Or no new tool, but upgrades: the arc's range to 14 and the charge to 120.
+4. **Where:** the town's **plant**, among its own buildings (recommended). Or another fenced yard on an empty lot, as in lesson 3.
+
+### Decisions (2026-12-19)
+
+1. **The panel:** transformer taps. Three loads, each on its own secondary winding; set each winding's tap so its voltage matches, then close the core. The primary is live and can't be touched.
+2. **The jammer drone** jams the arc caster within 3 squares of it.
+3. **The new tool:** the coil, a trap set on a square within 4 (one action, 20 charge); the first opponent to step on it loses its next turn.
+4. **Where:** the town's plant, among its own buildings.
+
+### As built (v22.2)
+
+As decided, with these settled while building:
+- **Numbers:** the jammer has 5 health, initiative 7, sight 10, a zapper, and a field of 3 squares. While outside its field it spends its first action closing in, and it prefers to stand 2 to 3 squares from where it last saw you. The coil reaches 4 squares, needs open ground in sight, costs 20 charge and one action, and only one is out at a time. It stops a mover on its square, and the lost turn is the mover's next one.
+- **The plant:** the spawn town's first plant lot (by position) whose gate meets a pavement; all 16 seeds tried had one. Two guards, a drone and the jammer. The transformer bay goes on the first clear spot found deep in the grid; the barriers and drums only where there is room.
+- **The panel:** volts per turn of 2 to 6 and primaries of 400 to 1,200 turns; taps of 20 to 150 turns; three loads on different taps, so there is one answer. Every winding starts on a wrong tap.
+- **Not done:** a win-rate sweep for the plant fight; fights online.

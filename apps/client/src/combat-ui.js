@@ -4,11 +4,11 @@
 // touch buttons. combat-ui.test.mjs fails if an action loses its way in.
 
 // confirm: act on the square under the cursor (attack the opponent standing there with the chosen tool, or walk there)
-export const CB_ACTIONS = ['confirm', 'tool:arc', 'tool:baton', 'tool:pulse', 'tool-next', 'over', 'end', 'flee', 'target-next', 'target-prev', 'turn-left', 'turn-right', 'recentre'];
+export const CB_ACTIONS = ['confirm', 'tool:arc', 'tool:baton', 'tool:pulse', 'tool:coil', 'tool-next', 'over', 'end', 'flee', 'target-next', 'target-prev', 'turn-left', 'turn-right', 'recentre'];
 
 // keyboard (the mouse also moves the cursor and clicks for confirm; WASD and the arrows move it a square)
 export const CB_KEYS = {
-  Enter: 'confirm', KeyF: 'confirm', Digit1: 'tool:arc', Digit2: 'tool:baton', Digit3: 'tool:pulse', KeyR: 'tool-next',
+  Enter: 'confirm', KeyF: 'confirm', Digit1: 'tool:arc', Digit2: 'tool:baton', Digit3: 'tool:pulse', Digit4: 'tool:coil', KeyR: 'tool-next',
   Space: 'end', KeyO: 'over', KeyX: 'flee', Tab: 'target-next', KeyQ: 'turn-left', KeyE: 'turn-right', KeyC: 'recentre'
 };
 export const CB_CURSOR_KEYS = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
@@ -18,7 +18,7 @@ export const CB_PAD = { A: 'confirm', X: 'tool-next', Y: 'end', UP: 'over', DOWN
 
 // touch: tap a square to put the cursor there, tap it again to confirm; these buttons do the rest
 export const CB_TOUCH = [
-  { label: 'ARC', act: 'tool:arc', tool: 'arc' }, { label: 'BATON', act: 'tool:baton', tool: 'baton' }, { label: 'PULSE', act: 'tool:pulse', tool: 'pulse' },
+  { label: 'ARC', act: 'tool:arc', tool: 'arc' }, { label: 'BATON', act: 'tool:baton', tool: 'baton' }, { label: 'PULSE', act: 'tool:pulse', tool: 'pulse' }, { label: 'COIL', act: 'tool:coil', tool: 'coil' },
   { label: 'GO', act: 'confirm' }, { label: 'OVERWATCH', act: 'over' }, { label: 'END TURN', act: 'end' }, { label: 'SLIP AWAY', act: 'flee', edge: true },
   { label: 'NEXT TARGET', act: 'target-next' }, { label: '⟲', act: 'turn-left' }, { label: '⟳', act: 'turn-right' }, { label: 'ME', act: 'recentre' }
 ];

@@ -15,7 +15,7 @@ import { ISO_H, IN } from '@port-meridian/shared/interiors';
 import { CONSOLE_REACH } from '@port-meridian/shared/campaign';
 import { SPEAKERS } from '@port-meridian/shared/dialogue';
 import { createRelayPuzzle, rotateRelayTile, relayCircuitComplete, relayPoweredCells } from '@port-meridian/shared/relayPuzzle';
-import { streetName, lessonSites, cableDistance, continuityPuzzle, probeContinuity, loadPuzzle, breakerAmps, loadCheck, TERMINALS } from '@port-meridian/shared/lessons';
+import { streetName, lessonSites, cableDistance, continuityPuzzle, probeContinuity, loadPuzzle, breakerAmps, loadCheck, TERMINALS, inductionPuzzle, windingVolts, TAPS } from '@port-meridian/shared/lessons';
 import { PROP_SPEC, vehiclePropContacts, vehicleHitProp, footPropContacts, makeKnock, propPose, FENCE_SPEC, vehicleFenceContacts, vehicleHitFence, makeFenceBreak, fenceFall } from '@port-meridian/shared/props';
 import { weatherAt, fixedWeather, lightningAt, flashLevel, WEATHER_KINDS } from '@port-meridian/shared/weather';
 import { GAME_VERSION, dailySeed, normalizeCitySeed } from '@port-meridian/shared';
@@ -6521,7 +6521,7 @@ function objectiveHTML() {
       return c ? `<b>${esc(C.title)}</b>&nbsp;&nbsp; The relay cabinet is in a back room · ${Math.round(Math.hypot(me.ix - c.interaction.x, me.iy - c.interaction.y) * WORLD_TO_METERS)} m` : `<b>${esc(C.title)}</b>&nbsp;&nbsp; ${esc(C.hint)}`;
     }
     const cab = lessonCabinetNear();
-    if (cab) return `<b>${esc(C.title)}</b>&nbsp;&nbsp; <b>E: open the street cabinet</b>`;
+    if (cab) return `<b>${esc(C.title)}</b>&nbsp;&nbsp; <b>E: open ${C.fightAt === 'plant' ? 'the tap changer' : C.fightAt === 'raid' ? 'the switchgear' : 'the street cabinet'}</b>`;
     if (C.cable !== undefined) {   // (v21.33) past the substation fence: the commlink's meter over the buried cable
       const k = cableStrength(C.cable), n = Math.round(k * 10);
       return `<b>${esc(C.title)}</b>&nbsp;&nbsp; CABLE <span class="cablebar">${'▮'.repeat(n)}${'▯'.repeat(10 - n)}</span> · ${k > .85 ? 'right over it' : k > .4 ? 'close' : k > 0 ? 'faint' : 'no signal: back to the last marker'} · follow the orange markers`;
@@ -6550,7 +6550,7 @@ function updateHUD(dt) {
   } else {
     const n = nearbyVehicle();
     const hit = !n || Math.hypot(n.x - me.x, n.y - me.y) > 30 ? W.doorAtPoint(me.x, me.y, 16, me.z) : null, door = hit && hit.b, dk = hit && W.doorKind(hit.b, hit.door);
-    if (status.breach) { setText('vehName', 'REGIONAL SUBSTATION'); setText('vehSub', 'E · BREACH THE GATE'); }
+    if (status.breach) { setText('vehName', status.campaign.fightAt === 'plant' ? 'THE PLANT' : 'REGIONAL SUBSTATION'); setText('vehSub', 'E · BREACH THE GATE'); }
     else if (door) { setText('vehName', (W.INTERIOR_KINDS[dk]?.label || 'BUILDING')); setText('vehSub', 'E · GO INSIDE'); }
     else if (n) { setText('vehName', n.sale && !n.owned ? 'FOR SALE' : 'VEHICLE NEARBY'); setText('vehSub', n.sale && !n.owned ? `E · TEST DRIVE ${TYPES[n.type].label.toUpperCase()} · $${n.sale}` : `E · ${n.ai || n.occupied ? 'JACK' : 'ENTER'} ${n.police ? 'POLICE ' : ''}${TYPES[n.type].label.toUpperCase()}`); }
     else { setText('vehName', 'ON FOOT'); setText('vehSub', 'PEDESTRIAN · EXPLORE'); }
@@ -6909,7 +6909,8 @@ function lessonSitesReady() { if (!lessonS && W.relaySite()) lessonS = lessonSit
 const cableStrength = d => clamp(1 - (d - 25) / 375, 0, 1);   // full within 2.5 m of the cable, nothing past 40 m
 function lessonCabinetNear() {
   const C = status.campaign, S = lessonSitesReady(); if (!C || !S || me.inside || currentVehicle) return null;
-  const c = C.mission === 'continuity-trace' ? S.cabinets.residential : C.mission === 'resistance-load' ? S.cabinets.commerce : C.mission === 'load-raid' && C.raid === 'won' && S.raid ? S.raid.panel : null;
+  const site = C.fightAt && S[C.fightAt];
+  const c = C.mission === 'continuity-trace' ? S.cabinets.residential : C.mission === 'resistance-load' ? S.cabinets.commerce : site && C.raid === 'won' ? site.panel : null;
   return c && Math.hypot(me.x - c.x, me.y - c.y) <= 30 ? c : null;
 }
 function drawCabinet(q, live, night) {
@@ -6960,7 +6961,7 @@ function drawLessonSites(c, night) {
   const S = lessonSitesReady(); if (!S) return;
   const near = (x, y, r) => Math.abs(x - c.x) < r && Math.abs(y - c.y) < r && inFrustum(x, y, 60);
   if (S.substation && near(S.substation.cx, S.substation.cy, 2600)) drawSubstation(S, night);
-  if (S.raid && near(S.raid.cx, S.raid.cy, 2600)) drawRaid(S, night);
+  for (const key of ['raid', 'plant']) if (S[key] && near(S[key].cx, S[key].cy, 2600)) drawFightSite(S[key], key, night);   // (v22.2: lesson 4's plant too)
   const M = status.campaign && status.campaign.mission;
   for (const [k, q] of Object.entries(S.cabinets)) if (q && near(q.x, q.y, 1800)) drawCabinet(q, (k === 'residential' && M === 'continuity-trace') || (k === 'commerce' && M === 'resistance-load'), night);
   for (const q of S.markers || []) if (near(q.x, q.y, 1500)) {
@@ -6989,6 +6990,14 @@ function drawDrone(x, y, z, a, down, own) {
   }
   if (!down) { emitLevel = 255; worldBox(at(q, a, 3.6), a, .6, 2.4, z + .6, z + 1.8, (t % .8) < .4 ? '#ff3b3b' : '#9a1010'); emitLevel = 0; }
 }
+// (v22.2) the jammer: a drone with a mast, its tip pulsing magenta while it jams
+function drawJammer(x, y, z, a, down) {
+  drawDrone(x, y, z, a, down);
+  worldBox({ x, y }, a, 1, 1, z + 2.4, z + (down ? 4 : 9), '#3a414a');
+  if (!down) { emitLevel = 255; worldBox({ x, y }, a, 2.2, 2.2, z + 9, z + 10.6, (nowS() % .6) < .3 ? '#ff2bd6' : '#7a1466'); emitLevel = 0; }
+}
+const drawFlyer = (kind, x, y, z, a, down) => kind === 'jammer' ? drawJammer(x, y, z, a, down) : drawDrone(x, y, z, a, down);
+const FLYERS = new Set(['drone', 'jammer']);
 function drawGuard(id, x, y, a, down, look, aim) {
   const p = guardPeds.get(id) || { who: id, phase: 0, speed: 0, panic: 0, down: 0, ...look };
   guardPeds.set(id, p); p.x = x; p.y = y; p.a = a; p.down = down ? 1 : 0; p.speed = 0;
@@ -6996,9 +7005,12 @@ function drawGuard(id, x, y, a, down, look, aim) {
   if (!down) { const g = groundZ(x, y), h = at({ x, y }, a, 2.5, 2.2); worldBox(h, a, 6, .9, g + 11, g + 12, '#2c3138'); emitLevel = aim ? 255 : 120; worldBox(at(h, a, 3), a, .5, .5, g + 11.2, g + 11.8, '#ff7a1a'); emitLevel = 0; }
 }
 const guardPeds = new Map();
-function drawRaid(S, night) {
-  const R = S.raid, g = groundZ(R.cx, R.cy), C = status.campaign;
-  fp([{ x: R.x + 4, y: R.y + 4, z: g + 1.4 }, { x: R.x + R.w - 4, y: R.y + 4, z: g + 1.4 }, { x: R.x + R.w - 4, y: R.y + R.h - 4, z: g + 1.4 }, { x: R.x + 4, y: R.y + R.h - 4, z: g + 1.4 }], '#6f6b63');
+// a fight's site (lesson 3's yard, lesson 4's plant): what lessons.js adds to it (parts the world already draws are
+// `keep`), its panel, and its guards at their posts until the fight
+const SITE_MISSION = { raid: 'load-raid', plant: 'induction-raid' };
+function drawFightSite(R, key, night) {
+  const g = groundZ(R.cx, R.cy), C = status.campaign, mission = SITE_MISSION[key];
+  if (key === 'raid') fp([{ x: R.x + 4, y: R.y + 4, z: g + 1.4 }, { x: R.x + R.w - 4, y: R.y + 4, z: g + 1.4 }, { x: R.x + R.w - 4, y: R.y + R.h - 4, z: g + 1.4 }, { x: R.x + 4, y: R.y + R.h - 4, z: g + 1.4 }], '#6f6b63');
   if (!R.own) for (const f of R.fence) {   // (a lot with a fence of its own keeps it: the game draws that one)
     const L = Math.hypot(f.bx - f.ax, f.by - f.ay), n = Math.max(1, Math.round(L / 30)), ux = (f.bx - f.ax) / L, uy = (f.by - f.ay) / L, ang = Math.atan2(uy, ux);
     for (let i = 0; i <= n; i++) worldBox({ x: f.ax + ux * L * i / n, y: f.ay + uy * L * i / n }, ang, 1.2, 1.2, g, g + 26, '#8c9196');
@@ -7008,6 +7020,7 @@ function drawRaid(S, night) {
     worldBox({ x: mx - uy * .8, y: my + ux * .8 }, ang, 7, .4, g + 12, g + 18, '#e6d24a');
   }
   for (const p of R.parts) {
+    if (p.keep) continue;
     const q = { x: p.x + p.w / 2, y: p.y + p.h / 2 };
     if (p.kind === 'transformer') {
       worldBox(q, 0, p.w + 3, p.h + 3, g, g + 2, '#9a9892'); worldBox(q, 0, p.w, p.h, g + 2, g + p.z, '#7b8879', '#6a7668');
@@ -7017,19 +7030,25 @@ function drawRaid(S, night) {
       worldBox(q, 0, p.w, p.h, g, g + p.z, '#b5ae9f', '#55585b');
       const d = { x: R.panel.x, y: R.panel.y }, dx = d.x - q.x, dy = d.y - q.y, a = Math.atan2(dy, dx), e = at(q, a, Math.abs(dx) > Math.abs(dy) ? p.w / 2 + .3 : p.h / 2 + .3);
       worldBox(e, a + Math.PI / 2, 8, .4, g, g + 20, '#59626b');
-      const won = C && C.raid === 'won'; emitLevel = 220; worldBox(at(e, a, .5), a + Math.PI / 2, 3, 1, g + 21, g + 22.5, won && C.mission === 'load-raid' ? ((nowS() % 1) < .5 ? '#39ff9c' : '#1a6a40') : night ? '#ffe2a0' : '#9a9a8a'); emitLevel = 0;
+      const won = C && C.raid === 'won'; emitLevel = 220; worldBox(at(e, a, .5), a + Math.PI / 2, 3, 1, g + 21, g + 22.5, won && C.mission === mission ? ((nowS() % 1) < .5 ? '#39ff9c' : '#1a6a40') : night ? '#ffe2a0' : '#9a9a8a'); emitLevel = 0;
     } else if (p.kind === 'gantry') worldBox(q, 0, p.w, p.h, g, g + p.z, '#8b9096');
     else if (p.kind === 'barrier') { worldBox(q, 0, p.w, p.h, g, g + p.z - 2, '#a9a59b', '#b8b4aa'); worldBox(q, 0, p.w * .8, p.h * .6, g + p.z - 2, g + p.z, '#b8b4aa'); }
     else if (p.kind === 'drum') { prismW({ x: q.x, y: q.y, z: g }, { x: q.x, y: q.y, z: g + p.z }, p.w / 2, p.w / 2, 10, shadeN(0, 0, 1), '#7a5a3a', null, 0, true); }
   }
   // the gantry's beam between its posts
   const gp = R.parts.filter(p => p.kind === 'gantry'); if (gp.length === 2) { const a = { x: gp[0].x + 1.5, y: gp[0].y + 1.5 }, b = { x: gp[1].x + 1.5, y: gp[1].y + 1.5 }; worldBox({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, Math.atan2(b.y - a.y, b.x - a.x), Math.hypot(b.x - a.x, b.y - a.y) + 2, 2, g + 42, g + 45, '#8b9096'); }
+  // the plant's panel: a cabinet in front of the transformer bay, its light blinking green once the plant is quiet
+  if (R.bay) {
+    const a = Math.atan2(R.panel.y - R.bay.y, R.panel.x - R.bay.x), pg = groundZ(R.panel.x, R.panel.y), won = C && C.fightAt === key && C.raid === 'won';
+    worldBox(R.panel, a + Math.PI / 2, 9, 4, pg, pg + 15, '#5d6b62', '#4b574f');
+    emitLevel = 220; worldBox(at(R.panel, a, 2.2), a + Math.PI / 2, 2.4, .6, pg + 12, pg + 13.4, won && C.mission === mission ? ((nowS() % 1) < .5 ? '#39ff9c' : '#1a6a40') : night ? '#ff7a3a' : '#9a6a4a'); emitLevel = 0;
+  }
   // the guards: at their posts before a fight (facing the gate), lying where they fell after it
-  if (cb.on || !C || C.mission !== 'load-raid') return;
-  if (C.raid === 'won') { for (const d of status.raidDown || []) d.kind === 'drone' ? drawDrone(d.x, d.y, groundZ(d.x, d.y) + 1, 0, true) : drawGuard(d.id, d.x, d.y, 0, true, GUARD_LOOK[d.id === 'g1' ? 0 : 1]); return; }
+  if (cb.on || !C || C.mission !== mission) return;
+  if (C.raid === 'won') { for (const d of status.raidDown || []) FLYERS.has(d.kind) ? drawFlyer(d.kind, d.x, d.y, groundZ(d.x, d.y) + 1, 0, true) : drawGuard(d.id, d.x, d.y, 0, true, GUARD_LOOK[d.id === 'g1' ? 0 : 1]); return; }
   for (const q of R.posts) {
     const a = Math.atan2(R.door.y - q.y, R.door.x - q.x) + Math.sin(nowS() * .4 + q.x) * .6;
-    if (q.kind === 'drone') drawDrone(q.x + Math.cos(nowS() * .5 + q.y) * 6, q.y + Math.sin(nowS() * .5 + q.x) * 6, g + 18 + Math.sin(nowS() * 2) * 1.2, nowS() * .3, false);
+    if (FLYERS.has(q.kind)) drawFlyer(q.kind, q.x + Math.cos(nowS() * .5 + q.y) * 6, q.y + Math.sin(nowS() * .5 + q.x) * 6, g + 18 + Math.sin(nowS() * 2) * 1.2, nowS() * .3, false);
     else drawGuard(q.id, q.x, q.y, a, false, GUARD_LOOK[q.id === 'g1' ? 0 : 1], false);
   }
 }
@@ -7076,8 +7095,11 @@ function updateCombat(dt) {
       sfx.walkie(); if (e.hit) sfx.thud(140);
     }
     else if (e.k === 'pulse' && f) { cb.fx.push({ k: 'ring', at: cbPos(f), t: 0 }); sfx.surge(); }
-    else if (e.k === 'down' && f) { cbFloat(cbPos(f), f.kind === 'drone' ? 'SHORTED' : f.side === 'player' ? 'DOWN' : 'STUNNED', '#ff9b5c'); sfx.thud(300); }
+    else if (e.k === 'down' && f) { cbFloat(cbPos(f), FLYERS.has(f.kind) ? 'SHORTED' : f.side === 'player' ? 'DOWN' : 'STUNNED', '#ff9b5c'); sfx.thud(300); }
     else if (e.k === 'over' && f) cbFloat(cbPos(f), 'OVERWATCH', '#8ab4ff');
+    else if (e.k === 'trap') { cbFloat(cbCentre(e.cx, e.cy), 'COIL SET', '#19f3ff'); sfx.blip(); }   // (v22.2)
+    else if (e.k === 'sprung') { cbFloat(cbCentre(e.cx, e.cy), 'CAUGHT', '#19f3ff'); cb.fx.push({ k: 'ring', at: cbCentre(e.cx, e.cy), t: 0, small: true }); sfx.surge(); }
+    else if (e.k === 'stunned' && f) cbFloat(cbPos(f), 'LOSES A TURN', '#19f3ff');
     else if (e.k === 'round') bigText(`ROUND ${e.round}`, 'cb', 1);
     else if (e.k === 'end') { cb.result = e.result; bigText(e.result === 'won' ? 'YARD CLEARED' : e.result === 'lost' ? 'KNOCKED OUT' : 'SLIPPED AWAY', 'cb', 2); }
   }
@@ -7122,7 +7144,11 @@ function drawCombat(c, night) {
   emitLevel = 160;
   // where you can walk this turn: blue for one action point, amber for two
   let R = null;
-  if (P && V.mine && V.opts) {
+  // (v22.2) a jammer's field (where the arc caster won't fire), your coil, and where the coil could go
+  for (const j of V.fighters) if (j.kind === 'jammer' && !j.down) for (let cy = Math.max(0, j.cy - 3); cy <= Math.min(n - 1, j.cy + 3); cy++) for (let cx = Math.max(0, j.cx - 3); cx <= Math.min(n - 1, j.cx + 3); cx++) if (Math.hypot(cx - j.cx, cy - j.cy) <= 3) quad(cx, cy, 1.6, 'rgba(255,43,214,.30)', .45);
+  for (const t of V.traps || []) { quad(t.cx, t.cy, 3.2, 'rgba(25,243,255,.5)', .35); const q = cbCentre(t.cx, t.cy), z = gz(t.cx, t.cy); emitLevel = 255; worldBox(q, nowS() * 2, 3, 3, z + .4, z + 1.6, '#19f3ff'); emitLevel = 160; }
+  if (P && V.mine && cb.tool === 'coil') for (let cy = Math.max(0, P.cy - 4); cy <= Math.min(n - 1, P.cy + 4); cy++) for (let cx = Math.max(0, P.cx - 4); cx <= Math.min(n - 1, P.cx + 4); cx++) if (cbCoilOk(P, cx, cy)) quad(cx, cy, 1.2, 'rgba(25,243,255,.30)');
+  if (P && V.mine && V.opts && cb.tool !== 'coil') {
     R = reach(S, P, P.ap * CB_MOVE);
     for (const [k, cost] of R.cost) { const cx = k % n, cy = Math.floor(k / n); if (cx === P.cx && cy === P.cy) continue; quad(cx, cy, 1.2, cost <= CB_MOVE ? 'rgba(40,170,255,.46)' : 'rgba(255,178,62,.40)'); }
   }
@@ -7146,7 +7172,7 @@ function drawCombat(c, night) {
   for (const f of V.fighters) {
     if (f.side === 'player') continue;
     const q = cbPos(f), g = groundZ(q.x, q.y), aim = V.turn === f.id;
-    if (f.kind === 'drone') drawDrone(q.x, q.y, f.down ? g + 1 : g + 18 + Math.sin(nowS() * 2 + f.cx) * 1.2, q.a, f.down);
+    if (FLYERS.has(f.kind)) drawFlyer(f.kind, q.x, q.y, f.down ? g + 1 : g + 18 + Math.sin(nowS() * 2 + f.cx) * 1.2, q.a, f.down);
     else drawGuard(f.id, q.x, q.y, q.a, f.down, GUARD_LOOK[f.id === 'g1' ? 0 : 1], aim);
     if (!f.down) { emitLevel = 220; for (let i = 0; i < f.max; i++) worldBox({ x: q.x + (i - (f.max - 1) / 2) * 2.2 * Math.cos(cb.yaw + Math.PI / 2), y: q.y + (i - (f.max - 1) / 2) * 2.2 * Math.sin(cb.yaw + Math.PI / 2) }, cb.yaw, 1.6, 1.6, g + 24, g + 25.4, i < f.hp ? '#ff4a5a' : '#3a1418'); emitLevel = 0; }
     if (f.over && !f.down) { emitLevel = 200; worldBox({ x: q.x, y: q.y }, nowS(), 2, 2, g + 27, g + 29, '#8ab4ff'); emitLevel = 0; }
@@ -7154,9 +7180,9 @@ function drawCombat(c, night) {
   if (P && P.over) { const q = cbPos(P), g = groundZ(q.x, q.y); emitLevel = 200; worldBox(q, nowS(), 2, 2, g + 22, g + 24, '#8ab4ff'); emitLevel = 0; }
   // the bolts: a jagged line of light, cyan for you and orange for them, ending wide of the mark on a miss
   for (const F of cb.fx) {
-    if (F.k === 'ring') { const r = 8 + F.t / .8 * TOOL_PULSE_R * CB_CELL, g = groundZ(F.at.x, F.at.y) + 8, pts = []; for (let i = 0; i < 24; i++) { const b = i / 24 * Math.PI * 2; pts.push({ x: F.at.x + Math.cos(b) * r, y: F.at.y + Math.sin(b) * r, z: g }); } emitLevel = 255; fp(pts, `rgba(120,240,255,${(.45 * (1 - F.t / .8)).toFixed(3)})`); emitLevel = 0; continue; }
+    if (F.k === 'ring') { const r = F.small ? 4 + F.t / .8 * 14 : 8 + F.t / .8 * TOOL_PULSE_R * CB_CELL, g = groundZ(F.at.x, F.at.y) + 8, pts = []; for (let i = 0; i < 24; i++) { const b = i / 24 * Math.PI * 2; pts.push({ x: F.at.x + Math.cos(b) * r, y: F.at.y + Math.sin(b) * r, z: g }); } emitLevel = 255; fp(pts, `rgba(120,240,255,${(.45 * (1 - F.t / .8)).toFixed(3)})`); emitLevel = 0; continue; }
     if (F.k !== 'bolt') continue;
-    const melee = F.tool === 'baton' || F.tool === 'stick', a = F.from, b = F.to, ga = groundZ(a.x, a.y) + (F.kind === 'drone' ? 19 : 12), gb = groundZ(b.x, b.y) + 11;
+    const melee = F.tool === 'baton' || F.tool === 'stick', a = F.from, b = F.to, ga = groundZ(a.x, a.y) + (FLYERS.has(F.kind) ? 19 : 12), gb = groundZ(b.x, b.y) + 11;
     const mx = F.hit ? 0 : (hash2(F.seed, 1) - .5) * 30, my = F.hit ? 0 : (hash2(F.seed, 2) - .5) * 30;
     const col = F.side === 'player' ? '#7ff6ff' : '#ffb35a', N2 = melee ? 2 : 9, pts = [];
     for (let i = 0; i <= N2; i++) { const t = i / N2, j = i && i < N2 ? (hash2(F.seed + Math.floor(F.t * 30), i) - .5) * 3.5 : 0; pts.push({ x: a.x + (b.x + mx - a.x) * t + j, y: a.y + (b.y + my - a.y) * t - j, z: ga + (gb - ga) * t + j * .6 }); }
@@ -7179,14 +7205,29 @@ function drawCombatLabels() {
   const P = cbMe(), foe = V.mine && V.fighters.find(f => f.side === 'foe' && !f.down && f.cx === cb.cursor.cx && f.cy === cb.cursor.cy);
   if (P && foe) {
     const S = cbPseudo(), ch = hitChance(S, P, foe, cb.tool), cov = coverAgainst(S, foe, P.cx, P.cy), q0 = cbCentre(foe.cx, foe.cy), q = project(q0.x, q0.y, groundZ(q0.x, q0.y) + 34, activeCamera);
-    if (q) { const txt = ch ? `${ch}% · ${CB_TOOL_NAME[cb.tool]}${cov ? cov === 2 ? ' · FULL COVER' : ' · HALF COVER' : ''}` : `NO SHOT · ${CB_TOOL_NAME[cb.tool]}${cb.tool === 'baton' ? ' (get next to it)' : ''}`;
+    const jam = cb.tool === 'arc' && V.opts && V.opts.jammed;
+    if (q) { const txt = ch ? `${ch}% · ${CB_TOOL_NAME[cb.tool]}${cov ? cov === 2 ? ' · FULL COVER' : ' · HALF COVER' : ''}` : jam ? 'JAMMED · ARC CASTER (get out of its field, or use the baton)' : `NO SHOT · ${CB_TOOL_NAME[cb.tool]}${cb.tool === 'baton' ? ' (get next to it)' : cb.tool === 'coil' ? ' (the coil goes on the ground)' : ''}`;
       const w = ctx.measureText(txt).width + 16; ctx.fillStyle = 'rgba(8,10,16,.82)'; ctx.fillRect(q.x - w / 2, q.y - 14, w, 22); ctx.fillStyle = ch ? '#ffd36b' : '#9fb2c8'; ctx.fillText(txt, q.x, q.y + 2); }
   }
+  // (v22.2) the coil's tip on the square it would go on
+  if (P && V.mine && cb.tool === 'coil' && !foe) {
+    const okSq = cbCoilOk(P, cb.cursor.cx, cb.cursor.cy), q0 = cbCentre(cb.cursor.cx, cb.cursor.cy), q = project(q0.x, q0.y, groundZ(q0.x, q0.y) + 20, activeCamera);
+    if (q) { const txt = okSq ? `SET THE COIL · ${TOOL_COST.coil} CHARGE` : 'TOO FAR, OR NOT OPEN GROUND'; const w = ctx.measureText(txt).width + 16; ctx.fillStyle = 'rgba(8,10,16,.82)'; ctx.fillRect(q.x - w / 2, q.y - 14, w, 22); ctx.fillStyle = okSq ? '#19f3ff' : '#9fb2c8'; ctx.fillText(txt, q.x, q.y + 2); }
+  }
+  // a fighter caught in a coil
+  for (const f of V.fighters) if (f.stun && !f.down) { const q0 = cbPos(f), q = project(q0.x, q0.y, groundZ(q0.x, q0.y) + 30, activeCamera); if (q) { ctx.fillStyle = '#19f3ff'; ctx.fillText('⚡ CAUGHT', q.x, q.y); } }
   ctx.restore();
 }
-const CB_TOOL_NAME = { arc: 'ARC CASTER', baton: 'BATON', pulse: 'PULSE' };
+// (v22.2) a square the coil may go on: open, unoccupied, in sight, within 4 (the sim checks again)
+function cbCoilOk(P, cx, cy) {
+  const V = cb.view, i = cy * V.n + cx;
+  if (cx < 0 || cy < 0 || cx >= V.n || cy >= V.n || cb.grid[i] !== 0 || V.vis[i] !== '1' || (cx === P.cx && cy === P.cy)) return false;
+  if (V.fighters.some(f => !f.down && f.cx === cx && f.cy === cy)) return false;
+  return Math.hypot(cx - P.cx, cy - P.cy) <= COIL_REACH;
+}
+const CB_TOOL_NAME = { arc: 'ARC CASTER', baton: 'BATON', pulse: 'PULSE', coil: 'COIL' };
 // the HUD: the round's order along the top, your health, charge and action points, the tools, what to do
-const CB_KIND_GLYPH = { player: '◆', guard: 'G', drone: 'D' };
+const CB_KIND_GLYPH = { player: '◆', guard: 'G', drone: 'D', jammer: 'J' };
 let cbHudKey = '';
 function updateCombatHUD() {
   const V = cb.view, P = cbMe(); if (!V || !P) return;
@@ -7202,9 +7243,11 @@ function updateCombatHUD() {
   const pad = padPrompts();
   $('cbHint').innerHTML = !V.mine ? (V.turn === '?' ? 'Something moves out of sight…' : V.turn ? 'Their move…' : '…')
     : pad ? 'Stick: square · <b>A</b> go / strike · <b>X</b> tool · ◀▶ targets · ▲ overwatch · <b>Y</b> end turn · LB/RB turn view' + (V.opts && V.opts.flee ? ' · ▼ slip away' : '')
-    : 'Click a square to walk, an opponent to strike · <b>1-3</b> tool · <b>Tab</b> next target · <b>O</b> overwatch · <b>Space</b> end turn · <b>Q/E</b> turn view' + (V.opts && V.opts.flee ? ' · <b>X</b> slip away' : '');
+    : cb.tool === 'coil' ? 'Click an open square within 4 to set the coil (one action) · <b>1</b> back to the arc caster · <b>Space</b> end turn'
+    : (V.opts && V.opts.jammed ? '<b style="color:#ff2bd6">JAMMED</b> · the arc caster won\'t fire this close to the jammer · ' : '') + 'Click a square to walk, an opponent to strike · <b>1-4</b> tool · <b>Tab</b> next target · <b>O</b> overwatch · <b>Space</b> end turn · <b>Q/E</b> turn view' + (V.opts && V.opts.flee ? ' · <b>X</b> slip away' : '');
 }
-const TOOL_COST = { arc: 10, pulse: 35, baton: 0 };
+const TOOL_COST = { arc: 10, pulse: 35, baton: 0, coil: 20 };
+const COIL_REACH = 4;
 // one action, from whichever device
 function combatDo(act) {
   const V = cb.view, P = cbMe(); if (!V || !P) return false;
@@ -7223,6 +7266,10 @@ function combatDo(act) {
   if (act === 'flee') { sendAction({ t: 'combat', a: { k: 'flee' } }); return true; }
   if (act === 'confirm') {
     const foe = V.fighters.find(f => f.side === 'foe' && !f.down && f.cx === cb.cursor.cx && f.cy === cb.cursor.cy);
+    if (cb.tool === 'coil') {   // (v22.2) the coil goes on an open square; then back to a strike tool
+      if (foe || (cb.cursor.cx === P.cx && cb.cursor.cy === P.cy)) { toast('The coil goes on open ground.'); return true; }
+      sendAction({ t: 'combat', a: { k: 'trap', cx: cb.cursor.cx, cy: cb.cursor.cy } }); cb.tool = (P.tools || []).includes('arc') ? 'arc' : 'baton'; return true;
+    }
     if (foe) sendAction({ t: 'combat', a: { k: 'attack', target: foe.id, tool: cb.tool } });
     else if (cb.cursor.cx !== P.cx || cb.cursor.cy !== P.cy) sendAction({ t: 'combat', a: { k: 'move', cx: cb.cursor.cx, cy: cb.cursor.cy } });
     return true;
@@ -7361,11 +7408,12 @@ const CONSOLE_TEXT = {
   relay: ['MUNICIPAL RELAY · CABINET 4', 'Turn the couplers (click or Space) until the feed on the left reaches the output on the right.'],
   continuity: ['RESIDENTIAL FEEDER · STREET CABINET', 'Click two terminals to test between them: a beep means every link between them is whole. Then click the open link to replace it.'],
   resistance: ['COMMERCIAL FEEDER · STREET CABINET', 'Click a breaker on each shop\'s row (or arrows and 1 to 3) until no breaker is over its rating. Amps = 240 V ÷ the load\'s resistance.'],
-  load: ['REGIONAL SUBSTATION · SWITCHGEAR', 'Move every feeder off the EXPORT line onto the town\'s two transformers (click, or arrows and 1 to 3) without taking either over its rating.']
+  load: ['REGIONAL SUBSTATION · SWITCHGEAR', 'Move every feeder off the EXPORT line onto the town\'s two transformers (click, or arrows and 1 to 3) without taking either over its rating.'],
+  induction: ['PLANT TRANSFORMER · TAP CHANGER', 'Set each winding\'s tap (◀ ▶) to the turns its load needs: a winding\'s volts = the primary\'s volts per turn × its turns. Change taps only with the core open, then close it. Never touch the primary.']
 };
 function openConsole(m) {
   if (consoleUI) return;
-  if (m.id === 'continuity' || m.id === 'resistance' || m.id === 'load') return openLessonPanel(m);
+  if (m.id === 'continuity' || m.id === 'resistance' || m.id === 'load' || m.id === 'induction') return openLessonPanel(m);
   if (m.id !== 'relay') return;
   consoleHead('relay');
   const puzzle = createRelayPuzzle(m.seed, m.key);
@@ -7381,6 +7429,7 @@ function openLessonPanel(m) {
   consoleHead(m.id);
   const C = consoleUI = { id: m.id, awaiting: false, sel: 0 };
   if (m.id === 'continuity') { C.puzzle = continuityPuzzle(m.seed); C.pick = -1; C.log = []; }
+  else if (m.id === 'induction') { C.puzzle = inductionPuzzle(m.seed, m.id); C.taps = C.puzzle.start.slice(); C.core = 0; C.sel = 1; }   // (v22.2) sel 0 the core, 1..3 the windings
   else { C.puzzle = loadPuzzle(m.seed, m.id); C.assign = C.puzzle.start.slice(); }
   keys = Object.create(null); dragging = false;
   $('consoleOverlay').classList.remove('hidden'); if (document.pointerLockElement) document.exitPointerLock?.();
@@ -7390,6 +7439,7 @@ const CT_X = i => 28 + i * 56, CT_Y = 150;   // continuity: terminal i's place o
 function lessonAct(i) {   // continuity: items alternate terminal (even) and link (odd); resistance: i = load * 3 + breaker
   const C = consoleUI; if (!C || C.awaiting || C.done) return;
   C.fault = null;
+  if (C.id === 'induction') { inductionAct(i); return; }
   if (C.id === 'continuity') {
     if (i % 2 === 0) {
       const t = i / 2;
@@ -7402,8 +7452,24 @@ function lessonAct(i) {   // continuity: items alternate terminal (even) and lin
   }
   drawConsole();
 }
+// (v22.2) the tap changer. i: 'core' (open or close it), 'primary' (touching the live side), or [winding, ±1]
+function inductionAct(i) {
+  const C = consoleUI, P = C.puzzle;
+  const flash = why => { C.flash = performance.now(); C.fault = why; C.core = 0; C.taps = P.start.slice(); sfx.smash(.7); drawConsole(); setTimeout(drawConsole, 260); };
+  if (i === 'primary') return flash('ARC FLASH · The primary is live. You never touch it. The panel is reset.');
+  if (i === 'core') { C.core = C.core ? 0 : 1; sfx.knock(.8, C.core ? 1.2 : .8); }
+  else { const [w, d] = i; if (C.core) return flash('ARC FLASH · A tap changed under load. Open the core first. The panel is reset.'); C.taps[w] = clamp(C.taps[w] + d, 0, TAPS.length - 1); sfx.blip(); }
+  if (C.core && C.taps.every((t, k) => windingVolts(P, t, 1) === P.loads[k].volts)) { C.awaiting = true; sendAction({ t: 'console', id: C.id, rot: [...C.taps, 1] }); }
+  drawConsole();
+}
 function lessonKey(code) {
   const C = consoleUI;
+  if (C.id === 'induction') {
+    if (code === 'ArrowUp' || code === 'KeyW') C.sel = Math.max(0, C.sel - 1); else if (code === 'ArrowDown' || code === 'KeyS') C.sel = Math.min(3, C.sel + 1);
+    else if ((code === 'ArrowLeft' || code === 'KeyA' || code === 'ArrowRight' || code === 'KeyD') && C.sel > 0) { lessonAct([C.sel - 1, code === 'ArrowLeft' || code === 'KeyA' ? -1 : 1]); return; }
+    else if ((code === 'Space' || code === 'Enter') && C.sel === 0) { lessonAct('core'); return; } else return;
+    drawConsole(); return;
+  }
   if (C.id === 'continuity') {
     if (code === 'ArrowLeft' || code === 'KeyA') C.sel = Math.max(0, C.sel - 1); else if (code === 'ArrowRight' || code === 'KeyD') C.sel = Math.min(TERMINALS * 2 - 2, C.sel + 1);
     else if (code === 'Space' || code === 'Enter') { lessonAct(C.sel); return; } else return;
@@ -7417,9 +7483,36 @@ function lessonKey(code) {
   }
   drawConsole();
 }
+// (v22.2) the tap changer's layout, shared by the drawing and the pointer
+const IND = { prim: { x: 24, y: 14, w: 400, h: 62 }, core: { x: 144, y: 92, w: 160, h: 34 }, rowY: i => 168 + i * 86, left: 196, right: 300 };
+function drawInductionPanel(g, cv) {
+  const C = consoleUI, P = C.puzzle, I = IND;
+  // the primary: live, hazard-striped, touch it and it flashes
+  g.save(); g.beginPath(); g.rect(I.prim.x, I.prim.y, I.prim.w, I.prim.h); g.clip();
+  for (let x = -60; x < 460; x += 22) { g.fillStyle = (x / 22) % 2 ? '#2a0c22' : '#3d1030'; g.beginPath(); g.moveTo(x, I.prim.y + I.prim.h); g.lineTo(x + 22, I.prim.y + I.prim.h); g.lineTo(x + 44, I.prim.y); g.lineTo(x + 22, I.prim.y); g.fill(); }
+  g.restore(); g.strokeStyle = '#ff2bd6'; g.lineWidth = 2; g.strokeRect(I.prim.x, I.prim.y, I.prim.w, I.prim.h);
+  g.fillStyle = '#ff9be8'; g.fillText(`PRIMARY · LIVE · ${P.v1} V · ${P.n1} TURNS`, 224, I.prim.y + 22); g.fillStyle = '#c47ab4'; g.font = '600 12px ui-monospace, monospace'; g.fillText('DO NOT TOUCH', 224, I.prim.y + 44); g.font = '600 15px ui-monospace, monospace';
+  // the core
+  const cs = C.sel === 0; g.fillStyle = C.core ? '#19f3ff' : '#0d1020'; g.strokeStyle = cs ? '#ff2bd6' : '#19f3ff'; g.lineWidth = cs ? 3 : 1.5;
+  g.beginPath(); g.roundRect(I.core.x, I.core.y, I.core.w, I.core.h, 6); g.fill(); g.stroke();
+  g.fillStyle = C.core ? '#04050c' : '#e6fdff'; g.fillText(C.core ? 'CORE · CLOSED' : 'CORE · OPEN', I.core.x + I.core.w / 2, I.core.y + I.core.h / 2 + 1);
+  // the windings
+  P.loads.forEach((L, i) => {
+    const y = I.rowY(i), sel = C.sel === i + 1, v = windingVolts(P, C.taps[i], C.core), good = C.core && v === L.volts;
+    g.textAlign = 'left'; g.font = '600 13px ui-monospace, monospace'; g.fillStyle = '#e6fdff'; g.fillText(L.name, 12, y - 10); g.fillStyle = '#7f8db8'; g.fillText(`NEEDS ${L.volts} V`, 12, y + 10);
+    g.textAlign = 'center'; g.font = '600 15px ui-monospace, monospace';
+    g.strokeStyle = sel ? '#ff2bd6' : 'rgba(25,243,255,.3)'; g.lineWidth = sel ? 3 : 1.5; g.fillStyle = '#0d1020';
+    g.beginPath(); g.roundRect(I.left - 24, y - 20, I.right - I.left + 48, 40, 6); g.fill(); g.stroke();
+    g.fillStyle = C.core ? '#4a5a80' : '#19f3ff'; g.fillText('◀', I.left - 8, y + 1); g.fillText('▶', I.right + 8, y + 1);
+    g.fillStyle = '#e6fdff'; g.fillText(`${TAPS[C.taps[i]]} TURNS`, (I.left + I.right) / 2, y + 1);
+    g.fillStyle = good ? '#39ff9c' : C.core ? '#ffb23e' : '#4a5a80'; g.fillText(C.core ? `${Math.round(v)} V` : '— V', 392, y + 1);
+  });
+  if (C.flash && performance.now() - C.flash < 240) { g.fillStyle = 'rgba(255,240,255,.85)'; g.fillRect(0, 0, cv.width, cv.height); }
+}
 function drawLessonPanel(g, cv) {
   const C = consoleUI, P = C.puzzle, W2 = cv.width;
   g.font = '600 15px ui-monospace, monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  if (C.id === 'induction') return drawInductionPanel(g, cv);
   if (C.id === 'continuity') {
     for (let k = 0; k < TERMINALS - 1; k++) {   // the links all look the same: only the tester tells
       const x0 = CT_X(k), x1 = CT_X(k + 1), sel = C.sel === k * 2 + 1, fixed = C.done && k === P.broken;
@@ -7488,7 +7581,7 @@ function drawConsole() {
     g.clearRect(0, 0, cv.width, cv.height); g.fillStyle = '#04050c'; g.fillRect(0, 0, cv.width, cv.height);
     drawLessonPanel(g, cv);
     const feed = $('consoleFeed'), ok = C.done; feed.classList.toggle('live', !!ok);
-    feed.textContent = ok ? (C.id === 'continuity' ? 'LINK REPLACED · FEEDER CONTINUOUS' : 'LOAD SHARED · ALL BREAKERS IN RATING') : C.awaiting ? 'VERIFYING…' : C.fault || (C.id === 'continuity' ? 'FEEDER OPEN' : 'OVERLOAD');
+    feed.textContent = ok ? (C.id === 'induction' ? 'TAPS SET · EVERY WINDING ON ITS VOLTAGE' : C.id === 'continuity' ? 'LINK REPLACED · FEEDER CONTINUOUS' : 'LOAD SHARED · ALL BREAKERS IN RATING') : C.awaiting ? 'VERIFYING…' : C.fault || (C.id === 'induction' ? (C.core ? 'CORE CLOSED · CHECK THE METERS' : 'CORE OPEN · SET THE TAPS') : C.id === 'continuity' ? 'FEEDER OPEN' : 'OVERLOAD');
     return;
   }
   const cv = $('consoleCanvas'), g = cv.getContext('2d'), P = C.puzzle, n = P.size, T = CON_TILE;
@@ -7516,6 +7609,13 @@ $('consoleCanvas').addEventListener('pointerdown', e => {
   const C = consoleUI; if (!C) return;
   if (C.id !== 'relay') {   // (v21.33) the lesson panels, in canvas pixels
     const r = e.currentTarget.getBoundingClientRect(), cv = e.currentTarget, x = (e.clientX - r.left) / r.width * cv.width, y = (e.clientY - r.top) / r.height * cv.height;
+    if (C.id === 'induction') {   // (v22.2)
+      const I = IND, inR = (b) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
+      if (inR(I.prim)) { lessonAct('primary'); return; }
+      if (inR(I.core)) { C.sel = 0; lessonAct('core'); return; }
+      for (let i = 0; i < 3; i++) { const ry = I.rowY(i); if (Math.abs(y - ry) > 20) continue; C.sel = i + 1; if (x < (I.left + I.right) / 2 && x > I.left - 26) lessonAct([i, -1]); else if (x >= (I.left + I.right) / 2 && x < I.right + 26) lessonAct([i, 1]); else drawConsole(); return; }
+      return;
+    }
     if (C.id === 'continuity') {
       if (Math.abs(y - CT_Y) > 26) return;
       for (let t = 0; t < TERMINALS; t++) if (Math.abs(x - CT_X(t)) < 16) { C.sel = t * 2; lessonAct(t * 2); return; }

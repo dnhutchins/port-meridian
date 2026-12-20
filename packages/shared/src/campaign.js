@@ -116,10 +116,39 @@ export const MISSIONS = {
     },
     next: 'load-done'
   },
-  // Nothing in the world completes it yet (v22.1: lesson 4).
+  // (v22.2) Lesson 4, Induction: Harold calls; Farad meets you at the town's plant (`meetAt`); the plant is a fight,
+  // then its transformer bay's panel
   'load-done': {
-    title: 'ELECTRON · SPARK',
+    title: 'LESSON 4 · INDUCTION',
     brief: 'Three feeders are yours for good. Harold will be in touch.',
+    hint: 'Wait for Harold\'s call.',
+    scene: 'harold-call-4', call: 25,
+    done: { toast: 'LESSON 4 · Harold is sending you to the plant.' },
+    next: 'induction'
+  },
+  'induction': {
+    title: 'LESSON 4 · INDUCTION',
+    brief: 'Farad is waiting at the plant gate, {plant}.',
+    hint: 'Go to the plant gate at {plant} and talk to Farad.',
+    scene: 'farad-induction', meet: 'farad', meetAt: 'plant',
+    done: { toast: 'LESSON 4 · Two guards, a drone and a jammer hold the plant. Keep out of the jammer\'s field or the arc caster won\'t fire.' },
+    next: 'induction-raid'
+  },
+  'induction-raid': {
+    title: 'LESSON 4 · INDUCTION',
+    brief: 'The plant\'s failing transformer is pulling the works onto borrowed current. Get past the guards, the drone and the jammer, then set the transformer\'s taps without touching the live side.',
+    hint: 'Go to the plant. At the gate, E breaches the fence and you move first.',
+    fight: 'plant', console: 'induction',
+    done: {
+      feeders: { industrial: 'live' }, lock: ['industrial'], flags: ['rank-current'], kit: { tools: ['coil'] },
+      toast: 'INDUSTRIAL FEEDER LOCKED IN · The works keep their power when the lease runs out. Farad names you rank CURRENT and gives you the induction coil.'
+    },
+    next: 'induction-done'
+  },
+  // Nothing in the world completes it yet (v22.3: lesson 5).
+  'induction-done': {
+    title: 'ELECTRON · CURRENT',
+    brief: 'Four feeders are yours for good. One is left. Harold will be in touch.',
     hint: 'The next lesson is on its way. Watch the lease.',
     open: true
   }
@@ -144,7 +173,7 @@ export function createCampaign(seed, saved = null) {
   };
 }
 // (v22.0) what you carry into a fight: tools (combat.js TOOLS) and the charge they draw on (older saves: nothing yet)
-export const KIT_TOOLS = ['arc', 'baton', 'pulse'];
+export const KIT_TOOLS = ['arc', 'baton', 'pulse', 'coil'];
 function kitOf(k) {
   const tools = Array.isArray(k?.tools) ? KIT_TOOLS.filter(t => k.tools.includes(t)) : [];
   return { tools, charge: Number.isFinite(k?.charge) ? Math.max(0, Math.min(100, Math.round(k.charge))) : 0 };
@@ -208,7 +237,7 @@ export function campaignSummary(c, target, fill = null) {
   return {
     id: c.id, mission: c.mission, title: M.title, brief: fillText(M.brief, fill), hint: fillText(M.hint, fill), open: !!M.open,
     target: target && !c.done.includes(c.mission) ? { ...target, console: M.console || null } : null,
-    locked: [...c.locked], rank: hasFlag(c, 'rank-spark') ? 'SPARK' : hasFlag(c, 'rank-static') ? 'STATIC' : null,
+    locked: [...c.locked], rank: hasFlag(c, 'rank-current') ? 'CURRENT' : hasFlag(c, 'rank-spark') ? 'SPARK' : hasFlag(c, 'rank-static') ? 'STATIC' : null,
     kit: { tools: [...c.kit.tools], charge: c.kit.charge },
     grid: { ...gridSummary(c.grid), ...(c.lease ? { label: 'BORROWED POWER' } : {}) },
     lease: c.lease ? { left: Math.max(0, Math.round(c.lease.left)), total: c.lease.total } : null,
