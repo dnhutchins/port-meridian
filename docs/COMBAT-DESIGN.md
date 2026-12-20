@@ -70,3 +70,16 @@ Charge refills at any live feeder's street cabinet or lamp post outside combat, 
 2. **Fights:** non-lethal, security guards and drones, charge-powered tools (recommended), or something else?
 3. **Camera:** a raised, tilted view over the frozen street (recommended), or the normal third-person camera with the grid drawn round you?
 4. **Turns:** two action points each, your side then theirs (recommended), or each fighter in turn by an initiative order (Shadowrun's own)?
+
+## Decisions (2026-12-19)
+
+1. **Releases:** combat and lesson 3 in v22.0; lesson 4 in v22.1; lesson 5 and the callsign in v22.2.
+2. **Fights:** non-lethal. Guards and drones of the grid operator's security; the arc caster, baton and Pulse run on charge, which refills at live feeders; losing wakes you at a safehouse.
+3. **Camera** (the user's own answer, refined): the raised, tilted view, outdoors as well as in.
+   - Everything tall (buildings, walls, poles, trees) is cut at **3 m**, the indoor walls' height, and fades out from the cut to nothing at **6 m**.
+   - A cut building gets a **dark solid cap** across the cut, so it reads as a block on the grid.
+   - **Fog of war** from what the player can see: never seen is black; seen before but out of sight now is dim, with enemies there hidden; in sight is full colour.
+   - The view turns in **90° steps** (Q/E, the pad's bumpers, a two-finger twist).
+4. **Turns: initiative order** (Shadowrun's own), not by side. Each round every fighter rolls initiative from the fight's seed (a base from their kind plus a roll), and they act from highest to lowest, sides mixed. On their turn a fighter has **2 action points** as proposed: move up to 6 squares for 1, attack for 1 (ends the turn), overwatch for 2. The order of the round is shown along the top of the screen.
+
+So the pad's bumpers turn the camera in a fight; cycling targets moves to the D-pad's left and right.
