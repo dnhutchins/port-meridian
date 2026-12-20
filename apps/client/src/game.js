@@ -29,6 +29,8 @@ import { buildMaterials, windowLine } from './textures.js';
 import { PROFILES, doorSpan } from './vehicle-shapes.js';
 import { BTN, PLAY, QUICK, deadZone, padDrive, padEdges, padNav, padText } from './gamepad.js';
 import { TOUCH_SETS, DRAWER_ACTIONS, touchContext, useCaption, RUN_AT } from './touch.js';
+import { CB_KEYS, CB_CURSOR_KEYS, CB_PAD, touchButtons, camYaw, bestSide, cursorStep, screenToGround, fogBytes } from './combat-ui.js';
+import { reach, pathTo, hitChance, coverAgainst } from '@port-meridian/shared/combat';
 import { readModel, readPerson } from './gltf.js';
 import { pedPose, heroPose, VS, WS, BONES, SLOTS, restJoints, boneJoints, boneMatrices } from './people.js';
 import { buildLights, LL_MAX, LG_N } from './local-lights.js';
@@ -111,7 +113,7 @@ let cmdSeq = 0;
 const pendingCmds = [];
 const predOffset = { x: 0, y: 0 };
 let lastTp = -1;
-const inputBlocked = () => paused || chatOpen || !!menuOpen || !!consoleUI || !!dlg || !gameStarted || mapOpen || sceneOn();
+const inputBlocked = () => paused || chatOpen || !!menuOpen || !!consoleUI || !!dlg || !gameStarted || mapOpen || cb.on || sceneOn();   // (v22.0: a fight takes the keys itself)
 function readInput() {
   if (inputBlocked()) return { ...NEUTRAL_CMD, h: currentVehicle ? currentVehicle.a : footLookYaw, hb: !!currentVehicle };
   return {
@@ -5424,6 +5426,7 @@ function drawObjects(c) {
   for (const p of peds) { if (p.hidden) continue; const d2 = dist2(p.x, p.y); if (inFrustum(p.x, p.y, 20) && d2 < 3000 * 3000) drawPerson(p, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
   if (scenePed) { const d2 = dist2(scenePed.x, scenePed.y); if (inFrustum(scenePed.x, scenePed.y, 20) && d2 < 3000 * 3000) drawPerson(scenePed, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
   drawLessonSites(c, night);
+  if (cb.on) drawCombat(c, night);
   for (const p of ambient) { if (p.hidden) continue; const d2 = dist2(p.x, p.y); if (d2 < 1200 * 1200 && inFrustum(p.x, p.y, 20)) drawPerson(p, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
   for (const p of stagePeople) { const d2 = dist2(p.x, p.y); drawPerson(p, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
   // (v18) you getting in or out: watch for the change, and draw that figure in place of the walking one
@@ -5795,6 +5798,7 @@ function desiredCameraPose(){
     const x=f.x-Math.cos(h)*dist,y=f.y-Math.sin(h)*dist;   // (above the land too: in a tunnel the view stays over the hill)
     return{x,y,z:Math.max(f.z+ht,groundZ(x,y)+90,groundZ(f.x,f.y)+120),yaw:h,pitch:viewPitch-.18,roll:0};
   }
+  if(cb.on&&cb.view){sceneCam=combatCamPose();return sceneCam;}   // (v22.0) a fight: raised and tilted over the grid
   sceneCam=sceneOn()?sceneCamPose():null;
   if(sceneCam)return sceneCam;
   if(cameraMode==='first'){
@@ -5860,7 +5864,7 @@ function updateCamera(dt){
     if(v&&camCarry.v===v){const w=smooth01((Math.abs(v.speed)-600)/1500);camera.x+=(v.x-camCarry.x)*w;camera.y+=(v.y-camCarry.y)*w;camera.z+=(vz-camCarry.z)*w;}
     camCarry.v=v;if(v){camCarry.x=v.x;camCarry.y=v.y;camCarry.z=vz;}}
   const pose=desiredCameraPose();
-  const follow=sceneCam?2.2:rideCam?14:cameraMode==='first'?(currentVehicle?40:18):(currentVehicle?9.5:7.5);
+  const follow=cb.on?6:sceneCam?2.2:rideCam?14:cameraMode==='first'?(currentVehicle?40:18):(currentVehicle?9.5:7.5);
   const k=1-Math.exp(-dt*follow);
   camera.x+=(pose.x-camera.x)*k;camera.y+=(pose.y-camera.y)*k;camera.z+=(pose.z-camera.z)*k;
   // If smoothing would leave the camera inside a wall or below a ridge, snap
@@ -6451,9 +6455,10 @@ function render(dt) {
     frameBack = Math.abs(fPS) > .35 ? (Math.abs(fPS) - .35) * 2.2 * (Math.max(0, c.z - terrainHeight(c.x, c.y)) + 300) : 0;
     frustumK = (cw * .5 / frameFocal) * 1.12 / Math.max(.3, fPC) + .08; }
   ensureDepthFrame(); setupFrameLighting(); shadowSetup(c);
+  if (cb.on && cb.view) { const V = cb.view; glFrame.combat = { cut: V.z + 30 - c.z, top: V.z + 60 - c.z, gx: V.ox - c.x, gy: V.oy - c.y, cell: CB_CELL, n: V.n }; } else glFrame.combat = null;
   const rolled = Math.abs(c.roll) > .002;
   if (rolled) { ctx.save(); ctx.translate(cw / 2, ch / 2); ctx.rotate(c.roll * .8); const sc = 1 + Math.abs(c.roll) * .9; ctx.scale(sc, sc); ctx.translate(-cw / 2, -ch / 2); }
-  drawSky(c);
+  if (cb.on) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cw, ch); } else drawSky(c);
   GLR.setLayer(0);
   let rt = performance.now();
   farGroundFrame(); drawFarTerrain(c); drawTerrain(c); drawFarRoads(c); drawWater(c); propFrame(c); drawSurfaces(c); drawAirportGround(c); drawRoads(c); drawStreetGround(c); drawSkids(c); drawBuildingShadows(c);
@@ -6470,7 +6475,7 @@ function render(dt) {
   rt1 = performance.now(); perfParts.finish = rt1 - rt;
   drawRain(c);
   if (rolled) ctx.restore();
-  drawMechanicLabels(c); drawTargetMarker(c); drawFirstPersonOverlay(c); drawNameTags(c); drawSpeedFx(); drawCountdown(dt); gpsTick(); drawMinimap();
+  if (cb.on) drawCombatLabels(); else { drawMechanicLabels(c); drawTargetMarker(c); } drawFirstPersonOverlay(c); drawNameTags(c); drawSpeedFx(); drawCountdown(dt); gpsTick(); drawMinimap();
   if (mapOpen) { if (elapsed - bm.poiAt > 2) { const S0 = bm.sel; bm.pois = gatherPois(); bm.poiAt = elapsed; if (S0 && S0.kind !== 'pin') bm.sel = bm.pois.find(q => q.kind === S0.kind && Math.abs(q.x - S0.x) < 1 && Math.abs(q.y - S0.y) < 1) || S0; renderBmSide(); } drawBigMap(); }
   drawFade(dt);
 }
@@ -6505,6 +6510,9 @@ function objectiveHTML() {
   }
   if (s.mech && s.mech.power === 'offline') return `<b>🔧 ${esc(s.mech.name)}</b>&nbsp;&nbsp; <span class="warn">NO POWER</span> · the civic feeder is dead`;
   if (s.mech) return s.mech.cost ? `<b>🔧 ${esc(s.mech.name)}</b>&nbsp;&nbsp; Hold still to repair · $${s.mech.cost} · J → GARAGE to buy, paint or swap wheels` : `<b>🔧 ${esc(s.mech.name)}</b>&nbsp;&nbsp; In good shape · J → GARAGE: buy $${s.mech.price}, paint, wheels`;
+  if (s.combat) { const V = s.combat, P = V.fighters.find(f => f.side === 'player'), foes = V.fighters.filter(f => f.side === 'foe' && !f.down).length;
+    return `<b>FIGHT · ROUND ${V.round}</b>&nbsp;&nbsp; ${V.mine ? `Your move · ${P ? P.ap : 0} action point${P && P.ap === 1 ? '' : 's'}` : 'Their move'} · ${foes} in sight`; }
+  if (s.breach && !currentVehicle) return `<b>${esc(s.campaign.title)}</b>&nbsp;&nbsp; <b>E: breach the gate</b> · you move first`;
   const C = s.campaign;
   if (C) {
     const T = C.target;
@@ -6542,13 +6550,14 @@ function updateHUD(dt) {
   } else {
     const n = nearbyVehicle();
     const hit = !n || Math.hypot(n.x - me.x, n.y - me.y) > 30 ? W.doorAtPoint(me.x, me.y, 16, me.z) : null, door = hit && hit.b, dk = hit && W.doorKind(hit.b, hit.door);
-    if (door) { setText('vehName', (W.INTERIOR_KINDS[dk]?.label || 'BUILDING')); setText('vehSub', 'E · GO INSIDE'); }
+    if (status.breach) { setText('vehName', 'REGIONAL SUBSTATION'); setText('vehSub', 'E · BREACH THE GATE'); }
+    else if (door) { setText('vehName', (W.INTERIOR_KINDS[dk]?.label || 'BUILDING')); setText('vehSub', 'E · GO INSIDE'); }
     else if (n) { setText('vehName', n.sale && !n.owned ? 'FOR SALE' : 'VEHICLE NEARBY'); setText('vehSub', n.sale && !n.owned ? `E · TEST DRIVE ${TYPES[n.type].label.toUpperCase()} · $${n.sale}` : `E · ${n.ai || n.occupied ? 'JACK' : 'ENTER'} ${n.police ? 'POLICE ' : ''}${TYPES[n.type].label.toUpperCase()}`); }
     else { setText('vehName', 'ON FOOT'); setText('vehSub', 'PEDESTRIAN · EXPLORE'); }
   }
   setHTML('objective', objectiveHTML());
   updateTouchHUD();
-  updateScene(dt); updateCableHum(dt);
+  updateScene(dt); updateCableHum(dt); updateCombat(dt);
   { const G = status.campaign && status.campaign.grid, tgt = G ? clamp(G.light * 3, 0, 1) : 1; gridK += (tgt - gridK) * Math.min(1, dt * 1.5);   // the city's lights come up over a second or two
    // the grid chip: how dark the city is
     $('gridChip').classList.toggle('show', !!G); if (G) { setText('gridLabel', G.label); setText('gridLease', leaseText(status.campaign.lease)); $('gridLease').classList.toggle('low', !!status.campaign.lease && status.campaign.lease.left < status.campaign.lease.total / 12); $('gridChip').dataset.level = G.light < .05 ? 'dark' : G.light < 1 ? 'part' : 'full'; $('mPower').dataset.level = $('gridChip').dataset.level; setText('mPower', '⚡ ' + (status.campaign.lease ? leaseText(status.campaign.lease) : G.label)); } }
@@ -6860,6 +6869,7 @@ function pollGamepad(dt) {
     }
     return;
   }
+  if (cb.on) { pad.f = pad.s = 0; pad.run = pad.hb = pad.dn = pad.back = false; combatPad(dt, edges, ax); return; }   // (v22.0) a fight
   // play
   const v = currentVehicle, ctx = v ? (isAir(v.type) ? 'air' : 'car') : 'foot';
   const D = padDrive(ctx, val, ax, !!v && v.type === 'heli');
@@ -6886,6 +6896,7 @@ function sendAction(msg) {
     case 'console': sim.consoleSolve(id, msg.id, msg.rot); break; case 'scene': sim.sceneChoose(id, msg.i | 0); break; case 'garage': sim.garage(id, msg); break; case 'rail': sim.rail(id, msg); break;
     case 'chat': sim.chat(id, msg.text); break; case 'emote': sim.emote(id, msg.e); break;
     case 'ping': sim.ping(id, msg.x, msg.y); break; case 'vote': sim.voteHour(id); break;
+    case 'combat': sim.combatAct(id, msg.a); break;   // (v22.0) fights are solo only
   }
 }
 // ===========================================================================
@@ -6898,7 +6909,7 @@ function lessonSitesReady() { if (!lessonS && W.relaySite()) lessonS = lessonSit
 const cableStrength = d => clamp(1 - (d - 25) / 375, 0, 1);   // full within 2.5 m of the cable, nothing past 40 m
 function lessonCabinetNear() {
   const C = status.campaign, S = lessonSitesReady(); if (!C || !S || me.inside || currentVehicle) return null;
-  const c = C.mission === 'continuity-trace' ? S.cabinets.residential : C.mission === 'resistance-load' ? S.cabinets.commerce : null;
+  const c = C.mission === 'continuity-trace' ? S.cabinets.residential : C.mission === 'resistance-load' ? S.cabinets.commerce : C.mission === 'load-raid' && C.raid === 'won' && S.raid ? S.raid.panel : null;
   return c && Math.hypot(me.x - c.x, me.y - c.y) <= 30 ? c : null;
 }
 function drawCabinet(q, live, night) {
@@ -6949,6 +6960,7 @@ function drawLessonSites(c, night) {
   const S = lessonSitesReady(); if (!S) return;
   const near = (x, y, r) => Math.abs(x - c.x) < r && Math.abs(y - c.y) < r && inFrustum(x, y, 60);
   if (S.substation && near(S.substation.cx, S.substation.cy, 2600)) drawSubstation(S, night);
+  if (S.raid && near(S.raid.cx, S.raid.cy, 2600)) drawRaid(S, night);
   const M = status.campaign && status.campaign.mission;
   for (const [k, q] of Object.entries(S.cabinets)) if (q && near(q.x, q.y, 1800)) drawCabinet(q, (k === 'residential' && M === 'continuity-trace') || (k === 'commerce' && M === 'resistance-load'), night);
   for (const q of S.markers || []) if (near(q.x, q.y, 1500)) {
@@ -6956,6 +6968,303 @@ function drawLessonSites(c, night) {
     worldBox(q, q.a, 1.6, 1.6, g, g + 9, '#e8e4da');
     if (night) emitLevel = 90; worldBox(q, q.a, 1.9, 1.9, g + 9, g + 11.5, '#ff7a1a'); emitLevel = 0;
   }
+}
+// ===========================================================================
+// THE REGIONAL SUBSTATION AND FIGHTS (v22.0, docs/COMBAT-DESIGN.md) — the yard is drawn from lessons.js's parts (the
+// sim's grid comes from the same ones); its guards stand at their posts until the fight; the fight itself is the sim's
+// (status.combat) and this draws it: the raised camera, the grid, the fighters, the bolts, the HUD and the controls.
+// ===========================================================================
+const GUARD_LOOK = [
+  { ri: 9411, shirt: '#1e2a3a', pants: '#171c24', skin: '#c9946c', hair: '#1c1612' },
+  { ri: 9433, shirt: '#1e2a3a', pants: '#171c24', skin: '#6b4430', hair: '#2a2018' }
+];
+function drawDrone(x, y, z, a, down, own) {
+  const t = nowS(), q = { x, y }, tilt = down ? .5 : 0;
+  worldBox(q, a, 7, 7, z, z + 2.4, '#2a2f36', '#3a414a');
+  for (const k of [0, 1, 2, 3]) {
+    const ang = a + Math.PI / 4 + k * Math.PI / 2, ax = x + Math.cos(ang) * 6, ay = y + Math.sin(ang) * 6;
+    worldBox({ x: (x + ax) / 2, y: (y + ay) / 2 }, ang, 6, 1, z + 1, z + 1.8, '#3a414a');
+    const r = 3.6, n = 10, pts = []; for (let i = 0; i < n; i++) { const b = i / n * Math.PI * 2; pts.push({ x: ax + Math.cos(b) * r, y: ay + Math.sin(b) * r, z: z + 2.6 + (down ? tilt * Math.cos(b) : 0) }); }
+    fp(pts, down ? '#30353c' : 'rgba(170,180,190,.35)');
+  }
+  if (!down) { emitLevel = 255; worldBox(at(q, a, 3.6), a, .6, 2.4, z + .6, z + 1.8, (t % .8) < .4 ? '#ff3b3b' : '#9a1010'); emitLevel = 0; }
+}
+function drawGuard(id, x, y, a, down, look, aim) {
+  const p = guardPeds.get(id) || { who: id, phase: 0, speed: 0, panic: 0, down: 0, ...look };
+  guardPeds.set(id, p); p.x = x; p.y = y; p.a = a; p.down = down ? 1 : 0; p.speed = 0;
+  if (inFrustum(x, y, 20)) drawPerson(p, 2);
+  if (!down) { const g = groundZ(x, y), h = at({ x, y }, a, 2.5, 2.2); worldBox(h, a, 6, .9, g + 11, g + 12, '#2c3138'); emitLevel = aim ? 255 : 120; worldBox(at(h, a, 3), a, .5, .5, g + 11.2, g + 11.8, '#ff7a1a'); emitLevel = 0; }
+}
+const guardPeds = new Map();
+function drawRaid(S, night) {
+  const R = S.raid, g = groundZ(R.cx, R.cy), C = status.campaign;
+  fp([{ x: R.x + 4, y: R.y + 4, z: g + 1.4 }, { x: R.x + R.w - 4, y: R.y + 4, z: g + 1.4 }, { x: R.x + R.w - 4, y: R.y + R.h - 4, z: g + 1.4 }, { x: R.x + 4, y: R.y + R.h - 4, z: g + 1.4 }], '#6f6b63');
+  if (!R.own) for (const f of R.fence) {   // (a lot with a fence of its own keeps it: the game draws that one)
+    const L = Math.hypot(f.bx - f.ax, f.by - f.ay), n = Math.max(1, Math.round(L / 30)), ux = (f.bx - f.ax) / L, uy = (f.by - f.ay) / L, ang = Math.atan2(uy, ux);
+    for (let i = 0; i <= n; i++) worldBox({ x: f.ax + ux * L * i / n, y: f.ay + uy * L * i / n }, ang, 1.2, 1.2, g, g + 26, '#8c9196');
+    const mx = (f.ax + f.bx) / 2, my = (f.ay + f.by) / 2;
+    worldBox({ x: mx, y: my }, ang, L, .6, g + 25, g + 26, '#8c9196');
+    fp([{ x: f.ax, y: f.ay, z: g + 1 }, { x: f.bx, y: f.by, z: g + 1 }, { x: f.bx, y: f.by, z: g + 25 }, { x: f.ax, y: f.ay, z: g + 25 }], 'rgba(150,156,162,.28)');
+    worldBox({ x: mx - uy * .8, y: my + ux * .8 }, ang, 7, .4, g + 12, g + 18, '#e6d24a');
+  }
+  for (const p of R.parts) {
+    const q = { x: p.x + p.w / 2, y: p.y + p.h / 2 };
+    if (p.kind === 'transformer') {
+      worldBox(q, 0, p.w + 3, p.h + 3, g, g + 2, '#9a9892'); worldBox(q, 0, p.w, p.h, g + 2, g + p.z, '#7b8879', '#6a7668');
+      const along = p.w > p.h; for (const o of [-6, -2, 2, 6]) for (const s of [-1, 1]) worldBox(along ? { x: q.x + o, y: q.y + s * (p.h / 2 + .6) } : { x: q.x + s * (p.w / 2 + .6), y: q.y + o }, 0, along ? 1 : 3, along ? 3 : 1, g + 4, g + p.z - 3, '#6f7b6d');
+      for (const o of [-5, 0, 5]) { const b = along ? { x: q.x + o, y: q.y } : { x: q.x, y: q.y + o }; worldBox(b, 0, 1.6, 1.6, g + p.z, g + p.z + 8, '#8a4f32'); worldBox(b, 0, 2.4, 2.4, g + p.z + 8, g + p.z + 9, '#c9c9c4'); }
+    } else if (p.kind === 'hut') {
+      worldBox(q, 0, p.w, p.h, g, g + p.z, '#b5ae9f', '#55585b');
+      const d = { x: R.panel.x, y: R.panel.y }, dx = d.x - q.x, dy = d.y - q.y, a = Math.atan2(dy, dx), e = at(q, a, Math.abs(dx) > Math.abs(dy) ? p.w / 2 + .3 : p.h / 2 + .3);
+      worldBox(e, a + Math.PI / 2, 8, .4, g, g + 20, '#59626b');
+      const won = C && C.raid === 'won'; emitLevel = 220; worldBox(at(e, a, .5), a + Math.PI / 2, 3, 1, g + 21, g + 22.5, won && C.mission === 'load-raid' ? ((nowS() % 1) < .5 ? '#39ff9c' : '#1a6a40') : night ? '#ffe2a0' : '#9a9a8a'); emitLevel = 0;
+    } else if (p.kind === 'gantry') worldBox(q, 0, p.w, p.h, g, g + p.z, '#8b9096');
+    else if (p.kind === 'barrier') { worldBox(q, 0, p.w, p.h, g, g + p.z - 2, '#a9a59b', '#b8b4aa'); worldBox(q, 0, p.w * .8, p.h * .6, g + p.z - 2, g + p.z, '#b8b4aa'); }
+    else if (p.kind === 'drum') { prismW({ x: q.x, y: q.y, z: g }, { x: q.x, y: q.y, z: g + p.z }, p.w / 2, p.w / 2, 10, shadeN(0, 0, 1), '#7a5a3a', null, 0, true); }
+  }
+  // the gantry's beam between its posts
+  const gp = R.parts.filter(p => p.kind === 'gantry'); if (gp.length === 2) { const a = { x: gp[0].x + 1.5, y: gp[0].y + 1.5 }, b = { x: gp[1].x + 1.5, y: gp[1].y + 1.5 }; worldBox({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, Math.atan2(b.y - a.y, b.x - a.x), Math.hypot(b.x - a.x, b.y - a.y) + 2, 2, g + 42, g + 45, '#8b9096'); }
+  // the guards: at their posts before a fight (facing the gate), lying where they fell after it
+  if (cb.on || !C || C.mission !== 'load-raid') return;
+  if (C.raid === 'won') { for (const d of status.raidDown || []) d.kind === 'drone' ? drawDrone(d.x, d.y, groundZ(d.x, d.y) + 1, 0, true) : drawGuard(d.id, d.x, d.y, 0, true, GUARD_LOOK[d.id === 'g1' ? 0 : 1]); return; }
+  for (const q of R.posts) {
+    const a = Math.atan2(R.door.y - q.y, R.door.x - q.x) + Math.sin(nowS() * .4 + q.x) * .6;
+    if (q.kind === 'drone') drawDrone(q.x + Math.cos(nowS() * .5 + q.y) * 6, q.y + Math.sin(nowS() * .5 + q.x) * 6, g + 18 + Math.sin(nowS() * 2) * 1.2, nowS() * .3, false);
+    else drawGuard(q.id, q.x, q.y, a, false, GUARD_LOOK[q.id === 'g1' ? 0 : 1], false);
+  }
+}
+
+// ---- the fight on screen
+const cb = { on: false, gridStr: '', grid: null, vis: '', seen: '', cursor: { cx: 0, cy: 0 }, tool: 'arc', side: 0, yaw: camYaw(0), seq: 0, anim: new Map(), fx: [], tapAt: null, result: null, hover: null, lastMine: false, view: null };
+const CB_CELL = 15;
+function cbFighter(id) { return cb.view && cb.view.fighters.find(f => f.id === id); }
+function cbMe() { return cb.view && cb.view.fighters.find(f => f.side === 'player'); }
+// the fight as combat.js wants it, from what the client is told (only the opponents in sight; the sim checks the rest)
+function cbPseudo() { const V = cb.view; return { grid: cb.grid, fighters: V.fighters.map(f => ({ ...f, tools: f.tools || [] })), ox: V.ox, oy: V.oy }; }
+function cbCentre(cx, cy) { const V = cb.view; return { x: V.ox + (cx + .5) * CB_CELL, y: V.oy + (cy + .5) * CB_CELL }; }
+function cbPos(f) { const A = cb.anim.get(f.id); return A ? A : { ...cbCentre(f.cx, f.cy), a: f.face, moving: false }; }
+function cbStart(C) {
+  cb.on = true; cb.seq = 0; cb.anim.clear(); cb.fx.length = 0; cb.result = null; cb.gridStr = ''; cb.vis = cb.seen = '';
+  for (const e of C.log) cb.seq = Math.max(cb.seq, e.s);
+  const P = C.fighters.find(f => f.side === 'player'); cb.cursor = { cx: P.cx, cy: P.cy };
+  cb.side = bestSide(P.cx, P.cy, C.n / 2, C.n / 2); cb.yaw = camYaw(cb.side);
+  cb.tool = (P.tools || []).includes('arc') ? 'arc' : 'baton';
+  document.body.classList.add('combat'); $('combatHUD').classList.remove('hidden');
+  if (document.pointerLockElement) document.exitPointerLock?.();
+  keys = Object.create(null); dragging = false; touchSet = ''; sfx.walkie();
+}
+function cbStop() {
+  cb.on = false; cb.view = null; GLR.setCombat(null); document.body.classList.remove('combat'); $('combatHUD').classList.add('hidden'); touchSet = ''; sceneCam = null;
+}
+function updateCombat(dt) {
+  const C = status.combat;
+  if (!C) { if (cb.on) cbStop(); return; }
+  if (!cb.on) cbStart(C);
+  cb.view = C;
+  if (C.grid !== cb.gridStr) { cb.gridStr = C.grid; cb.grid = Array.from(C.grid, ch => +ch); }
+  if (C.vis !== cb.vis || C.seen !== cb.seen) { cb.vis = C.vis; cb.seen = C.seen; GLR.setCombat(fogBytes(C.vis, C.seen, C.n), C.n); }
+  // what happened since last frame: walks to play, bolts, falls
+  for (const e of C.log) {
+    if (e.s <= cb.seq) continue; cb.seq = e.s;
+    const f = e.id && cbFighter(e.id);
+    if (e.k === 'move' && f) { const A = cb.anim.get(e.id) || { ...cbCentre(e.path[0][0], e.path[0][1]), a: f.face }; const prev = cb.anim.get(e.id); A.path = (prev && prev.path ? prev.path : []).concat(e.path.map(([x, y]) => cbCentre(x, y))); A.moving = true; cb.anim.set(e.id, A); }
+    else if (e.k === 'shot') {
+      const from = f ? cbPos(f) : null, t = cbFighter(e.at), to = t ? cbPos(t) : null;
+      if (from && to) cb.fx.push({ k: 'bolt', from, to, hit: e.hit, t: 0, side: f.side, kind: f.kind, tool: e.tool, seed: e.s });
+      if (t && t.side === 'player') cb.fx.push({ k: 'flash', t: 0 });
+      cbFloat(to, e.hit ? (e.dmg ? `-${e.dmg}` : 'HIT') : 'MISS', e.hit ? (t && t.side === 'player' ? '#ff6a6a' : '#ffd36b') : '#9fb2c8');
+      sfx.walkie(); if (e.hit) sfx.thud(140);
+    }
+    else if (e.k === 'pulse' && f) { cb.fx.push({ k: 'ring', at: cbPos(f), t: 0 }); sfx.surge(); }
+    else if (e.k === 'down' && f) { cbFloat(cbPos(f), f.kind === 'drone' ? 'SHORTED' : f.side === 'player' ? 'DOWN' : 'STUNNED', '#ff9b5c'); sfx.thud(300); }
+    else if (e.k === 'over' && f) cbFloat(cbPos(f), 'OVERWATCH', '#8ab4ff');
+    else if (e.k === 'round') bigText(`ROUND ${e.round}`, 'cb', 1);
+    else if (e.k === 'end') { cb.result = e.result; bigText(e.result === 'won' ? 'YARD CLEARED' : e.result === 'lost' ? 'KNOCKED OUT' : 'SLIPPED AWAY', 'cb', 2); }
+  }
+  // walks: a square every 0.11 s, as the sim paces them
+  for (const [id, A] of cb.anim) {
+    const f = cbFighter(id); if (!f) { cb.anim.delete(id); continue; }
+    if (A.path && A.path.length) {
+      const T = A.path[0], dx = T.x - A.x, dy = T.y - A.y, d = Math.hypot(dx, dy), s = dt * CB_CELL / .11;
+      if (d > .01) A.a = Math.atan2(dy, dx);
+      if (d <= s) { A.x = T.x; A.y = T.y; A.path.shift(); } else { A.x += dx / d * s; A.y += dy / d * s; }
+      A.moving = true;
+    } else { const c = cbCentre(f.cx, f.cy); A.x = c.x; A.y = c.y; A.moving = false; A.a = f.face; cb.anim.delete(id); }
+  }
+  for (let i = cb.fx.length - 1; i >= 0; i--) { const F = cb.fx[i]; F.t += dt; if (F.t > (F.k === 'float' ? 1.2 : F.k === 'ring' ? .8 : .45)) cb.fx.splice(i, 1); }
+  if (C.mine && !cb.lastMine) { const P = cbMe(); if (P) cb.cursor = cbFirstTarget() || { cx: P.cx, cy: P.cy }; }
+  cb.lastMine = C.mine;
+  { const want = camYaw(cb.side); let d = want - cb.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); cb.yaw += d * Math.min(1, dt * 6); }
+  // the player's figure walks the path; the sim has already put you at its end
+  const P = cbMe(); if (P) { const q = cbPos(P); localAvatar.x = q.x; localAvatar.y = q.y; localAvatar.a = q.a; localAvatar.speed = q.moving ? 60 : 0; }
+  updateCombatHUD();
+}
+function cbFloat(at, text, col) { if (at) cb.fx.push({ k: 'float', at: { x: at.x, y: at.y }, text, col, t: 0 }); }
+function cbFirstTarget() { const P = cbMe(), S = cbPseudo(); let best = null; for (const f of cb.view.fighters) if (f.side === 'foe' && !f.down) { const ch = hitChance(S, P, f, cb.tool) || 0; if (!best || ch > best.ch) best = { cx: f.cx, cy: f.cy, ch }; } return best && { cx: best.cx, cy: best.cy }; }
+// the camera: raised behind the side you look from, 45 degrees down, on the fighter whose turn it is (or the cursor)
+function combatCamPose() {
+  const V = cb.view, cur = V.turn && V.turn !== '?' ? cbFighter(V.turn) : null, P = cbMe();
+  let fx, fy;
+  // on your turn the view stays on you; a cursor moved by keys or the pad pulls it halfway (never the mouse's: the
+  // square under the pointer would slide as the view moved)
+  if (V.mine || !cur) { const q = P ? cbPos(P) : cbCentre(cb.cursor.cx, cb.cursor.cy), c = cb.keyCursor ? cbCentre(cb.cursor.cx, cb.cursor.cy) : q; fx = (c.x + q.x) / 2; fy = (c.y + q.y) / 2; }
+  else { const q = cbPos(cur); fx = q.x; fy = q.y; }
+  const fz = V.z + 6, dist = 300, pitch = -.82, yaw = cb.yaw, hd = Math.cos(pitch) * dist;
+  const focus = { x: fx, y: fy, z: fz };
+  return { x: fx - Math.cos(yaw) * hd, y: fy - Math.sin(yaw) * hd, z: fz - Math.sin(pitch) * dist, focus, yaw, pitch, roll: 0 };
+}
+// the grid, the reach, the path, the cursor and cover, the fighters, the bolts
+function drawCombat(c, night) {
+  const V = cb.view; if (!V) return;
+  const P = cbMe(), S = cbPseudo(), n = V.n, z0 = V.z;
+  const gz = (cx, cy) => { const q = cbCentre(cx, cy); return groundZ(q.x, q.y) + .5; };
+  const quad = (cx, cy, inset, col, lift = 0) => { const q = cbCentre(cx, cy), h = CB_CELL / 2 - inset, z = gz(cx, cy) + lift; fp([{ x: q.x - h, y: q.y - h, z }, { x: q.x + h, y: q.y - h, z }, { x: q.x + h, y: q.y + h, z }, { x: q.x - h, y: q.y + h, z }], col); };
+  emitLevel = 160;
+  // where you can walk this turn: blue for one action point, amber for two
+  let R = null;
+  if (P && V.mine && V.opts) {
+    R = reach(S, P, P.ap * CB_MOVE);
+    for (const [k, cost] of R.cost) { const cx = k % n, cy = Math.floor(k / n); if (cx === P.cx && cy === P.cy) continue; quad(cx, cy, 1.2, cost <= CB_MOVE ? 'rgba(40,170,255,.46)' : 'rgba(255,178,62,.40)'); }
+  }
+  // the faint grid over the squares you have seen, and full cover marked dark
+  for (let cy = 0; cy < n; cy++) for (let cx = 0; cx < n; cx++) {
+    const i = cy * n + cx; if (V.seen[i] !== '1') continue;
+    const v = cb.grid[i]; if (v === 1) quad(cx, cy, 5.5, 'rgba(255,214,107,.35)', .2);
+    else if (!R || !R.cost.has(i)) quad(cx, cy, 6.8, 'rgba(160,200,230,.16)');
+  }
+  // the path to the cursor, and the cursor (red on an opponent, with your chance)
+  const cur = cb.cursor, foe = V.fighters.find(f => f.side === 'foe' && !f.down && f.cx === cur.cx && f.cy === cur.cy);
+  if (R && !foe) { const path = pathTo(R, P, cur.cx, cur.cy); if (path) for (const [x, y] of path) quad(x, y, 5.6, 'rgba(230,253,255,.85)', .3); }
+  if (V.mine) {
+    const col = foe ? '#ff4a5a' : '#e6fdff', q = cbCentre(cur.cx, cur.cy), h = CB_CELL / 2 - .6, z = gz(cur.cx, cur.cy) + .4, w = 1;
+    for (const [ax, ay, bx, by] of [[-h, -h, h, -h + w], [-h, h - w, h, h], [-h, -h, -h + w, h], [h - w, -h, h, h]]) fp([{ x: q.x + ax, y: q.y + ay, z }, { x: q.x + bx, y: q.y + ay, z }, { x: q.x + bx, y: q.y + by, z }, { x: q.x + ax, y: q.y + by, z }], col);
+    // cover beside the cursor: a short post for half, a tall one for full, on each side that has some
+    if (!foe) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const x = cur.cx + dx, y = cur.cy + dy; if (x < 0 || y < 0 || x >= n || y >= n) continue; const v = cb.grid[y * n + x]; if (!v) continue; worldBox({ x: q.x + dx * (h - 1), y: q.y + dy * (h - 1) }, Math.atan2(dy, dx), 1.2, 7, z, z + (v === 2 ? 14 : 7), v === 2 ? '#39c6ff' : '#ffd36b'); }
+  }
+  emitLevel = 0;
+  // the fighters (you are drawn as always, from localAvatar); opponents only as the sim sends them (in sight)
+  for (const f of V.fighters) {
+    if (f.side === 'player') continue;
+    const q = cbPos(f), g = groundZ(q.x, q.y), aim = V.turn === f.id;
+    if (f.kind === 'drone') drawDrone(q.x, q.y, f.down ? g + 1 : g + 18 + Math.sin(nowS() * 2 + f.cx) * 1.2, q.a, f.down);
+    else drawGuard(f.id, q.x, q.y, q.a, f.down, GUARD_LOOK[f.id === 'g1' ? 0 : 1], aim);
+    if (!f.down) { emitLevel = 220; for (let i = 0; i < f.max; i++) worldBox({ x: q.x + (i - (f.max - 1) / 2) * 2.2 * Math.cos(cb.yaw + Math.PI / 2), y: q.y + (i - (f.max - 1) / 2) * 2.2 * Math.sin(cb.yaw + Math.PI / 2) }, cb.yaw, 1.6, 1.6, g + 24, g + 25.4, i < f.hp ? '#ff4a5a' : '#3a1418'); emitLevel = 0; }
+    if (f.over && !f.down) { emitLevel = 200; worldBox({ x: q.x, y: q.y }, nowS(), 2, 2, g + 27, g + 29, '#8ab4ff'); emitLevel = 0; }
+  }
+  if (P && P.over) { const q = cbPos(P), g = groundZ(q.x, q.y); emitLevel = 200; worldBox(q, nowS(), 2, 2, g + 22, g + 24, '#8ab4ff'); emitLevel = 0; }
+  // the bolts: a jagged line of light, cyan for you and orange for them, ending wide of the mark on a miss
+  for (const F of cb.fx) {
+    if (F.k === 'ring') { const r = 8 + F.t / .8 * TOOL_PULSE_R * CB_CELL, g = groundZ(F.at.x, F.at.y) + 8, pts = []; for (let i = 0; i < 24; i++) { const b = i / 24 * Math.PI * 2; pts.push({ x: F.at.x + Math.cos(b) * r, y: F.at.y + Math.sin(b) * r, z: g }); } emitLevel = 255; fp(pts, `rgba(120,240,255,${(.45 * (1 - F.t / .8)).toFixed(3)})`); emitLevel = 0; continue; }
+    if (F.k !== 'bolt') continue;
+    const melee = F.tool === 'baton' || F.tool === 'stick', a = F.from, b = F.to, ga = groundZ(a.x, a.y) + (F.kind === 'drone' ? 19 : 12), gb = groundZ(b.x, b.y) + 11;
+    const mx = F.hit ? 0 : (hash2(F.seed, 1) - .5) * 30, my = F.hit ? 0 : (hash2(F.seed, 2) - .5) * 30;
+    const col = F.side === 'player' ? '#7ff6ff' : '#ffb35a', N2 = melee ? 2 : 9, pts = [];
+    for (let i = 0; i <= N2; i++) { const t = i / N2, j = i && i < N2 ? (hash2(F.seed + Math.floor(F.t * 30), i) - .5) * 3.5 : 0; pts.push({ x: a.x + (b.x + mx - a.x) * t + j, y: a.y + (b.y + my - a.y) * t - j, z: ga + (gb - ga) * t + j * .6 }); }
+    emitLevel = 255;
+    for (let i = 1; i < pts.length; i++) { const p0 = pts[i - 1], p1 = pts[i], w = .5; fp([{ ...p0, z: p0.z - w }, { ...p1, z: p1.z - w }, { ...p1, z: p1.z + w }, { ...p0, z: p0.z + w }], col); fp([{ x: p0.x - w, y: p0.y, z: p0.z }, { x: p1.x - w, y: p1.y, z: p1.z }, { x: p1.x + w, y: p1.y, z: p1.z }, { x: p0.x + w, y: p0.y, z: p0.z }], col); }
+    emitLevel = 0;
+  }
+  // a dark lid on every building the cut goes through, so it reads as a block from above
+  { const cz = z0 + 30, cx = V.ox + n * CB_CELL / 2, cy = V.oy + n * CB_CELL / 2;
+    W.buildingsNear(cx, cy, n * CB_CELL, b => { if (b.top <= cz + 1 || b.hollow) return; if (b.x > V.ox + n * CB_CELL || b.x + b.w < V.ox || b.y > V.oy + n * CB_CELL || b.y + b.h < V.oy) return; fp([{ x: b.x, y: b.y, z: cz }, { x: b.x + b.w, y: b.y, z: cz }, { x: b.x + b.w, y: b.y + b.h, z: cz }, { x: b.x, y: b.y + b.h, z: cz }], '#0b0d10'); }); }
+}
+const CB_MOVE = 6, TOOL_PULSE_R = 3.2;
+const hash2 = (a, b) => { let h = Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+// floating words and your chance, on the 2D layer over the picture
+function drawCombatLabels() {
+  const V = cb.view; if (!V) return;
+  ctx.save(); ctx.textAlign = 'center'; ctx.font = '800 13px ui-sans-serif,system-ui';
+  for (const F of cb.fx) if (F.k === 'float') { const g = groundZ(F.at.x, F.at.y), q = project(F.at.x, F.at.y, g + 30 + F.t * 14, activeCamera); if (!q) continue; ctx.globalAlpha = 1 - F.t / 1.2; ctx.fillStyle = '#05070b'; ctx.fillText(F.text, q.x + 1, q.y + 1); ctx.fillStyle = F.col; ctx.fillText(F.text, q.x, q.y); }
+  ctx.globalAlpha = 1;
+  const P = cbMe(), foe = V.mine && V.fighters.find(f => f.side === 'foe' && !f.down && f.cx === cb.cursor.cx && f.cy === cb.cursor.cy);
+  if (P && foe) {
+    const S = cbPseudo(), ch = hitChance(S, P, foe, cb.tool), cov = coverAgainst(S, foe, P.cx, P.cy), q0 = cbCentre(foe.cx, foe.cy), q = project(q0.x, q0.y, groundZ(q0.x, q0.y) + 34, activeCamera);
+    if (q) { const txt = ch ? `${ch}% · ${CB_TOOL_NAME[cb.tool]}${cov ? cov === 2 ? ' · FULL COVER' : ' · HALF COVER' : ''}` : `NO SHOT · ${CB_TOOL_NAME[cb.tool]}${cb.tool === 'baton' ? ' (get next to it)' : ''}`;
+      const w = ctx.measureText(txt).width + 16; ctx.fillStyle = 'rgba(8,10,16,.82)'; ctx.fillRect(q.x - w / 2, q.y - 14, w, 22); ctx.fillStyle = ch ? '#ffd36b' : '#9fb2c8'; ctx.fillText(txt, q.x, q.y + 2); }
+  }
+  ctx.restore();
+}
+const CB_TOOL_NAME = { arc: 'ARC CASTER', baton: 'BATON', pulse: 'PULSE' };
+// the HUD: the round's order along the top, your health, charge and action points, the tools, what to do
+const CB_KIND_GLYPH = { player: '◆', guard: 'G', drone: 'D' };
+let cbHudKey = '';
+function updateCombatHUD() {
+  const V = cb.view, P = cbMe(); if (!V || !P) return;
+  const key = JSON.stringify([V.order, V.turn, V.round, P.hp, P.charge, P.ap, V.mine, cb.tool, V.opts, V.fighters.map(f => [f.id, f.hp, f.down]), padPrompts(), document.body.classList.contains('mobile')]);
+  if (key === cbHudKey) return; cbHudKey = key;
+  $('cbRound').textContent = `ROUND ${V.round}`;
+  $('cbOrder').innerHTML = V.order.map(id => { const f = cbFighter(id); if (!f) return ''; return `<span class="cbchip ${f.side}${V.turn === id ? ' now' : ''}" title="${esc(id)}">${CB_KIND_GLYPH[f.kind] || '?'}<small>${f.side === 'player' ? 'YOU' : esc(id.toUpperCase())}</small></span>`; }).join('') + (V.turn === '?' ? '<span class="cbchip foe now">?<small>UNSEEN</small></span>' : '');
+  $('cbHp').style.width = `${Math.round(P.hp / P.max * 100)}%`; $('cbHpT').textContent = `${P.hp}/${P.max}`;
+  $('cbCharge').style.width = `${Math.round(P.charge)}%`; $('cbChargeT').textContent = `${Math.round(P.charge)}`;
+  $('cbAp').innerHTML = [0, 1].map(i => `<i class="${i < (V.mine ? P.ap : 0) ? 'on' : ''}"></i>`).join('');
+  const tools = (P.tools || []).filter(t => CB_TOOL_NAME[t]);
+  $('cbTools').innerHTML = tools.map((t, i) => `<button class="cbtool${cb.tool === t ? ' sel' : ''}" data-cbact="tool:${t}"><b><span class="kbonly">${i + 1}</span><span class="padonly">X</span></b>${CB_TOOL_NAME[t]}<small>${TOOL_COST[t] ? `${TOOL_COST[t]} charge` : 'no charge'}</small></button>`).join('');
+  const pad = padPrompts();
+  $('cbHint').innerHTML = !V.mine ? (V.turn === '?' ? 'Something moves out of sight…' : V.turn ? 'Their move…' : '…')
+    : pad ? 'Stick: square · <b>A</b> go / strike · <b>X</b> tool · ◀▶ targets · ▲ overwatch · <b>Y</b> end turn · LB/RB turn view' + (V.opts && V.opts.flee ? ' · ▼ slip away' : '')
+    : 'Click a square to walk, an opponent to strike · <b>1-3</b> tool · <b>Tab</b> next target · <b>O</b> overwatch · <b>Space</b> end turn · <b>Q/E</b> turn view' + (V.opts && V.opts.flee ? ' · <b>X</b> slip away' : '');
+}
+const TOOL_COST = { arc: 10, pulse: 35, baton: 0 };
+// one action, from whichever device
+function combatDo(act) {
+  const V = cb.view, P = cbMe(); if (!V || !P) return false;
+  if (act === 'turn-left' || act === 'turn-right') { cb.side = (cb.side + (act === 'turn-left' ? 3 : 1)) % 4; return true; }
+  if (act === 'recentre') { cb.cursor = { cx: P.cx, cy: P.cy }; cb.keyCursor = false; return true; }
+  if (act.startsWith('tool:')) { const t = act.slice(5); if ((P.tools || []).includes(t)) { if (t === 'pulse' && V.mine) { sendAction({ t: 'combat', a: { k: 'pulse' } }); return true; } cb.tool = t; sfx.blip(); } return true; }
+  if (act === 'tool-next') { const T = (P.tools || []).filter(t => t !== 'pulse'); cb.tool = T[(T.indexOf(cb.tool) + 1) % T.length] || cb.tool; sfx.blip(); return true; }
+  if (act === 'target-next' || act === 'target-prev') {
+    const F = V.fighters.filter(f => f.side === 'foe' && !f.down); if (!F.length) return true;
+    const i = F.findIndex(f => f.cx === cb.cursor.cx && f.cy === cb.cursor.cy), j = (i + (act === 'target-next' ? 1 : F.length - 1) + (i < 0 ? 1 : 0)) % F.length;
+    cb.cursor = { cx: F[j].cx, cy: F[j].cy }; cb.keyCursor = true; return true;
+  }
+  if (!V.mine) return false;
+  if (act === 'over') { sendAction({ t: 'combat', a: { k: 'over' } }); return true; }
+  if (act === 'end') { sendAction({ t: 'combat', a: { k: 'end' } }); return true; }
+  if (act === 'flee') { sendAction({ t: 'combat', a: { k: 'flee' } }); return true; }
+  if (act === 'confirm') {
+    const foe = V.fighters.find(f => f.side === 'foe' && !f.down && f.cx === cb.cursor.cx && f.cy === cb.cursor.cy);
+    if (foe) sendAction({ t: 'combat', a: { k: 'attack', target: foe.id, tool: cb.tool } });
+    else if (cb.cursor.cx !== P.cx || cb.cursor.cy !== P.cy) sendAction({ t: 'combat', a: { k: 'move', cx: cb.cursor.cx, cy: cb.cursor.cy } });
+    return true;
+  }
+  return false;
+}
+function cbMoveCursor(dx, dy) { cb.keyCursor = true; const [gx, gy] = cursorStep(cb.side, dx, dy), n = cb.view.n; cb.cursor = { cx: clamp(cb.cursor.cx + gx, 0, n - 1), cy: clamp(cb.cursor.cy + gy, 0, n - 1) }; }
+function combatKey(code) {
+  if (!cb.on) return false;
+  if (code === 'Escape') return false;   // still pauses
+  const a = CB_KEYS[code]; if (a) { combatDo(a); return true; }
+  const m = CB_CURSOR_KEYS[code]; if (m) { cbMoveCursor(m[0], m[1]); return true; }
+  return true;   // nothing else does anything in a fight
+}
+// the square under a screen point
+function cbCellAt(sx, sy) {
+  const V = cb.view, c = activeCamera; if (!V || !c) return null;
+  const g = screenToGround(c, fPC, fPS, frameFocal, cw / 2, frameCenter, sx, sy, V.z); if (!g) return null;
+  const cx = Math.floor((g.x - V.ox) / CB_CELL), cy = Math.floor((g.y - V.oy) / CB_CELL);
+  return cx >= 0 && cy >= 0 && cx < V.n && cy < V.n ? { cx, cy } : null;
+}
+canvas.addEventListener('mousemove', e => { if (!cb.on || paused) return; const q = cbCellAt(e.clientX, e.clientY); if (q) { cb.cursor = q; cb.keyCursor = false; } });
+canvas.addEventListener('click', e => { if (!cb.on || paused || lastInput === 'touch') return; const q = cbCellAt(e.clientX, e.clientY); if (q) { cb.cursor = q; combatDo('confirm'); } });
+// touch: tap a square for the cursor, tap it again to go; a two-finger twist turns the view
+canvas.addEventListener('touchstart', e => {
+  if (!cb.on || paused) return;
+  if (e.touches.length === 2) { const [a, b] = e.touches; cb.twist = Math.atan2(b.clientY - a.clientY, b.clientX - a.clientX); return; }
+  const t = e.changedTouches[0], q = cbCellAt(t.clientX, t.clientY); if (!q) return;
+  if (cb.tapAt && cb.tapAt.cx === q.cx && cb.tapAt.cy === q.cy && cb.cursor.cx === q.cx && cb.cursor.cy === q.cy) { combatDo('confirm'); cb.tapAt = null; }
+  else { cb.cursor = q; cb.tapAt = q; }
+}, { passive: true });
+canvas.addEventListener('touchmove', e => { if (!cb.on || e.touches.length !== 2 || cb.twist === undefined) return; const [a, b] = e.touches, t = Math.atan2(b.clientY - a.clientY, b.clientX - a.clientX), d = Math.atan2(Math.sin(t - cb.twist), Math.cos(t - cb.twist)); if (Math.abs(d) > .5) { combatDo(d > 0 ? 'turn-right' : 'turn-left'); cb.twist = t; } }, { passive: true });
+canvas.addEventListener('touchend', e => { if (e.touches.length < 2) cb.twist = undefined; }, { passive: true });
+$('cbTools').addEventListener('click', e => { const b = e.target.closest('[data-cbact]'); if (b) combatDo(b.dataset.cbact); });
+// the pad in a fight: the stick moves the cursor (repeating), the buttons as CB_PAD
+const cbPadNav = { t: 0, dir: '' };
+function combatPad(dt, edges, ax) {
+  const x = ax(0), y = ax(1), dir = Math.abs(x) > .5 || Math.abs(y) > .5 ? `${Math.round(x)},${Math.round(-y)}` : '';
+  if (dir && dir !== cbPadNav.dir) { cbPadNav.t = .35; const [dx, dy] = dir.split(',').map(Number); cbMoveCursor(dx, dy); }
+  else if (dir) { cbPadNav.t -= dt; if (cbPadNav.t <= 0) { cbPadNav.t = .12; const [dx, dy] = dir.split(',').map(Number); cbMoveCursor(dx, dy); } }
+  cbPadNav.dir = dir;
+  for (const name of edges) { if (name === 'MENU') { pressKey('Escape'); continue; } const a = CB_PAD[name]; if (a) combatDo(a); }
 }
 // the commlink's hum over the cable: a tick that comes faster as the signal rises
 let cableTickT = 0;
@@ -7051,11 +7360,12 @@ const CON_TILE = 64, CON_DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 const CONSOLE_TEXT = {
   relay: ['MUNICIPAL RELAY · CABINET 4', 'Turn the couplers (click or Space) until the feed on the left reaches the output on the right.'],
   continuity: ['RESIDENTIAL FEEDER · STREET CABINET', 'Click two terminals to test between them: a beep means every link between them is whole. Then click the open link to replace it.'],
-  resistance: ['COMMERCIAL FEEDER · STREET CABINET', 'Click a breaker on each shop\'s row (or arrows and 1 to 3) until no breaker is over its rating. Amps = 240 V ÷ the load\'s resistance.']
+  resistance: ['COMMERCIAL FEEDER · STREET CABINET', 'Click a breaker on each shop\'s row (or arrows and 1 to 3) until no breaker is over its rating. Amps = 240 V ÷ the load\'s resistance.'],
+  load: ['REGIONAL SUBSTATION · SWITCHGEAR', 'Move every feeder off the EXPORT line onto the town\'s two transformers (click, or arrows and 1 to 3) without taking either over its rating.']
 };
 function openConsole(m) {
   if (consoleUI) return;
-  if (m.id === 'continuity' || m.id === 'resistance') return openLessonPanel(m);
+  if (m.id === 'continuity' || m.id === 'resistance' || m.id === 'load') return openLessonPanel(m);
   if (m.id !== 'relay') return;
   consoleHead('relay');
   const puzzle = createRelayPuzzle(m.seed, m.key);
@@ -7071,7 +7381,7 @@ function openLessonPanel(m) {
   consoleHead(m.id);
   const C = consoleUI = { id: m.id, awaiting: false, sel: 0 };
   if (m.id === 'continuity') { C.puzzle = continuityPuzzle(m.seed); C.pick = -1; C.log = []; }
-  else { C.puzzle = loadPuzzle(m.seed); C.assign = C.puzzle.start.slice(); }
+  else { C.puzzle = loadPuzzle(m.seed, m.id); C.assign = C.puzzle.start.slice(); }
   keys = Object.create(null); dragging = false;
   $('consoleOverlay').classList.remove('hidden'); if (document.pointerLockElement) document.exitPointerLock?.();
   drawConsole();
@@ -7129,10 +7439,10 @@ function drawLessonPanel(g, cv) {
   }
   const amps = breakerAmps(P, C.assign);
   for (let b = 0; b < 3; b++) {   // the breakers: load against rating
-    const x = 190 + b * 90, over = amps[b] > P.ratings[b] + 1e-9, k = Math.min(1.4, amps[b] / P.ratings[b]);
+    const x = 190 + b * 90, over = amps[b] > P.ratings[b] + 1e-9, k = P.ratings[b] ? Math.min(1.4, amps[b] / P.ratings[b]) : (amps[b] > 0 ? 1.4 : 0);
     g.fillStyle = '#0d1020'; g.fillRect(x - 36, 20, 72, 92);
     g.fillStyle = over ? '#ff2bd6' : k > .85 ? '#ffb23e' : '#19f3ff'; g.fillRect(x - 30, 106 - 80 * Math.min(1, k), 60, 80 * Math.min(1, k));
-    g.fillStyle = '#e6fdff'; g.fillText(`B${b + 1}`, x, 10); g.fillText(`${Math.round(amps[b] * 10) / 10} / ${P.ratings[b]} A`, x, 124);
+    g.fillStyle = '#e6fdff'; g.fillText(P.divert ? (b === 2 ? 'EXPORT' : `T${b + 1}`) : `B${b + 1}`, x, 10); g.fillText(P.divert && b === 2 ? `${Math.round(amps[b] * 10) / 10} A OUT` : `${Math.round(amps[b] * 10) / 10} / ${P.ratings[b]} A`, x, 124);
   }
   P.loads.forEach((L, i) => {
     const y = 160 + i * 46;
@@ -7142,7 +7452,7 @@ function drawLessonPanel(g, cv) {
       const x = 190 + b * 90, on = C.assign[i] === b, sel = C.sel === i * 3 + b;
       g.fillStyle = on ? '#19f3ff' : '#0d1020'; g.strokeStyle = sel ? '#ff2bd6' : 'rgba(25,243,255,.25)'; g.lineWidth = sel ? 3 : 1.5;
       g.beginPath(); g.roundRect(x - 34, y - 14, 68, 30, 6); g.fill(); g.stroke();
-      g.fillStyle = on ? '#04050c' : '#4a5a80'; g.fillText(on ? 'ON' : `B${b + 1}`, x, y + 1);
+      g.fillStyle = on ? '#04050c' : '#4a5a80'; g.fillText(on ? 'ON' : P.divert ? (b === 2 ? 'EXP' : `T${b + 1}`) : `B${b + 1}`, x, y + 1);
     }
   });
 }
@@ -7385,7 +7695,7 @@ function applyLook(mx, my) {
   else { footLookYaw = angleWrap(footLookYaw + mx * .0024); footLookTouched = true; }
   viewPitch = clamp(viewPitch - my * .0017, -1.5, 1.5);   // right up to the sky, right down at your feet
 }
-canvas.addEventListener('mousedown', () => { if (lastInput !== 'keys') { lastInput = 'keys'; promptsChanged(); } if (!gameStarted || paused || menuOpen || chatOpen || mapOpen || consoleUI || dlg) return; dragging = true; if (!pointerLocked) requestLock(); });
+canvas.addEventListener('mousedown', () => { if (lastInput !== 'keys') { lastInput = 'keys'; promptsChanged(); } if (!gameStarted || paused || menuOpen || chatOpen || mapOpen || consoleUI || dlg || cb.on) return; dragging = true; if (!pointerLocked) requestLock(); });
 addEventListener('mouseup', () => { dragging = false; });
 document.addEventListener('mousemove', e => { if (!gameStarted || paused || menuOpen || mapOpen || (!pointerLocked && !dragging)) return; applyLook(e.movementX || 0, e.movementY || 0); });
 document.addEventListener('pointerlockchange', () => {
@@ -7393,9 +7703,9 @@ document.addEventListener('pointerlockchange', () => {
   if (pointerLocked) toast('Mouse look on · ESC to pause.');
   // (v21.17) losing the lock pauses only when it was Escape: with the window still focused a moment later. Losing focus
   // (the developer console, another window) lets go of the mouse but the game keeps running.
-  else if (was && gameStarted && !paused && !menuOpen && !chatOpen && !mapOpen && !consoleUI && !dlg) {
+  else if (was && gameStarted && !paused && !menuOpen && !chatOpen && !mapOpen && !consoleUI && !dlg && !cb.on) {   // (v22.0: a fight lets go of the mouse itself)
     lastUnlock = performance.now();
-    setTimeout(() => { if (document.hasFocus() && performance.now() - lastBlur > 400 && !pointerLocked && gameStarted && !paused && !menuOpen && !chatOpen && !mapOpen && !consoleUI && !dlg) setPaused(true); }, 150);
+    setTimeout(() => { if (document.hasFocus() && performance.now() - lastBlur > 400 && !pointerLocked && gameStarted && !paused && !menuOpen && !chatOpen && !mapOpen && !consoleUI && !dlg && !cb.on) setPaused(true); }, 150);
   }
 });
 function setPaused(p) {
@@ -7552,7 +7862,7 @@ function pressKey(code, repeat = false, raw = code) {
     case 'Digit1': setStation(0); break; case 'Digit2': setStation(1); break; case 'Digit3': setStation(2); break;
   }
 }
-addEventListener('keydown', e => { if (lastInput !== 'keys') { lastInput = 'keys'; promptsChanged(); } if (e.target && e.target.tagName === 'INPUT') return; if (PREVENT.has(e.code)) e.preventDefault(); pressKey(KEYMAP[e.code] || e.code, e.repeat, e.code); });
+addEventListener('keydown', e => { if (lastInput !== 'keys') { lastInput = 'keys'; promptsChanged(); } if (e.target && e.target.tagName === 'INPUT') return; if (PREVENT.has(e.code) || (cb.on && e.code === 'Tab')) e.preventDefault(); if (cb.on && !paused && !menuOpen && !chatOpen && !consoleUI && combatKey(e.code)) return; pressKey(KEYMAP[e.code] || e.code, e.repeat, e.code); });
 addEventListener('keyup', e => { keys[KEYMAP[e.code] || e.code] = false; });
 // (v21.17) out of focus the game keeps running (a flight left on screen); only the held keys and a drag are let go. ESC pauses.
 addEventListener('blur', () => { keys = Object.create(null); dragging = false; lastBlur = performance.now(); });
@@ -7572,6 +7882,11 @@ function setDrawer(open) {
 // the buttons for what you are doing, rebuilt only when that changes; USE carries what it would do
 function updateTouchHUD() {
   if (!isMobile()) return;
+  if (cb.on) {   // (v22.0) a fight's buttons: the tools you carry, the actions, the view
+    const P = cbMe(), V = cb.view, B = touchButtons(V && V.opts, P && P.tools), key = 'cb|' + B.map(b => b.act).join() + '|' + cb.tool + '|' + (V && V.mine);
+    if (key !== touchSet) { touchSet = key; $('tbtns').innerHTML = B.map(b => `<button class="tbtn cb${b.tool === cb.tool ? ' live' : ''}" data-cbact="${b.act}">${b.label}</button>`).join(''); }
+    setText('mSpeed', ''); return;
+  }
   const v = currentVehicle, ctx = touchContext({ vehicleType: v && v.type, air: !!v && isAir(v.type), heli: !!v && v.type === 'heli', riding, inside: !!(me && me.inside) });
   const cap = useCaption(textCache.get('vehSub'));
   const key = ctx + '|' + cap;
@@ -7635,7 +7950,7 @@ function updateTouchHUD() {
     if (lookId === null) { lookId = t.identifier; lx = t.clientX; ly = t.clientY; } }, { passive: true });
   // the buttons: held while touched, whichever set is up (they are rebuilt as you get in and out)
   const held = new Map();
-  $('tbtns').addEventListener('touchstart', e => { const b = e.target.closest('.tbtn'); if (!b) return; e.preventDefault(); const code = b.dataset.k; b.classList.add('down'); for (const t of e.changedTouches) held.set(t.identifier, { code, b }); pressKey(code); }, { passive: false });
+  $('tbtns').addEventListener('touchstart', e => { const b = e.target.closest('.tbtn'); if (!b) return; e.preventDefault(); if (b.dataset.cbact) { combatDo(b.dataset.cbact); touchSet = ''; return; } const code = b.dataset.k; b.classList.add('down'); for (const t of e.changedTouches) held.set(t.identifier, { code, b }); pressKey(code); }, { passive: false });
   const up = e => { for (const t of e.changedTouches) { const h = held.get(t.identifier); if (!h) continue; held.delete(t.identifier); h.b.classList.remove('down'); keys[h.code] = false; } };
   addEventListener('touchend', up); addEventListener('touchcancel', up);
   $('tpause').addEventListener('touchstart', e => { e.preventDefault(); pressKey('Escape'); }, { passive: false });
@@ -7811,5 +8126,5 @@ window.__pm = { meshCheck: bldMeshCheck, meshAudit: bldMeshAudit, meshRewire: ()
   // v21.22, which draw a triangle with hidden corners as a sheet (since v21.22 such a triangle is dropped)
   get sunShadows() { return sunShadowsOn; }, set sunShadows(v) { sunShadowsOn = !!v; }, get shadowMap() { return GLR ? GLR.shadowDebug : 0; }, set shadowMap(v) { if (GLR) GLR.shadowDebug = v; }, get shadowInfo() { return GLR ? { ...GLR.shadowInfo, centres: SHK.n } : null; },
   get localLights() { return localLightsOn; }, set localLights(v) { localLightsOn = !!v; }, get lightGrid() { return lightGridDbg; }, set lightGrid(v) { lightGridDbg = +v || 0; }, get lights() { return LL_LIST.length; }, get glowColours() { return [...GLOW_COL]; }, get lightData() { return { list: LL_LIST.slice(), out: { n: LL_OUT.n, ox: LL_OUT.ox, oy: LL_OUT.oy, ll: Array.from(LL_OUT.ll), grid: Array.from(LL_OUT.grid) } }; },
-  get objDebug() { return GLR ? GLR.objDebug : 0; }, set objDebug(v) { if (GLR) GLR.objDebug = v; }, get paused() { return paused; }, get lessons() { return lessonSitesReady(); }, get bldTodo() { return bldTodo; }, get deep() { return deepOn; }, set deep(v) { deepOn = !!v; for (const L of BLD_UNITS.values()) for (const C of L) bldDrop(C); }, get groundDetail() { return GLR.groundDetail; }, set groundDetail(v) { GLR.groundDetail = v; }, get wallDetail() { return GLR.wallDetail; }, set wallDetail(v) { GLR.wallDetail = v; }, get wallJoints() { return GLR.wallJoints; }, set wallJoints(v) { GLR.wallJoints = v; }, get consoleUI() { return consoleUI; }, get bm() { return { x: bm.x, y: bm.y, s: bm.s, sel: bm.sel && bm.sel.name }; }, get waveU() { return waveU; }, get scenePed() { return scenePed; }, turnTile, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR.postInfo; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, set meshes(v) { groundMeshes = !!v; }, set farInst(v) { farInst = !!v; }, set treeInst(v) { treeInst = !!v; }, set bldMeshes(v) { bldMeshes = !!v; }, get propMeshes() { return propMeshes; }, set propMeshes(v) { propMeshes = !!v; }, get pixelLight() { return pixelLight; }, set pixelLight(v) { pixelLight = !!v; lightKey = ''; }, get propGPU() { let chunks = 0, done = 0, bytes = 0, tris = 0; for (const L of PROP_UNITS.values()) for (const C of L) { chunks++; for (const B of [C.near, C.far]) if (B && B.done) { done++; for (const M of [B.ground, B.solid]) if (M) { bytes += M.bytes; tris += (M.opaque + M.trans) / 3; } } } return { chunks, done, pending: propTodo, mb: +(bytes / 1048576).toFixed(1), tris, drawn: GLR ? GLR.propInfo.drawn : 0, hidden: GLR ? GLR.propInfo.hidden : 0 }; }, get models() { return modelsOn; }, set models(v) { modelsOn = !!v; }, get peopleModels() { return peopleOn; }, set peopleModels(v) { peopleOn = !!v; }, get stagePeople() { return stagePeople; }, set stagePeople(v) { stagePeople = Array.isArray(v) ? v : []; }, get people() { return { files: Object.keys(PEOPLE), notes: PEOPLE_NOTES.slice(), drawn: GLR ? GLR.personInfo.drawn : 0 }; }, set door(v) { doorHold = +v || 0; }, get farModels() { return farModels; }, set farModels(v) { farModels = !!v; }, get modelInfo() { return { loaded: Object.keys(MODELS).filter(t => MODELS[t].gpu), far: Object.keys(MODELS).filter(t => MODELS[t].far && MODELS[t].far.gpu), notes: MODEL_NOTES, ...GLR.modelInfo }; }, get bldGPU() { let chunks = 0, far = 0, near = 0, bytes = 0; for (const L of BLD_UNITS.values()) for (const C of L) { chunks++; for (const k of ['far', 'near']) { const B = C[k]; if (B && B.done) { if (k === 'far') far++; else near++; if (B.mesh) bytes += B.mesh.bytes; } } } return { chunks, far, near, pending: bldTodo, mb: +(bytes / 1048576).toFixed(1) }; }, get treeGPU() { const I = GLR.treeInfo; let tiles = 0, packed = 0; for (const L of TREE_UNITS.values()) for (const T of L) { tiles++; if (T.pk) packed++; } return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, trees: I.trees, tiles, packed, pending: treeTodo }; }, get ground() { return { ...GROUND.info, buffers: GLR.meshes.n, drawn: GLR.meshes.drawn, mb: +(GLR.meshes.bytes / 1048576).toFixed(1) }; }, clearGroundWorst() { GROUND.clearWorst(); }, get farGPU() { const I = GLR.instances; return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, blocks: I.blocks, records: FAR_GPU.size }; }, loseContext() { GLR.loseContext(); }, get gfxLost() { return gfxLost; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR.triangles; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return 'gpu'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
+  get objDebug() { return GLR ? GLR.objDebug : 0; }, set objDebug(v) { if (GLR) GLR.objDebug = v; }, get paused() { return paused; }, get lessons() { return lessonSitesReady(); }, get bldTodo() { return bldTodo; }, get deep() { return deepOn; }, set deep(v) { deepOn = !!v; for (const L of BLD_UNITS.values()) for (const C of L) bldDrop(C); }, get groundDetail() { return GLR.groundDetail; }, set groundDetail(v) { GLR.groundDetail = v; }, get wallDetail() { return GLR.wallDetail; }, set wallDetail(v) { GLR.wallDetail = v; }, get wallJoints() { return GLR.wallJoints; }, set wallJoints(v) { GLR.wallJoints = v; }, get consoleUI() { return consoleUI; }, get bm() { return { x: bm.x, y: bm.y, s: bm.s, sel: bm.sel && bm.sel.name }; }, get waveU() { return waveU; }, get scenePed() { return scenePed; }, get cb() { return cb.on ? { cursor: { ...cb.cursor }, side: cb.side, tool: cb.tool, mine: !!(cb.view && cb.view.mine), act: a => combatDo(a), screen: (cx, cy) => { const q0 = cbCentre(cx, cy), q = project(q0.x, q0.y, groundZ(q0.x, q0.y), activeCamera); return q && { x: q.x, y: q.y }; } } : null; }, turnTile, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR.postInfo; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, set meshes(v) { groundMeshes = !!v; }, set farInst(v) { farInst = !!v; }, set treeInst(v) { treeInst = !!v; }, set bldMeshes(v) { bldMeshes = !!v; }, get propMeshes() { return propMeshes; }, set propMeshes(v) { propMeshes = !!v; }, get pixelLight() { return pixelLight; }, set pixelLight(v) { pixelLight = !!v; lightKey = ''; }, get propGPU() { let chunks = 0, done = 0, bytes = 0, tris = 0; for (const L of PROP_UNITS.values()) for (const C of L) { chunks++; for (const B of [C.near, C.far]) if (B && B.done) { done++; for (const M of [B.ground, B.solid]) if (M) { bytes += M.bytes; tris += (M.opaque + M.trans) / 3; } } } return { chunks, done, pending: propTodo, mb: +(bytes / 1048576).toFixed(1), tris, drawn: GLR ? GLR.propInfo.drawn : 0, hidden: GLR ? GLR.propInfo.hidden : 0 }; }, get models() { return modelsOn; }, set models(v) { modelsOn = !!v; }, get peopleModels() { return peopleOn; }, set peopleModels(v) { peopleOn = !!v; }, get stagePeople() { return stagePeople; }, set stagePeople(v) { stagePeople = Array.isArray(v) ? v : []; }, get people() { return { files: Object.keys(PEOPLE), notes: PEOPLE_NOTES.slice(), drawn: GLR ? GLR.personInfo.drawn : 0 }; }, set door(v) { doorHold = +v || 0; }, get farModels() { return farModels; }, set farModels(v) { farModels = !!v; }, get modelInfo() { return { loaded: Object.keys(MODELS).filter(t => MODELS[t].gpu), far: Object.keys(MODELS).filter(t => MODELS[t].far && MODELS[t].far.gpu), notes: MODEL_NOTES, ...GLR.modelInfo }; }, get bldGPU() { let chunks = 0, far = 0, near = 0, bytes = 0; for (const L of BLD_UNITS.values()) for (const C of L) { chunks++; for (const k of ['far', 'near']) { const B = C[k]; if (B && B.done) { if (k === 'far') far++; else near++; if (B.mesh) bytes += B.mesh.bytes; } } } return { chunks, far, near, pending: bldTodo, mb: +(bytes / 1048576).toFixed(1) }; }, get treeGPU() { const I = GLR.treeInfo; let tiles = 0, packed = 0; for (const L of TREE_UNITS.values()) for (const T of L) { tiles++; if (T.pk) packed++; } return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, trees: I.trees, tiles, packed, pending: treeTodo }; }, get ground() { return { ...GROUND.info, buffers: GLR.meshes.n, drawn: GLR.meshes.drawn, mb: +(GLR.meshes.bytes / 1048576).toFixed(1) }; }, clearGroundWorst() { GROUND.clearWorst(); }, get farGPU() { const I = GLR.instances; return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, blocks: I.blocks, records: FAR_GPU.size }; }, loseContext() { GLR.loseContext(); }, get gfxLost() { return gfxLost; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR.triangles; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return 'gpu'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
 })();

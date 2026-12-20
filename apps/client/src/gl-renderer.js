@@ -332,6 +332,10 @@ uniform int uLN; uniform highp sampler2D uLG; uniform highp sampler2D uLT; unifo
 // (v21.27) the sun's shadow map (see shClip): uShOn 0 none, 1 on, 2 __pm.shadowMap (the sun's share alone); uShK: strength,
 // the offset along the surface's normal and the extra height a pixel is looked up at (against acne), one texel in the map
 uniform int uShOn; uniform mediump sampler2DShadow uShM; uniform vec4 uShA; uniform vec4 uShB; uniform vec4 uShK;
+// (v22.0) a fight's view: everything above uCut.x (a height from the camera) fades out by uCut.y, by dithering; uCut.z 1
+// on. uFogM: the fight's grid of what the player sees (1), has seen (dim) or never has (0), its corner from the camera
+// and square size in uFogG (xy, z), n squares a side (w); outside it is black.
+uniform vec4 uCut; uniform highp sampler2D uFogM; uniform vec4 uFogG;
 in vec2 vUV; in vec4 vCol; flat in vec4 vEx; flat in vec4 vMat; in float vD; in vec3 vP;
 out vec4 outColor;
 #ifdef MESH_NEAR
@@ -408,6 +412,7 @@ void main(){
 #ifdef MESH_EDGE
   { float r2=dot(vP.xy,vP.xy); if(r2>uReach*uReach || r2<uInner*uInner) discard; }   // the far layer takes over from here; (far ground) a nearer layer has this
 #endif
+  if(uCut.z>0.5){ if(vP.z>uCut.y) discard; if(vP.z>uCut.x && bayer8(gl_FragCoord.xy)<(vP.z-uCut.x)/(uCut.y-uCut.x)) discard; }
 #ifdef MESH_NEAR
   if(vD<10.0) discard;   // the 1 m near cut everything else gets on the CPU
   gl_FragDepth=0.5+0.5*((70004.0-560000.0/max(vD-vB,1.0))/69996.0);
@@ -648,6 +653,7 @@ void main(){
   if(mat==6) fg=fog*fog*0.55;   // airfield lights (material 6) are made to be seen through murk
   c=mix(c,uFog,fg);
   float l=dot(c,vec3(0.299,0.587,0.114)); c=mix(vec3(l),c,0.92); c=c*(1.04-0.04*c);
+  if(uCut.z>0.5){ vec2 gq=(vP.xy-uFogG.xy)/(uFogG.z*uFogG.w); c*=(gq.x>0.0 && gq.y>0.0 && gq.x<1.0 && gq.y<1.0) ? texture(uFogM,gq).r : 0.0; }
   outColor=vec4(c*a,a);
 }`;
 
@@ -813,7 +819,7 @@ export function createGLBackend(textureList) {
   const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: true, stencil: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
   if (!gl) return null;
   const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
-  const UNIFORMS = ['uDbg', 'uFacL', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uPitch', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uWave', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uGDet', 'uDetL', 'uWDet', 'uWJnt', 'uWDetL', 'uFacP', 'uAnti', 'uWet', 'uFogLin', 'uOff', 'uNightE', 'uReach', 'uFarA', 'uFarB', 'uInner', 'uDoor', 'uLampA', 'uLampB', 'uTreeL', 'uTreeT', 'uObj', 'uHide', 'uAxF', 'uAxR', 'uAxU', 'uTint', 'uMP', 'uLN', 'uLGo', 'uLDbg', 'uShOn', 'uShA', 'uShB', 'uShK', 'uBones', 'uPal', 'uHideP', 'uHideN', 'uPixL'];
+  const UNIFORMS = ['uDbg', 'uFacL', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uPitch', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uWave', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uGDet', 'uDetL', 'uWDet', 'uWJnt', 'uWDetL', 'uFacP', 'uAnti', 'uWet', 'uFogLin', 'uOff', 'uNightE', 'uReach', 'uFarA', 'uFarB', 'uInner', 'uDoor', 'uLampA', 'uLampB', 'uTreeL', 'uTreeT', 'uObj', 'uHide', 'uAxF', 'uAxR', 'uAxU', 'uTint', 'uMP', 'uLN', 'uLGo', 'uLDbg', 'uShOn', 'uShA', 'uShB', 'uShK', 'uBones', 'uPal', 'uHideP', 'uHideN', 'uPixL', 'uCut', 'uFogG'];
   // one scene program: its uniforms, with the settings that hardly change given their defaults
   function sceneProgram(vs, fs, defs = []) {
     if ((vs === VS || vs === MESH_VS) && fs === FS) defs = [...defs, 'SMOOTHN'];   // (v21.31) the world's smooth surfaces
@@ -822,7 +828,7 @@ export function createGLBackend(textureList) {
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
     const U = {}; for (const n of UNIFORMS) U[n] = gl.getUniformLocation(p, n);
     gl.useProgram(p); gl.uniform1i(U.uGrassL, -1); gl.uniform1i(U.uDirtL, 0); gl.uniform1i(U.uAnti, 0); gl.uniform4i(U.uFacL, -1, -1, -1, -1); if (U.uWDetL) gl.uniform4i(U.uWDetL, -1, -1, -1, -1); if (U.uFacP) gl.uniform4i(U.uFacP, -1, -1, -1, -1); if (U.uDetL) gl.uniform1iv(U.uDetL, new Int32Array(32).fill(-1));
-    gl.uniform1i(gl.getUniformLocation(p, 'uTex'), 0); gl.uniform1i(gl.getUniformLocation(p, 'uMatTex'), 1); gl.uniform1i(gl.getUniformLocation(p, 'uLG'), 5); gl.uniform1i(gl.getUniformLocation(p, 'uLT'), 6); gl.uniform1i(gl.getUniformLocation(p, 'uShM'), 7);
+    gl.uniform1i(gl.getUniformLocation(p, 'uTex'), 0); gl.uniform1i(gl.getUniformLocation(p, 'uMatTex'), 1); gl.uniform1i(gl.getUniformLocation(p, 'uLG'), 5); gl.uniform1i(gl.getUniformLocation(p, 'uLT'), 6); gl.uniform1i(gl.getUniformLocation(p, 'uShM'), 7); gl.uniform1i(gl.getUniformLocation(p, 'uFogM'), 8);
     return { p, U };
   }
   let main, MP, IP, LP, TP, MDP, MDT, MDS, SP;   // SP (v21.27): the shadow pass's programs   // MP: the mesh programs, [near][edge], and depth-only [edge]; IP: far blocks; LP: far lamps; TP: trees
@@ -1324,6 +1330,21 @@ export function createGLBackend(textureList) {
     gl.uniform2f(U.uWet, env.wet || 0, env.rain || 0); gl.uniform1f(U.uFogLin, env.fogLin || 0);
     if (U.uLN) { gl.uniform1i(U.uLN, LT.dbg === 3 ? 0 : LT.n); if (LT.n) { gl.uniform3f(U.uLGo, LT.ox, LT.oy, LT.cell); gl.uniform1i(U.uLDbg, LT.dbg); } }
     gl.uniform1i(U.uShOn, shOn); if (shOn) { const S = f.shadow; shadowUniforms(U, S); gl.uniform4f(U.uShK, S.k, S.nOff, S.lift, 1 / SHN); }
+    if (U.uCut) { const C = CB.on ? f.combat : null; if (C) { gl.uniform4f(U.uCut, C.cut, C.top, 1, 0); gl.uniform4f(U.uFogG, C.gx, C.gy, C.cell, C.n); } else gl.uniform4f(U.uCut, 0, 0, 0, 0); }
+  }
+  // (v22.0) the fight's fog of war: an N-by-N texture (setCombat), linear so its edges are soft
+  const CB = { on: false, tex: gl.createTexture(), n: 0 };
+  gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, CB.tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array(1));
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.activeTexture(gl.TEXTURE0);
+  function setCombat(fog, n) {   // fog: Uint8Array n*n (row by row from the grid's corner), or null: no fight
+    if (!fog) { CB.on = false; return; }
+    CB.on = true; gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, CB.tex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    if (CB.n !== n) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, n, n, 0, gl.RED, gl.UNSIGNED_BYTE, fog); CB.n = n; } else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, n, n, gl.RED, gl.UNSIGNED_BYTE, fog);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.activeTexture(gl.TEXTURE0);
   }
   // (v21.26) the frame's local lights (setLights, from the game each frame) and their grid texture
   const LT = { n: 0, ll: new Float32Array(LL_MAX * 12), ox: 0, oy: 0, cell: 80, dbg: 0, tex: null, grid: new Uint8Array(LG_N * LG_N * 4) };
@@ -1490,7 +1511,7 @@ export function createGLBackend(textureList) {
     // (v21.27) the sun's shadow map: whether it could be made, the kept part's redraws, __pm.shadowMap
     get shadowsOK() { return SH.ok; }, get shadowInfo() { return { ok: SH.ok, on: shOn, kept: SH.drawn, size: SHN, extra: squeue.length / 5 }; },
     set shadowDebug(v) { shDbg = v ? 1 : 0; }, get shadowDebug() { return shDbg; }, objShadow,
-    canvas, tri, begin, end, setLights, mesh, objMesh, objHide, propMesh, propShadow, propHide, propInfo: pinfo, get objDebug() { return objDbg; }, get objLast() { return objLast; }, set objDebug(v) { objDbg = v | 0; }, meshCreate, meshRead, meshRewire, meshReload, meshFree, meshes: pool, inst, instCreate, instFree, lamps, lampCreate, instances: ipool, trees, treeCreate, treeFree, treeReach, treeInfo: tpool, model, modelCreate, modelFree, modelInfo: mpool, person, personCreate, personFree, personInfo: ppool,
+    canvas, tri, begin, end, setLights, setCombat, mesh, objMesh, objHide, propMesh, propShadow, propHide, propInfo: pinfo, get objDebug() { return objDbg; }, get objLast() { return objLast; }, set objDebug(v) { objDbg = v | 0; }, meshCreate, meshRead, meshRewire, meshReload, meshFree, meshes: pool, inst, instCreate, instFree, lamps, lampCreate, instances: ipool, trees, treeCreate, treeFree, treeReach, treeInfo: tpool, model, modelCreate, modelFree, modelInfo: mpool, person, personCreate, personFree, personInfo: ppool,
     loseContext() { const x = gl.getExtension('WEBGL_lose_context'); x.loseContext(); setTimeout(() => x.restoreContext(), 500); },   // (harness: a graphics reset)
     setLayer(l) { layer = l ? 1 : 0; },
     set detail(v) { detail = v; }, get detail() { return detail; },

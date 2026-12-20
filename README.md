@@ -1,6 +1,8 @@
-# Port Meridian v21.35
+# Port Meridian v22.0
 
 A procedurally generated open world in the browser with a cyberpunk blackout story: the grid is down, and you bring the power back plant by plant. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world. The story is being built for solo play first; the multiplayer server is still included.
+
+**v22.0 — Turn-based combat; lesson 3, *Load*.** After the first two lessons, Harold sends you to Henry, who arms you with an arc caster and a baton. Then comes the regional substation at the edge of town, guarded by the grid operator's security. Press E at its gate to breach it: the world holds still, the yard becomes a grid, and the fight goes in turns by initiative. Each turn you have two actions: move, strike from cover, or set overwatch. The view is raised and tilted, with everything above 3 m faded out and black fog where you can't see. Fights are non-lethal, and your tools run on charge you top up at lit street lamps. Win and the hut's switchgear is yours: divert the load, lock the transit line live, and earn the rank SPARK. Solo only for now.
 
 **v21.35 — A phone HUD that gets out of the way.** On a phone the screen is now mostly the city: a slim status line, the radar and just the buttons you need right now (USE, with what it will do; a handbrake and horn in a car; climb and dive in the air). Everything else, the radio, the status card, the journal, map, tow, emotes and chat, is in a drawer you pull out from the left edge. Push the stick to its rim to run, pinch the big map, and a controller hides the touch controls.
 
@@ -165,6 +167,18 @@ Coming from 12.x, that's all. From an older version, see [Upgrading](#upgrading)
 | Start / Menu | pause | D-pad ↑ / ↓ | tow · skip hour (in menus: move, A select, B back) |
 | D-pad ← / → | mute · next station | | |
 
+**In a fight** (lesson 3 onward; solo):
+
+| Input | Action |
+|---|---|
+| Mouse | point at a square or an opponent; click to walk there or strike |
+| WASD / arrows · Enter or F | move the cursor a square · act |
+| 1–3 · R | pick a tool · next tool |
+| Tab · O · Space · X | next target · overwatch (both actions) · end turn · slip away (from the grid's edge) |
+| Q / E · C | turn the view a quarter · back to you |
+| Pad | left stick cursor, A act, X next tool, Y end turn, D-pad ↑ overwatch, ↓ slip away, ← → targets, LB/RB turn the view, B back to you |
+| Touch | tap a square, tap it again to go; buttons for the rest |
+
 ### The Blackout (J)
 
 The **journal** shows your current mission, the grid's state, the access and gear you've earned, and your garage.
@@ -197,7 +211,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v21.35` | Local image tags |
+| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v22.0` | Local image tags |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | Containers are `<prefix>-server` and `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Client and server ports (host mode listens on them directly) |
@@ -238,6 +252,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 - **From 20.1 to 20.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `42` (a new aircraft, and vehicle speeds in snapshots are now whole units/s): client and server must both be 20.2. Nothing to clear.
 - **From 20.2 to 20.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only (smooth camera in flight); protocol still `42`. Nothing to clear.
 - **From 21.34 to 21.35:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged.
+- **From 21.35 to 22.0:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `47` (fights and lesson 3): client and server must both be 22.0. The world is unchanged (generator `35`), and saves carry over: an old save simply has no tools yet. Nothing to clear.
 - **From 21.33 to 21.34:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged. Aircraft on a pad change: climb and dive are now the left stick (planes) or the triggers (helicopters), not B and LB.
 - **From 21.32 to 21.33:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `46` and generator `35` are unchanged; the client and server change together (the lessons are in the shared simulation), so rebuild both images. A saved campaign carries on: one that was waiting on the old lesson stub (`continuity`) now asks you to go to Farad's address.
 - **From 21.31 to 21.32:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `46` and generator `35` are unchanged; the client and server change together (the scene and the clock are in the shared simulation), so rebuild both images.

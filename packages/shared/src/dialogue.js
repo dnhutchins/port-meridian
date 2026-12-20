@@ -16,6 +16,7 @@ export const SPEAKERS = {
   'harold-radio': { name: 'HAROLD', tag: 'ON THE COMMLINK', glyph: '≈', color: '#ffb23e' },
   farad: { name: 'FARAD', tag: 'ELECTRON', glyph: 'F', color: '#6be38f' },
   ohm: { name: 'OHM', tag: 'ELECTRON', glyph: 'Ω', color: '#8ab4ff' },
+  henry: { name: 'HENRY', tag: 'ELECTRON', glyph: 'H', color: '#ff8a5c' },
   sys: { name: '', tag: '', glyph: '', color: '#7f8db8' }
 };
 
@@ -130,6 +131,33 @@ export const DIALOGUES = {
       o3b: { who: 'ohm', text: 'Because the breaker is there to save the wire, and the wire doesn\'t get bigger. Respect the rating.', next: 'o4' },
       o4: { who: 'ohm', text: 'Move each shop to a breaker until none of them goes over what it\'s rated for. The meters will tell you. Take your time.', next: 'o5' },
       o5: { who: 'ohm', text: 'And kid: resistance is what we are, too. Remember that when the corporation pushes.' }
+    }
+  },
+  // (v22.0) Lesson 3: Harold calls with the third address; Henry, who leads the Society's raids, arms you
+  'harold-call-3': {
+    start: 'h0', radio: true,
+    nodes: {
+      h0: { who: 'harold-radio', text: 'Static. Ohm says the shops are humming. Two feeders locked in, and you did it without a single spark out of place.', next: 'h1' },
+      h1: { who: 'harold-radio', text: 'The rest is harder. The regional substation on the edge of town feeds the corporation first and us last, and they keep people on it.', next: 'h2' },
+      h2: { who: 'harold-radio', text: 'Go to {henry}. Henry runs our raids. He\'ll get you ready.' }
+    }
+  },
+  'henry-intro': {
+    start: 'y0',
+    nodes: {
+      y0: { who: 'henry', text: 'You\'re the Static who closed the relay. Good. I\'m Henry. Lesson three is load, and today the load is ours.', next: 'y1' },
+      y1: { who: 'henry', text: 'The regional substation sends most of its power to the corporation. Two guards with shock rifles, two drones. Nobody gets hurt: we stun people and we short machines.', next: 'y2' },
+      y2: { who: 'henry', text: 'Take these. An arc caster: it throws a shock and draws on its charge. An insulated baton for close work, no charge needed.', next: 'y3' },
+      y3: {
+        who: 'henry', text: 'When they spot you, everything stops and it gets slow and careful. Use cover. Low walls help, tall ones help more.',
+        choices: [
+          { t: 'And if I want to go in first?', next: 'y4' },
+          { t: 'What if it goes wrong?', next: 'y3b' }
+        ]
+      },
+      y3b: { who: 'henry', text: 'Then you wake up here with a headache and a lighter wallet, and we try again. Back off to the edge if it turns bad.', next: 'y4' },
+      y4: { who: 'henry', text: 'Walk up to the gate and breach it, and you get the first move. Get spotted on the way and they do.', next: 'y5' },
+      y5: { who: 'henry', text: 'Once the yard is quiet, the control hut has the switchgear. Move the city\'s feeders off the export line. Charge refills at any live street lamp, so keep the lights on.' }
     }
   }
 };

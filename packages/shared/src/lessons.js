@@ -52,14 +52,23 @@ export const continuityCheck = (P, link) => Number.isInteger(link) && link === P
 export const SUPPLY_V = 240;
 const LOAD_NAMES = ['BAKERY OVENS', 'LAUNDROMAT', 'COLD STORE', 'NEON SIGNS', 'ARCADE', 'NOODLE KITCHEN', 'PHARMACY FRIDGES', 'PRINT SHOP', 'BARBER', 'HARDWARE'];
 const OHMS = [10, 12, 15, 16, 20, 24, 30, 40, 48, 60];   // 240 V over these: 24, 20, 16, 15, 12, 10, 8, 6, 5, 4 A
+// (v22.0) lesson 3, Load: the same panel at the regional substation's hut. The loads are the town's feeders and the
+// breakers its transformers; the third is the export line to the corporation, rated 0 here: every feeder comes off it.
+const FEEDER_LOADS = ['HARBOR WARDS', 'HOSPITAL ROW', 'RAIL YARDS', 'WATER WORKS', 'NORTH ESTATES', 'MARKET DISTRICT', 'SCHOOLS', 'PUMPING STATION'];
+export const EXPORT_LINE = 2;
 export function loadPuzzle(seed, key = 'resistance') {
-  const r = rngOf(seed, key + '|load-v1'), pick = a => a.splice(Math.floor(r() * a.length), 1)[0];
-  const names = LOAD_NAMES.slice(), loads = [];
+  const r = rngOf(seed, key + '|load-v1'), pick = a => a.splice(Math.floor(r() * a.length), 1)[0], divert = key === 'load';
+  const names = (divert ? FEEDER_LOADS : LOAD_NAMES).slice(), loads = [];
   for (let i = 0; i < 6; i++) { const ohm = OHMS[Math.floor(r() * OHMS.length)]; loads.push({ name: pick(names), ohm, amps: SUPPLY_V / ohm }); }
-  // an answer: two loads per breaker; each rating is its pair's draw plus a little headroom, rounded up to 5 A
+  // an answer: two loads per breaker (lesson 3: three on each transformer, none on the export line); each rating is
+  // its share's draw plus a little headroom, rounded up to 5 A
   const order = [0, 1, 2, 3, 4, 5]; for (let i = 5; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
-  const answer = new Array(6); order.forEach((li, k) => { answer[li] = k >> 1; });
-  const ratings = [0, 1, 2].map(b => Math.ceil((loads.reduce((s, L, i) => s + (answer[i] === b ? L.amps : 0), 0) + 1 + Math.floor(r() * 3)) / 5) * 5);
+  const answer = new Array(6); order.forEach((li, k) => { answer[li] = divert ? k % 2 : k >> 1; });
+  const ratings = [0, 1, 2].map(b => divert && b === EXPORT_LINE ? 0 : Math.ceil((loads.reduce((s, L, i) => s + (answer[i] === b ? L.amps : 0), 0) + 1 + Math.floor(r() * 3)) / 5) * 5);
+  if (divert) {   // as the corporation left it: most of the town on the export line
+    const start = loads.map((L, i) => i % 3 === 0 ? Math.floor(r() * 2) : EXPORT_LINE);
+    return { loads, ratings, start, supply: SUPPLY_V, divert: true };
+  }
   // the start: as it was wired by the corporation, every load piled where it trips something
   let start = null;
   for (let t = 0; t < 40 && !start; t++) { const s = loads.map(() => Math.floor(r() * 3)); if (!loadCheck({ loads, ratings }, s)) start = s; }
@@ -124,8 +133,20 @@ export function lessonSites() {
   // Ohm's shop, and the commercial cabinet on the pavement outside it
   const ohm = pickFrom(shops, b => far(b, R.x, R.y, 0, 9000)) || shops[0] || null;
   const cab2 = ohm ? pavementBy(ohm.x + ohm.w / 2 + 40, ohm.y + ohm.h / 2 + 40) : null;
+  // (v22.0) lesson 3: the regional substation, the plainest lot of 26 to 46 m that is furthest from the relay (the
+  // edge of town), and Henry's house, 150 m to 1.2 km from the relay, which is also where you wake after a lost fight
+  // (a vacant lot, of 20 to 46 m: nothing else may stand in the fight's grid; an old wreck in it joins the grid as cover.
+  // A lot with a fence of its own keeps it as the yard's fence, so its gate must face the street.)
+  const rl = spawnLots().filter(L => L !== lots[0] && L.k === 'vacant' && (L.wrecks || []).length <= 1 && L.w >= 200 && L.h >= 200 && L.w <= 460 && L.h <= 460).sort(byPos);
+  rl.sort((p, q) => (p.fence === 'none' ? 0 : 2) + (p.wrecks || []).length - (q.fence === 'none' ? 0 : 2) - (q.wrecks || []).length || Math.hypot(q.x + q.w / 2 - R.x, q.y + q.h / 2 - R.y) - Math.hypot(p.x + p.w / 2 - R.x, p.y + p.h / 2 - R.y));
+  const bare = L => { let hit = false; W.buildingsNear(L.x + L.w / 2, L.y + L.h / 2, Math.max(L.w, L.h), b => { if (b.x < L.x + L.w && b.x + b.w > L.x && b.y < L.y + L.h && b.y + b.h > L.y) hit = true; }); return !hit; };   // (a storage lot's units are buildings)
+  const gateOk = L => L.fence === 'none' || streetSide(L, pavementBy(L.x + L.w / 2, L.y + L.h / 2)) === 'NSWE'[L.gate];
+  const RL = rl.find(L => bare(L) && pavementBy(L.x + L.w / 2, L.y + L.h / 2) && gateOk(L)) || null;
+  const raid = RL ? raidSite(RL, pavementBy(RL.x + RL.w / 2, RL.y + RL.h / 2)) : null;
+  const henry = pickFrom(houses, b => b !== farad && far(b, R.x, R.y, 1500, 12000)) || houses.find(b => b !== farad) || null;
   SITES = {
     seed, substation: sub,
+    raid, henry: henry ? { ...personAt(henry), address: addressOf(henry.x + henry.w / 2, henry.y + henry.h / 2) } : null,
     farad: farad ? { ...personAt(farad), address: addressOf(farad.x + farad.w / 2, farad.y + farad.h / 2) } : null,
     ohm: ohm ? { ...personAt(ohm), address: addressOf(ohm.x + ohm.w / 2, ohm.y + ohm.h / 2) } : null,
     cabinets: { residential: cab1 && { x: cab1.x, y: cab1.y, a: cab1.a }, commerce: cab2 && { x: cab2.x, y: cab2.y, a: cab2.a } },
@@ -134,6 +155,58 @@ export function lessonSites() {
   return SITES;
 }
 export function resetLessonSites() { SITES = null; }
+
+// ---- (v22.0) the regional substation: what stands in its yard, where its guards wait, and how solid each thing is
+// for a fight's grid (combat.js: 1 half cover, 2 full). The client draws it from the same parts.
+// Parts are boxes along the axes: { kind, x, y, w, h, z (height), cover }.
+// the side of a lot (N -y, S +y, W -x, E +x: a lot's fence sides 0 to 3 in that order) nearest the street point g
+function streetSide(L, g) {
+  const cx = L.x + L.w / 2, cy = L.y + L.h / 2, gdx = (g ? g.x : cx) - cx, gdy = (g ? g.y : cy - L.h) - cy;
+  return Math.abs(gdx) / (L.w - 12) > Math.abs(gdy) / (L.h - 12) ? (gdx > 0 ? 'E' : 'W') : (gdy > 0 ? 'S' : 'N');
+}
+function raidSite(L, gate) {
+  const x0 = L.x + 6, y0 = L.y + 6, x1 = L.x + L.w - 6, y1 = L.y + L.h - 6, cx = L.x + L.w / 2, cy = L.y + L.h / 2, w = x1 - x0, h = y1 - y0;
+  // the gate is on the side nearest the street; the yard is laid out looking out of it (u across, v in from the gate)
+  const g = gate || { x: cx, y: y0 - 40 }, side = streetSide(L, g), own = L.fence !== 'none';
+  const U = side === 'N' || side === 'S' ? w : h, V = side === 'N' || side === 'S' ? h : w;
+  // (u, v) in the yard → world: u along the gate side, v away from it
+  const at = (u, v) => side === 'N' ? { x: x0 + u, y: y0 + v } : side === 'S' ? { x: x1 - u, y: y1 - v } : side === 'W' ? { x: x0 + v, y: y1 - u } : { x: x1 - v, y: y0 + u };
+  const box = (kind, u, v, bu, bv, z, cover) => { const p = at(u, v), sw = side === 'N' || side === 'S'; return { kind, x: p.x - (sw ? bu : bv) / 2, y: p.y - (sw ? bv : bu) / 2, w: sw ? bu : bv, h: sw ? bv : bu, z, cover }; };
+  const parts = [];
+  // three transformers across the middle, the control hut at the back, the gantry behind them (posts only: no cover)
+  for (const k of [-1, 0, 1]) parts.push(box('transformer', U / 2 + k * U * .28, V * .5, 22, 17, 22, 2));
+  parts.push(box('hut', U * .25, V * .84, 38, 22, 27, 2));
+  for (const k of [-1, 1]) parts.push(box('gantry', U * .66 + k * U * .14, V * .82, 3, 3, 46, 0));
+  // concrete barriers inside the gate and cable drums in the yard: half cover
+  parts.push(box('barrier', U * .32, V * .2, 18, 5, 8, 1), box('barrier', U * .68, V * .2, 18, 5, 8, 1));
+  parts.push(box('drum', U * .12, V * .45, 9, 9, 9, 1), box('drum', U * .88, V * .62, 9, 9, 9, 1), box('drum', U * .5, V * .72, 9, 9, 9, 1));
+  // the fence: four sides with a gate gap of 4.5 m on the street side, or the lot's own fence (its gate there too)
+  const gateU = U / 2, fence = [];
+  const seg = (ua, va, ub, vb) => { const a = at(ua, va), b = at(ub, vb); fence.push({ ax: a.x, ay: a.y, bx: b.x, by: b.y }); };
+  if (own) for (const f of W.fenceSegs(L)) fence.push({ ax: f.x0, ay: f.y0, bx: f.x1, by: f.y1 });
+  else { seg(0, 0, gateU - 22, 0); seg(gateU + 22, 0, U, 0); seg(U, 0, U, V); seg(U, V, 0, V); seg(0, V, 0, 0); }
+  // the guards: two by the transformers, and two drones over the yard
+  const post = (id, kind, u, v) => ({ id, kind, ...at(u, v) });
+  const posts = [post('g1', 'guard', U * .3, V * .64), post('g2', 'guard', U * .74, V * .38), post('d1', 'drone', U * .2, V * .3), post('d2', 'drone', U * .8, V * .74)];
+  // an old wreck already in the lot: half cover (the game draws it as ever); whatever of ours it would stand in goes
+  for (const w of L.wrecks || []) {
+    const wr = { kind: 'wreck', x: w.x - 24, y: w.y - 24, w: 48, h: 48, z: 12, cover: 1 }, hit = p => p.x < wr.x + wr.w && p.x + p.w > wr.x && p.y < wr.y + wr.h && p.y + p.h > wr.y;
+    for (let i = parts.length - 1; i >= 0; i--) if (parts[i].kind !== 'hut' && hit(parts[i])) parts.splice(i, 1);
+    parts.push({ ...wr, x: w.x - 20, y: w.y - 20, w: 40, h: 40 });
+  }
+  const hut = parts.find(p => p.kind === 'hut'), panel = at(U * .25, V * .84 - 15);
+  return { x: L.x, y: L.y, w: L.w, h: L.h, cx, cy, gate: g, side, own, door: at(gateU, 0), parts, fence, posts, panel: { x: panel.x, y: panel.y }, hut: { x: hut.x + hut.w / 2, y: hut.y + hut.h / 2 } };
+}
+// how solid the yard is at (x, y): 0 nothing, 1 half cover (a barrier, a drum, the fence), 2 full (a transformer, the hut)
+export function raidSolid(S, x, y) {
+  let c = 0;
+  for (const p of S.parts) if (p.cover && x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h) c = Math.max(c, p.cover);
+  if (c < 1) for (const f of S.fence) {   // the fence counts within 5.5 units of its line, so a grid square on it catches it
+    const dx = f.bx - f.ax, dy = f.by - f.ay, L2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - f.ax) * dx + (y - f.ay) * dy) / L2));
+    if (Math.hypot(f.ax + dx * t - x, f.ay + dy * t - y) < 5.5) { c = 1; break; }
+  }
+  return c;
+}
 // how close (x, y) is to the buried cable, in world units (Infinity with no route)
 export function cableDistance(x, y) {
   const S = lessonSites(), P = S.route; if (!P || P.length < 2) return Infinity;
