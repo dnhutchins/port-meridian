@@ -130,3 +130,13 @@ brings them back. The drawer's handle stays, because it is also a way into the r
   - The chat's welcome line says where the journal is on touch.
   - `__pm.bm` reads the big map's view, for the review script.
 - **Not done:** a sheet-style map list in landscape (it stays a narrower side column).
+
+## The browser's bars (v22.1, agreed 2026-12-19)
+
+A page can go fullscreen only from a tap, and only where the browser lets an element fill the screen.
+- **Android and iPad:** the PLAY SOLO and PLAY ONLINE taps ask for fullscreen. **FULLSCREEN** comes first in the drawer, so you can get back in after switching apps (Android leaves fullscreen then); it sits above the fold in landscape.
+- **iPhone:** every iPhone browser is Safari underneath, and Safari allows fullscreen for a video only. So the start screen shows a one-time tip (GOT IT keeps it away): Share → Add to Home Screen, then play from the icon. That copy keeps its own saves, because solo progress lives in the browser. In landscape the tip takes the blurb's place, so PLAY stays on screen.
+- **From the home screen** there are no bars to hide. `manifest.webmanifest` asks for `display: fullscreen`; Apple's tags (`apple-mobile-web-app-capable`, a `black-translucent` status bar) do the same on an iPhone, and the safe-area insets from v21.35 keep the HUD clear of the notch. Neither the tip nor the button shows there.
+- **Icons:** the ◆ brandmark at 180, 192 and 512, plus a maskable 512, drawn by `dev-tools/make-icons.mjs` (no image library).
+- **The rules** are `fullscreenPlan` and `deviceFacts` in touch.js. nginx serves the manifest as `application/manifest+json`.
+- **Also fixed:** PLAY on a touch device no longer asks for pointer lock (there's no mouse).

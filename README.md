@@ -1,6 +1,8 @@
-# Port Meridian v22.0
+# Port Meridian v22.1
 
 A procedurally generated open world in the browser with a cyberpunk blackout story: the grid is down, and you bring the power back plant by plant. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world. The story is being built for solo play first; the multiplayer server is still included.
+
+**v22.1 — No browser bar on a phone.** On Android and iPad, tapping PLAY now fills the screen, and the drawer's first button brings fullscreen back after you switch apps. On an iPhone, where Safari won't let a page hide its bars, add the game to the home screen (Share → Add to Home Screen) and play from the icon: it opens with no bars at all. The start screen says so once.
 
 **v22.0 — Turn-based combat; lesson 3, *Load*.** After the first two lessons, Harold sends you to Henry, who arms you with an arc caster and a baton. Then comes the regional substation at the edge of town, guarded by the grid operator's security. Press E at its gate to breach it: the world holds still, the yard becomes a grid, and the fight goes in turns by initiative. Each turn you have two actions: move, strike from cover, or set overwatch. The view is raised and tilted, with everything above 3 m faded out and black fog where you can't see. Fights are non-lethal, and your tools run on charge you top up at lit street lamps. Win and the hut's switchgear is yours: divert the load, lock the transit line live, and earn the rank SPARK. Solo only for now.
 
@@ -211,7 +213,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v22.0` | Local image tags |
+| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v22.1` | Local image tags |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | Containers are `<prefix>-server` and `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Client and server ports (host mode listens on them directly) |
@@ -252,6 +254,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 - **From 20.1 to 20.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `42` (a new aircraft, and vehicle speeds in snapshots are now whole units/s): client and server must both be 20.2. Nothing to clear.
 - **From 20.2 to 20.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only (smooth camera in flight); protocol still `42`. Nothing to clear.
 - **From 21.34 to 21.35:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged.
+- **From 22.0 to 22.1:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only: protocol `47` and generator `35` are unchanged. Rebuild the client image, so nginx serves the new manifest with its type.
 - **From 21.35 to 22.0:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `47` (fights and lesson 3): client and server must both be 22.0. The world is unchanged (generator `35`), and saves carry over: an old save simply has no tools yet. Nothing to clear.
 - **From 21.33 to 21.34:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged. Aircraft on a pad change: climb and dive are now the left stick (planes) or the triggers (helicopters), not B and LB.
 - **From 21.32 to 21.33:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `46` and generator `35` are unchanged; the client and server change together (the lessons are in the shared simulation), so rebuild both images. A saved campaign carries on: one that was waiting on the old lesson stub (`continuity`) now asks you to go to Farad's address.

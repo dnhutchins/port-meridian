@@ -28,7 +28,7 @@ import { createGroundChunks, CHUNK } from './ground-chunks.js';
 import { buildMaterials, windowLine } from './textures.js';
 import { PROFILES, doorSpan } from './vehicle-shapes.js';
 import { BTN, PLAY, QUICK, deadZone, padDrive, padEdges, padNav, padText } from './gamepad.js';
-import { TOUCH_SETS, DRAWER_ACTIONS, touchContext, useCaption, RUN_AT } from './touch.js';
+import { TOUCH_SETS, DRAWER_ACTIONS, touchContext, useCaption, RUN_AT, fullscreenPlan, deviceFacts, FULLSCREEN_ACTION } from './touch.js';
 import { CB_KEYS, CB_CURSOR_KEYS, CB_PAD, touchButtons, camYaw, bestSide, cursorStep, screenToGround, fogBytes } from './combat-ui.js';
 import { reach, pathTo, hitChance, coverAgainst } from '@port-meridian/shared/combat';
 import { readModel, readPerson } from './gltf.js';
@@ -7733,9 +7733,16 @@ function startGame() {
   // the title screen slowly turns you round; start facing your car, which is where the story starts
   const home = !me.vehicle && Math.hypot(me.x - W.SPAWN.x, me.y - W.SPAWN.y) < 40;
   if (home) { me.a = W.SPAWN.a; footLookYaw = me.a; footLookTouched = false; }
-  startRadio(); toast(home ? 'Back in Port Meridian. Your car is right here: E to get in · drag to look · J for activities.' : 'Welcome to Port Meridian. Click or drag to look · J for activities.'); requestLock();
+  startRadio(); toast(home ? 'Back in Port Meridian. Your car is right here: E to get in · drag to look · J for activities.' : 'Welcome to Port Meridian. Click or drag to look · J for activities.'); if (!isMobile()) requestLock();   // (v22.1) no mouse to lock on a phone
 }
-function toggleFullscreen() { if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => toast('The browser refused fullscreen from here: press F, or its own fullscreen key.')); else document.exitFullscreen?.(); }
+// (v22.1) with Safari's prefixed names too (an iPad before 16.4)
+const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+function enterFullscreen(quiet) {
+  const el = document.documentElement, go = el.requestFullscreen ? () => el.requestFullscreen({ navigationUI: 'hide' }) : el.webkitRequestFullscreen ? () => el.webkitRequestFullscreen() : null;
+  if (!go) return;
+  try { const r = go(); if (r && r.catch) r.catch(() => { if (!quiet) toast('The browser refused fullscreen from here: press F, or its own fullscreen key.'); }); } catch { /* refused */ }
+}
+function toggleFullscreen() { if (!fsElement()) enterFullscreen(false); else (document.exitFullscreen || document.webkitExitFullscreen)?.call(document); }
 function defaultGameServerUrl() {
   const saved = store.get('pm.server.v9', '');
   if (saved) return saved;
@@ -7904,11 +7911,18 @@ function updateTouchHUD() {
   $('touch').classList.add('on');
   // the panels move into the drawer: their buttons and fields keep working where they are
   $('dNow').appendChild(document.querySelector('.brand')); $('dRadio').appendChild(document.querySelector('.bottomright')); $('dChat').appendChild($('chatPanel'));
-  $('dActs').innerHTML = DRAWER_ACTIONS.map(a => `<button class="dbtn" data-k="${a.code}">${a.label}</button>`).join('');
+  // (v22.1) the browser's bars: gone on the PLAY tap where the browser allows it, a drawer button to come back after
+  // leaving the app; on an iPhone in the browser, the start screen's tip to play from the home screen
+  const fsp = fullscreenPlan(deviceFacts(window));
+  const acts = fsp.button ? [FULLSCREEN_ACTION, ...DRAWER_ACTIONS] : DRAWER_ACTIONS;   // first: needed after every app switch, and above the fold in landscape
+  $('dActs').innerHTML = acts.map(a => `<button class="dbtn" data-k="${a.code}">${a.label}</button>`).join('');
+  if (fsp.onStart) for (const id of ['startButton', 'connectButton']) $(id).addEventListener('click', () => { if (!fsElement()) enterFullscreen(true); });
+  if (fsp.tip && !store.get('pm.hometip.v1', '')) { $('homeTip').classList.remove('hidden'); $('homeTipOk').addEventListener('click', () => { $('homeTip').classList.add('hidden'); store.set('pm.hometip.v1', '1'); }); }
   $('dEmotes').innerHTML = EMOTES.map((e, i) => `<button class="dbtn emo" data-k="e${i}">${e}</button>`).join('');
   const act = code => {
     if (code === 'map') { setDrawer(false); openBigMap(); return; }
     if (code === 'chat') { setDrawer(true); openChat(); return; }
+    if (code === 'fullscreen') { setDrawer(false); toggleFullscreen(); return; }
     if (/^e\d$/.test(code)) { sendAction({ t: 'emote', e: +code.slice(1) }); setDrawer(false); return; }
     setDrawer(false); pressKey(code); keys[code] = false;
   };

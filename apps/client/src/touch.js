@@ -34,3 +34,23 @@ export function useCaption(sub) {
 
 // the stick: past its rim (the touch's distance over the stick's radius) you run
 export const RUN_AT = .95;
+
+// (v22.1) the browser's bars. A page may go fullscreen only from a tap, and only where the browser lets an element
+// fill the screen (Android, iPad; an iPhone allows it for a video alone). Started from the home screen (the manifest's
+// "fullscreen", or Apple's web-app tags) there are no bars to hide. So: on the PLAY tap and from the drawer where it
+// works; on an iPhone in the browser, a tip to add the game to the home screen instead.
+export function fullscreenPlan({ canFs, standalone, ios }) {
+  const go = !!canFs && !standalone;
+  return { onStart: go, button: go, tip: !!ios && !canFs && !standalone };
+}
+// what the device says about itself, for fullscreenPlan (from the page's window)
+export function deviceFacts(win) {
+  const d = win.document, el = d.documentElement, nav = win.navigator || {};
+  const canFs = !!(el.requestFullscreen || el.webkitRequestFullscreen) && d.fullscreenEnabled !== false && d.webkitFullscreenEnabled !== false;
+  const mm = q => !!(win.matchMedia && win.matchMedia(q).matches);
+  const standalone = mm('(display-mode: fullscreen)') || mm('(display-mode: standalone)') || nav.standalone === true;
+  // an iPhone or iPod (an iPad asking for desktop pages calls itself a Mac, but it has fullscreen anyway)
+  const ios = /iPhone|iPod/.test(nav.userAgent || '');
+  return { canFs, standalone, ios };
+}
+export const FULLSCREEN_ACTION = { label: 'FULLSCREEN', code: 'fullscreen' };

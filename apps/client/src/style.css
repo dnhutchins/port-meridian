@@ -426,3 +426,9 @@ body.mobile .cbbottom{bottom:calc(10px + var(--sb));width:min(70vw,560px);left:c
 body.mobile .cbtools,body.mobile .cbhint{display:none}
 body.mobile .cbtop{top:calc(30px + var(--st,0px))}
 body.mobile .tbtn.cb{min-width:76px;font-size:11px}
+/* (v22.1) the iPhone's tip: play from the home screen to lose the browser bar */
+.hometip{margin:8px 0;padding:7px 10px;border:1px solid rgba(25,243,255,.35);border-left:2px solid var(--cyan);background:rgba(8,14,26,.8);font-size:11px;line-height:1.45;color:#cfe8f5;text-align:left}
+.hometip>b:first-child{color:var(--cyan);letter-spacing:.12em;font-size:10px;margin-right:8px}
+.hometip .smallbtn{margin-left:8px;padding:3px 9px}
+.hometip.hidden{display:none}
+@media (max-height:500px){body.mobile .intro:has(.hometip:not(.hidden)) p{display:none}}   /* landscape: the tip takes the blurb's place, so PLAY stays on screen */
