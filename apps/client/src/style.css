@@ -316,3 +316,80 @@ h1.glitch{position:relative;text-shadow:-2px 0 rgba(255,43,214,.85),2px 0 rgba(2
 .padonly{display:none}
 body.padprompts .padonly{display:inline}
 body.padprompts .kbonly{display:none}
+
+/* ===== (v21.35) the phone layout: body.mobile on any touch device, whatever its width ===== */
+.mstatus,.mspeed,.drawer,.drawerveil{display:none}
+body.mobile{--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
+body.mobile .cornerhint{display:none!important}
+/* the status line and the one-line objective */
+body.mobile .mstatus{display:flex;gap:10px;align-items:center;position:absolute;left:calc(10px + var(--sl));top:calc(8px + var(--st));padding:4px 9px;font:700 10px var(--mono);letter-spacing:.1em;color:#dff7ff;background:rgba(6,8,20,.55);border-left:2px solid var(--mag);pointer-events:none}
+body.mobile .mstatus b{color:#19f3ff;font-weight:800}
+body.mobile .mstatus #mCash{color:#ffbf3c}
+body.mobile #mPower[data-level=dark]{color:#ff5470}body.mobile #mPower[data-level=part]{color:#ffbf3c}body.mobile #mPower[data-level=full]{color:#39ff9c}
+body.mobile .objective{left:calc(10px + var(--sl));top:calc(34px + var(--st));transform:none;max-width:calc(100vw - 236px - var(--sl) - var(--sr));overflow:hidden;text-overflow:ellipsis;padding:4px 9px;font-size:9px;pointer-events:auto;background:rgba(6,8,20,.55)}
+body.mobile .objective.full{white-space:normal;max-width:calc(100vw - 30px);z-index:20;background:rgba(6,8,20,.92)}
+/* the radar: as it is, without its words; the speed under it */
+body.mobile .mapbox{right:calc(10px + var(--sr));top:calc(8px + var(--st));width:150px;padding:5px}
+body.mobile #minimap{width:140px;height:110px}
+body.mobile .maphead,body.mobile .mapfoot{display:none}
+body.mobile .mspeed{display:block;position:absolute;right:calc(10px + var(--sr));top:calc(132px + var(--st));font:800 13px var(--mono);color:#19f3ff;letter-spacing:.08em;text-shadow:0 0 8px rgba(0,0,0,.9);pointer-events:none}
+body.mobile .gpsbar{top:calc(150px + var(--st));right:calc(10px + var(--sr));left:auto;transform:none;max-width:200px;font-size:9px}
+body.mobile .toast{bottom:calc(150px + var(--sb));max-width:calc(100vw - 40px);white-space:normal;text-align:center}
+/* the drawer from the left edge */
+body.mobile .drawer{display:block;position:absolute;left:0;top:0;bottom:0;z-index:40;transform:translateX(calc(-100% + 26px));transition:transform .22s ease-out;pointer-events:none}
+body.mobile .drawer.open{transform:translateX(0)}
+body.mobile .drawer.drag{transition:none}
+body.mobile .drawerbody{width:min(520px,60vw);height:100%;box-sizing:border-box;overflow-y:auto;padding:calc(10px + var(--st)) 12px calc(10px + var(--sb)) calc(12px + var(--sl));background:linear-gradient(160deg,rgba(10,14,34,.96),rgba(4,5,13,.97));border-right:1px solid rgba(25,243,255,.4);pointer-events:auto;display:flex;flex-direction:column;gap:10px;-webkit-overflow-scrolling:touch}
+body.mobile .drawer:not(.open):not(.drag) .drawerbody{visibility:hidden}
+body.mobile .drawerhandle{position:absolute;right:0;top:38%;width:26px;height:72px;transform:translateY(-50%);pointer-events:auto;border:1px solid rgba(25,243,255,.45);border-left:none;border-radius:0 8px 8px 0;background:rgba(6,8,20,.7);padding:0;touch-action:none}
+body.mobile .drawerhandle i{display:block;width:4px;height:34px;margin:0 auto;border-radius:2px;background:rgba(25,243,255,.8);box-shadow:0 0 8px rgba(25,243,255,.6)}
+body.mobile .drawer{width:calc(min(520px,60vw) + 26px)}
+body.mobile .drawerveil{position:absolute;inset:0;z-index:39;background:rgba(0,0,0,.25);pointer-events:auto}
+body.mobile .drawerveil.on{display:block}
+body.mobile .dsec>.panel{position:static!important;width:auto!important;min-width:0!important;margin:0;transform:none!important}
+body.mobile .dsec .subtitle,body.mobile .dsec .district{display:flex!important}
+body.mobile #chatPanel{display:block!important}
+body.mobile #chatPanel .chathint{display:none}
+body.mobile .radiobutton{min-width:40px;min-height:40px;font-size:16px}
+body.mobile .radio-volume input{height:28px}
+body.mobile .dacts{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+body.mobile .demotes{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+body.mobile .dbtn{min-height:46px;border-radius:3px;border:1px solid rgba(25,243,255,.4);background:rgba(25,243,255,.07);color:#dffbff;font:800 10px var(--mono);letter-spacing:.08em;pointer-events:auto;touch-action:manipulation}
+body.mobile .dbtn.emo{font-size:20px;min-height:42px}
+body.mobile .dbtn:active{background:rgba(255,43,214,.3)}
+/* the buttons for what you're doing: bottom right, big */
+body.mobile .tbtns{right:calc(14px + var(--sr));bottom:calc(22px + var(--sb));display:flex;flex-direction:column-reverse;align-items:flex-end;gap:10px;grid-template-columns:none}
+body.mobile .tbtn{min-width:84px;height:56px;padding:0 12px;font-size:11px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+body.mobile .tbtn.tuse{min-width:96px;height:66px;font-size:13px}
+body.mobile .tbtn.tuse.live{border-color:#ff2bd6;box-shadow:0 0 16px rgba(255,43,214,.55);background:rgba(255,43,214,.18)}
+body.mobile .tbtn small{font-size:8px;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.85;letter-spacing:.04em}
+body.mobile .tpause{position:absolute;right:calc(172px + var(--sr));top:calc(8px + var(--st));width:38px;height:30px;min-width:0;padding:0}
+body.mobile .stick{left:calc(22px + var(--sl));bottom:calc(24px + var(--sb))}
+body.mobile .stick.run{border-color:#ff2bd6;box-shadow:0 0 18px rgba(255,43,214,.45)}
+/* a controller in use: the stick and buttons go */
+body.padprompts .touch{display:none!important}
+/* the panels at phone sizes */
+body.mobile .dialog{left:calc(8px + var(--sl));right:calc(8px + var(--sr));bottom:calc(8px + var(--sb));transform:none;width:auto;padding:10px 12px;gap:10px;max-height:62vh;overflow-y:auto}
+body.mobile .dlgportrait{width:44px;height:44px;flex:none}
+body.mobile .dlgchoice{min-height:44px;align-items:center}
+body.mobile .consolebox{max-height:calc(100vh - 16px);overflow-y:auto;padding:8px 10px}
+body.mobile #consoleCanvas{width:min(448px,calc(100vw - 40px),calc(100vh - 130px));height:auto}
+body.mobile .menuitem{min-height:44px}
+body.mobile .actmenu{max-height:calc(100vh - 16px);overflow-y:auto}
+body.mobile .bmhead .bmkeys{display:none}
+@media (orientation:portrait){
+  body.mobile .drawerbody{width:85vw}
+  body.mobile .drawer{width:calc(85vw + 26px)}
+  body.mobile .dacts{grid-template-columns:repeat(4,1fr)}
+  body.mobile .bmside{left:8px;right:8px;top:auto;bottom:8px;width:auto;height:38vh}
+}
+@media (orientation:landscape) and (max-height:500px){
+  body.mobile .bmside{width:240px;right:8px;top:8px;bottom:8px}
+  body.mobile .pausecard{padding:14px}
+}
+/* on a phone: touch wording, and the keyboard's help only with a pad (its rows) */
+.touchonly{display:none}
+body.mobile:not(.padprompts) .touchonly{display:inline}
+body.mobile:not(.padprompts) .kbonly{display:none}
+body.mobile:not(.padprompts) .pausekeys{display:none}
+body.mobile.padprompts .pausekeys>span:not(.padrow){display:none}

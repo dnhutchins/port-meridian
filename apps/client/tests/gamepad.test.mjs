@@ -23,7 +23,7 @@ test('gamepad: every key pressKey handles has a way in from the pad', () => {
     assert.fail(`${c} is listed in REACH but no button sends it`);
   }
   // the held keys: WASD, Shift, Space, X/Ctrl come through padDrive in each context
-  assert.match(game, /run: !!keys\.ShiftLeft \|\| pad\.run, hb: !!keys\.Space \|\| pad\.hb, dn: !!\(keys\.KeyX \|\| keys\.ControlLeft\) \|\| pad\.dn/);
+  assert.match(game, /run: !!keys\.ShiftLeft \|\| pad\.run[^,]*, hb: !!keys\.Space \|\| pad\.hb, dn: !!\(keys\.KeyX \|\| keys\.ControlLeft\) \|\| pad\.dn/);   // (v21.35) touch adds its run
 });
 
 test('gamepad: play buttons follow GTA V', () => {

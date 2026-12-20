@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>PORT MERIDIAN — Neon Noir</title>
 <link rel="stylesheet" href="/src/style.css">
 </head>
@@ -25,10 +25,24 @@
   <div class="objective panel" id="objective"><b>FREE ROAM</b>&nbsp;&nbsp; Grab a car (E) · J opens your journal</div>
   <div class="cornerhint"><span class="kbonly">E ENTER · J JOURNAL · C TOW<br>Q PING · ENTER CHAT · T CLOCK<br>V CAMERA · R RADIO · ESC MENU</span><span class="padonly">Y ENTER / USE · ▲ PHONE · RB PING<br>◀ ▶ RADIO · VIEW CAMERA<br>MENU PAUSE AND MAP</span></div>
   <div class="bigtext" id="bigText"></div>
+  <!-- (v21.35) the phone's slim status line, speed under the radar, and the drawer the panels move into -->
+  <div class="mstatus" id="mStatus"><b id="mClock">21:30</b><span id="mPower" data-level="dark">⚡</span><span id="mCash">$0</span></div>
+  <div class="mspeed" id="mSpeed"></div>
+  <div class="drawerveil" id="drawerVeil"></div>
+  <div class="drawer" id="drawer">
+    <div class="drawerbody" id="drawerBody">
+      <div class="dsec" id="dNow"></div>
+      <div class="dsec" id="dRadio"></div>
+      <div class="dsec dacts" id="dActs"></div>
+      <div class="dsec demotes" id="dEmotes"></div>
+      <div class="dsec" id="dChat"></div>
+    </div>
+    <button class="drawerhandle" id="drawerHandle" aria-label="Open the side drawer"><i></i></button>
+  </div>
 
   <div class="bottomleft panel" id="chatPanel">
     <div class="eyebrow">CITY CHAT <span class="chathint"><span class="kbonly">ENTER to talk · Q to ping</span><span class="padonly">RB to ping · ▲ QUICK for emotes</span></span></div>
-    <div class="chatlog" id="chatLog"><div class="sys">Welcome. Press <span class="kbonly">J</span><span class="padonly">▲ on the D-pad</span> for your journal and garage.</div></div>
+    <div class="chatlog" id="chatLog"><div class="sys">Welcome. <span class="kbonly">Press J</span><span class="padonly">Press ▲ on the D-pad</span><span class="touchonly">Tap JOURNAL in this drawer</span> for your journal and garage.</div></div>
     <div class="chatinput"><input id="chatInput" maxlength="120" placeholder="Say something… (/1–/6 for emotes)" autocomplete="off" spellcheck="false"><div class="emotes" id="emoteRow"></div></div>
   </div>
 
@@ -92,8 +106,8 @@
 
   <div class="touch" id="touch">
     <div class="stick" id="stick"><div class="knob" id="knob"></div></div>
-    <div class="tbtns"><button class="tbtn" data-k="KeyE">ENTER</button><button class="tbtn" data-k="Space">BRAKE</button><button class="tbtn" data-k="KeyJ">LOG</button><button class="tbtn" data-k="KeyH">HORN</button><button class="tbtn" data-k="KeyC">TOW</button><button class="tbtn" data-k="KeyQ">PING</button><button class="tbtn" data-k="KeyV">VIEW</button><button class="tbtn" data-k="KeyR">RADIO</button></div>
-    <button class="tbtn tpause" data-k="Escape">II</button>
+    <div class="tbtns" id="tbtns"></div>
+    <button class="tbtn tpause" id="tpause" data-k="Escape">II</button>
   </div>
   <div class="toast" id="toast">Welcome to Port Meridian.</div>
 
@@ -135,9 +149,9 @@
         <span><kbd>E</kbd> enter / use</span><span><kbd>J</kbd> journal</span><span><kbd>C</kbd> tow</span><span><kbd>H</kbd> horn</span>
         <span><kbd>Q</kbd> ping</span><span><kbd>ENTER</kbd> chat</span><span><kbd>T</kbd> skip hour (vote)</span><span><kbd>V</kbd> camera</span>
         <span><kbd>R</kbd>/<kbd>1-3</kbd> radio</span><span><kbd>M</kbd> mute</span><span><kbd>G</kbd> ground textures</span><span><kbd>F</kbd> fullscreen</span>
-        <span><kbd>🎮</kbd> on foot: LS walk · RS look · hold A run · Y enter / use / talk · RB ping</span><span><kbd>🎮</kbd> car: RT/LT gas / brake · RB handbrake · X brake · L3 horn · hold R3 look behind · Y get out</span>
-        <span><kbd>🎮</kbd> plane: RT/LT throttle · LS turn, pull back to climb · LB/RB turn · B air brake · hold Y bail out</span><span><kbd>🎮</kbd> helicopter: RT/LT climb / descend · LS fly and turn · LB/RB turn</span>
-        <span><kbd>🎮</kbd> D-pad ▲ phone (journal; LB/RB for QUICK) · ◀ ▶ radio · View camera · Menu pause (MAP)</span><span><kbd>🎮</kbd> panels: D-pad or LS move · A pick · B back · map: RT/LT zoom · A route · Y clear</span>
+        <span class="padrow"><kbd>🎮</kbd> on foot: LS walk · RS look · hold A run · Y enter / use / talk · RB ping</span><span class="padrow"><kbd>🎮</kbd> car: RT/LT gas / brake · RB handbrake · X brake · L3 horn · hold R3 look behind · Y get out</span>
+        <span class="padrow"><kbd>🎮</kbd> plane: RT/LT throttle · LS turn, pull back to climb · LB/RB turn · B air brake · hold Y bail out</span><span class="padrow"><kbd>🎮</kbd> helicopter: RT/LT climb / descend · LS fly and turn · LB/RB turn</span>
+        <span class="padrow"><kbd>🎮</kbd> D-pad ▲ phone (journal; LB/RB for QUICK) · ◀ ▶ radio · View camera · Menu pause (MAP)</span><span class="padrow"><kbd>🎮</kbd> panels: D-pad or LS move · A pick · B back · map: RT/LT zoom · A route · Y clear</span>
       </div>
       <div class="renderrow">LOOK <b id="postName">FULL</b> <button class="smallbtn" id="postToggle">CHANGE</button></div>
       <div class="renderrow">WEATHER <b id="weatherName">LIVE</b> <button class="smallbtn" id="weatherToggle">CHANGE</button> &nbsp; CITY DENSITY <b id="densityName">FULL</b> <button class="smallbtn" id="densityToggle">CHANGE</button></div>

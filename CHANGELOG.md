@@ -1,5 +1,23 @@
 # Changelog
 
+## v21.35 — A phone HUD that gets out of the way
+
+Client-side only: protocol 46 and generator 35 are unchanged. Builds on v21.34. On a phone the HUD covered half the screen and a controller left every touch control up; now the picture comes first (`docs/MOBILE-DESIGN.md`, decided 2026-12-19).
+
+- **The phone layout is chosen by the device**, not the screen's width: any touch device gets it (`body.mobile`). Before, a phone held sideways (844 px wide) got the desktop panels. Measured in a headless phone page, the HUD now covers **20%** of a 844×390 landscape screen (was 54%) and **16%** of a 390×844 portrait one (was 42%).
+- **What stays on screen:** a slim status line (clock, power or the lease, cash), the objective on one line (tap it to read it whole), the radar without its captions, the speed under it in a vehicle, the pause button, the stick, and only the buttons that apply. Notched screens keep clear of the notch and home bar.
+- **The drawer:** a handle on the left edge; drag it out or tap it. It holds the status card (town, district, weather, power), the vehicle and radio card (station, back, next, mute, volume, with thumb-sized buttons), big buttons for JOURNAL, MAP, CAMERA, PING, TOW, SKIP HOUR, CHAT and PAUSE, the six emotes, and the chat. A tap outside or a swipe back shuts it. The game keeps running while it is out.
+- **Buttons follow what you are doing:** on foot or indoors, USE (lit, with what it would do: ENTER SPORTS COUPE, GO INSIDE…); in a car USE, HANDBRAKE, HORN; in a plane USE (hold to bail out), CLIMB, DIVE, AIR BRAKE; in a helicopter USE, CLIMB, DESCEND. Descending had no touch button before.
+- **Run** by pushing the stick to its rim (it glows); touch had no run before.
+- **Indoors** a pinch zooms the view.
+- **The big map** takes a finger: drag to pan, pinch to zoom, tap a place, hold for a pin and a route. In portrait the list is a sheet along the bottom.
+- **Panels at phone size:** the dialogue goes full width with 44 px choices; the consoles and the journal fit the screen; the pause screen drops the keyboard's help (with a controller it shows only the controller's rows).
+- **A controller on a phone or tablet** hides the stick and buttons; a touch brings them back. The drawer's handle stays.
+- **The phone's rules live in `apps/client/src/touch.js`** (the button sets, the context, the drawer's actions, the USE caption, the stick's run point); game.js builds them.
+- **Checked:** all tests pass; lint is clean. New `touch.test.mjs`: everything the old eight buttons did is still reachable; the sets by context (and the new climb, dive and run); the USE caption; the layout by device; a controller hides the touch controls; the drawer and map touch wiring. A headless phone page with touch events, in landscape and portrait, 16 checks each, all passed: the drawer by drag and by tap, the radio from it, a tap outside shuts it, JOURNAL from it; the stick walks at half and runs at the rim (28 and 107 units/s); the buttons on foot and in a car, the speed under the radar, HANDBRAKE stops the car; the map pans, pinch-zooms (6×) and drops a pin on a long press; a pad hides the controls and a touch restores them; dialogue choices are 44 px; the II button pauses.
+- **Not checked:** a real phone (the sandbox has none): how the drawer's drag, the stick's rim and the pinch feel, real safe-area insets, iOS Safari. A plane or helicopter on touch in a page (no aircraft streamed in near the test spot; the sets are tested in Node). Indoors pinch in a page.
+- **Caveats:** a touch-screen laptop also gets the phone layout. The objective is cut to one line; tap it for the rest. In landscape the drawer scrolls to reach the emotes and chat.
+
 ## v21.34 — The controller does everything
 
 Client-side only: protocol 46 and generator 35 are unchanged. Builds on v21.33. You played on an Xbox controller and kept needing the keyboard; now every function has a button, laid out as GTA V's default controls wherever the game has the same function (`docs/GAMEPAD-DESIGN.md`, decided 2026-12-19). Only typed text (chat messages, the seed box) still needs a keyboard.

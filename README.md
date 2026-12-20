@@ -1,6 +1,8 @@
-# Port Meridian v21.34
+# Port Meridian v21.35
 
 A procedurally generated open world in the browser with a cyberpunk blackout story: the grid is down, and you bring the power back plant by plant. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world. The story is being built for solo play first; the multiplayer server is still included.
+
+**v21.35 — A phone HUD that gets out of the way.** On a phone the screen is now mostly the city: a slim status line, the radar and just the buttons you need right now (USE, with what it will do; a handbrake and horn in a car; climb and dive in the air). Everything else, the radio, the status card, the journal, map, tow, emotes and chat, is in a drawer you pull out from the left edge. Push the stick to its rim to run, pinch the big map, and a controller hides the touch controls.
 
 **v21.34 — The controller does everything.** Every function now has a button on a gamepad, laid out like GTA V's controls: Y to get in and talk, RT and LT to drive, RB for the handbrake, D-pad up for the phone (the journal, with a QUICK page of the extras), Menu to pause and open the map. Dialogue choices, the lesson consoles, the big map and the pause and start screens all work from the pad, and the prompts name the pad's buttons once you pick it up.
 
@@ -195,7 +197,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v21.34` | Local image tags |
+| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v21.35` | Local image tags |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | Containers are `<prefix>-server` and `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Client and server ports (host mode listens on them directly) |
@@ -235,6 +237,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 - **From 20.0 to 20.1:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `41` (the furniture you walk round inside changed): client and server must both be 20.1. Nothing to clear.
 - **From 20.1 to 20.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `42` (a new aircraft, and vehicle speeds in snapshots are now whole units/s): client and server must both be 20.2. Nothing to clear.
 - **From 20.2 to 20.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only (smooth camera in flight); protocol still `42`. Nothing to clear.
+- **From 21.34 to 21.35:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged.
 - **From 21.33 to 21.34:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged. Aircraft on a pad change: climb and dive are now the left stick (planes) or the triggers (helicopters), not B and LB.
 - **From 21.32 to 21.33:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `46` and generator `35` are unchanged; the client and server change together (the lessons are in the shared simulation), so rebuild both images. A saved campaign carries on: one that was waiting on the old lesson stub (`continuity`) now asks you to go to Farad's address.
 - **From 21.31 to 21.32:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `46` and generator `35` are unchanged; the client and server change together (the scene and the clock are in the shared simulation), so rebuild both images.

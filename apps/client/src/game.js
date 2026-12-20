@@ -28,6 +28,7 @@ import { createGroundChunks, CHUNK } from './ground-chunks.js';
 import { buildMaterials, windowLine } from './textures.js';
 import { PROFILES, doorSpan } from './vehicle-shapes.js';
 import { BTN, PLAY, QUICK, deadZone, padDrive, padEdges, padNav, padText } from './gamepad.js';
+import { TOUCH_SETS, DRAWER_ACTIONS, touchContext, useCaption, RUN_AT } from './touch.js';
 import { readModel, readPerson } from './gltf.js';
 import { pedPose, heroPose, VS, WS, BONES, SLOTS, restJoints, boneJoints, boneMatrices } from './people.js';
 import { buildLights, LL_MAX, LG_N } from './local-lights.js';
@@ -117,7 +118,7 @@ function readInput() {
     f: clamp((keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0) - touchAxis.y + pad.f, -1, 1),
     s: clamp((keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0) + touchAxis.x + pad.s, -1, 1),
     h: me && me.inside ? ISO_H : currentVehicle ? currentVehicle.a : footLookYaw,
-    run: !!keys.ShiftLeft || pad.run, hb: !!keys.Space || pad.hb, dn: !!(keys.KeyX || keys.ControlLeft) || pad.dn
+    run: !!keys.ShiftLeft || pad.run || touchRun, hb: !!keys.Space || pad.hb, dn: !!(keys.KeyX || keys.ControlLeft) || pad.dn
   };
 }
 function makeCmds(dt, input) {
@@ -6523,7 +6524,7 @@ function objectiveHTML() {
 }
 function updateHUD(dt) {
   const t = viewVeh() || me, district = districtAt(t.x, t.y);
-  setText('districtName', district); setText('mapDistrict', district); { const q = viewVeh() || me; setText('townName', W.townAt(q.x, q.y)); } setText('clock', clockString()); setText('weatherTag', weatherTag()); setText('cash', `$${(status.cash || 0).toLocaleString()}`);
+  setText('districtName', district); setText('mapDistrict', district); { const q = viewVeh() || me; setText('townName', W.townAt(q.x, q.y)); } setText('clock', clockString()); setText('weatherTag', weatherTag()); setText('cash', `$${(status.cash || 0).toLocaleString()}`); setText('mClock', clockString()); setText('mCash', `$${(status.cash || 0).toLocaleString()}`);
   const v = viewVeh(), rn = !v && status.rail && status.rail.phase !== 'ticket' ? railNow() : null, speed = v ? Math.round(Math.abs(v.speed) * KMH_PER_WORLD_SPEED) : rn ? Math.round((rn.run ? Math.abs(rn.run.v) : 0) * KMH_PER_WORLD_SPEED) : Math.round(Math.hypot(me.vx, me.vy) * KMH_PER_WORLD_SPEED);
   setHTML('speedReadout', `${speed}<small>KM/H</small>`);
   const max = v ? TYPES[v.type].max * KMH_PER_WORLD_SPEED : rn ? W.RAIL.vmax * KMH_PER_WORLD_SPEED : 20;
@@ -6546,10 +6547,11 @@ function updateHUD(dt) {
     else { setText('vehName', 'ON FOOT'); setText('vehSub', 'PEDESTRIAN · EXPLORE'); }
   }
   setHTML('objective', objectiveHTML());
+  updateTouchHUD();
   updateScene(dt); updateCableHum(dt);
   { const G = status.campaign && status.campaign.grid, tgt = G ? clamp(G.light * 3, 0, 1) : 1; gridK += (tgt - gridK) * Math.min(1, dt * 1.5);   // the city's lights come up over a second or two
    // the grid chip: how dark the city is
-    $('gridChip').classList.toggle('show', !!G); if (G) { setText('gridLabel', G.label); setText('gridLease', leaseText(status.campaign.lease)); $('gridLease').classList.toggle('low', !!status.campaign.lease && status.campaign.lease.left < status.campaign.lease.total / 12); $('gridChip').dataset.level = G.light < .05 ? 'dark' : G.light < 1 ? 'part' : 'full'; } }
+    $('gridChip').classList.toggle('show', !!G); if (G) { setText('gridLabel', G.label); setText('gridLease', leaseText(status.campaign.lease)); $('gridLease').classList.toggle('low', !!status.campaign.lease && status.campaign.lease.left < status.campaign.lease.total / 12); $('gridChip').dataset.level = G.light < .05 ? 'dark' : G.light < 1 ? 'part' : 'full'; $('mPower').dataset.level = $('gridChip').dataset.level; setText('mPower', '⚡ ' + (status.campaign.lease ? leaseText(status.campaign.lease) : G.label)); } }
   if (toastTimer > 0) { toastTimer -= dt; if (toastTimer <= 0) $('toast').classList.remove('show'); }
   if (bigTimer > 0) { bigTimer -= dt; if (bigTimer <= 0) $('bigText').classList.remove('show'); }
   for (const [id, b] of bubbles) { b.t -= dt; if (b.t <= 0) bubbles.delete(id); }
@@ -7556,23 +7558,107 @@ addEventListener('keyup', e => { keys[KEYMAP[e.code] || e.code] = false; });
 addEventListener('blur', () => { keys = Object.create(null); dragging = false; lastBlur = performance.now(); });
 addEventListener('beforeunload', saveOfflineProfile);
 
+// ===========================================================================
+// TOUCH (v21.35, touch.js and docs/MOBILE-DESIGN.md): on a phone the picture comes first. A slim status line, the
+// radar, the buttons that apply now, and a drawer from the left edge holding the status card, the radio, the actions
+// and the chat. The stick runs at its rim. With a controller in use the stick and buttons hide.
+// ===========================================================================
+let touchRun = false, touchSet = '', drawerOpen = false;
+const isMobile = () => document.body.classList.contains('mobile');
+function setDrawer(open) {
+  drawerOpen = open; $('drawer').classList.toggle('open', open); $('drawer').style.transform = ''; $('drawerVeil').classList.toggle('on', open);
+  if (open) { touchAxis.x = touchAxis.y = 0; }
+}
+// the buttons for what you are doing, rebuilt only when that changes; USE carries what it would do
+function updateTouchHUD() {
+  if (!isMobile()) return;
+  const v = currentVehicle, ctx = touchContext({ vehicleType: v && v.type, air: !!v && isAir(v.type), heli: !!v && v.type === 'heli', riding, inside: !!(me && me.inside) });
+  const cap = useCaption(textCache.get('vehSub'));
+  const key = ctx + '|' + cap;
+  if (key !== touchSet) {
+    touchSet = key;
+    $('tbtns').innerHTML = TOUCH_SETS[ctx].map(b => `<button class="tbtn${b.use ? ' tuse' : ''}${b.use && cap ? ' live' : ''}" data-k="${b.code}">${b.label}${b.use && cap ? `<small>${esc(cap)}</small>` : ''}</button>`).join('');
+  }
+  const kmh = v ? Math.round(Math.abs(v.speed || 0) * KMH_PER_WORLD_SPEED) : null;
+  setText('mSpeed', kmh === null ? '' : `${kmh} KM/H`);
+}
 (function setupTouch() {
   const touchDevice = ('ontouchstart' in window) || (window.matchMedia && matchMedia('(pointer:coarse)').matches);
   if (!touchDevice) return;
+  document.body.classList.add('mobile');
   $('touch').classList.add('on');
-  const stick = $('stick'), knob = $('knob'); let stickId = null, lookId = null, lx = 0, ly = 0;
-  const setStick = t => { const r = stick.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2; let dx = (t.clientX - cx) / 52, dy = (t.clientY - cy) / 52; const m = Math.hypot(dx, dy); if (m > 1) { dx /= m; dy /= m; }
-    touchAxis.x = Math.abs(dx) < .12 ? 0 : dx; touchAxis.y = Math.abs(dy) < .12 ? 0 : dy; knob.style.transform = `translate(${dx * 40}px,${dy * 40}px)`; };
+  // the panels move into the drawer: their buttons and fields keep working where they are
+  $('dNow').appendChild(document.querySelector('.brand')); $('dRadio').appendChild(document.querySelector('.bottomright')); $('dChat').appendChild($('chatPanel'));
+  $('dActs').innerHTML = DRAWER_ACTIONS.map(a => `<button class="dbtn" data-k="${a.code}">${a.label}</button>`).join('');
+  $('dEmotes').innerHTML = EMOTES.map((e, i) => `<button class="dbtn emo" data-k="e${i}">${e}</button>`).join('');
+  const act = code => {
+    if (code === 'map') { setDrawer(false); openBigMap(); return; }
+    if (code === 'chat') { setDrawer(true); openChat(); return; }
+    if (/^e\d$/.test(code)) { sendAction({ t: 'emote', e: +code.slice(1) }); setDrawer(false); return; }
+    setDrawer(false); pressKey(code); keys[code] = false;
+  };
+  for (const id of ['dActs', 'dEmotes']) $(id).addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (b) act(b.dataset.k); });
+  // the handle: drag it out (or tap it); a swipe back or a tap on the veil shuts it
+  const dr = $('drawer'), hd = $('drawerHandle'); let drag = null;
+  const width = () => dr.querySelector('.drawerbody').getBoundingClientRect().width || 300;
+  hd.addEventListener('touchstart', e => { e.preventDefault(); const t = e.changedTouches[0]; drag = { id: t.identifier, x0: t.clientX, moved: false, from: drawerOpen, handle: true }; dr.classList.add('drag'); }, { passive: false });
+  dr.addEventListener('touchstart', e => { if (!drawerOpen || drag || e.target.closest('button,input')) return; const t = e.changedTouches[0]; drag = { id: t.identifier, x0: t.clientX, moved: false, from: true }; dr.classList.add('drag'); }, { passive: true });
+  addEventListener('touchmove', e => { if (!drag) return; for (const t of e.changedTouches) if (t.identifier === drag.id) {
+    const dx = t.clientX - drag.x0, w = width(); if (Math.abs(dx) > 6) drag.moved = true;
+    const x = clamp((drag.from ? 0 : -w) + dx, -w, 0); dr.style.transform = `translateX(${x}px)`; drag.x = x; } }, { passive: true });
+  const dragEnd = e => { if (!drag) return; for (const t of e.changedTouches) if (t.identifier === drag.id) {
+    dr.classList.remove('drag'); const w = width();
+    if (!drag.moved) { if (drag.handle) setDrawer(!drag.from); } else setDrawer((drag.x ?? -w) > -w * .6);   // a tap on the handle toggles; a drag opens past 40%
+    drag = null; } };
+  addEventListener('touchend', dragEnd); addEventListener('touchcancel', dragEnd);
+  hd.addEventListener('click', () => { if (!('ontouchstart' in window)) setDrawer(!drawerOpen); });   // a mouse on a touch-screen laptop
+  $('drawerVeil').addEventListener('touchstart', e => { e.preventDefault(); setDrawer(false); }, { passive: false });
+  $('drawerVeil').addEventListener('click', () => setDrawer(false));
+  // the objective: one line; a tap shows it whole for a few seconds
+  let objT = 0; $('objective').addEventListener('click', () => { $('objective').classList.add('full'); clearTimeout(objT); objT = setTimeout(() => $('objective').classList.remove('full'), 5000); });
+  // a touch anywhere: the touch controls come back if a controller had hidden them
+  addEventListener('touchstart', () => { if (lastInput !== 'touch') { lastInput = 'touch'; promptsChanged(); } }, { passive: true, capture: true });
+  // the stick: at its rim you run
+  const stick = $('stick'), knob = $('knob'); let stickId = null, lookId = null, lx = 0, ly = 0, pinch = null;
+  const setStick = t => { const r = stick.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, rad = r.width / 2 - 12; let dx = (t.clientX - cx) / rad, dy = (t.clientY - cy) / rad; const m = Math.hypot(dx, dy); if (m > 1) { dx /= m; dy /= m; }
+    touchRun = m >= RUN_AT; stick.classList.toggle('run', touchRun);
+    touchAxis.x = Math.abs(dx) < .12 ? 0 : dx; touchAxis.y = Math.abs(dy) < .12 ? 0 : dy; knob.style.transform = `translate(${dx * rad * .78}px,${dy * rad * .78}px)`; };
   stick.addEventListener('touchstart', e => { e.preventDefault(); const t = e.changedTouches[0]; stickId = t.identifier; setStick(t); }, { passive: false });
-  addEventListener('touchmove', e => { for (const t of e.changedTouches) { if (t.identifier === stickId) setStick(t); else if (t.identifier === lookId && gameStarted && !paused) { applyLook((t.clientX - lx) * 1.5, (t.clientY - ly) * 1.5); lx = t.clientX; ly = t.clientY; } } }, { passive: true });
-  const end = e => { for (const t of e.changedTouches) { if (t.identifier === stickId) { stickId = null; touchAxis.x = touchAxis.y = 0; knob.style.transform = ''; } if (t.identifier === lookId) lookId = null; } };
+  addEventListener('touchmove', e => {
+    if (pinch && me && me.inside) { const [a, b] = [...e.touches].filter(t => t.identifier === pinch.a || t.identifier === pinch.b); if (a && b) { const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); ISO.zoom = clamp(pinch.z * d / pinch.d, .6, 1.8); } return; }
+    for (const t of e.changedTouches) { if (t.identifier === stickId) setStick(t); else if (t.identifier === lookId && gameStarted && !paused) { applyLook((t.clientX - lx) * 1.5, (t.clientY - ly) * 1.5); lx = t.clientX; ly = t.clientY; } } }, { passive: true });
+  const end = e => { for (const t of e.changedTouches) { if (t.identifier === stickId) { stickId = null; touchAxis.x = touchAxis.y = 0; touchRun = false; stick.classList.remove('run'); knob.style.transform = ''; } if (t.identifier === lookId) lookId = null; if (pinch && (t.identifier === pinch.a || t.identifier === pinch.b)) pinch = null; } };
   addEventListener('touchend', end); addEventListener('touchcancel', end);
-  canvas.addEventListener('touchstart', e => { const t = e.changedTouches[0]; if (lookId === null) { lookId = t.identifier; lx = t.clientX; ly = t.clientY; } }, { passive: true });
-  for (const b of document.querySelectorAll('.tbtn')) {
-    const code = b.dataset.k;
-    b.addEventListener('touchstart', e => { e.preventDefault(); b.classList.add('down'); pressKey(code); }, { passive: false });
-    b.addEventListener('touchend', e => { e.preventDefault(); b.classList.remove('down'); keys[code] = false; }, { passive: false });
-  }
+  canvas.addEventListener('touchstart', e => {
+    const t = e.changedTouches[0];
+    if (me && me.inside) { const cv = [...e.touches].filter(x => x.target === canvas); if (cv.length >= 2) { const [a, b] = cv; pinch = { a: a.identifier, b: b.identifier, d: Math.max(20, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)), z: ISO.zoom }; lookId = null; return; } }   // indoors: pinch to zoom
+    if (lookId === null) { lookId = t.identifier; lx = t.clientX; ly = t.clientY; } }, { passive: true });
+  // the buttons: held while touched, whichever set is up (they are rebuilt as you get in and out)
+  const held = new Map();
+  $('tbtns').addEventListener('touchstart', e => { const b = e.target.closest('.tbtn'); if (!b) return; e.preventDefault(); const code = b.dataset.k; b.classList.add('down'); for (const t of e.changedTouches) held.set(t.identifier, { code, b }); pressKey(code); }, { passive: false });
+  const up = e => { for (const t of e.changedTouches) { const h = held.get(t.identifier); if (!h) continue; held.delete(t.identifier); h.b.classList.remove('down'); keys[h.code] = false; } };
+  addEventListener('touchend', up); addEventListener('touchcancel', up);
+  $('tpause').addEventListener('touchstart', e => { e.preventDefault(); pressKey('Escape'); }, { passive: false });
+  // the big map: drag to pan, pinch to zoom, tap a place, hold for a pin
+  let mt = null;
+  bmc.addEventListener('touchstart', e => {
+    e.preventDefault(); const r = bmc.getBoundingClientRect(), T = [...e.touches];
+    if (T.length >= 2) { const [a, b] = T; mt = { pinch: true, d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), s: bm.s, mx: (a.clientX + b.clientX) / 2 - r.left, my: (a.clientY + b.clientY) / 2 - r.top }; return; }
+    const t = T[0]; mt = { x0: t.clientX, y0: t.clientY, bx: bm.x, by: bm.y, moved: false, t0: performance.now() };
+    mt.hold = setTimeout(() => { if (mt && !mt.moved && !mt.pinch) { const p = bmToWorld(t.clientX - r.left, t.clientY - r.top), P = { kind: 'pin', name: 'Pin · ' + placeName(p.x, p.y), x: p.x, y: p.y }; bm.sel = P; setGps(P); renderBmSide(); mt.done = true; } }, 550);
+  }, { passive: false });
+  bmc.addEventListener('touchmove', e => {
+    if (!mt) return; e.preventDefault(); const T = [...e.touches];
+    if (mt.pinch && T.length >= 2) { const [a, b] = T, d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); bmZoom(mt.s * d / Math.max(10, mt.d) / bm.s, mt.mx, mt.my); return; }
+    if (mt.pinch) return;
+    const t = T[0], dx = t.clientX - mt.x0, dy = t.clientY - mt.y0; if (Math.abs(dx) + Math.abs(dy) > 8) mt.moved = true;
+    bm.x = mt.bx - dx / bm.s; bm.y = mt.by - dy / bm.s;
+  }, { passive: false });
+  bmc.addEventListener('touchend', e => {
+    if (!mt) return; clearTimeout(mt.hold);
+    if (!mt.pinch && !mt.moved && !mt.done) { const r = bmc.getBoundingClientRect(), t = e.changedTouches[0]; bm.sel = poiAtScreen(t.clientX - r.left, t.clientY - r.top); renderBmSide(); }
+    if (!e.touches.length) mt = null;
+  });
 })();
 
 // Adaptive resolution keeps either renderer near 60 fps on slower machines.
@@ -7725,5 +7811,5 @@ window.__pm = { meshCheck: bldMeshCheck, meshAudit: bldMeshAudit, meshRewire: ()
   // v21.22, which draw a triangle with hidden corners as a sheet (since v21.22 such a triangle is dropped)
   get sunShadows() { return sunShadowsOn; }, set sunShadows(v) { sunShadowsOn = !!v; }, get shadowMap() { return GLR ? GLR.shadowDebug : 0; }, set shadowMap(v) { if (GLR) GLR.shadowDebug = v; }, get shadowInfo() { return GLR ? { ...GLR.shadowInfo, centres: SHK.n } : null; },
   get localLights() { return localLightsOn; }, set localLights(v) { localLightsOn = !!v; }, get lightGrid() { return lightGridDbg; }, set lightGrid(v) { lightGridDbg = +v || 0; }, get lights() { return LL_LIST.length; }, get glowColours() { return [...GLOW_COL]; }, get lightData() { return { list: LL_LIST.slice(), out: { n: LL_OUT.n, ox: LL_OUT.ox, oy: LL_OUT.oy, ll: Array.from(LL_OUT.ll), grid: Array.from(LL_OUT.grid) } }; },
-  get objDebug() { return GLR ? GLR.objDebug : 0; }, set objDebug(v) { if (GLR) GLR.objDebug = v; }, get paused() { return paused; }, get lessons() { return lessonSitesReady(); }, get bldTodo() { return bldTodo; }, get deep() { return deepOn; }, set deep(v) { deepOn = !!v; for (const L of BLD_UNITS.values()) for (const C of L) bldDrop(C); }, get groundDetail() { return GLR.groundDetail; }, set groundDetail(v) { GLR.groundDetail = v; }, get wallDetail() { return GLR.wallDetail; }, set wallDetail(v) { GLR.wallDetail = v; }, get wallJoints() { return GLR.wallJoints; }, set wallJoints(v) { GLR.wallJoints = v; }, get consoleUI() { return consoleUI; }, get waveU() { return waveU; }, get scenePed() { return scenePed; }, turnTile, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR.postInfo; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, set meshes(v) { groundMeshes = !!v; }, set farInst(v) { farInst = !!v; }, set treeInst(v) { treeInst = !!v; }, set bldMeshes(v) { bldMeshes = !!v; }, get propMeshes() { return propMeshes; }, set propMeshes(v) { propMeshes = !!v; }, get pixelLight() { return pixelLight; }, set pixelLight(v) { pixelLight = !!v; lightKey = ''; }, get propGPU() { let chunks = 0, done = 0, bytes = 0, tris = 0; for (const L of PROP_UNITS.values()) for (const C of L) { chunks++; for (const B of [C.near, C.far]) if (B && B.done) { done++; for (const M of [B.ground, B.solid]) if (M) { bytes += M.bytes; tris += (M.opaque + M.trans) / 3; } } } return { chunks, done, pending: propTodo, mb: +(bytes / 1048576).toFixed(1), tris, drawn: GLR ? GLR.propInfo.drawn : 0, hidden: GLR ? GLR.propInfo.hidden : 0 }; }, get models() { return modelsOn; }, set models(v) { modelsOn = !!v; }, get peopleModels() { return peopleOn; }, set peopleModels(v) { peopleOn = !!v; }, get stagePeople() { return stagePeople; }, set stagePeople(v) { stagePeople = Array.isArray(v) ? v : []; }, get people() { return { files: Object.keys(PEOPLE), notes: PEOPLE_NOTES.slice(), drawn: GLR ? GLR.personInfo.drawn : 0 }; }, set door(v) { doorHold = +v || 0; }, get farModels() { return farModels; }, set farModels(v) { farModels = !!v; }, get modelInfo() { return { loaded: Object.keys(MODELS).filter(t => MODELS[t].gpu), far: Object.keys(MODELS).filter(t => MODELS[t].far && MODELS[t].far.gpu), notes: MODEL_NOTES, ...GLR.modelInfo }; }, get bldGPU() { let chunks = 0, far = 0, near = 0, bytes = 0; for (const L of BLD_UNITS.values()) for (const C of L) { chunks++; for (const k of ['far', 'near']) { const B = C[k]; if (B && B.done) { if (k === 'far') far++; else near++; if (B.mesh) bytes += B.mesh.bytes; } } } return { chunks, far, near, pending: bldTodo, mb: +(bytes / 1048576).toFixed(1) }; }, get treeGPU() { const I = GLR.treeInfo; let tiles = 0, packed = 0; for (const L of TREE_UNITS.values()) for (const T of L) { tiles++; if (T.pk) packed++; } return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, trees: I.trees, tiles, packed, pending: treeTodo }; }, get ground() { return { ...GROUND.info, buffers: GLR.meshes.n, drawn: GLR.meshes.drawn, mb: +(GLR.meshes.bytes / 1048576).toFixed(1) }; }, clearGroundWorst() { GROUND.clearWorst(); }, get farGPU() { const I = GLR.instances; return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, blocks: I.blocks, records: FAR_GPU.size }; }, loseContext() { GLR.loseContext(); }, get gfxLost() { return gfxLost; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR.triangles; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return 'gpu'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
+  get objDebug() { return GLR ? GLR.objDebug : 0; }, set objDebug(v) { if (GLR) GLR.objDebug = v; }, get paused() { return paused; }, get lessons() { return lessonSitesReady(); }, get bldTodo() { return bldTodo; }, get deep() { return deepOn; }, set deep(v) { deepOn = !!v; for (const L of BLD_UNITS.values()) for (const C of L) bldDrop(C); }, get groundDetail() { return GLR.groundDetail; }, set groundDetail(v) { GLR.groundDetail = v; }, get wallDetail() { return GLR.wallDetail; }, set wallDetail(v) { GLR.wallDetail = v; }, get wallJoints() { return GLR.wallJoints; }, set wallJoints(v) { GLR.wallJoints = v; }, get consoleUI() { return consoleUI; }, get bm() { return { x: bm.x, y: bm.y, s: bm.s, sel: bm.sel && bm.sel.name }; }, get waveU() { return waveU; }, get scenePed() { return scenePed; }, turnTile, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR.postInfo; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, set meshes(v) { groundMeshes = !!v; }, set farInst(v) { farInst = !!v; }, set treeInst(v) { treeInst = !!v; }, set bldMeshes(v) { bldMeshes = !!v; }, get propMeshes() { return propMeshes; }, set propMeshes(v) { propMeshes = !!v; }, get pixelLight() { return pixelLight; }, set pixelLight(v) { pixelLight = !!v; lightKey = ''; }, get propGPU() { let chunks = 0, done = 0, bytes = 0, tris = 0; for (const L of PROP_UNITS.values()) for (const C of L) { chunks++; for (const B of [C.near, C.far]) if (B && B.done) { done++; for (const M of [B.ground, B.solid]) if (M) { bytes += M.bytes; tris += (M.opaque + M.trans) / 3; } } } return { chunks, done, pending: propTodo, mb: +(bytes / 1048576).toFixed(1), tris, drawn: GLR ? GLR.propInfo.drawn : 0, hidden: GLR ? GLR.propInfo.hidden : 0 }; }, get models() { return modelsOn; }, set models(v) { modelsOn = !!v; }, get peopleModels() { return peopleOn; }, set peopleModels(v) { peopleOn = !!v; }, get stagePeople() { return stagePeople; }, set stagePeople(v) { stagePeople = Array.isArray(v) ? v : []; }, get people() { return { files: Object.keys(PEOPLE), notes: PEOPLE_NOTES.slice(), drawn: GLR ? GLR.personInfo.drawn : 0 }; }, set door(v) { doorHold = +v || 0; }, get farModels() { return farModels; }, set farModels(v) { farModels = !!v; }, get modelInfo() { return { loaded: Object.keys(MODELS).filter(t => MODELS[t].gpu), far: Object.keys(MODELS).filter(t => MODELS[t].far && MODELS[t].far.gpu), notes: MODEL_NOTES, ...GLR.modelInfo }; }, get bldGPU() { let chunks = 0, far = 0, near = 0, bytes = 0; for (const L of BLD_UNITS.values()) for (const C of L) { chunks++; for (const k of ['far', 'near']) { const B = C[k]; if (B && B.done) { if (k === 'far') far++; else near++; if (B.mesh) bytes += B.mesh.bytes; } } } return { chunks, far, near, pending: bldTodo, mb: +(bytes / 1048576).toFixed(1) }; }, get treeGPU() { const I = GLR.treeInfo; let tiles = 0, packed = 0; for (const L of TREE_UNITS.values()) for (const T of L) { tiles++; if (T.pk) packed++; } return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, trees: I.trees, tiles, packed, pending: treeTodo }; }, get ground() { return { ...GROUND.info, buffers: GLR.meshes.n, drawn: GLR.meshes.drawn, mb: +(GLR.meshes.bytes / 1048576).toFixed(1) }; }, clearGroundWorst() { GROUND.clearWorst(); }, get farGPU() { const I = GLR.instances; return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, blocks: I.blocks, records: FAR_GPU.size }; }, loseContext() { GLR.loseContext(); }, get gfxLost() { return gfxLost; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR.triangles; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get mode() { return mode; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, net, netStats, W, get renderer() { return 'gpu'; }, sendAction, goOnline, leaveOnline, get vehicles() { return vehicles; }, get pending() { return pendingCmds.length; }, get predOffset() { return predOffset; }, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
 })();
