@@ -15,7 +15,7 @@ import { ISO_H, IN } from '@port-meridian/shared/interiors';
 import { CONSOLE_REACH } from '@port-meridian/shared/campaign';
 import { SPEAKERS } from '@port-meridian/shared/dialogue';
 import { createRelayPuzzle, rotateRelayTile, relayCircuitComplete, relayPoweredCells } from '@port-meridian/shared/relayPuzzle';
-import { streetName, lessonSites, cableDistance, continuityPuzzle, probeContinuity, loadPuzzle, breakerAmps, loadCheck, TERMINALS, inductionPuzzle, windingVolts, TAPS, shortPuzzle, splicePuzzle, spliceLoss, FIBER_COLOURS, SPLICE_N, SPLICE_REACH } from '@port-meridian/shared/lessons';
+import { streetName, lessonSites, cableDistance, continuityPuzzle, probeContinuity, loadPuzzle, breakerAmps, loadCheck, TERMINALS, inductionPuzzle, windingVolts, TAPS, shortPuzzle, splicePuzzle, spliceLoss, FIBER_COLOURS, SPLICE_N, SPLICE_REACH, budgetPuzzle } from '@port-meridian/shared/lessons';
 import { PROP_SPEC, vehiclePropContacts, vehicleHitProp, footPropContacts, makeKnock, propPose, FENCE_SPEC, vehicleFenceContacts, vehicleHitFence, makeFenceBreak, fenceFall } from '@port-meridian/shared/props';
 import { weatherAt, fixedWeather, lightningAt, flashLevel, WEATHER_KINDS } from '@port-meridian/shared/weather';
 import { GAME_VERSION, dailySeed, normalizeCitySeed } from '@port-meridian/shared';
@@ -6554,7 +6554,7 @@ function updateHUD(dt) {
     setText('vehSub', eHold ? `HOLD E · BAILING OUT ${bar}` : v.air ? `AIRBORNE · ${(v.airT || 0).toFixed(1)}s` : (v.type === 'interceptor' ? (planeHeight(v) < W.AIR_SPEC.interceptor.low.h ? 'WARP FIELD FURLED · BELOW 200M' : 'WARP FIELD OPEN') : W.specOf(v).class) + (isAir(v.type) ? ` · ALT ${Math.round(v.alt * WORLD_TO_METERS)}M` + (W.WINGS.has(v.type) ? ` · THR ${Math.round((v.thr || 0) * 100)}%` : '') : ` · ENGINE ${Math.round(clamp(1 - v.damage, 0, 1) * 100)}% · BODY ${Math.round(clamp(1 - (v.body || 0), 0, 1) * 100)}%`));
   } else if (me.inside && me.inside.I) {   // (v20.0) inside: what's here, and what E does
     const I = me.inside.I, out = W.atExit(I, me.ix, me.iy), cab = I.utilityCloset && Math.hypot(me.ix - I.utilityCloset.interaction.x, me.iy - I.utilityCloset.interaction.y) <= CONSOLE_REACH;
-    setText('vehName', I.utilityCloset && I.utilityCloset.carrier ? 'TELEPHONE EXCHANGE' : I.label); setText('vehSub', cab ? (I.utilityCloset.carrier ? (status.campaign && status.campaign.mission === 'splice' ? 'E · OPEN THE SPLICE TRAY' : 'THE CARRIER RACK') : status.campaign && status.campaign.done.includes('dark-city') ? 'THE RELAY IS STABLE' : 'E · ACCESS THE MUNICIPAL RELAY') : out ? 'E OR WALK OUT · LEAVE' : 'WASD TO WALK · OUT BY THE DOOR');
+    setText('vehName', I.utilityCloset && I.utilityCloset.carrier ? 'EXCHANGE' : I.label); setText('vehSub', cab ? (I.utilityCloset.carrier ? (status.campaign && status.campaign.mission === 'splice' ? 'E · OPEN THE SPLICE TRAY' : status.campaign && status.campaign.mission === 'budget' ? 'E · OPEN THE OPTICS' : 'THE CARRIER RACK') : status.campaign && status.campaign.done.includes('dark-city') ? 'THE RELAY IS STABLE' : 'E · ACCESS THE MUNICIPAL RELAY') : out ? 'E OR WALK OUT · LEAVE' : 'WASD TO WALK · OUT BY THE DOOR');
   } else {
     const n = nearbyVehicle();
     const hit = !n || Math.hypot(n.x - me.x, n.y - me.y) > 30 ? W.doorAtPoint(me.x, me.y, 16, me.z) : null, door = hit && hit.b, dk = hit && W.doorKind(hit.b, hit.door);
@@ -7485,11 +7485,12 @@ const CONSOLE_TEXT = {
   load: ['REGIONAL SUBSTATION · SWITCHGEAR', 'Move every feeder off the EXPORT line onto the town\'s two transformers (click, or arrows and 1 to 3) without taking either over its rating.'],
   short: ['CITY HALL · FENCE CABINET', 'Pick a point on the fence\'s run (↑ ↓ or click) to read the resistance to it, then SHORT HERE (Enter). Amps = 240 V ÷ the resistance. Trip the fence\'s breaker, not the civic one.'],
   splice: ['TELEPHONE EXCHANGE · SPLICE TRAY', 'Pick a near strand (↑ ↓), give it the far strand of its own colour (◀ ▶), then Enter: line the cores up on the splicer (arrows) and FUSE (Enter). Every splice under 0.07 dB.'],
+  budget: ['TELEPHONE EXCHANGE · OPTICS', 'Pick the optic (◀ ▶) whose launch power minus the loss lands inside the far receiver\'s window, with Baud\'s 3 dB over its sensitivity. Put TX on the strand the far tag names (look its place up in the far tube). Then SEND LIGHT.'],
   induction: ['PLANT TRANSFORMER · TAP CHANGER', 'Set each winding\'s tap (◀ ▶) to the turns its load needs: a winding\'s volts = the primary\'s volts per turn × its turns. Change taps only with the core open, then close it. Never touch the primary.']
 };
 function openConsole(m) {
   if (consoleUI) return;
-  if (m.id === 'continuity' || m.id === 'resistance' || m.id === 'load' || m.id === 'induction' || m.id === 'short' || m.id === 'splice') return openLessonPanel(m);
+  if (m.id === 'continuity' || m.id === 'resistance' || m.id === 'load' || m.id === 'induction' || m.id === 'short' || m.id === 'splice' || m.id === 'budget') return openLessonPanel(m);
   if (m.id !== 'relay') return;
   consoleHead('relay');
   const puzzle = createRelayPuzzle(m.seed, m.key);
@@ -7506,6 +7507,7 @@ function openLessonPanel(m) {
   const C = consoleUI = { id: m.id, awaiting: false, sel: 0 };
   if (m.id === 'continuity') { C.puzzle = continuityPuzzle(m.seed); C.pick = -1; C.log = []; }
   else if (m.id === 'splice') { C.puzzle = splicePuzzle(m.seed, m.id); C.pair = Array(SPLICE_N).fill(-1); C.adj = Array.from({ length: SPLICE_N }, () => [0, 0]); C.loss = Array(SPLICE_N).fill(null); C.mode = 'rows'; }   // (v22.5)
+  else if (m.id === 'budget') { C.puzzle = budgetPuzzle(m.seed, m.id); C.optic = 0; C.tx = 0; C.sel = 0; }   // (v22.6) sel 0 the optic, 1 TX, 2 SEND
   else if (m.id === 'short') { C.puzzle = shortPuzzle(m.seed, m.id); C.sel = 0; C.read = new Set([0]); C.glow = -1; }   // (v22.3)
   else if (m.id === 'induction') { C.puzzle = inductionPuzzle(m.seed, m.id); C.taps = C.puzzle.start.slice(); C.core = 0; C.sel = 1; }   // (v22.2) sel 0 the core, 1..3 the windings
   else { C.puzzle = loadPuzzle(m.seed, m.id); C.assign = C.puzzle.start.slice(); }
@@ -7519,6 +7521,12 @@ function lessonAct(i) {   // continuity: items alternate terminal (even) and lin
   C.fault = null;
   if (C.id === 'induction') { inductionAct(i); return; }
   if (C.id === 'splice') { spliceAct(i); return; }
+  if (C.id === 'budget') {   // (v22.6) i: ['optic' | 'tx', ±1], 'send'
+    if (i === 'send') { C.sel = 2; C.awaiting = true; sfx.blip(); sendAction({ t: 'console', id: C.id, rot: [C.optic, C.tx] }); }
+    else if (i[0] === 'optic') { C.sel = 0; C.optic = (C.optic + i[1] + 3) % 3; sfx.beep(false); }
+    else { C.sel = 1; C.tx = 1 - C.tx; sfx.beep(false); }
+    drawConsole(); return;
+  }
   if (C.id === 'short') {   // i: a point to read, or 'short'
     if (i === 'short') { C.awaiting = true; C.tried = C.sel; sfx.blip(); sendAction({ t: 'console', id: C.id, rot: [C.sel] }); }
     else { C.sel = i; C.read.add(i); C.glow = -1; sfx.beep(false); }
@@ -7566,6 +7574,14 @@ function spliceAct(i) {
 }
 function lessonKey(code) {
   const C = consoleUI;
+  if (C.id === 'budget') {   // (v22.6) ↑ ↓ the row, ◀ ▶ change it, Enter: the next row, or SEND LIGHT
+    const L = code === 'ArrowLeft' || code === 'KeyA', R = code === 'ArrowRight' || code === 'KeyD';
+    if (code === 'ArrowUp' || code === 'KeyW') C.sel = Math.max(0, C.sel - 1); else if (code === 'ArrowDown' || code === 'KeyS') C.sel = Math.min(2, C.sel + 1);
+    else if ((L || R) && C.sel < 2) { lessonAct([C.sel ? 'tx' : 'optic', R ? 1 : -1]); return; }
+    else if (code === 'Space' || code === 'Enter') { if (C.sel === 2) lessonAct('send'); else C.sel++; }
+    else return;
+    drawConsole(); return;
+  }
   if (C.id === 'splice') {   // (v22.5) rows: ↑ ↓ a strand, ◀ ▶ its partner, Enter the splicer; the splicer: arrows move the core, Enter fuses
     const L = code === 'ArrowLeft' || code === 'KeyA', R = code === 'ArrowRight' || code === 'KeyD', U = code === 'ArrowUp' || code === 'KeyW', D = code === 'ArrowDown' || code === 'KeyS', go = code === 'Space' || code === 'Enter';
     if (C.mode === 'align') { if (L || R) lessonAct(['x', R ? 1 : -1]); else if (U || D) lessonAct(['y', D ? 1 : -1]); else if (go) lessonAct('fuse'); return; }
@@ -7622,6 +7638,27 @@ function drawInductionPanel(g, cv) {
     g.fillStyle = good ? '#39ff9c' : C.core ? '#ffb23e' : '#4a5a80'; g.fillText(C.core ? `${Math.round(v)} V` : '— V', 392, y + 1);
   });
   if (C.flash && performance.now() - C.flash < 240) { g.fillStyle = 'rgba(255,240,255,.85)'; g.fillRect(0, 0, cv.width, cv.height); }
+}
+// (v22.6) the optics page: the loss as a sum, the far receiver, the optic, the far tube and its tag, TX and RX
+const BUD = { opticY: 232, tubeY: 290, txY: 344, send: { x: 124, y: 386, w: 200, h: 44 }, l: 60, r: 388 };
+const dbm = v => `${v < 0 ? '−' : '+'}${(Math.abs(v) / 100).toFixed(1)} dBm`, dB = v => `${(v / 100).toFixed(2)} dB`;
+function drawBudgetPanel(g, cv) {
+  const C = consoleUI, P = C.puzzle, L = P.loss, I = BUD, row = (y, a, b, c, col = '#e6fdff') => { g.textAlign = 'left'; g.fillStyle = '#7f8db8'; g.fillText(a, 14, y); g.fillStyle = col; g.fillText(b, 130, y); g.textAlign = 'right'; g.fillText(c, 434, y); g.textAlign = 'center'; };
+  g.font = '600 12px ui-monospace, monospace'; g.fillStyle = '#19f3ff'; g.fillText(`PORT MERIDIAN → ${String(P.next || 'THE NEXT CITY').toUpperCase()} · ${L.km.toFixed(1)} KM OF FIBER`, 224, 18);
+  row(46, 'FIBER', `${L.km.toFixed(1)} km × 0.35 dB/km`, dB(L.fiber)); row(66, 'SPLICES', `${L.splices} × 0.10 dB (ends, reel joints)`, dB(L.splice)); row(86, 'CONNECTORS', `2 × 0.50 dB`, dB(L.connector));
+  g.strokeStyle = 'rgba(25,243,255,.3)'; g.beginPath(); g.moveTo(14, 98); g.lineTo(434, 98); g.stroke(); row(112, 'TOTAL LOSS', '', dB(L.total), '#ffb23e');
+  g.fillStyle = '#0d1020'; g.strokeStyle = '#8ab4ff'; g.lineWidth = 1.5; g.beginPath(); g.roundRect(14, 132, 420, 62, 6); g.fill(); g.stroke();
+  g.fillStyle = '#8ab4ff'; g.fillText(`FAR RECEIVER · SENSITIVITY ${dbm(P.sens)} · OVERLOAD ${dbm(P.over)}`, 224, 152);
+  g.fillStyle = '#9fb2c8'; g.fillText(`BAUD: AT LEAST ${dbm(P.sens + P.margin)} MUST ARRIVE (3 dB TO SPARE)`, 224, 176);
+  const arrows = (y, sel, text, col = '#e6fdff') => { g.strokeStyle = sel ? '#ff2bd6' : 'rgba(25,243,255,.3)'; g.lineWidth = sel ? 3 : 1.5; g.fillStyle = '#0d1020'; g.beginPath(); g.roundRect(I.l - 34, y - 20, I.r - I.l + 68, 40, 6); g.fill(); g.stroke(); g.fillStyle = sel ? '#19f3ff' : '#4a5a80'; g.fillText('◀', I.l - 18, y + 1); g.fillText('▶', I.r + 18, y + 1); g.fillStyle = col; g.fillText(text, 224, y + 1); };
+  g.font = '600 13px ui-monospace, monospace';
+  arrows(I.opticY, C.sel === 0, `${P.optics[C.optic]} · LAUNCH ${dbm(P.launch[C.optic])}`);
+  g.font = '600 10px ui-monospace, monospace'; g.fillStyle = '#7f8db8'; g.textAlign = 'left'; g.fillText(`FAR TUBE, BY PLACE · THE FAR TAG SAYS: RX ON #${P.rxPlace}`, 14, I.tubeY - 20); g.textAlign = 'center';
+  P.far.forEach((c, k) => { const x = 14 + k * 36; g.fillStyle = FIBER_COLOURS[c][1]; g.fillRect(x, I.tubeY - 8, 30, 14); g.strokeStyle = k + 1 === P.rxPlace ? '#ff2bd6' : '#5a6788'; g.lineWidth = k + 1 === P.rxPlace ? 2 : 1; g.strokeRect(x + .5, I.tubeY - 7.5, 29, 13); g.fillStyle = '#9fb2c8'; g.fillText(String(k + 1), x + 15, I.tubeY + 16); });
+  g.font = '600 13px ui-monospace, monospace';
+  arrows(I.txY, C.sel === 1, `TX → ${FIBER_COLOURS[C.tx][0]} · RX → ${FIBER_COLOURS[1 - C.tx][0]}`);
+  const S = I.send, on = C.sel === 2; g.fillStyle = on ? '#19f3ff' : '#123a48'; g.strokeStyle = '#19f3ff'; g.lineWidth = 1.5; g.beginPath(); g.roundRect(S.x, S.y, S.w, S.h, 8); g.fill(); g.stroke();
+  g.fillStyle = on ? '#04050c' : '#e6fdff'; g.font = '700 15px ui-monospace, monospace'; g.fillText('SEND LIGHT', S.x + S.w / 2, S.y + S.h / 2 + 1);
 }
 // (v22.5) the splice tray's layout, shared by the drawing and the pointer
 const SPL = { rowY: i => 56 + i * 36, chip: 22, nearX: 14, lArrow: 150, farX: 166, rArrow: 268, lossX: 360, tubeY: 284, pane: [{ x: 14, y: 322, w: 136, h: 112 }, { x: 160, y: 322, w: 136, h: 112 }], fuse: { x: 312, y: 352, w: 122, h: 52 } };
@@ -7683,6 +7720,7 @@ function drawLessonPanel(g, cv) {
   g.font = '600 15px ui-monospace, monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
   if (C.id === 'short') return drawShortPanel(g, cv);
   if (C.id === 'splice') return drawSplicePanel(g, cv);
+  if (C.id === 'budget') return drawBudgetPanel(g, cv);
   if (C.id === 'induction') return drawInductionPanel(g, cv);
   if (C.id === 'continuity') {
     for (let k = 0; k < TERMINALS - 1; k++) {   // the links all look the same: only the tester tells
@@ -7752,7 +7790,7 @@ function drawConsole() {
     g.clearRect(0, 0, cv.width, cv.height); g.fillStyle = '#04050c'; g.fillRect(0, 0, cv.width, cv.height);
     drawLessonPanel(g, cv);
     const feed = $('consoleFeed'), ok = C.done; feed.classList.toggle('live', !!ok);
-    feed.textContent = ok ? (C.id === 'short' ? (C.trip === 'civic' ? 'CIVIC BREAKER TRIPPED · CITY HALL IS DARK' : 'FENCE BREAKER TRIPPED · THE FENCE IS DEAD') : C.id === 'induction' ? 'TAPS SET · EVERY WINDING ON ITS VOLTAGE' : C.id === 'splice' ? 'NEAR END SPLICED · SIX STRANDS UNDER 0.07 dB' : C.id === 'continuity' ? 'LINK REPLACED · FEEDER CONTINUOUS' : 'LOAD SHARED · ALL BREAKERS IN RATING') : C.awaiting ? 'VERIFYING…' : C.fault || (C.id === 'short' ? 'FENCE LIVE · PICK A POINT, THEN SHORT IT' : C.id === 'induction' ? (C.core ? 'CORE CLOSED · CHECK THE METERS' : 'CORE OPEN · SET THE TAPS') : C.id === 'continuity' ? 'FEEDER OPEN' : C.id === 'splice' ? `${C.loss.filter((x, j) => x !== null && x <= C.puzzle.limit && C.pair[j] >= 0 && C.puzzle.far[C.pair[j]] === j).length} OF 6 SPLICED · ${C.mode === 'align' ? 'LINE THE CORES UP, THEN FUSE' : 'PICK EACH STRAND\'S PARTNER'}` : 'OVERLOAD');
+    feed.textContent = ok ? (C.id === 'short' ? (C.trip === 'civic' ? 'CIVIC BREAKER TRIPPED · CITY HALL IS DARK' : 'FENCE BREAKER TRIPPED · THE FENCE IS DEAD') : C.id === 'induction' ? 'TAPS SET · EVERY WINDING ON ITS VOLTAGE' : C.id === 'splice' ? 'NEAR END SPLICED · SIX STRANDS UNDER 0.07 dB' : C.id === 'budget' ? 'LIGHT SENT · NOTHING COMES BACK YET' : C.id === 'continuity' ? 'LINK REPLACED · FEEDER CONTINUOUS' : 'LOAD SHARED · ALL BREAKERS IN RATING') : C.awaiting ? 'VERIFYING…' : C.fault || (C.id === 'short' ? 'FENCE LIVE · PICK A POINT, THEN SHORT IT' : C.id === 'induction' ? (C.core ? 'CORE CLOSED · CHECK THE METERS' : 'CORE OPEN · SET THE TAPS') : C.id === 'continuity' ? 'FEEDER OPEN' : C.id === 'budget' ? 'PICK THE OPTIC AND THE TX STRAND · THEN SEND LIGHT' : C.id === 'splice' ? `${C.loss.filter((x, j) => x !== null && x <= C.puzzle.limit && C.pair[j] >= 0 && C.puzzle.far[C.pair[j]] === j).length} OF 6 SPLICED · ${C.mode === 'align' ? 'LINE THE CORES UP, THEN FUSE' : 'PICK EACH STRAND\'S PARTNER'}` : 'OVERLOAD');
     return;
   }
   const cv = $('consoleCanvas'), g = cv.getContext('2d'), P = C.puzzle, n = P.size, T = CON_TILE;
@@ -7783,6 +7821,13 @@ $('consoleCanvas').addEventListener('pointerdown', e => {
     if (C.id === 'short') {   // (v22.3)
       const B = SHORT_UI.btn; if (x >= B.x && x <= B.x + B.w && y >= B.y && y <= B.y + B.h) { if (!C.awaiting && !C.done) lessonAct('short'); return; }
       for (let k = 0; k < C.puzzle.points.length; k++) if (Math.abs(y - SHORT_UI.y(k)) < 18 && x < 420) { if (!C.awaiting && !C.done) lessonAct(k); return; }
+      return;
+    }
+    if (C.id === 'budget') {   // (v22.6)
+      if (C.awaiting || C.done) return;
+      const B = BUD, S = B.send;
+      if (x >= S.x && x <= S.x + S.w && y >= S.y && y <= S.y + S.h) { lessonAct('send'); return; }
+      for (const [ry, kind] of [[B.opticY, 'optic'], [B.txY, 'tx']]) if (Math.abs(y - ry) < 20 && x > B.l - 36 && x < B.r + 36) { lessonAct([kind, x < 224 ? -1 : 1]); return; }
       return;
     }
     if (C.id === 'splice') {   // (v22.5)

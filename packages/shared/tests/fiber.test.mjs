@@ -79,7 +79,7 @@ test('chapter 2, lesson 2.1: Harold calls, Baud at the exchange, into the back r
   // away from the rack, refused
   P.ix = R.x + 300; assert.equal(sim.consoleSolve(1, 'splice', a), false); P.ix = R.x;
   assert.equal(sim.consoleSolve(1, 'splice', a), true);
-  st = sim.statusFor(1); assert.equal(st.campaign.mission, 'splice-done'); assert.equal(st.campaign.open, true);
+  st = sim.statusFor(1); assert.equal(st.campaign.mission, 'splice-done'); assert.equal(st.campaign.open, false, '(v22.6) Baud calls from here');
   assert.ok(sim.campaign.flags.includes('near-spliced')); assert.match(last(out, 'toast').text, /NEAR END SPLICED/);
   // the rack afterwards
   sim.interact(1); assert.match(last(out, 'toast').text, /near end is spliced/);

@@ -217,10 +217,27 @@ export const MISSIONS = {
     done: { flags: ['near-spliced'], toast: 'NEAR END SPLICED · Six strands, every one under Baud\'s limit. Next, the light has to reach the next city.' },
     next: 'splice-done'
   },
-  // Nothing in the world completes it yet: lesson 2.2 (the budget) is the next release.
+  // (v22.6) lesson 2.2, Budget: Baud calls; back at the rack, the optic for the cable's length and the polarity
   'splice-done': {
     chapter: 2, title: 'LESSON 2.2 · BUDGET',
     brief: 'The near end is spliced. Baud is working out what it takes to send light all the way to the next city.',
+    hint: 'Baud will call.',
+    scene: 'baud-call-budget', call: 30,
+    done: { toast: 'LESSON 2.2 · Back to the carrier rack. Pick the optic for the cable\'s length, patch TX and RX, and send light.' },
+    next: 'budget'
+  },
+  'budget': {
+    chapter: 2, title: 'LESSON 2.2 · BUDGET',
+    brief: 'The cable to {nextcity} is {cablekm} km. Work out its loss, pick the optic that lands inside the far receiver\'s window with Baud\'s 3 dB margin, and put TX on the strand the far tag names.',
+    hint: 'Go back to the carrier rack in the telephone exchange at {exchange}.',
+    console: 'budget',
+    done: { flags: ['light-sent'], toast: 'LIGHT SENT · It leaves Port Meridian at the right strength on the right strand, and nothing comes back. The far end is still cut.' },
+    next: 'budget-done'
+  },
+  // Nothing in the world completes it yet: lesson 2.3 (the far end) is the next release.
+  'budget-done': {
+    chapter: 2, title: 'LESSON 2.3 · FAR END',
+    brief: 'The light leaves Port Meridian and nothing answers. The far end is in {nextcity}, and the operator holds its exchange. Baud is getting ready.',
     hint: 'Baud will call.',
     open: true
   }

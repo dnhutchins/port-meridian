@@ -415,3 +415,62 @@ export function spliceCheck(P, a) {
   }
   return true;
 }
+
+// ---- (v22.6) chapter 2: the next city, and how long the fiber to it is. The nearest city outside the spawn metro,
+// measured along the roads: a shortest path over the lattice of towns, each step the trunk highway between two
+// neighbours (world.js highway(i, j, dir): from (i, j)'s east or south gate to the neighbour's west or north gate).
+// Worked out from the seed alone: towns and trunks are computed on demand, whatever has been built.
+let NEXT = null;
+const plen = pts => { let s = 0; for (let k = 1; k < pts.length; k++) s += Math.hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y); return s; };
+const townAt = (i, j) => W.settlementsNear({ x: i * W.SET_CELL - 1, y: j * W.SET_CELL - 1, w: 2, h: 2 }).find(S => S.key === `S:${i}:${j}`) || null;
+function trunk(i, j, dir) { const k = `H:${i}:${j}:${dir}`; return W.highwaysNear({ x: i * W.SET_CELL, y: j * W.SET_CELL, w: W.SET_CELL, h: W.SET_CELL }).find(h => h.key === k) || null; }
+export function nextCity() {
+  const seed = W.worldSeed(); if (NEXT && NEXT.seed === seed) return NEXT;
+  const home = townAt(0, 0), mk = home && home.metro && home.metro.key, X = W.exchangeSite(), start = X ? W.doorPost(X) : { x: 0, y: 0 };
+  const best = new Map([['0:0', { d: 0, at: start, prev: null }]]), open = ['0:0'], LIM = 6;
+  let found = null;
+  while (open.length) {
+    open.sort((a, b) => best.get(a).d - best.get(b).d || (a < b ? -1 : 1)); const k = open.shift(), B = best.get(k), [i, j] = k.split(':').map(Number), S = townAt(i, j);
+    if (S && k !== '0:0' && S.kind === 'city' && !(mk && S.metro && S.metro.key === mk)) { found = { k, S }; break; }
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const ni = i + di, nj = j + dj; if (Math.abs(ni) > LIM || Math.abs(nj) > LIM) continue;
+      const H = trunk(Math.min(i, ni), Math.min(j, nj), dj ? 1 : 0); if (!H || !H.pts || H.pts.length < 2) continue;
+      const fwd = di > 0 || dj > 0, a = fwd ? H.pts[0] : H.pts[H.pts.length - 1], b = fwd ? H.pts[H.pts.length - 1] : H.pts[0];
+      const d = B.d + Math.hypot(a.x - B.at.x, a.y - B.at.y) + plen(H.pts), nk = ni + ':' + nj;
+      if (d < (best.get(nk)?.d ?? Infinity)) { if (!best.has(nk)) open.push(nk); best.set(nk, { d, at: b, prev: k }); }
+    }
+  }
+  if (!found) return (NEXT = { seed, name: null, len: 0 });
+  const E = best.get(found.k), mid = { x: found.S.box.x + found.S.box.w / 2, y: found.S.box.y + found.S.box.h / 2 };
+  const len = E.d + Math.hypot(mid.x - E.at.x, mid.y - E.at.y), path = []; for (let k = found.k; k; k = best.get(k).prev) path.unshift(k);
+  return (NEXT = { seed, key: found.S.key, name: found.S.name, x: mid.x, y: mid.y, len, km: Math.round(len / 1000) / 10, path });
+}
+export const titleCase = s => String(s || '').toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase());
+
+// ---- (v22.6) lesson 2.2, *Budget*: the loss over the cable (dB in hundredths), three optics, the far receiver's
+// window; and polarity: the far tag names the receiver's place in the far tube (lesson 2.1's), TX goes to that colour.
+export const FIBER_DB_KM = 35, SPLICE_DB = 10, CONNECTOR_DB = 50, REEL_KM = 2, MARGIN_DB = 300;
+export const OPTICS = ['SR · SHORT REACH', 'LR · LONG REACH', 'ER · EXTENDED REACH'];
+export function linkLoss(km) {
+  const splices = 2 + Math.max(0, Math.ceil(km / REEL_KM) - 1), fiber = Math.round(km * FIBER_DB_KM);
+  return { km, fiber, splices, splice: splices * SPLICE_DB, connectors: 2, connector: 2 * CONNECTOR_DB, total: fiber + splices * SPLICE_DB + 2 * CONNECTOR_DB };
+}
+export function budgetPuzzle(seed, key = 'budget') {
+  const r = rngOf(seed, key + '|optics-v1'), N = nextCity(), loss = linkLoss(N.km || 3);
+  const sens = -1400 + 100 * Math.floor(r() * 4), over = sens + 900, lo = sens + MARGIN_DB;   // the far receiver; Baud's window: [lo, over]
+  const right = Math.floor(r() * 3);
+  let launch = null;
+  for (let t = 0; t < 40 && !launch; t++) {
+    const got = lo + 100 + Math.floor(r() * 5) * 50, L0 = Math.round((got + loss.total) / 50) * 50;   // what the right optic delivers: 1 to 3 dB inside the window
+    const L = [0, 1, 2].map(k => L0 + (k - right) * 800), rx = L.map(x => x - loss.total);
+    if (rx.filter(x => x >= lo + 50 && x <= over - 50).length === 1 && rx[right] >= lo + 50 && rx[right] <= over - 50 && rx.every((x, k) => k === right || x < lo - 50 || x > over + 50)) launch = L;
+  }
+  const far = splicePuzzle(seed).far, rxColour = Math.floor(r() * 2);   // the working pair: blue (0) and orange (1)
+  return { next: N.name, loss, sens, over, margin: MARGIN_DB, launch, optics: OPTICS, right, far, rxPlace: far.indexOf(rxColour) + 1, rxColour };
+}
+// the answer: [optic, the strand on TX (0 blue, 1 orange)] → 'ok', 'weak', 'blind', 'polarity' or null
+export function budgetCheck(P, a) {
+  if (!P || !P.launch || !Array.isArray(a) || a.length !== 2 || !a.every(Number.isInteger) || a[0] < 0 || a[0] > 2 || a[1] < 0 || a[1] > 1) return null;
+  const rx = P.launch[a[0]] - P.loss.total;
+  return rx < P.sens + P.margin ? 'weak' : rx > P.over ? 'blind' : a[1] !== P.rxColour ? 'polarity' : 'ok';
+}

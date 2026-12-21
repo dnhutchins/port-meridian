@@ -89,3 +89,70 @@ Like chapter 1, one lesson per release:
 - **Protocol 50:** the `splice` console and the summary's chapter.
 - **The clue:** Baud's last line mentions a lit pair in the rack that is neither the Society's nor the city's. Nothing else yet.
 - **Checked:** `fiber.test.mjs` (4 tests): the exchange in four seeds, the puzzle over 400 seeds, the whole lesson in the sim, and the relay unchanged. `campaign.test` holds every mission's `next` to exist, with only the last open. A headless page on this machine's Intel GPU ran 16 checks, all passed. That run found a real bug, now fixed: after a wrong colour the arrows still moved the core.
+
+## Lesson 2.2, *Budget* (v22.6): proposal
+
+After the splice, light has to reach the next city: enough to be heard there, not so much it blinds the receiver. Then it has to go down the right strand.
+
+### Flow
+
+1. `splice-done` becomes a call: about 30 s after the splice, Baud calls on the commlink. The cut's near end is done, but there are three optics in the drawer, and only one is right for a cable this long. Baud names the next city.
+2. `budget`: back at the same carrier rack (the panel is a second page of the rack). Pick the optic, patch transmit and receive, and SEND LIGHT.
+3. The light leaves, and nothing comes back: the far end is still cut. Baud: "Then we go to {nextcity}." The mission after is the open stub for lesson 2.3.
+
+### The next city and the cable's length
+
+- `nextCity()` in lessons.js: the nearest city outside the spawn metro, measured along the roads: a shortest path over the world's lattice of towns, where each step is the trunk highway between two neighbouring towns. It is worked out from the seed alone (highways and towns are computed lazily), so it doesn't depend on what has been built.
+- The cable's length is that route's length: the exchange to the town's gate, the highways' own lengths, through any town on the way (gate to gate), and the far town's gate to its middle. Measured over 8 seeds: 2.8 to 6.3 km (Beacon Bay, 3.3 km, for `harbor-falcon-42`).
+
+### The panel
+
+- **The budget**, shown as a sum to fill in:
+  - the length × 0.35 dB/km;
+  - splices × 0.1 dB: the cable comes on 2 km reels, so one splice per joint between reels, plus the two ends;
+  - connectors: 2 × 0.5 dB.
+
+  The panel shows each part's figure as you pick, and the total.
+- **Three optics** (generic, no brands): short, long and extended reach, each with a launch power. The far receiver works between a sensitivity and an overload level; Baud wants 3 dB of margin over the sensitivity.
+  - The received power is the launch power minus the loss, and exactly one optic lands inside the window.
+  - The weakest doesn't reach. The strongest overloads the receiver: Baud's line is "you'll blind it".
+  - The numbers come from the seed, arranged so the window holds exactly one optic.
+- **Polarity:** the near end has a TX port and an RX port, and blue and orange are the working pair. The far side's tag (it was re-terminated) says which place in its tube the receiver is on, "RX ON #5". You look up that place's colour in the far tube you saw in lesson 2.1 (the panel shows the tube again). Then TX goes to that colour and RX to the other strand of the pair.
+- The answer is [optic, the strand on TX]; the sim checks it. A wrong answer is explained without giving the right one: too weak, blinded, or the light going into the far side's transmitter.
+
+### Tests
+
+- `nextCity` over many seeds: never in the spawn metro; the same each time; a route length within a sane range.
+- The puzzle over 400 seeds: one right optic, never at the window's edge; the polarity right.
+- The flow in the sim, and the panel in a browser.
+
+### Open questions
+
+1. **The cable's length:** along the roads, as above (recommended). Or the straight line between the two towns, simpler but less true.
+2. **The polarity clue:** the far tag names the receiver's place in the far tube, so lesson 2.1's tube matters (recommended). Or the tag simply names the colour.
+3. **How the lesson starts:** Baud calls you back to the rack (recommended). Or Baud waits in the rack room in person (people inside buildings would be new work).
+
+### Decisions (2026-12-21)
+
+1. **Cable length:** along the roads.
+2. **Polarity clue:** the far tag names the receiver's place in the far tube.
+3. **Start:** Baud calls you back to the rack.
+
+### As built (v22.6)
+
+- `splice-done` is now Baud's call (`baud-call-budget`, 30 s, outside: a call never comes while you are indoors), then `budget` (console `budget` at the same rack; flag `light-sent`), then `budget-done`, the open stub for lesson 2.3.
+- `nextCity()` in lessons.js: a shortest path (lowest total length) over the town lattice from the exchange's door. The steps are the trunk highways (`highwaysNear`, key `H:i:j:dir`); it is free to cross a town between its gates and ends at the far town's middle. `km` is rounded to 0.1. It gives Beacon Bay, 3.6 km, for `harbor-falcon-42`.
+- `linkLoss(km)`: 0.35 dB/km, a splice at each end and one per 2 km reel joint at 0.1 dB, two connectors at 0.5 dB. `budgetPuzzle`:
+  - the receiver's sensitivity is −14 to −11 dBm and its overload 9 dB above that; Baud's floor is 3 dB over the sensitivity;
+  - the three optics' launch powers are 8 dB apart, and the right one arrives 1 to 3 dB inside the window (never within 0.5 dB of an edge).
+  `budgetCheck` gives 'ok', 'weak', 'blind' or 'polarity'.
+- Polarity: blue and orange are the working pair; the far tag names the receiver's place in lesson 2.1's far tube (`rxPlace`).
+- The rack now opens whichever of its lessons is current (`consoleNear` returns 'rack'; `RACK_LESSONS`).
+- New fill-ins for missions and dialogue: `{nextcity}` (title case) and `{cablekm}`.
+- Protocol 51 (the `budget` console). Generator unchanged (37).
+- Checked: `budget.test.mjs` (3 tests):
+  - the next city on six seeds: never in the spawn metro, the same whatever has been built;
+  - 450 puzzles: the loss adds up, one optic, never on an edge, the tag's place;
+  - the whole lesson in the sim, every wrong answer explained.
+
+  A headless page ran 7 checks, all passed.
