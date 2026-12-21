@@ -71,3 +71,10 @@ Like chapter 1, one lesson per release:
 2. **The panels:** the three above: the splice tray, the budget with polarity, the far end (recommended). Or simpler: the splice tray only, in both exchanges.
 3. **The far exchange:** held by the operator, with a fight (recommended). Or no fight in chapter 2 (get in by a puzzle, like the fence). Or a fight plus a field break: a third splice by the road, found from a light-trace reading.
 4. **Which city:** the nearest separate city, 3 to 8 km by road (recommended). Or a far city on the interstate, tens of km away, a proper flight.
+
+## Decisions (2026-12-21)
+
+1. **Teacher:** Baud, a new Electron.
+2. **Panels:** all three: the splice tray (2.1), the budget with polarity (2.2), the far end (2.3).
+3. **The far exchange:** held by the operator, with a fight.
+4. **The next city:** the nearest city outside Port Meridian's metro, by road.
