@@ -115,3 +115,14 @@ The player gets a deck and goes into the network itself, along the route that 3.
 2. **The terminal:** commands picked from lists, with typing (completed from the same lists) on a keyboard.
 3. **The last lesson:** a fight at the switching centre's yard, then the firewall rule.
 4. **The ending:** the plant is running and most of its output goes to ANNEX, which has no place yet. `plot` stays server-side and `plot.found` stays false.
+
+## As built (v22.8): Harold's call, Shannon, the terminal, lesson 3.1
+
+- **Missions:** `link-done` is Harold's call (`harold-call-8`, 40 s), then `shannon` (`meetAt: 'exchange'`, `shannon-address`), then `address` (console `address` at the rack, through `RACK_LESSONS`; flag `addressed`), then `address-done`, the open stub for lesson 3.2.
+- **The puzzle:** `addressPuzzle`, `addressCheck` and `addressSolve` (one valid plan, for the tests) in `packages/shared/src/systems.js`. The block is 10.x.y.0/24, and the city's old /27 is at a seeded slot. The answer is [prefix, start, gateway] per site, as offsets in the block. Any plan that keeps the rules passes: oversized subnets are allowed if everything still fits, as the proposal said. Over 400 seeds every puzzle has a plan.
+- **The terminal:** `apps/client/src/terminal.js` holds the logic only (tokens, suggestions, commands, the answer), with no DOM. `drawTerminal` in game.js draws it.
+  - The output is word-wrapped, and suggestion rows carry a note: a prefix's size and usable count, a network's range and whether it is over the city's range or another site.
+  - The terminal refuses a misaligned network and a gateway on a subnet's own name or broadcast address. The sim's 'align' check stays as a guard.
+  - Typing reaches it before the game's keys (`termKeyDown` in the keydown handler). The pad goes through `lessonKey`, touch through the canvas.
+- **Protocol 53.** Generator 37 is unchanged: no world changes in this lesson.
+- **Deviation:** the design listed the terminal's pages per lesson. In 3.1 the plan page is always shown above the output, not a separate page.

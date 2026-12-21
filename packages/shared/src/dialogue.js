@@ -20,6 +20,8 @@ export const SPEAKERS = {
   joule: { name: 'JOULE', tag: 'ELECTRON', glyph: 'J', color: '#ffd84a' },
   baud: { name: 'BAUD', tag: 'ELECTRON', glyph: 'B', color: '#c58cff' },   // (v22.5) chapter 2's teacher
   'baud-radio': { name: 'BAUD', tag: 'ON THE COMMLINK', glyph: '≈', color: '#c58cff' },   // (v22.6)
+  shannon: { name: 'SHANNON', tag: 'ELECTRON', glyph: 'S', color: '#5ce0c6' },   // (v22.8) chapter 3's teacher
+  'shannon-radio': { name: 'SHANNON', tag: 'ON THE COMMLINK', glyph: '≈', color: '#5ce0c6' },
   sys: { name: '', tag: '', glyph: '', color: '#7f8db8' }
 };
 
@@ -317,6 +319,33 @@ export const DIALOGUES = {
         ]
       },
       h4: { who: 'harold-radio', text: 'Not on an open channel. Come home. We have work to do.' }
+    }
+  },
+  // (v22.8) chapter 3, lesson 3.1
+  'harold-call-8': {
+    start: 'h0', radio: true,
+    nodes: {
+      h0: { who: 'harold-radio', text: '{callsign}, Harold. Closed channel. Baud is staying in {nextcity} to keep the far end lit.', next: 'h1' },
+      h1: { who: 'harold-radio', text: 'A lit fibre is a road with nothing on it yet. Ours needs addresses before anything can talk over it, and that carrier on the other pair is already talking.', next: 'h2' },
+      h2: { who: 'harold-radio', text: 'Shannon ran the city\'s network until the corporation took City Hall and walked everyone out. Shannon is one of us now. Meet at the exchange, {exchange}.' }
+    }
+  },
+  'shannon-address': {
+    start: 's0',
+    nodes: {
+      s0: { who: 'shannon', text: 'You\'re {callsign}. You fixed the power, then the glass. This part is the bit that runs on top: who is who on the wire.', next: 's1' },
+      s1: { who: 'shannon', text: 'Every machine on a network has an address. Ours come from one block, 256 of them, written like 10.4.7.0/24. The /24 says the first 24 bits are the block. The last 8 are ours to hand out.', next: 's2' },
+      s2: {
+        who: 'shannon', text: 'We cut the block into subnets, one per site. A /25 is half of it, 128 addresses. A /26 is 64, a /27 is 32, down to a /30, which is 4.',
+        choices: [
+          { t: 'Why not give everyone 128?', next: 's3' },
+          { t: 'How many can I use in each?', next: 's4' }
+        ]
+      },
+      s3: { who: 'shannon', text: 'Because there are only 256, and the city\'s old range is still in the middle of ours. Its machines still answer. Put anything on top of it and both go deaf.', next: 's4' },
+      s4: { who: 'shannon', text: 'Two in every subnet are taken: the first is the subnet\'s own name, the last is for shouting at everyone. A /26 holds 62 machines, not 64. And a subnet has to start on a multiple of its own size.', next: 's5' },
+      s5: { who: 'shannon', text: 'Each site gets a gateway, its way out: the first address you can use. The link between the cities only has two ends, so it gets a /30.', next: 's6' },
+      s6: { who: 'shannon', text: 'I\'ve put a terminal on the rack. Type, or pick from the list. When the plan is right, commit it. Then I want to listen to that other carrier.' }
     }
   }
 };

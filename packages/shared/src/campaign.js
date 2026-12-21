@@ -275,11 +275,37 @@ export const MISSIONS = {
     done: { toast: 'CHAPTER 2 COMPLETE · Two cities back on the same light. Something else was on it first.' },
     next: 'link-done'
   },
-  // Nothing in the world completes it yet: chapter 3 (systems & software) is the next release.
+  // (v22.8) Chapter 3, lesson 3.1, Address: Harold calls you home and names Shannon; Shannon meets you at the exchange;
+  // the Society's network is addressed at the rack's terminal
   'link-done': {
-    chapter: 3, title: 'CHAPTER 3 · SYSTEMS & SOFTWARE',
-    brief: 'Power and links are back between two cities. Next: what runs over them, and whose the second carrier is.',
-    hint: 'Harold will be in touch.',
+    chapter: 3, title: 'LESSON 3.1 · ADDRESS',
+    brief: 'Power and links are back between two cities. Next: what runs over them, and whose the second carrier is. Harold will call.',
+    hint: 'Head back to Port Meridian. Harold will call.',
+    scene: 'harold-call-8', call: 40,
+    done: { toast: 'LESSON 3.1 · Shannon is waiting outside the telephone exchange.' },
+    next: 'shannon'
+  },
+  'shannon': {
+    chapter: 3, title: 'LESSON 3.1 · ADDRESS',
+    brief: 'Shannon, who ran the city\'s network until the corporation came, is waiting outside the telephone exchange, {exchange}.',
+    hint: 'Go to the telephone exchange at {exchange} and talk to Shannon.',
+    scene: 'shannon-address', meet: 'shannon', meetAt: 'exchange',
+    done: { toast: 'LESSON 3.1 · The rack has a terminal now. Give every site a subnet that holds it and a gateway, clear of the city\'s old range.' },
+    next: 'address'
+  },
+  'address': {
+    chapter: 3, title: 'LESSON 3.1 · ADDRESS',
+    brief: 'The link is lit, but nothing on it can talk. At the rack\'s terminal, carve the Society\'s block into four subnets: Harold\'s place, the exchange, the cell in {nextcity}, and the link. Each must hold its hosts, start on its own size, stay off the city\'s old range, and have its gateway on its first address.',
+    hint: 'Go back to the carrier rack in the telephone exchange at {exchange} and use the terminal.',
+    console: 'address',
+    done: { flags: ['addressed'], toast: 'NETWORK UP · Harold\'s place, the exchange and the far cell answer each other. And the second carrier keeps talking on the pair beside yours.' },
+    next: 'address-done'
+  },
+  // Nothing in the world completes it yet: lesson 3.2 (route) is the next release.
+  'address-done': {
+    chapter: 3, title: 'LESSON 3.2 · ROUTE',
+    brief: 'The Society\'s network is up. Shannon wants a look at what the second carrier is saying.',
+    hint: 'Shannon will be in touch.',
     open: true
   }
 };

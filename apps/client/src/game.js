@@ -15,7 +15,9 @@ import { ISO_H, IN } from '@port-meridian/shared/interiors';
 import { CONSOLE_REACH } from '@port-meridian/shared/campaign';
 import { SPEAKERS } from '@port-meridian/shared/dialogue';
 import { createRelayPuzzle, rotateRelayTile, relayCircuitComplete, relayPoweredCells } from '@port-meridian/shared/relayPuzzle';
-import { streetName, lessonSites, cableDistance, continuityPuzzle, probeContinuity, loadPuzzle, breakerAmps, loadCheck, TERMINALS, inductionPuzzle, windingVolts, TAPS, shortPuzzle, splicePuzzle, spliceLoss, FIBER_COLOURS, SPLICE_N, SPLICE_REACH, budgetPuzzle, farSites, farSplicePuzzle } from '@port-meridian/shared/lessons';
+import { streetName, lessonSites, cableDistance, continuityPuzzle, probeContinuity, loadPuzzle, breakerAmps, loadCheck, TERMINALS, inductionPuzzle, windingVolts, TAPS, shortPuzzle, splicePuzzle, spliceLoss, FIBER_COLOURS, SPLICE_N, SPLICE_REACH, budgetPuzzle, farSites, farSplicePuzzle, nextCity, titleCase } from '@port-meridian/shared/lessons';
+import { addressPuzzle, ADDR_SITES, subnetSize, dotted } from '@port-meridian/shared/systems';
+import { createTerminal, termSuggest, termAccept, termBack, termType, termErase, termRun, termComplete, termTokens, TERM_PROMPT } from './terminal.js';
 import { PROP_SPEC, vehiclePropContacts, vehicleHitProp, footPropContacts, makeKnock, propPose, FENCE_SPEC, vehicleFenceContacts, vehicleHitFence, makeFenceBreak, fenceFall } from '@port-meridian/shared/props';
 import { weatherAt, fixedWeather, lightningAt, flashLevel, WEATHER_KINDS } from '@port-meridian/shared/weather';
 import { GAME_VERSION, dailySeed, normalizeCitySeed } from '@port-meridian/shared';
@@ -6554,7 +6556,7 @@ function updateHUD(dt) {
     setText('vehSub', eHold ? `HOLD E · BAILING OUT ${bar}` : v.air ? `AIRBORNE · ${(v.airT || 0).toFixed(1)}s` : (v.type === 'interceptor' ? (planeHeight(v) < W.AIR_SPEC.interceptor.low.h ? 'WARP FIELD FURLED · BELOW 200M' : 'WARP FIELD OPEN') : W.specOf(v).class) + (isAir(v.type) ? ` · ALT ${Math.round(v.alt * WORLD_TO_METERS)}M` + (W.WINGS.has(v.type) ? ` · THR ${Math.round((v.thr || 0) * 100)}%` : '') : ` · ENGINE ${Math.round(clamp(1 - v.damage, 0, 1) * 100)}% · BODY ${Math.round(clamp(1 - (v.body || 0), 0, 1) * 100)}%`));
   } else if (me.inside && me.inside.I) {   // (v20.0) inside: what's here, and what E does
     const I = me.inside.I, out = W.atExit(I, me.ix, me.iy), cab = I.utilityCloset && Math.hypot(me.ix - I.utilityCloset.interaction.x, me.iy - I.utilityCloset.interaction.y) <= CONSOLE_REACH;
-    setText('vehName', I.utilityCloset && I.utilityCloset.carrier ? 'EXCHANGE' : I.label); setText('vehSub', cab ? (I.utilityCloset.carrier ? (status.campaign && status.campaign.mission === 'splice' ? 'E · OPEN THE SPLICE TRAY' : status.campaign && status.campaign.mission === 'budget' ? 'E · OPEN THE OPTICS' : status.campaign && status.campaign.mission === 'far-splice' && status.campaign.target && me.inside.id === status.campaign.target.buildingId ? 'E · OPEN THE FAR END' : 'THE CARRIER RACK') : status.campaign && status.campaign.done.includes('dark-city') ? 'THE RELAY IS STABLE' : 'E · ACCESS THE MUNICIPAL RELAY') : out ? 'E OR WALK OUT · LEAVE' : 'WASD TO WALK · OUT BY THE DOOR');
+    setText('vehName', I.utilityCloset && I.utilityCloset.carrier ? 'EXCHANGE' : I.label); setText('vehSub', cab ? (I.utilityCloset.carrier ? (status.campaign && status.campaign.mission === 'splice' ? 'E · OPEN THE SPLICE TRAY' : status.campaign && status.campaign.mission === 'budget' ? 'E · OPEN THE OPTICS' : status.campaign && status.campaign.mission === 'address' ? 'E · OPEN THE TERMINAL' : status.campaign && status.campaign.mission === 'far-splice' && status.campaign.target && me.inside.id === status.campaign.target.buildingId ? 'E · OPEN THE FAR END' : 'THE CARRIER RACK') : status.campaign && status.campaign.done.includes('dark-city') ? 'THE RELAY IS STABLE' : 'E · ACCESS THE MUNICIPAL RELAY') : out ? 'E OR WALK OUT · LEAVE' : 'WASD TO WALK · OUT BY THE DOOR');
   } else {
     const n = nearbyVehicle();
     const hit = !n || Math.hypot(n.x - me.x, n.y - me.y) > 30 ? W.doorAtPoint(me.x, me.y, 16, me.z) : null, door = hit && hit.b, dk = hit && W.doorKind(hit.b, hit.door);
@@ -7403,7 +7405,8 @@ const ACTOR_LOOK = {
   ohm: { ri: 9310, shirt: '#3d5fa8', pants: '#3a3226', skin: '#d6a47e', hair: '#5a4632', longHair: false },
   henry: { ri: 9377, shirt: '#b5502e', pants: '#2b2b2b', skin: '#a8714f', hair: '#2a2018', longHair: false },   // (v22.3: Henry had Harold's look)
   joule: { ri: 9452, shirt: '#d8a21c', pants: '#2e3340', skin: '#e0b48e', hair: '#7a2e1c', longHair: true },
-  baud: { ri: 9533, shirt: '#6b4a9e', pants: '#3b3630', skin: '#b7835e', hair: '#d9d6cf', longHair: false }   // (v22.5) the exchange's old hand
+  baud: { ri: 9533, shirt: '#6b4a9e', pants: '#3b3630', skin: '#b7835e', hair: '#d9d6cf', longHair: false },   // (v22.5) the exchange's old hand
+  shannon: { ri: 9611, shirt: '#2f8f7e', pants: '#1f2430', skin: '#6e4a33', hair: '#141110', longHair: true }   // (v22.8) the city's laid-off network engineer
 };
 // (v22.3) the others in a scene (the Society on City Hall's steps), from status.actors after the first
 const crowdPeds = new Map();
@@ -7497,11 +7500,12 @@ const CONSOLE_TEXT = {
   splice: ['TELEPHONE EXCHANGE · SPLICE TRAY', 'Pick a near strand (↑ ↓), give it the far strand of its own colour (◀ ▶), then Enter: line the cores up on the splicer (arrows) and FUSE (Enter). Every splice under 0.07 dB.'],
   'far-splice': ['FAR EXCHANGE · THE FAR END', 'Splice the cable from Port Meridian to the far pigtails: every strand to its own colour (find it in the far tube by place), lined up under 0.07 dB. Then put the far receiver (RX) on the strand your transmitter in Port Meridian lights, and bring the link up.'],
   budget: ['TELEPHONE EXCHANGE · OPTICS', 'Pick the optic (◀ ▶) whose launch power minus the loss lands inside the far receiver\'s window, with Baud\'s 3 dB over its sensitivity. Put TX on the strand the far tag names (look its place up in the far tube). Then SEND LIGHT.'],
+  address: ['TELEPHONE EXCHANGE · TERMINAL', 'Give each site a subnet that holds its hosts (two addresses in every subnet aren\'t usable), starting on a multiple of its own size, clear of the city\'s range and of each other; the link is a /30. Each gateway is its subnet\'s first usable address. Type, or pick (↑ ↓, then → or Tab); Enter runs. commit when done.'],
   induction: ['PLANT TRANSFORMER · TAP CHANGER', 'Set each winding\'s tap (◀ ▶) to the turns its load needs: a winding\'s volts = the primary\'s volts per turn × its turns. Change taps only with the core open, then close it. Never touch the primary.']
 };
 function openConsole(m) {
   if (consoleUI) return;
-  if (m.id === 'continuity' || m.id === 'resistance' || m.id === 'load' || m.id === 'induction' || m.id === 'short' || m.id === 'splice' || m.id === 'budget' || m.id === 'far-splice') return openLessonPanel(m);
+  if (m.id === 'continuity' || m.id === 'resistance' || m.id === 'load' || m.id === 'induction' || m.id === 'short' || m.id === 'splice' || m.id === 'budget' || m.id === 'far-splice' || m.id === 'address') return openLessonPanel(m);
   if (m.id !== 'relay') return;
   consoleHead('relay');
   const puzzle = createRelayPuzzle(m.seed, m.key);
@@ -7519,6 +7523,7 @@ function openLessonPanel(m) {
   if (m.id === 'continuity') { C.puzzle = continuityPuzzle(m.seed); C.pick = -1; C.log = []; }
   else if (m.id === 'far-splice') { C.puzzle = farSplicePuzzle(m.seed); C.pair = Array(SPLICE_N).fill(-1); C.adj = Array.from({ length: SPLICE_N }, () => [0, 0]); C.loss = Array(SPLICE_N).fill(null); C.mode = 'rows'; C.stage = 'tray'; C.rx = 0; }   // (v22.7)
   else if (m.id === 'splice') { C.puzzle = splicePuzzle(m.seed, m.id); C.pair = Array(SPLICE_N).fill(-1); C.adj = Array.from({ length: SPLICE_N }, () => [0, 0]); C.loss = Array(SPLICE_N).fill(null); C.mode = 'rows'; }   // (v22.5)
+  else if (m.id === 'address') { C.puzzle = addressPuzzle(m.seed); const N = nextCity(); C.term = createTerminal(C.puzzle, N && N.name ? { farcell: `${titleCase(N.name).toUpperCase()} CELL` } : {}); }   // (v22.8) the terminal
   else if (m.id === 'budget') { C.puzzle = budgetPuzzle(m.seed, m.id); C.optic = 0; C.tx = 0; C.sel = 0; }   // (v22.6) sel 0 the optic, 1 TX, 2 SEND
   else if (m.id === 'short') { C.puzzle = shortPuzzle(m.seed, m.id); C.sel = 0; C.read = new Set([0]); C.glow = -1; }   // (v22.3)
   else if (m.id === 'induction') { C.puzzle = inductionPuzzle(m.seed, m.id); C.taps = C.puzzle.start.slice(); C.core = 0; C.sel = 1; }   // (v22.2) sel 0 the core, 1..3 the windings
@@ -7593,8 +7598,43 @@ function spliceAct(i) {
   }
   drawConsole();
 }
+// (v22.8) the terminal: 'sel' ±1, 'take' (the picked suggestion, or i), 'back' (a token), 'enter' (take, or run a
+// whole command), 'run'; typing comes from termKeyDown
+function termAct(kind, i) {
+  const C = consoleUI; if (!C || !C.term || C.awaiting || C.done) return;
+  const T = C.term, L = termSuggest(T);
+  if (kind === 'sel') { if (L.length) T.sel = (T.sel + i + L.length) % L.length; }
+  else if (kind === 'take') { if (termAccept(T, i ?? T.sel)) sfx.blip(); }
+  else if (kind === 'back') termBack(T);
+  else if (kind === 'enter' || kind === 'run') {
+    const { part } = termTokens(T.line), exact = L.some(s => s.tok.toLowerCase() === part.toLowerCase());
+    if (kind === 'enter' && L.length && (!termComplete(T) || (part && !exact))) { termAccept(T); sfx.blip(); }
+    else {
+      const r = termRun(T);
+      if (r && r.exit) { closeConsole(); return; }
+      if (r && r.send) { C.awaiting = true; C.fault = null; sfx.blip(); sendAction({ t: 'console', id: C.id, rot: r.send }); }
+      else sfx.beep(false);
+    }
+  }
+  drawConsole();
+}
+function termKeyDown(e) {
+  const k = e.key;
+  if (k === 'Escape') { closeConsole(); return; }
+  if (k === 'ArrowUp' || k === 'ArrowDown') termAct('sel', k === 'ArrowUp' ? -1 : 1);
+  else if (k === 'Tab' || k === 'ArrowRight') termAct('take');
+  else if (k === 'Enter') termAct('enter');
+  else if (k === 'Backspace') { const C = consoleUI; if (C.awaiting || C.done) return; termErase(C.term); drawConsole(); }
+  else if (k.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) { const C = consoleUI; if (C.awaiting || C.done) return; termType(C.term, k); drawConsole(); }
+}
 function lessonKey(code) {
   const C = consoleUI;
+  if (C.id === 'address') {   // (v22.8) the pad's route (D-pad, A): ↑ ↓ pick, → take, ← a token back, A: take or run
+    if (code === 'ArrowUp' || code === 'ArrowDown') termAct('sel', code === 'ArrowUp' ? -1 : 1);
+    else if (code === 'ArrowRight') termAct('take'); else if (code === 'ArrowLeft') termAct('back');
+    else if (code === 'Space' || code === 'Enter') termAct('enter');
+    return;
+  }
   if (C.id === 'budget') {   // (v22.6) ↑ ↓ the row, ◀ ▶ change it, Enter: the next row, or SEND LIGHT
     const L = code === 'ArrowLeft' || code === 'KeyA', R = code === 'ArrowRight' || code === 'KeyD';
     if (code === 'ArrowUp' || code === 'KeyW') C.sel = Math.max(0, C.sel - 1); else if (code === 'ArrowDown' || code === 'KeyS') C.sel = Math.min(2, C.sel + 1);
@@ -7770,6 +7810,59 @@ function drawShortPanel(g, cv) {
   const B = I.btn; g.fillStyle = C.awaiting ? '#4a3d78' : '#ff2bd6'; g.beginPath(); g.roundRect(B.x, B.y, B.w, B.h, 6); g.fill();
   g.textAlign = 'center'; g.fillStyle = '#04050c'; g.fillText(`SHORT P${C.sel + 1}`, B.x + B.w / 2, B.y + B.h / 2 + 1);
 }
+// (v22.8) the terminal: the block's 256 addresses as four rows of 64, the plan, the output, the line, the suggestions
+const TERM_UI = { barX: 40, barY: 30, cell: 6, rowH: 13, tabY: 100, outY: 196, outN: 7, lineY: 330, sugY: 362, sugH: 17, sugN: 5,
+  back: { x: 336, y: 318, w: 44, h: 24 }, run: { x: 386, y: 318, w: 54, h: 24 } };
+const TERM_COL = { harold: '#ffb23e', exchange: '#19f3ff', farcell: '#c58cff', link: '#ff2bd6' };
+function termWrap(s, n = 60) {   // by words; a word longer than the line is cut
+  const o = []; let l = '';
+  for (const w of s.split(' ')) {
+    if (l && (l + ' ' + w).length > n) { o.push(l); l = ''; }
+    l = l ? l + ' ' + w : w;
+    while (l.length > n) { o.push(l.slice(0, n)); l = l.slice(n); }
+  }
+  o.push(l); return o;
+}
+function drawTerminal(g, cv) {
+  const C = consoleUI, T = C.term, P = T.P, U = TERM_UI, G = '#39ff9c', D = '#1f7a52';
+  g.font = '12px ui-monospace, monospace'; g.textBaseline = 'middle'; g.textAlign = 'left';
+  g.fillStyle = G; g.fillText(`BLOCK ${dotted(P, 0)}/24`, 10, 12);
+  g.fillStyle = '#7f8db8'; g.textAlign = 'right'; g.fillText(`CITY ${dotted(P, P.reserved.start)}/${P.reserved.prefix} · IN USE`, 438, 12); g.textAlign = 'left';
+  const owner = new Array(256).fill(null), clash = new Array(256).fill(false), rs = P.reserved.start, rn = subnetSize(P.reserved.prefix);
+  for (let o = rs; o < rs + rn; o++) owner[o] = 'city';
+  for (const k of ADDR_SITES) { const q = T.plan[k]; if (q.p < 0) continue; for (let o = q.start; o < q.start + subnetSize(q.p); o++) { if (owner[o]) clash[o] = true; owner[o] = k; } }
+  for (let r = 0; r < 4; r++) {
+    const y = U.barY + r * U.rowH; g.fillStyle = D; g.fillText(`.${r * 64}`, 6, y + 5);
+    for (let c = 0; c < 64; c++) {
+      const o = r * 64 + c, w = owner[o];
+      g.fillStyle = clash[o] ? '#ff3b5c' : w === 'city' ? '#4a5068' : w ? TERM_COL[w] : '#0f1a14';
+      g.fillRect(U.barX + c * U.cell, y, U.cell - 1, U.rowH - 3);
+    }
+  }
+  ADDR_SITES.forEach((k, i) => {
+    const y = U.tabY + i * 22, q = T.plan[k], small = q.p > 0 && subnetSize(q.p) - 2 < P.hosts[k];
+    g.fillStyle = TERM_COL[k]; g.fillRect(10, y - 6, 10, 12);
+    g.fillStyle = G; g.fillText(T.names[k].slice(0, 18), 28, y);
+    g.fillStyle = small ? '#ff3b5c' : '#e6fdff'; g.fillText(`${P.hosts[k]} hosts`, 168, y);
+    g.fillStyle = q.p > 0 ? '#e6fdff' : D; g.fillText(q.p > 0 ? `.${q.start}/${q.p}` : 'no subnet', 248, y);
+    g.fillText(q.gw >= 0 ? `gw .${q.gw}` : q.p > 0 ? 'no gw' : '', 342, y);
+  });
+  g.strokeStyle = D; g.lineWidth = 1; g.beginPath(); g.moveTo(8, U.outY - 12); g.lineTo(440, U.outY - 12); g.stroke();
+  const lines = T.out.flatMap(l => termWrap(l)), show = lines.slice(-U.outN);
+  show.forEach((l, i) => { g.fillStyle = l.startsWith('%') ? '#ff6a8a' : l.startsWith(TERM_PROMPT) ? '#e6fdff' : G; g.fillText(l, 10, U.outY + i * 17); });
+  const blink = !C.awaiting && !C.done, ln = `${TERM_PROMPT} ${T.line}`;
+  g.fillStyle = '#e6fdff'; g.fillText(ln.length > 44 ? '…' + ln.slice(-43) : ln + (blink ? '█' : ''), 10, U.lineY);
+  for (const [B, t] of [[U.back, '⌫'], [U.run, 'RUN']]) { g.fillStyle = B === U.run && termComplete(T) ? G : '#13241b'; g.beginPath(); g.roundRect(B.x, B.y, B.w, B.h, 5); g.fill(); g.fillStyle = B === U.run && termComplete(T) ? '#04050c' : G; g.textAlign = 'center'; g.fillText(t, B.x + B.w / 2, B.y + B.h / 2 + 1); g.textAlign = 'left'; }
+  const L = termSuggest(T), top = T._top = Math.max(0, Math.min(T.sel - 2, L.length - U.sugN));
+  L.slice(top, top + U.sugN).forEach((s, i) => {
+    const y = U.sugY + i * U.sugH, on = top + i === T.sel;
+    if (on) { g.fillStyle = '#13301f'; g.fillRect(6, y - U.sugH / 2, 436, U.sugH); }
+    g.fillStyle = on ? '#e6fdff' : G; g.fillText(`${on ? '›' : ' '} ${s.tok}`, 10, y);
+    g.fillStyle = on ? G : D; g.fillText(s.note.slice(0, 34), 196, y);
+  });
+  if (L.length > U.sugN) { g.fillStyle = D; g.textAlign = 'right'; g.fillText(`${T.sel + 1}/${L.length}`, 438, U.sugY + (U.sugN - 1) * U.sugH); g.textAlign = 'left'; }
+  if (!L.length && T.line.trim()) { g.fillStyle = D; g.fillText(termComplete(T) ? '  Enter runs it' : '  nothing matches', 10, U.sugY); }
+}
 function drawLessonPanel(g, cv) {
   const C = consoleUI, P = C.puzzle, W2 = cv.width;
   g.font = '600 15px ui-monospace, monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -7777,6 +7870,7 @@ function drawLessonPanel(g, cv) {
   if (C.id === 'splice' || (C.id === 'far-splice' && C.stage === 'tray')) return drawSplicePanel(g, cv);
   if (C.id === 'far-splice') return drawFarPatch(g, cv);
   if (C.id === 'budget') return drawBudgetPanel(g, cv);
+  if (C.id === 'address') return drawTerminal(g, cv);
   if (C.id === 'induction') return drawInductionPanel(g, cv);
   if (C.id === 'continuity') {
     for (let k = 0; k < TERMINALS - 1; k++) {   // the links all look the same: only the tester tells
@@ -7818,8 +7912,8 @@ function closeConsole() { consoleUI = null; $('consoleOverlay').classList.add('h
 function consoleResult(m) {
   if (!consoleUI) return;
   consoleUI.awaiting = false;
-  if (m.ok) { consoleUI.done = true; consoleUI.trip = m.trip || null; drawConsole(); if (consoleUI.id === 'far-splice') { const t0 = nowS(), C0 = consoleUI, blink = () => { if (consoleUI !== C0) return; drawConsole(); if (nowS() - t0 < 3.4) setTimeout(blink, 250); }; blink(); } setTimeout(closeConsole, consoleUI.id === 'far-splice' ? 3600 : 1100); }
-  else { consoleUI.fault = m.text || 'SIGNAL OPEN'; if (consoleUI.id === 'short') consoleUI.glow = consoleUI.tried; drawConsole(); }
+  if (m.ok) { consoleUI.done = true; consoleUI.trip = m.trip || null; if (consoleUI.term) consoleUI.term.out.push('COMMITTED · every site answers its gateway'); drawConsole(); if (consoleUI.id === 'far-splice') { const t0 = nowS(), C0 = consoleUI, blink = () => { if (consoleUI !== C0) return; drawConsole(); if (nowS() - t0 < 3.4) setTimeout(blink, 250); }; blink(); } setTimeout(closeConsole, consoleUI.id === 'far-splice' ? 3600 : consoleUI.id === 'address' ? 2200 : 1100); }
+  else { consoleUI.fault = m.text || 'SIGNAL OPEN'; if (consoleUI.id === 'short') consoleUI.glow = consoleUI.tried; if (consoleUI.term) consoleUI.term.out.push(`% ${consoleUI.fault}`); drawConsole(); }
 }
 function turnTile(i) {
   const C = consoleUI; if (!C || C.awaiting || C.done) return;
@@ -7846,7 +7940,7 @@ function drawConsole() {
     g.clearRect(0, 0, cv.width, cv.height); g.fillStyle = '#04050c'; g.fillRect(0, 0, cv.width, cv.height);
     drawLessonPanel(g, cv);
     const feed = $('consoleFeed'), ok = C.done; feed.classList.toggle('live', !!ok);
-    feed.textContent = ok ? (C.id === 'short' ? (C.trip === 'civic' ? 'CIVIC BREAKER TRIPPED · CITY HALL IS DARK' : 'FENCE BREAKER TRIPPED · THE FENCE IS DEAD') : C.id === 'induction' ? 'TAPS SET · EVERY WINDING ON ITS VOLTAGE' : C.id === 'splice' ? 'NEAR END SPLICED · SIX STRANDS UNDER 0.07 dB' : C.id === 'budget' ? 'LIGHT SENT · NOTHING COMES BACK YET' : C.id === 'far-splice' ? 'LINK UP · AND A SECOND CARRIER' : C.id === 'continuity' ? 'LINK REPLACED · FEEDER CONTINUOUS' : 'LOAD SHARED · ALL BREAKERS IN RATING') : C.awaiting ? 'VERIFYING…' : C.fault || (C.id === 'short' ? 'FENCE LIVE · PICK A POINT, THEN SHORT IT' : C.id === 'induction' ? (C.core ? 'CORE CLOSED · CHECK THE METERS' : 'CORE OPEN · SET THE TAPS') : C.id === 'continuity' ? 'FEEDER OPEN' : C.id === 'budget' ? 'PICK THE OPTIC AND THE TX STRAND · THEN SEND LIGHT' : C.id === 'far-splice' && C.stage === 'patch' ? 'FAR RX ON THE STRAND YOUR TRANSMITTER LIGHTS · THEN LINK UP' : C.id === 'splice' || C.id === 'far-splice' ? `${C.loss.filter((x, j) => x !== null && x <= C.puzzle.limit && C.pair[j] >= 0 && C.puzzle.far[C.pair[j]] === j).length} OF 6 SPLICED · ${C.mode === 'align' ? 'LINE THE CORES UP, THEN FUSE' : 'PICK EACH STRAND\'S PARTNER'}` : 'OVERLOAD');
+    feed.textContent = ok ? (C.id === 'short' ? (C.trip === 'civic' ? 'CIVIC BREAKER TRIPPED · CITY HALL IS DARK' : 'FENCE BREAKER TRIPPED · THE FENCE IS DEAD') : C.id === 'induction' ? 'TAPS SET · EVERY WINDING ON ITS VOLTAGE' : C.id === 'splice' ? 'NEAR END SPLICED · SIX STRANDS UNDER 0.07 dB' : C.id === 'budget' ? 'LIGHT SENT · NOTHING COMES BACK YET' : C.id === 'far-splice' ? 'LINK UP · AND A SECOND CARRIER' : C.id === 'address' ? 'NETWORK UP · FOUR SUBNETS, FOUR GATEWAYS' : C.id === 'continuity' ? 'LINK REPLACED · FEEDER CONTINUOUS' : 'LOAD SHARED · ALL BREAKERS IN RATING') : C.awaiting ? 'VERIFYING…' : C.fault || (C.id === 'short' ? 'FENCE LIVE · PICK A POINT, THEN SHORT IT' : C.id === 'induction' ? (C.core ? 'CORE CLOSED · CHECK THE METERS' : 'CORE OPEN · SET THE TAPS') : C.id === 'continuity' ? 'FEEDER OPEN' : C.id === 'budget' ? 'PICK THE OPTIC AND THE TX STRAND · THEN SEND LIGHT' : C.id === 'address' ? (lastInput === 'pad' ? 'D-PAD PICKS · A TAKES OR RUNS · ◀ BACK' : 'TYPE OR PICK · ↑ ↓ · TAB TAKES · ENTER RUNS') : C.id === 'far-splice' && C.stage === 'patch' ? 'FAR RX ON THE STRAND YOUR TRANSMITTER LIGHTS · THEN LINK UP' : C.id === 'splice' || C.id === 'far-splice' ? `${C.loss.filter((x, j) => x !== null && x <= C.puzzle.limit && C.pair[j] >= 0 && C.puzzle.far[C.pair[j]] === j).length} OF 6 SPLICED · ${C.mode === 'align' ? 'LINE THE CORES UP, THEN FUSE' : 'PICK EACH STRAND\'S PARTNER'}` : 'OVERLOAD');
     return;
   }
   const cv = $('consoleCanvas'), g = cv.getContext('2d'), P = C.puzzle, n = P.size, T = CON_TILE;
@@ -7877,6 +7971,14 @@ $('consoleCanvas').addEventListener('pointerdown', e => {
     if (C.id === 'short') {   // (v22.3)
       const B = SHORT_UI.btn; if (x >= B.x && x <= B.x + B.w && y >= B.y && y <= B.y + B.h) { if (!C.awaiting && !C.done) lessonAct('short'); return; }
       for (let k = 0; k < C.puzzle.points.length; k++) if (Math.abs(y - SHORT_UI.y(k)) < 18 && x < 420) { if (!C.awaiting && !C.done) lessonAct(k); return; }
+      return;
+    }
+    if (C.id === 'address') {   // (v22.8) the terminal: a suggestion row takes it; ⌫ and RUN
+      const inR = b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
+      if (inR(TERM_UI.run)) { termAct('enter'); return; }
+      if (inR(TERM_UI.back)) { termAct('back'); return; }
+      const k = Math.floor((y - TERM_UI.sugY + TERM_UI.sugH / 2) / TERM_UI.sugH);
+      if (y > TERM_UI.sugY - TERM_UI.sugH / 2 && k >= 0 && k < TERM_UI.sugN) { const top = C.term._top || 0; termAct('take', top + k); }
       return;
     }
     if (C.id === 'budget') {   // (v22.6)
@@ -8263,7 +8365,7 @@ function pressKey(code, repeat = false, raw = code) {
     case 'Digit1': setStation(0); break; case 'Digit2': setStation(1); break; case 'Digit3': setStation(2); break;
   }
 }
-addEventListener('keydown', e => { if (lastInput !== 'keys') { lastInput = 'keys'; promptsChanged(); } if (e.target && e.target.tagName === 'INPUT') return; if (PREVENT.has(e.code) || (cb.on && e.code === 'Tab')) e.preventDefault(); if (cb.on && !paused && !menuOpen && !chatOpen && !consoleUI && combatKey(e.code)) return; pressKey(KEYMAP[e.code] || e.code, e.repeat, e.code); });
+addEventListener('keydown', e => { if (lastInput !== 'keys') { lastInput = 'keys'; promptsChanged(); } if (e.target && e.target.tagName === 'INPUT') return; if (consoleUI && consoleUI.term && !paused) { e.preventDefault(); termKeyDown(e); return; }   /* (v22.8) the terminal takes typing */ if (PREVENT.has(e.code) || (cb.on && e.code === 'Tab')) e.preventDefault(); if (cb.on && !paused && !menuOpen && !chatOpen && !consoleUI && combatKey(e.code)) return; pressKey(KEYMAP[e.code] || e.code, e.repeat, e.code); });
 addEventListener('keyup', e => { keys[KEYMAP[e.code] || e.code] = false; });
 // (v21.17) out of focus the game keeps running (a flight left on screen); only the held keys and a drag are let go. ESC pauses.
 addEventListener('blur', () => { keys = Object.create(null); dragging = false; lastBlur = performance.now(); });
