@@ -131,3 +131,9 @@ After the splice, light has to reach the next city: enough to be heard there, no
 1. **The cable's length:** along the roads, as above (recommended). Or the straight line between the two towns, simpler but less true.
 2. **The polarity clue:** the far tag names the receiver's place in the far tube, so lesson 2.1's tube matters (recommended). Or the tag simply names the colour.
 3. **How the lesson starts:** Baud calls you back to the rack (recommended). Or Baud waits in the rack room in person (people inside buildings would be new work).
+
+### Decisions (2026-12-21)
+
+1. **Cable length:** along the roads.
+2. **Polarity clue:** the far tag names the receiver's place in the far tube.
+3. **Start:** Baud calls you back to the rack.
