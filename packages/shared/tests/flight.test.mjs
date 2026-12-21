@@ -7,7 +7,7 @@ import { createSim, createPlayerState } from '../src/sim.js';
 import { alone, townSim } from './helpers.mjs';
 
 test('you start back in town: by your coupe in the airport car park, with a drive into town', () => {
-  const { sim, P } = (() => { W.buildWorld('harbor-falcon-42', { render: false }); const sim = createSim({ offline: true, emit: () => {}, random: W.rngFactory(2) }); return { sim, P: sim.addPlayer({ id: 'local', name: 'T' }) }; })();
+  const { sim, P } = (() => { W.buildWorld('harbor-falcon-42', { render: false }); const sim = createSim({ emit: () => {}, random: W.rngFactory(2) }); return { sim, P: sim.addPlayer({ id: 'local', name: 'T' }) }; })();
   const A = W.layoutAt(0, 0).airport, car = sim.pkMap.get(W.SPAWN.pk);
   assert.ok(A.lot && W.areaKind(P.x, P.y) === 'airport' && P.x > A.lot.x && P.x < A.lot.x + A.lot.w, 'standing in the airport car park');
   assert.ok(car && car.type === 'sport' && Math.hypot(car.x - P.x, car.y - P.y) < 30, 'by the red coupe');
@@ -84,7 +84,7 @@ test('roofs are solid for the plane: land on one, taxi, take off again, or roll 
 
 test('people on roofs: get out of the plane up there, walk about, step off the edge and drop', () => {
   W.buildWorld('harbor-falcon-42', { render: false });
-  const sim = createSim({ offline: true, emit: () => {}, random: W.rngFactory(3) });
+  const sim = createSim({ emit: () => {}, random: W.rngFactory(3) });
   const P = sim.addPlayer({ id: 'local', name: 'T' }); let q = 0;
   const run = (c, n) => { for (let i = 0; i < n; i++) { sim.queueCmds('local', [{ q: ++q, dt: 1 / 30, f: 0, s: 0, h: 0, ...c }]); sim.tick(1 / 30); } };
   run({}, 2);

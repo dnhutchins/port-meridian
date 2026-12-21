@@ -15,11 +15,9 @@ test('shopfront units and their doors come from world.js', () => {
   assert.doesNotMatch(body, /uw\*\.22|uw\*\.78/, 'no copy of the door rule left in the client');
 });
 
-test('every doorway is drawn inside, and the door is found as the server finds it', () => {
+test('every doorway is drawn inside, and the door you are at is found from your place', () => {
   assert.match(game, /for \(const e of I\.exits\)/);
   assert.doesNotMatch(game, /I\.exit\.x/);
-  assert.match(game, /W\.doorInside\(b, S\.x, S\.y\)/);
-  assert.match(game, /me\.inside\.key !== \(b && W\.interiorKey\(b, d\)\)/);
   assert.match(game, /W\.doorAtPoint\(me\.x, me\.y, 16, me\.z\)/);
 });
 

@@ -94,7 +94,7 @@ test('doors: a single business has a doorway inside for every door, laid out as 
 });
 
 test('doors: in by one door, out by another; the door you used is known from where you are kept', () => {
-  const sim = createSim({ offline: true, emit: () => {}, random: W.rngFactory(5), campaign: litCity() });
+  const sim = createSim({ emit: () => {}, random: W.rngFactory(5), campaign: litCity() });
   const P = sim.addPlayer({ id: 'local', name: 'T' }); if (P.vehicle) { P.vehicle.driver = null; P.vehicle.occupied = false; P.vehicle = null; }
   let q = 0; const run = (n, c = {}) => { for (let i = 0; i < n; i++) { sim.queueCmds('local', [{ q: ++q, dt: 1 / 30, h: ISO_H, ...c }]); sim.tick(1 / 30); } };
   const b = multi.find(q => { const I = W.interiorFor(q); return I.exits.length > 1 && I.exits.some(e => e.side === 'front' && e !== I.exits[I.doorExit[0]]); });
@@ -168,7 +168,7 @@ test('entrances: steps you walk up, porches you cannot walk through, every door 
 });
 
 test('entrances: walk up a building\'s steps from the street and in at its door', () => {
-  const sim = createSim({ offline: true, emit: () => {}, random: W.rngFactory(7), campaign: litCity() });
+  const sim = createSim({ emit: () => {}, random: W.rngFactory(7), campaign: litCity() });
   const P = sim.addPlayer({ id: 'local', name: 'T' }); if (P.vehicle) { P.vehicle.driver = null; P.vehicle.occupied = false; P.vehicle = null; }
   let q = 0; const run = (n, c = {}) => { for (let i = 0; i < n; i++) { sim.queueCmds('local', [{ q: ++q, dt: 1 / 30, ...c }]); sim.tick(1 / 30); } };
   // (the street in front: the walk or the road, where a person stands)

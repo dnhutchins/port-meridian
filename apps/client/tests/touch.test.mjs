@@ -82,7 +82,7 @@ test('fullscreen: on the PLAY tap and from the drawer where the browser allows i
 
 test('fullscreen: wired in the game, the page, the manifest and the server', () => {
   assert.match(game, /const fsp = fullscreenPlan\(deviceFacts\(window\)\);/);
-  assert.match(game, /if \(fsp\.onStart\) for \(const id of \['startButton', 'connectButton'\]\) \$\(id\)\.addEventListener\('click', \(\) => \{ if \(!fsElement\(\)\) enterFullscreen\(true\); \}\);/);
+  assert.match(game, /if \(fsp\.onStart\) \$\('startButton'\)\.addEventListener\('click', \(\) => \{ if \(!fsElement\(\)\) enterFullscreen\(true\); \}\);/);
   assert.match(game, /if \(code === 'fullscreen'\) \{ setDrawer\(false\); toggleFullscreen\(\); return; \}/);
   assert.match(game, /el\.webkitRequestFullscreen/);
   // the tip shows once, until GOT IT

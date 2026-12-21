@@ -45,7 +45,7 @@ function game(mission) {
   const c = createCampaign(W.worldSeed()); completeMission(c, 'dark-city'); grantLease(c, 5000);
   c.locked.push('residential', 'commerce', 'transit', 'industrial', 'civic'); c.lease = null; c.flags.push('rank-arc', 'near-spliced', 'light-sent', 'farx-won', 'link-up'); c.callsign = 'Tesla';
   c.done.push('short-done', 'exchange', 'splice', 'splice-done', 'budget', 'budget-done', 'far-road', 'far-fight', 'far-splice', 'link-up'); c.mission = mission;
-  const out = [], sim = createSim({ offline: true, emit: (to, m) => out.push([to, m]), campaign: c, onCampaign: () => {} });
+  const out = [], sim = createSim({ emit: (to, m) => out.push([to, m]), campaign: c, onCampaign: () => {} });
   return { sim, P: sim.addPlayer({ id: 1, name: 'T' }), out };
 }
 const put = (P, q, off = 0) => Object.assign(P, { x: q.x + Math.cos(q.a || 0) * off, y: q.y + Math.sin(q.a || 0) * off, inside: null, vehicle: null, vx: 0, vy: 0 });

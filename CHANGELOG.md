@@ -1,5 +1,29 @@
 # Changelog
 
+## v22.9 — Solo
+
+The first release of the maintenance cycle (`docs/MAINTENANCE-PLAN.md`). Multiplayer is removed; solo play is otherwise unchanged. Generator 37 is unchanged, and there is no protocol any more.
+
+- **Removed:** the game server (`apps/server`, its tests, `Dockerfile.server`, `scripts/dev-server.sh`), the client's network code (`net.js`), the snapshot format (`protocol.js`), `PROTOCOL_VERSION` and the server's constants, and in the client the prediction and reconciliation, other players (drawing, shadows, name tags, maps, interiors), the roster, the server clock and weather, and the online parked cars.
+- **The sim is solo only:** `createSim` takes no `offline`, and every rule keeps what it did offline. The command budget, idle kick, chat, emotes, pings, the clock vote, late joiners' cars and the fix and despawn broadcasts are gone.
+- **Chat and emotes are gone,** with the chat panel, the drawer's CHAT and emote buttons, Enter, and the QUICK page's emotes. The FREE ROAM line now says, per device, how to open the journal, which the chat panel's welcome line used to.
+- **Q drops a pin on the map** where you look, using the big map's GPS pin (beam, route, "You've arrived"); Q again clears it. The pad's RB, the QUICK page (DROP A PIN) and the phone drawer (PIN) do the same.
+- **T skips the hour at once** (`skipHour`), and is still refused while the blackout's night holds.
+- **The start screen** has one PLAY button; the name and server fields are gone. The old online keys (`pm.token.v9`, `pm.server.v9`, `pm.name.v9`) are removed from the browser at load. Solo saves (`pm.profile.v9`, `pm.campaign.v21.<seed>`) are untouched.
+- **Docker:** one image and one container, the client. `run-docker.sh` and `stop-docker.sh` remove an older release's `<prefix>-server` container. The data volume is never deleted; `run-docker.sh` says it is there and unused. The old server settings in `.env.docker` are ignored.
+- **Docs:** README, CLAUDE.md and the lint command lose the server; lessons 3.2 and 3.3 move to v22.13 and v22.14 in `docs/SYSTEMS-DESIGN.md`.
+- **Tests:** the snapshot, server-mode, reconciliation, command-pump and remote-plane tests went with what they tested. New: T skips an hour, is refused in the blackout's night, and nobody else can skip it. The rest were edited to match.
+- **Checked:**
+  - All tests pass (shared 156, client 138); lint is clean; the plan's grep for online names finds nothing in `apps` and `packages`.
+  - `world-sig.mjs` prints the same lines as on v22.8 (run time aside).
+  - The 56 camera shots on this machine's Intel GPU, v22.8 against v22.9: 0 over 0.1%, every one 0.00% (the HUD is hidden in them, so the chat panel doesn't show).
+  - `story.mjs` runs to the lit city with no page error.
+  - A headless page ran 20 checks, all passed: a save made by the v22.8 page on the same origin loads in v22.9 with its cash, garage and mission; the old online keys are removed; no chat, badge or online fields; T refused in the blackout, then an hour; Q sets a pin and clears it; the QUICK page's DROP A PIN; the corner hint and pause keys; a phone's drawer (PIN, no CHAT) setting a pin; no page errors.
+- **Not checked:**
+  - The Docker upgrade: there is no Docker on this machine. The scripts pass `bash -n` only. Whether upgrading leaves only the client running and the volume in place is untested.
+  - A real gamepad or phone, and the 3080 Ti.
+  - `model-shots.mjs` was not run; it reads none of the removed `__pm` fields.
+
 ## v22.8 — Chapter 3, *Systems & Software*: lesson 3.1, *Address*
 
 Protocol 53 (the terminal's answer). Generator 37 is unchanged.

@@ -15,7 +15,7 @@ const last = (out, t) => [...out].reverse().find(([, m]) => m.t === t)?.[1];
 function streetGame(extra = null) {
   const c = createCampaign(W.worldSeed()); completeMission(c, 'dark-city'); if (extra) extra(c);
   const out = [], saves = [];
-  const sim = createSim({ offline: true, emit: (to, m) => out.push([to, m]), campaign: c, onCampaign: s => saves.push(s) });
+  const sim = createSim({ emit: (to, m) => out.push([to, m]), campaign: c, onCampaign: s => saves.push(s) });
   const P = sim.addPlayer({ id: 1, name: 'T' });
   const post = W.doorPost(W.relaySite()); Object.assign(P, { x: post.x, y: post.y, a: post.a, inside: null });
   return { sim, P, out, saves };
@@ -89,8 +89,7 @@ test('scene: leaving the office brings Harold; his talk lights the city on a lea
 test('scene: the clock\'s hour skips do not spend the lease, and it runs out on schedule', () => {
   const { sim } = streetGame(c => { c.mission = 'continuity'; grantLease(c, 60); });
   run(sim, 1); const L0 = sim.statusFor(1).campaign.lease.left;
-  sim.campaign.lease.left; sim.interact; // (the T key is `voteHour`, offline it jumps the clock an hour)
-  sim.voteHour(1); run(sim, 1);
+  sim.skipHour(1); run(sim, 1);   // (the T key: it jumps the clock an hour)
   assert.ok(Math.abs(sim.statusFor(1).campaign.lease.left - (L0 - 1)) <= 1, 'an hour skipped costs one second of play, not an hour');
   run(sim, 40); assert.equal(sim.statusFor(1).campaign.grid.label, 'BORROWED POWER');
   run(sim, 25);

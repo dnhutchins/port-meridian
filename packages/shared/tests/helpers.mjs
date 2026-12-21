@@ -15,7 +15,7 @@ export function spawnCar() { const c = W.unitOf('S:0:0').parked.find(q => q.pk =
 export function offlineSim() {
   W.buildWorld('harbor-falcon-42', { render: false });
   const log = [];
-  const sim = createSim({ offline: true, emit: (to, m) => log.push(m), random: W.rngFactory(1234), campaign: litCity() });
+  const sim = createSim({ emit: (to, m) => log.push(m), random: W.rngFactory(1234), campaign: litCity() });
   const P = sim.addPlayer({ id: 'local', name: 'Tester' });
   let q = 0;
   const run = (cmd, n) => { for (let i = 0; i < n; i++) { sim.queueCmds('local', [{ q: ++q, dt: 1 / 30, ...cmd }]); sim.tick(1 / 30); } };
@@ -42,7 +42,7 @@ export function toDowntown(sim, P) {
 }
 export function townSim(seed = 9) {
   W.buildWorld('harbor-falcon-42', { render: false });
-  const log = []; const sim = createSim({ offline: true, emit: (to, m) => log.push(m), random: W.rngFactory(seed), campaign: litCity() });
+  const log = []; const sim = createSim({ emit: (to, m) => log.push(m), random: W.rngFactory(seed), campaign: litCity() });
   const P = sim.addPlayer({ id: 'local', name: 'T' }); let q = 0; toDowntown(sim, P);
   const run = (c, n) => { for (let i = 0; i < n; i++) { sim.queueCmds('local', [{ q: ++q, dt: 1 / 30, ...c }]); sim.tick(1 / 30); } };
   return { sim, P, run, log };

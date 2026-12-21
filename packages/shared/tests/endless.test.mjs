@@ -55,7 +55,7 @@ test('endless world: units unload cleanly — no dangling junctions or slots', (
 
 test('streaming sim: traffic and pedestrians follow a player across the map', () => {
   W.buildWorld('harbor-falcon-42', { render: false, pinSpawn: true });
-  const sim = createSim({ offline: false, emit: () => {}, stream: true, streamBudget: Infinity });
+  const sim = createSim({ emit: () => {}, stream: true, streamBudget: Infinity });
   const P = sim.addPlayer({ id: 1, name: 'far' });
   const H = W.highway(0, 0, 0), mid = H.pts[Math.floor(H.pts.length / 2)];
   P.vehicle = null; P.x = mid.x + 200; P.y = mid.y + 200; P.frozen = true;

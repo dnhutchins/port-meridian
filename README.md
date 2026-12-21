@@ -1,6 +1,8 @@
-# Port Meridian v22.8
+# Port Meridian v22.9
 
-A procedurally generated open world in the browser with a cyberpunk blackout story: the grid is down, and you bring the power back plant by plant. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world. The story is being built for solo play first; the multiplayer server is still included.
+A procedurally generated open world in the browser with a cyberpunk blackout story: the grid is down, and you bring the power back plant by plant. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world. It is a solo game: your browser tab runs the whole world, and there is no game server.
+
+**v22.9 — Solo.** Multiplayer is gone: the game server, online play, chat, emotes and pings have been removed, and the page is one container. Nothing changes in the world or the story, and your solo saves load as before. **Q** now drops a pin on the map where you look (Q again clears it), and **T** skips the hour at once (still not during the blackout's night). The start screen has one PLAY button. If you ran the server, see the upgrade note: online cash, garages and progress don't come across.
 
 **v22.8 — Chapter 3, *Systems & Software*: lesson 3.1, *Address*.** Back from the next city, Harold calls on a closed channel and sends you to Shannon, a new Electron who ran the city's network until the corporation walked everyone out. The carrier rack now has a terminal: type commands, or pick each word from a list (which is how a pad or a phone does it). Carve the Society's block of 256 addresses into subnets for Harold's place, the exchange, the far cell and the link, keep clear of the city's old range that still sits in the middle, give each site its gateway, and commit. The network comes up, and the second carrier keeps talking beside it.
 
@@ -100,7 +102,7 @@ cp -r /path/to/old/port-meridian/apps/client/public/music/* apps/client/public/m
 ./scripts/run-docker.sh
 ```
 
-Coming from 12.x, that's all. From an older version, see [Upgrading](#upgrading). The version-by-version history is in `CHANGELOG.md`.
+Coming from 12.x, that's all (from before 22.9, read its note about online saves). From an older version, see [Upgrading](#upgrading). The version-by-version history is in `CHANGELOG.md`.
 
 ---
 
@@ -123,7 +125,7 @@ Coming from 12.x, that's all. From an older version, see [Upgrading](#upgrading)
   - **Industrial areas**: container yards (some with container ramps for jumping), self storage, depots with trucks at the doors, lumber yards, fuel tanks and trailer parks. Some building sites have a plank ramp too; yard ramps count for jump records like any other.
 - **Smashable scenery.** Cars go through wood, picket, chain-link and rail fences, hedges and building-site hoardings, which fall flat where you hit them (and stand again about 3 minutes after everyone's gone). Iron railings stop a car going slower than about 22 km/h and brick walls one slower than about 32 km/h; going through a wall costs a little damage. Trampolines, swing sets, patio sets, kennels, playhouses, barbecues, playground gear, basketball hoops and goals get knocked flying like street props. All of it is shared online.
 - **Life.** People sit out on the patio, kids bounce on trampolines and run around playgrounds, there's a game of basketball, customers stand outside diners, and now and then a car reverses off a drive and joins the traffic.
-- **City fill.** In the gaps: corner stores, banks, shopping centres, car parks with real (jackable) parked cars, scrap yards, vacant lots and small plazas. The pause menu's **CITY DENSITY** (or `PM_FILL_DENSITY` online) thins out the fill and the parcels for slower devices (streets keep plain buildings).
+- **City fill.** In the gaps: corner stores, banks, shopping centres, car parks with real (jackable) parked cars, scrap yards, vacant lots and small plazas. The pause menu's **CITY DENSITY** thins out the fill and the parcels for slower devices (streets keep plain buildings).
 - **Multi-storey car parks.** Most downtowns have one to three: a gate off the street, then one long lap per floor (a flat lane past the parked cars, a hairpin, a ramp up along the back, another hairpin) up to an open roof deck, three or four floors in all. The parked cars are real and the walls and core are solid, so it's a good place to practise drifting the hairpins. You can walk up too.
 - **Street life.** Traffic and pedestrians appear out of sight around each player and are dropped far away. Pedestrians use the zebra crossings and wait for their red. Lamp posts, signals, meters, hydrants, bins, benches, shelters and crates can all be knocked over (hydrants burst, shelters shatter, bins spill), and every player sees the same knocks. Litter blows along the gutters in the wind.
 - **Far horizon.** Past about 900 m the detailed world gives way to a cheap far layer: coarse terrain out to about 6 km, the highways and country roads as strips, and every town and city in view drawn from its real layout: its buildings as blocks with the same windows as up close (a gable for a house, a setback for a tall tower), its streets, and after dark its lit windows, its street lamps as points of light and red lights on the towers. Towns you haven't been near are built in the background (a worker thread) a second or so each; until then a stand-in from the street grid fills in. On the ground the haze still closes in at about 1 km; climb and it lifts, and from about 150 m up you can see the next towns on the horizon.
@@ -151,9 +153,7 @@ Coming from 12.x, that's all. From an older version, see [Upgrading](#upgrading)
 
 ## Playing
 
-**Solo** (`PLAY SOLO`): your browser tab runs the whole simulation. Progress is saved in that browser.
-
-**Online** (`PLAY ONLINE`): you join the server's world for the seed in the seed box. Your cash and garage live on the server, keyed by a random token stored in your browser. Friends can be in different towns at once.
+**Play** (`PLAY`): your browser tab runs the whole simulation. Progress is saved in that browser, per seed. (Online play was removed in v22.9.)
 
 **📅 DAILY** picks `daily-YYYY-MM-DD`: one world for everyone, all day, with its own campaign.
 
@@ -165,8 +165,8 @@ Coming from 12.x, that's all. From an older version, see [Upgrading](#upgrading)
 | Space | handbrake / climb (aircraft) | X | descend (aircraft) |
 | E | enter / exit, ride along with a tow, **use a console**; **go into a building at its door**; **hold in the air to bail out** | **J** | **journal** |
 | C | call / cancel tow | H | horn |
-| **Q** | **ping where you're looking** | **Enter** | **chat** (`/1`–`/6` emotes) |
-| T | skip an hour (online: majority vote) | V | first / third person |
+| **Q** | **drop a map pin where you're looking** (again: clear it) | T | skip an hour (not in the blackout's night) |
+| V | first / third person | | |
 | R, 1–3 | radio station | M | mute radio |
 | G | ground textures | F | fullscreen |
 | Esc | pause / menu (stats, look, weather, density) | F3 | performance readout (also `?perf` in the URL) |
@@ -179,7 +179,7 @@ Coming from 12.x, that's all. From an older version, see [Upgrading](#upgrading)
 | Right stick | look | A | enter / jack / exit (hold in the air: bail out) |
 | B | handbrake (driving) · run (on foot) | X | horn |
 | Y | camera | LB | radio station (aircraft: descend) |
-| RB | ping | Back / View | journal |
+| RB | map pin | Back / View | journal |
 | Start / Menu | pause | D-pad ↑ / ↓ | tow · skip hour (in menus: move, A select, B back) |
 | D-pad ← / → | mute · next station | | |
 
@@ -203,7 +203,7 @@ The **journal** shows your current mission, the grid's state, the access and gea
 - **What power gets you.** Civic power brings the radio back. Commerce power runs fuel pumps. Transit power runs the trains. Workshops (the mechanic's pad and the garage) work at half speed on emergency power and fully when live.
 - **Mission 1, DARK CITY.** Find the marked office in the spawn city, search the back rooms for the utility closet, press **E** at the cabinet and turn the couplers (click or Space) until the feed on the left reaches the output on the right. The city's civic feeder comes up on emergency power, and you earn the municipal-network access and a commlink.
 - **Mission 2, TRACE THE FEEDER** is a stub: the campaign continues from here. The missions are plain data in `packages/shared/src/campaign.js`, and the grid's tables are in `grid.js`.
-- **Progress** lives in the room (online, per seed, in the server's store) or in your browser (solo, per seed). The truth about where the power is going (`plot`) stays on the server and is never sent to clients.
+- **Progress** lives in your browser, per seed. The truth about where the power is going (`plot`) is kept out of everything the journal and HUD are given.
 
 ### Still here
 
@@ -216,48 +216,37 @@ The **journal** shows your current mission, the grid's state, the access and gea
 
 ### Weather and feel
 
-- Each world has its own seeded weather (clear, overcast, rain, fog, storms; spells of 3–6 minutes), the same for every player. Rain and fog change the light; storms bring lightning and thunder; **wet roads cost grip** for a couple of minutes after the rain. The pause menu can pin the weather solo; online the server decides (`PM_WEATHER`).
+- Each world has its own seeded weather (clear, overcast, rain, fog, storms; spells of 3–6 minutes), the same every time for that seed. Rain and fog change the light; storms bring lightning and thunder; **wet roads cost grip** for a couple of minutes after the rain. The pause menu can pin the weather.
 - Engine sounds per vehicle, tyre squeal and smoke, skid marks, sun shadows, speed lines and a camera kick, and a CC0 radio muffled when you're on foot.
 
 ---
 
 ## Deployment
 
-The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docker.sh [server|client]`, `stop-docker.sh`. All read `.env.docker` (start from `.env.docker.example`).
+The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docker.sh`, `stop-docker.sh`. All read `.env.docker` (start from `.env.docker.example`). Since v22.9 there is one image and one container, the browser client (Nginx serving the built page); the game runs in the browser.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v22.8` | Local image tags |
-| `PM_CONTAINER_PREFIX` | `port-meridian` | Containers are `<prefix>-server` and `<prefix>-client` |
+| `PM_CLIENT_IMAGE` | `port-meridian-client:v22.9` | Local image tag |
+| `PM_CONTAINER_PREFIX` | `port-meridian` | The container is `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
-| `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Client and server ports (host mode listens on them directly) |
-| `ALLOWED_ORIGINS` | `*` (warns) | Comma-separated browser origins allowed to connect |
-| `VITE_GAME_SERVER_URL` | auto | Baked into the client, e.g. `wss://game.example.edu`; otherwise the client uses `PM_SERVER_PORT` on its own host |
+| `PM_CLIENT_PORT` | `8080` | The client's port (host mode listens on it directly) |
+| `PM_BIND_ADDRESS` | `0.0.0.0` | Address the port is published on (bridge mode) |
 | `PM_FETCH_SOUNDTRACK` | `1` | Download the CC0 radio tracks before building |
-| `PM_DATA_VOLUME` | `port-meridian-data` | Named volume for the SQLite database |
-| `PM_MAX_ROOMS` | `8` | Concurrent worlds (seeds) per server |
-| `PM_MAX_PLAYERS` | `24` | Players per world |
-| `PM_ROOM_IDLE_SECONDS` | `90` | How long an empty world stays loaded |
-| `PM_WEATHER` | `live` | `live` (seeded cycle) or pinned: `clear`, `cloudy`, `rain`, `fog`, `storm` |
-| `PM_FILL_DENSITY` | `full` | City fill: `full`, `medium`, `light`, `off` |
 
-- **Endpoints:** `GET /health` (rooms, players, snapshot size, kbit/s, tick ms), ``WS /ws/<room>`.
-- **Reverse proxy:** forward `/ws/` (WebSocket upgrade) to the server port.
-- **Data:** the server writes to the named volume, mounted at `/data`; `stop-docker.sh` keeps it. Back it up with `docker run --rm -v port-meridian-data:/d -v "$PWD":/b alpine tar czf /b/pm-data.tgz -C /d .`
-- **No registry access?** Build elsewhere and `docker save` / `docker load` the two images.
-- **Two versions side by side** (say an old release as "classic"): give the second copy its own folder and `.env.docker` with a different `PM_CONTAINER_PREFIX`, ports, image tags and data volume, e.g.
+An `.env.docker` from an older release still works: the old server's settings (`PM_SERVER_IMAGE`, `PM_SERVER_PORT`, `ALLOWED_ORIGINS`, `VITE_GAME_SERVER_URL`, `PM_MAX_*`, `PM_ROOM_IDLE_SECONDS`, `PM_WEATHER`, `PM_FILL_DENSITY`) are ignored.
+
+- **Endpoint:** `GET /health-client`.
+- **No registry access?** Build elsewhere and `docker save` / `docker load` the image.
+- **Two versions side by side** (say an old release as "classic"): give the second copy its own folder and `.env.docker` with a different `PM_CONTAINER_PREFIX`, port and image tag, e.g.
 
   ```bash
   PM_CONTAINER_PREFIX=port-meridian-v12
-  PM_SERVER_IMAGE=port-meridian-server:v12.0
   PM_CLIENT_IMAGE=port-meridian-client:v12.0
   PM_CLIENT_PORT=8081
-  PM_SERVER_PORT=8001
-  PM_DATA_VOLUME=port-meridian-v12-data
-  ALLOWED_ORIGINS=https://your-second-origin
   ```
 
-  Releases before v12 always use the names `port-meridian-server`/`-client` and ports 8080/8000, so leave the older one on those. Image tags must differ, or one build replaces the other.
+  A release before v22.9 also runs its game server, so give it its own `PM_SERVER_PORT`, `PM_SERVER_IMAGE` and `PM_DATA_VOLUME` too. Releases before v12 always use the names `port-meridian-server`/`-client` and ports 8080/8000, so leave the older one on those. Image tags must differ, or one build replaces the other. Note that `run-docker.sh` and `stop-docker.sh` remove a `<prefix>-server` container left by an older release with the same prefix.
 
 ## Upgrading
 
@@ -268,6 +257,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 - **From 20.1 to 20.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `42` (a new aircraft, and vehicle speeds in snapshots are now whole units/s): client and server must both be 20.2. Nothing to clear.
 - **From 20.2 to 20.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only (smooth camera in flight); protocol still `42`. Nothing to clear.
 - **From 21.34 to 21.35:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged.
+- **From 22.8 to 22.9:** extract into a fresh folder, copy `.env.docker` (and music), build, run. The game is solo only now: `run-docker.sh` starts just the client and removes the old `port-meridian-server` container (with your `PM_CONTAINER_PREFIX`). Solo saves in the browser load as before; generator `37` is unchanged, so worlds are the same. **Online cash, garages and campaign progress are not carried into solo:** they lived in the server's database, which nothing reads any more. The data volume (`port-meridian-data`, or your `PM_DATA_VOLUME`) is kept and never deleted by the scripts; `run-docker.sh` reminds you it is there. Back it up if you want it (`docker run --rm -v port-meridian-data:/d -v "$PWD":/b alpine tar czf /b/pm-data.tgz -C /d .`), then remove it with `docker volume rm port-meridian-data`. The server's port (`PM_SERVER_PORT`, 8000) and any reverse-proxy rule forwarding `/ws/` can be closed. The old server settings in `.env.docker` are ignored and can be deleted.
 - **From 22.7 to 22.8:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `53` (the terminal's answer): client and server must both be 22.8. Generator `37` is unchanged. A save at chapter 3's stub gets Harold's call. Nothing to clear.
 - **From 22.6 to 22.7:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `52` (the far end's panel): client and server must both be 22.7. Generator `37` is unchanged. A save that sent the light gets Baud's call. Nothing to clear.
 - **From 22.5 to 22.6:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `51` (the optics page): client and server must both be 22.6. Generator `37` is unchanged. A save that finished the splice gets Baud's call. Nothing to clear.
@@ -378,50 +368,41 @@ packages/shared/src/
   campaign.js  the Blackout: missions as data, progress, the hidden plot
   relayPuzzle.js the relay console's wiring puzzle
   props.js     street furniture knocks; weather.js the seeded weather timeline
-  protocol.js  binary snapshot encode/decode
-apps/server/src/
-  main.js         HTTP + WebSocket gateway, origin check, room cap, persistence
-  room-worker.js  one worker thread per (room, seed): 30 Hz sim, 15 Hz snapshots
-  store.js        node:sqlite (JSON-file fallback)
 apps/client/src/
-  game.js         renderer, camera, HUD, prediction and reconciliation, offline host
+  game.js         renderer, camera, HUD, input, and the host of the tab's simulation
   gl-renderer.js  WebGL2 backend for the triangle pipeline; textures.js procedural materials
   far-worker.js   builds far-off towns in the background for the far layer (far-data.js: what it keeps)
-  net.js          WebSocket client + 30 Hz command pump
   audio/          procedural sound effects and the radio
 ```
 
-- **One world, built everywhere.** The server and every browser run the same generator, physics and simulation code (`packages/shared`). The server builds the starting city, then streams pieces in around each player; browsers do the same around their camera and check the starting city's fingerprint against the server's.
-- **Netcode.** The client turns input into commands (`{seq, dt ≤ 50 ms, throttle, steer, heading, brake, handbrake, descend}`), applies them to its own car at once and sends them on a 30 Hz timer. The server runs the same step per command, no faster than real time. Each snapshot carries the last command it processed and your full state; the client restores it, replays what's unacknowledged and smooths the difference. A teleport counter forces a clean snap for respawns, race grids and tow rides.
-- **Snapshots.** Each is relative to an origin near you, so precision is 2.5 cm however far you drive. You get vehicles within 350 m every snapshot and 650 m every third, pedestrians within 260 m, and every player. Parked cars nobody has touched aren't sent: every client already knows where they are.
+- **One world, from the seed.** The browser runs the generator, physics and simulation code in `packages/shared`, which depends on nothing but the seed (no clock, no unseeded random numbers, no build order), so the same seed always builds the same world. It builds the starting city, then streams pieces in around the camera.
+- **Input.** The client turns input into commands (`{seq, dt ≤ 50 ms, throttle, steer, heading, brake, handbrake, descend}`) and hands them to the tab's simulation, which runs the same deterministic step per command; one-off actions (tow, skip the hour, consoles) go through `sendAction`.
 - **Renderer.** Scene code culls polygons on the CPU and writes camera-relative world vertices; the WebGL2 vertex shader does the camera rotation and perspective projection (WebGL2 is required; there is no software fallback). Textures are procedural; night, windows, wet roads and fog are done in the shader, and so is the far facade (the facade textures' window grid drawn without a texture, filtered for distance). Levels of detail cross-fade with a screen door: each triangle carries a slice of an 8×8 Bayer pattern, and two versions of a building with complementary slices share the pixels between them.
 
 ## Development
 
 ```bash
-npm --prefix apps/client install && npm --prefix apps/server install
-npm run dev:server          # Node server on :8000, data in ./data
+npm --prefix apps/client install
 npm run dev                 # Vite client on :5173
-npm run check               # shared, client and server test suites
+npm run check               # shared and client test suites
 ```
 
 `dev-tools/` has the rest (each file's header says how to run it): lint config, a story run-through (`story.mjs <port> <outDir>`), the vehicle model generator and its review shots (`make-models.mjs`, `model-shots.mjs`), fixed-camera shots and their comparison between two builds (`camera-shots.mjs`, `shots-diff.py`), frame times (`perf.mjs`, `frames.py`) and the world-identity check (`world-sig.mjs`). The browser ones need Playwright and Chrome. `docs/RENDERER-DESIGN.md` is the plan the renderer work followed, and `docs/DETAIL-PLAN.md` is the plan for more detailed models. `CLAUDE.md` holds the project notes and working rules. Every pull request runs `npm run check` through `.github/workflows/check.yml`.
 
-The tests cover generator determinism (the starting city, and every piece whatever order it's built in), the endless world (places, routes between towns, unloading, terrain, countryside, tracks), physics replay, snapshots, the grid and campaign (missions, persistence, the hidden plot staying server-side), the relay puzzle, street props, pedestrians, weather, roofs, real scale, and the server's handshake, limits and persistence.
+The tests cover generator determinism (the starting city, and every piece whatever order it's built in), the endless world (places, routes between towns, unloading, terrain, countryside, tracks), physics replay, the grid and campaign (missions, persistence, the hidden plot kept out of the client's summary), the lessons' puzzles, the relay puzzle, street props, pedestrians, weather, roofs, real scale, and the controls (every key reachable from a pad and a phone).
 
 ## Known limitations
 
 - **The world forgets.** Knocked props and broken fences come back and traffic is new when you return; parked cars you drove away never return to their spot.
 - **No water**: no harbour, rivers or bridges, and highways meet at level junctions. Places only connect to their four lattice neighbours, so a route can be longer than the crow flies.
-- **Streaming.** The radar shows what's been built around you. After a teleport or a fast drive, the distance beyond about 1 km fills in over the first frames. The server keeps about 1.5 km built around each online player, so players far apart cost it more.
+- **Streaming.** The radar shows what's been built around you. After a teleport or a fast drive, the distance beyond about 1 km fills in over the first frames.
 - **On foot** you can't climb onto ordinary roofs by yourself (walk or drive up a car park, or fly, then step out), and steps are scenery.
 - **Car parks.** Traffic doesn't drive into them. Big vehicles (buses, trucks) don't fit through the gate.
 - **Scenery.** Fences, hedges and walls break only for vehicles (on foot you still pass through them); the gas-station canopy posts, crane masts, pools, washing lines, flower beds, wrecks and ground clutter are scenery. Sheds, garages, containers, pump islands, tanks, silos and the other small buildings are solid. Traffic AI never hits props or fences, and doesn't slow down in the rain.
-- **Neighbourhood life** (people in gardens, at playgrounds and courts, outside diners) is drawn by each browser on its own: other players see the same people in the same places, but not where they ran to. They never get hit (they always get out of the way), and they stay indoors at night and in the rain.
-- **Rendering.** Wet-road gloss and puddles are GPU-only, and so are the far facade's windows and the detail fades. Far towns show their buildings as blocks (no roof furniture, spires or crowns). Rain falls inside car parks. Litter isn't shared between players.
+- **Neighbourhood life** (people in gardens, at playgrounds and courts, outside diners) is drawn by each browser on its own: the same people in the same places for a seed, but not where they ran to once you leave. They never get hit (they always get out of the way), and they stay indoors at night and in the rain.
+- **Rendering.** Wet-road gloss and puddles are GPU-only, and so are the far facade's windows and the detail fades. Far towns show their buildings as blocks (no roof furniture, spires or crowns). Rain falls inside car parks.
 - **Police** don't shoot or use spike strips; the helicopter never lands, and its searchlight is only blocked by a roof directly over you. Wanted levels don't persist across sessions. Getaway interceptors can get stuck on very sparse road networks (they reverse out).
-- **Online:** slow motion becomes a camera kick (the shared clock can't slow down for one player); the player token is a bearer secret in `localStorage` (no accounts); rooms live in memory in one process, so don't load-balance replicas without sticky routing by seed. If a browser's `Math.sin` differs from V8's in the last bit (possible in Safari), the fingerprint check warns and server corrections cover the difference.
 - **Trains.** The viaduct deck and the track bed aren't solid: you can't land a plane on the deck or drive along it, a car passes through it, and trains pass through anything on the track. Roads always go under the line on a bridge; there are no level crossings yet. While riding you can only watch (no getting off mid-line, no walking through the train or first-person seat); fare gates are scenery (you can walk through them). Only metro cores have stations, so smaller towns aren't on the network yet.
 - **Interiors** are one storey: you get a tall building's ground floor (its lobby or shop floor), and a big one only up to about 56 × 36 m of it. There's one way in, the front door; a shop also lets you in anywhere along its shopfront. People inside stand or sit where they are (they don't walk about or react), only shop tills can be robbed, and nothing inside can be knocked over. Some doors aren't drawn on the building (farm buildings, some sheds), but E still works at the middle of the front wall.
-- **The Interceptor at full speed** (570 m/s) can get ahead of the world being built: land and towns ahead may fill in as you arrive, and the server has more to build round you. Collisions are checked where you are each step (up to about 30 m apart at full speed), so you can pass through a thin tower.
+- **The Interceptor at full speed** (570 m/s) can get ahead of the world being built: land and towns ahead may fill in as you arrive. Collisions are checked where you are each step (up to about 30 m apart at full speed), so you can pass through a thin tower.
 - **Gamepads** are tested with the standard layout (Xbox and PlayStation pads in Chrome, Edge and Firefox).

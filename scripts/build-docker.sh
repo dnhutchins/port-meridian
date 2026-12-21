@@ -13,8 +13,7 @@ set -a
 source "$CONFIG_FILE"
 set +a
 
-PM_SERVER_IMAGE="${PM_SERVER_IMAGE:-port-meridian-server:v22.8}"
-PM_CLIENT_IMAGE="${PM_CLIENT_IMAGE:-port-meridian-client:v22.8}"
+PM_CLIENT_IMAGE="${PM_CLIENT_IMAGE:-port-meridian-client:v22.9}"
 PM_BUILD_NETWORK="${PM_BUILD_NETWORK-}"
 PM_FETCH_SOUNDTRACK="${PM_FETCH_SOUNDTRACK:-1}"
 
@@ -32,18 +31,11 @@ if [[ -n "$PM_BUILD_NETWORK" ]]; then
   BUILD_NETWORK_ARGS=(--network "$PM_BUILD_NETWORK")
 fi
 
-echo "Building Node game server image: $PM_SERVER_IMAGE"
-docker build "${BUILD_NETWORK_ARGS[@]}" -f Dockerfile.server -t "$PM_SERVER_IMAGE" .
-
+# (v22.9) solo only: the browser client is the one image; there is no game server any more.
 echo "Building browser client image: $PM_CLIENT_IMAGE"
-docker build "${BUILD_NETWORK_ARGS[@]}" \
-  -f Dockerfile.client \
-  --build-arg "VITE_GAME_SERVER_URL=${VITE_GAME_SERVER_URL:-}" \
-  --build-arg "VITE_GAME_SERVER_PORT=${PM_SERVER_PORT:-8000}" \
-  -t "$PM_CLIENT_IMAGE" \
-  .
+docker build "${BUILD_NETWORK_ARGS[@]}" -f Dockerfile.client -t "$PM_CLIENT_IMAGE" .
 
 echo
 echo "Images built locally:"
-docker image inspect --format '{{.RepoTags}}' "$PM_SERVER_IMAGE" "$PM_CLIENT_IMAGE"
+docker image inspect --format '{{.RepoTags}}' "$PM_CLIENT_IMAGE"
 echo "Next: run scripts/run-docker.sh"

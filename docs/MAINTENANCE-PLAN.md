@@ -161,6 +161,16 @@ Other tests pass `offline: true`. It does no harm, but remove it.
 
 ---
 
+### As built (v22.9)
+
+- Everything above, with these details:
+  - `dropPin` marches the camera's ray in 4 m steps out to 640 m; with no ground hit, or one nearer than 200 units, it pins 600 units ahead.
+  - With the chat panel gone, the FREE ROAM line names the journal per device (`kbonly`, `padonly`, `touchonly`).
+  - The start screen's button reads PLAY.
+  - Three client assertions about online-only code went with it: other players' boarding (`cars.test.mjs`), and the snapshot's door lookup (`doors.test.mjs`, two lines).
+  - The new engine test also checks that another id can't skip the hour.
+- Not checked: the Docker upgrade (no Docker on the GPU sandbox).
+
 ## v22.10: saves
 
 **The problem, reproduced in Chrome:** saves are kept per seed (`pm.campaign.v21.<seed>`), but opening the site without `#seed=` picks a random seed. A player on lesson 3.1 who opens `/` again gets a new city at mission 1, with no sign that the old one exists. The home-screen app always opens `/`.

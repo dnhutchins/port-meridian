@@ -66,7 +66,7 @@ function game(mission) {
   c.locked.push('residential', 'commerce', 'transit', 'industrial'); c.flags.push('raid-won', 'plant-won', 'rank-current'); c.kit.tools.push('arc', 'baton', 'pulse', 'coil'); c.kit.charge = 100;
   c.mission = mission;
   const out = [];
-  const sim = createSim({ offline: true, emit: (to, m) => out.push([to, m]), campaign: c, onCampaign: () => {} });
+  const sim = createSim({ emit: (to, m) => out.push([to, m]), campaign: c, onCampaign: () => {} });
   const P = sim.addPlayer({ id: 1, name: 'T' });
   return { sim, P, out };
 }

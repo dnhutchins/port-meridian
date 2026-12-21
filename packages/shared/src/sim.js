@@ -1,14 +1,13 @@
 // Port Meridian — shared game simulation.
 // One implementation of traffic, pedestrians, tow trucks, mechanics, trains, interiors
-// and the Blackout campaign (regional power grid, missions). The Node
-// room workers run it authoritatively; offline play runs the same code in the tab.
+// and the Blackout campaign (regional power grid, missions). It runs in the tab (v22.9: solo only; the
+// multiplayer server is gone). Actions go in; messages (`emit`) and `statusFor` come out.
 import * as W from './world.js';
 import {
   stepPlayer, collidePair, pushFootOutOfVehicles, applyCrash, crashDamage, initVehicleZ, updateAttitude,
   WORLD_TO_METERS, CMD_MAX_DT, NEUTRAL_CMD, KMH_PER_WORLD_SPEED, FOOT_RUN
 , strideRate, setWetness, planeHeight, planeFloor, footZ, vehicleFloorZ } from './physics.js';
 import { weatherAt, fixedWeather, WEATHER_KINDS } from './weather.js';
-import { sanitizePlayerName } from './index.js';
 import { serviceState, setFeeder } from './grid.js';
 import { createCampaign, completeMission, campaignSummary, CONSOLE_REACH, MISSIONS, LEASE_DAYS, grantLease, tickLease, expireLease, hasFlag, setFlag, setCallsign, fillText } from './campaign.js';
 import { DIALOGUES, dialogueNode, nodeView } from './dialogue.js';
@@ -33,25 +32,23 @@ export const CLOCK_RATE = 0.75;               // in-game minutes per real second
 export const TYPE_PRICE = { compact: 900, sport: 2600, pickup: 1300, van: 1200, truck: 1800, bus: 2200, tow: 1600 };
 export const PAINT_SHOP = ['#e0e4e0', '#2f3a40', '#d16b58', '#c0392b', '#e3a63a', '#3d6e5a', '#2f6f8f', '#7b4f9a', '#e36a50', '#f2d14b'];
 export const WHEEL_STYLES = ['STEEL', 'CHROME', 'BLACK', 'GOLD'];
-export const EMOTES = ['👋', '🔥', '😂', '🏁', '👍', '😱'];
 export const GARAGE_LIMIT = 6;
 const ROAD_TYPES = new Set(['compact', 'sport', 'pickup', 'van', 'truck', 'bus', 'tow']);
 
-export function createPlayerState({ id, name = 'Driver', color = '#55d7d6', profile = null } = {}) {
+export function createPlayerState({ id, color = '#55d7d6', profile = null } = {}) {
   return {
-    id, name: sanitizePlayerName(name), color, x: W.SPAWN.x, y: W.SPAWN.y, a: W.SPAWN.a, vx: 0, vy: 0,
+    id, color, x: W.SPAWN.x, y: W.SPAWN.y, a: W.SPAWN.a, vx: 0, vy: 0,
     vehicle: null, riding: false, tp: 0,
     cash: Math.max(0, Math.floor(profile?.cash || 0)),
     stats: { crashes: 0, tows: 0, ...(profile?.stats || {}) },
     garage: Array.isArray(profile?.garage) ? profile.garage.slice(0, GARAGE_LIMIT) : [],
     tow: null, repairT: 0, lastVehicle: null, ownedCarId: null,
-    cmds: [], ack: 0, budget: .25, idle: 0, deadT: 0, pingT: 0, chatT: 0, dirty: true
+    cmds: [], ack: 0, deadT: 0, dirty: true
   };
 }
 
 export function createSim(opts = {}) {
   const emit = opts.emit || (() => {});
-  const offline = !!opts.offline;
   const rnd = opts.random || Math.random;
   const players = new Map();
   // (v21.0) the Blackout: the grid and the mission, one object, saved by whoever hosts this sim
@@ -60,7 +57,7 @@ export function createSim(opts = {}) {
   const saveCampaign = () => opts.onCampaign?.(JSON.parse(JSON.stringify(campaign)));
   let crowd = null;   // (v22.3) the others in a scene (the ceremony): [{ id, x, y, a }]
   let scene = null, actor = null, wave = null, leaseSaveT = 0, callT = 0;   // (v21.2) the conversation, the body in it (Harold; v21.33 an Electron), the light wave; (v21.33) the wait for a commlink call
-  let clock = CLOCK_START, elapsed = 0, vote = null, voteCooldown = 0, respawnT = 0;
+  let clock = CLOCK_START, elapsed = 0, respawnT = 0;
 
   const toast = (P, text) => emit(P.id, { t: 'toast', text });
   const chime = (P, good = true) => emit(P.id, { t: 'fx', k: 'chime', good });
@@ -91,19 +88,18 @@ export function createSim(opts = {}) {
     const slots = new Set(u.roads.map(r => r.index));
     for (let i = vehicles.length - 1; i >= 0; i--) {
       const v = vehicles[i];
-      if ((v.dormant && v.unitKey === u.key) || (v.ai && slots.has(v.ai.ri) && !v.driver)) dropVehicle(v, !v.dormant);
+      if ((v.dormant && v.unitKey === u.key) || (v.ai && slots.has(v.ai.ri) && !v.driver)) dropVehicle(v);
     }
     for (const P of players.values()) if (P.tow && (slots.has(P.tow.ri) || P.tow.route.some(sg => slots.has(sg.ri)))) cancelTow(P, 'The tow truck lost its way.');
     for (let i = peds.length - 1; i >= 0; i--) if (slots.has(peds[i].ri) && !peds[i].fare) dropPed(i);
-    for (const p of u.props) if (knocked.delete(p.id)) broadcast({ t: 'fx', k: 'propfix', id: p.id });
+    for (const p of u.props) knocked.delete(p.id);
   }
   const unsubscribe = W.onUnits(onUnit);
   for (const u of W.loadedUnits()) onUnit('load', u);
-  function dropVehicle(v, tell = true) {
+  function dropVehicle(v) {
     const i = vehicles.indexOf(v); if (i < 0) return;
     if (v.driver) { const P = players.get(v.driver); if (P && P.vehicle === v) { P.vehicle = null; hop(P); } }
     vehicles.splice(i, 1); W.vehicleById.delete(v.id); vehIds.give(v.id); if (v.pk !== undefined && pkMap.get(v.pk) === v) pkMap.delete(v.pk);
-    if (tell) broadcast({ t: 'despawn', id: v.id });
   }
   function dropPed(i) { const p = peds[i]; peds.splice(i, 1); pedById.delete(p.id); pedIds.give(p.id); }
   function addPed(r, s, side) {
@@ -188,41 +184,27 @@ export function createSim(opts = {}) {
     const k = players.size, car = pkMap.get(W.SPAWN.pk);
     P.x = W.SPAWN.x - Math.cos(W.SPAWN.a) * 34 * k; P.y = W.SPAWN.y - Math.sin(W.SPAWN.a) * 34 * k;
     if (hitBuilding(P.x, P.y, 10, 9)) { P.x = W.SPAWN.x; P.y = W.SPAWN.y; }
-    if (offline && car && !car.driver) P.lastVehicle = car;
+    if (car && !car.driver) P.lastVehicle = car;
     players.set(P.id, P);
-    if (!offline) ensureCarNear(P);
     return P;
   }
-  // Late joiners shouldn't arrive on an empty kerb because someone drove the spawn car away.
-  function ensureCarNear(P) {
-    for (const v of vehicles) if (!v.driver && !v.ai && !v.towed && !v.service && !W.AIR.has(v.type) && v.damage < .6 && Math.hypot(v.x - P.x, v.y - P.y) < 220) return;
-    const near = nearestRoadSample(P.x, P.y, 600); if (!near) return;
-    const r = roadPaths[near.ri];
-    for (const ds of [50, -50, 110, -110, 170]) {
-      const sd = clamp(near.s + ds, 20, r.len - 20), p = sampleRoad(r, sd), side = ((P.x - p.x) * -p.ty + (P.y - p.y) * p.tx) >= 0 ? 1 : -1, off = (W.halfAt(r, sd) - 12) * side;
-      const x = p.x - p.ty * off, y = p.y + p.tx * off;
-      if (hitBuilding(x, y, 26, 14) || vehicles.some(o => Math.hypot(o.x - x, o.y - y) < 70)) continue;
-      spawnVehicle(['compact', 'sport', 'pickup'][Math.floor(rnd() * 3)], x, y, Math.atan2(p.ty, p.tx) + (side > 0 ? 0 : Math.PI), W.PAINT[Math.floor(rnd() * W.PAINT.length)], { transient: true });
-      return;
-    }
-  }
+
   function removePlayer(id) {
     const P = players.get(id); if (!P) return;
     if (P.tow) cancelTow(P, null);
     if (P.vehicle) { P.vehicle.driver = null; P.vehicle.occupied = false; P.vehicle = null; }
     players.delete(id);
-    if (vote) { vote.yes.delete(id); checkVote(); }
   }
   function hooksFor(P) {
     return {
       crash: (v, power) => {
         P.stats.crashes++;
         if (power > 90) scarePeds(v, 160);
-        if (offline) emit(P.id, { t: 'fx', k: 'crash', p: power, id: v.id });
+        emit(P.id, { t: 'fx', k: 'crash', p: power, id: v.id });
       },
-      blocked: v => { if (offline) emit(P.id, { t: 'fx', k: 'blocked', plane: W.AIR.has(v.type) }); },
-      dead: () => { if (offline && elapsed - P.deadT > 4) { P.deadT = elapsed; emit(P.id, { t: 'fx', k: 'dead' }); } },
-      land: (v, info) => { if (offline) emit(P.id, { t: 'fx', k: 'land', ...info, id: v.id }); },
+      blocked: v => emit(P.id, { t: 'fx', k: 'blocked', plane: W.AIR.has(v.type) }),
+      dead: () => { if (elapsed - P.deadT > 4) { P.deadT = elapsed; emit(P.id, { t: 'fx', k: 'dead' }); } },
+      land: (v, info) => emit(P.id, { t: 'fx', k: 'land', ...info, id: v.id }),
       ...propHooks(P)
     };
   }
@@ -259,18 +241,18 @@ export function createSim(opts = {}) {
     for (const k of knocked.values()) {
       if (elapsed - k.t0 < PROP_RESPAWN) continue;
       const p = W.propOf(k.id); if (p && !farFromPlayers(p.x, p.y, 1400)) continue;
-      knocked.delete(k.id); broadcast({ t: 'fx', k: 'propfix', id: k.id });
+      knocked.delete(k.id);
     }
     for (const k of broken.values()) {
       if (elapsed - k.t0 < FENCE_RESPAWN) continue;
       const f = W.fenceSegOf(k.key); if (f && !farFromPlayers(f.seg.x0, f.seg.y0, 1400)) continue;
-      broken.delete(k.key); broadcast({ t: 'fx', k: 'fencefix', key: k.key });
+      broken.delete(k.key);
     }
-    if (broken.size > 2000) { const oldest = [...broken.values()].sort((a, b) => a.t0 - b.t0).slice(0, broken.size - 2000); for (const k of oldest) { broken.delete(k.key); broadcast({ t: 'fx', k: 'fencefix', key: k.key }); } }
-    if (knocked.size > 900) { const oldest = [...knocked.values()].sort((a, b) => a.t0 - b.t0).slice(0, knocked.size - 900); for (const k of oldest) { knocked.delete(k.id); broadcast({ t: 'fx', k: 'propfix', id: k.id }); } }
+    if (broken.size > 2000) { const oldest = [...broken.values()].sort((a, b) => a.t0 - b.t0).slice(0, broken.size - 2000); for (const k of oldest) broken.delete(k.key); }
+    if (knocked.size > 900) { const oldest = [...knocked.values()].sort((a, b) => a.t0 - b.t0).slice(0, knocked.size - 900); for (const k of oldest) knocked.delete(k.id); }
   }
 
-  // Commands arrive from the network (or the local tab) with their own dt.
+  // Commands arrive from the client with their own dt.
   function queueCmds(id, cmds) {
     const P = players.get(id); if (!P || !Array.isArray(cmds)) return;
     for (const raw of cmds.slice(0, 40)) {
@@ -283,20 +265,12 @@ export function createSim(opts = {}) {
     while (total > 1 && P.cmds.length) { const c = P.cmds.shift(); total -= c.dt; P.ack = c.q; }
   }
   function outOfDoor(P) { const I = P.inside?.I; if (!I) return; const k = W.exitOut(I, P.ix, P.iy, 4); if (k >= 0) leaveBuilding(P, k); }
-  function processPlayer(P, dt) {
+  function processPlayer(P) {
     const hooks = hooksFor(P);
-    if (offline) { for (const c of P.cmds) { stepPlayer(P, c, c.dt, hooks); P.ack = c.q; } P.cmds.length = 0; outOfDoor(P); return; }
-    P.budget = Math.min(P.budget + dt, .35);
-    let ran = false;
-    while (P.cmds.length && P.budget >= P.cmds[0].dt * .5) {
-      const c = P.cmds.shift(); P.budget -= c.dt; stepPlayer(P, c, c.dt, hooks); P.ack = c.q; P.lastCmd = c; ran = true;
-    }
-    outOfDoor(P);
-    if (ran) { P.idle = 0; return; }
-    P.idle += dt;
-    // No input for a while (tab hidden, connection hiccup): coast, then roll to a stop.
-    if (P.idle > .3) stepPlayer(P, P.idle > 1.5 ? { ...NEUTRAL_CMD, h: P.a, hb: true } : { ...NEUTRAL_CMD, h: P.a }, dt, hooks);
+    for (const c of P.cmds) { stepPlayer(P, c, c.dt, hooks); P.ack = c.q; }
+    P.cmds.length = 0; outOfDoor(P);
   }
+
 
   // ---------------------------------------------------------------- trains
   // A ticket is bought at a station's door (on foot); you wait on the platform for the
@@ -443,7 +417,7 @@ export function createSim(opts = {}) {
   function horn(id) {
     const P = players.get(id); if (!P || !P.vehicle || W.AIR.has(P.vehicle.type)) return;
     scarePeds(P.vehicle, 220);
-    emit({ near: { x: P.vehicle.x, y: P.vehicle.y, r: 900 }, except: offline ? null : id }, { t: 'fx', k: 'horn', x: P.vehicle.x, y: P.vehicle.y });
+    emit({ near: { x: P.vehicle.x, y: P.vehicle.y, r: 900 }, except: null }, { t: 'fx', k: 'horn', x: P.vehicle.x, y: P.vehicle.y });
   }
 
   // ---------------------------------------------------------------- traffic & peds
@@ -668,7 +642,6 @@ export function createSim(opts = {}) {
           const PA = players.get(a.driver), PB = o.driver ? players.get(o.driver) : null;
           applyCrash(a, rel, PA ? hooksFor(PA) : NO_HOOKS);
           if (PB) applyCrash(o, rel * .8, hooksFor(PB)); else crashDamage(o, rel * .8);
-          if (!offline) emit({ near: { x: a.x, y: a.y, r: 1200 } }, { t: 'fx', k: 'impact', x: (a.x + o.x) / 2, y: (a.y + o.y) / 2, p: rel });
         }
       }
     }
@@ -959,7 +932,7 @@ export function createSim(opts = {}) {
     emit(P.id, { t: 'console-result', ok: true, trip: 'civic' });
     chime(P, false);
     const why = `CIVIC BREAKER TRIPPED · ${Math.round(Z.volts / Z.points[ans[0]])} A beat the civic breaker's ${Z.civic} A. City Hall is dark and the guards are coming. Everything else holds still.`;
-    if (offline) startFight(P, 'foe', why); else toast(P, why);   // (fights are solo only)
+    startFight(P, 'foe', why);
     return true;
   }
   // (v22.5) lesson 2.1: six strands, each to its own colour, every splice under the limit
@@ -1225,7 +1198,7 @@ export function createSim(opts = {}) {
   // you can reach the gate unseen), on foot within 50 m of the yard
   const POST_SIGHT = 7;
   function updateRaid(dt) {
-    const R = fightSite(); if (!R || !offline) return;
+    const R = fightSite(); if (!R) return;
     for (const P of players.values()) {
       if (P.inside || P.rail || P.riding || P.dead || (R.street && P.vehicle)) continue;   // (v22.7) the closed street: on foot only
       const d = Math.hypot(P.x - R.cx, P.y - R.cy);
@@ -1241,7 +1214,7 @@ export function createSim(opts = {}) {
   }
   // at the gate on foot, E breaches it: the fight starts with you
   function breachNear(P) {
-    const R = fightSite(); if (!R || P.vehicle || P.inside || P.riding || fight || !offline) return false;
+    const R = fightSite(); if (!R || P.vehicle || P.inside || P.riding || fight) return false;
     return Math.hypot(P.x - R.door.x, P.y - R.door.y) < 120;
   }
   // charge refills at a lit street lamp (any feeder live): 25 a second within 3 m of its post
@@ -1398,35 +1371,12 @@ export function createSim(opts = {}) {
     }
   }
 
-  // ---------------------------------------------------------------- social
-  function chat(id, text) {
-    const P = players.get(id); if (!P || elapsed < P.chatT) return;
-    const clean = String(text ?? '').replace(/[<>\u0000-\u001f\u007f]/g, '').trim().slice(0, 120); if (!clean) return;
-    P.chatT = elapsed + .8;
-    broadcast({ t: 'chat', from: P.id, name: P.name, color: P.color, text: clean });
-  }
-  function emote(id, e) {
-    const P = players.get(id); if (!P || elapsed < P.chatT) return;
-    P.chatT = elapsed + .6; broadcast({ t: 'emote', from: P.id, e: clamp(e | 0, 0, EMOTES.length - 1) });
-  }
-  function ping(id, x, y) {
-    const P = players.get(id); if (!P || elapsed < P.pingT || !Number.isFinite(+x) || !Number.isFinite(+y)) return;
-    P.pingT = elapsed + 1.5;
-    broadcast({ t: 'ping', from: P.id, name: P.name, color: P.color, x: clamp(+x || 0, -LIM, LIM), y: clamp(+y || 0, -LIM, LIM), label: W.districtAt(+x || 0, +y || 0) });
-  }
-  function voteHour(id) {
+  // ---------------------------------------------------------------- the clock
+  // (v22.9) T skips an hour (it was a vote online); the night holds until the power comes back
+  function skipHour(id) {
     const P = players.get(id); if (!P) return;
     if (clockHeld()) return toast(P, 'The night holds. Nothing moves the clock until the power comes back.');
-    if (offline || players.size <= 1) { clock += 60; emit(P.id, { t: 'toast', text: 'Time skipped one hour.' }); return; }
-    if (elapsed < voteCooldown) return toast(P, `The clock was just changed — wait ${Math.ceil(voteCooldown - elapsed)} s.`);
-    if (!vote) { vote = { yes: new Set([id]), t: 20, by: P.name }; notice(`🕐 ${P.name} wants to skip an hour — press T to agree.`); }
-    else vote.yes.add(id);
-    checkVote();
-  }
-  function checkVote() {
-    if (!vote) return;
-    const need = Math.ceil(players.size / 2);
-    if (vote.yes.size >= need) { clock += 60; vote = null; voteCooldown = elapsed + 60; notice('🕐 The city clock jumps forward an hour.'); }
+    clock += 60; toast(P, 'Time skipped one hour.');
   }
 
   // ---------------------------------------------------------------- tick
@@ -1437,8 +1387,7 @@ export function createSim(opts = {}) {
     if (fight) { elapsed += dt; updateFight(dt); return; }   // (v22.0) a fight freezes the world: only its turns run
     elapsed += dt; if (!clockHeld()) clock += dt * CLOCK_RATE;
     weather = currentWeather(); setWetness(weather.wet);
-    if (vote) { vote.t -= dt; if (vote.t <= 0) { vote = null; notice('🕐 Not enough votes — the clock stays put.'); } }
-    for (const P of players.values()) { processPlayer(P, dt); if (P.rail) updateRail(P); }
+    for (const P of players.values()) { processPlayer(P); if (P.rail) updateRail(P); }
     wakeDormant();
     // the Interceptor, left away from its stand (or wrecked) with nobody near it for two minutes, is back on it
     for (const [pk, H] of xpHome) {
@@ -1500,27 +1449,24 @@ export function createSim(opts = {}) {
     if (v && v.sale && v.owner !== P.id) st.sale = { price: v.sale, label: TYPES[v.type].label };
     if (tow) st.tow = { phase: tow.phase, truck: tow.truck.id, car: tow.car.id, mech: tow.mech ? tow.mech.name : null, mx: tow.mech?.cx, my: tow.mech?.cy };
     if (m) st.mech = { name: m.name, cost: v.damage >= .02 || (v.body || 0) >= .05 ? repairCost(v) : 0, price: TYPE_PRICE[v.type] || 0, owned: v.owner === P.id, wheel: v.wheel | 0, canGarage: ROAD_TYPES.has(v.type), power: serviceState(grid, 'workshop') };
-    if (vote) st.vote = { yes: vote.yes.size, need: Math.ceil(players.size / 2), t: Math.ceil(vote.t), by: vote.by };
     return st;
   }
-  function catalog() { return vehicles.filter(v => !v.dormant).map(vehicleInfo); }
 
   return {
     players, knocked, woken, pedById, pkMap,
     dispose() { unsubscribe(); },
     get streamStats() { return streamStats; },
     populate,
-    knockedList: () => [...knocked.values()], broken, brokenList: () => [...broken.values()],
+    broken,
     get clock() { return ((clock % 1440) + 1440) % 1440; }, set clock(v) { clock = v; },
-    get elapsed() { return elapsed; }, set elapsed(v) { elapsed = +v || 0; },   // (setting it: the screenshot harness, offline)
+    get elapsed() { return elapsed; }, set elapsed(v) { elapsed = +v || 0; },   // (setting it: the screenshot harness)
     get weather() { return weather; },
-    get weatherFix() { return weatherFix; },
     setWeather(kind) { weatherFix = WEATHER_KINDS[kind] ? kind : null; weather = currentWeather(); setWetness(weather.wet); },
     addPlayer, removePlayer, queueCmds, tick, interact, bail, horn, callTow,
     consoleSolve, sceneChoose, get campaign() { return campaign; },
     combatAct, get fight() { return fight; }, startFight: (id, first = 'player') => { const P = players.get(id); if (P) startFight(P, first); },
     garage: (id, a) => { const P = players.get(id); if (P) garageAction(P, a || {}); },
     rail: (id, a) => railAction(id, a || {}),
-    chat, emote, ping, voteHour, statusFor, catalog, vehicleInfo, repairCost, mechanicFor
+    skipHour, statusFor, vehicleInfo, repairCost, mechanicFor
   };
 }

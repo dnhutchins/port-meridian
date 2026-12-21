@@ -78,7 +78,7 @@ test('relay site: one downtown office, with a walkable closet, the same however 
 // walk a player to the cabinet through the real sim
 function relayGame() {
   const out = [], saves = [];
-  const sim = createSim({ offline: true, emit: (to, m) => out.push([to, m]), campaign: null, onCampaign: s => saves.push(s) });
+  const sim = createSim({ emit: (to, m) => out.push([to, m]), campaign: null, onCampaign: s => saves.push(s) });
   const P = sim.addPlayer({ id: 1, name: 'T' });
   const b = W.relaySite(), I = W.interiorFor(b), post = W.doorPost(b);
   P.inside = { id: b.id, b, I }; P.x = post.inX; P.y = post.inY;
@@ -125,7 +125,7 @@ test('blackout: no repairs, no pumps and no trains until their feeders are up', 
 });
 
 test('the crime and contest systems are gone from the sim', () => {
-  const sim = createSim({ offline: true, emit() {} });
+  const sim = createSim({ emit() {} });
   for (const k of ['activity', 'publicActs', 'bots', 'acts', 'records', 'helis', 'roadblocks']) assert.equal(k in sim, false, k);
   const P = sim.addPlayer({ id: 1, name: 'T' });
   for (const k of ['wanted', 'job', 'taxi', 'act', 'frozen']) assert.equal(k in P, false, k);

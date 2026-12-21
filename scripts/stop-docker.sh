@@ -11,8 +11,9 @@ if [[ -f "$CONFIG_FILE" ]]; then
 fi
 PREFIX="${PM_CONTAINER_PREFIX:-port-meridian}"
 
+# (v22.9) the client is the one container; an older release's game server is removed too
 docker rm --force "$PREFIX-client" "$PREFIX-server" >/dev/null 2>&1 || true
-echo "Port Meridian containers ($PREFIX-server, $PREFIX-client) stopped and removed."
+echo "Port Meridian ($PREFIX-client) stopped and removed."
 
 if [[ "${PM_DOCKER_NETWORK_MODE:-host}" == "bridge" && -n "${PM_DOCKER_NETWORK:-}" ]]; then
   docker network rm "$PM_DOCKER_NETWORK" >/dev/null 2>&1 || true

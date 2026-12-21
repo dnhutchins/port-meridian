@@ -1,6 +1,6 @@
 // Bug-finding rules only (undefined names, unreachable code, dupes); no style rules.
 // Needs eslint, @eslint/js and globals (here: /opt/npm-tools). From the project root:
-//   /opt/npm-tools/node_modules/.bin/eslint -c dev-tools/eslint.config.mjs packages/shared apps/client/src apps/client/tests apps/server/src apps/server/tests
+//   /opt/npm-tools/node_modules/.bin/eslint -c dev-tools/eslint.config.mjs packages/shared apps/client/src apps/client/tests
 const tool = (name, file) => import(name).catch(() => import(`/opt/npm-tools/node_modules/${name}/${file}`)).then(m => m.default);
 const js = await tool('@eslint/js', 'src/index.js'), globals = await tool('globals', 'index.js');
 export default [{
