@@ -1,6 +1,8 @@
-# Port Meridian v22.5
+# Port Meridian v22.6
 
 A procedurally generated open world in the browser with a cyberpunk blackout story: the grid is down, and you bring the power back plant by plant. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world. The story is being built for solo play first; the multiplayer server is still included.
+
+**v22.6 — Lesson 2.2, *Budget*.** After the splice, Baud calls: the light has to reach the next city along the roads. Back at the carrier rack you add up the cable's loss, pick the one optic whose light arrives inside the far receiver's window (the weaker ones don't reach, the stronger ones blind it), and put transmit on the strand the far side's tag names by its place in the tube. The light goes out, and nothing comes back yet.
 
 **v22.5 — Chapter 2, *Data & Communications*: lesson 2.1, *Splice*.** The city has power but no voice: the corporation cut its fiber to the next city. After the callsign ceremony Harold calls and sends you to the telephone exchange, where Baud, a new Electron, teaches you what light in glass is. In the carrier rack's back room you splice the cut cable's near end: six strands, each to its own colour, every splice under 0.07 dB. The journal now shows the story's chapter.
 
@@ -221,7 +223,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v22.5` | Local image tags |
+| `PM_SERVER_IMAGE` / `PM_CLIENT_IMAGE` | `…:v22.6` | Local image tags |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | Containers are `<prefix>-server` and `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` / `PM_SERVER_PORT` | `8080` / `8000` | Client and server ports (host mode listens on them directly) |
@@ -262,6 +264,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 - **From 20.1 to 20.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `42` (a new aircraft, and vehicle speeds in snapshots are now whole units/s): client and server must both be 20.2. Nothing to clear.
 - **From 20.2 to 20.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only (smooth camera in flight); protocol still `42`. Nothing to clear.
 - **From 21.34 to 21.35:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged.
+- **From 22.5 to 22.6:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `51` (the optics page): client and server must both be 22.6. Generator `37` is unchanged. A save that finished the splice gets Baud's call. Nothing to clear.
 - **From 22.4 to 22.5:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `50` (the splice tray, the chapter): client and server must both be 22.5. Generator `37`: the telephone exchange's inside gains a carrier rack, nothing else moves. A save that finished lesson 5 gets Harold's call from where it stands. Nothing to clear.
 - **From 22.3 to 22.4:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Generator `36` (countryside buildings, props and parked cars get new ids, so some farmhouses' insides change; towns are unchanged); protocol still `49`, but client and server build the world together, so both must be 22.4. A player saved inside a countryside building may find a different room there. Nothing to clear.
 - **From 22.2 to 22.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `49` (lesson 5: the short, the callsign, the Society on the steps): client and server must both be 22.3. The world is unchanged (generator `35`); saves carry over, and a save finished at lesson 4 goes on to Harold's next call. Nothing to clear.

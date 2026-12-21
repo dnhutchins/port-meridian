@@ -13,7 +13,7 @@ import { serviceState, setFeeder } from './grid.js';
 import { createCampaign, completeMission, campaignSummary, CONSOLE_REACH, MISSIONS, LEASE_DAYS, grantLease, tickLease, expireLease, hasFlag, setFlag, setCallsign, fillText } from './campaign.js';
 import { DIALOGUES, dialogueNode, nodeView } from './dialogue.js';
 import { createRelayPuzzle, relayCircuitComplete } from './relayPuzzle.js';
-import { lessonSites, cableDistance, continuityPuzzle, continuityCheck, loadPuzzle, loadCheck, raidSolid, inductionPuzzle, inductionCheck, shortPuzzle, shortCheck, callsignOptions, splicePuzzle, spliceCheck } from './lessons.js';
+import { lessonSites, cableDistance, continuityPuzzle, continuityCheck, loadPuzzle, loadCheck, raidSolid, inductionPuzzle, inductionCheck, shortPuzzle, shortCheck, callsignOptions, splicePuzzle, spliceCheck, budgetPuzzle, budgetCheck, nextCity, titleCase } from './lessons.js';
 import { N as FN, CELL as FCELL, HIGH as FHIGH, LOW as FLOW, buildGrid, createFight, current as fightCurrent, playerOf as fightPlayer, act as fightAct, foePlan, canSee as fightSees, cellCentre, cellAt, idx as fIdx, fightView, options as fightOptions, CHARGE_MAX, KINDS as FKINDS } from './combat.js';
 import { PROP_SPEC, PROP_RESPAWN, vehiclePropContacts, vehicleHitProp, footPropContacts, makeKnock, FENCE_SPEC, FENCE_RESPAWN, vehicleFenceContacts, vehicleHitFence, makeFenceBreak } from './props.js';
 
@@ -886,13 +886,14 @@ export function createSim(opts = {}) {
     const c = relayCabinet();
     if (c && P.inside.id === c.b.id && Math.hypot(P.ix - c.x, P.iy - c.y) <= CONSOLE_REACH) return 'relay';
     const x = exchangeRack();
-    return x && P.inside.id === x.b.id && Math.hypot(P.ix - x.x, P.iy - x.y) <= CONSOLE_REACH ? 'splice' : null;
+    return x && P.inside.id === x.b.id && Math.hypot(P.ix - x.x, P.iy - x.y) <= CONSOLE_REACH ? 'rack' : null;
   }
+  const RACK_LESSONS = new Set(['splice', 'budget']);   // (v22.6) what the carrier rack opens, by the current mission
   function openConsole(P, which = 'relay') {
-    if (which === 'splice') {   // (v22.5) only while it is the mission's
+    if (which === 'rack') {   // (v22.5) the carrier rack: the splice tray, (v22.6) the optics; only while it is the mission's
       const M = MISSIONS[campaign.mission];
-      if (!M || M.console !== 'splice') return toast(P, campaign.done.includes('splice') ? 'CARRIER RACK · The near end is spliced. Six strands lit to the cut.' : 'CARRIER RACK · Patch panels and a splice tray. Nothing for you here yet.');
-      return emit(P.id, { t: 'console', id: 'splice', seed: W.worldSeed(), key: 'splice' });
+      if (!M || !RACK_LESSONS.has(M.console)) return toast(P, campaign.done.includes('budget') ? 'CARRIER RACK · The optic is in and light is going out. Nothing comes back yet.' : campaign.done.includes('splice') ? 'CARRIER RACK · The near end is spliced. Six strands lit to the cut.' : 'CARRIER RACK · Patch panels and a splice tray. Nothing for you here yet.');
+      return emit(P.id, { t: 'console', id: M.console, seed: W.worldSeed(), key: M.console });
     }
     if (which !== 'relay') return emit(P.id, { t: 'console', id: which, seed: W.worldSeed(), key: which });
     if (campaign.done.includes('dark-city')) return toast(P, 'The relay is stable. The emergency circuit is carrying its limited load.');
@@ -903,6 +904,7 @@ export function createSim(opts = {}) {
     if (which === 'continuity' || which === 'resistance' || which === 'load' || which === 'induction') return lessonSolve(P, which, rot);
     if (which === 'short') return shortSolve(P, rot);
     if (which === 'splice') return spliceSolve(P, rot);
+    if (which === 'budget') return budgetSolve(P, rot);
     if (which !== 'relay' || consoleNear(P) !== 'relay') { emit(P.id, { t: 'console-result', ok: false, text: 'CONNECTION LOST · Return to the cabinet.' }); return false; }
     if (campaign.done.includes('dark-city')) { emit(P.id, { t: 'console-result', ok: true }); return true; }
     const puzzle = createRelayPuzzle(W.worldSeed(), relayBuilding().id);
@@ -949,8 +951,22 @@ export function createSim(opts = {}) {
   // (v22.5) lesson 2.1: six strands, each to its own colour, every splice under the limit
   function spliceSolve(P, ans) {
     const M = MISSIONS[campaign.mission];
-    if (!M || M.console !== 'splice' || consoleNear(P) !== 'splice') { emit(P.id, { t: 'console-result', ok: false, text: 'CONNECTION LOST · Return to the carrier rack.' }); return false; }
+    if (!M || M.console !== 'splice' || consoleNear(P) !== 'rack') { emit(P.id, { t: 'console-result', ok: false, text: 'CONNECTION LOST · Return to the carrier rack.' }); return false; }
     if (!spliceCheck(splicePuzzle(W.worldSeed()), ans)) { emit(P.id, { t: 'console-result', ok: false, text: 'BAUD: "Not like that." Every strand to its own colour, every splice under 0.07 dB.' }); return false; }
+    const text = completeMission(campaign, campaign.mission);
+    if (text) { saveCampaign(); toast(P, text); chime(P); }
+    emit(P.id, { t: 'console-result', ok: true });
+    return true;
+  }
+  // (v22.6) lesson 2.2: the optic that lands in the far receiver's window, TX on the strand the far tag names
+  function budgetSolve(P, ans) {
+    const M = MISSIONS[campaign.mission];
+    if (!M || M.console !== 'budget' || consoleNear(P) !== 'rack') { emit(P.id, { t: 'console-result', ok: false, text: 'CONNECTION LOST · Return to the carrier rack.' }); return false; }
+    const Z = budgetPuzzle(W.worldSeed()), r = budgetCheck(Z, ans);
+    if (r !== 'ok') {
+      const why = { weak: 'TOO WEAK · What arrives is under the receiver\'s sensitivity plus Baud\'s 3 dB. Launch minus loss.', blind: 'BLINDED · What arrives is over the receiver\'s overload. A weaker optic.', polarity: 'WRONG STRAND · Your transmitter is shining into the far side\'s transmitter. Look up the tag\'s place in the far tube.' }[r] || 'NO SUCH OPTIC.';
+      emit(P.id, { t: 'console-result', ok: false, text: why }); return false;
+    }
     const text = completeMission(campaign, campaign.mission);
     if (text) { saveCampaign(); toast(P, text); chime(P); }
     emit(P.id, { t: 'console-result', ok: true });
@@ -995,13 +1011,13 @@ export function createSim(opts = {}) {
   // (v21.33) the lesson addresses, for {farad} and {ohm} in briefs and lines
   function lessonFill() {
     const S = lessonSites(), a = q => q ? q.address : 'the address Harold gave you', cs = callsignOptions(W.worldSeed());
-    return { farad: a(S.farad), ohm: a(S.ohm), henry: a(S.henry), plant: a(S.plant), civic: a(S.civic), joule: a(S.joule), exchange: a(S.exchange), callsign: campaign.callsign || 'Electron', cs0: cs[0], cs1: cs[1], cs2: cs[2] };
+    return { farad: a(S.farad), ohm: a(S.ohm), henry: a(S.henry), plant: a(S.plant), civic: a(S.civic), joule: a(S.joule), exchange: a(S.exchange), nextcity: titleCase(nextCity().name) || 'the next city', cablekm: (nextCity().km || 0).toFixed(1), callsign: campaign.callsign || 'Electron', cs0: cs[0], cs1: cs[1], cs2: cs[2] };
   }
   // the current objective's world position: the relay office's door, an Electron's door, the substation's gate, a cabinet
   function missionTarget(P) {
     const M = MISSIONS[campaign.mission]; if (!M) return null;
     if (M.console === 'relay') return relayTarget();
-    if (M.console === 'splice') { const b = W.exchangeSite(); if (!b) return null; const p = W.doorPost(b); return { x: Math.round(p.x), y: Math.round(p.y), buildingId: b.id }; }   // (v22.5)
+    if (M.console === 'splice' || M.console === 'budget') { const b = W.exchangeSite(); if (!b) return null; const p = W.doorPost(b); return { x: Math.round(p.x), y: Math.round(p.y), buildingId: b.id }; }   // (v22.5)
     const S = lessonSites(), at = q => q ? { x: Math.round(q.x), y: Math.round(q.y) } : null;
     if (M.meet) return at(M.meetAt ? S[M.meetAt] && S[M.meetAt].meet : S[M.meet]);   // (v22.2) meetAt: somewhere else than their door
     if (M.console === 'continuity') return hasFlag(campaign, 'fence') ? null : at(S.substation && S.substation.gate);   // past the fence, the cable is the guide
@@ -1291,7 +1307,7 @@ export function createSim(opts = {}) {
   function insideInteract(P) {
     const I = P.inside.I;
     { const k = W.exitAt(I, P.ix, P.iy); if (k >= 0) { leaveBuilding(P, k); return; } }
-    { const c = consoleNear(P); if (c) { openConsole(P, c); return; } }
+    { const c = consoleNear(P); if (c) { openConsole(P, c); return; } }   // ('relay' or, v22.5, the exchange's 'rack')
     toast(P, 'The way out is the door you came in by.');
   }
   function placesNear(P, r, fn) { const q = posOf(P); for (const L of W.LOTS) if (Math.abs(L.x + L.w / 2 - q.x) < r && Math.abs(L.y + L.h / 2 - q.y) < r) fn(L); }

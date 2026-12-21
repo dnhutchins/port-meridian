@@ -1,5 +1,26 @@
 # Changelog
 
+## v22.6 — Chapter 2, lesson 2.2, *Budget*
+
+Protocol 51 (the optics page at the carrier rack); generator 37 is unchanged.
+
+- **Baud calls** after the splice: the light has to get to the next city, the nearest city outside Port Meridian's metro, measured along the roads (Beacon Bay, 3.6 km, for `harbor-falcon-42`).
+- **The optics page** at the same carrier rack:
+  - **The cable's loss**, as a sum: 0.35 dB a km, 0.1 dB a splice (one at each end and one per 2 km reel joint), 0.5 dB for each of two connectors.
+  - **The far receiver's window:** its sensitivity, its overload, and Baud's 3 dB to spare.
+  - **Three optics:** short, long and extended reach. One delivers launch minus loss inside the window. The weaker ones don't reach, and the stronger ones blind the receiver.
+  - **Polarity:** the far side's tag names the receiver's place in the far tube from lesson 2.1. Look that place's colour up, put TX on it and RX on the other strand of the pair.
+  - **Send light.** It leaves, and nothing comes back: the far end is still cut. Lesson 2.3 takes you there.
+- Every wrong answer says why (too weak, blinded, or the wrong strand) without giving the right one.
+- **Checked:**
+  - All tests pass (shared 153, client 138, server 6); lint is clean. In the full run one older test failed once and passed alone: `lessons.test`'s "sites" streams the world under a 99 ms time budget, and under the suite's parallel load only the spawn town got built in time. It is timing-dependent, not caused by this change; I left it alone.
+  - New `budget.test.mjs` (3 tests):
+    - the next city on six seeds: never in the spawn metro, a sane length, the same whatever the world has built;
+    - 450 puzzles: the loss adds up, exactly one optic, never on the window's edge, the tag's place gives the receiver's colour, every wrong answer classed;
+    - the whole lesson in the sim.
+  - A headless page on this machine's Intel GPU, 7 checks, all passed: Baud's call naming the city and length, the brief, the rack, the panel worked by keys (a wrong choice explained, then the right one), the mission after, the toast. I looked at the panel's screenshot.
+- **Not checked:** a phone or pad on the new page; the 3080 Ti; online play.
+
 ## v22.5 — Chapter 2, *Data & Communications*: lesson 2.1, *Splice*
 
 Protocol 50 (the splice tray, the chapter in the journal); generator 37 (the telephone exchange's inside has a carrier rack).

@@ -137,3 +137,22 @@ After the splice, light has to reach the next city: enough to be heard there, no
 1. **Cable length:** along the roads.
 2. **Polarity clue:** the far tag names the receiver's place in the far tube.
 3. **Start:** Baud calls you back to the rack.
+
+### As built (v22.6)
+
+- `splice-done` is now Baud's call (`baud-call-budget`, 30 s, outside: a call never comes while you are indoors), then `budget` (console `budget` at the same rack; flag `light-sent`), then `budget-done`, the open stub for lesson 2.3.
+- `nextCity()` in lessons.js: a shortest path (lowest total length) over the town lattice from the exchange's door. The steps are the trunk highways (`highwaysNear`, key `H:i:j:dir`); it is free to cross a town between its gates and ends at the far town's middle. `km` is rounded to 0.1. It gives Beacon Bay, 3.6 km, for `harbor-falcon-42`.
+- `linkLoss(km)`: 0.35 dB/km, a splice at each end and one per 2 km reel joint at 0.1 dB, two connectors at 0.5 dB. `budgetPuzzle`:
+  - the receiver's sensitivity is −14 to −11 dBm and its overload 9 dB above that; Baud's floor is 3 dB over the sensitivity;
+  - the three optics' launch powers are 8 dB apart, and the right one arrives 1 to 3 dB inside the window (never within 0.5 dB of an edge).
+  `budgetCheck` gives 'ok', 'weak', 'blind' or 'polarity'.
+- Polarity: blue and orange are the working pair; the far tag names the receiver's place in lesson 2.1's far tube (`rxPlace`).
+- The rack now opens whichever of its lessons is current (`consoleNear` returns 'rack'; `RACK_LESSONS`).
+- New fill-ins for missions and dialogue: `{nextcity}` (title case) and `{cablekm}`.
+- Protocol 51 (the `budget` console). Generator unchanged (37).
+- Checked: `budget.test.mjs` (3 tests):
+  - the next city on six seeds: never in the spawn metro, the same whatever has been built;
+  - 450 puzzles: the loss adds up, one optic, never on an edge, the tag's place;
+  - the whole lesson in the sim, every wrong answer explained.
+
+  A headless page ran 7 checks, all passed.

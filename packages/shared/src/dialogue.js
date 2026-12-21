@@ -19,6 +19,7 @@ export const SPEAKERS = {
   henry: { name: 'HENRY', tag: 'ELECTRON', glyph: 'H', color: '#ff8a5c' },
   joule: { name: 'JOULE', tag: 'ELECTRON', glyph: 'J', color: '#ffd84a' },
   baud: { name: 'BAUD', tag: 'ELECTRON', glyph: 'B', color: '#c58cff' },   // (v22.5) chapter 2's teacher
+  'baud-radio': { name: 'BAUD', tag: 'ON THE COMMLINK', glyph: '≈', color: '#c58cff' },   // (v22.6)
   sys: { name: '', tag: '', glyph: '', color: '#7f8db8' }
 };
 
@@ -258,6 +259,23 @@ export const DIALOGUES = {
       b4: { who: 'baud', text: 'Light gets weaker along every kilometre and at every joint. We count that loss in decibels. Every splice you make is light we don\'t have later. Keep each one under 0.07 dB, or I\'ll make you do it again.', next: 'b5' },
       b5: { who: 'baud', text: 'Whoever re-terminated the far side of the cut didn\'t care about the order, so the strands are all over the place. Read the colours, not the positions. Six strands will do for now.', next: 'b6' },
       b6: { who: 'baud', text: 'One more thing. There\'s a pair in that rack that\'s still lit. It isn\'t ours, and it isn\'t the city\'s. Leave it alone. The carrier rack is in the back room.' }
+    }
+  },
+  // (v22.6) lesson 2.2
+  'baud-call-budget': {
+    start: 'b0', radio: true,
+    nodes: {
+      b0: { who: 'baud-radio', text: '{callsign}, Baud. Good splices. Now the light has to get there. The cable runs along the roads to {nextcity}, {cablekm} km of it.', next: 'b1' },
+      b1: { who: 'baud-radio', text: 'Every kilometre takes 0.35 dB. Every splice takes a tenth, and there\'s one at each end and one wherever two 2 km reels meet. Each connector takes half a dB, and there are two. Add it up. That\'s your loss.', next: 'b2' },
+      b2: {
+        who: 'baud-radio', text: 'There are three optics in the drawer under the rack. What arrives is the launch power minus the loss. The far receiver hears anything above its sensitivity, and I want 3 dB to spare. Above its overload it\'s blinded.',
+        choices: [
+          { t: 'So the strongest one is safest?', next: 'b3' },
+          { t: 'And which strand?', next: 'b4' }
+        ]
+      },
+      b3: { who: 'baud-radio', text: 'The strongest one on a short run is a torch in someone\'s eyes. Pick the one that lands in the window.', next: 'b4' },
+      b4: { who: 'baud-radio', text: 'Blue and orange are the working pair. Our transmitter has to go to their receiver. Whoever re-terminated the far side tagged it by place in the tube, not by colour, so look the place up. Come back to the rack.' }
     }
   }
 };
