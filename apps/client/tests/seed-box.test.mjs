@@ -13,5 +13,5 @@ test('seed box (v21.15): starting lets go of the menu, and the box never rebuild
   assert.match(start, /if \(document\.activeElement && \$\('startOverlay'\)\.contains\(document\.activeElement\)\) document\.activeElement\.blur\(\);/, 'startGame blurs a focused menu field');
   assert.ok(start.indexOf('activeElement.blur()') < start.indexOf('gameStarted = true'), 'before the game starts');
   assert.match(game, /\$\('seedInput'\)\.addEventListener\('keydown', e => \{ e\.stopPropagation\(\); if \(e\.key === 'Enter'\) \{ e\.preventDefault\(\); startGame\(\); \} \}\);/);
-  assert.match(game, /\$\('seedInput'\)\.addEventListener\('change', \(\) => \{ const s = \$\('seedInput'\)\.value\.trim\(\); if \(!gameStarted && mode === 'offline'/, 'a change only counts on the menu');
+  assert.match(game, /\$\('seedInput'\)\.addEventListener\('change', \(\) => \{ const s = \$\('seedInput'\)\.value\.trim\(\); if \(!gameStarted && s && /, 'a change only counts on the menu');
 });

@@ -19,7 +19,6 @@ test('gamepad: every key pressKey handles has a way in from the pad', () => {
   for (const c of codes) {
     if (inPlay.has(c) || QUICK.some(q => q.code === c)) continue;
     if (c === 'KeyN' || c === 'Tab') { assert.match(html, /id="mapButton"/); assert.match(game, /\$\('mapButton'\)\.addEventListener\('click', \(\) => \{ setPaused\(false\); openBigMap\(\); \}\);/); continue; }
-    if (c === 'Enter') { assert.match(game, /EMOTES\.forEach\(\(e, i\) => items\.push\(\{ key: 'E' \+ \(i \+ 1\)/); continue; }
     assert.fail(`${c} is listed in REACH but no button sends it`);
   }
   // the held keys: WASD, Shift, Space, X/Ctrl come through padDrive in each context

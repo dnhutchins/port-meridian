@@ -6,7 +6,6 @@ import { createCampaign } from '../src/campaign.js';
 import { FEEDERS } from '../src/grid.js';
 const litCity = () => { const c = createCampaign(W.worldSeed()); for (const f of FEEDERS) c.grid.feeders[f.id] = 'live'; return c; };
 import { interiorBlocked, ISO_H, genInterior, INTERIOR_KINDS } from '../src/interiors.js';
-import { writeSelf, selfBytes, writePlayer, decodeSnapshot, writeHeader, HEADER, PLY_REC, PLF } from '../src/protocol.js';
 
 // v20.0: every building with a way in has an inside, built from the seed and the building's place.
 W.buildWorld('harbor-falcon-42', { render: false });
@@ -58,7 +57,7 @@ test('interiors: what is inside follows what the building is, and you can get ev
 });
 
 test('interiors: walk in at the door, about the rooms, out again; the till is just furniture', () => {
-  const toasts = [], sim = createSim({ offline: true, emit: (to, m) => { if (m.t === 'toast') toasts.push(m.text); }, random: W.rngFactory(5), campaign: litCity() });
+  const toasts = [], sim = createSim({ emit: (to, m) => { if (m.t === 'toast') toasts.push(m.text); }, random: W.rngFactory(5), campaign: litCity() });
   const P = sim.addPlayer({ id: 'local', name: 'T' }); if (P.vehicle) { P.vehicle.driver = null; P.vehicle.occupied = false; P.vehicle = null; }
   let q = 0; const run = (n, c = {}) => { for (let i = 0; i < n; i++) { sim.queueCmds('local', [{ q: ++q, dt: 1 / 30, h: ISO_H, ...c }]); sim.tick(1 / 30); } };
   const b = byKind.get('house'), post = W.doorPost(b);
@@ -76,18 +75,4 @@ test('interiors: walk in at the door, about the rooms, out again; the till is ju
   const cash = P.cash; sim.interact('local');
   assert.equal(P.cash, cash, 'no hold-ups in v21: E at the till does nothing'); assert.ok(P.inside, 'and does not throw you out');
   P.ix = P.inside.I.exit.x; P.iy = P.inside.I.D - 4; sim.interact('local'); assert.ok(!P.inside, 'E by the door: out');
-});
-
-test('interiors: the snapshot carries where you are inside; others see you only in the same building', () => {
-  const I = W.interiorFor(byKind.get('house'));
-  const P = { id: 3, x: 100, y: 200, a: 0, vx: 0, vy: 0, tp: 1, inside: { id: byKind.get('house').id, I }, ix: 41.5, iy: 60.25, ia: 1, ivx: 3, ivy: -2 };
-  const buf = new ArrayBuffer(HEADER + selfBytes(P) + 1 + 2 * PLY_REC + 4), view = new DataView(buf);
-  writeHeader(view, 1, 0, 0, 0, 0, 0); let o = writeSelf(view, HEADER, P, 0, 0);
-  const Q = { id: 4, x: 900, y: 800, a: 0, inside: P.inside, ix: 10, iy: 20, ia: 0 }, R = { id: 5, x: 50, y: 60, a: 0, inside: { id: 1 }, ix: 1, iy: 2, ia: 0 };
-  view.setUint8(o, 2); o += 1; writePlayer(view, o, Q, P); o += PLY_REC; writePlayer(view, o, R, P); o += PLY_REC; view.setUint16(o, 0, true); view.setUint16(o + 2, 0, true);
-  const s = decodeSnapshot(buf);
-  assert.equal(s.self.inside.id, P.inside.id); assert.equal(s.self.inside.ix, 41.5); assert.equal(s.self.inside.iy, 60.25);
-  assert.ok(s.players[0].inside && s.players[0].here && s.players[0].x === 10 && s.players[0].y === 20, 'someone in the same house: on its floor');
-  assert.ok(s.players[1].inside && !s.players[1].here && s.players[1].x === 50, 'someone in another building: at its door, hidden');
-  assert.equal(PLF.HERE, 16);
 });

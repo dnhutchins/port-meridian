@@ -12,15 +12,3 @@ test('flight camera: carried by the true height of a fast vehicle, not its alt o
   assert.match(upd, /vz=v\?vehBaseRaw\(v\):0/);
   assert.doesNotMatch(upd, /\(v\.z\?\?0\)\+\(v\.alt/);
 });
-
-test('flight camera: an aircraft drawn off its place by a correction keeps its true height', () => {
-  const f = game.slice(game.indexOf('function applyPredOffset(sign) {'), game.indexOf('let stepMode'));
-  assert.match(f, /isAir\(v\.type\) && v\.alt/);
-  assert.match(f, /groundZ\(v\.x, v\.y\) - groundZ\(v\.x \+ ox, v\.y \+ oy\)/);
-});
-
-test('flight camera: other players’ planes are eased toward their true height', () => {
-  const f = game.slice(game.indexOf('function updateRemoteVehicles(dt) {'), game.indexOf('for (let i = peds.length - 1', game.indexOf('function updateRemoteVehicles(dt) {')));
-  assert.match(f, /const tz = groundZ\(n\.x, n\.y\) \+ n\.z/);
-  assert.match(f, /v\.alt = Math\.max\(0, v\.absZ - g\)/);
-});

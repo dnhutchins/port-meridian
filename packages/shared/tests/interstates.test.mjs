@@ -68,7 +68,7 @@ test('interstates: a diamond per stretch, its ramps from the carriageways to the
 
 test('interstates: one-way carriageways and ramps; driving over a bridge stays on the deck', () => {
   const H = ISTS.find(I => I.exit && I.spans.some(sp => !sp.node)), sp = H.spans.find(q => !q.node);
-  const sim = createSim({ offline: true, emit: () => {}, random: W.rngFactory(7) });
+  const sim = createSim({ emit: () => {}, random: W.rngFactory(7) });
   const P = sim.addPlayer({ id: 'local', name: 'T' }); let q = 0;
   const run = (c, n) => { for (let i = 0; i < n; i++) { sim.queueCmds('local', [{ q: ++q, dt: 1 / 30, ...c }]); sim.tick(1 / 30); } };
   const s0 = sp.s0 - 900, p0 = W.istAt(H, s0), lane = W.IST.off + 18;

@@ -89,7 +89,7 @@ test('dialogue: Harold ends his scene with the address, filled in by the sim', (
 function lessonGame() {
   const c = createCampaign(W.worldSeed()); completeMission(c, 'dark-city'); grantLease(c, 5000); completeMission(c, 'meet-harold');
   const out = [], saves = [];
-  const sim = createSim({ offline: true, emit: (to, m) => out.push([to, m]), campaign: c, onCampaign: s => saves.push(s) });
+  const sim = createSim({ emit: (to, m) => out.push([to, m]), campaign: c, onCampaign: s => saves.push(s) });
   const P = sim.addPlayer({ id: 1, name: 'T' });
   return { sim, P, out, saves };
 }

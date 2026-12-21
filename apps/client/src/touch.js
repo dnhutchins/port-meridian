@@ -20,10 +20,10 @@ export function touchContext({ vehicleType, air, heli, riding, inside }) {
   return inside ? 'inside' : 'foot';
 }
 
-// The drawer's actions: a key code goes through pressKey; 'map', 'chat' and 'e0'..'e5' (emotes) are the client's own.
+// The drawer's actions: a key code goes through pressKey; 'map' is the client's own. (v22.9: chat and emotes are gone.)
 export const DRAWER_ACTIONS = [
-  { label: 'JOURNAL', code: 'KeyJ' }, { label: 'MAP', code: 'map' }, { label: 'CAMERA', code: 'KeyV' }, { label: 'PING', code: 'KeyQ' },
-  { label: 'TOW', code: 'KeyC' }, { label: 'SKIP HOUR', code: 'KeyT' }, { label: 'CHAT', code: 'chat' }, { label: 'PAUSE', code: 'Escape' }
+  { label: 'JOURNAL', code: 'KeyJ' }, { label: 'MAP', code: 'map' }, { label: 'CAMERA', code: 'KeyV' }, { label: 'PIN', code: 'KeyQ' },
+  { label: 'TOW', code: 'KeyC' }, { label: 'SKIP HOUR', code: 'KeyT' }, { label: 'PAUSE', code: 'Escape' }
 ];
 
 // the USE button's caption: the action the vehicle card offers ("E · ENTER SPORTS COUPE" gives "ENTER SPORTS COUPE")

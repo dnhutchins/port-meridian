@@ -15,21 +15,9 @@ test('mouse look on foot moves the local camera yaw, never the body heading', ()
   assert.match(body, /footLookYaw\s*=\s*angleWrap\(footLookYaw\s*\+\s*mx\s*\*\s*\.0024\)/);
   assert.doesNotMatch(body, /me\.a\s*=/);
 });
-test('commands carry the camera heading on foot and are produced from the shared physics step', () => {
+test('commands carry the camera heading on foot and go to the tab\'s own sim (v22.9: solo only)', () => {
   assert.match(fn('readInput'), /h:\s*currentVehicle\s*\?\s*currentVehicle\.a\s*:\s*footLookYaw/);
-  assert.match(fn('stepOnline'), /stepPlayer\(me,\s*c,\s*c\.dt,\s*predHooks\)/);
-  assert.match(fn('stepOnline'), /net\.queueCmd\(c\)/);
-});
-test('reconciliation restores the server state, drops acknowledged commands and replays the rest', () => {
-  const r = fn('reconcileSelf');
-  assert.match(r, /pendingCmds\[0\]\.q\s*<=\s*s\.ack/);
-  assert.match(r, /restoreVehicleState\(v,\s*S\.vehicle\)/);
-  assert.match(r, /for \(const c of pendingCmds\) \{ curQ = c\.q; stepPlayer\(me,\s*c,\s*c\.dt,\s*silentHooks\); \}/);
-  assert.doesNotMatch(r.replace(/else if \(prev\)[^\n]*\n/, ''), /footLookYaw\s*=/, 'look is only re-derived when leaving a vehicle');
-});
-test('commands are pumped on a timer, not the render loop (slow devices never starve the server)', () => {
-  const net = readFileSync(new URL('../src/net.js', import.meta.url), 'utf8');
-  assert.match(net, /setInterval\(pump,\s*1000 \/ 30\)/);
+  assert.match(fn('stepOffline'), /sim\.queueCmds\('local',\s*makeCmds\(sdt,\s*readInput\(\)\)\)/);
   assert.match(fn('makeCmds'), /Math\.min\(rem,\s*CMD_MAX_DT\)/);
 });
 test('third-person camera boom and first-person toggle are preserved', () => {
@@ -77,14 +65,13 @@ test('weather, helicopter, shadows and density are wired into the client', () =>
   const gl = readFileSync(new URL('../src/gl-renderer.js', import.meta.url), 'utf8');
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   assert.match(game, /from '@port-meridian\/shared\/weather'/, 'weather comes from the shared timeline');
-  assert.match(game, /if \(mode !== 'offline' \|\| wxForce\) setWetness\(wx\.wet\)/, 'online prediction uses the same road grip as the server');
+  assert.match(game, /if \(wxForce\) setWetness\(wx\.wet\)/, 'a forced weather sets the road grip');
   assert.match(game, /env = applyWeather\(environment\(\)\)/);
   assert.match(gl, /uniform vec2 uWet;/); assert.match(gl, /gl\.uniform2f\(U\.uWet, env\.wet \|\| 0, env\.rain \|\| 0\)/, 'wet-road shading');
   assert.match(game, /function updateHeliViews\(\)/, 'the rotor sound follows the nearest turning helicopter');
   assert.doesNotMatch(game, /onHeliMsg|heliNet|drawSearchlight/, 'the police helicopter is gone (v21)');
   assert.match(game, /drawSunShadows\(c\);/, 'sun shadows for moving things');
   assert.match(game, /W\.buildWorld\(seed \|\| randomSeedName\(\), \{ fill: density \}\)/, 'city density reaches the generator');
-  assert.match(game, /buildClientWorld\(w\.seed, w\.density \|\| 'full'\)/, 'online, the server decides the density');
   for (const id of ['weatherTag', 'weatherToggle', 'densityToggle']) assert.match(html, new RegExp(`id="${id}"`));
 });
 

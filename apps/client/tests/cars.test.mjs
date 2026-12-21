@@ -83,6 +83,5 @@ test('the seated pose, the queue of figures, and getting in drawn in place of wa
   assert.match(game, /const PZ=heroPose\(p,base\)/, 'drawHero takes its pose from people.js');
   assert.match(game, /SEATED\.push\(poseFigure\(/); assert.match(game, /for \(const f of SEATED\) drawPerson\(f, 2\); SEATED\.length = 0;/);
   assert.match(game, /boardAnim\(localAvatar, 'in', currentVehicle, boardPrev\.foot\)/);
-  assert.match(game, /boardAnim\(p, 'in', vehicleById\.get\(is\)/, 'other players are animated too');
   assert.match(game, /!boardingOf\(localAvatar, 'out'\) && inFrustum/, 'the walking figure waits for the getting-out one');
 });

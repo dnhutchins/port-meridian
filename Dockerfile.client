@@ -7,9 +7,6 @@ COPY apps/client/package.json ./
 RUN npm install --no-audit --no-fund
 COPY apps/client/ ./
 COPY packages/shared /app/packages/shared
-ARG VITE_GAME_SERVER_URL=
-ARG VITE_GAME_SERVER_PORT=8000
-ENV VITE_GAME_SERVER_URL=${VITE_GAME_SERVER_URL} VITE_GAME_SERVER_PORT=${VITE_GAME_SERVER_PORT}
 RUN npm run build && test -f dist/index.html
 
 FROM nginx:1.27-alpine

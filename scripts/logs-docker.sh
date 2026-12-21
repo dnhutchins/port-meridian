@@ -11,11 +11,5 @@ if [[ -f "$CONFIG_FILE" ]]; then
 fi
 PREFIX="${PM_CONTAINER_PREFIX:-port-meridian}"
 
-SERVICE="${1:-server}"
-case "$SERVICE" in
-  server) CONTAINER="$PREFIX-server" ;;
-  client) CONTAINER="$PREFIX-client" ;;
-  *) echo "Usage: $0 [server|client]" >&2; exit 2 ;;
-esac
-
-docker logs --tail 150 --follow "$CONTAINER"
+# (v22.9) one container: the browser client
+docker logs --tail 150 --follow "$PREFIX-client"

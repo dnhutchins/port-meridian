@@ -1,4 +1,4 @@
-# Runs the whole check (shared, client and server tests) on every pull request and on pushes to main.
+# Runs the whole check (shared and client tests) on every pull request and on pushes to main.
 name: check
 on:
   pull_request:
@@ -18,6 +18,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # the server's one dependency (ws), from its lockfile; the shared and client tests need nothing installed
-      - run: npm ci --prefix apps/server --no-audit --no-fund
+      # the tests need nothing installed
       - run: npm run check

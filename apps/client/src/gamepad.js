@@ -24,8 +24,8 @@ export const PLAY = {
 // Each entry is the key the page shows and the key code it sends. game.js builds the page from this.
 export const QUICK = [
   { key: 'C', code: 'KeyC', label: 'CALL A TOW' },
-  { key: 'T', code: 'KeyT', label: 'SKIP THE HOUR (VOTE)' },
-  { key: 'Q', code: 'KeyQ', label: 'PING WHERE YOU LOOK' },
+  { key: 'T', code: 'KeyT', label: 'SKIP THE HOUR' },
+  { key: 'Q', code: 'KeyQ', label: 'DROP A PIN' },
   { key: '1', code: 'Digit1', label: 'RADIO PRESET 1' },
   { key: '2', code: 'Digit2', label: 'RADIO PRESET 2' },
   { key: '3', code: 'Digit3', label: 'RADIO PRESET 3' },
@@ -38,7 +38,7 @@ export const QUICK = [
 // How the pad reaches every key pressKey handles (checked against game.js by gamepad.test.mjs).
 export const REACH = {
   KeyE: 'Y', KeyJ: 'D-pad up', KeyR: 'D-pad right', KeyV: 'View', Escape: 'Menu', KeyQ: 'RB, or the phone', KeyH: 'L3 (in a car)',
-  KeyN: 'pause ▸ MAP', Tab: 'pause ▸ MAP', Enter: 'phone ▸ emotes (typed chat needs a keyboard)',
+  KeyN: 'pause ▸ MAP', Tab: 'pause ▸ MAP',
   ...Object.fromEntries(QUICK.map(q => [q.code, 'phone ▸ QUICK']))
 };
 
