@@ -108,3 +108,10 @@ The player gets a deck and goes into the network itself, along the route that 3.
 2. **The terminal:** commands picked from lists, with typing on a keyboard as well (recommended); or lists only; or a typed shell, with lists only on pad and touch.
 3. **The last lesson:** a fight at the switching centre, then the firewall (recommended); or no fight, getting in through a puzzle instead.
 4. **How much the ending reveals:** the plant is running and most of its output goes to ANNEX, which has no place yet (recommended); or only that the carrier goes somewhere no one can find; or everything, ANNEX's place included, leaving chapter 4 only the going in.
+
+## Decisions (2026-12-21)
+
+1. **Teacher:** Shannon, a new Electron.
+2. **The terminal:** commands picked from lists, with typing (completed from the same lists) on a keyboard.
+3. **The last lesson:** a fight at the switching centre's yard, then the firewall rule.
+4. **The ending:** the plant is running and most of its output goes to ANNEX, which has no place yet. `plot` stays server-side and `plot.found` stays false.
