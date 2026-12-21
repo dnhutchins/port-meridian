@@ -1,0 +1,73 @@
+# Chapter 2, Data & Communications: proposal
+
+Against the code at v22.4 (2026-12-21). The story so far ends at `short-done`: every feeder is the city's, you are an Electron with a callsign and the rank ARC, and "Harold will be in touch". This document gives the story its chapters and designs the second one. Chapters 3 and 4 are sketched only, to keep the arc in view; each gets its own design later.
+
+## The chapters
+
+| Chapter | Theme | Built |
+| --- | --- | --- |
+| 1. Electricity | Bring the power back: the relay, Harold, lessons 1 to 5, the callsign | v21.0 to v22.3 |
+| 2. Data & Communications | Bring the city's links back: splice and configure fiber between Port Meridian and the next city | this document |
+| 3. Systems & Software | Run what the links carry: servers, switching, configuration, the systems the corporation runs | later |
+| 4. Hacking & decking | Go into the network itself, with a deck, to reach what the plant's power is feeding | later |
+
+- Each mission gets a `chapter` (1 to 4). The journal shows "CHAPTER 2 · DATA & COMMUNICATIONS" above the mission, and a chapter's first mission opens with a title card (the big text already used for ranks).
+- Chapter 1's missions are given `chapter: 1`. Old saves need nothing: a mission's chapter comes from the mission, not the save.
+- The hidden plot (`plot` in campaign.js: the plant runs, 586 MW of its 640 go to a facility the player hasn't found) stays hidden through chapter 2. Chapter 2 may plant one clue the player can see (below). The reveal belongs to chapters 3 and 4, and `plot` still never reaches a client.
+
+## Chapter 2's story
+
+The power is back, but the city is still cut off. The phones are dead, the radio only reaches across town, and nothing comes in from outside. The corporation that took City Hall also cut Port Meridian's fiber link to the next city, so nobody beyond the metro knows what is happening here. The Society can't grow past one city without it.
+
+Harold calls: he has found someone who knows light the way the Electrons know current. **Baud**, an old telephone-exchange technician (a new Electron; the Society's names are units, and the baud is the unit of signalling rate), runs the chapter's lessons.
+
+1. **Lesson 2.1, *Splice*** (at Port Meridian's exchange). The exchange is an office building downtown; the carrier room is in the back, like the relay's cabinet in chapter 1. The cable was cut where it leaves the building. Baud shows you the splice tray. You match the strands by their colour code, cleave and fuse each one, and keep every splice under the loss Baud allows. *Teaches:* fiber's colour code, and loss in decibels.
+2. **Lesson 2.2, *Budget*** (the same exchange, its rack). Baud has optics of three strengths. You read the link's length (the real road distance to the next city, from the world), add up the loss (fiber per km, each splice, each connector), and pick the optic whose power budget covers it with the margin Baud asks for: the weakest doesn't reach, the strongest blinds the far receiver. You also set the pair's direction: transmit on one strand goes to receive on the other at the far end. *Teaches:* the loss budget, and transmit/receive polarity.
+3. **Lesson 2.3, *Far end*** (the next city). The light leaves Port Meridian, but nothing answers. The far exchange is in the next city (a separate city, not one of the metro's own; 3 to 8 km away on every seed measured), and the operator holds it. You travel there (drive, or fly), get in past its guards (a fight, like chapter 1's), and splice and patch the far end. When both ends are lit, the link comes up.
+
+**When the link comes up:** the next city's Society cell answers on the radio, and the Society now spans two cities. The chapter ends with a call from Harold, or a scene with Baud and the far cell (to be decided with the lessons' dialogue).
+
+**The clue:** while the link is down, Baud's light meter shows one more lit pair in the exchange that isn't the city's: the corporation's own dark fiber, carrying traffic out of town toward the plant. Nothing more is said in chapter 2. It points at chapters 3 and 4.
+
+## The panels
+
+Each is a panel like chapter 1's (keys, pad, touch), answered in the client and checked by the sim. The numbers come from the seed.
+
+- **Splice tray (2.1):** two ends of a 12-strand cable, in the standard order of the fiber colour code (blue, orange, green, brown, slate, white, red, black, yellow, violet, rose, aqua). One end's tube is cut short, so its strands sit in a different order. You join each strand to its own colour. Each fusion shows its loss (from a cleave angle you set with a small adjustment): over 0.1 dB, Baud makes you redo it. Six strands are enough; the rest are spares.
+- **Loss budget (2.2):** a short sum on the panel: length × 0.35 dB/km, plus splices × 0.1, plus connectors × 0.5, against each optic's launch power and the receiver's range. One optic fits with the margin. A second puzzle on the same panel sets the transmit and receive strands.
+- **Far end (2.3):** the same splice tray in the far exchange, then the patch. The far end's strands must cross to match your transmit and receive. If they are wrong, the light meter shows light where there should be none, and you redo the patch.
+
+## The places
+
+Worked out from the world, never listed (like chapter 1's sites):
+
+- **Port Meridian's exchange:** a downtown office building of its own (not the relay's), picked like the relay, with an inside whose back room holds the carrier rack.
+- **The next city:** the nearest city that isn't one of the spawn metro's own, measured by road. Its exchange is picked the same way in that city. Its name comes from the world (e.g. Beacon Bay for `harbor-falcon-42`).
+- **The far exchange's guards:** a fight site over the exchange building's surroundings, like `plantSite` and `civicSite`. This is the first fight away from the spawn town, so the far city's chunks must be built when the site is worked out. The site is computed on demand, not at start.
+
+## Technical shape
+
+- `lessons.js` gets `exchangeSite` (both ends) and `nextCity()`. `campaign.js` gets the missions, each with a `chapter`, and the link's state (`campaign.links`: `{ id, state: 'cut' | 'near' | 'lit' }`). `dialogue.js` gets Baud and the calls. `sim.js` gets `spliceSolve` and `budgetSolve`, and the far fight's entry in `FIGHT_SITES`.
+- The client: three panels, the chapter card, the journal's chapter line, the exchanges' racks and the cable where it was cut (drawn from the sites), and Baud's look.
+- Protocol 50 (the new panels' messages and the link state); generator 36 is unchanged, since nothing in the world moves.
+- Tests: the sites over many seeds (an exchange in each city; the next city is never in the spawn metro; reachable by road); each puzzle over 400 seeds (one answer, no ties); the whole chapter run in the sim; the hidden plot still absent from every summary.
+
+## Releases
+
+Like chapter 1, one lesson per release:
+
+- **v22.5:** chapters in the journal and the title card; Harold's call; Baud; lesson 2.1 (the exchange, the splice tray).
+- **v22.6:** lesson 2.2 (the optic and the budget, polarity; the light leaves, nothing answers).
+- **v22.7:** lesson 2.3 (the next city, the fight, the far end, the link up, the chapter's end).
+
+## Chapters 3 and 4 (sketch only)
+
+- **3. Systems & Software:** with the link up, the Society can see the corporation's traffic. Lessons in configuring what the network runs: addressing, routing, a switch's configuration, a server's services, maybe an outage you fix from a console. The dark fiber's far end is found.
+- **4. Hacking & decking:** the player gets a deck and goes into the network itself, a space of its own with its own look and rules, to reach the facility behind the diverted power. The word "matrix" is a common term in the genre, but its look and name will be our own (no film's look, no copyrighted names). How that space is drawn is a design of its own (renderer section first).
+
+## Open questions
+
+1. **Who teaches:** Baud, new (recommended); or an existing Electron (Ohm, say); or two new ones, one per city.
+2. **The panels:** the three above: the splice tray, the budget with polarity, the far end (recommended). Or simpler: the splice tray only, in both exchanges.
+3. **The far exchange:** held by the operator, with a fight (recommended). Or no fight in chapter 2 (get in by a puzzle, like the fence). Or a fight plus a field break: a third splice by the road, found from a light-trace reading.
+4. **Which city:** the nearest separate city, 3 to 8 km by road (recommended). Or a far city on the interstate, tens of km away, a proper flight.
