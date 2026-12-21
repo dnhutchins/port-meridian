@@ -78,3 +78,15 @@ v22.3 is not merged yet; this branch (`port-meridian-v22.4-bigworld`) starts fro
 2. **The edge:** a shimmering wall like Minecraft's, drawn only within a few km. A HUD line from 50 km out. Aircraft are turned back inward; on the ground you stop.
 3. **The ground noise:** periodic noise. The camera's position goes to the shader wrapped to each noise's period; the pattern near home changes once.
 4. **The duplicate ids:** fixed in this release, generator 36.
+
+## As built (v22.4)
+
+- `WORLD_LIMIT = 3e8` (±30,000 km); `EDGE_WARN` (50 km) and `edgeDistance(x, y)` in world.js. Everything still stops 100 m inside (`LIM`).
+- **Ids:** `idBase(num)` in world.js gives every unit's ids a base under 2⁵³: a town's (type 0) is its number as before; other types are packed after the towns, chunks within ±76,000 cells (30,400 km) and the rest within ±21,000. Buildings, props and parked cars use it. Round the spawn of `harbor-falcon-42` (15,356 buildings): 0 ids over 2⁵³ and 0 duplicates, against 40 and 17 before. Generator 36.
+- **Keys:** `hkey` is `cx·2²⁷ + cy` (unique within ±67 million cells). The client's visibility, tile, tree, chunk, prop and ground-chunk keys use it (they were `ix·65536 + iy`, which wraps at 32,768 cells).
+- **Aircraft:** `edgeTurn` in physics.js turns an aircraft within 300 m of the edge, heading out, back towards its heading mirrored off the edge, at up to 1.2 radians a second; the speed is kept. Cars and people stop at the clamp.
+- **Drawing:** see RENDERER-DESIGN "v22.4". Texture coordinates drop whole 500-repeat steps per polygon (`uvShift`); the ground noise is periodic (`vnp`, 10 km) with the camera's position wrapped on the CPU; the light wave is sent relative to the wrapped camera.
+- **The edge:** `drawWorldEdge` in game.js (blue stripes, 400 m tall, within 3 km); the HUD's town line reads "EDGE OF THE REGION · N KM" within 50 km.
+- **Tests:** `edge.test.mjs` (6): the size and edge distance; keys unique at the edge; every building and prop id round home exact and unique; id bases near the edge in range and distinct, a town's unchanged; a world 25,000 km out built twice the same; an aircraft turned back at the edge with its speed kept, and a car stopped at it.
+- **Checked by picture:** the 56 camera shots against v22.3: 48 within 0.1%; 8 over, up to 2.85%, all in the grass and lawn tint (the periodic noise's pattern), roads, pavements, buildings and facades unchanged. At 3,000 and 20,000 km the ground's squares are gone. At the edge: the wall by day and night, the HUD line, and walking into it stops you at the limit.
+- **Load time far out** was not looked into: one spot at 20,000 km took 120 s to settle in the headless page (3,000 km: 13 s). Left for later.

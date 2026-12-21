@@ -23,7 +23,7 @@ import { createNetClient, httpEndpoint } from './net.js';
 import { createRadioController, RADIO_STATIONS } from './audio/radio.js';
 import { createSfx } from './audio/sfx.js';
 import { createGLBackend } from './gl-renderer.js';
-import { packMesh, propSteps, stepRuns, MESH_OBJ_STRIDE, REC_SLOTS, OBJ_NEAR, OBJ_FAR, OBJ_DAY, OBJ_NIGHT, OBJ_HOUSE, OBJ_PART, OBJ_SMALL, OBJ_DEEP, DEEP_R } from './mesh.js';
+import { packMesh, uvShift, propSteps, stepRuns, MESH_OBJ_STRIDE, REC_SLOTS, OBJ_NEAR, OBJ_FAR, OBJ_DAY, OBJ_NIGHT, OBJ_HOUSE, OBJ_PART, OBJ_SMALL, OBJ_DEEP, DEEP_R } from './mesh.js';
 import { createGroundChunks, CHUNK } from './ground-chunks.js';
 import { buildMaterials, windowLine } from './textures.js';
 import { PROFILES, doorSpan } from './vehicle-shapes.js';
@@ -772,8 +772,9 @@ let worldVer=0;const VIS=new Map(),VCELL=1600;
 // The index follows the world unit by unit (visUnit: a unit's own items in or out); it is only
 // rebuilt whole after a reset or if the list changed some other way (its length no longer matches).
 const VIS_FIELD={pieces:'pieces',buildings:'buildings',trees:'trees',lamps:'lamps',lots:'lots'};
-const visKey=p=>(Math.floor(p[0]/VCELL)+32768)*65536+Math.floor(p[1]/VCELL)+32768;
-function visPut(G,it){const k=visKey(G.pos(it));let C=G.map.get(k);if(!C){C={cx:(Math.floor(k/65536)-32768+.5)*VCELL,cy:(k%65536-32768+.5)*VCELL,items:[]};G.map.set(k,C);G.cells.push(C);}C.items.push(it);G.n++;}
+// (v22.4) cell keys use the world's wide key (W.hkey): ix·65536+iy wrapped within the 30,000 km world
+const visKey=p=>W.hkey(Math.floor(p[0]/VCELL),Math.floor(p[1]/VCELL));
+function visPut(G,it){const p=G.pos(it),k=visKey(p);let C=G.map.get(k);if(!C){C={cx:(Math.floor(p[0]/VCELL)+.5)*VCELL,cy:(Math.floor(p[1]/VCELL)+.5)*VCELL,items:[]};G.map.set(k,C);G.cells.push(C);}C.items.push(it);G.n++;}
 function visUnit(kind,u){
   for(const[name,G]of VIS){
     const items=u[VIS_FIELD[name]];if(!items||!items.length)continue;
@@ -860,13 +861,15 @@ function pjGrow(arr,n){while(arr.length<n)arr.push({x:0,y:0,z:0,tu:0,tv:0,sm:0,n
 function viewPoly(points,tex,su,sv,ou,ov){
   const c=activeCamera,n=points.length,cs=c.cos,sn=c.sin,cx=c.x,cy=c.y,cz=c.z,F=frameFocal,Hz=frameCenter,hw=cw*.5,hb=ch-Hz;
   if(PJ_A.length<n)pjGrow(PJ_A,n);
+  // (v22.4) whole texture repeats dropped near the first corner, the same for every corner (mesh.js uvShift)
+  const p0=points[0],shU=tex?uvShift(tex,(p0.u??p0.x)*su+ou):0,shV=tex?uvShift(tex,(p0.v??p0.y)*sv+ov):0;
   let out=31,front=0;
   for(let i=0;i<n;i++){
     const p=points[i],dx=p.x-cx,dy=p.y-cy,u=p.z-cz,dh=dx*cs+dy*sn,d=dh*fPC+u*fPS,r=-dx*sn+dy*cs,zc=u*fPC-dh*fPS,o=PJ_A[i];
     if(d!==d||r!==r||zc!==zc)return 0;
     o.x=dx;o.y=dy;o.z=u;if(d>PROJECTION_NEAR)front++;
     const N=p.N;if(N){o.sm=1;o.nx=N[0];o.ny=N[1];o.nz=N[2];}else o.sm=0;   // (v21.31) a smooth surface's direction
-    if(tex){o.tu=(p.u??p.x)*su+ou+TEX_BIAS;o.tv=(p.v??p.y)*sv+ov+TEX_BIAS;}
+    if(tex){o.tu=(p.u??p.x)*su+ou-shU+TEX_BIAS;o.tv=(p.v??p.y)*sv+ov-shV+TEX_BIAS;}
     out&=(d<=PROJECTION_NEAR?1:0)|(r*F+hw*d<0?2:0)|(hw*d-r*F<0?4:0)|(Hz*d-zc*F<0?8:0)|(zc*F+hb*d<0?16:0);
   }
   if(out)return 0;
@@ -1569,7 +1572,7 @@ function farRecord(data,at){
   const ap=data.airport?airportOf(data.airport,items):null;
   // 4 km tiles (each with its own items, still sorted by size, lamps and streets) so the far layer
   // can skip most of a metro-sized record at once
-  const tiles=new Map(),tileAt=(x,y)=>{const k=(Math.floor(x/4000)+32768)*65536+Math.floor(y/4000)+32768;let T=tiles.get(k);
+  const tiles=new Map(),tileAt=(x,y)=>{const k=W.hkey(Math.floor(x/4000),Math.floor(y/4000));let T=tiles.get(k);
     if(!T)tiles.set(k,T={x0:Infinity,y0:Infinity,x1:-Infinity,y1:-Infinity,items:[],lamps:[],roads:[]});return T;};
   const grow=(T,ax,ay,bx,by)=>{T.x0=Math.min(T.x0,ax);T.y0=Math.min(T.y0,ay);T.x1=Math.max(T.x1,bx);T.y1=Math.max(T.y1,by);};
   for(const f of items){const T=tileAt(f.cx,f.cy);T.items.push(f);grow(T,f.x,f.y,f.x+f.w,f.y+f.h);}
@@ -1961,7 +1964,7 @@ function drawWater(c){
 // recordings of cells left behind swept out every few seconds.
 const TERR_REC=new Map();let terrSweep=0;
 function terrainCellRec(x,y,s){
-  const k=(Math.round(x/70)+1048576)*4194304+(Math.round(y/70)+1048576)*2+(s>140?1:0);
+  const k=W.hkey(Math.round(x/70),Math.round(y/70))*2+(s>140?1:0);
   let rc=TERR_REC.get(k);
   if(!rc||recStale(rc)){rc={lv:lightVer,L:recDraw(()=>terrainCell(x,y,s)),f:0};TERR_REC.set(k,rc);}
   rc.f=frameNo;recReplay(rc.L);
@@ -2736,7 +2739,7 @@ function treeUnit(kind,u){
   if(kind!=='load'){const L=TREE_UNITS.get(u);if(L)for(const T of L)if(T.gpu)GLR.treeFree(T.gpu);TREE_UNITS.delete(u);return;}
   if(!u.trees||!u.trees.length)return;
   const m=new Map();
-  for(const t of u.trees){const ix=Math.floor(t.x/TREE_TILE),iy=Math.floor(t.y/TREE_TILE),k=ix*65536+iy;let T=m.get(k);if(!T)m.set(k,T={u,x:ix*TREE_TILE,y:iy*TREE_TILE,trees:[],pk:null,gpu:null,job:null,dmin:0});T.trees.push(t);}
+  for(const t of u.trees){const ix=Math.floor(t.x/TREE_TILE),iy=Math.floor(t.y/TREE_TILE),k=W.hkey(ix,iy);let T=m.get(k);if(!T)m.set(k,T={u,x:ix*TREE_TILE,y:iy*TREE_TILE,trees:[],pk:null,gpu:null,job:null,dmin:0});T.trees.push(t);}
   TREE_UNITS.set(u,[...m.values()]);
 }
 function treeReset(){for(const L of TREE_UNITS.values())for(const T of L)if(T.gpu&&GLR)GLR.treeFree(T.gpu);TREE_UNITS.clear();}
@@ -5007,7 +5010,7 @@ function bldUnit(kind,u){
   if(!u.buildings||!u.buildings.length)return;
   const m=new Map(),town=!!u.S;
   for(const b of u.buildings){
-    const ix=Math.floor((b.x+b.w/2)/CHUNK),iy=Math.floor((b.y+b.h/2)/CHUNK),k=ix*65536+iy;let C=m.get(k);
+    const ix=Math.floor((b.x+b.w/2)/CHUNK),iy=Math.floor((b.y+b.h/2)/CHUNK),k=W.hkey(ix,iy);let C=m.get(k);
     if(!C)m.set(k,C={u,x:ix*CHUNK,y:iy*CHUNK,mb:[],fx:[],cpu:[],rad:0,top:0,far:null,near:null,dmin:0,view:false});
     if(!meshable(b)){C.cpu.push(b);continue;}
     C.mb.push(b);C.rad=Math.max(C.rad,b.w,b.h);C.top=Math.max(C.top,b.top+80);
@@ -5224,7 +5227,7 @@ const PF_FADE=1,PF_UNIT=2;   // MESH_PROP's tag bits: fade over the last 60 m of
 const propKept=it=>!!it._pc&&it._pc.on===frameNo;
 function propUnit(kind,u){
   if(kind!=='load'){const L=PROP_UNITS.get(u);if(L)for(const C of L)propDrop(C);PROP_UNITS.delete(u);for(const L2 of u.lots||[])if(L2.uid)PROP_UID.delete(L2.uid);return;}
-  const m=new Map(),at=(x,y)=>{const ix=Math.floor(x/CHUNK),iy=Math.floor(y/CHUNK),k=ix*65536+iy;let C=m.get(k);
+  const m=new Map(),at=(x,y)=>{const ix=Math.floor(x/CHUNK),iy=Math.floor(y/CHUNK),k=W.hkey(ix,iy);let C=m.get(k);
     if(!C)m.set(k,C={u,x:ix*CHUNK,y:iy*CHUNK,props:[],signals:[],lamps:[],lots:[],reach:0,rad:200,top:400,near:null,far:null,on:-1,dmin:0,view:false});return C;};
   const add=(C,it,list,r)=>{C[list].push(it);it._pc=C;C.reach=Math.max(C.reach,r);};
   for(const p of u.props||[]){if(p.k==='lamp')continue;add(at(p.x,p.y),p,p.k==='signal'?'signals':'props',p.k==='signal'?1500:PROP_R);}
@@ -5427,6 +5430,7 @@ function drawObjects(c) {
   for (const p of peds) { if (p.hidden) continue; const d2 = dist2(p.x, p.y); if (inFrustum(p.x, p.y, 20) && d2 < 3000 * 3000) drawPerson(p, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
   for (const q of scenePed ? [scenePed, ...crowdPeds.values()] : []) { const d2 = dist2(q.x, q.y); if (inFrustum(q.x, q.y, 20) && d2 < 3000 * 3000) drawPerson(q, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
   drawLessonSites(c, night);
+  drawWorldEdge(c, night);
   if (cb.on) drawCombat(c, night);
   for (const p of ambient) { if (p.hidden) continue; const d2 = dist2(p.x, p.y); if (d2 < 1200 * 1200 && inFrustum(p.x, p.y, 20)) drawPerson(p, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
   for (const p of stagePeople) { const d2 = dist2(p.x, p.y); drawPerson(p, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
@@ -6533,7 +6537,7 @@ function objectiveHTML() {
 }
 function updateHUD(dt) {
   const t = viewVeh() || me, district = districtAt(t.x, t.y);
-  setText('districtName', district); setText('mapDistrict', district); { const q = viewVeh() || me; setText('townName', W.townAt(q.x, q.y)); } setText('clock', clockString()); setText('weatherTag', weatherTag()); setText('cash', `$${(status.cash || 0).toLocaleString()}`); setText('mClock', clockString()); setText('mCash', `$${(status.cash || 0).toLocaleString()}`);
+  setText('districtName', district); setText('mapDistrict', district); { const q = viewVeh() || me, e = W.edgeDistance(q.x, q.y); setText('townName', e < W.EDGE_WARN ? `EDGE OF THE REGION · ${Math.max(0, Math.round(e * WORLD_TO_METERS / 1000))} KM` : W.townAt(q.x, q.y)); }   // (v22.4) setText('clock', clockString()); setText('weatherTag', weatherTag()); setText('cash', `$${(status.cash || 0).toLocaleString()}`); setText('mClock', clockString()); setText('mCash', `$${(status.cash || 0).toLocaleString()}`);
   const v = viewVeh(), rn = !v && status.rail && status.rail.phase !== 'ticket' ? railNow() : null, speed = v ? Math.round(Math.abs(v.speed) * KMH_PER_WORLD_SPEED) : rn ? Math.round((rn.run ? Math.abs(rn.run.v) : 0) * KMH_PER_WORLD_SPEED) : Math.round(Math.hypot(me.vx, me.vy) * KMH_PER_WORLD_SPEED);
   setHTML('speedReadout', `${speed}<small>KM/H</small>`);
   const max = v ? TYPES[v.type].max * KMH_PER_WORLD_SPEED : rn ? W.RAIL.vmax * KMH_PER_WORLD_SPEED : 20;
@@ -7000,6 +7004,31 @@ function drawJammer(x, y, z, a, down) {
 const drawFlyer = (kind, x, y, z, a, down) => kind === 'jammer' ? drawJammer(x, y, z, a, down) : drawDrone(x, y, z, a, down);
 const FLYERS = new Set(['drone', 'jammer']);
 // (v22.3) the operator's fence round City Hall's plaza: mesh panels on posts; live, it hums and sparks at the joints
+// (v22.4) the edge of the world: a tall, faint wall of drifting diagonal stripes along the line, 2 m outside where
+// everything stops (WORLD_LIMIT - 1000), drawn within 3 km of the camera and fading in as you come
+const EDGE_SEE = 30000, EDGE_SPAN = 40000, EDGE_PANEL = 400, EDGE_H = 4000;
+function drawWorldEdge(c, night) {
+  const E = W.WORLD_LIMIT - 980, t = nowS();
+  for (const [axis, sg] of [[0, 1], [0, -1], [1, 1], [1, -1]]) {
+    const d = E - sg * (axis ? c.y : c.x); if (d > EDGE_SEE || d < -200) continue;
+    const a = .6 * (1 - Math.max(0, d) / EDGE_SEE), along = axis ? c.x : c.y, s0 = Math.floor((along - EDGE_SPAN / 2) / EDGE_PANEL) * EDGE_PANEL;
+    const P = (s, z) => axis ? { x: s, y: sg * E, z } : { x: sg * E, y: s, z };
+    const T = 70, gap = 280, ph = (t * 90) % gap;   // the stripes drift upward
+    emitLevel = night ? 160 : 0;
+    for (let s = s0; s < s0 + EDGE_SPAN; s += EDGE_PANEL) {
+      const sm = Math.min(Math.max(s, -E), E), se = Math.min(s + EDGE_PANEL, E); if (se <= sm) continue;
+      const g0 = groundZ(axis ? sm : sg * E, axis ? sg * E : sm) - 20, g1 = groundZ(axis ? se : sg * E, axis ? sg * E : se) - 20, w = se - sm;
+      fp([P(sm, g0), P(se, g1), P(se, g1 + EDGE_H), P(sm, g0 + EDGE_H)], `rgba(70,170,235,${(a * .3).toFixed(3)})`);
+      // 45-degree stripes, cut at the panel's foot and top
+      for (let z = ((sm + ph) % gap + gap) % gap - Math.ceil((w + T) / gap) * gap; z < EDGE_H; z += gap) {   // (a stripe rises with s: continuous across panels)
+        const lo = k => Math.min(Math.max(z + k, 0), EDGE_H), A = lo(0), B = lo(w), C = lo(w + T), D = lo(T);
+        if (C <= 0 || A >= EDGE_H || (C - B < .5 && D - A < .5)) continue;
+        fp([P(sm, g0 + A), P(se, g1 + B), P(se, g1 + C), P(sm, g0 + D)], `rgba(60,160,230,${a.toFixed(3)})`);
+      }
+    }
+    emitLevel = 0;
+  }
+}
 function drawCivicSite(R, C, night) {
   if (!CIVIC_FENCE.has(C.mission)) return;
   const live = CIVIC_LIVE.has(C.mission), t = nowS();
