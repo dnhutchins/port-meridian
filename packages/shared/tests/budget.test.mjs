@@ -75,7 +75,7 @@ test('lesson 2.2: Baud calls, back to the rack, a weak optic, a blinding one, th
   assert.equal(sim.consoleSolve(1, 'budget', [Z.right, 1 - Z.rxColour]), false); assert.match(last(out, 'console-result').text, /WRONG STRAND/);
   assert.equal(sim.campaign.mission, 'budget');
   assert.equal(sim.consoleSolve(1, 'budget', [Z.right, Z.rxColour]), true);
-  st = sim.statusFor(1); assert.equal(st.campaign.mission, 'budget-done'); assert.equal(st.campaign.open, true);
+  st = sim.statusFor(1); assert.equal(st.campaign.mission, 'budget-done'); assert.equal(st.campaign.open, false, '(v22.7) Baud calls from here');
   assert.match(st.campaign.brief, new RegExp(N.name.split(' ')[0], 'i')); assert.ok(sim.campaign.flags.includes('light-sent')); assert.match(last(out, 'toast').text, /LIGHT SENT/);
   sim.interact(1); assert.match(last(out, 'toast').text, /Nothing comes back/);
   assert.equal(JSON.stringify(campaignSummary(sim.campaign)).includes('plot'), false);

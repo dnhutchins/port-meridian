@@ -208,3 +208,33 @@ The link comes up and the meter shows a second carrier: the lit pair from 2.1 ("
 - The fight is in the far exchange's forecourt, fenced by the operator: four guards, a drone and a jammer.
 - The far panel is the splice, then the patch, then the meter, which reads exactly 2.2's launch minus loss.
 - The ending: the second carrier, Baud's line, Harold's call, then the chapter 3 card. Only a clue; the plot stays hidden.
+
+### As built (v22.7)
+
+- **The flow:**
+  - `budget-done` is Baud's call (`baud-call-far`).
+  - `far-road`: Baud waits at the edge of the next city (`meetAt: 'fargate'`, from `nextCity().gate`, where the trunk road comes in); the scene is `baud-far`.
+  - `far-fight`: fight `farx`, which completes the mission on the win.
+  - `far-splice`: console `far-splice` at the far rack; flag `link-up`.
+  - `link-up`: a call, `harold-call-7`, in which Baud speaks first.
+  - `link-done`: chapter 3's open stub, with its title card.
+- **The far exchange:** `W.farExchangeSite(key, build)` is null until the next city's settlement unit is built, by streaming as you arrive or with `build`. It is then found from that settlement's own buildings and pinned (`pinSettlement`). `W.isExchange` covers both exchanges (the inside's rack, the HUD, the enter toast). In Node on this machine, building the city's middle took 0.9 to 2 s and 40 to 80 MB. The game never pays that at once: the city is already built when you get there.
+- **Changed from the proposal: the closed street.** On three seeds the median office door is 1.8 m from the kerb, too shallow for the 48 m grid. So `farxSite` fences the street in front of the exchange instead: barriers across the road at both ends of a 38 m block, along the far pavement and beside the exchange's own front. The gate is in the barrier on the side of the road in from Port Meridian. Inside are two vans, three jersey barriers, two crates and two floodlights.
+  - While the street is held, traffic stops within 7 m of the yard (`streetClosed`); the cars inside become cover.
+  - Driving in starts no fight: it is on foot only.
+  - Lose the fight and you wake beside Baud at the edge of town (`FIGHT_SITES.farx`).
+- `siteOf(key)` in lessons.js is how the sim reads any site by key: `fargate`, `farex`, `farx`, else `lessonSites()`.
+- **The panel:**
+  - The tray is 2.1's, seeded `far-splice`, so it has its own pigtails and offsets.
+  - Then the patch: the far RX goes on the strand the near TX lights, which is 2.2's answer, shown on the page.
+  - The answer is 19 integers, checked by `farSpliceCheck`.
+  - After LINK UP the meter shows exactly 2.2's launch minus loss, plus a second carrier (−17.0 to −19.5 dBm) for 3.6 s.
+- New fill-in: `{farexchange}`. Protocol 52. Generator unchanged (37).
+- **Checked:**
+  - `far.test.mjs` (5 tests):
+    - the far exchange, the same however the world was streamed, and the spawn town untouched;
+    - the closed street on four seeds;
+    - 300 panels;
+    - the whole lesson in the sim;
+    - a lost fight, and traffic held at the barriers.
+  - A headless page ran 17 checks, all passed.

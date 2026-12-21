@@ -1,5 +1,29 @@
 # Changelog
 
+## v22.7 — Chapter 2, lesson 2.3, *Far end*: the end of chapter 2
+
+Protocol 52 (the far end's panel). Generator 37 is unchanged.
+
+- **Baud calls:** the light leaves at the right level and nothing comes back, because the far end is cut and the operator holds the next city's exchange. You drive there yourself, along the roads the cable follows. Baud waits on the verge where the road comes into town.
+- **The closed street:** the operator has fenced off the street in front of the far exchange. There are barriers across the road at both ends of the block, two vans, jersey barriers and floodlights, plus four guards, a drone and a jammer.
+  - The gate is in the barrier on the side from Port Meridian. You go through on foot and breach as before.
+  - Traffic stops at the barriers while the street is held.
+  - Lose the fight and you wake beside Baud at the edge of town.
+- **The far end**, at the far exchange's carrier rack:
+  - Splice the cable from Port Meridian to the far pigtails (lesson 2.1's tray, with its own pigtails).
+  - Patch the far receiver onto the strand your transmitter lights (lesson 2.2's answer).
+  - Bring the link up. The meter reads exactly the launch minus loss you worked out in 2.2, plus a second carrier on the lit pair that isn't yours.
+- **The chapter's end:** Baud and Harold on the commlink, then the title card for chapter 3, *Systems & Software*, which is an open stub.
+- The next city is built only when you get there. Its exchange is worked out from that city's own buildings, so it is the same whatever else has loaded, and the city then stays loaded for the session.
+- **Checked:**
+  - All tests pass (shared 158, client 138, server 6); lint is clean. `scene-camera.test`, which matches the traffic-halt line in sim.js, now also accepts the closed street. New `far.test.mjs` (5 tests): the far exchange however the world was streamed, with the spawn town untouched; the closed street on four seeds; 300 panels; the whole lesson in the sim; a lost fight and the stopped traffic.
+  - A headless page on this machine's Intel GPU ran 17 checks, all passed: the call, the edge of town, Baud, the closed street, the breach, the fight, the far rack, a wrong patch explained, the link, Harold, chapter 3. I looked at the screenshots and fixed three things they showed: overlapping headings, a cut-off label, and the "OFFICE" toast at the far exchange.
+- **Not checked:**
+  - A real drive there: the run put the player at the town's edge.
+  - A phone or pad on the new page.
+  - The 3080 Ti.
+  - Online play: fights are solo only, so online play stops at the barriers, as with lessons 3 to 5.
+
 ## v22.6 — Chapter 2, lesson 2.2, *Budget*
 
 Protocol 51 (the optics page at the carrier rack); generator 37 is unchanged.
