@@ -22,7 +22,7 @@ test('scene camera: input is blocked and the camera takes over while Harold runs
 });
 
 test('scene: traffic near the conversation halts and waits, and the night holds until the power-on', () => {
-  assert.match(sim, /const halted = sceneHalts\(v\); if \(halted\) target = 0;/);
+  assert.match(sim, /const halted = sceneHalts\(v\)( \|\| streetClosed\(v\))?; if \(halted\) target = 0;/);
   assert.match(sim, /if \(halted\) ai\.wait = 0;/);
   assert.match(sim, /function clockHeld\(\) \{ return !hasFlag\(campaign, 'powered'\); \}/);
   assert.match(sim, /elapsed \+= dt; if \(!clockHeld\(\)\) clock \+= dt \* CLOCK_RATE;/);

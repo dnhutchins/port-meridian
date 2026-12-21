@@ -13,7 +13,7 @@ import { serviceState, setFeeder } from './grid.js';
 import { createCampaign, completeMission, campaignSummary, CONSOLE_REACH, MISSIONS, LEASE_DAYS, grantLease, tickLease, expireLease, hasFlag, setFlag, setCallsign, fillText } from './campaign.js';
 import { DIALOGUES, dialogueNode, nodeView } from './dialogue.js';
 import { createRelayPuzzle, relayCircuitComplete } from './relayPuzzle.js';
-import { lessonSites, cableDistance, continuityPuzzle, continuityCheck, loadPuzzle, loadCheck, raidSolid, inductionPuzzle, inductionCheck, shortPuzzle, shortCheck, callsignOptions, splicePuzzle, spliceCheck, budgetPuzzle, budgetCheck, nextCity, titleCase } from './lessons.js';
+import { lessonSites, cableDistance, continuityPuzzle, continuityCheck, loadPuzzle, loadCheck, raidSolid, inductionPuzzle, inductionCheck, shortPuzzle, shortCheck, callsignOptions, splicePuzzle, spliceCheck, budgetPuzzle, budgetCheck, nextCity, titleCase, siteOf, farSites, farSplicePuzzle, farSpliceCheck } from './lessons.js';
 import { N as FN, CELL as FCELL, HIGH as FHIGH, LOW as FLOW, buildGrid, createFight, current as fightCurrent, playerOf as fightPlayer, act as fightAct, foePlan, canSee as fightSees, cellCentre, cellAt, idx as fIdx, fightView, options as fightOptions, CHARGE_MAX, KINDS as FKINDS } from './combat.js';
 import { PROP_SPEC, PROP_RESPAWN, vehiclePropContacts, vehicleHitProp, footPropContacts, makeKnock, FENCE_SPEC, FENCE_RESPAWN, vehicleFenceContacts, vehicleHitFence, makeFenceBreak } from './props.js';
 
@@ -510,7 +510,7 @@ export function createSim(opts = {}) {
       for (const p of peds) { if (p.hidden) continue; const dx = p.x - v.x, dy = p.y - v.y; if (dx * dx + dy * dy > (look + 40) ** 2) continue; probe(p.x, p.y, sp.width * .5 + 5, sp.length * .5 + 5, false); }
       const cruise = ai.cruise * (road.ist ? 2.1 : road.ramp ? 1.25 : road.kind === 'highway' ? 1.6 : road.kind === 'country' ? 1.3 : 1);
       let target = cruise; if (gap < look) target = cruise * clamp((gap - 10) / look, 0, 1);
-      const halted = sceneHalts(v); if (halted) target = 0;
+      const halted = sceneHalts(v) || streetClosed(v); if (halted) target = 0;
       ai.speed += target > ai.speed ? Math.min(target - ai.speed, 110 * dt) : Math.max(target - ai.speed, -420 * dt);
       if (target < 4 && ai.speed < 6) {
         ai.wait += atSignal ? 0 : dt;
@@ -866,7 +866,7 @@ export function createSim(opts = {}) {
     const post = W.doorPost(b, d), k = Math.max(0, I.outDoors.findIndex(q => q.id === d.id)), e = I.exits[I.doorExit[k] ?? 0];
     P.inside = { id: b.id, key: I.key, b, I }; P.x = post.inX; P.y = post.inY; P.vx = P.vy = 0;
     P.ix = e.spawn.x; P.iy = e.spawn.y; P.ia = e.spawn.a; P.ivx = P.ivy = 0; hop(P);
-    toast(P, b === relayBuilding() ? `${I.label} · The municipal relay is somewhere in the back rooms.` : b === W.exchangeSite() ? `TELEPHONE EXCHANGE · The carrier rack is in the back room.` : `${I.label} · Walk out the door to leave.`);
+    toast(P, b === relayBuilding() ? `${I.label} · The municipal relay is somewhere in the back rooms.` : W.isExchange(b) ? `TELEPHONE EXCHANGE · The carrier rack is in the back room.` : `${I.label} · Walk out the door to leave.`);
   }
   // ---- consoles: a terminal in a building that opens a challenge on the player's screen. The client
   // draws the challenge; the answer comes back here, and only this checks it.
@@ -886,14 +886,25 @@ export function createSim(opts = {}) {
     const c = relayCabinet();
     if (c && P.inside.id === c.b.id && Math.hypot(P.ix - c.x, P.iy - c.y) <= CONSOLE_REACH) return 'relay';
     const x = exchangeRack();
-    return x && P.inside.id === x.b.id && Math.hypot(P.ix - x.x, P.iy - x.y) <= CONSOLE_REACH ? 'rack' : null;
+    if (x && P.inside.id === x.b.id && Math.hypot(P.ix - x.x, P.iy - x.y) <= CONSOLE_REACH) return 'rack';
+    const F = farRack();   // (v22.7) the next city's exchange
+    return F && P.inside.id === F.b.id && Math.hypot(P.ix - F.x, P.iy - F.y) <= CONSOLE_REACH ? 'far-rack' : null;
+  }
+  function farRack() {
+    const N = nextCity(), b = N.key && W.farExchangeSite(N.key), I = b && W.interiorFor(b);
+    return I && I.utilityCloset ? { b, x: I.utilityCloset.interaction.x, y: I.utilityCloset.interaction.y } : null;
   }
   const RACK_LESSONS = new Set(['splice', 'budget']);   // (v22.6) what the carrier rack opens, by the current mission
   function openConsole(P, which = 'relay') {
     if (which === 'rack') {   // (v22.5) the carrier rack: the splice tray, (v22.6) the optics; only while it is the mission's
       const M = MISSIONS[campaign.mission];
-      if (!M || !RACK_LESSONS.has(M.console)) return toast(P, campaign.done.includes('budget') ? 'CARRIER RACK · The optic is in and light is going out. Nothing comes back yet.' : campaign.done.includes('splice') ? 'CARRIER RACK · The near end is spliced. Six strands lit to the cut.' : 'CARRIER RACK · Patch panels and a splice tray. Nothing for you here yet.');
+      if (!M || !RACK_LESSONS.has(M.console)) return toast(P, M && M.console === 'far-splice' ? `CARRIER RACK · The near end is done. The far end is in ${titleCase(nextCity().name)}.` : campaign.done.includes('budget') ? 'CARRIER RACK · The optic is in and light is going out. Nothing comes back yet.' : campaign.done.includes('splice') ? 'CARRIER RACK · The near end is spliced. Six strands lit to the cut.' : 'CARRIER RACK · Patch panels and a splice tray. Nothing for you here yet.');
       return emit(P.id, { t: 'console', id: M.console, seed: W.worldSeed(), key: M.console });
+    }
+    if (which === 'far-rack') {   // (v22.7) the far exchange's rack: the far end, only while it is the mission's
+      const M = MISSIONS[campaign.mission];
+      if (!M || M.console !== 'far-splice') return toast(P, campaign.done.includes('far-splice') ? 'CARRIER RACK · The link is up. Two carriers on the meter, and only one of them is yours.' : 'CARRIER RACK · The cut cable from Port Meridian comes in here.');
+      return emit(P.id, { t: 'console', id: 'far-splice', seed: W.worldSeed(), key: 'far-splice' });
     }
     if (which !== 'relay') return emit(P.id, { t: 'console', id: which, seed: W.worldSeed(), key: which });
     if (campaign.done.includes('dark-city')) return toast(P, 'The relay is stable. The emergency circuit is carrying its limited load.');
@@ -905,6 +916,7 @@ export function createSim(opts = {}) {
     if (which === 'short') return shortSolve(P, rot);
     if (which === 'splice') return spliceSolve(P, rot);
     if (which === 'budget') return budgetSolve(P, rot);
+    if (which === 'far-splice') return farSpliceSolve(P, rot);
     if (which !== 'relay' || consoleNear(P) !== 'relay') { emit(P.id, { t: 'console-result', ok: false, text: 'CONNECTION LOST · Return to the cabinet.' }); return false; }
     if (campaign.done.includes('dark-city')) { emit(P.id, { t: 'console-result', ok: true }); return true; }
     const puzzle = createRelayPuzzle(W.worldSeed(), relayBuilding().id);
@@ -972,6 +984,17 @@ export function createSim(opts = {}) {
     emit(P.id, { t: 'console-result', ok: true });
     return true;
   }
+  // (v22.7) lesson 2.3: the far splice, then the far RX onto the strand the near TX lights
+  function farSpliceSolve(P, ans) {
+    const M = MISSIONS[campaign.mission];
+    if (!M || M.console !== 'far-splice' || consoleNear(P) !== 'far-rack') { emit(P.id, { t: 'console-result', ok: false, text: 'CONNECTION LOST · Return to the carrier rack.' }); return false; }
+    const r = farSpliceCheck(farSplicePuzzle(W.worldSeed()), ans);
+    if (r !== true) { emit(P.id, { t: 'console-result', ok: false, text: r === 'polarity' ? 'NO LIGHT · The far receiver is on the strand that carries nothing. Your transmitter in Port Meridian lights the other one.' : 'SPLICE REJECTED · Every strand to its own colour, each under 0.07 dB.' }); return false; }
+    const text = completeMission(campaign, campaign.mission);
+    if (text) { saveCampaign(); toast(P, text); chime(P); }
+    emit(P.id, { t: 'console-result', ok: true });
+    return true;
+  }
   // (v22.3) the operator's fence is live from Harold's call until the short: walk into it and it throws you back out
   let zapT = 0;
   function updateFenceZap(dt) {
@@ -1007,29 +1030,32 @@ export function createSim(opts = {}) {
   function clockHeld() { return !hasFlag(campaign, 'powered'); }
   // (v21.32) while Harold runs up and talks, traffic near the conversation pulls up and waits
   const SCENE_HALT_R = 600;
+  // (v22.7) the operator's closed street: traffic stops at its barriers (and what is inside stays, as cover) until the win
+  function streetClosed(v) { const R = fightSite(); return !!R && !!R.street && v.x > R.x - 70 && v.x < R.x + R.w + 70 && v.y > R.y - 70 && v.y < R.y + R.h + 70; }
   function sceneHalts(v) { if (!actor || (actor.mode !== 'run' && actor.mode !== 'talk')) return false; const P = scene && players.get(scene.pid), c = P || actor; return Math.abs(v.x - c.x) < SCENE_HALT_R && Math.abs(v.y - c.y) < SCENE_HALT_R; }
   // (v21.33) the lesson addresses, for {farad} and {ohm} in briefs and lines
   function lessonFill() {
     const S = lessonSites(), a = q => q ? q.address : 'the address Harold gave you', cs = callsignOptions(W.worldSeed());
-    return { farad: a(S.farad), ohm: a(S.ohm), henry: a(S.henry), plant: a(S.plant), civic: a(S.civic), joule: a(S.joule), exchange: a(S.exchange), nextcity: titleCase(nextCity().name) || 'the next city', cablekm: (nextCity().km || 0).toFixed(1), callsign: campaign.callsign || 'Electron', cs0: cs[0], cs1: cs[1], cs2: cs[2] };
+    return { farad: a(S.farad), ohm: a(S.ohm), henry: a(S.henry), plant: a(S.plant), civic: a(S.civic), joule: a(S.joule), exchange: a(S.exchange), farexchange: a(farSites() && farSites().farex), nextcity: titleCase(nextCity().name) || 'the next city', cablekm: (nextCity().km || 0).toFixed(1), callsign: campaign.callsign || 'Electron', cs0: cs[0], cs1: cs[1], cs2: cs[2] };
   }
   // the current objective's world position: the relay office's door, an Electron's door, the substation's gate, a cabinet
   function missionTarget(P) {
     const M = MISSIONS[campaign.mission]; if (!M) return null;
     if (M.console === 'relay') return relayTarget();
+    if (M.console === 'far-splice') { const F = farSites(); return F ? { x: F.farex.x, y: F.farex.y, buildingId: F.farex.buildingId } : null; }   // (v22.7)
     if (M.console === 'splice' || M.console === 'budget') { const b = W.exchangeSite(); if (!b) return null; const p = W.doorPost(b); return { x: Math.round(p.x), y: Math.round(p.y), buildingId: b.id }; }   // (v22.5)
     const S = lessonSites(), at = q => q ? { x: Math.round(q.x), y: Math.round(q.y) } : null;
-    if (M.meet) return at(M.meetAt ? S[M.meetAt] && S[M.meetAt].meet : S[M.meet]);   // (v22.2) meetAt: somewhere else than their door
+    if (M.meet) return at(M.meetAt ? siteOf(M.meetAt) && siteOf(M.meetAt).meet : S[M.meet]);   // (v22.2) meetAt: somewhere else than their door
     if (M.console === 'continuity') return hasFlag(campaign, 'fence') ? null : at(S.substation && S.substation.gate);   // past the fence, the cable is the guide
     if (M.console === 'resistance') return at(S.cabinets.commerce);
     if (M.console === 'short') return at(S.civic && S.civic.panel);   // (v22.3)
-    if (M.fight) return S[M.fight] ? at(siteWon(M.fight) ? S[M.fight].panel : S[M.fight].gate) : null;   // (v22.2: any fight's site)
+    if (M.fight) { const R = siteOf(M.fight); return R ? at(siteWon(M.fight) ? R.panel : R.gate) : M.fight === 'farx' ? at(siteOf('fargate')) : null; }   // (v22.2: any fight's site; v22.7: the town's gate until the far city is built)
     return null;
   }
   // an Electron waits a step out from their door while you are within 150 m; on foot within 9 m, the scene starts
   const MEET_SHOW = 1500, MEET_TALK = 90;
   function meetElectron(M, free) {
-    const S = lessonSites(), spot = M.meetAt ? S[M.meetAt] && S[M.meetAt].meet : S[M.meet]; if (!spot) return;
+    const S = lessonSites(), spot = M.meetAt ? siteOf(M.meetAt) && siteOf(M.meetAt).meet : S[M.meet]; if (!spot) return;
     const sx = spot.x + Math.cos(spot.a) * 22, sy = spot.y + Math.sin(spot.a) * 22;
     let near = null, nd = Infinity;
     for (const P of players.values()) { if (P.inside) continue; const d = Math.hypot(P.x - sx, P.y - sy); if (d < nd) { nd = d; near = P; } }
@@ -1067,14 +1093,15 @@ export function createSim(opts = {}) {
   const FIGHT_SITES = {
     raid: { wake: 'henry', who: 'Henry', won: 'THE YARD IS QUIET · The guards are stunned and the drones are down. Get to the control hut\'s panel.' },
     plant: { wake: 'farad', who: 'Farad', won: 'THE PLANT IS QUIET · The guards are stunned, the drones and the jammer are down. Get to the transformer bay\'s panel.' },
-    civic: { wake: 'joule', who: 'Joule', won: 'THE PLAZA IS QUIET.' }   // (v22.3: the win is the mission; its toast says the rest)
+    civic: { wake: 'joule', who: 'Joule', won: 'THE PLAZA IS QUIET.' },   // (v22.3: the win is the mission; its toast says the rest)
+    farx: { wake: 'fargate', who: 'Baud', where: 'beside Baud at the edge of town', won: 'THE STREET IS QUIET.' }   // (v22.7)
   };
-  const TOPPED = { Henry: 'He\'s', Farad: 'She\'s', Joule: 'Joule has' };
+  const TOPPED = { Henry: 'He\'s', Farad: 'She\'s', Joule: 'Joule has', Baud: 'Baud has' };
   let fight = null, fightWait = 0, fightTries = 0, raidCool = false, raidDown = null, chargeT = 0;   // raidDown: { key, list }
   const FIGHT_PACE = { move: .25, step: .11, shot: .85, pulse: 1.1, over: .45, wait: .25, round: .7, turn: .35, down: .5, end: 1.2 };
   const siteWon = key => hasFlag(campaign, key + '-won');
   const fightKey = () => { const M = MISSIONS[campaign.mission]; return M && M.fight && FIGHT_SITES[M.fight] ? M.fight : null; };
-  const fightSite = () => { const k = fightKey(); return k && !siteWon(k) ? lessonSites()[k] : null; };
+  const fightSite = () => { const k = fightKey(); return k && !siteWon(k) ? siteOf(k) : null; };
   let raidGrid = null;   // the yard's static grid (posts and parts only), for spotting before a fight starts
   function fightGrid(R, withCars) {
     const ox = Math.round(R.cx - FN * FCELL / 2), oy = Math.round(R.cy - FN * FCELL / 2), z = W.terrainHeight(R.cx, R.cy);
@@ -1146,7 +1173,7 @@ export function createSim(opts = {}) {
     if (f && f.side === 'foe') { const a = foePlan(F); if (!fightStep(F, f.id, a).ok) fightStep(F, f.id, { k: 'end' }); placeFighter(P); }
   }
   function endFight(P) {
-    const F = fight.F, me = fightPlayer(F), key = fight.kind, R = lessonSites()[key], X = FIGHT_SITES[key];
+    const F = fight.F, me = fightPlayer(F), key = fight.kind, R = siteOf(key), X = FIGHT_SITES[key];
     campaign.kit.charge = Math.max(0, Math.min(CHARGE_MAX, me ? me.charge : campaign.kit.charge));
     const res = F.result; fight = null; fightWait = 0;
     if (!R || !X) return;
@@ -1157,11 +1184,11 @@ export function createSim(opts = {}) {
       saveCampaign(); chime(P);
       toast(P, text || X.won);
     } else if (res === 'lost') {
-      const H = lessonSites()[X.wake], loss = Math.min(P.cash, Math.max(0, Math.round(P.cash * .1)));
+      const H = siteOf(X.wake), loss = Math.min(P.cash, Math.max(0, Math.round(P.cash * .1)));
       P.cash -= loss; P.dirty = true; campaign.kit.charge = CHARGE_MAX; saveCampaign();
       if (H) { P.x = H.x + Math.cos(H.a) * 26; P.y = H.y + Math.sin(H.a) * 26; P.a = H.a; } hop(P);
       chime(P, false);
-      toast(P, `KNOCKED OUT · You wake up at ${X.who}'s door with a headache${loss ? ` and $${loss} lighter` : ''}. ${TOPPED[X.who] || 'They\'ve'} topped up your charge. Try again.`);
+      toast(P, `KNOCKED OUT · You wake up ${X.where || `at ${X.who}'s door`} with a headache${loss ? ` and $${loss} lighter` : ''}. ${TOPPED[X.who] || 'They\'ve'} topped up your charge. Try again.`);
     } else {
       raidCool = true; saveCampaign();
       toast(P, 'You slip away. The guards go back to their posts. Come back when you\'re ready.');
@@ -1175,7 +1202,7 @@ export function createSim(opts = {}) {
   function updateRaid(dt) {
     const R = fightSite(); if (!R || !offline) return;
     for (const P of players.values()) {
-      if (P.inside || P.rail || P.riding || P.dead) continue;
+      if (P.inside || P.rail || P.riding || P.dead || (R.street && P.vehicle)) continue;   // (v22.7) the closed street: on foot only
       const d = Math.hypot(P.x - R.cx, P.y - R.cy);
       if (raidCool) { if (d > 600) raidCool = false; continue; }
       if (d > 500) continue;

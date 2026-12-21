@@ -3886,7 +3886,7 @@ export function buildWorld(seed,options={}){
   for(const m of[SETTLE,HWAYS,terrainHeightCache,hwCells,LAKES,RIVERS,RIVER_CELLS,TOWN_FP,METROS,REGION_HUB,LANE_SK,WINDS,STATIONS,RAILNB,RAILLINES,RAILPATHS,railCells,STNGEOM,STNCELLS,ISTN,ISTS,ISTD])m.clear();
   for(const a of[buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,PROPS,SIGNALS,parks,RUNWAYS,LANES,vehicles,peds])a.length=0;
   for(const m of[roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,FGRID,fenceByKey,surfCache,vehicleById,propById,rampById,raceById,signalById])m.clear();
-  roadGraph=null;nextVehicleId=1;Object.assign(SPAWN,{x:0,y:0,a:0,pk:-1});INTERIORS.clear();RELAY=undefined;EXCHANGE=undefined;
+  roadGraph=null;nextVehicleId=1;Object.assign(SPAWN,{x:0,y:0,a:0,pk:-1});INTERIORS.clear();RELAY=undefined;EXCHANGE=undefined;FAREX=null;
   const S0=settlement(0,0),u={key:S0.key,num:S0.num,box:S0.box,S:S0,spawn:true,spawnPin:!!options.pinSpawn,kind:'settlement',state:'pending'};
   units.set(u.key,u);
   while(u.state!=='ready')stepUnit(u);
@@ -4080,6 +4080,32 @@ export function exchangeSite(){
   for(const b of [...down.slice(k),...down.slice(0,k),...rest])if(genOf(b,'exchange').utilityCloset){EXCHANGE=b;break;}
   return EXCHANGE;
 }
+// (v22.7) lesson 2.3: the next city's telephone exchange. Its settlement is not always built; until it is (by
+// streaming, or with build) this gives null. Once found, its unit is pinned like the spawn town's. The pick depends
+// only on the settlement's own buildings, which are the same whenever it is built.
+let FAREX=null;
+export function settlementReady(key){const u=units.get(key);return !!u&&u.state==='ready';}
+export function pinSettlement(key){
+  const m=/^S:(-?\d+):(-?\d+)$/.exec(key);if(!m)return null;
+  const S=settlement(+m[1],+m[2]);if(!S)return null;
+  let u=units.get(key);if(!u){u={key:S.key,num:S.num,box:S.box,S,spawn:false,kind:'settlement',state:'pending'};units.set(key,u);}
+  u.spawnPin=true;
+  let g=WET.get(u);if(g===undefined)WET.set(u,g=waterPrefetch(u.box));
+  while(g){if(g.next().done){WET.set(u,null);break;}}
+  while(u.state!=='ready')stepUnit(u);
+  return u;
+}
+export function farExchangeSite(key,build=false){
+  if(FAREX&&FAREX.key===key)return FAREX.b;
+  if(!settlementReady(key)){if(!build)return null;}
+  const u=pinSettlement(key);if(!u)return null;
+  const pool=buildings.filter(b=>b._u&&b._u.key===key&&interiorKindOf(b)==='office'&&!b.store&&!b.mall&&!b.bank&&!b.hall&&!b.shop&&!b.gasShop).sort((p,q)=>p.id-q.id);
+  const down=pool.filter(b=>areaKind(b.x+b.w/2,b.y+b.h/2)==='downtown'),rest=pool.filter(b=>!down.includes(b));
+  const k=down.length?Math.floor(hash3(SEED_NUM^u.num,93,59)*down.length):0;
+  let b=null;for(const q of [...down.slice(k),...down.slice(0,k),...rest])if(genOf(q,'exchange').utilityCloset){b=q;break;}
+  FAREX={key,b};if(b)INTERIORS.delete(String(b.id));return b;
+}
+export const isExchange=b=>!!b&&(exchangeSite()===b||(!!FAREX&&FAREX.b===b));
 // Where a door of b is on the inside's walls: the wall ('front', 'back', 'left', 'right') and how
 // far along it (0..1). The inside's x runs along the front wall the way the world's x (or y) does,
 // its y from the back wall (0) to the front (D), as v20.0 laid it out.
@@ -4118,7 +4144,7 @@ export function interiorFor(b,d){
   if(!d)d=doorsOf(b)[0];
   const unit=splitsIntoUnits(b)&&d&&d.unit,key=unit?b.id+':'+d.id:String(b.id);
   let I=INTERIORS.get(key);if(I)return I;
-  I=unit?unitGen(b,d):genOf(b,kind==='office'&&relaySite()===b?'relay':kind==='office'&&exchangeSite()===b?'exchange':null);
+  I=unit?unitGen(b,d):genOf(b,kind==='office'&&relaySite()===b?'relay':kind==='office'&&isExchange(b)?'exchange':null);
   if(INTERIORS.size>400)INTERIORS.delete(INTERIORS.keys().next().value);
   INTERIORS.set(key,I);return I;
 }

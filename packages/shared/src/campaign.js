@@ -234,11 +234,52 @@ export const MISSIONS = {
     done: { flags: ['light-sent'], toast: 'LIGHT SENT · It leaves Port Meridian at the right strength on the right strand, and nothing comes back. The far end is still cut.' },
     next: 'budget-done'
   },
-  // Nothing in the world completes it yet: lesson 2.3 (the far end) is the next release.
+  // (v22.7) lesson 2.3, Far end: Baud calls; drive to the next city; the operator's closed street; the far rack
   'budget-done': {
     chapter: 2, title: 'LESSON 2.3 · FAR END',
     brief: 'The light leaves Port Meridian and nothing answers. The far end is in {nextcity}, and the operator holds its exchange. Baud is getting ready.',
     hint: 'Baud will call.',
+    scene: 'baud-call-far', call: 30,
+    done: { toast: 'LESSON 2.3 · Drive to the next city. Baud is waiting where the road comes into town.' },
+    next: 'far-road'
+  },
+  'far-road': {
+    chapter: 2, title: 'LESSON 2.3 · FAR END',
+    brief: 'The cable runs {cablekm} km along the roads to {nextcity}. Drive there. Baud is waiting on the verge where the road comes into town.',
+    hint: 'Follow the marker to the edge of {nextcity}.',
+    meet: 'baud', meetAt: 'fargate', scene: 'baud-far',
+    done: { toast: 'THE CLOSED STREET · Through the gate in the barrier on this side, on foot.' },
+    next: 'far-fight'
+  },
+  'far-fight': {
+    chapter: 2, title: 'LESSON 2.3 · FAR END',
+    brief: 'The operator has closed the street in front of the exchange: barriers, vans, four guards, a drone and a jammer. Get through the gate in the barriers and clear the street.',
+    hint: 'The exchange is at {farexchange}. On foot, through the gate.',
+    fight: 'farx',
+    done: { toast: 'THE STREET IS QUIET · The crew is down. The exchange\'s door is open; the carrier rack is in the back room.' },
+    next: 'far-splice'
+  },
+  'far-splice': {
+    chapter: 2, title: 'LESSON 2.3 · FAR END',
+    brief: 'Splice the cable from Port Meridian to the far pigtails, every strand to its own colour under 0.07 dB. Then put the far receiver on the strand your transmitter lights, and bring the link up.',
+    hint: 'The carrier rack in the exchange at {farexchange}.',
+    console: 'far-splice',
+    done: { flags: ['link-up'], toast: 'LINK UP · Light from Port Meridian, at exactly the level you worked out. And a second carrier, on the pair that isn\'t yours.' },
+    next: 'link-up'
+  },
+  'link-up': {
+    chapter: 2, title: 'LESSON 2.3 · FAR END',
+    brief: 'The link between Port Meridian and {nextcity} is up. Harold will want to hear.',
+    hint: 'Step outside. Harold will call.',
+    scene: 'harold-call-7', call: 6,
+    done: { toast: 'CHAPTER 2 COMPLETE · Two cities back on the same light. Something else was on it first.' },
+    next: 'link-done'
+  },
+  // Nothing in the world completes it yet: chapter 3 (systems & software) is the next release.
+  'link-done': {
+    chapter: 3, title: 'CHAPTER 3 · SYSTEMS & SOFTWARE',
+    brief: 'Power and links are back between two cities. Next: what runs over them, and whose the second carrier is.',
+    hint: 'Harold will be in touch.',
     open: true
   }
 };

@@ -15,7 +15,7 @@ import { ISO_H, IN } from '@port-meridian/shared/interiors';
 import { CONSOLE_REACH } from '@port-meridian/shared/campaign';
 import { SPEAKERS } from '@port-meridian/shared/dialogue';
 import { createRelayPuzzle, rotateRelayTile, relayCircuitComplete, relayPoweredCells } from '@port-meridian/shared/relayPuzzle';
-import { streetName, lessonSites, cableDistance, continuityPuzzle, probeContinuity, loadPuzzle, breakerAmps, loadCheck, TERMINALS, inductionPuzzle, windingVolts, TAPS, shortPuzzle, splicePuzzle, spliceLoss, FIBER_COLOURS, SPLICE_N, SPLICE_REACH, budgetPuzzle } from '@port-meridian/shared/lessons';
+import { streetName, lessonSites, cableDistance, continuityPuzzle, probeContinuity, loadPuzzle, breakerAmps, loadCheck, TERMINALS, inductionPuzzle, windingVolts, TAPS, shortPuzzle, splicePuzzle, spliceLoss, FIBER_COLOURS, SPLICE_N, SPLICE_REACH, budgetPuzzle, farSites, farSplicePuzzle } from '@port-meridian/shared/lessons';
 import { PROP_SPEC, vehiclePropContacts, vehicleHitProp, footPropContacts, makeKnock, propPose, FENCE_SPEC, vehicleFenceContacts, vehicleHitFence, makeFenceBreak, fenceFall } from '@port-meridian/shared/props';
 import { weatherAt, fixedWeather, lightningAt, flashLevel, WEATHER_KINDS } from '@port-meridian/shared/weather';
 import { GAME_VERSION, dailySeed, normalizeCitySeed } from '@port-meridian/shared';
@@ -6554,11 +6554,11 @@ function updateHUD(dt) {
     setText('vehSub', eHold ? `HOLD E · BAILING OUT ${bar}` : v.air ? `AIRBORNE · ${(v.airT || 0).toFixed(1)}s` : (v.type === 'interceptor' ? (planeHeight(v) < W.AIR_SPEC.interceptor.low.h ? 'WARP FIELD FURLED · BELOW 200M' : 'WARP FIELD OPEN') : W.specOf(v).class) + (isAir(v.type) ? ` · ALT ${Math.round(v.alt * WORLD_TO_METERS)}M` + (W.WINGS.has(v.type) ? ` · THR ${Math.round((v.thr || 0) * 100)}%` : '') : ` · ENGINE ${Math.round(clamp(1 - v.damage, 0, 1) * 100)}% · BODY ${Math.round(clamp(1 - (v.body || 0), 0, 1) * 100)}%`));
   } else if (me.inside && me.inside.I) {   // (v20.0) inside: what's here, and what E does
     const I = me.inside.I, out = W.atExit(I, me.ix, me.iy), cab = I.utilityCloset && Math.hypot(me.ix - I.utilityCloset.interaction.x, me.iy - I.utilityCloset.interaction.y) <= CONSOLE_REACH;
-    setText('vehName', I.utilityCloset && I.utilityCloset.carrier ? 'EXCHANGE' : I.label); setText('vehSub', cab ? (I.utilityCloset.carrier ? (status.campaign && status.campaign.mission === 'splice' ? 'E · OPEN THE SPLICE TRAY' : status.campaign && status.campaign.mission === 'budget' ? 'E · OPEN THE OPTICS' : 'THE CARRIER RACK') : status.campaign && status.campaign.done.includes('dark-city') ? 'THE RELAY IS STABLE' : 'E · ACCESS THE MUNICIPAL RELAY') : out ? 'E OR WALK OUT · LEAVE' : 'WASD TO WALK · OUT BY THE DOOR');
+    setText('vehName', I.utilityCloset && I.utilityCloset.carrier ? 'EXCHANGE' : I.label); setText('vehSub', cab ? (I.utilityCloset.carrier ? (status.campaign && status.campaign.mission === 'splice' ? 'E · OPEN THE SPLICE TRAY' : status.campaign && status.campaign.mission === 'budget' ? 'E · OPEN THE OPTICS' : status.campaign && status.campaign.mission === 'far-splice' && status.campaign.target && me.inside.id === status.campaign.target.buildingId ? 'E · OPEN THE FAR END' : 'THE CARRIER RACK') : status.campaign && status.campaign.done.includes('dark-city') ? 'THE RELAY IS STABLE' : 'E · ACCESS THE MUNICIPAL RELAY') : out ? 'E OR WALK OUT · LEAVE' : 'WASD TO WALK · OUT BY THE DOOR');
   } else {
     const n = nearbyVehicle();
     const hit = !n || Math.hypot(n.x - me.x, n.y - me.y) > 30 ? W.doorAtPoint(me.x, me.y, 16, me.z) : null, door = hit && hit.b, dk = hit && W.doorKind(hit.b, hit.door);
-    if (status.breach) { setText('vehName', status.campaign.fightAt === 'plant' ? 'THE PLANT' : status.campaign.fightAt === 'civic' ? 'CITY HALL PLAZA' : 'REGIONAL SUBSTATION'); setText('vehSub', 'E · BREACH THE GATE'); }
+    if (status.breach) { setText('vehName', status.campaign.fightAt === 'plant' ? 'THE PLANT' : status.campaign.fightAt === 'civic' ? 'CITY HALL PLAZA' : status.campaign.fightAt === 'farx' ? 'THE CLOSED STREET' : 'REGIONAL SUBSTATION'); setText('vehSub', 'E · BREACH THE GATE'); }
     else if (door) { setText('vehName', (W.INTERIOR_KINDS[dk]?.label || 'BUILDING')); setText('vehSub', 'E · GO INSIDE'); }
     else if (n) { setText('vehName', n.sale && !n.owned ? 'FOR SALE' : 'VEHICLE NEARBY'); setText('vehSub', n.sale && !n.owned ? `E · TEST DRIVE ${TYPES[n.type].label.toUpperCase()} · $${n.sale}` : `E · ${n.ai || n.occupied ? 'JACK' : 'ENTER'} ${n.police ? 'POLICE ' : ''}${TYPES[n.type].label.toUpperCase()}`); }
     else { setText('vehName', 'ON FOOT'); setText('vehSub', 'PEDESTRIAN · EXPLORE'); }
@@ -6917,7 +6917,7 @@ function lessonSitesReady() { if (!lessonS && W.relaySite()) lessonS = lessonSit
 const cableStrength = d => clamp(1 - (d - 25) / 375, 0, 1);   // full within 2.5 m of the cable, nothing past 40 m
 function lessonCabinetNear() {
   const C = status.campaign, S = lessonSitesReady(); if (!C || !S || me.inside || currentVehicle) return null;
-  const site = C.fightAt && S[C.fightAt];
+  const site = C.fightAt && C.fightAt !== 'farx' && S[C.fightAt];
   const c = C.mission === 'continuity-trace' ? S.cabinets.residential : C.mission === 'resistance-load' ? S.cabinets.commerce : C.mission === 'short-fence' && S.civic ? S.civic.panel : site && C.raid === 'won' ? site.panel : null;
   return c && Math.hypot(me.x - c.x, me.y - c.y) <= 30 ? c : null;
 }
@@ -6971,6 +6971,7 @@ function drawLessonSites(c, night) {
   if (S.substation && near(S.substation.cx, S.substation.cy, 2600)) drawSubstation(S, night);
   for (const key of ['raid', 'plant', 'civic']) if (S[key] && near(S[key].cx, S[key].cy, 2600)) drawFightSite(S[key], key, night);   // (v22.2: lesson 4's plant too)
   const M = status.campaign && status.campaign.mission;
+  if (M === 'far-road' || M === 'far-fight') { const F = farSites(); if (F && near(F.farx.cx, F.farx.cy, 2600)) drawFightSite(F.farx, 'farx', night); }   // (v22.7) the closed street, once the next city is built
   for (const [k, q] of Object.entries(S.cabinets)) if (q && near(q.x, q.y, 1800)) drawCabinet(q, (k === 'residential' && M === 'continuity-trace') || (k === 'commerce' && M === 'resistance-load'), night);
   for (const q of S.markers || []) if (near(q.x, q.y, 1500)) {
     const g = groundZ(q.x, q.y);
@@ -7055,7 +7056,7 @@ function drawGuard(id, x, y, a, down, look, aim) {
 const guardPeds = new Map();
 // a fight's site (lesson 3's yard, lesson 4's plant): what lessons.js adds to it (parts the world already draws are
 // `keep`), its panel, and its guards at their posts until the fight
-const SITE_MISSION = { raid: 'load-raid', plant: 'induction-raid', civic: 'short-raid' };
+const SITE_MISSION = { raid: 'load-raid', plant: 'induction-raid', civic: 'short-raid', farx: 'far-fight' };
 // (v22.3) City Hall's plaza: the operator's things are there from Harold's call; the fence until the fight is won
 const CIVIC_LIVE = new Set(['short', 'short-fence']), CIVIC_FENCE = new Set(['short', 'short-fence', 'short-raid']);
 function drawFightSite(R, key, night) {
@@ -7088,10 +7089,19 @@ function drawFightSite(R, key, night) {
     else if (p.kind === 'bench') { worldBox(q, 0, p.w, p.h, g + 3, g + 4.2, '#6b4a2e'); for (const s of [-1, 1]) worldBox(p.w > p.h ? { x: q.x + s * p.w * .38, y: q.y } : { x: q.x, y: q.y + s * p.h * .38 }, 0, 1.2, 1.2, g, g + 3, '#3a3d40'); }
     else if (p.kind === 'cabinet') { const won = C && C.mission === 'short-fence'; worldBox(q, 0, p.w, p.h, g, g + p.z, '#5d6b62', '#4b574f'); emitLevel = 220; worldBox({ x: q.x, y: q.y + p.h / 2 + .3 }, 0, 3, .6, g + p.z - 3, g + p.z - 1.6, won ? ((nowS() % 1) < .5 ? '#ffb23e' : '#6a4a10') : '#3a3a3a'); emitLevel = 0; }
     else if (p.kind === 'flood') {
-      const lit = C && CIVIC_LIVE.has(C.mission), hz = g + p.z, a = Math.atan2(R.cy - q.y, R.cx - q.x);
+      const lit = C && (CIVIC_LIVE.has(C.mission) || (key === 'farx' && C.mission === 'far-fight')), hz = g + p.z, a = Math.atan2(R.cy - q.y, R.cx - q.x);
       worldBox(q, 0, p.w, p.h, g, hz, '#5a5f66'); worldBox(at(q, a, 3), a, 6, 8, hz - 3, hz + 2, '#2c3036');
       if (lit) { emitLevel = 255; worldBox(at(q, a, 6.4), a, .6, 7, hz - 2.4, hz + 1.4, '#fff6d8'); emitLevel = 0; const c0 = at(q, a, 90), pts = []; for (let i = 0; i < 16; i++) { const b = i / 16 * Math.PI * 2; pts.push({ x: c0.x + Math.cos(b) * 80, y: c0.y + Math.sin(b) * 80, z: groundZ(c0.x, c0.y) + 1.2 }); } fp(pts, 'rgba(255,246,210,.14)'); }
     }
+    else if (p.kind === 'van') {   // (v22.7) the operator's vans across the lanes: a box body, a lower cab at one end
+      const along = p.w > p.h, L = along ? p.w : p.h, Wd = along ? p.h : p.w, ang = along ? 0 : Math.PI / 2, ca = Math.cos(ang), sa = Math.sin(ang);
+      worldBox({ x: q.x - ca * L * .12, y: q.y - sa * L * .12 }, ang, L * .76, Wd, g + 3, g + p.z, '#2b2f36', '#33383f');
+      worldBox({ x: q.x + ca * L * .38, y: q.y + sa * L * .38 }, ang, L * .24, Wd, g + 3, g + p.z * .7, '#2b2f36', '#3a3f47');
+      worldBox({ x: q.x + ca * L * .5, y: q.y + sa * L * .5 }, ang, .4, Wd * .8, g + p.z * .4, g + p.z * .66, '#111418');
+      for (const f of [-.32, .32]) for (const s2 of [-1, 1]) worldBox({ x: q.x + ca * L * f - sa * s2 * Wd * .5, y: q.y + sa * L * f + ca * s2 * Wd * .5 }, ang, 6, 1.2, g, g + 6, '#141414');
+      worldBox({ x: q.x - ca * L * .12 - sa * Wd * .505, y: q.y - sa * L * .12 + ca * Wd * .505 }, ang, L * .5, .2, g + p.z * .45, g + p.z * .62, '#e6d24a');
+    }
+    else if (p.kind === 'crate') worldBox(q, 0, p.w, p.h, g, g + p.z, '#7a6a4f', '#8a7a5c');
     else if (p.kind === 'drum') { prismW({ x: q.x, y: q.y, z: g }, { x: q.x, y: q.y, z: g + p.z }, p.w / 2, p.w / 2, 10, shadeN(0, 0, 1), '#7a5a3a', null, 0, true); }
   }
   // the gantry's beam between its posts (lesson 3's yard)
@@ -7485,12 +7495,13 @@ const CONSOLE_TEXT = {
   load: ['REGIONAL SUBSTATION · SWITCHGEAR', 'Move every feeder off the EXPORT line onto the town\'s two transformers (click, or arrows and 1 to 3) without taking either over its rating.'],
   short: ['CITY HALL · FENCE CABINET', 'Pick a point on the fence\'s run (↑ ↓ or click) to read the resistance to it, then SHORT HERE (Enter). Amps = 240 V ÷ the resistance. Trip the fence\'s breaker, not the civic one.'],
   splice: ['TELEPHONE EXCHANGE · SPLICE TRAY', 'Pick a near strand (↑ ↓), give it the far strand of its own colour (◀ ▶), then Enter: line the cores up on the splicer (arrows) and FUSE (Enter). Every splice under 0.07 dB.'],
+  'far-splice': ['FAR EXCHANGE · THE FAR END', 'Splice the cable from Port Meridian to the far pigtails: every strand to its own colour (find it in the far tube by place), lined up under 0.07 dB. Then put the far receiver (RX) on the strand your transmitter in Port Meridian lights, and bring the link up.'],
   budget: ['TELEPHONE EXCHANGE · OPTICS', 'Pick the optic (◀ ▶) whose launch power minus the loss lands inside the far receiver\'s window, with Baud\'s 3 dB over its sensitivity. Put TX on the strand the far tag names (look its place up in the far tube). Then SEND LIGHT.'],
   induction: ['PLANT TRANSFORMER · TAP CHANGER', 'Set each winding\'s tap (◀ ▶) to the turns its load needs: a winding\'s volts = the primary\'s volts per turn × its turns. Change taps only with the core open, then close it. Never touch the primary.']
 };
 function openConsole(m) {
   if (consoleUI) return;
-  if (m.id === 'continuity' || m.id === 'resistance' || m.id === 'load' || m.id === 'induction' || m.id === 'short' || m.id === 'splice' || m.id === 'budget') return openLessonPanel(m);
+  if (m.id === 'continuity' || m.id === 'resistance' || m.id === 'load' || m.id === 'induction' || m.id === 'short' || m.id === 'splice' || m.id === 'budget' || m.id === 'far-splice') return openLessonPanel(m);
   if (m.id !== 'relay') return;
   consoleHead('relay');
   const puzzle = createRelayPuzzle(m.seed, m.key);
@@ -7506,6 +7517,7 @@ function openLessonPanel(m) {
   consoleHead(m.id);
   const C = consoleUI = { id: m.id, awaiting: false, sel: 0 };
   if (m.id === 'continuity') { C.puzzle = continuityPuzzle(m.seed); C.pick = -1; C.log = []; }
+  else if (m.id === 'far-splice') { C.puzzle = farSplicePuzzle(m.seed); C.pair = Array(SPLICE_N).fill(-1); C.adj = Array.from({ length: SPLICE_N }, () => [0, 0]); C.loss = Array(SPLICE_N).fill(null); C.mode = 'rows'; C.stage = 'tray'; C.rx = 0; }   // (v22.7)
   else if (m.id === 'splice') { C.puzzle = splicePuzzle(m.seed, m.id); C.pair = Array(SPLICE_N).fill(-1); C.adj = Array.from({ length: SPLICE_N }, () => [0, 0]); C.loss = Array(SPLICE_N).fill(null); C.mode = 'rows'; }   // (v22.5)
   else if (m.id === 'budget') { C.puzzle = budgetPuzzle(m.seed, m.id); C.optic = 0; C.tx = 0; C.sel = 0; }   // (v22.6) sel 0 the optic, 1 TX, 2 SEND
   else if (m.id === 'short') { C.puzzle = shortPuzzle(m.seed, m.id); C.sel = 0; C.read = new Set([0]); C.glow = -1; }   // (v22.3)
@@ -7520,7 +7532,13 @@ function lessonAct(i) {   // continuity: items alternate terminal (even) and lin
   const C = consoleUI; if (!C || C.awaiting || C.done) return;
   C.fault = null;
   if (C.id === 'induction') { inductionAct(i); return; }
-  if (C.id === 'splice') { spliceAct(i); return; }
+  if (C.id === 'splice' || (C.id === 'far-splice' && C.stage === 'tray')) { spliceAct(i); return; }
+  if (C.id === 'far-splice') {   // (v22.7) the patch: i: 'rx' (the other strand), 'link', 'tray' (back)
+    if (i === 'tray') { C.stage = 'tray'; C.mode = 'rows'; sfx.blip(); }
+    else if (i === 'rx') { C.rx = 1 - C.rx; C.fault = null; sfx.beep(false); }
+    else if (i === 'link') { C.awaiting = true; sfx.blip(); sendAction({ t: 'console', id: C.id, rot: [...C.pair.flatMap((f, j) => [f, C.adj[j][0], C.adj[j][1]]), C.rx] }); }
+    drawConsole(); return;
+  }
   if (C.id === 'budget') {   // (v22.6) i: ['optic' | 'tx', ±1], 'send'
     if (i === 'send') { C.sel = 2; C.awaiting = true; sfx.blip(); sendAction({ t: 'console', id: C.id, rot: [C.optic, C.tx] }); }
     else if (i[0] === 'optic') { C.sel = 0; C.optic = (C.optic + i[1] + 3) % 3; sfx.beep(false); }
@@ -7568,7 +7586,10 @@ function spliceAct(i) {
     const L = spliceLoss(P, k, C.adj[k][0], C.adj[k][1]); C.loss[k] = L; sfx.knock(.8, 1.4);
     if (L > P.limit) { C.fault = `${(L / 100).toFixed(2)} dB · over Baud's 0.07. Line the cores up and fuse again.`; drawConsole(); return; }
     C.mode = 'rows'; const next = C.loss.findIndex((x, j) => x === null || x > P.limit || C.pair[j] < 0 || P.far[C.pair[j]] !== j); if (next >= 0) C.sel = next;
-    if (C.loss.every((x, j) => x !== null && x <= P.limit && C.pair[j] >= 0 && P.far[C.pair[j]] === j)) { C.awaiting = true; sendAction({ t: 'console', id: C.id, rot: C.pair.flatMap((f, j) => [f, C.adj[j][0], C.adj[j][1]]) }); }
+    if (C.loss.every((x, j) => x !== null && x <= P.limit && C.pair[j] >= 0 && P.far[C.pair[j]] === j)) {
+      if (C.id === 'far-splice') { C.stage = 'patch'; sfx.blip(); }   // (v22.7) spliced: on to the patch
+      else { C.awaiting = true; sendAction({ t: 'console', id: C.id, rot: C.pair.flatMap((f, j) => [f, C.adj[j][0], C.adj[j][1]]) }); }
+    }
   }
   drawConsole();
 }
@@ -7582,7 +7603,12 @@ function lessonKey(code) {
     else return;
     drawConsole(); return;
   }
-  if (C.id === 'splice') {   // (v22.5) rows: ↑ ↓ a strand, ◀ ▶ its partner, Enter the splicer; the splicer: arrows move the core, Enter fuses
+  if (C.id === 'far-splice' && C.stage === 'patch') {   // (v22.7) ◀ ▶ the RX strand, Enter: LINK UP, Backspace: back to the tray
+    if (code === 'ArrowLeft' || code === 'KeyA' || code === 'ArrowRight' || code === 'KeyD' || code === 'ArrowUp' || code === 'KeyW' || code === 'ArrowDown' || code === 'KeyS') lessonAct('rx');
+    else if (code === 'Space' || code === 'Enter') lessonAct('link'); else if (code === 'Backspace') lessonAct('tray');
+    return;
+  }
+  if (C.id === 'splice' || C.id === 'far-splice') {   // (v22.5) rows: ↑ ↓ a strand, ◀ ▶ its partner, Enter the splicer; the splicer: arrows move the core, Enter fuses
     const L = code === 'ArrowLeft' || code === 'KeyA', R = code === 'ArrowRight' || code === 'KeyD', U = code === 'ArrowUp' || code === 'KeyW', D = code === 'ArrowDown' || code === 'KeyS', go = code === 'Space' || code === 'Enter';
     if (C.mode === 'align') { if (L || R) lessonAct(['x', R ? 1 : -1]); else if (U || D) lessonAct(['y', D ? 1 : -1]); else if (go) lessonAct('fuse'); return; }
     if (U || D) lessonAct(['row', clamp(C.sel + (D ? 1 : -1), 0, SPLICE_N - 1)]); else if (L || R) lessonAct(['strand', R ? 1 : -1]); else if (go) lessonAct('splicer');
@@ -7639,6 +7665,35 @@ function drawInductionPanel(g, cv) {
   });
   if (C.flash && performance.now() - C.flash < 240) { g.fillStyle = 'rgba(255,240,255,.85)'; g.fillRect(0, 0, cv.width, cv.height); }
 }
+// (v22.7) the far end's patch: the near TX strand (2.2's answer), the far transceiver's RX and TX, the light meter
+const FPATCH = { rxY: 214, link: { x: 124, y: 380, w: 200, h: 46 } };
+function drawFarPatch(g, cv) {
+  const C = consoleUI, P = C.puzzle, I = FPATCH, col = k => FIBER_COLOURS[k];
+  g.font = '600 12px ui-monospace, monospace'; g.fillStyle = '#39ff9c'; g.fillText('SIX STRANDS SPLICED UNDER 0.07 dB · BACKSPACE: THE TRAY', 224, 18);
+  // Port Meridian on the left, the far transceiver on the right, the working pair between
+  const box = (x, y, w, h, t, c) => { g.fillStyle = '#0d1020'; g.strokeStyle = c; g.lineWidth = 1.5; g.beginPath(); g.roundRect(x, y, w, h, 6); g.fill(); g.stroke(); g.fillStyle = c; g.fillText(t, x + w / 2, y + 14); };
+  box(14, 44, 120, 110, 'PORT MERIDIAN', '#7f8db8'); box(314, 44, 120, 110, 'FAR TRANSCEIVER', '#19f3ff');
+  g.font = '600 12px ui-monospace, monospace';
+  const near = [P.nearTx, 1 - P.nearTx], rxOn = C.rx, line = (y, k) => { g.strokeStyle = col(k)[1]; g.lineWidth = 5; g.beginPath(); g.moveTo(134, y); g.lineTo(314, y); g.stroke(); };
+  line(84, 0); line(124, 1); g.fillStyle = '#9fb2c8'; g.fillText('BLUE', 224, 74); g.fillText('ORANGE', 224, 114);
+  g.textAlign = 'left'; g.fillStyle = '#e6fdff';
+  g.fillText(near[0] === 0 ? 'TX →' : 'RX ←', 26, 84 + 1); g.fillText(near[0] === 1 ? 'TX →' : 'RX ←', 26, 124 + 1);
+  g.textAlign = 'right'; g.fillStyle = '#19f3ff'; g.fillText(rxOn === 0 ? '→ RX' : 'TX ←', 422, 84 + 1); g.fillText(rxOn === 1 ? '→ RX' : 'TX ←', 422, 124 + 1); g.textAlign = 'center';
+  g.fillStyle = '#7f8db8'; g.font = '600 11px ui-monospace, monospace'; g.fillText(`IN PORT MERIDIAN, TX IS ON ${col(P.nearTx)[0]} (LESSON 2.2)`, 224, 172);
+  // the choice
+  const y = I.rxY, sel = !C.done; g.strokeStyle = sel ? '#ff2bd6' : 'rgba(25,243,255,.3)'; g.lineWidth = sel ? 3 : 1.5; g.fillStyle = '#0d1020'; g.beginPath(); g.roundRect(26, y - 20, 396, 40, 6); g.fill(); g.stroke();
+  g.font = '600 13px ui-monospace, monospace'; g.fillStyle = '#19f3ff'; g.fillText('◀', 44, y + 1); g.fillText('▶', 404, y + 1); g.fillStyle = '#e6fdff'; g.fillText(`FAR RX ON ${col(C.rx)[0]} · FAR TX ON ${col(1 - C.rx)[0]}`, 224, y + 1);
+  // the meter: nothing until the link is up; then what arrives, and a second carrier on the lit pair
+  box(26, 252, 396, 104, 'LIGHT METER · FAR RX', '#8ab4ff');
+  const dbm = v => `${v < 0 ? '−' : '+'}${(Math.abs(v) / 100).toFixed(1)} dBm`;
+  g.font = '700 22px ui-monospace, monospace';
+  if (C.done) {
+    g.fillStyle = '#39ff9c'; g.fillText(`${dbm(P.arrive)}  LINK UP`, 224, 292);
+    g.font = '600 12px ui-monospace, monospace'; g.fillStyle = (nowS() % 1) < .6 ? '#ff6a8a' : '#7a3346'; g.fillText(`2ND CARRIER ${dbm(P.second)} · THE LIT PAIR · NOT OURS`, 224, 326);
+  } else { g.fillStyle = '#4a5a80'; g.fillText('— NO LIGHT —', 224, 300); }
+  const B = I.link; g.fillStyle = C.awaiting || C.done ? '#2a3350' : '#19f3ff'; g.beginPath(); g.roundRect(B.x, B.y, B.w, B.h, 8); g.fill();
+  g.fillStyle = '#04050c'; g.font = '700 15px ui-monospace, monospace'; g.fillText('LINK UP', B.x + B.w / 2, B.y + B.h / 2 + 1);
+}
 // (v22.6) the optics page: the loss as a sum, the far receiver, the optic, the far tube and its tag, TX and RX
 const BUD = { opticY: 232, tubeY: 290, txY: 344, send: { x: 124, y: 386, w: 200, h: 44 }, l: 60, r: 388 };
 const dbm = v => `${v < 0 ? '−' : '+'}${(Math.abs(v) / 100).toFixed(1)} dBm`, dB = v => `${(v / 100).toFixed(2)} dB`;
@@ -7665,7 +7720,7 @@ const SPL = { rowY: i => 56 + i * 36, chip: 22, nearX: 14, lArrow: 150, farX: 16
 function drawSplicePanel(g, cv) {
   const C = consoleUI, P = C.puzzle, I = SPL, chip = (x, y, c) => { g.fillStyle = FIBER_COLOURS[c][1]; g.strokeStyle = '#5a6788'; g.lineWidth = 1; g.beginPath(); g.roundRect(x, y - 11, 22, 22, 4); g.fill(); g.stroke(); g.fillStyle = '#e6fdff'; g.textAlign = 'left'; g.fillText(FIBER_COLOURS[c][0], x + 30, y + 1); g.textAlign = 'center'; };
   g.font = '600 12px ui-monospace, monospace'; g.fillStyle = '#7f8db8'; g.textAlign = 'left';
-  g.fillText('NEAR END', I.nearX, 22); g.fillText('FAR SIDE (RE-TERMINATED)', I.farX, 22); g.textAlign = 'center'; g.fillText('LOSS', I.lossX, 22);
+  const far = C.id === 'far-splice'; g.fillText(far ? 'CABLE IN' : 'NEAR END', I.nearX, 22); g.fillText(far ? 'FAR PIGTAILS' : 'FAR SIDE (RE-TERMINATED)', I.farX, 22); g.textAlign = 'center'; g.fillText('LOSS', I.lossX, 22);
   g.font = '600 13px ui-monospace, monospace';
   for (let i = 0; i < SPLICE_N; i++) {
     const y = I.rowY(i), sel = C.sel === i, f = C.pair[i], L = C.loss[i], good = L !== null && L <= P.limit && f >= 0 && P.far[f] === i;
@@ -7719,7 +7774,8 @@ function drawLessonPanel(g, cv) {
   const C = consoleUI, P = C.puzzle, W2 = cv.width;
   g.font = '600 15px ui-monospace, monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
   if (C.id === 'short') return drawShortPanel(g, cv);
-  if (C.id === 'splice') return drawSplicePanel(g, cv);
+  if (C.id === 'splice' || (C.id === 'far-splice' && C.stage === 'tray')) return drawSplicePanel(g, cv);
+  if (C.id === 'far-splice') return drawFarPatch(g, cv);
   if (C.id === 'budget') return drawBudgetPanel(g, cv);
   if (C.id === 'induction') return drawInductionPanel(g, cv);
   if (C.id === 'continuity') {
@@ -7762,7 +7818,7 @@ function closeConsole() { consoleUI = null; $('consoleOverlay').classList.add('h
 function consoleResult(m) {
   if (!consoleUI) return;
   consoleUI.awaiting = false;
-  if (m.ok) { consoleUI.done = true; consoleUI.trip = m.trip || null; drawConsole(); setTimeout(closeConsole, 1100); }
+  if (m.ok) { consoleUI.done = true; consoleUI.trip = m.trip || null; drawConsole(); if (consoleUI.id === 'far-splice') { const t0 = nowS(), C0 = consoleUI, blink = () => { if (consoleUI !== C0) return; drawConsole(); if (nowS() - t0 < 3.4) setTimeout(blink, 250); }; blink(); } setTimeout(closeConsole, consoleUI.id === 'far-splice' ? 3600 : 1100); }
   else { consoleUI.fault = m.text || 'SIGNAL OPEN'; if (consoleUI.id === 'short') consoleUI.glow = consoleUI.tried; drawConsole(); }
 }
 function turnTile(i) {
@@ -7790,7 +7846,7 @@ function drawConsole() {
     g.clearRect(0, 0, cv.width, cv.height); g.fillStyle = '#04050c'; g.fillRect(0, 0, cv.width, cv.height);
     drawLessonPanel(g, cv);
     const feed = $('consoleFeed'), ok = C.done; feed.classList.toggle('live', !!ok);
-    feed.textContent = ok ? (C.id === 'short' ? (C.trip === 'civic' ? 'CIVIC BREAKER TRIPPED · CITY HALL IS DARK' : 'FENCE BREAKER TRIPPED · THE FENCE IS DEAD') : C.id === 'induction' ? 'TAPS SET · EVERY WINDING ON ITS VOLTAGE' : C.id === 'splice' ? 'NEAR END SPLICED · SIX STRANDS UNDER 0.07 dB' : C.id === 'budget' ? 'LIGHT SENT · NOTHING COMES BACK YET' : C.id === 'continuity' ? 'LINK REPLACED · FEEDER CONTINUOUS' : 'LOAD SHARED · ALL BREAKERS IN RATING') : C.awaiting ? 'VERIFYING…' : C.fault || (C.id === 'short' ? 'FENCE LIVE · PICK A POINT, THEN SHORT IT' : C.id === 'induction' ? (C.core ? 'CORE CLOSED · CHECK THE METERS' : 'CORE OPEN · SET THE TAPS') : C.id === 'continuity' ? 'FEEDER OPEN' : C.id === 'budget' ? 'PICK THE OPTIC AND THE TX STRAND · THEN SEND LIGHT' : C.id === 'splice' ? `${C.loss.filter((x, j) => x !== null && x <= C.puzzle.limit && C.pair[j] >= 0 && C.puzzle.far[C.pair[j]] === j).length} OF 6 SPLICED · ${C.mode === 'align' ? 'LINE THE CORES UP, THEN FUSE' : 'PICK EACH STRAND\'S PARTNER'}` : 'OVERLOAD');
+    feed.textContent = ok ? (C.id === 'short' ? (C.trip === 'civic' ? 'CIVIC BREAKER TRIPPED · CITY HALL IS DARK' : 'FENCE BREAKER TRIPPED · THE FENCE IS DEAD') : C.id === 'induction' ? 'TAPS SET · EVERY WINDING ON ITS VOLTAGE' : C.id === 'splice' ? 'NEAR END SPLICED · SIX STRANDS UNDER 0.07 dB' : C.id === 'budget' ? 'LIGHT SENT · NOTHING COMES BACK YET' : C.id === 'far-splice' ? 'LINK UP · AND A SECOND CARRIER' : C.id === 'continuity' ? 'LINK REPLACED · FEEDER CONTINUOUS' : 'LOAD SHARED · ALL BREAKERS IN RATING') : C.awaiting ? 'VERIFYING…' : C.fault || (C.id === 'short' ? 'FENCE LIVE · PICK A POINT, THEN SHORT IT' : C.id === 'induction' ? (C.core ? 'CORE CLOSED · CHECK THE METERS' : 'CORE OPEN · SET THE TAPS') : C.id === 'continuity' ? 'FEEDER OPEN' : C.id === 'budget' ? 'PICK THE OPTIC AND THE TX STRAND · THEN SEND LIGHT' : C.id === 'far-splice' && C.stage === 'patch' ? 'FAR RX ON THE STRAND YOUR TRANSMITTER LIGHTS · THEN LINK UP' : C.id === 'splice' || C.id === 'far-splice' ? `${C.loss.filter((x, j) => x !== null && x <= C.puzzle.limit && C.pair[j] >= 0 && C.puzzle.far[C.pair[j]] === j).length} OF 6 SPLICED · ${C.mode === 'align' ? 'LINE THE CORES UP, THEN FUSE' : 'PICK EACH STRAND\'S PARTNER'}` : 'OVERLOAD');
     return;
   }
   const cv = $('consoleCanvas'), g = cv.getContext('2d'), P = C.puzzle, n = P.size, T = CON_TILE;
@@ -7830,7 +7886,14 @@ $('consoleCanvas').addEventListener('pointerdown', e => {
       for (const [ry, kind] of [[B.opticY, 'optic'], [B.txY, 'tx']]) if (Math.abs(y - ry) < 20 && x > B.l - 36 && x < B.r + 36) { lessonAct([kind, x < 224 ? -1 : 1]); return; }
       return;
     }
-    if (C.id === 'splice') {   // (v22.5)
+    if (C.id === 'far-splice' && C.stage === 'patch') {   // (v22.7)
+      if (C.awaiting || C.done) return;
+      const B = FPATCH.link; if (x >= B.x && x <= B.x + B.w && y >= B.y && y <= B.y + B.h) { lessonAct('link'); return; }
+      if (Math.abs(y - FPATCH.rxY) < 22 && x > 20 && x < 428) { lessonAct('rx'); return; }
+      if (y < 30) lessonAct('tray');
+      return;
+    }
+    if (C.id === 'splice' || C.id === 'far-splice') {   // (v22.5)
       if (C.awaiting || C.done) return;
       const S = SPL, inR = b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
       if (inR(S.fuse)) { lessonAct(C.mode === 'align' ? 'fuse' : 'splicer'); return; }

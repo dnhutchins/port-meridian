@@ -277,6 +277,47 @@ export const DIALOGUES = {
       b3: { who: 'baud-radio', text: 'The strongest one on a short run is a torch in someone\'s eyes. Pick the one that lands in the window.', next: 'b4' },
       b4: { who: 'baud-radio', text: 'Blue and orange are the working pair. Our transmitter has to go to their receiver. Whoever re-terminated the far side tagged it by place in the tube, not by colour, so look the place up. Come back to the rack.' }
     }
+  },
+  // (v22.7) lesson 2.3
+  'baud-call-far': {
+    start: 'f0', radio: true,
+    nodes: {
+      f0: { who: 'baud-radio', text: '{callsign}. The light is leaving at the right level and nothing comes back. That\'s not your budget. The far end is still cut.', next: 'f1' },
+      f1: { who: 'baud-radio', text: 'The cable ends in the exchange in {nextcity}, and the operator got there first. They\'ve closed the street in front of it.', next: 'f2' },
+      f2: { who: 'baud-radio', text: 'Drive out. {cablekm} km along the same roads the cable follows. I\'ll meet you where the road comes into town.' }
+    }
+  },
+  'baud-far': {
+    start: 'g0',
+    nodes: {
+      g0: { who: 'baud', text: 'You made it. Same roads as the cable, so you\'ve driven over your own fibre the whole way.', next: 'g1' },
+      g1: { who: 'baud', text: 'The exchange is downtown. Barriers across the street at both ends, two vans, four guards, a drone, and a jammer by the door.', next: 'g2' },
+      g2: {
+        who: 'baud', text: 'There\'s a gate in the barrier on this side. On foot. Once the street is quiet, the rack is in the back room, same as ours.',
+        choices: [
+          { t: 'What do I do at the rack?', next: 'g3' },
+          { t: 'Let\'s go.', next: 'g4' }
+        ]
+      },
+      g3: { who: 'baud', text: 'Splice our cable to their pigtails, colour to colour, under 0.07. Then their receiver goes on the strand our transmitter lights. You know which one.', next: 'g4' },
+      g4: { who: 'baud', text: 'If they knock you down, you\'ll wake up here. I\'ll keep your charge topped up.' }
+    }
+  },
+  'harold-call-7': {
+    start: 'h0', radio: true,
+    nodes: {
+      h0: { who: 'baud-radio', text: 'Harold, it\'s up. Port Meridian to {nextcity}, and the level is exactly what {callsign} worked out.', next: 'h1' },
+      h1: { who: 'baud-radio', text: 'There\'s a second carrier on the meter. The lit pair, the one I said to leave alone. It runs here too, into this exchange, and on. Someone has been using the dark city\'s fibre the whole time.', next: 'h2' },
+      h2: { who: 'harold-radio', text: '{callsign}, this is Harold. Two cities on the same light again. The Society hasn\'t done that in a long time.', next: 'h3' },
+      h3: {
+        who: 'harold-radio', text: 'Power was the first thing. Links were the second. What runs over them is the third, and that second carrier is running something.',
+        choices: [
+          { t: 'Whose is it?', next: 'h4' },
+          { t: 'Where does it go?', next: 'h4' }
+        ]
+      },
+      h4: { who: 'harold-radio', text: 'Not on an open channel. Come home. We have work to do.' }
+    }
   }
 };
 

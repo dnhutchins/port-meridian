@@ -156,3 +156,85 @@ After the splice, light has to reach the next city: enough to be heard there, no
   - the whole lesson in the sim, every wrong answer explained.
 
   A headless page ran 7 checks, all passed.
+
+## Lesson 2.3, *Far end* (v22.7): proposal
+
+The light leaves Port Meridian and nothing answers, because the far end is cut and the operator holds the next city's exchange. Lesson 2.3 takes you there: a fight for the far exchange, the far splice and patch, the link comes up, and chapter 2 ends.
+
+### Flow
+
+1. `budget-done` becomes Baud's call (about 30 s, as in 2.2): the far exchange is in {nextcity}, and the operator's people are in it. Then `far-road`: get to {nextcity}. The marker is the city's gate on the trunk road you came by, then the exchange once it is known (below).
+2. `far-fight`: the operator's crew holds the far exchange's forecourt (a `fight` with its own site in `lessonSites()`, `farx`). Lose and you wake beside Baud at the gate (`FIGHT_SITES.farx`).
+3. `far-splice`: inside, at the far carrier rack (the same `utilityCloset.carrier`), the far end's panel (below). It opens only after the win.
+4. The link comes up: the chapter's ending (below), and `far-done`, the open stub for chapter 3.
+
+### The far exchange: worked out away from the spawn town
+
+- `farExchangeSite()` in world.js picks an office in the next city's middle, the way `exchangeSite()` picks one in the spawn town: downtown first, seeded by the city's key, the first whose inside can take a carrier rack.
+- The spawn town is always built; the next city is not. Building the city's middle (the units within 60 m of its centre) costs 0.9 to 2 s and 40 to 80 MB in Node on this machine (3 seeds, 3 to 4 units; it holds 45 to 63 offices). The whole city would cost 4 to 8 s and 200 to 400 MB, which is too much.
+- So the site is worked out once `far-road` starts (from the call on, never at load), by building those units and pinning them like the spawn town's (`pinUnits`), on the server and in the offline sim alike. The answer depends only on the seed: a unit's buildings are the same whenever it is built, and the shared tests check it with the world streamed differently first.
+- Until it is worked out, the marker is the city's gate.
+- The fight's yard is the exchange's forecourt: the street front of its lot, fenced by the operator like the civic plaza (`farxSite`, built the way `civicSite` is: barriers and parked vans as cover, the fence, a gate on the pavement). The crew is four guards, a drone and a jammer, one more than lesson 5, since this is the chapter's last fight.
+
+### The far end's panel
+
+- **Splice:** the same tray as 2.1, from the other side. The near colours (blue, orange and the rest, in order) must go to the far tube's places, which the far side re-terminated by place: you look each colour's place up in the far tube, as you did for the tag in 2.2. Losses and the 0.07 dB limit are as in 2.1. The tray is new, seeded by `far-splice`.
+- **Patch:** the far transceiver's RX goes to the strand your TX is on (2.2's answer, shown as "NEAR TX ON BLUE"), its TX to the other.
+- **The light meter:** once both are right, the meter reads what arrives. It is exactly launch minus loss from 2.2, so the sum you made there is the number you see now. Then LINK UP.
+
+### The chapter's end
+
+The link comes up and the meter shows a second carrier: the lit pair from 2.1 ("it isn't ours, and it isn't the city's") runs here too, into this exchange and on. Baud, quietly: someone has been using the dark city's fibre the whole time. Harold calls: power and links are back between two cities, and the next job is what runs over them. A title card shows "CHAPTER 3 · SYSTEMS & SOFTWARE", and `far-done` is the open stub.
+
+- The hidden plot (`plot` in campaign.js) stays out of the summary. The lit pair is only a clue, in dialogue.
+
+### Technical shape
+
+- shared: `farExchangeSite`, `pinUnits`, `farxSite`, `farSplicePuzzle`/`farSpliceCheck` (lessons.js), missions `far-road`, `far-fight`, `far-splice`, `far-done`, dialogues `baud-call-far`, `baud-far` and `harold-call-7`, and `FIGHT_SITES.farx`. `consoleNear` returns 'rack' at the far exchange's rack too, and `RACK_LESSONS` gains `far-splice`.
+- client: the panel `drawFarPanel` (tray, patch, meter), the yard's drawing from `parts` (as the civic plaza's), and the HUD's name 'EXCHANGE' at the far one too.
+- Protocol 52 (a new console). The generator is unchanged unless pinning changes what is generated (it must not).
+- Tests: the far site is the same however the world was streamed, and the spawn town is untouched; the yard is reachable and its gate is on the pavement; 400 trays; the whole lesson in the sim; a headless page that drives there (or is put at the gate), fights, splices and sees the link come up.
+
+### Open questions
+
+1. **Getting there:** drive yourself, Baud drives you (a scene, then a ride), or the train?
+2. **The fight's site:** the exchange's forecourt fenced off (as above), a fight inside the exchange (a new indoor grid), or a lot beside it?
+3. **The far panel:** the splice, patch and meter as above, or an OTDR trace (find the cut by its distance) instead of the splice?
+4. **The chapter's end:** the second carrier and Harold's call as above, or only Baud's thanks and the chapter 3 card?
+
+### Decisions (2026-12-21)
+
+- You drive yourself. The marker is on the city's gate, then on the exchange.
+- The fight is in the far exchange's forecourt, fenced by the operator: four guards, a drone and a jammer.
+- The far panel is the splice, then the patch, then the meter, which reads exactly 2.2's launch minus loss.
+- The ending: the second carrier, Baud's line, Harold's call, then the chapter 3 card. Only a clue; the plot stays hidden.
+
+### As built (v22.7)
+
+- **The flow:**
+  - `budget-done` is Baud's call (`baud-call-far`).
+  - `far-road`: Baud waits at the edge of the next city (`meetAt: 'fargate'`, from `nextCity().gate`, where the trunk road comes in); the scene is `baud-far`.
+  - `far-fight`: fight `farx`, which completes the mission on the win.
+  - `far-splice`: console `far-splice` at the far rack; flag `link-up`.
+  - `link-up`: a call, `harold-call-7`, in which Baud speaks first.
+  - `link-done`: chapter 3's open stub, with its title card.
+- **The far exchange:** `W.farExchangeSite(key, build)` is null until the next city's settlement unit is built, by streaming as you arrive or with `build`. It is then found from that settlement's own buildings and pinned (`pinSettlement`). `W.isExchange` covers both exchanges (the inside's rack, the HUD, the enter toast). In Node on this machine, building the city's middle took 0.9 to 2 s and 40 to 80 MB. The game never pays that at once: the city is already built when you get there.
+- **Changed from the proposal: the closed street.** On three seeds the median office door is 1.8 m from the kerb, too shallow for the 48 m grid. So `farxSite` fences the street in front of the exchange instead: barriers across the road at both ends of a 38 m block, along the far pavement and beside the exchange's own front. The gate is in the barrier on the side of the road in from Port Meridian. Inside are two vans, three jersey barriers, two crates and two floodlights.
+  - While the street is held, traffic stops within 7 m of the yard (`streetClosed`); the cars inside become cover.
+  - Driving in starts no fight: it is on foot only.
+  - Lose the fight and you wake beside Baud at the edge of town (`FIGHT_SITES.farx`).
+- `siteOf(key)` in lessons.js is how the sim reads any site by key: `fargate`, `farex`, `farx`, else `lessonSites()`.
+- **The panel:**
+  - The tray is 2.1's, seeded `far-splice`, so it has its own pigtails and offsets.
+  - Then the patch: the far RX goes on the strand the near TX lights, which is 2.2's answer, shown on the page.
+  - The answer is 19 integers, checked by `farSpliceCheck`.
+  - After LINK UP the meter shows exactly 2.2's launch minus loss, plus a second carrier (−17.0 to −19.5 dBm) for 3.6 s.
+- New fill-in: `{farexchange}`. Protocol 52. Generator unchanged (37).
+- **Checked:**
+  - `far.test.mjs` (5 tests):
+    - the far exchange, the same however the world was streamed, and the spawn town untouched;
+    - the closed street on four seeds;
+    - 300 panels;
+    - the whole lesson in the sim;
+    - a lost fight, and traffic held at the barriers.
+  - A headless page ran 17 checks, all passed.

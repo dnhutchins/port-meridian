@@ -172,7 +172,7 @@ export function lessonSites() {
   };
   return SITES;
 }
-export function resetLessonSites() { SITES = null; }
+export function resetLessonSites() { SITES = null; FAR = null; }
 
 // ---- (v22.0) the regional substation: what stands in its yard, where its guards wait, and how solid each thing is
 // for a fight's grid (combat.js: 1 half cover, 2 full). The client draws it from the same parts.
@@ -436,14 +436,17 @@ export function nextCity() {
       const ni = i + di, nj = j + dj; if (Math.abs(ni) > LIM || Math.abs(nj) > LIM) continue;
       const H = trunk(Math.min(i, ni), Math.min(j, nj), dj ? 1 : 0); if (!H || !H.pts || H.pts.length < 2) continue;
       const fwd = di > 0 || dj > 0, a = fwd ? H.pts[0] : H.pts[H.pts.length - 1], b = fwd ? H.pts[H.pts.length - 1] : H.pts[0];
-      const d = B.d + Math.hypot(a.x - B.at.x, a.y - B.at.y) + plen(H.pts), nk = ni + ':' + nj;
-      if (d < (best.get(nk)?.d ?? Infinity)) { if (!best.has(nk)) open.push(nk); best.set(nk, { d, at: b, prev: k }); }
+      const d = B.d + Math.hypot(a.x - B.at.x, a.y - B.at.y) + plen(H.pts), nk = ni + ':' + nj, n = H.pts.length, q = fwd ? H.pts[n - 2] : H.pts[1];
+      if (d < (best.get(nk)?.d ?? Infinity)) { if (!best.has(nk)) open.push(nk); best.set(nk, { d, at: b, prev: k, dir: Math.atan2(b.y - q.y, b.x - q.x) }); }
     }
   }
   if (!found) return (NEXT = { seed, name: null, len: 0 });
   const E = best.get(found.k), mid = { x: found.S.box.x + found.S.box.w / 2, y: found.S.box.y + found.S.box.h / 2 };
   const len = E.d + Math.hypot(mid.x - E.at.x, mid.y - E.at.y), path = []; for (let k = found.k; k; k = best.get(k).prev) path.unshift(k);
-  return (NEXT = { seed, key: found.S.key, name: found.S.name, x: mid.x, y: mid.y, len, km: Math.round(len / 1000) / 10, path });
+  // (v22.7) the gate: where the trunk road comes into the town; Baud waits on its verge, facing the road
+  const ga = E.dir, side = { x: E.at.x - Math.cos(ga) * 120 + Math.sin(ga) * 70, y: E.at.y - Math.sin(ga) * 120 - Math.cos(ga) * 70 };
+  const gate = { x: Math.round(E.at.x), y: Math.round(E.at.y), a: ga, meet: { x: Math.round(side.x), y: Math.round(side.y), a: ga + Math.PI / 2 } };
+  return (NEXT = { seed, key: found.S.key, name: found.S.name, x: mid.x, y: mid.y, len, km: Math.round(len / 1000) / 10, path, gate });
 }
 export const titleCase = s => String(s || '').toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase());
 
@@ -473,4 +476,64 @@ export function budgetCheck(P, a) {
   if (!P || !P.launch || !Array.isArray(a) || a.length !== 2 || !a.every(Number.isInteger) || a[0] < 0 || a[0] > 2 || a[1] < 0 || a[1] > 1) return null;
   const rx = P.launch[a[0]] - P.loss.total;
   return rx < P.sens + P.margin ? 'weak' : rx > P.over ? 'blind' : a[1] !== P.rxColour ? 'polarity' : 'ok';
+}
+
+// ---- (v22.7) lesson 2.3, *Far end*: the next city's exchange, its closed street, and Baud at the town's gate.
+// The exchange is only known once the next city is built (W.farExchangeSite): null until then, unless build.
+let FAR = null;
+export const FAR_KEYS = new Set(['fargate', 'farex', 'farx']);
+export function farGate() { const N = nextCity(); return N.gate ? { x: N.gate.meet.x, y: N.gate.meet.y, a: N.gate.meet.a, meet: N.gate.meet, gate: N.gate } : null; }
+export function farSites(build = false) {
+  const seed = W.worldSeed(); if (FAR && FAR.seed === seed) return FAR;
+  const N = nextCity(); if (!N.key) return null;
+  const b = W.farExchangeSite(N.key, build); if (!b) return null;
+  const p = personAt(b), farex = { ...p, address: addressOf(p.x, p.y), meet: p };
+  return (FAR = { seed, farex, farx: farxSite(b, N.gate) });
+}
+export function siteOf(key) { return key === 'fargate' ? farGate() : FAR_KEYS.has(key) ? (farSites() || {})[key] || null : lessonSites()[key] || null; }
+// The operator has closed the street in front of the exchange: barriers across the road at both ends of a 38 m block
+// and along the far pavement, the exchange's own front for the fourth side; the gate is in the barrier nearer the
+// road from Port Meridian. Its vans and barriers are the cover. (A door is 1.5 to 2 m from the kerb downtown: a
+// forecourt alone is too shallow for the 48 m grid.)
+function farxSite(b, from) {
+  const d = W.doorPost(b), ux = Math.round(Math.cos(d.a)), uy = Math.round(Math.sin(d.a)), vx = -uy, vy = ux;
+  const w = (u, v) => ({ x: Math.round(d.x + ux * u + vx * v), y: Math.round(d.y + uy * u + vy * v) });
+  const s = W.nearestRoadSample(d.x + ux * 40, d.y + uy * 40, 900), half = s ? W.halfAt(W.roadPaths[s.ri], s.s) : 40;
+  const D = s ? Math.max(20, (s.x - d.x) * ux + (s.y - d.y) * uy) : 60, far = Math.round(D + half + 14), L = 190;
+  const end = from ? (Math.sign((from.x - d.x) * vx + (from.y - d.y) * vy) || 1) : 1;
+  const A = w(-2, -L), B = w(far, L), x0 = Math.min(A.x, B.x), x1 = Math.max(A.x, B.x), y0 = Math.min(A.y, B.y), y1 = Math.max(A.y, B.y);
+  const bv = [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]].map(([x, y]) => (x - d.x) * vx + (y - d.y) * vy), bv0 = Math.max(-L, Math.min(...bv)), bv1 = Math.min(L, Math.max(...bv));
+  const fence = [], seg = (P, Q) => fence.push({ ax: P.x, ay: P.y, bx: Q.x, by: Q.y });
+  for (const e of [-1, 1]) {
+    if (e === end) { seg(w(-2, e * L), w(D - 24, e * L)); seg(w(D + 24, e * L), w(far, e * L)); } else seg(w(-2, e * L), w(far, e * L));
+  }
+  seg(w(far, -L), w(far, L));
+  if (bv0 > -L + 4) seg(w(-2, -L), w(-2, bv0)); if (bv1 < L - 4) seg(w(-2, bv1), w(-2, L));
+  const z = W.terrainHeight(d.x, d.y), parts = [];
+  const box = (kind, u, v, du, dv, zz, cover) => { const c = w(u, v), sx = Math.abs(ux) * du + Math.abs(vx) * dv, sy = Math.abs(uy) * du + Math.abs(vy) * dv; return { kind, x: c.x - sx / 2, y: c.y - sy / 2, w: sx, h: sy, z: zz, cover }; };
+  const clear = (q, m = 4) => {
+    for (let y = q.y - m; y <= q.y + q.h + m; y += 6) for (let x = q.x - m; x <= q.x + q.w + m; x += 6) if (W.solidAt(x, y, 3, 3, z, 2)) return false;
+    return !parts.some(p => p.x < q.x + q.w + m && p.x + p.w > q.x - m && p.y < q.y + q.h + m && p.y + p.h > q.y - m);
+  };
+  const add = (...a) => { const q = box(...a); if (clear(q)) parts.push(q); };
+  // two vans across the lanes, jersey barriers in the road, crates on the pavement; floodlights at the far corners
+  add('van', D - half * .45, -70, 20, 50, 22, 2); add('van', D + half * .45, 95, 20, 50, 22, 2);
+  add('barrier', D, -150 * end, 5, 18, 8, 1); add('barrier', D + half * .5, 20, 5, 18, 8, 1); add('barrier', D - half * .5, 150, 5, 18, 8, 1);
+  add('crate', 10, -130, 10, 10, 9, 1); add('crate', far - 10, 40, 10, 10, 9, 1);
+  add('flood', far - 4, -(L - 10), 3, 3, 70, 0); add('flood', far - 4, L - 10, 3, 3, 70, 0);
+  // the crew: four guards, a drone and the jammer by the exchange's door
+  const post = (id, kind, u, v) => ({ id, kind, ...w(u, v) });
+  const posts = [post('g1', 'guard', D - half * .5, -110), post('g2', 'guard', D + half * .4, 60), post('g3', 'guard', 12, 120), post('g4', 'guard', far - 16, -20),
+    post('d1', 'drone', D, -20), post('j1', 'jammer', 14, -36)];
+  const c = w(far / 2, 0), gate = w(D, end * (L + 40)), door = w(D, end * (L - 6)), meet = w(D + half + 20, end * (L + 60));
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, cx: c.x, cy: c.y, gate, side: 'street', own: false, street: true, door, parts, fence, posts,
+    panel: { x: Math.round(d.x), y: Math.round(d.y) }, meet: { ...meet, a: Math.atan2(c.y - meet.y, c.x - meet.x) }, exchange: { x: Math.round(d.x), y: Math.round(d.y), a: d.a } };
+}
+// the far end's panel: lesson 2.1's tray from the far side (its own pigtails, re-terminated by place), then the far
+// transceiver's RX onto the strand the near TX lights (2.2's answer); the meter then reads 2.2's launch minus loss.
+export function farSplicePuzzle(seed) { const T = splicePuzzle(seed, 'far-splice'), Bp = budgetPuzzle(seed); return { ...T, nearTx: Bp.rxColour, arrive: Bp.launch ? Bp.launch[Bp.right] - Bp.loss.total : null, second: -1700 - Math.floor(rngOf(seed, 'far-carrier')() * 6) * 50 }; }
+export function farSpliceCheck(P, a) {
+  if (!P || !Array.isArray(a) || a.length !== 3 * SPLICE_N + 1) return null;
+  const t = spliceCheck(P, a.slice(0, 3 * SPLICE_N)); if (t !== true) return t;
+  return Number.isInteger(a[3 * SPLICE_N]) && a[3 * SPLICE_N] === P.nearTx ? true : 'polarity';
 }
