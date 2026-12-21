@@ -190,14 +190,44 @@ export const MISSIONS = {
     done: { toast: 'ELECTRON {callsign} · Rank ARC. All five feeders are the city\'s.' },
     next: 'short-done'
   },
-  // Nothing in the world completes it yet.
+  // (v22.5) chapter 1 ends here; Harold's call opens chapter 2
   'short-done': {
     title: 'ELECTRON · ARC',
     brief: 'The city\'s grid is the city\'s again. The Society has more for an ARC. Harold will be in touch.',
-    hint: 'The Society will call.',
+    hint: 'Wait for Harold\'s call.',
+    scene: 'harold-call-6', call: 40,
+    done: { toast: 'CHAPTER 2 · DATA & COMMUNICATIONS · Harold is sending you to the telephone exchange.' },
+    next: 'exchange'
+  },
+  // (v22.5) Chapter 2, lesson 2.1, Splice: Baud meets you at the telephone exchange; the near end of the cut fiber is
+  // spliced at the carrier rack in its back room
+  'exchange': {
+    chapter: 2, title: 'LESSON 2.1 · SPLICE',
+    brief: 'Baud is waiting outside the telephone exchange, {exchange}.',
+    hint: 'Go to the telephone exchange at {exchange} and talk to Baud.',
+    scene: 'baud-splice', meet: 'baud', meetAt: 'exchange',
+    done: { toast: 'LESSON 2.1 · The carrier rack is in the exchange\'s back room. Splice six strands, each to its own colour, under 0.07 dB a splice.' },
+    next: 'splice'
+  },
+  'splice': {
+    chapter: 2, title: 'LESSON 2.1 · SPLICE',
+    brief: 'The fiber to the next city was cut where it leaves the exchange. Splice the near end at the carrier rack: each strand to the strand of its own colour, every splice under 0.07 dB.',
+    hint: 'Go into the telephone exchange at {exchange} and find the carrier rack in the back room.',
+    console: 'splice',
+    done: { flags: ['near-spliced'], toast: 'NEAR END SPLICED · Six strands, every one under Baud\'s limit. Next, the light has to reach the next city.' },
+    next: 'splice-done'
+  },
+  // Nothing in the world completes it yet: lesson 2.2 (the budget) is the next release.
+  'splice-done': {
+    chapter: 2, title: 'LESSON 2.2 · BUDGET',
+    brief: 'The near end is spliced. Baud is working out what it takes to send light all the way to the next city.',
+    hint: 'Baud will call.',
     open: true
   }
 };
+// (v22.5) the story's chapters; a mission without `chapter` is in chapter 1
+export const CHAPTERS = { 1: 'ELECTRICITY', 2: 'DATA & COMMUNICATIONS', 3: 'SYSTEMS & SOFTWARE', 4: 'HACKING & DECKING' };
+export const chapterOf = id => (MISSIONS[id] && MISSIONS[id].chapter) || 1;
 // (v22.3) the callsign Harold gives you at the ceremony (lessons.js CALLSIGNS); older saves have none
 const CALLSIGN_RE = /^[A-Z][a-z]{2,9}$/;
 
@@ -285,7 +315,7 @@ export const fillText = (t, fill) => fill ? String(t).replace(/\{(\w+)\}/g, (m, 
 export function campaignSummary(c, target, fill = null) {
   const M = MISSIONS[c.mission];
   return {
-    id: c.id, mission: c.mission, title: M.title, brief: fillText(M.brief, fill), hint: fillText(M.hint, fill), open: !!M.open,
+    id: c.id, mission: c.mission, chapter: chapterOf(c.mission), chapterName: CHAPTERS[chapterOf(c.mission)], title: M.title, brief: fillText(M.brief, fill), hint: fillText(M.hint, fill), open: !!M.open,
     target: target && !c.done.includes(c.mission) ? { ...target, console: M.console || null } : null,
     locked: [...c.locked], rank: hasFlag(c, 'rank-arc') ? 'ARC' : hasFlag(c, 'rank-current') ? 'CURRENT' : hasFlag(c, 'rank-spark') ? 'SPARK' : hasFlag(c, 'rank-static') ? 'STATIC' : null,
     kit: { tools: [...c.kit.tools], charge: c.kit.charge }, callsign: c.callsign || null,

@@ -13,7 +13,7 @@ import { serviceState, setFeeder } from './grid.js';
 import { createCampaign, completeMission, campaignSummary, CONSOLE_REACH, MISSIONS, LEASE_DAYS, grantLease, tickLease, expireLease, hasFlag, setFlag, setCallsign, fillText } from './campaign.js';
 import { DIALOGUES, dialogueNode, nodeView } from './dialogue.js';
 import { createRelayPuzzle, relayCircuitComplete } from './relayPuzzle.js';
-import { lessonSites, cableDistance, continuityPuzzle, continuityCheck, loadPuzzle, loadCheck, raidSolid, inductionPuzzle, inductionCheck, shortPuzzle, shortCheck, callsignOptions } from './lessons.js';
+import { lessonSites, cableDistance, continuityPuzzle, continuityCheck, loadPuzzle, loadCheck, raidSolid, inductionPuzzle, inductionCheck, shortPuzzle, shortCheck, callsignOptions, splicePuzzle, spliceCheck } from './lessons.js';
 import { N as FN, CELL as FCELL, HIGH as FHIGH, LOW as FLOW, buildGrid, createFight, current as fightCurrent, playerOf as fightPlayer, act as fightAct, foePlan, canSee as fightSees, cellCentre, cellAt, idx as fIdx, fightView, options as fightOptions, CHARGE_MAX, KINDS as FKINDS } from './combat.js';
 import { PROP_SPEC, PROP_RESPAWN, vehiclePropContacts, vehicleHitProp, footPropContacts, makeKnock, FENCE_SPEC, FENCE_RESPAWN, vehicleFenceContacts, vehicleHitFence, makeFenceBreak } from './props.js';
 
@@ -866,7 +866,7 @@ export function createSim(opts = {}) {
     const post = W.doorPost(b, d), k = Math.max(0, I.outDoors.findIndex(q => q.id === d.id)), e = I.exits[I.doorExit[k] ?? 0];
     P.inside = { id: b.id, key: I.key, b, I }; P.x = post.inX; P.y = post.inY; P.vx = P.vy = 0;
     P.ix = e.spawn.x; P.iy = e.spawn.y; P.ia = e.spawn.a; P.ivx = P.ivy = 0; hop(P);
-    toast(P, b === relayBuilding() ? `${I.label} · The municipal relay is somewhere in the back rooms.` : `${I.label} · Walk out the door to leave.`);
+    toast(P, b === relayBuilding() ? `${I.label} · The municipal relay is somewhere in the back rooms.` : b === W.exchangeSite() ? `TELEPHONE EXCHANGE · The carrier rack is in the back room.` : `${I.label} · Walk out the door to leave.`);
   }
   // ---- consoles: a terminal in a building that opens a challenge on the player's screen. The client
   // draws the challenge; the answer comes back here, and only this checks it.
@@ -876,11 +876,24 @@ export function createSim(opts = {}) {
     const b = relayBuilding(), I = b && W.interiorFor(b);
     return I && I.utilityCloset ? { b, x: I.utilityCloset.interaction.x, y: I.utilityCloset.interaction.y } : null;
   }
+  // (v22.5) the telephone exchange's carrier rack, where chapter 2's near end is spliced
+  function exchangeRack() {
+    const b = W.exchangeSite(), I = b && W.interiorFor(b);
+    return I && I.utilityCloset ? { b, x: I.utilityCloset.interaction.x, y: I.utilityCloset.interaction.y } : null;
+  }
   function consoleNear(P) {
+    if (!P.inside) return null;
     const c = relayCabinet();
-    return c && P.inside && P.inside.id === c.b.id && Math.hypot(P.ix - c.x, P.iy - c.y) <= CONSOLE_REACH ? 'relay' : null;
+    if (c && P.inside.id === c.b.id && Math.hypot(P.ix - c.x, P.iy - c.y) <= CONSOLE_REACH) return 'relay';
+    const x = exchangeRack();
+    return x && P.inside.id === x.b.id && Math.hypot(P.ix - x.x, P.iy - x.y) <= CONSOLE_REACH ? 'splice' : null;
   }
   function openConsole(P, which = 'relay') {
+    if (which === 'splice') {   // (v22.5) only while it is the mission's
+      const M = MISSIONS[campaign.mission];
+      if (!M || M.console !== 'splice') return toast(P, campaign.done.includes('splice') ? 'CARRIER RACK · The near end is spliced. Six strands lit to the cut.' : 'CARRIER RACK · Patch panels and a splice tray. Nothing for you here yet.');
+      return emit(P.id, { t: 'console', id: 'splice', seed: W.worldSeed(), key: 'splice' });
+    }
     if (which !== 'relay') return emit(P.id, { t: 'console', id: which, seed: W.worldSeed(), key: which });
     if (campaign.done.includes('dark-city')) return toast(P, 'The relay is stable. The emergency circuit is carrying its limited load.');
     emit(P.id, { t: 'console', id: 'relay', seed: W.worldSeed(), key: relayBuilding().id });
@@ -889,6 +902,7 @@ export function createSim(opts = {}) {
     const P = players.get(id); if (!P) return false;
     if (which === 'continuity' || which === 'resistance' || which === 'load' || which === 'induction') return lessonSolve(P, which, rot);
     if (which === 'short') return shortSolve(P, rot);
+    if (which === 'splice') return spliceSolve(P, rot);
     if (which !== 'relay' || consoleNear(P) !== 'relay') { emit(P.id, { t: 'console-result', ok: false, text: 'CONNECTION LOST · Return to the cabinet.' }); return false; }
     if (campaign.done.includes('dark-city')) { emit(P.id, { t: 'console-result', ok: true }); return true; }
     const puzzle = createRelayPuzzle(W.worldSeed(), relayBuilding().id);
@@ -932,6 +946,16 @@ export function createSim(opts = {}) {
     if (offline) startFight(P, 'foe', why); else toast(P, why);   // (fights are solo only)
     return true;
   }
+  // (v22.5) lesson 2.1: six strands, each to its own colour, every splice under the limit
+  function spliceSolve(P, ans) {
+    const M = MISSIONS[campaign.mission];
+    if (!M || M.console !== 'splice' || consoleNear(P) !== 'splice') { emit(P.id, { t: 'console-result', ok: false, text: 'CONNECTION LOST · Return to the carrier rack.' }); return false; }
+    if (!spliceCheck(splicePuzzle(W.worldSeed()), ans)) { emit(P.id, { t: 'console-result', ok: false, text: 'BAUD: "Not like that." Every strand to its own colour, every splice under 0.07 dB.' }); return false; }
+    const text = completeMission(campaign, campaign.mission);
+    if (text) { saveCampaign(); toast(P, text); chime(P); }
+    emit(P.id, { t: 'console-result', ok: true });
+    return true;
+  }
   // (v22.3) the operator's fence is live from Harold's call until the short: walk into it and it throws you back out
   let zapT = 0;
   function updateFenceZap(dt) {
@@ -971,12 +995,13 @@ export function createSim(opts = {}) {
   // (v21.33) the lesson addresses, for {farad} and {ohm} in briefs and lines
   function lessonFill() {
     const S = lessonSites(), a = q => q ? q.address : 'the address Harold gave you', cs = callsignOptions(W.worldSeed());
-    return { farad: a(S.farad), ohm: a(S.ohm), henry: a(S.henry), plant: a(S.plant), civic: a(S.civic), joule: a(S.joule), callsign: campaign.callsign || 'Electron', cs0: cs[0], cs1: cs[1], cs2: cs[2] };
+    return { farad: a(S.farad), ohm: a(S.ohm), henry: a(S.henry), plant: a(S.plant), civic: a(S.civic), joule: a(S.joule), exchange: a(S.exchange), callsign: campaign.callsign || 'Electron', cs0: cs[0], cs1: cs[1], cs2: cs[2] };
   }
   // the current objective's world position: the relay office's door, an Electron's door, the substation's gate, a cabinet
   function missionTarget(P) {
     const M = MISSIONS[campaign.mission]; if (!M) return null;
     if (M.console === 'relay') return relayTarget();
+    if (M.console === 'splice') { const b = W.exchangeSite(); if (!b) return null; const p = W.doorPost(b); return { x: Math.round(p.x), y: Math.round(p.y), buildingId: b.id }; }   // (v22.5)
     const S = lessonSites(), at = q => q ? { x: Math.round(q.x), y: Math.round(q.y) } : null;
     if (M.meet) return at(M.meetAt ? S[M.meetAt] && S[M.meetAt].meet : S[M.meet]);   // (v22.2) meetAt: somewhere else than their door
     if (M.console === 'continuity') return hasFlag(campaign, 'fence') ? null : at(S.substation && S.substation.gate);   // past the fence, the cable is the guide
@@ -1266,7 +1291,7 @@ export function createSim(opts = {}) {
   function insideInteract(P) {
     const I = P.inside.I;
     { const k = W.exitAt(I, P.ix, P.iy); if (k >= 0) { leaveBuilding(P, k); return; } }
-    if (consoleNear(P)) { openConsole(P); return; }
+    { const c = consoleNear(P); if (c) { openConsole(P, c); return; } }
     toast(P, 'The way out is the door you came in by.');
   }
   function placesNear(P, r, fn) { const q = posOf(P); for (const L of W.LOTS) if (Math.abs(L.x + L.w / 2 - q.x) < r && Math.abs(L.y + L.h / 2 - q.y) < r) fn(L); }

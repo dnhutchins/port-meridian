@@ -18,6 +18,7 @@ export const SPEAKERS = {
   ohm: { name: 'OHM', tag: 'ELECTRON', glyph: 'Ω', color: '#8ab4ff' },
   henry: { name: 'HENRY', tag: 'ELECTRON', glyph: 'H', color: '#ff8a5c' },
   joule: { name: 'JOULE', tag: 'ELECTRON', glyph: 'J', color: '#ffd84a' },
+  baud: { name: 'BAUD', tag: 'ELECTRON', glyph: 'B', color: '#c58cff' },   // (v22.5) chapter 2's teacher
   sys: { name: '', tag: '', glyph: '', color: '#7f8db8' }
 };
 
@@ -230,6 +231,33 @@ export const DIALOGUES = {
         ]
       },
       c3: { who: 'harold', text: '{callsign}. Welcome to the Society of Watt, {callsign}. Get some sleep. We have more for an ARC than you think.' }
+    }
+  },
+  // (v22.5) chapter 2: the city has power and no voice
+  'harold-call-6': {
+    start: 'h0', radio: true,
+    nodes: {
+      h0: { who: 'harold-radio', text: '{callsign}, Harold. The lights are ours. Now try ringing anyone outside the metro.', next: 'h1' },
+      h1: { who: 'harold-radio', text: 'You can\'t. The phones are dead, the radio stops at the city limits, and nothing comes in. The corporation cut our fiber to the next city the night they took City Hall. Nobody out there knows what happened here.', next: 'h2' },
+      h2: { who: 'harold-radio', text: 'A city that can\'t talk can\'t ask for help. I\'ve found an Electron who knows light the way we know current. Baud ran the telephone exchange for thirty years. Meet Baud there, {exchange}.' }
+    }
+  },
+  'baud-splice': {
+    start: 'b0',
+    nodes: {
+      b0: { who: 'baud', text: 'So you\'re {callsign}. Harold says you\'re good with current. Forget current. Down here we move light.', next: 'b1' },
+      b1: { who: 'baud', text: 'A fiber is a thread of glass thinner than a hair. Light goes in at one end and bounces along inside it for kilometres. Our cable to the next city has a dozen of them, and they cut it right where it leaves this building.', next: 'b2' },
+      b2: {
+        who: 'baud', text: 'Every strand has a colour: blue, orange, green, brown, slate, white, then red, black, yellow, violet, rose, aqua. Always that order. Blue joins blue. Join blue to orange and the light goes to the wrong place.',
+        choices: [
+          { t: 'How do you join glass?', next: 'b3' },
+          { t: 'Why does it matter how well?', next: 'b4' }
+        ]
+      },
+      b3: { who: 'baud', text: 'You fuse it. The splicer lines the two cores up and melts them together with a spark. Line them up badly and some light leaks out at the joint.', next: 'b4' },
+      b4: { who: 'baud', text: 'Light gets weaker along every kilometre and at every joint. We count that loss in decibels. Every splice you make is light we don\'t have later. Keep each one under 0.07 dB, or I\'ll make you do it again.', next: 'b5' },
+      b5: { who: 'baud', text: 'Whoever re-terminated the far side of the cut didn\'t care about the order, so the strands are all over the place. Read the colours, not the positions. Six strands will do for now.', next: 'b6' },
+      b6: { who: 'baud', text: 'One more thing. There\'s a pair in that rack that\'s still lit. It isn\'t ours, and it isn\'t the city\'s. Leave it alone. The carrier rack is in the back room.' }
     }
   }
 };

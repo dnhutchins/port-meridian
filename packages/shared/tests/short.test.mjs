@@ -126,7 +126,7 @@ test('lesson 5: Harold calls, Joule outside the plaza, the live fence, the right
   assert.deepEqual(sim.statusFor(1).scene.choices, cs, 'the three callsigns offered');
   sim.sceneChoose(1, 2); st = sim.statusFor(1); assert.match(st.scene.text, new RegExp(`Welcome to the Society of Watt, ${cs[2]}`));
   talkThrough(sim); st = sim.statusFor(1);
-  assert.equal(st.campaign.callsign, cs[2]); assert.equal(st.campaign.mission, 'short-done'); assert.equal(st.campaign.open, true);
+  assert.equal(st.campaign.callsign, cs[2]); assert.equal(st.campaign.mission, 'short-done'); assert.equal(st.campaign.open, false, '(v22.5) Harold calls from here: chapter 2');
   assert.match(last(out, 'toast').text, new RegExp(`ELECTRON ${cs[2]}`));
   run(sim, 3); assert.equal(sim.statusFor(1).actors, undefined, 'they go');
   // the lease can't run out any more; the summary keeps the plot out

@@ -1,5 +1,20 @@
 # Changelog
 
+## v22.5 — Chapter 2, *Data & Communications*: lesson 2.1, *Splice*
+
+Protocol 50 (the splice tray, the chapter in the journal); generator 37 (the telephone exchange's inside has a carrier rack).
+
+- **The story has chapters:** 1, *Electricity* (everything so far); 2, *Data & Communications*; then *Systems & Software* and *Hacking & decking* (not designed yet). The journal shows the chapter, and a new one opens with its title card.
+- **Harold calls** after the ceremony. The city has power but no voice: the corporation cut the fiber to the next city. He sends you to the telephone exchange downtown.
+- **Baud**, a new Electron who ran the exchange for thirty years, teaches the lesson outside its door: what a fiber is, the strands' colour code, and loss in decibels. Baud also mentions a lit pair in the rack that belongs to nobody it should.
+- **The splice tray** at the carrier rack in the exchange's back room. The cut cable's far side was re-terminated out of order. Give each of six strands its partner by colour, line the two cores up on the splicer's X and Y views, and fuse. Every splice must stay under 0.07 dB. A wrong colour, or a sloppy splice, and Baud makes you redo it.
+- Lesson 2.2 (the budget) is the next release.
+- **Checked:**
+  - All tests pass (shared 150, client 138, server 6); lint is clean. The relay test now allows the exchange's rack. New `fiber.test.mjs` (4 tests): the exchange in four seeds (its own office, never the relay's, the same each time, a person fits at the rack); the splice puzzle over 400 seeds (its answer; a wrong colour, two steps off, or a malformed answer refused); the whole lesson in the sim; the relay unchanged. `campaign.test` now holds every mission's next to exist.
+  - A headless page on this machine's Intel GPU, 16 checks, all passed: Harold's call, the chapter card, Baud, in through the door, the rack, the panel worked by keys (a wrong colour, a lossy splice, six good ones), the mission after, the journal. It found a bug, now fixed: after a wrong colour, the arrows went on moving the core and keys could not pick another strand.
+  - I looked at screenshots of Baud, the carrier room and the panel.
+- **Not checked:** a phone or a pad on the panel (they use the same keys and taps as the other panels); the 3080 Ti; online play (the lesson has no fight, so it should work online like lessons 1 and 2, but I did not run it).
+
 ## v22.4 — A bigger world, with an edge you can see
 
 Generator 36 (countryside ids); protocol 49 is unchanged.

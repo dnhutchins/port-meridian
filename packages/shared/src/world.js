@@ -3886,7 +3886,7 @@ export function buildWorld(seed,options={}){
   for(const m of[SETTLE,HWAYS,terrainHeightCache,hwCells,LAKES,RIVERS,RIVER_CELLS,TOWN_FP,METROS,REGION_HUB,LANE_SK,WINDS,STATIONS,RAILNB,RAILLINES,RAILPATHS,railCells,STNGEOM,STNCELLS,ISTN,ISTS,ISTD])m.clear();
   for(const a of[buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,PROPS,SIGNALS,parks,RUNWAYS,LANES,vehicles,peds])a.length=0;
   for(const m of[roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,FGRID,fenceByKey,surfCache,vehicleById,propById,rampById,raceById,signalById])m.clear();
-  roadGraph=null;nextVehicleId=1;Object.assign(SPAWN,{x:0,y:0,a:0,pk:-1});INTERIORS.clear();RELAY=undefined;
+  roadGraph=null;nextVehicleId=1;Object.assign(SPAWN,{x:0,y:0,a:0,pk:-1});INTERIORS.clear();RELAY=undefined;EXCHANGE=undefined;
   const S0=settlement(0,0),u={key:S0.key,num:S0.num,box:S0.box,S:S0,spawn:true,spawnPin:!!options.pinSpawn,kind:'settlement',state:'pending'};
   units.set(u.key,u);
   while(u.state!=='ready')stepUnit(u);
@@ -4067,6 +4067,19 @@ export function relaySite(){
   for(const b of [...down.slice(k),...down.slice(0,k),...rest])if(genOf(b,'relay').utilityCloset){RELAY=b;break;}
   return RELAY;
 }
+// (v22.5) chapter 2: the town's telephone exchange, another office of the spawn town (never the relay's), picked
+// the same way; its back room holds the carrier rack where the fiber to the next city was cut
+let EXCHANGE=undefined;
+export function exchangeSite(){
+  if(EXCHANGE!==undefined)return EXCHANGE;
+  const relay=relaySite();
+  const pool=buildings.filter(b=>b!==relay&&b._u&&b._u.spawn&&interiorKindOf(b)==='office'&&!b.store&&!b.mall&&!b.bank&&!b.hall&&!b.shop&&!b.gasShop).sort((p,q)=>p.id-q.id);
+  const down=pool.filter(b=>areaKind(b.x+b.w/2,b.y+b.h/2)==='downtown'),rest=pool.filter(b=>!down.includes(b));
+  const k=down.length?Math.floor(hash3(SEED_NUM,91,53)*down.length):0;
+  EXCHANGE=null;
+  for(const b of [...down.slice(k),...down.slice(0,k),...rest])if(genOf(b,'exchange').utilityCloset){EXCHANGE=b;break;}
+  return EXCHANGE;
+}
 // Where a door of b is on the inside's walls: the wall ('front', 'back', 'left', 'right') and how
 // far along it (0..1). The inside's x runs along the front wall the way the world's x (or y) does,
 // its y from the back wall (0) to the front (D), as v20.0 laid it out.
@@ -4105,7 +4118,7 @@ export function interiorFor(b,d){
   if(!d)d=doorsOf(b)[0];
   const unit=splitsIntoUnits(b)&&d&&d.unit,key=unit?b.id+':'+d.id:String(b.id);
   let I=INTERIORS.get(key);if(I)return I;
-  I=unit?unitGen(b,d):genOf(b,kind==='office'&&relaySite()===b?'relay':null);
+  I=unit?unitGen(b,d):genOf(b,kind==='office'&&relaySite()===b?'relay':kind==='office'&&exchangeSite()===b?'exchange':null);
   if(INTERIORS.size>400)INTERIORS.delete(INTERIORS.keys().next().value);
   INTERIORS.set(key,I);return I;
 }
