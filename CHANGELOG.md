@@ -1,5 +1,26 @@
 # Changelog
 
+## v22.8 — Chapter 3, *Systems & Software*: lesson 3.1, *Address*
+
+Protocol 53 (the terminal's answer). Generator 37 is unchanged.
+
+- **Harold calls** on a closed channel once the link is up: Baud stays in the next city, and Shannon, who ran the city's network until the corporation walked everyone out, is waiting at the exchange. Shannon is a new Electron and chapter 3's teacher.
+- **Shannon's lesson:** addresses, the /24 and what the number after the slash means, subnets that start on a multiple of their own size, the two addresses in every subnet you can't use, gateways, and why the link between the cities is a /30.
+- **The terminal**, a new panel at the carrier rack and the one the rest of chapter 3 will use:
+  - a command line (`subnet`, `gateway`, `show plan`, `show needs`, `commit`, `help`, `clear`, `exit`);
+  - every word can be picked from a list under the line (↑ ↓, then → or Tab, Enter runs), and on a keyboard it can also be typed, completed from the same list;
+  - the pad picks with the D-pad, takes with ▶ or A, steps back with ◀, and runs with A; on touch, tap a row, ⌫ and RUN;
+  - the block's 256 addresses drawn as four rows of 64, each site in its colour, the city's range grey, any clash red; and the plan as a table.
+- **The puzzle** (from the seed): Harold's place needs 40 to 100 hosts, the exchange and the far cell 10 to 30 each, the link 2, and the city's old /27 still sits somewhere in the block. Any plan that keeps the rules passes. A wrong one is explained without the answer: incomplete, the link not a /30, misaligned, too small, over the city's range, overlapping, or the wrong gateway.
+- `address-done` (lesson 3.2, *Route*) is the open stub.
+- **Checked:**
+  - All tests pass (shared 160, client 142, server 6); lint is clean. New `systems.test.mjs` (2 tests): the puzzle over 400 seeds (each solvable, every rule caught) and the whole lesson in the sim. New `terminal.test.mjs` (4 tests): typed commands give the plan the sim accepts (60 seeds); picking alone reaches every command; completion, the back step and what the terminal refuses; the client's wiring. `campaign.test` and `far.test` now expect `address-done` as the open stub.
+  - A headless page on this machine's Intel GPU ran 15 checks, all passed: Harold's call, Shannon at the exchange, the marker, the terminal opening, typed letters going to the terminal and not the game, picking by arrows, a wrong gateway explained, RUN by pointer, the network up, the rack afterwards. The screenshots showed output breaking mid-word; it now wraps by words.
+- **Not checked:**
+  - A real gamepad or phone on the terminal (the pad's route and the touch rows are tested in code only).
+  - The 3080 Ti.
+  - Online play: the lesson has no fight, so it should work online, but I did not run it against the server.
+
 ## v22.7 — Chapter 2, lesson 2.3, *Far end*: the end of chapter 2
 
 Protocol 52 (the far end's panel). Generator 37 is unchanged.

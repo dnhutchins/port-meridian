@@ -1,0 +1,128 @@
+# Chapter 3, Systems & Software: proposal
+
+Against the code at v22.7 (2026-12-21). Chapter 2 ends at `link-done`: Port Meridian and the next city share one fiber link again. The meter at the far end showed a second carrier on the lit pair, which isn't the Society's or the city's. Harold's last words were "Come home. We have work to do." This document designs chapter 3. Chapter 4 is only sketched, to keep the arc in view.
+
+## Where the story stands
+
+- The hidden plot is `plot` in campaign.js: the regional plant runs, and 586 MW of its 640 go to `meridian-research-annex`, which the player hasn't found.
+- Chapter 2 planted one clue, the second carrier.
+- Chapter 3 follows that carrier:
+  - who sends it (the corporation's switching centre, in Port Meridian);
+  - what it carries (the plant's telemetry, which says the plant is running);
+  - where it goes (an endpoint called ANNEX that no route places on the map).
+- Finding the annex and going in belongs to chapter 4.
+- `plot` itself still never reaches a client. The dialogue reveals what the player learns as authored text, and `plot.found` stays false.
+- The endless night (the perpetual-darkness idea) stays out of this chapter unless you want it in. Here, the telemetry would only show that the plant is running.
+
+## Chapter 3's story
+
+Back in Port Meridian, the Society can see traffic for the first time. The second carrier runs on the corporation's own equipment in the exchange's rack. Harold brings in someone who knows what runs over a link: **Shannon**, a network engineer the corporation laid off when it took City Hall. Shannon is a new Electron; the shannon is the unit of information, as the baud is the unit of signalling rate. Shannon runs the chapter's lessons.
+
+1. **Lesson 3.1, *Address*** (Port Meridian's exchange). The link is lit, but nothing on it can talk yet. The Society's network needs addresses: Harold's place, the exchange, the far cell in {nextcity}, and the link between the two cities. You carve one address block into subnets that fit each site, then set each site's gateway. *Teaches:* addresses, prefixes (the mask), subnets, gateways.
+2. **Lesson 3.2, *Route*** (the same rack, the corporation's router). Shannon copies the second carrier onto a spare port so you can read it. Its packets come from addresses in the corporation's range and go out toward {nextcity} and beyond. You read the corporation's router's table (through its console port, read only) and follow one packet back to where it starts.
+   - Each hop's table holds a broad route and a narrower one, and the longest match wins. Followed back, the path ends at a building in Port Meridian: the corporation's **switching centre**.
+   - Followed forward, the path goes past {nextcity} to a hop called ANNEX, which has no address anyone can place.
+
+   *Teaches:* routing tables, the longest-prefix match, next hops.
+3. **Lesson 3.3, *Service*** (the switching centre). The operator holds it: a fight in its yard, like each chapter's last lesson. Inside, at its server's console, you read what it runs (services and their ports) and add one firewall rule. The rule copies the annex traffic to the Society's port without stopping it, because a drop would tell them someone is in. The rules are read top to bottom and the first match wins:
+   - a rule too broad copies everything ("they'll see the load");
+   - a rule too narrow misses the traffic;
+   - a rule in the wrong place never fires, because an earlier rule matches first.
+
+   *Teaches:* services and ports, and the order of firewall rules.
+
+**The chapter's end:** the copied traffic is the plant's telemetry, with feed readings in megawatts: the plant everyone was told had failed is running, and most of its output goes to ANNEX. Shannon reads it out, then Harold, on a closed channel this time. A title card shows "CHAPTER 4 · HACKING & DECKING", and its first mission is the open stub. How much the ending says is an open question below.
+
+## The terminal
+
+The three panels share one new panel, the **terminal**: a console screen of green-on-black text with a command line.
+
+- **Building commands:** each step is picked from a short list (the command, then its arguments), so it works with keys, pad and touch, like every panel so far. On a keyboard you can also type a command, completed from the same lists.
+- **Pages:** each lesson adds its own pages, which the client draws:
+  - 3.1: the address plan, with a bar of the block's 256 addresses;
+  - 3.2: `show route`, plus the captured packets;
+  - 3.3: the services, plus the rule list.
+- **Checking answers:** the answers go to the sim in the console message, as before, and only the sim checks them.
+- **Chapter 4:** the terminal is meant to grow into chapter 4's deck: the same text screen before the deck's own space opens.
+
+## The panels
+
+Each puzzle's numbers come from the seed, and each is checked over 400 seeds.
+
+- **Address (3.1):**
+  - A private /24 block. Four needs with host counts from the seed:
+    - Harold's place: 40 to 100 hosts;
+    - the exchange: 10 to 30;
+    - the far cell: 10 to 30;
+    - the link: 2.
+  - For each need, you pick a prefix length and a start. A subnet must hold its hosts plus 2 (the network and broadcast addresses), must start on its own size, and must not overlap another. The link must be a /30.
+  - Then each site's gateway: the first usable address.
+  - Any plan that follows the rules passes, so this is a rule check, not one answer.
+  - Wrong answers are explained without giving the right one: too small, not aligned, overlapping, or the gateway outside its subnet.
+- **Route (3.2):**
+  - Three to four hops, each with a table of four to six routes. Each table has a default route, a broad route and a narrower route that differ in the deciding bits.
+  - The packet's source address is on the page. At each hop you pick the route that matches it, and that names the next hop. The last hop's interface is the switching centre's, and the answer is that exit.
+  - Seeded so the broad route always looks right at a glance, and only the longest match is right.
+- **Service (3.3):**
+  - A service list of five to seven, from ports and names: web, mail, time, the telemetry relay, the router's management. They are generic, with no product names.
+  - A rule list of five to seven. You choose the new rule's source, destination, port and place in the list.
+  - Exactly one place and one narrowest match copy the telemetry and nothing else. The sim checks it and explains the three wrong cases above.
+
+## The places
+
+All three are worked out from the world, never listed:
+
+- **3.1 and 3.2:** Port Meridian's exchange. Shannon meets you there (`meetAt: 'exchange'`). There are no new sites.
+- **The switching centre (3.3):** a warehouse in the spawn town's industrial district, picked like the exchange (never a building already used). Its lot is the fight's yard, like `raidSite` over a vacant lot, and its inside gets a server room.
+  - Changing one building's inside is **generator 38** (in v22.10).
+  - Before building, I'll measure over many seeds that every spawn town has a warehouse with a usable lot. If one doesn't, the fallback is an office, as for the exchange.
+
+## Technical shape
+
+- **The terminal:** `terminal.js` in the client (drawing, the command lists, typing), and `TERM_LESSONS` in sim.js, the way `RACK_LESSONS` opens the rack's pages.
+- **The puzzles:** `addressPuzzle`/`addressCheck`, `routePuzzle`/`routeCheck`, `servicePuzzle`/`serviceCheck` in a new `packages/shared/src/systems.js`. They are pure and seeded, like combat.js.
+- **The site:** `switchSite()` in lessons.js for the warehouse and its yard; `FIGHT_SITES.switch` in sim.js.
+- **The story:** Shannon in SPEAKERS and ACTOR_LOOK; the missions with `chapter: 3`; the calls and scenes in dialogue.js.
+- **Protocol:** a protocol bump each release, for the new console messages.
+- **Tests:**
+  - each puzzle over 400 seeds;
+  - the switching centre over many seeds;
+  - each lesson run through in the sim;
+  - `plot` still absent from every summary.
+
+## Releases
+
+One lesson per release, as in chapters 1 and 2:
+
+- **v22.8:** the terminal, Shannon, Harold's call to come home, lesson 3.1 (Address).
+- **v22.9:** lesson 3.2 (Route): the captured carrier, the corporation's table, the switching centre found, ANNEX named.
+- **v22.10:** lesson 3.3 (Service): the switching centre, its fight, the firewall rule, the telemetry, the chapter's end, and chapter 4's stub. Generator 38.
+
+## Chapter 4 (sketch only)
+
+The player gets a deck and goes into the network itself, along the route that 3.2 found and the copy that 3.3 placed, to ANNEX. That space has its own look and rules, and our own name: no film's look and no copyrighted names. How it is drawn is a design of its own, with a renderer section first.
+
+## Open questions
+
+1. **Who teaches:** Shannon, a new Electron (recommended); or Baud carries on; or Harold himself.
+2. **The terminal:** commands picked from lists, with typing on a keyboard as well (recommended); or lists only; or a typed shell, with lists only on pad and touch.
+3. **The last lesson:** a fight at the switching centre, then the firewall (recommended); or no fight, getting in through a puzzle instead.
+4. **How much the ending reveals:** the plant is running and most of its output goes to ANNEX, which has no place yet (recommended); or only that the carrier goes somewhere no one can find; or everything, ANNEX's place included, leaving chapter 4 only the going in.
+
+## Decisions (2026-12-21)
+
+1. **Teacher:** Shannon, a new Electron.
+2. **The terminal:** commands picked from lists, with typing (completed from the same lists) on a keyboard.
+3. **The last lesson:** a fight at the switching centre's yard, then the firewall rule.
+4. **The ending:** the plant is running and most of its output goes to ANNEX, which has no place yet. `plot` stays server-side and `plot.found` stays false.
+
+## As built (v22.8): Harold's call, Shannon, the terminal, lesson 3.1
+
+- **Missions:** `link-done` is Harold's call (`harold-call-8`, 40 s), then `shannon` (`meetAt: 'exchange'`, `shannon-address`), then `address` (console `address` at the rack, through `RACK_LESSONS`; flag `addressed`), then `address-done`, the open stub for lesson 3.2.
+- **The puzzle:** `addressPuzzle`, `addressCheck` and `addressSolve` (one valid plan, for the tests) in `packages/shared/src/systems.js`. The block is 10.x.y.0/24, and the city's old /27 is at a seeded slot. The answer is [prefix, start, gateway] per site, as offsets in the block. Any plan that keeps the rules passes: oversized subnets are allowed if everything still fits, as the proposal said. Over 400 seeds every puzzle has a plan.
+- **The terminal:** `apps/client/src/terminal.js` holds the logic only (tokens, suggestions, commands, the answer), with no DOM. `drawTerminal` in game.js draws it.
+  - The output is word-wrapped, and suggestion rows carry a note: a prefix's size and usable count, a network's range and whether it is over the city's range or another site.
+  - The terminal refuses a misaligned network and a gateway on a subnet's own name or broadcast address. The sim's 'align' check stays as a guard.
+  - Typing reaches it before the game's keys (`termKeyDown` in the keydown handler). The pad goes through `lessonKey`, touch through the canvas.
+- **Protocol 53.** Generator 37 is unchanged: no world changes in this lesson.
+- **Deviation:** the design listed the terminal's pages per lesson. In 3.1 the plan page is always shown above the output, not a separate page.

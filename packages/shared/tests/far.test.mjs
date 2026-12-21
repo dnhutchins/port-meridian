@@ -122,7 +122,7 @@ test('lesson 2.3: Baud calls, the drive, Baud at the edge of town, the closed st
   run(sim, 8); assert.ok(!sim.statusFor(1).scene, 'no call indoors');
   put(P, W.doorPost(b), 40); run(sim, 7); st = sim.statusFor(1);
   assert.equal(st.scene?.who, 'baud-radio'); assert.match(st.scene.text, /Beacon Bay/); talkThrough(sim); st = sim.statusFor(1);
-  assert.equal(st.campaign.mission, 'link-done'); assert.equal(st.campaign.open, true); assert.equal(st.campaign.chapter, 3); assert.match(last(out, 'toast').text, /CHAPTER 2 COMPLETE/);
+  assert.equal(st.campaign.mission, 'link-done'); assert.equal(st.campaign.open, false, '(v22.8) Harold calls from here'); assert.equal(st.campaign.chapter, 3); assert.match(last(out, 'toast').text, /CHAPTER 2 COMPLETE/);
   assert.equal(JSON.stringify(campaignSummary(sim.campaign)).includes('plot'), false);
 });
 

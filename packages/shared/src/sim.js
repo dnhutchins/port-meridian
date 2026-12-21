@@ -14,6 +14,7 @@ import { createCampaign, completeMission, campaignSummary, CONSOLE_REACH, MISSIO
 import { DIALOGUES, dialogueNode, nodeView } from './dialogue.js';
 import { createRelayPuzzle, relayCircuitComplete } from './relayPuzzle.js';
 import { lessonSites, cableDistance, continuityPuzzle, continuityCheck, loadPuzzle, loadCheck, raidSolid, inductionPuzzle, inductionCheck, shortPuzzle, shortCheck, callsignOptions, splicePuzzle, spliceCheck, budgetPuzzle, budgetCheck, nextCity, titleCase, siteOf, farSites, farSplicePuzzle, farSpliceCheck } from './lessons.js';
+import { addressPuzzle, addressCheck } from './systems.js';   // (v22.8) chapter 3's terminal
 import { N as FN, CELL as FCELL, HIGH as FHIGH, LOW as FLOW, buildGrid, createFight, current as fightCurrent, playerOf as fightPlayer, act as fightAct, foePlan, canSee as fightSees, cellCentre, cellAt, idx as fIdx, fightView, options as fightOptions, CHARGE_MAX, KINDS as FKINDS } from './combat.js';
 import { PROP_SPEC, PROP_RESPAWN, vehiclePropContacts, vehicleHitProp, footPropContacts, makeKnock, FENCE_SPEC, FENCE_RESPAWN, vehicleFenceContacts, vehicleHitFence, makeFenceBreak } from './props.js';
 
@@ -894,11 +895,11 @@ export function createSim(opts = {}) {
     const N = nextCity(), b = N.key && W.farExchangeSite(N.key), I = b && W.interiorFor(b);
     return I && I.utilityCloset ? { b, x: I.utilityCloset.interaction.x, y: I.utilityCloset.interaction.y } : null;
   }
-  const RACK_LESSONS = new Set(['splice', 'budget']);   // (v22.6) what the carrier rack opens, by the current mission
+  const RACK_LESSONS = new Set(['splice', 'budget', 'address']);   // (v22.6) what the carrier rack opens, by the current mission (v22.8: its terminal)
   function openConsole(P, which = 'relay') {
     if (which === 'rack') {   // (v22.5) the carrier rack: the splice tray, (v22.6) the optics; only while it is the mission's
       const M = MISSIONS[campaign.mission];
-      if (!M || !RACK_LESSONS.has(M.console)) return toast(P, M && M.console === 'far-splice' ? `CARRIER RACK · The near end is done. The far end is in ${titleCase(nextCity().name)}.` : campaign.done.includes('budget') ? 'CARRIER RACK · The optic is in and light is going out. Nothing comes back yet.' : campaign.done.includes('splice') ? 'CARRIER RACK · The near end is spliced. Six strands lit to the cut.' : 'CARRIER RACK · Patch panels and a splice tray. Nothing for you here yet.');
+      if (!M || !RACK_LESSONS.has(M.console)) return toast(P, M && M.console === 'far-splice' ? `CARRIER RACK · The near end is done. The far end is in ${titleCase(nextCity().name)}.` : campaign.done.includes('address') ? 'CARRIER RACK · The Society\'s network is addressed. The second carrier blinks away on the pair beside it.' : campaign.done.includes('far-splice') ? 'CARRIER RACK · The link is up. Two carriers on the lit pair, and only one of them is yours.' : campaign.done.includes('budget') ? 'CARRIER RACK · The optic is in and light is going out. Nothing comes back yet.' : campaign.done.includes('splice') ? 'CARRIER RACK · The near end is spliced. Six strands lit to the cut.' : 'CARRIER RACK · Patch panels and a splice tray. Nothing for you here yet.');
       return emit(P.id, { t: 'console', id: M.console, seed: W.worldSeed(), key: M.console });
     }
     if (which === 'far-rack') {   // (v22.7) the far exchange's rack: the far end, only while it is the mission's
@@ -917,6 +918,7 @@ export function createSim(opts = {}) {
     if (which === 'splice') return spliceSolve(P, rot);
     if (which === 'budget') return budgetSolve(P, rot);
     if (which === 'far-splice') return farSpliceSolve(P, rot);
+    if (which === 'address') return addressSolve(P, rot);
     if (which !== 'relay' || consoleNear(P) !== 'relay') { emit(P.id, { t: 'console-result', ok: false, text: 'CONNECTION LOST · Return to the cabinet.' }); return false; }
     if (campaign.done.includes('dark-city')) { emit(P.id, { t: 'console-result', ok: true }); return true; }
     const puzzle = createRelayPuzzle(W.worldSeed(), relayBuilding().id);
@@ -995,6 +997,29 @@ export function createSim(opts = {}) {
     emit(P.id, { t: 'console-result', ok: true });
     return true;
   }
+  // (v22.8) lesson 3.1: the Society's block carved into subnets at the rack's terminal; a wrong plan is explained, not solved
+  const ADDR_NAME = { harold: 'HAROLD\'S PLACE', exchange: 'THE EXCHANGE', farcell: 'THE FAR CELL', link: 'THE LINK' };
+  function addressSolve(P, ans) {
+    const M = MISSIONS[campaign.mission];
+    if (!M || M.console !== 'address' || consoleNear(P) !== 'rack') { emit(P.id, { t: 'console-result', ok: false, text: 'CONNECTION LOST · Return to the carrier rack.' }); return false; }
+    const Z = addressPuzzle(W.worldSeed()), r = addressCheck(Z, ans);
+    if (!r || !r.ok) {
+      const n = r && ADDR_NAME[r.site], hosts = r && Z.hosts[r.site];
+      const why = !r ? 'COMMIT FAILED · The plan doesn\'t parse.'
+        : r.why === 'unset' ? `INCOMPLETE · ${n} has no subnet yet.`
+        : r.why === 'link' ? 'THE LINK · Two ends, so a /30: four addresses, two of them usable.'
+        : r.why === 'align' ? `MISALIGNED · ${n}'s subnet must start on a multiple of its own size, inside the block.`
+        : r.why === 'small' ? `TOO SMALL · ${n} needs ${hosts} hosts. Two addresses in every subnet aren't usable.`
+        : r.why === 'reserved' ? `CITY RANGE · ${n} sits over the city's old range. Its machines still answer.`
+        : r.why === 'overlap' ? `OVERLAP · ${n} and ${ADDR_NAME[r.with]} share addresses.`
+        : `WRONG GATEWAY · ${n}'s gateway goes on its first usable address.`;
+      emit(P.id, { t: 'console-result', ok: false, text: why }); return false;
+    }
+    const text = completeMission(campaign, campaign.mission);
+    if (text) { saveCampaign(); toast(P, text); chime(P); }
+    emit(P.id, { t: 'console-result', ok: true });
+    return true;
+  }
   // (v22.3) the operator's fence is live from Harold's call until the short: walk into it and it throws you back out
   let zapT = 0;
   function updateFenceZap(dt) {
@@ -1043,7 +1068,7 @@ export function createSim(opts = {}) {
     const M = MISSIONS[campaign.mission]; if (!M) return null;
     if (M.console === 'relay') return relayTarget();
     if (M.console === 'far-splice') { const F = farSites(); return F ? { x: F.farex.x, y: F.farex.y, buildingId: F.farex.buildingId } : null; }   // (v22.7)
-    if (M.console === 'splice' || M.console === 'budget') { const b = W.exchangeSite(); if (!b) return null; const p = W.doorPost(b); return { x: Math.round(p.x), y: Math.round(p.y), buildingId: b.id }; }   // (v22.5)
+    if (RACK_LESSONS.has(M.console)) { const b = W.exchangeSite(); if (!b) return null; const p = W.doorPost(b); return { x: Math.round(p.x), y: Math.round(p.y), buildingId: b.id }; }   // (v22.5)
     const S = lessonSites(), at = q => q ? { x: Math.round(q.x), y: Math.round(q.y) } : null;
     if (M.meet) return at(M.meetAt ? siteOf(M.meetAt) && siteOf(M.meetAt).meet : S[M.meet]);   // (v22.2) meetAt: somewhere else than their door
     if (M.console === 'continuity') return hasFlag(campaign, 'fence') ? null : at(S.substation && S.substation.gate);   // past the fence, the cable is the guide
