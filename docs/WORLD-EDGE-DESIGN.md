@@ -71,3 +71,10 @@ Object ids are `unitNum · 65536 + n`, and `unitNum = type · 2³⁶ + …`. For
    - **A release of their own first**, before the bigger world.
 
 v22.3 is not merged yet; this branch (`port-meridian-v22.4-bigworld`) starts from it.
+
+## Decisions (2026-12-20)
+
+1. **How big:** 30,000 km each way, Minecraft's size (`WORLD_LIMIT = 3e8` units). `hkey` and the ids are widened to fit; `unitNum` keeps its shape, because it seeds the world and must not move anything.
+2. **The edge:** a shimmering wall like Minecraft's, drawn only within a few km. A HUD line from 50 km out. Aircraft are turned back inward; on the ground you stop.
+3. **The ground noise:** periodic noise. The camera's position goes to the shader wrapped to each noise's period; the pattern near home changes once.
+4. **The duplicate ids:** fixed in this release, generator 36.
