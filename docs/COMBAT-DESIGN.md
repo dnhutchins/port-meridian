@@ -135,3 +135,70 @@ As decided, with these settled while building:
 - **The plant:** the spawn town's first plant lot (by position) whose gate meets a pavement; all 16 seeds tried had one. Two guards, a drone and the jammer. The transformer bay goes on the first clear spot found deep in the grid; the barriers and drums only where there is room.
 - **The panel:** volts per turn of 2 to 6 and primaries of 400 to 1,200 turns; taps of 20 to 150 turns; three loads on different taps, so there is one answer. Every winding starts on a wrong tap.
 - **Not done:** a win-rate sweep for the plant fight; fights online.
+
+## Lesson 5, *Short circuit*, and the callsign (v22.3): proposal
+
+Against the code at v22.2. The story stops at `induction-done` with four feeders locked in; **civic** is the last one that falls back when the lease runs out. The outline asked for "a larger raid where a deliberate short takes a security grid down, then the callsign ceremony". Lesson 5 is the last lesson and closes the first act: all five feeders locked, the rank **ARC**, and the player's **Electron callsign**.
+
+### Where it stands
+
+- **The civic plaza** is there in every spawn town: the 16 seeds tried all have one, about 70 m square, City Hall at the back facing a fountain, 0.6 to 1.7 km from the plant (`civic` in the town's layout, `nearestCivic`; City Hall is the building with `hall`). The generator need not change.
+- **Reusable:** fight sites (`FIGHT_SITES`, `fight` and `meetAt` in a mission), the jammer and the coil, the panels checked only by the sim, Harold's calls, the Electrons' scenes.
+- **Names left from the agreed list:** members follow electrical units (Ohm, Farad and Henry are in the game; Joule and Coulomb are not yet).
+
+### How it runs
+
+1. **Harold calls** (`induction-done` becomes his call). The grid operator has taken City Hall: its basement switch room feeds the civic line, and they have ringed the plaza with an electrified security fence and floodlights, all fed from the civic feeder itself.
+2. **An Electron meets you outside the plaza** (see the questions) and teaches the deliberate short: almost no resistance, so a huge current, so the breaker trips, and you choose *which* breaker.
+3. **The job and the fight** (see the questions for the order). The plaza fight is the largest yet: City Hall and the fountain as full cover, benches, planters and the plaza's trees as half cover, and more opponents (three guards, two drones, the jammer).
+4. **Reward:** the civic feeder is locked in, so all five are and the lease no longer matters (the countdown leaves the HUD; the city stays lit). The rank **ARC**. Then the **ceremony**, where Harold gives you your callsign (see the questions).
+5. **After:** a new open stub ("the Society has more for an ARC"). The hidden plot is still kept server-side: no dialogue line names where the diverted power goes.
+
+### The panel: a short in the right place
+
+The lesson is **selectivity**. The fence's supply hangs off the civic line through a chain: the civic breaker (big), then the fence's breaker (small), then the fence. You place a **shorting bar** across one of several points along the run. Each point's fault current is the supply's volts over the resistance up to that point (the cable's length counts), shown when you test it. A short trips every breaker whose rating it beats:
+- too close to the supply: the civic breaker trips too, and City Hall goes dark (a reset, and the guards are alerted);
+- too far along: the fault current is under the fence breaker's trip, and the bar just glows (nothing trips);
+- right: over the fence breaker's trip and under the civic breaker's. The fence drops and the civic line stays up.
+Seeded per game, one right point (or a narrow band), checked by the sim like the others.
+
+### Technical shape
+
+- `civicSite` in lessons.js over the town's civic plaza, like `plantSite`: City Hall and the fountain from the world (`keep`), plus the fence line round the plaza's open sides (drawn by the client while it is live), the floodlight poles, the cabinet with the panel, and the posts. Fight site `civic` in `FIGHT_SITES`.
+- `shortPuzzle` and `shortCheck` in lessons.js.
+- The callsign: a field in the campaign (`callsign`), on older saves empty; the dialogue fills `{callsign}`; the HUD shows it beside the rank. Online, the player's name stays what it is.
+- Versions: protocol 49 (the callsign's action and field, the fence's state); generator unchanged.
+
+### Open questions
+
+1. **The short and the fight, in which order:**
+   - **Short first, then fight** (recommended): the cabinet stands outside the fence; the right short drops the fence and the floodlights, and you breach in the dark. A wrong short that trips the civic breaker alerts the guards, so you fight without the first move. It changes the pattern of lessons 3 and 4 (fight, then panel).
+   - **Fight first, then the short** at the switch room in City Hall's basement, as in lessons 3 and 4.
+   - **The short in the fight:** floodlight pylons shield the guards (their cover counts one step higher) until you short a pylon's junction, standing beside it, for one action. No panel.
+2. **Who teaches it:**
+   - **Joule, a new Electron** (recommended): a short is all energy turning to heat, and Joule's name is on that law. They meet you at the plaza's corner.
+   - **Ohm**, who taught lesson 2: a short is Ohm's law with the resistance near nothing.
+3. **The callsign:**
+   - **Pick from a list** (recommended): units nobody in the Society uses yet: Volt, Ampere, Tesla, Weber, Hertz, Siemens, Gauss, Kelvin. Harold offers three, drawn from the seed, and you choose.
+   - **Type your own**, filtered (a length limit and a word list): no list of brands or bad words can be complete.
+   - **Given, not chosen:** Harold names you, from the seed.
+4. **The ceremony:**
+   - **Everyone on City Hall's steps** (recommended): Harold, Farad, Ohm, Henry (and Joule) stand there when the lights come back, and Harold names you. This needs a scene with several actors at once (new work: the scene code knows one actor).
+   - **Harold alone**, in person at the plaza (the scene as it is).
+   - **On the radio**, with each Electron saying a line.
+
+### Decisions (2026-12-20)
+
+1. **Order:** the short first, then the fight. The cabinet stands outside the fence. The right short drops the fence and the floodlights, and you breach in the dark and move first. A short that trips the civic breaker alerts the guards: City Hall goes dark, the panel resets, and the fight starts without your first move.
+2. **The teacher:** **Joule**, a new Electron, who meets you at the plaza's corner.
+3. **The callsign:** Harold offers three, drawn from the seed out of Volt, Ampere, Tesla, Weber, Hertz, Siemens, Gauss and Kelvin, and you choose one.
+4. **The ceremony:** everyone on City Hall's steps (Harold, Farad, Ohm, Henry and Joule) as the lights come back, and Harold names you. The scene code learns to show several actors at once.
+
+### As built (v22.3)
+
+As decided, with these settled while building:
+- **The plaza:** the spawn town's civic plaza (nearest the relay). The fence runs from City Hall's front corners round the plaza, 3 m in from its edge, with a 4.4 m gate in the front. The cabinet stands outside the fence, 15 m to the west of the gate. The fight's grid runs from the plaza's front edge towards City Hall. On a deep plaza City Hall's front lies beyond it, and the posts are held on the grid.
+- **The short:** a 240 V supply, the source's resistance 30 to 45% of the civic breaker's threshold resistance, and six points. The fence breaker trips over 30 to 80 A, the civic breaker over 150 to 300 A. The right point is the second to the fifth, and no point's current is within 6% of a rating. Reading a point shows the total resistance to it.
+- **The live fence** throws a player back out (10 charge, at most every 1.5 s) from Harold's call until the short. A civic trip kills the civic feeder until the fight is won.
+- **The crowd** stands in a row either side of Harold, 1.4 m out from City Hall's door, and leaves with him.
+- **Not done:** a win-rate sweep for the plaza fight; fights online.

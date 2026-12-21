@@ -18,7 +18,7 @@ test('scene camera: input is blocked and the camera takes over while Harold runs
   // looked at ahead of first person and the vehicle views
   const cs = game.slice(game.indexOf('function cameraState(){'));
   assert.ok(cs.indexOf('if(sceneCam)') < cs.indexOf("if(cameraMode==='first')"), 'the scene camera comes before first person');
-  assert.match(sim, /sp: Math\.round\(actor\.sp\), m: actor\.mode \}\];/, "(v21.33) the scene's actor: Harold or an Electron");
+  assert.match(sim, /sp: Math\.round\(actor\.sp\), m: actor\.mode \}, \.\.\.\(crowd \|\| \[\]\)/, "(v21.33) the scene's actor first: Harold or an Electron (v22.3: then the crowd, mode 'crowd')");
 });
 
 test('scene: traffic near the conversation halts and waits, and the night holds until the power-on', () => {
