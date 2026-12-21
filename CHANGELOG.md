@@ -1,5 +1,40 @@
 # Changelog
 
+## v22.3 — Lesson 5, *Short circuit*, and the callsign
+
+Protocol 49 (the short's panel and result, the callsign, the Society on the steps); generator 35 is unchanged: the plaza's fence, cabinet and furniture are worked out from the spawn town's civic plaza. Builds on v22.2. The design is in `docs/COMBAT-DESIGN.md`, "Lesson 5" (decided 2026-12-20).
+
+- **The story's first act ends.** After lesson 4, Harold calls: the corporation has taken City Hall, ringed its plaza with a live fence and floodlights, and is running them off the civic line itself. **Joule**, a new Electron, meets you outside the plaza and teaches the deliberate short.
+- **The live fence:** from Harold's call until the short, the plaza's fence hums blue and sparks, the floodlights are on, and walking into it throws you back out (10 charge).
+- **The short (the panel)**, at the fence's cabinet outside the plaza's front. The panel shows the supply (240 V and its source's resistance), the civic breaker's and the fence breaker's trip ratings, and the fence's cable as six points with each length's ohms. Pick a point to read the total resistance to it; then short it. Amps are the volts over that resistance, and a short trips every breaker it beats:
+  - **the right point:** only the fence's breaker trips. The fence and the floodlights die, City Hall stays lit, and you breach the gate in the dark and move first;
+  - **too near the supply:** the civic breaker trips too. City Hall goes dark and the fight starts at once with the guards moving first;
+  - **too far along:** nothing trips; the bar glows red and you try again.
+  Each seed has one right point, never the first or the last.
+- **The plaza fight**, the largest yet: three guards, two drones and the jammer, among City Hall (full cover), the fountain, planters, benches and the operator's barriers (half cover). Knocked out, you wake at Joule's door. The win is the job: the civic feeder is locked in, so all five are, the lease ends (its countdown leaves the HUD), and the rank is **ARC**.
+- **The ceremony:** Harold, Farad, Ohm, Henry and Joule wait on City Hall's steps. Each Electron says a line, and Harold offers three callsigns drawn from the seed (out of Volt, Ampere, Tesla, Weber, Hertz, Siemens, Gauss and Kelvin). The one you pick goes into the save, the journal's new line (ELECTRON · callsign · RANK ARC) and the closing toast. The story then stops at `short-done`, an open stub.
+- **Also:**
+  - Henry was drawn in Harold's clothes (no look of his own since v22.0); he and Joule now have their own.
+  - A dialogue's choices can be filled from the game (the callsigns).
+  - A scene can show several people at once.
+- **Checked:**
+  - All tests pass; lint is clean.
+  - New `short.test.mjs` (4 tests):
+    - the plaza for both test seeds, the same each time;
+    - the short over 60 seeds: one right point, civic before it, nothing after, no point on a breaker's edge, bad answers refused;
+    - the full lesson 5 run: Harold's call; Joule; the fence throwing you out; a short too far along; the right short; the breach; the win; every feeder locked and the lease gone; the whole Society on the steps; a callsign picked, saved and checked on loading;
+    - the civic breaker tripped: City Hall dark, the guards first; knocked out, you wake at Joule's door; then the win brings City Hall back.
+  - Over 16 seeds every spawn town has the plaza, with no added part in a building and every post on the fight's grid. Over 400 seeds every short puzzle has its answer, spread evenly over points 2 to 5.
+  - A headless page on this machine's Intel GPU, 19 checks, all passed. It ran Joule at the fence, the fence throwing you out, the panel worked by clicks (a short too far along, then the right one), the breach and the win, the five on the steps, a callsign picked from the dialogue's buttons, and the journal's line.
+  - I looked at screenshots of the live fence, the dead fence, the panel, the steps and the callsign choice.
+- **Not checked:**
+  - The plaza fight's balance (no win-rate sweep; in the browser run the opponents were brought next to the player to finish it quickly).
+  - Lesson 5 on your RTX 3080 Ti, on a phone or with a real gamepad.
+  - The ceremony's framing on every seed: on the test seed a plaza tree stands between the steps and the camera.
+- **Caveats:**
+  - Online play still never starts a fight. Online, a short that trips the civic breaker only says so, and lesson 5 stops at the gate.
+  - The Electrons on the steps don't walk away: they go when Harold does.
+
 ## v22.2 — Lesson 4, *Induction*
 
 Protocol 48 (the coil's action, the fight's coils, and the jammed and stunned flags travel with the fight); generator 35 is unchanged: the plant and its transformer bay are worked out from the spawn town's own plant lot. Builds on v22.1. The design is in `docs/COMBAT-DESIGN.md`, "Lesson 4" (decided 2026-12-19).

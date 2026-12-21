@@ -145,14 +145,61 @@ export const MISSIONS = {
     },
     next: 'induction-done'
   },
-  // Nothing in the world completes it yet (v22.3: lesson 5).
+  // (v22.3) Lesson 5, Short circuit: Harold calls; Joule meets you at City Hall's plaza; the short at the fence's
+  // cabinet (outside the fence), then the fight in the plaza, then the Society on City Hall's steps and your callsign
   'induction-done': {
-    title: 'ELECTRON · CURRENT',
+    title: 'LESSON 5 · SHORT CIRCUIT',
     brief: 'Four feeders are yours for good. One is left. Harold will be in touch.',
-    hint: 'The next lesson is on its way. Watch the lease.',
+    hint: 'Wait for Harold\'s call.',
+    scene: 'harold-call-5', call: 25,
+    done: { toast: 'LESSON 5 · Harold is sending you to City Hall.' },
+    next: 'short'
+  },
+  'short': {
+    title: 'LESSON 5 · SHORT CIRCUIT',
+    brief: 'Joule is waiting outside City Hall\'s plaza, {civic}.',
+    hint: 'Go to City Hall\'s plaza at {civic} and talk to Joule by the fence.',
+    scene: 'joule-short', meet: 'joule', meetAt: 'civic',
+    done: { toast: 'LESSON 5 · The fence\'s cabinet is outside the fence by the front. Short it in the right place.' },
+    next: 'short-fence'
+  },
+  'short-fence': {
+    title: 'LESSON 5 · SHORT CIRCUIT',
+    brief: 'The operator\'s fence round City Hall\'s plaza is live off the civic feeder. Put a short across its run where it trips the fence\'s breaker and not the civic one.',
+    hint: 'Open the fence\'s cabinet outside the plaza\'s front.',
+    console: 'short',
+    done: { toast: 'THE FENCE IS DOWN · The floodlights die and the plaza goes dark. City Hall stays lit. At the gate, E breaches and you move first.' },
+    next: 'short-raid'
+  },
+  'short-raid': {
+    title: 'LESSON 5 · SHORT CIRCUIT',
+    brief: 'Three guards, two drones and a jammer hold City Hall\'s plaza. Clear it.',
+    hint: 'Go to the plaza\'s gate. E breaches and you move first.',
+    fight: 'civic',
+    done: {
+      feeders: { civic: 'live' }, lock: ['civic'], flags: ['rank-arc'], endLease: true,
+      toast: 'CIVIC FEEDER LOCKED IN · City Hall\'s lights come back. All five feeders are the city\'s now, and the lease doesn\'t matter any more. The Society is waiting on City Hall\'s steps.'
+    },
+    next: 'ceremony'
+  },
+  'ceremony': {
+    title: 'LESSON 5 · SHORT CIRCUIT',
+    brief: 'Harold and the Electrons are waiting on City Hall\'s steps.',
+    hint: 'Go up to Harold on City Hall\'s steps.',
+    scene: 'ceremony', meet: 'harold', meetAt: 'steps', crowd: ['farad', 'ohm', 'henry', 'joule'],
+    done: { toast: 'ELECTRON {callsign} · Rank ARC. All five feeders are the city\'s.' },
+    next: 'short-done'
+  },
+  // Nothing in the world completes it yet.
+  'short-done': {
+    title: 'ELECTRON · ARC',
+    brief: 'The city\'s grid is the city\'s again. The Society has more for an ARC. Harold will be in touch.',
+    hint: 'The Society will call.',
     open: true
   }
 };
+// (v22.3) the callsign Harold gives you at the ceremony (lessons.js CALLSIGNS); older saves have none
+const CALLSIGN_RE = /^[A-Z][a-z]{2,9}$/;
 
 const strings = a => Array.isArray(a) ? a.filter(x => typeof x === 'string').slice(0, 64) : [];
 
@@ -164,12 +211,13 @@ export function createCampaign(seed, saved = null) {
     return {
       version: CAMPAIGN_VERSION, id: CAMPAIGN_ID, seed, mission: saved.mission, flags: strings(saved.flags), lease: L,
       done: strings(saved.done), locked: strings(saved.locked), access: strings(saved.access), equipment: strings(saved.equipment), relationships: strings(saved.relationships),
-      grid: createGrid(saved.grid), plot: saved.plot && typeof saved.plot === 'object' ? { ...saved.plot } : newPlot(), kit: kitOf(saved.kit)
+      grid: createGrid(saved.grid), plot: saved.plot && typeof saved.plot === 'object' ? { ...saved.plot } : newPlot(), kit: kitOf(saved.kit),
+      callsign: typeof saved.callsign === 'string' && CALLSIGN_RE.test(saved.callsign) ? saved.callsign : null
     };
   }
   return {
     version: CAMPAIGN_VERSION, id: CAMPAIGN_ID, seed, mission: 'dark-city', done: [], locked: [], flags: [], lease: null,
-    access: [], equipment: [], relationships: [], grid: createGrid(), plot: newPlot(), kit: kitOf(null)
+    access: [], equipment: [], relationships: [], grid: createGrid(), plot: newPlot(), kit: kitOf(null), callsign: null
   };
 }
 // (v22.0) what you carry into a fight: tools (combat.js TOOLS) and the charge they draw on (older saves: nothing yet)
@@ -196,11 +244,13 @@ export function completeMission(c, id) {
   for (const f of M.done.lock || []) if (!c.locked.includes(f)) c.locked.push(f);
   for (const f of M.done.flags || []) setFlag(c, f);
   if (M.done.kit) { for (const t of M.done.kit.tools || []) if (!c.kit.tools.includes(t)) c.kit.tools.push(t); if (M.done.kit.charge !== undefined) c.kit.charge = M.done.kit.charge; }
+  if (M.done.endLease) c.lease = null;   // (v22.3) every feeder locked: nothing is borrowed any more
   if (M.next && MISSIONS[M.next]) c.mission = M.next;
   return M.done.toast;
 }
 
 export function hasFlag(c, f) { return c.flags.includes(f); }
+export function setCallsign(c, name) { if (typeof name === 'string' && CALLSIGN_RE.test(name)) c.callsign = name; }
 export function setFlag(c, f) { if (typeof f === 'string' && f && !c.flags.includes(f) && c.flags.length < 64) c.flags.push(f); }
 
 // The Society's borrowed power: every feeder live, for `seconds` of play (the sim's clock, so
@@ -237,8 +287,8 @@ export function campaignSummary(c, target, fill = null) {
   return {
     id: c.id, mission: c.mission, title: M.title, brief: fillText(M.brief, fill), hint: fillText(M.hint, fill), open: !!M.open,
     target: target && !c.done.includes(c.mission) ? { ...target, console: M.console || null } : null,
-    locked: [...c.locked], rank: hasFlag(c, 'rank-current') ? 'CURRENT' : hasFlag(c, 'rank-spark') ? 'SPARK' : hasFlag(c, 'rank-static') ? 'STATIC' : null,
-    kit: { tools: [...c.kit.tools], charge: c.kit.charge },
+    locked: [...c.locked], rank: hasFlag(c, 'rank-arc') ? 'ARC' : hasFlag(c, 'rank-current') ? 'CURRENT' : hasFlag(c, 'rank-spark') ? 'SPARK' : hasFlag(c, 'rank-static') ? 'STATIC' : null,
+    kit: { tools: [...c.kit.tools], charge: c.kit.charge }, callsign: c.callsign || null,
     grid: { ...gridSummary(c.grid), ...(c.lease ? { label: 'BORROWED POWER' } : {}) },
     lease: c.lease ? { left: Math.max(0, Math.round(c.lease.left)), total: c.lease.total } : null,
     done: [...c.done], access: [...c.access], equipment: [...c.equipment], relationships: [...c.relationships]

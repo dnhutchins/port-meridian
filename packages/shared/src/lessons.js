@@ -152,9 +152,16 @@ export function lessonSites() {
     const G = PL.g; plant.meet = { x: G.x + G.nx * 14, y: G.y + G.ny * 14, a: Math.atan2(G.ny, G.nx) };
     plant.address = addressOf(G.x, G.y);
   }
+  // (v22.3) lesson 5: City Hall's plaza in the spawn town, its steps (the ceremony), and Joule's house (where you wake)
+  const C = W.nearestCivic(R.x, R.y), hall = C && C.w > 0 ? W.buildings.find(b => b.hall && b.x >= C.x - 1 && b.x < C.x + C.w && b.y >= C.y - 1 && b.y < C.y + C.h) : null;
+  const civic = hall ? civicSite(C, hall) : null;
+  if (civic) civic.address = addressOf(civic.cx, C.y + C.h + 40);
+  const steps = hall ? personAt(hall) : null;
+  const joule = civic && pickFrom(houses, b => b !== farad && b !== henry && far(b, civic.cx, civic.cy, 1000, 9000)) || houses.find(b => b !== farad && b !== henry) || null;
   SITES = {
     seed, substation: sub,
-    raid, plant, henry: henry ? { ...personAt(henry), address: addressOf(henry.x + henry.w / 2, henry.y + henry.h / 2) } : null,
+    raid, plant, civic, steps: steps && { ...steps, meet: { x: steps.x, y: steps.y, a: steps.a } },
+    joule: joule ? { ...personAt(joule), address: addressOf(joule.x + joule.w / 2, joule.y + joule.h / 2) } : null, henry: henry ? { ...personAt(henry), address: addressOf(henry.x + henry.w / 2, henry.y + henry.h / 2) } : null,
     farad: farad ? { ...personAt(farad), address: addressOf(farad.x + farad.w / 2, farad.y + farad.h / 2) } : null,
     ohm: ohm ? { ...personAt(ohm), address: addressOf(ohm.x + ohm.w / 2, ohm.y + ohm.h / 2) } : null,
     cabinets: { residential: cab1 && { x: cab1.x, y: cab1.y, a: cab1.a }, commerce: cab2 && { x: cab2.x, y: cab2.y, a: cab2.a } },
@@ -258,6 +265,89 @@ function plantSite(L, G) {
   const post = (id, kind, u, v) => ({ id, kind, ...at(u, v) });
   const posts = [post('g1', 'guard', bay.u - 70, bay.v - 40), post('g2', 'guard', bay.u + 75, bay.v - 90), post('d1', 'drone', bay.u + 40, bay.v - 150), post('j1', 'jammer', bay.u - 30, 190)];
   return { x: L.x, y: L.y, w: L.w, h: L.h, cx, cy, gate: G.pave, side: G.side, own: true, door: at(0, 6), parts, fence: W.fenceSegs(L).map(f => ({ ax: f.x0, ay: f.y0, bx: f.x1, by: f.y1 })), posts, panel: { x: panel.x, y: panel.y }, bay: at(bay.u, bay.v) };
+}
+
+// ---- (v22.3) lesson 5: City Hall's plaza. City Hall stands at its back facing the fountain (world.js); the operator's
+// fence runs from City Hall's front corners round the plaza, with a gate in the front across the fountain from it. The
+// fence's cabinet stands outside the fence by the front. The fight's grid runs from the gate (its bottom edge) towards
+// City Hall. The fountain is drawn by the world and in no solid list: here it is a part, `keep`.
+const FENCE_IN = 30;
+function civicSite(C, hall) {
+  const x0 = C.x + FENCE_IN, x1 = C.x + C.w - FENCE_IN, y1 = C.y + C.h - FENCE_IN, hf = hall.y + hall.h;
+  const cx = C.x + C.w / 2, cy = Math.max(C.y + C.h + 10 - FN_HALF, (hf + C.y + C.h + 10) / 2), top = cy - FN_HALF + 30;
+  const fx = C.x + C.w / 2, fy = C.y + C.h / 2, z = W.terrainHeight(cx, cy);
+  const parts = [{ kind: 'fountain', x: fx - 62, y: fy - 62, w: 124, h: 124, z: 7, cover: 1, keep: true }];
+  const clear = (b, m = 6) => {
+    for (let y = b.y - m; y <= b.y + b.h + m; y += 6) for (let x = b.x - m; x <= b.x + b.w + m; x += 6) if (W.solidAt(x, y, 3, 3, z, 2)) return false;
+    return !parts.some(p => p.x < b.x + b.w + m && p.x + p.w > b.x - m && p.y < b.y + b.h + m && p.y + p.h > b.y - m);
+  };
+  const add = (kind, x, y, w, h, zz, cover) => { const b = { kind, x: x - w / 2, y: y - h / 2, w, h, z: zz, cover }; if (clear(b)) parts.push(b); };
+  // planters and benches along the walks (half cover), the operator's barriers inside the gate, floodlights at the corners
+  for (const k of [-1, 1]) {
+    add('planter', cx + k * 165, fy + 150, 18, 18, 9, 1); add('planter', cx + k * 165, Math.max(top + 20, fy - 120), 18, 18, 9, 1);
+    add('bench', cx + k * 110, fy + 95, 18, 5, 5, 1); add('bench', cx + k * 210, fy + 20, 5, 18, 5, 1);
+    add('barrier', cx + k * 70, y1 - 60, 18, 5, 8, 1);
+    add('flood', cx + k * 220, y1 - 14, 3, 3, 70, 0); add('flood', cx + k * 220, Math.max(top, hf + 30), 3, 3, 70, 0);
+  }
+  add('barrier', cx, y1 - 140, 18, 5, 8, 1);
+  // the fence's cabinet, outside the fence by the front; you stand south of it
+  const cab = { x: cx - 150, y: y1 + 13 };
+  parts.push({ kind: 'cabinet', x: cab.x - 9, y: cab.y - 5, w: 18, h: 10, z: 15, cover: 1 });
+  const fence = [];
+  const seg = (ax, ay, bx, by) => fence.push({ ax, ay, bx, by });
+  seg(hall.x, hf, x0, hf); seg(x0, hf, x0, y1); seg(x0, y1, cx - 22, y1); seg(cx + 22, y1, x1, y1); seg(x1, y1, x1, hf); seg(x1, hf, hall.x + hall.w, hf);
+  // the security team: three guards, two drones and the jammer
+  const post = (id, kind, x, y) => ({ id, kind, x, y: Math.max(top, y) });
+  const posts = [post('g1', 'guard', cx - 120, fy + 90), post('g2', 'guard', cx + 130, fy - 40), post('g3', 'guard', cx - 20, hf + 40),
+    post('d1', 'drone', cx - 170, hf + 70), post('d2', 'drone', cx + 170, fy + 130), post('j1', 'jammer', cx + 40, y1 - 150)];
+  const pv = pavementBy(cx, C.y + C.h + 40);
+  return {
+    x: x0, y: hf, w: x1 - x0, h: y1 - hf, cx, cy, gate: pv && Math.hypot(pv.x - cx, pv.y - y1) < 300 ? { x: pv.x, y: pv.y } : { x: cx, y: y1 + 20 }, side: 'S', own: false,
+    door: { x: cx, y: y1 - 6 }, parts, fence, posts, panel: { x: cab.x, y: cab.y + 14 }, cabinet: cab, hall: { x: hall.x, y: hall.y, w: hall.w, h: hall.h },
+    meet: { x: x0 + 40, y: y1 + 4, a: Math.PI / 2 }
+  };
+}
+const FN_HALF = 240;   // half the fight's grid (combat.js: 32 squares of 15 units)
+
+// ---- (v22.3) lesson 5's panel, *Short circuit*: the fence hangs off the civic line through its own small breaker.
+// A shorting bar across the run at a point draws the supply's volts over the resistance up to there (the source's and
+// each length of cable). A short trips every breaker it beats: too near the supply the civic breaker goes too (City
+// Hall goes dark and the guards are alerted), too far along nothing trips, and one point trips only the fence's.
+export const SHORT_V = 240;
+const SHORT_POINTS = 6;
+export function shortPuzzle(seed, key = 'short') {
+  const r = rngOf(seed, key), pick = a => a[Math.floor(r() * a.length)], within = (a, b) => a + (b - a) * r();
+  const fence = pick([30, 40, 50, 60, 80]), civic = pick([150, 200, 250, 300]), want = 1 + Math.floor(r() * (SHORT_POINTS - 2));   // the right point: never the first or the last
+  const Rc = SHORT_V / civic, Rf = SHORT_V / fence, r2 = x => Math.round(x * 100) / 100;
+  for (let t = 0; t < 50; t++) {
+    // where each point's total resistance must fall: under Rc (the civic breaker trips), between, over Rf (nothing)
+    const src = r2(Rc * within(.3, .45)), R = [], last = Rc * within(.75, .88);
+    for (let k = 0; k < want; k++) R.push(src + (last - src) * (k + 1) / want * (k === want - 1 ? 1 : within(.85, 1)));
+    R.push(within(Rc * 1.15, Rf / 1.15));
+    let x = Rf * within(1.15, 1.4); for (let k = want + 1; k < SHORT_POINTS; k++) { R.push(x); x += Rf * within(.06, .3); }
+    const segs = R.map((v, k) => Math.max(.01, r2(v - (k ? R[k - 1] : src))));
+    let acc = src; const points = segs.map(v => (acc = r2(acc + v)));
+    const P = { volts: SHORT_V, src, segs, points, fence, civic };
+    const cls = points.map((_, k) => shortTrip(P, k));
+    const clearOf = points.every(o => { const a = SHORT_V / o; return Math.abs(a - fence) > fence * .06 && Math.abs(a - civic) > civic * .06; });
+    if (clearOf && cls.filter(c => c === 'fence').length === 1 && cls[want] === 'fence') return { ...P, answer: want };
+  }
+  return null;
+}
+export const shortAmps = (P, k) => P.volts / P.points[k];
+// what a bar at point k trips: 'civic' (both), 'fence', or 'none'; null for no such point
+export function shortTrip(P, k) {
+  if (!P || !Number.isInteger(k) || k < 0 || k >= P.points.length) return null;
+  const a = shortAmps(P, k); return a > P.civic ? 'civic' : a > P.fence ? 'fence' : 'none';
+}
+export const shortCheck = (P, ans) => Array.isArray(ans) ? shortTrip(P, ans[0]) : null;
+
+// ---- (v22.3) the callsign: Harold offers three units nobody in the Society uses yet, drawn from the seed
+export const CALLSIGNS = ['Volt', 'Ampere', 'Tesla', 'Weber', 'Hertz', 'Siemens', 'Gauss', 'Kelvin'];
+export function callsignOptions(seed) {
+  const r = rngOf(seed, 'callsign'), a = CALLSIGNS.slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a.slice(0, 3);
 }
 
 // ---- (v22.2) lesson 4's panel, *Induction*: the plant transformer's three secondary windings. The primary is live

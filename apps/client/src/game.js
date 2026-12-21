@@ -15,7 +15,7 @@ import { ISO_H, IN } from '@port-meridian/shared/interiors';
 import { CONSOLE_REACH } from '@port-meridian/shared/campaign';
 import { SPEAKERS } from '@port-meridian/shared/dialogue';
 import { createRelayPuzzle, rotateRelayTile, relayCircuitComplete, relayPoweredCells } from '@port-meridian/shared/relayPuzzle';
-import { streetName, lessonSites, cableDistance, continuityPuzzle, probeContinuity, loadPuzzle, breakerAmps, loadCheck, TERMINALS, inductionPuzzle, windingVolts, TAPS } from '@port-meridian/shared/lessons';
+import { streetName, lessonSites, cableDistance, continuityPuzzle, probeContinuity, loadPuzzle, breakerAmps, loadCheck, TERMINALS, inductionPuzzle, windingVolts, TAPS, shortPuzzle } from '@port-meridian/shared/lessons';
 import { PROP_SPEC, vehiclePropContacts, vehicleHitProp, footPropContacts, makeKnock, propPose, FENCE_SPEC, vehicleFenceContacts, vehicleHitFence, makeFenceBreak, fenceFall } from '@port-meridian/shared/props';
 import { weatherAt, fixedWeather, lightningAt, flashLevel, WEATHER_KINDS } from '@port-meridian/shared/weather';
 import { GAME_VERSION, dailySeed, normalizeCitySeed } from '@port-meridian/shared';
@@ -423,6 +423,7 @@ function onFx(m) {
     case 'chime': sfx.chime(m.good !== false); break;
     case 'walkie': sfx.walkie(); break;
     case 'surge': sfx.surge(); break;
+    case 'zap': sfx.smash(.5); shake = Math.max(shake, .35); break;   // (v22.3) the live fence
     case 'countdown': countdownT = 3.05; break;
     case 'prop': {
       const p = W.PROPS[m.id]; if (!p) break;
@@ -5424,7 +5425,7 @@ function drawObjects(c) {
     doorClose();
   }
   for (const p of peds) { if (p.hidden) continue; const d2 = dist2(p.x, p.y); if (inFrustum(p.x, p.y, 20) && d2 < 3000 * 3000) drawPerson(p, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
-  if (scenePed) { const d2 = dist2(scenePed.x, scenePed.y); if (inFrustum(scenePed.x, scenePed.y, 20) && d2 < 3000 * 3000) drawPerson(scenePed, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
+  for (const q of scenePed ? [scenePed, ...crowdPeds.values()] : []) { const d2 = dist2(q.x, q.y); if (inFrustum(q.x, q.y, 20) && d2 < 3000 * 3000) drawPerson(q, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
   drawLessonSites(c, night);
   if (cb.on) drawCombat(c, night);
   for (const p of ambient) { if (p.hidden) continue; const d2 = dist2(p.x, p.y); if (d2 < 1200 * 1200 && inFrustum(p.x, p.y, 20)) drawPerson(p, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
@@ -6521,7 +6522,7 @@ function objectiveHTML() {
       return c ? `<b>${esc(C.title)}</b>&nbsp;&nbsp; The relay cabinet is in a back room · ${Math.round(Math.hypot(me.ix - c.interaction.x, me.iy - c.interaction.y) * WORLD_TO_METERS)} m` : `<b>${esc(C.title)}</b>&nbsp;&nbsp; ${esc(C.hint)}`;
     }
     const cab = lessonCabinetNear();
-    if (cab) return `<b>${esc(C.title)}</b>&nbsp;&nbsp; <b>E: open ${C.fightAt === 'plant' ? 'the tap changer' : C.fightAt === 'raid' ? 'the switchgear' : 'the street cabinet'}</b>`;
+    if (cab) return `<b>${esc(C.title)}</b>&nbsp;&nbsp; <b>E: open ${C.mission === 'short-fence' ? 'the fence\'s cabinet' : C.fightAt === 'plant' ? 'the tap changer' : C.fightAt === 'raid' ? 'the switchgear' : 'the street cabinet'}</b>`;
     if (C.cable !== undefined) {   // (v21.33) past the substation fence: the commlink's meter over the buried cable
       const k = cableStrength(C.cable), n = Math.round(k * 10);
       return `<b>${esc(C.title)}</b>&nbsp;&nbsp; CABLE <span class="cablebar">${'▮'.repeat(n)}${'▯'.repeat(10 - n)}</span> · ${k > .85 ? 'right over it' : k > .4 ? 'close' : k > 0 ? 'faint' : 'no signal: back to the last marker'} · follow the orange markers`;
@@ -6550,7 +6551,7 @@ function updateHUD(dt) {
   } else {
     const n = nearbyVehicle();
     const hit = !n || Math.hypot(n.x - me.x, n.y - me.y) > 30 ? W.doorAtPoint(me.x, me.y, 16, me.z) : null, door = hit && hit.b, dk = hit && W.doorKind(hit.b, hit.door);
-    if (status.breach) { setText('vehName', status.campaign.fightAt === 'plant' ? 'THE PLANT' : 'REGIONAL SUBSTATION'); setText('vehSub', 'E · BREACH THE GATE'); }
+    if (status.breach) { setText('vehName', status.campaign.fightAt === 'plant' ? 'THE PLANT' : status.campaign.fightAt === 'civic' ? 'CITY HALL PLAZA' : 'REGIONAL SUBSTATION'); setText('vehSub', 'E · BREACH THE GATE'); }
     else if (door) { setText('vehName', (W.INTERIOR_KINDS[dk]?.label || 'BUILDING')); setText('vehSub', 'E · GO INSIDE'); }
     else if (n) { setText('vehName', n.sale && !n.owned ? 'FOR SALE' : 'VEHICLE NEARBY'); setText('vehSub', n.sale && !n.owned ? `E · TEST DRIVE ${TYPES[n.type].label.toUpperCase()} · $${n.sale}` : `E · ${n.ai || n.occupied ? 'JACK' : 'ENTER'} ${n.police ? 'POLICE ' : ''}${TYPES[n.type].label.toUpperCase()}`); }
     else { setText('vehName', 'ON FOOT'); setText('vehSub', 'PEDESTRIAN · EXPLORE'); }
@@ -6910,7 +6911,7 @@ const cableStrength = d => clamp(1 - (d - 25) / 375, 0, 1);   // full within 2.5
 function lessonCabinetNear() {
   const C = status.campaign, S = lessonSitesReady(); if (!C || !S || me.inside || currentVehicle) return null;
   const site = C.fightAt && S[C.fightAt];
-  const c = C.mission === 'continuity-trace' ? S.cabinets.residential : C.mission === 'resistance-load' ? S.cabinets.commerce : site && C.raid === 'won' ? site.panel : null;
+  const c = C.mission === 'continuity-trace' ? S.cabinets.residential : C.mission === 'resistance-load' ? S.cabinets.commerce : C.mission === 'short-fence' && S.civic ? S.civic.panel : site && C.raid === 'won' ? site.panel : null;
   return c && Math.hypot(me.x - c.x, me.y - c.y) <= 30 ? c : null;
 }
 function drawCabinet(q, live, night) {
@@ -6961,7 +6962,7 @@ function drawLessonSites(c, night) {
   const S = lessonSitesReady(); if (!S) return;
   const near = (x, y, r) => Math.abs(x - c.x) < r && Math.abs(y - c.y) < r && inFrustum(x, y, 60);
   if (S.substation && near(S.substation.cx, S.substation.cy, 2600)) drawSubstation(S, night);
-  for (const key of ['raid', 'plant']) if (S[key] && near(S[key].cx, S[key].cy, 2600)) drawFightSite(S[key], key, night);   // (v22.2: lesson 4's plant too)
+  for (const key of ['raid', 'plant', 'civic']) if (S[key] && near(S[key].cx, S[key].cy, 2600)) drawFightSite(S[key], key, night);   // (v22.2: lesson 4's plant too)
   const M = status.campaign && status.campaign.mission;
   for (const [k, q] of Object.entries(S.cabinets)) if (q && near(q.x, q.y, 1800)) drawCabinet(q, (k === 'residential' && M === 'continuity-trace') || (k === 'commerce' && M === 'resistance-load'), night);
   for (const q of S.markers || []) if (near(q.x, q.y, 1500)) {
@@ -6998,6 +6999,21 @@ function drawJammer(x, y, z, a, down) {
 }
 const drawFlyer = (kind, x, y, z, a, down) => kind === 'jammer' ? drawJammer(x, y, z, a, down) : drawDrone(x, y, z, a, down);
 const FLYERS = new Set(['drone', 'jammer']);
+// (v22.3) the operator's fence round City Hall's plaza: mesh panels on posts; live, it hums and sparks at the joints
+function drawCivicSite(R, C, night) {
+  if (!CIVIC_FENCE.has(C.mission)) return;
+  const live = CIVIC_LIVE.has(C.mission), t = nowS();
+  for (const f of R.fence) {
+    const L = Math.hypot(f.bx - f.ax, f.by - f.ay); if (L < 1) continue;
+    const n = Math.max(1, Math.round(L / 30)), ux = (f.bx - f.ax) / L, uy = (f.by - f.ay) / L, ang = Math.atan2(uy, ux), g = groundZ((f.ax + f.bx) / 2, (f.ay + f.by) / 2);
+    for (let i = 0; i <= n; i++) { const q = { x: f.ax + ux * L * i / n, y: f.ay + uy * L * i / n }; worldBox(q, ang, 1.4, 1.4, g, g + 24, '#6f747a'); worldBox(q, ang, 3, 1.2, g + 23, g + 25, '#2a2e33'); }
+    fp([{ x: f.ax, y: f.ay, z: g + 1 }, { x: f.bx, y: f.by, z: g + 1 }, { x: f.bx, y: f.by, z: g + 22 }, { x: f.ax, y: f.ay, z: g + 22 }], live ? 'rgba(120,200,255,.26)' : 'rgba(130,136,142,.22)');
+    for (const z of [8, 15, 22]) { if (live) emitLevel = 140; worldBox({ x: (f.ax + f.bx) / 2, y: (f.ay + f.by) / 2 }, ang, L, .4, g + z - .3, g + z + .3, live ? '#7fd4ff' : '#4c5258'); emitLevel = 0; }
+    if (live && L > 60) { const k = Math.floor(t * 3 + f.ax) % (n + 1), q = { x: f.ax + ux * L * k / n, y: f.ay + uy * L * k / n }; emitLevel = 255; worldBox(q, ang, 2.6, 2.6, g + 21, g + 23.6, (t * 7 % 1) < .5 ? '#e8f8ff' : '#62c8ff'); emitLevel = 0; }
+    // the warning plates on the long runs
+    if (L > 120) { const m = { x: (f.ax + f.bx) / 2 - uy * .8, y: (f.ay + f.by) / 2 + ux * .8 }; worldBox(m, ang, 8, .4, g + 11, g + 17, live ? '#ffd84a' : '#8a7a3a'); }
+  }
+}
 function drawGuard(id, x, y, a, down, look, aim) {
   const p = guardPeds.get(id) || { who: id, phase: 0, speed: 0, panic: 0, down: 0, ...look };
   guardPeds.set(id, p); p.x = x; p.y = y; p.a = a; p.down = down ? 1 : 0; p.speed = 0;
@@ -7007,11 +7023,14 @@ function drawGuard(id, x, y, a, down, look, aim) {
 const guardPeds = new Map();
 // a fight's site (lesson 3's yard, lesson 4's plant): what lessons.js adds to it (parts the world already draws are
 // `keep`), its panel, and its guards at their posts until the fight
-const SITE_MISSION = { raid: 'load-raid', plant: 'induction-raid' };
+const SITE_MISSION = { raid: 'load-raid', plant: 'induction-raid', civic: 'short-raid' };
+// (v22.3) City Hall's plaza: the operator's things are there from Harold's call; the fence until the fight is won
+const CIVIC_LIVE = new Set(['short', 'short-fence']), CIVIC_FENCE = new Set(['short', 'short-fence', 'short-raid']);
 function drawFightSite(R, key, night) {
   const g = groundZ(R.cx, R.cy), C = status.campaign, mission = SITE_MISSION[key];
+  if (key === 'civic') { if (!C || !(C.done.includes('induction-done') || CIVIC_FENCE.has(C.mission))) return; drawCivicSite(R, C, night); }
   if (key === 'raid') fp([{ x: R.x + 4, y: R.y + 4, z: g + 1.4 }, { x: R.x + R.w - 4, y: R.y + 4, z: g + 1.4 }, { x: R.x + R.w - 4, y: R.y + R.h - 4, z: g + 1.4 }, { x: R.x + 4, y: R.y + R.h - 4, z: g + 1.4 }], '#6f6b63');
-  if (!R.own) for (const f of R.fence) {   // (a lot with a fence of its own keeps it: the game draws that one)
+  if (!R.own && key !== 'civic') for (const f of R.fence) {   // (a lot with a fence of its own keeps it: the game draws that one)
     const L = Math.hypot(f.bx - f.ax, f.by - f.ay), n = Math.max(1, Math.round(L / 30)), ux = (f.bx - f.ax) / L, uy = (f.by - f.ay) / L, ang = Math.atan2(uy, ux);
     for (let i = 0; i <= n; i++) worldBox({ x: f.ax + ux * L * i / n, y: f.ay + uy * L * i / n }, ang, 1.2, 1.2, g, g + 26, '#8c9196');
     const mx = (f.ax + f.bx) / 2, my = (f.ay + f.by) / 2;
@@ -7033,9 +7052,17 @@ function drawFightSite(R, key, night) {
       const won = C && C.raid === 'won'; emitLevel = 220; worldBox(at(e, a, .5), a + Math.PI / 2, 3, 1, g + 21, g + 22.5, won && C.mission === mission ? ((nowS() % 1) < .5 ? '#39ff9c' : '#1a6a40') : night ? '#ffe2a0' : '#9a9a8a'); emitLevel = 0;
     } else if (p.kind === 'gantry') worldBox(q, 0, p.w, p.h, g, g + p.z, '#8b9096');
     else if (p.kind === 'barrier') { worldBox(q, 0, p.w, p.h, g, g + p.z - 2, '#a9a59b', '#b8b4aa'); worldBox(q, 0, p.w * .8, p.h * .6, g + p.z - 2, g + p.z, '#b8b4aa'); }
+    else if (p.kind === 'planter') { worldBox(q, 0, p.w, p.h, g, g + p.z, '#a9a59b', '#b8b4aa'); ellipsoidW({ x: q.x, y: q.y, z: g + p.z + 2 }, [1, 0], [0, 1], p.w * .42, p.h * .42, 6, 8, 3, '#3f6b3a', 0, Math.PI / 2); }
+    else if (p.kind === 'bench') { worldBox(q, 0, p.w, p.h, g + 3, g + 4.2, '#6b4a2e'); for (const s of [-1, 1]) worldBox(p.w > p.h ? { x: q.x + s * p.w * .38, y: q.y } : { x: q.x, y: q.y + s * p.h * .38 }, 0, 1.2, 1.2, g, g + 3, '#3a3d40'); }
+    else if (p.kind === 'cabinet') { const won = C && C.mission === 'short-fence'; worldBox(q, 0, p.w, p.h, g, g + p.z, '#5d6b62', '#4b574f'); emitLevel = 220; worldBox({ x: q.x, y: q.y + p.h / 2 + .3 }, 0, 3, .6, g + p.z - 3, g + p.z - 1.6, won ? ((nowS() % 1) < .5 ? '#ffb23e' : '#6a4a10') : '#3a3a3a'); emitLevel = 0; }
+    else if (p.kind === 'flood') {
+      const lit = C && CIVIC_LIVE.has(C.mission), hz = g + p.z, a = Math.atan2(R.cy - q.y, R.cx - q.x);
+      worldBox(q, 0, p.w, p.h, g, hz, '#5a5f66'); worldBox(at(q, a, 3), a, 6, 8, hz - 3, hz + 2, '#2c3036');
+      if (lit) { emitLevel = 255; worldBox(at(q, a, 6.4), a, .6, 7, hz - 2.4, hz + 1.4, '#fff6d8'); emitLevel = 0; const c0 = at(q, a, 90), pts = []; for (let i = 0; i < 16; i++) { const b = i / 16 * Math.PI * 2; pts.push({ x: c0.x + Math.cos(b) * 80, y: c0.y + Math.sin(b) * 80, z: groundZ(c0.x, c0.y) + 1.2 }); } fp(pts, 'rgba(255,246,210,.14)'); }
+    }
     else if (p.kind === 'drum') { prismW({ x: q.x, y: q.y, z: g }, { x: q.x, y: q.y, z: g + p.z }, p.w / 2, p.w / 2, 10, shadeN(0, 0, 1), '#7a5a3a', null, 0, true); }
   }
-  // the gantry's beam between its posts
+  // the gantry's beam between its posts (lesson 3's yard)
   const gp = R.parts.filter(p => p.kind === 'gantry'); if (gp.length === 2) { const a = { x: gp[0].x + 1.5, y: gp[0].y + 1.5 }, b = { x: gp[1].x + 1.5, y: gp[1].y + 1.5 }; worldBox({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, Math.atan2(b.y - a.y, b.x - a.x), Math.hypot(b.x - a.x, b.y - a.y) + 2, 2, g + 42, g + 45, '#8b9096'); }
   // the plant's panel: a cabinet in front of the transformer bay, its light blinking green once the plant is quiet
   if (R.bay) {
@@ -7331,8 +7358,21 @@ let scenePed = null, sceneMode = null, waveU = null, waveKOut = 0, waveSeen = fa
 const ACTOR_LOOK = {
   harold: { ri: 9171, shirt: '#ff7a1a', pants: '#232a36', skin: '#c9946c', hair: '#b8bcc6' },
   farad: { ri: 9244, shirt: '#3f9e5a', pants: '#2a2f38', skin: '#8d5a3b', hair: '#1c1612', longHair: true },
-  ohm: { ri: 9310, shirt: '#3d5fa8', pants: '#3a3226', skin: '#d6a47e', hair: '#5a4632', longHair: false }
+  ohm: { ri: 9310, shirt: '#3d5fa8', pants: '#3a3226', skin: '#d6a47e', hair: '#5a4632', longHair: false },
+  henry: { ri: 9377, shirt: '#b5502e', pants: '#2b2b2b', skin: '#a8714f', hair: '#2a2018', longHair: false },   // (v22.3: Henry had Harold's look)
+  joule: { ri: 9452, shirt: '#d8a21c', pants: '#2e3340', skin: '#e0b48e', hair: '#7a2e1c', longHair: true }
 };
+// (v22.3) the others in a scene (the Society on City Hall's steps), from status.actors after the first
+const crowdPeds = new Map();
+function updateCrowd(dt) {
+  const list = (status.actors || []).slice(1), seen = new Set();
+  for (const A of list) {
+    seen.add(A.id); let p = crowdPeds.get(A.id);
+    if (!p) { p = { who: A.id, x: A.x, y: A.y, a: A.a, phase: 0, speed: 0, panic: 0, down: 0, ...(ACTOR_LOOK[A.id] || ACTOR_LOOK.harold) }; crowdPeds.set(A.id, p); }
+    p.x = A.x; p.y = A.y; let da = A.a - p.a; da = Math.atan2(Math.sin(da), Math.cos(da)); p.a += da * Math.min(1, dt * 6);
+  }
+  for (const k of [...crowdPeds.keys()]) if (!seen.has(k)) crowdPeds.delete(k);
+}
 function sceneOn() { return !!scenePed && (sceneMode === 'run' || sceneMode === 'talk') && !currentVehicle; }
 function dialogShow(node) {
   const sp = SPEAKERS[node.who] || SPEAKERS.sys, el = $('dialog');
@@ -7393,6 +7433,7 @@ function updateScene(dt) {
     let da = A.a - scenePed.a; da = Math.atan2(Math.sin(da), Math.cos(da)); scenePed.a += da * Math.min(1, dt * 10);
     scenePed.speed = A.sp || 0; scenePed.phase += dt * strideRate(scenePed.speed); sceneMode = A.m || null;
   } else { scenePed = null; sceneMode = null; }
+  updateCrowd(dt);
   // the light wave: the lights snap to "on" at the source and the shader keeps the rest of the city dark until the front passes
   const Wv = status.campaign && status.campaign.wave;
   if (Wv) { if (!waveSeen) { waveSeen = true; waveKOut = gridK; gridK = 1; } waveU = [Wv.x, Wv.y, Wv.age * Wv.speed * (1 + Wv.age / 6), waveKOut]; }
@@ -7409,11 +7450,12 @@ const CONSOLE_TEXT = {
   continuity: ['RESIDENTIAL FEEDER · STREET CABINET', 'Click two terminals to test between them: a beep means every link between them is whole. Then click the open link to replace it.'],
   resistance: ['COMMERCIAL FEEDER · STREET CABINET', 'Click a breaker on each shop\'s row (or arrows and 1 to 3) until no breaker is over its rating. Amps = 240 V ÷ the load\'s resistance.'],
   load: ['REGIONAL SUBSTATION · SWITCHGEAR', 'Move every feeder off the EXPORT line onto the town\'s two transformers (click, or arrows and 1 to 3) without taking either over its rating.'],
+  short: ['CITY HALL · FENCE CABINET', 'Pick a point on the fence\'s run (↑ ↓ or click) to read the resistance to it, then SHORT HERE (Enter). Amps = 240 V ÷ the resistance. Trip the fence\'s breaker, not the civic one.'],
   induction: ['PLANT TRANSFORMER · TAP CHANGER', 'Set each winding\'s tap (◀ ▶) to the turns its load needs: a winding\'s volts = the primary\'s volts per turn × its turns. Change taps only with the core open, then close it. Never touch the primary.']
 };
 function openConsole(m) {
   if (consoleUI) return;
-  if (m.id === 'continuity' || m.id === 'resistance' || m.id === 'load' || m.id === 'induction') return openLessonPanel(m);
+  if (m.id === 'continuity' || m.id === 'resistance' || m.id === 'load' || m.id === 'induction' || m.id === 'short') return openLessonPanel(m);
   if (m.id !== 'relay') return;
   consoleHead('relay');
   const puzzle = createRelayPuzzle(m.seed, m.key);
@@ -7429,6 +7471,7 @@ function openLessonPanel(m) {
   consoleHead(m.id);
   const C = consoleUI = { id: m.id, awaiting: false, sel: 0 };
   if (m.id === 'continuity') { C.puzzle = continuityPuzzle(m.seed); C.pick = -1; C.log = []; }
+  else if (m.id === 'short') { C.puzzle = shortPuzzle(m.seed, m.id); C.sel = 0; C.read = new Set([0]); C.glow = -1; }   // (v22.3)
   else if (m.id === 'induction') { C.puzzle = inductionPuzzle(m.seed, m.id); C.taps = C.puzzle.start.slice(); C.core = 0; C.sel = 1; }   // (v22.2) sel 0 the core, 1..3 the windings
   else { C.puzzle = loadPuzzle(m.seed, m.id); C.assign = C.puzzle.start.slice(); }
   keys = Object.create(null); dragging = false;
@@ -7440,6 +7483,11 @@ function lessonAct(i) {   // continuity: items alternate terminal (even) and lin
   const C = consoleUI; if (!C || C.awaiting || C.done) return;
   C.fault = null;
   if (C.id === 'induction') { inductionAct(i); return; }
+  if (C.id === 'short') {   // i: a point to read, or 'short'
+    if (i === 'short') { C.awaiting = true; C.tried = C.sel; sfx.blip(); sendAction({ t: 'console', id: C.id, rot: [C.sel] }); }
+    else { C.sel = i; C.read.add(i); C.glow = -1; sfx.beep(false); }
+    drawConsole(); return;
+  }
   if (C.id === 'continuity') {
     if (i % 2 === 0) {
       const t = i / 2;
@@ -7464,6 +7512,12 @@ function inductionAct(i) {
 }
 function lessonKey(code) {
   const C = consoleUI;
+  if (C.id === 'short') {
+    const n = C.puzzle.points.length;
+    if (code === 'ArrowUp' || code === 'KeyW') lessonAct(Math.max(0, C.sel - 1)); else if (code === 'ArrowDown' || code === 'KeyS') lessonAct(Math.min(n - 1, C.sel + 1));
+    else if (code === 'Space' || code === 'Enter') lessonAct('short');
+    return;
+  }
   if (C.id === 'induction') {
     if (code === 'ArrowUp' || code === 'KeyW') C.sel = Math.max(0, C.sel - 1); else if (code === 'ArrowDown' || code === 'KeyS') C.sel = Math.min(3, C.sel + 1);
     else if ((code === 'ArrowLeft' || code === 'KeyA' || code === 'ArrowRight' || code === 'KeyD') && C.sel > 0) { lessonAct([C.sel - 1, code === 'ArrowLeft' || code === 'KeyA' ? -1 : 1]); return; }
@@ -7509,9 +7563,33 @@ function drawInductionPanel(g, cv) {
   });
   if (C.flash && performance.now() - C.flash < 240) { g.fillStyle = 'rgba(255,240,255,.85)'; g.fillRect(0, 0, cv.width, cv.height); }
 }
+// (v22.3) the fence's run: the supply and both breakers along the top, the cable's points down the left
+const SHORT_UI = { y: k => 128 + k * 44, x: 52, btn: { x: 288, y: 396, w: 146, h: 40 } };
+function drawShortPanel(g, cv) {
+  const C = consoleUI, P = C.puzzle, I = SHORT_UI;
+  const boxAt = (x, w, title, line, col) => { g.fillStyle = '#0d1020'; g.strokeStyle = col; g.lineWidth = 1.5; g.beginPath(); g.roundRect(x, 12, w, 62, 6); g.fill(); g.stroke(); g.fillStyle = col; g.fillText(title, x + w / 2, 32); g.fillStyle = '#9fb2c8'; g.font = '600 12px ui-monospace, monospace'; g.fillText(line, x + w / 2, 54); g.font = '600 15px ui-monospace, monospace'; };
+  boxAt(8, 132, `SUPPLY ${P.volts} V`, `SOURCE ${P.src.toFixed(2)} Ω`, '#ffb23e');
+  boxAt(150, 140, 'CIVIC BREAKER', `TRIPS OVER ${P.civic} A`, '#ff6a8a');
+  boxAt(300, 140, 'FENCE BREAKER', `TRIPS OVER ${P.fence} A`, '#19f3ff');
+  g.strokeStyle = '#4a3d78'; g.lineWidth = 3; g.beginPath(); g.moveTo(140, 43); g.lineTo(150, 43); g.moveTo(290, 43); g.lineTo(300, 43); g.moveTo(370, 74); g.lineTo(370, 92); g.lineTo(I.x, 92); g.lineTo(I.x, I.y(P.points.length - 1) + 16); g.stroke();
+  g.textAlign = 'left'; g.fillStyle = '#7f8db8'; g.font = '600 11px ui-monospace, monospace'; g.fillText('THE FENCE\'S RUN ↓', I.x + 200, 104); g.font = '600 15px ui-monospace, monospace';
+  P.points.forEach((R, k) => {
+    const y = I.y(k), sel = C.sel === k, glow = C.glow === k;
+    g.fillStyle = '#7f8db8'; g.font = '600 12px ui-monospace, monospace'; g.fillText(`+${P.segs[k].toFixed(2)} Ω`, I.x + 14, y - 20); g.font = '600 15px ui-monospace, monospace';
+    if (sel) { g.fillStyle = 'rgba(255,43,214,.10)'; g.fillRect(I.x - 30, y - 15, 410, 30); }
+    g.fillStyle = glow ? '#ff3b3b' : sel ? '#ff2bd6' : '#0d1020'; g.strokeStyle = sel ? '#ff2bd6' : '#19f3ff'; g.lineWidth = 2;
+    g.beginPath(); g.arc(I.x, y, 9, 0, 7); g.fill(); g.stroke();
+    g.fillStyle = '#e6fdff'; g.fillText(`P${k + 1}`, I.x - 34, y + 1);
+    g.fillStyle = C.read.has(k) ? '#ffd36b' : '#4a5a80'; g.fillText(C.read.has(k) ? `${R.toFixed(2)} Ω TO HERE` : 'tap to read', I.x + 24, y + 1);
+    if (glow) { g.fillStyle = '#ff6a6a'; g.fillText('BAR GLOWS', I.x + 230, y + 1); }
+  });
+  const B = I.btn; g.fillStyle = C.awaiting ? '#4a3d78' : '#ff2bd6'; g.beginPath(); g.roundRect(B.x, B.y, B.w, B.h, 6); g.fill();
+  g.textAlign = 'center'; g.fillStyle = '#04050c'; g.fillText(`SHORT P${C.sel + 1}`, B.x + B.w / 2, B.y + B.h / 2 + 1);
+}
 function drawLessonPanel(g, cv) {
   const C = consoleUI, P = C.puzzle, W2 = cv.width;
   g.font = '600 15px ui-monospace, monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  if (C.id === 'short') return drawShortPanel(g, cv);
   if (C.id === 'induction') return drawInductionPanel(g, cv);
   if (C.id === 'continuity') {
     for (let k = 0; k < TERMINALS - 1; k++) {   // the links all look the same: only the tester tells
@@ -7553,8 +7631,8 @@ function closeConsole() { consoleUI = null; $('consoleOverlay').classList.add('h
 function consoleResult(m) {
   if (!consoleUI) return;
   consoleUI.awaiting = false;
-  if (m.ok) { consoleUI.done = true; drawConsole(); setTimeout(closeConsole, 1100); }
-  else { consoleUI.fault = m.text || 'SIGNAL OPEN'; drawConsole(); }
+  if (m.ok) { consoleUI.done = true; consoleUI.trip = m.trip || null; drawConsole(); setTimeout(closeConsole, 1100); }
+  else { consoleUI.fault = m.text || 'SIGNAL OPEN'; if (consoleUI.id === 'short') consoleUI.glow = consoleUI.tried; drawConsole(); }
 }
 function turnTile(i) {
   const C = consoleUI; if (!C || C.awaiting || C.done) return;
@@ -7581,7 +7659,7 @@ function drawConsole() {
     g.clearRect(0, 0, cv.width, cv.height); g.fillStyle = '#04050c'; g.fillRect(0, 0, cv.width, cv.height);
     drawLessonPanel(g, cv);
     const feed = $('consoleFeed'), ok = C.done; feed.classList.toggle('live', !!ok);
-    feed.textContent = ok ? (C.id === 'induction' ? 'TAPS SET · EVERY WINDING ON ITS VOLTAGE' : C.id === 'continuity' ? 'LINK REPLACED · FEEDER CONTINUOUS' : 'LOAD SHARED · ALL BREAKERS IN RATING') : C.awaiting ? 'VERIFYING…' : C.fault || (C.id === 'induction' ? (C.core ? 'CORE CLOSED · CHECK THE METERS' : 'CORE OPEN · SET THE TAPS') : C.id === 'continuity' ? 'FEEDER OPEN' : 'OVERLOAD');
+    feed.textContent = ok ? (C.id === 'short' ? (C.trip === 'civic' ? 'CIVIC BREAKER TRIPPED · CITY HALL IS DARK' : 'FENCE BREAKER TRIPPED · THE FENCE IS DEAD') : C.id === 'induction' ? 'TAPS SET · EVERY WINDING ON ITS VOLTAGE' : C.id === 'continuity' ? 'LINK REPLACED · FEEDER CONTINUOUS' : 'LOAD SHARED · ALL BREAKERS IN RATING') : C.awaiting ? 'VERIFYING…' : C.fault || (C.id === 'short' ? 'FENCE LIVE · PICK A POINT, THEN SHORT IT' : C.id === 'induction' ? (C.core ? 'CORE CLOSED · CHECK THE METERS' : 'CORE OPEN · SET THE TAPS') : C.id === 'continuity' ? 'FEEDER OPEN' : 'OVERLOAD');
     return;
   }
   const cv = $('consoleCanvas'), g = cv.getContext('2d'), P = C.puzzle, n = P.size, T = CON_TILE;
@@ -7609,6 +7687,11 @@ $('consoleCanvas').addEventListener('pointerdown', e => {
   const C = consoleUI; if (!C) return;
   if (C.id !== 'relay') {   // (v21.33) the lesson panels, in canvas pixels
     const r = e.currentTarget.getBoundingClientRect(), cv = e.currentTarget, x = (e.clientX - r.left) / r.width * cv.width, y = (e.clientY - r.top) / r.height * cv.height;
+    if (C.id === 'short') {   // (v22.3)
+      const B = SHORT_UI.btn; if (x >= B.x && x <= B.x + B.w && y >= B.y && y <= B.y + B.h) { if (!C.awaiting && !C.done) lessonAct('short'); return; }
+      for (let k = 0; k < C.puzzle.points.length; k++) if (Math.abs(y - SHORT_UI.y(k)) < 18 && x < 420) { if (!C.awaiting && !C.done) lessonAct(k); return; }
+      return;
+    }
     if (C.id === 'induction') {   // (v22.2)
       const I = IND, inR = (b) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
       if (inR(I.prim)) { lessonAct('primary'); return; }
@@ -7670,6 +7753,7 @@ function menuItems() {
     const sv = C.grid.services, st = x => x === 'online' ? 'ON' : x === 'limited' ? 'LIMITED' : 'OFF';
     items.push({ key: '◆', label: C.title, sub: esc(C.brief), run: null });
     items.push({ key: '⚡', label: `POWER · ${C.grid.label}`, sub: `RADIO ${st(sv.radio)} · WORKSHOPS ${st(sv.workshop)} · FUEL ${st(sv.fuel)} · TRANSIT ${st(sv.transit)}`, run: null });
+    if (C.rank) items.push({ key: 'e⁻', label: `ELECTRON · ${C.callsign ? esc(C.callsign.toUpperCase()) + ' · ' : ''}RANK ${C.rank}`, sub: `FEEDERS LOCKED IN · ${C.locked.length ? esc(C.locked.join(' · ').toUpperCase()) : 'NONE YET'}`, run: null });   // (v22.3)
     if (C.lease) items.push({ key: '⏳', label: `BORROWED POWER · ${leaseText(C.lease)} LEFT`, sub: 'THE SOCIETY OF WATT DIVERTED THIS. IT RUNS OUT. LEARN FAST.', run: null });
     if (C.access.length || C.equipment.length) items.push({ key: '▣', label: 'ACCESS & GEAR', sub: esc([...C.access, ...C.equipment].map(x => x.replace(/-/g, ' ')).join(' · ')), run: null });
   }

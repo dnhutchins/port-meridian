@@ -17,6 +17,7 @@ export const SPEAKERS = {
   farad: { name: 'FARAD', tag: 'ELECTRON', glyph: 'F', color: '#6be38f' },
   ohm: { name: 'OHM', tag: 'ELECTRON', glyph: 'Ω', color: '#8ab4ff' },
   henry: { name: 'HENRY', tag: 'ELECTRON', glyph: 'H', color: '#ff8a5c' },
+  joule: { name: 'JOULE', tag: 'ELECTRON', glyph: 'J', color: '#ffd84a' },
   sys: { name: '', tag: '', glyph: '', color: '#7f8db8' }
 };
 
@@ -185,6 +186,51 @@ export const DIALOGUES = {
       f3: { who: 'farad', text: 'Two guards, a drone, and a jammer. Within a few metres of the jammer your arc caster won\'t fire. Short it with the Pulse, or get close with the baton.', next: 'f4' },
       f4: { who: 'farad', text: 'Breach the gate and you go first, the same as with Henry. Knocked out, you wake at my door. Off you go, Spark.' }
     }
+  },
+  // (v22.3) lesson 5
+  'harold-call-5': {
+    start: 'h0', radio: true,
+    nodes: {
+      h0: { who: 'harold-radio', text: 'Current. The works are humming, and Farad says you never once touched the primary. Good.', next: 'h1' },
+      h1: { who: 'harold-radio', text: 'One feeder left: civic. The corporation has taken City Hall. They\'ve put a live fence round the plaza and floodlights on it, and they\'re running the lot off the civic line itself.', next: 'h2' },
+      h2: { who: 'harold-radio', text: 'Joule will meet you outside the plaza, {civic}. Joule knows more about short circuits than is good for anyone.' }
+    }
+  },
+  'joule-short': {
+    start: 'j0',
+    nodes: {
+      j0: { who: 'joule', text: 'You\'re the Current Harold keeps on about. I\'m Joule. Lesson five is the short circuit, and it\'s the only lesson where you break something on purpose.', next: 'j1' },
+      j1: { who: 'joule', text: 'Give a current almost no resistance and it all comes at once. The heat is my department. A breaker sees that flood and trips, and everything past it goes dead.', next: 'j2' },
+      j2: {
+        who: 'joule', text: 'The fence hangs off the civic line through its own little breaker. Put a short across the run in the right place and only the fence\'s breaker trips. Amps are volts over the resistance up to your bar, and every length of cable adds some.',
+        choices: [
+          { t: 'And in the wrong place?', next: 'j2b' },
+          { t: 'Then what?', next: 'j3' }
+        ]
+      },
+      j2b: { who: 'joule', text: 'Too near the supply and the civic breaker goes as well. City Hall goes dark and every guard in there knows we\'re here. Too far along and the bar just glows. Do the sums.', next: 'j3' },
+      j3: { who: 'joule', text: 'With the fence dead the floodlights go too, and you breach the gate in the dark. Three guards, two drones and a jammer. Knocked out, you wake at my door, {joule}.', next: 'j4' },
+      j4: { who: 'joule', text: 'The fence\'s cabinet is outside the fence, by the front. Don\'t touch the fence while it\'s live. Go on.' }
+    }
+  },
+  'ceremony': {
+    start: 'c0',
+    nodes: {
+      c0: { who: 'harold', text: 'Look at that. City Hall lit, and nobody can take it back. Every feeder in this city is the city\'s again.', next: 'c1' },
+      c1: { who: 'farad', text: 'You found my broken link.', next: 'c1b' },
+      c1b: { who: 'ohm', text: 'You shared a load without blowing my breakers.', next: 'c1c' },
+      c1c: { who: 'henry', text: 'You took a substation off the corporation.', next: 'c1d' },
+      c1d: { who: 'joule', text: 'And you shorted it in the right place, first time. Mostly.', next: 'c2' },
+      c2: {
+        who: 'harold', text: 'Rank ARC. An Electron needs a name the rest of us call you by on the commlink. Pick one.',
+        choices: [
+          { t: '{cs0}', callsign: 0, next: 'c3' },
+          { t: '{cs1}', callsign: 1, next: 'c3' },
+          { t: '{cs2}', callsign: 2, next: 'c3' }
+        ]
+      },
+      c3: { who: 'harold', text: '{callsign}. Welcome to the Society of Watt, {callsign}. Get some sleep. We have more for an ARC than you think.' }
+    }
   }
 };
 
@@ -193,5 +239,6 @@ export function dialogueNode(dialogue, nodeId) { return DIALOGUES[dialogue]?.nod
 // what a client is shown for a node (no effects, no targets)
 export function nodeView(dialogue, nodeId, fill = null) {
   const n = dialogueNode(dialogue, nodeId); if (!n) return null;
-  return { id: nodeId, who: n.who, text: fill ? n.text.replace(/\{(\w+)\}/g, (m, k) => fill[k] ?? m) : n.text, choices: n.choices ? n.choices.map(c => c.t) : null, wait: n.wait || 0, end: !n.next && !n.choices };
+  const f = t => fill ? t.replace(/\{(\w+)\}/g, (m, k) => fill[k] ?? m) : t;   // (v22.3: the choices too, for the callsigns)
+  return { id: nodeId, who: n.who, text: f(n.text), choices: n.choices ? n.choices.map(c => f(c.t)) : null, wait: n.wait || 0, end: !n.next && !n.choices };
 }

@@ -193,3 +193,12 @@ Seeded per game, one right point (or a narrow band), checked by the sim like the
 2. **The teacher:** **Joule**, a new Electron, who meets you at the plaza's corner.
 3. **The callsign:** Harold offers three, drawn from the seed out of Volt, Ampere, Tesla, Weber, Hertz, Siemens, Gauss and Kelvin, and you choose one.
 4. **The ceremony:** everyone on City Hall's steps (Harold, Farad, Ohm, Henry and Joule) as the lights come back, and Harold names you. The scene code learns to show several actors at once.
+
+### As built (v22.3)
+
+As decided, with these settled while building:
+- **The plaza:** the spawn town's civic plaza (nearest the relay). The fence runs from City Hall's front corners round the plaza, 3 m in from its edge, with a 4.4 m gate in the front. The cabinet stands outside the fence, 15 m to the west of the gate. The fight's grid runs from the plaza's front edge towards City Hall. On a deep plaza City Hall's front lies beyond it, and the posts are held on the grid.
+- **The short:** a 240 V supply, the source's resistance 30 to 45% of the civic breaker's threshold resistance, and six points. The fence breaker trips over 30 to 80 A, the civic breaker over 150 to 300 A. The right point is the second to the fifth, and no point's current is within 6% of a rating. Reading a point shows the total resistance to it.
+- **The live fence** throws a player back out (10 charge, at most every 1.5 s) from Harold's call until the short. A civic trip kills the civic feeder until the fight is won.
+- **The crowd** stands in a row either side of Harold, 1.4 m out from City Hall's door, and leaves with him.
+- **Not done:** a win-rate sweep for the plaza fight; fights online.
