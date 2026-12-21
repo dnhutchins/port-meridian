@@ -23,7 +23,7 @@ export function bandAt(dist, cur = -1) {
 export function createGroundChunks(io) {
   const chunks = new Map();
   let pieces = 0, ver = 1, pending = 0, builds = 0, worstMs = 0;
-  const keyOf = (ix, iy) => (ix + 1048576) * 4194304 + iy + 1048576;
+  const keyOf = (ix, iy) => ix * 134217728 + iy;   // (v22.4: as world.js's hkey, unique within the 30,000 km world)
   function chunk(ix, iy) {
     const k = keyOf(ix, iy); let C = chunks.get(k);
     if (!C) chunks.set(k, C = { k, x: ix * CHUNK, y: iy * CHUNK, pieces: [], dirty: 0, terr: null, terrVer: 0, road: null, roadVer: 0, roadDirty: 0, band: -1, job: null, dist: 0, want: 0, view: false });

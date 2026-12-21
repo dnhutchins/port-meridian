@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { uvShift } from '../src/mesh.js';
 
 const source = readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
 function fn(name) {
@@ -48,8 +49,8 @@ test('GPU renderer is the only renderer', () => {
 test('a polygon that crosses the near plane is trimmed before its depth bias is worked out', () => {
   // the bias is per vertex: left behind the camera, a vertex loses it and road markings underfoot sink into the road
   const i = source.indexOf('const PJ_A=[]'), code = source.slice(i, source.indexOf('// Static geometry recorder', i));
-  const view = new Function('activeCamera', 'frameFocal', 'frameCenter', 'cw', 'ch', 'fPC', 'fPS', 'PROJECTION_NEAR', 'TEX_BIAS', `${code};return (p,tex)=>{const n=viewPoly(p,tex,1,1,0,0);return pjQ.slice(0,n).map(o=>({...o}));};`)(
-    { x: 1000, y: 2000, z: 17, cos: 1, sin: 0 }, 780, 290, 1280, 720, 1, 0, 10, 0);
+  const view = new Function('activeCamera', 'frameFocal', 'frameCenter', 'cw', 'ch', 'fPC', 'fPS', 'PROJECTION_NEAR', 'TEX_BIAS', 'uvShift', `${code};return (p,tex)=>{const n=viewPoly(p,tex,1,1,0,0);return pjQ.slice(0,n).map(o=>({...o}));};`)(
+    { x: 1000, y: 2000, z: 17, cos: 1, sin: 0 }, 780, 290, 1280, 720, 1, 0, 10, 0, uvShift);
   const strip = (x0, x1) => [[x0, -1], [x1, -1], [x1, 1], [x0, 1]].map(([x, y]) => ({ x: 1000 + x, y: 2000 + y, z: 0 }));
   assert.equal(view(strip(50, 90), {}).length, 4, 'in front: passed through whole');
   assert.equal(view(strip(-90, -50), {}).length, 0, 'behind: dropped');

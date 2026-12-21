@@ -14,6 +14,17 @@ import { interiorBlocked } from './interiors.js';
 export { WORLD_TO_METERS };
 // roofs are solid for the plane. Its altitude is measured from the terrain; over a
 // building the lowest it can go is the roof (so it can land, taxi and take off up there).
+// (v22.4) the edge of the world: an aircraft within 300 m of it, heading out, is turned back inward (towards its
+// heading mirrored off the edge) at up to 1.2 radians a second; the clamp at LIM still holds whatever it does
+export const EDGE_TURN = 3000;
+export function edgeTurn(v, dt) {
+  const dx = LIM - Math.abs(v.x), dy = LIM - Math.abs(v.y); if (Math.min(dx, dy) > EDGE_TURN) return false;
+  const ox = dx <= EDGE_TURN ? Math.sign(v.x) : 0, oy = dy <= EDGE_TURN ? Math.sign(v.y) : 0, hx = Math.cos(v.a), hy = Math.sin(v.a);
+  if (hx * ox + hy * oy <= 0) return false;
+  const d = angleWrap(Math.atan2(oy ? -hy : hy, ox ? -hx : hx) - v.a), st = Math.sign(d || 1) * Math.min(Math.abs(d), 1.2 * dt);
+  const c = Math.cos(st), sn = Math.sin(st), vx = v.vx; v.a += st; v.vx = vx * c - v.vy * sn; v.vy = vx * sn + v.vy * c;
+  return true;
+}
 export function planeFloor(x, y) { const b = roofAt(x, y); return b ? Math.max(0, b.top + 1.3 - groundZ(x, y)) : 0; }
 export function planeHeight(v) { return (v.alt || 0) - planeFloor(v.x, v.y); }
 // Where someone on foot is standing (absolute height of their feet), and where a vehicle's floor is.
@@ -187,6 +198,7 @@ export function stepVehicle(v, cmd, dt, hooks) {
     const traction = (air ? (v.type === 'heli' ? 3 : 7.5) : (v.type === 'bus' || v.type === 'truck' ? 4.1 : (cmd.hb ? 2.2 : 6.2))) * (air ? 1 : 1 - .32 * WET), blend = 1 - Math.exp(-dt * traction);
     v.vx += (Math.cos(v.a) * v.speed - v.vx) * blend; v.vy += (Math.sin(v.a) * v.speed - v.vy) * blend;
   }
+  if (air) edgeTurn(v, dt);   // (v22.4)
   const nx = v.x + v.vx * dt, ny = v.y + v.vy * dt;
   let blocked = false;
   if (air) { const b = hitBuilding(nx, ny, A.r + 2, 25); blocked = !!b && groundZ(nx, ny) + v.alt < b.top - 2; }   // a wall only below the roofline

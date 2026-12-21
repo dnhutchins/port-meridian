@@ -747,3 +747,13 @@ The last open row of `docs/DETAIL-PLAN.md` ("mesh vertices carry their own surfa
 
 1. **Order:** ground first.
 2. **The markings change:** accepted. Markings near the camera may differ from v21.2 where it cut them short.
+
+## v22.4: drawing a 30,000 km world (`docs/WORLD-EDGE-DESIGN.md`)
+
+Measured with the limit raised locally: everything kept relative to a corner or the camera stays exact, but the ground's textures turn to squares past about 1,500 km. Two causes, and the fixes:
+
+- **Texture coordinates** come from world position on the CPU (`viewPoly`'s `tu`, `packMesh`'s UV) and reach the GPU as 32-bit floats. Each polygon now drops a whole number of 500-texture repeats chosen from its first corner (the same for all its corners; `uvShift` in mesh.js). Why 500: the pixel shader also samples each texture rotated and rescaled (anti-tiling ×0.37 turned by (0.8, 0.6); near grain ×4 turned by `DROT` (0.6, 0.8); facades ×4, ×8, ×12; ×1.3), and 500 is the smallest shift that moves every one of those by whole repeats (100, the first idea, does not: 0.37·0.8·100 = 29.6). So neighbouring polygons with different shifts still meet without a seam, and near home the picture is unchanged. Lit (emit) and facade (proc) textures keep their coordinates: the shader hashes their window cells on them.
+- **The ground noise** in the pixel shader (`vn` on `vP.xy + uCamXY`: grass tint, wetness, anti-tiling, puddles, water ripples) used the camera's world position as a 32-bit uniform. The world now has a noise period of 100,000 units (10 km): `uCamXY` is the camera's position modulo that, worked out in 64 bits, and the lattice hash wraps every 100,000·f cells for a noise of frequency f (`vnw`). Every frequency the shader uses (0.0022 to 0.16) makes that a whole number of cells, so the noise has no seam where the camera's wrap jumps. Near home the pattern changes once where coordinates are negative (the wrap), with the same character: camera shots before and after, judged by eye.
+- **The light wave** (`uWave`) is sent relative to the camera instead of in world coordinates.
+- **Keys:** the client's tile, tree, chunk, visibility and ground-chunk keys pack cell indices as `ix·65536 + iy` (or with a ±1,048,576 offset), which wraps within the new limit; they use the widened `hkey` (`ix·2²⁷ + iy`).
+- **The border** is drawn per frame within 3 km of the camera: 400 m tall translucent panels, 40 m wide, along the line 2 m outside where everything stops, with 45-degree stripes drifting upward, fading in with nearness. Unlit by day (a glow adds nothing against a bright sky); glowing at night. No retained mesh.

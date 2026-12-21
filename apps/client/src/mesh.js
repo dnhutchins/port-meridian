@@ -25,6 +25,14 @@ function planeOct(pts, up) {
   return [Math.round((u * .5 + .5) * 255), Math.round((v * .5 + .5) * 255)];
 }
 // the normal the shader reads back from planeOct's two bytes (gl-renderer MESH_OBJ), so a polygon's offset uses the same
+// (v22.4) texture coordinates far from the origin: a polygon's coordinates (texels·64 per repeat, from world position)
+// drop a whole number of UV_WRAP repeats near its first corner, the same at every corner, so they stay small enough for
+// 32-bit floats out to the world's edge. 500 repeats move every sample the shader takes by whole repeats too (the
+// anti-tiling ×0.37 turned by (0.8, 0.6), the near grain ×4 turned by (0.6, 0.8), ×1.3, the facades' ×4, ×8, ×12), so
+// neighbours with different shifts still meet. Lit (emit) and facade (proc) textures hash their window cells on the
+// coordinates, so they keep theirs.
+export const UV_WRAP = 500 * 64;
+export const uvShift = (tex, t) => tex && !tex.proc && !tex.emit ? Math.round(t / UV_WRAP) * UV_WRAP : 0;
 export function octNormal(b0, b1) {
   const ex = b0 * (2 / 255) - 1, ey = b1 * (2 / 255) - 1, z = 1 - Math.abs(ex) - Math.abs(ey);
   return z < 0 ? [(1 - Math.abs(ey)) * (ex >= 0 ? 1 : -1), (1 - Math.abs(ex)) * (ey >= 0 ? 1 : -1), z] : [ex, ey, z];
@@ -68,11 +76,12 @@ export function packMesh(rec, normals, ox, oy, parse, factors = null, objs = nul
       let sx = 0, sy = 0, sz = 0; for (const p of pts) { sx += p.x - ox; sy += p.y - oy; sz += p.z; }
       side = (sx * fn[0] + sy * fn[1] + sz * fn[2]) / n;
     }
+    const p0 = pts[0], shU = uvShift(tex, (p0.u ?? p0.x) * su + ou), shV = uvShift(tex, (p0.v ?? p0.y) * sv + ov);
     for (const p of pts) {
       const o = v * FW, ob = v * S, x = p.x - ox, y = p.y - oy;
       f[o] = x; f[o + 1] = y; f[o + 2] = p.z;
       if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (p.z < z0) z0 = p.z; if (p.z > z1) z1 = p.z;
-      if (tex) { f[o + 3] = ((p.u ?? p.x) * su + ou) / 64; f[o + 4] = ((p.v ?? p.y) * sv + ov) / 64; }
+      if (tex) { f[o + 3] = ((p.u ?? p.x) * su + ou - shU) / 64; f[o + 4] = ((p.v ?? p.y) * sv + ov - shV) / 64; }
       u8[ob + 20] = r; u8[ob + 21] = g; u8[ob + 22] = b; u8[ob + 23] = a;
       u8[ob + 24] = tex ? tex.glIndex : 0; u8[ob + 25] = mode; u8[ob + 26] = st & 255; u8[ob + 27] = ne;
       u8[ob + 28] = st >> 16 & 255; u8[ob + 29] = sty;

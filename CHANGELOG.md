@@ -1,5 +1,20 @@
 # Changelog
 
+## v22.4 — A bigger world, with an edge you can see
+
+Generator 36 (countryside ids); protocol 49 is unchanged.
+
+- **30,000 km each way**, Minecraft's size: `WORLD_LIMIT` is 3e8 units (it was 3e6, 300 km). Flying out used to end at an invisible wall.
+- **The edge:** within 3 km, a 400 m wall of faint blue stripes drifting upward stands along the line (glowing at night). Within 50 km the HUD's town line reads "EDGE OF THE REGION · N KM". Aircraft within 300 m of it, heading out, are turned back with their speed kept; cars and people stop.
+- **The ground far out:** texture coordinates and the shader's ground noise lost precision past about 1,500 km (squares from 2,000 km, coarse blocks at 10,000). Each polygon's texture coordinates now drop whole 500-repeat steps near its first corner (`uvShift`), and the ground noise repeats every 10 km with the camera's position wrapped on the CPU (`vnp`). Clean at 3,000 and 20,000 km.
+- **Duplicate ids fixed (a bug since the countryside got ids):** ids of anything but towns passed 2⁵³, where numbers stop being exact. Round the spawn, 40 countryside buildings had such ids and 17 shared one with another, mixing up their insides. `idBase` packs them under 2⁵³; towns keep theirs.
+- **Keys:** `hkey` and the client's cell keys widened (they wrapped within the new size).
+- **Checked:**
+  - All tests pass (shared 146, client 138, server 6); lint is clean. New `edge.test.mjs` (6 tests): the size; keys unique at the edge; every id round home exact and unique; id bases at the edge in range; a world 25,000 km out the same twice; an aircraft turned back and a car stopped at the edge.
+  - The 56 camera shots against v22.3: 48 within 0.1%; 8 over (up to 2.85%), all in the grass and lawn tint, where the noise's pattern changed as decided. Roads, pavements, buildings and facades are unchanged.
+  - Screenshots on this machine's Intel GPU at 3,000 and 20,000 km (the squares are gone), and at the edge by day and night.
+- **Not checked:** the 3080 Ti, a phone, multiplayer near the edge, and why a spot far out takes longer to settle in a headless page (120 s at 20,000 km, 13 s at 3,000).
+
 ## v22.3 — Lesson 5, *Short circuit*, and the callsign
 
 Protocol 49 (the short's panel and result, the callsign, the Society on the steps); generator 35 is unchanged: the plaza's fence, cabinet and furniture are worked out from the spawn town's civic plaza. Builds on v22.2. The design is in `docs/COMBAT-DESIGN.md`, "Lesson 5" (decided 2026-12-20).

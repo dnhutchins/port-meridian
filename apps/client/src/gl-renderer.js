@@ -355,6 +355,9 @@ in float vHid;
 #endif
 float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y);}
+// (v22.4) the same noise repeating every per lattice cells: the world's noise period is NOISE_P units (10 km), and uCamXY
+// is the camera's position modulo it, so a noise of frequency f is given per = NOISE_P·f (a whole number for every one used)
+float vnp(float per,vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);vec2 a=mod(i,per),b=mod(i+1.0,per);return mix(mix(h2(a),h2(vec2(b.x,a.y)),f.x),mix(h2(vec2(a.x,b.y)),h2(b),f.x),f.y);}
 // textures.js hash(a,b,c), bit for bit, so far windows light up where the near ones do
 float hi3(highp int a,highp int b,highp int c){highp uint h=uint(a)*374761393u+uint(b)*668265263u+uint(c)*1442695041u;h=(h^(h>>13u))*1274126177u;h^=h>>16u;return float(h)*(1.0/4294967296.0);}
 // share of [x-w/2,x+w/2] covered by the pulse [a,b) repeating every 1: a box-filtered window edge
@@ -494,7 +497,7 @@ void main(){
     if(li<31 && ((uAnti>>li)&1)==1){
       vec2 wq=vP.xy+uCamXY;
       vec4 t2=texture(uTex,vec3(mat2(0.8,-0.6,0.6,0.8)*vUV*0.37+vec2(0.31,0.17),lay));
-      t.rgb=mix(t.rgb,t2.rgb,(li==uGrassL?0.3:0.18)+(li==uGrassL?0.45:0.25)*vn(wq*0.011));
+      t.rgb=mix(t.rgb,t2.rgb,(li==uGrassL?0.3:0.18)+(li==uGrassL?0.45:0.25)*vnp(1100.0,wq*0.011));
       // (v21.13) near detail: the layer's detail layer (uDetL) at four times the frequency, turned, as grain over
       // it: its colour (mean 1, so the ground keeps its brightness) and its bump;
       // full at the camera, gone by 25 m
@@ -543,11 +546,11 @@ void main(){
     if(li==uGrassL){
       wetK=0.3;
       vec2 wq=vP.xy+uCamXY;
-      float n1=vn(wq*0.0022)*0.65+vn(wq*0.009)*0.35, n2=vn(wq*0.031+7.3);
+      float n1=vnp(220.0,wq*0.0022)*0.65+vnp(900.0,wq*0.009)*0.35, n2=vnp(3100.0,wq*0.031+7.3);
       c*=mix(vec3(1.0),vec3(1.14,1.05,0.74),smoothstep(0.56,0.82,n1)*0.85);   // dry, sun-bleached
       c*=mix(vec3(1.0),vec3(0.82,0.98,0.80),smoothstep(0.44,0.18,n1)*0.8);    // lush and damp
       c*=mix(vec3(1.0),vec3(0.80,0.88,0.77),smoothstep(0.62,0.86,n2)*0.5);    // clover/shade clumps
-      float dn=vn(wq*0.0065+3.1)*0.62+vn(wq*0.045)*0.38, dm=smoothstep(0.72,0.8,dn);
+      float dn=vnp(650.0,wq*0.0065+3.1)*0.62+vnp(4500.0,wq*0.045)*0.38, dm=smoothstep(0.72,0.8,dn);
       if(dm>0.0){ vec4 td=texture(uTex,vec3(vUV*1.3,float(uDirtL))); c=mix(c,vec3(0.60,0.51,0.38)*td.rgb*2.2,dm*0.85); }   // worn earth
     }
     if(mode==2 && t.a<0.5) discard;
@@ -571,17 +574,17 @@ void main(){
   else if(mat==2){ gloss=max(gloss,0.86); refl=0.36; }
   else if(mat==3){
     gloss=0.92; refl=0.72;
-    vec2 g=vec2(vn(wp*0.03+vec2(uTime*0.25,0.0))-vn(wp*0.03+vec2(uTime*0.25+0.37,0.0)),
-                vn(wp*0.045+vec2(0.0,uTime*0.3))-vn(wp*0.045+vec2(0.37,uTime*0.3)));
-    g+=vec2(vn(wp*0.13-uTime*0.6)-0.5, vn(wp*0.13+9.0+uTime*0.5)-0.5)*0.35;
+    vec2 g=vec2(vnp(3000.0,wp*0.03+vec2(uTime*0.25,0.0))-vnp(3000.0,wp*0.03+vec2(uTime*0.25+0.37,0.0)),
+                vnp(4500.0,wp*0.045+vec2(0.0,uTime*0.3))-vnp(4500.0,wp*0.045+vec2(0.37,uTime*0.3)));
+    g+=vec2(vnp(13000.0,wp*0.13-uTime*0.6)-0.5, vnp(13000.0,wp*0.13+9.0+uTime*0.5)-0.5)*0.35;
     N=normalize(Ns+vec3(g*1.2,0.0));
   }
   else if(mat==4){ gloss=max(gloss,0.6); refl=0.25; }
   else if(mat==7){   // open water (lakes, rivers): broad slow swell, fine ripples only up close
     float fade=1.0-smoothstep(700.0,4500.0,vD);
-    vec2 g=vec2(vn(wp*0.011+vec2(uTime*0.07,0.0))-vn(wp*0.011+vec2(uTime*0.07+0.37,0.0)),
-                vn(wp*0.016+vec2(0.0,uTime*0.09))-vn(wp*0.016+vec2(0.37,uTime*0.09)));
-    g+=vec2(vn(wp*0.07-uTime*0.35)-0.5, vn(wp*0.07+9.0+uTime*0.3)-0.5)*0.5*fade;
+    vec2 g=vec2(vnp(1100.0,wp*0.011+vec2(uTime*0.07,0.0))-vnp(1100.0,wp*0.011+vec2(uTime*0.07+0.37,0.0)),
+                vnp(1600.0,wp*0.016+vec2(0.0,uTime*0.09))-vnp(1600.0,wp*0.016+vec2(0.37,uTime*0.09)));
+    g+=vec2(vnp(7000.0,wp*0.07-uTime*0.35)-0.5, vnp(7000.0,wp*0.07+9.0+uTime*0.3)-0.5)*0.5*fade;
     N=normalize(Ns+vec3(g*mix(0.12,0.55,fade),0.0));
     gloss=0.9; refl=0.55;
   }
@@ -592,10 +595,10 @@ void main(){
     gloss=mix(gloss,max(gloss,0.72*wetK),w); refl=max(refl,0.3*w*wetK);
     N=normalize(mix(N,Ns,w*wetK*mix(0.55,1.0,smoothstep(150.0,700.0,vD))));   // water films over the fine surface detail
     if(up>0.5 && wetK>0.9){
-      float pn=vn(wp*0.0032)*0.72+vn(wp*0.011+3.7)*0.28, th=0.74-0.14*uWet.x;
+      float pn=vnp(320.0,wp*0.0032)*0.72+vnp(1100.0,wp*0.011+3.7)*0.28, th=0.74-0.14*uWet.x;
       float pm=smoothstep(th,th+0.05,pn)*up*smoothstep(0.15,0.5,uWet.x);
       if(pm>0.0){
-        vec2 rg=vec2(vn(wp*0.16+vec2(uTime*3.0,0.0))-0.5, vn(wp*0.16+vec2(5.0,-uTime*2.6))-0.5)*uWet.y*0.3*smoothstep(420.0,80.0,vD);
+        vec2 rg=vec2(vnp(16000.0,wp*0.16+vec2(uTime*3.0,0.0))-0.5, vnp(16000.0,wp*0.16+vec2(5.0,-uTime*2.6))-0.5)*uWet.y*0.3*smoothstep(420.0,80.0,vD);
         N=normalize(mix(N,normalize(Ns+vec3(rg,0.0)),pm)); gloss=mix(gloss,0.95,pm); refl=mix(refl,0.6,pm); c*=1.0-0.3*pm;
       }
     }
@@ -614,7 +617,7 @@ void main(){
   float sunlit=clamp(dif*lp/(amb+dif*lp+0.001)*1.6,0.0,1.0)*(1.0-shs*2.5);
   c*=mix(vec3(0.9,0.95,1.08),uSunCol,sunlit);
   // large-scale weathering/colour drift on upward surfaces breaks visible tiling
-  float mv=vn(wp*0.0016)*0.6+vn(wp*0.0061)*0.4;
+  float mv=vnp(160.0,wp*0.0016)*0.6+vnp(610.0,wp*0.0061)*0.4;
   c*=mix(1.0,0.84+0.32*mv,smoothstep(0.55,0.9,Ns.z)*(mode>0?1.0:0.5));
   // (v21.26) local lights: added to the night's light, so a wall facing a lamp is lit and its back isn't
   vec3 loc=vec3(0.0);
@@ -813,6 +816,10 @@ class VList {
   }
   ensure(k) { if (this.n + k > this.cap) this.alloc(Math.max(this.cap * 2, this.n + k)); }
 }
+
+// (v22.4) the shaders' noise period, in world units: the camera's position goes to them modulo it (worked out in 64 bits)
+export const NOISE_P = 100000;
+const wrapP = v => v - Math.floor(v / NOISE_P) * NOISE_P;
 
 export function createGLBackend(textureList) {
   const canvas = document.createElement('canvas');
@@ -1323,7 +1330,7 @@ export function createGLBackend(textureList) {
     gl.uniform3f(U.uFog, env.fog[0] / 255, env.fog[1] / 255, env.fog[2] / 255);
     gl.uniform2f(U.uFogRange, env.fogStart, env.fogEnd);
     gl.uniform3f(U.uWarm, 1.0, 214 / 255, 150 / 255);
-    gl.uniform2f(U.uYaw, f.cos, f.sin); gl.uniform2f(U.uProj, f.focal, f.center ?? f.horizon); gl.uniform2f(U.uPitch, f.pcos ?? 1, f.psin ?? 0); gl.uniform2f(U.uCamXY, f.x, f.y); { const wv = env.wave; if (wv) gl.uniform4f(U.uWave, wv[0], wv[1], wv[2], wv[3]); else gl.uniform4f(U.uWave, 0, 0, -1, 1); }
+    gl.uniform2f(U.uYaw, f.cos, f.sin); gl.uniform2f(U.uProj, f.focal, f.center ?? f.horizon); gl.uniform2f(U.uPitch, f.pcos ?? 1, f.psin ?? 0); gl.uniform2f(U.uCamXY, wrapP(f.x), wrapP(f.y)); { const wv = env.wave; if (wv) gl.uniform4f(U.uWave, wv[0] - f.x + wrapP(f.x), wv[1] - f.y + wrapP(f.y), wv[2], wv[3]); else gl.uniform4f(U.uWave, 0, 0, -1, 1); }
     gl.uniform3f(U.uSun, f.sun[0], f.sun[1], f.sun[2]); gl.uniform2f(U.uAmbDif, f.amb, f.dif); if (U.uPixL) gl.uniform1i(U.uPixL, f.pixelLight === false ? 0 : 1);
     gl.uniform3f(U.uSky, env.top[0] / 255, env.top[1] / 255, env.top[2] / 255); gl.uniform3f(U.uHor, env.hor[0] / 255, env.hor[1] / 255, env.hor[2] / 255);
     gl.uniform3f(U.uSunCol, f.sunCol[0], f.sunCol[1], f.sunCol[2]); gl.uniform1f(U.uTime, f.time % 1000); gl.uniform1f(U.uDetail, detail); gl.uniform1f(U.uGDet, groundDetail && detail > 0 ? 1 : 0); gl.uniform1f(U.uWDet, wallDetail && detail > 0 ? 1 : 0); gl.uniform1f(U.uWJnt, wallJoints ? 1 : 0);

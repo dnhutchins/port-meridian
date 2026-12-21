@@ -13,7 +13,10 @@ import { CITY_LAYOUT_SCALE, hashSeed, normalizeCitySeed } from './index.js';
 import { PARCELS, site, siteRect, frontFrom, farmExtras } from './parcels.js';
 import { genInterior, INTERIOR_KINDS, atExit, atTill, exitAt, exitOut } from './interiors.js';
 
-export const WORLD_LIMIT = 3e6;                       // ±300 km in each direction
+export const WORLD_LIMIT = 3e8;                       // ±30,000 km in each direction (v22.4; it was 300 km)
+export const EDGE_WARN = 500000;                      // (v22.4) the HUD warns from 50 km inside the edge
+// (v22.4) how far (x, y) is inside the edge, in units: the edge is a square, so the nearer side counts
+export const edgeDistance = (x, y) => WORLD_LIMIT - Math.max(Math.abs(x), Math.abs(y));
 const CITY_SCALE = CITY_LAYOUT_SCALE;
 export const SET_CELL = 30000;                        // one settlement per 3 km lattice cell
 const CHUNK = 4000;                            // countryside chunks are 400 m square
@@ -25,7 +28,7 @@ export const smooth01=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
 export const angleWrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 export function hash3(a,b,c){let h=(Math.imul(a|0,374761393)+Math.imul(b|0,668265263)+Math.imul(c|0,1442695041))|0;h=Math.imul(h^(h>>>13),1274126177);return((h^(h>>>16))>>>0)/4294967296;}
 export function inRect(x,y,r,pad=0){return x>=r.x-pad&&x<=r.x+r.w+pad&&y>=r.y-pad&&y<=r.y+r.h+pad;}
-export const hkey=(cx,cy)=>cx*4194304+cy;
+export const hkey=(cx,cy)=>cx*134217728+cy;   // (v22.4: unique within ±67 million cells; it was ±2 million, too few for 30,000 km)
 const rectsOverlap=(a,b,pad=0)=>a.x<b.x+b.w+pad&&a.x+a.w>b.x-pad&&a.y<b.y+b.h+pad&&a.y+a.h>b.y-pad;
 const rectDist=(r,x,y)=>Math.hypot(Math.max(r.x-x,0,x-(r.x+r.w)),Math.max(r.y-y,0,y-(r.y+r.h)));
 const FAR_RECT=()=>({x:-1e9,y:-1e9,w:0,h:0});
@@ -83,6 +86,17 @@ function seedOf(a,b=0,c=0){let h=Math.imul(SEED_NUM^0x6d2b79f5,0x85ebca6b)|0;for
 // unit numbers: type 0 settlement (i,j) · 1 highway east (i,j) · 2 highway south (i,j) · 3 chunk (cx,cy)
 const unitNum=(type,a,b)=>type*68719476736+(a+131072)*262144+(b+131072);
 const ID_SPAN=65536;   // local ids per unit (buildings, props, parked cars …): a metro cell needs more than a city's 8192
+// (v22.4) the base of a unit's ids, so every id stays an exact integer (under 2^53). A town's (type 0) is its number,
+// as ever; any other unit's number times ID_SPAN passed 2^53, so they are packed after the towns, each type in its own
+// range: countryside chunks (type 3) to ±76,000 cells, the rest to ±21,000 (the 30,000 km world needs ±75,000 and ±10,000)
+const T36=68719476736, ID_R=t=>t===3?76000:21000, ID_OFF=[0];
+for(let t=1;t<=9;t++)ID_OFF[t]=(ID_OFF[t-1]||0)+(t>1?(2*ID_R(t-1)+1)**2:0);
+export function idBase(num){
+  if(num<T36)return num;
+  const t=Math.floor(num/T36),r=num-t*T36,a=Math.floor(r/262144)-131072,b=r%262144-131072,R=ID_R(t);
+  if(Math.abs(a)>R||Math.abs(b)>R)throw new Error(`unit ${t}:${a}:${b} is outside the id range`);
+  return T36+ID_OFF[t]+(a+R)*(2*R+1)+(b+R);
+}
 
 const SEED_ADJ=['amber','brisk','copper','dusky','emerald','foggy','golden','hazy','indigo','jade','keen','lunar','misty','neon','olive','rusty','salty','tidal','velvet','windy','quiet','bright','silver','crimson'];
 const SEED_NOUN=['harbor','falcon','ferry','lantern','marina','orchid','pier','quarry','raven','signal','tower','umbra','viaduct','wharf','yonder','zephyr','beacon','canal','delta','ember','summit','alley','bridge','comet'];
@@ -2156,7 +2170,7 @@ function overlapsBuilding(x,y,w,h,pad=22){
 // outside the unit being generated (a building must sit wholly inside its unit)
 function xOutside(x,y,w,h){const B=UNIT.box;return x<B.x+20||y<B.y+20||x+w>B.x+B.w-20||y+h>B.y+B.h-20;}
 function addBuilding(b){
-  b.id=UNIT.num*ID_SPAN+buildings.length;
+  b.id=idBase(UNIT.num)*ID_SPAN+buildings.length;
   b.H=b.H||Math.max(42,b.levels*(b.kind==='tower'?38:29));
   b.g00=terrainHeight(b.x,b.y);b.g10=terrainHeight(b.x+b.w,b.y);b.g11=terrainHeight(b.x+b.w,b.y+b.h);b.g01=terrainHeight(b.x,b.y+b.h);
   b.base=Math.max(b.g00,b.g10,b.g11,b.g01);b.top=b.base+b.H;
@@ -2649,7 +2663,7 @@ function addVehicle(type,x,y,a=0,color=null){
 }
 // Parked cars belong to a unit: every side knows where they are from the seed. They become
 // real vehicles (dormant until touched) when the unit loads.
-function parkCar(type,x,y,a,color,extra){const c={pk:UNIT.num*ID_SPAN+PARKED.length,type,x,y,a,color:color||TYPES[type].color,...extra};PARKED.push(c);return c;}
+function parkCar(type,x,y,a,color,extra){const c={pk:idBase(UNIT.num)*ID_SPAN+PARKED.length,type,x,y,a,color:color||TYPES[type].color,...extra};PARKED.push(c);return c;}
 function vehCircles(v){
   const s=TYPES[v.type];if(AIR.has(v.type))return[{x:v.x,y:v.y,r:AIR_SPEC[v.type].r}];
   const r=s.width*.55,n=Math.max(1,Math.round(s.length/(s.width*1.1))),span=s.length/2-r,out=[];
@@ -2692,7 +2706,7 @@ function seedParked(S){
     // you stand at the driver's door; nothing else parked within reach, so E gets you your own car
     const sx=st.x+(nb.x-st.x)*.8,sy=st.y+(nb.y-st.y)*.8;
     for(let i=PARKED.length-1;i>=0;i--)if(Math.hypot(PARKED[i].x-st.x,PARKED[i].y-st.y)<20||Math.hypot(PARKED[i].x-sx,PARKED[i].y-sy)<75)PARKED.splice(i,1);
-    PARKED.forEach((c,k)=>c.pk=UNIT.num*ID_SPAN+k);
+    PARKED.forEach((c,k)=>c.pk=idBase(UNIT.num)*ID_SPAN+k);
     const car=parkCar('sport',st.x,st.y,st.a,'#e36a50',{spawn:true});SPAWN.pk=car.pk;
     SPAWN.x=sx;SPAWN.y=sy;SPAWN.a=Math.atan2(st.y-sy,st.x-sx);   // facing your car
   }else if(S.spawn){
@@ -2701,7 +2715,7 @@ function seedParked(S){
     const sh=halfAt(r,sp.s);SPAWN.x=p.x-p.ty*(sh+14);SPAWN.y=p.y+p.tx*(sh+14);SPAWN.a=Math.atan2(p.ty,p.tx);
     const s2=clamp(sp.s+60,0,r.len),q=sampleRoad(r,s2),ko=halfAt(r,s2)-TYPES.sport.width/2-3,cx=q.x-q.ty*ko,cy=q.y+q.tx*ko;
     for(let i=PARKED.length-1;i>=0;i--)if(Math.hypot(PARKED[i].x-cx,PARKED[i].y-cy)<80)PARKED.splice(i,1);
-    PARKED.forEach((c,k)=>c.pk=UNIT.num*ID_SPAN+k);
+    PARKED.forEach((c,k)=>c.pk=idBase(UNIT.num)*ID_SPAN+k);
     const car=parkCar('sport',cx,cy,Math.atan2(q.ty,q.tx),'#e36a50',{spawn:true});SPAWN.pk=car.pk;
   }
 }
@@ -3159,7 +3173,7 @@ function* buildLanes(S){
 // to the server and to every browser. Only knock-overs travel over the network.
 const PCELL=200;
 function gridProp(G,p){const key=hkey(Math.floor(p.x/PCELL),Math.floor(p.y/PCELL));let l=G.get(key);if(!l)G.set(key,l=[]);l.push(p);}
-function addProp(k,x,y,a,extra){if(PROPS.length>=ID_SPAN-1)return null;const p={id:UNIT.num*ID_SPAN+PROPS.length,k,x,y,a:a||0,...extra};PROPS.push(p);gridProp(PGRID,p);return p;}
+function addProp(k,x,y,a,extra){if(PROPS.length>=ID_SPAN-1)return null;const p={id:idBase(UNIT.num)*ID_SPAN+PROPS.length,k,x,y,a:a||0,...extra};PROPS.push(p);gridProp(PGRID,p);return p;}
 function propsNear(x,y,r,fn){const g0=Math.floor((x-r)/PCELL),g1=Math.floor((x+r)/PCELL),h0=Math.floor((y-r)/PCELL),h1=Math.floor((y+r)/PCELL);for(let gx=g0;gx<=g1;gx++)for(let gy=h0;gy<=h1;gy++){const l=PGRID.get(hkey(gx,gy));if(l)for(const q of l)fn(q);}}
 function propFree(x,y,d){let ok=true;propsNear(x,y,d,q=>{if(ok&&Math.abs(q.x-x)<d&&Math.abs(q.y-y)<d)ok=false;});return ok;}
 const AREA_PROPS={   // [kind, weight] picked at each kerb slot; leftover weight = empty slot
