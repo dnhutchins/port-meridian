@@ -201,3 +201,10 @@ The link comes up and the meter shows a second carrier: the lit pair from 2.1 ("
 2. **The fight's site:** the exchange's forecourt fenced off (as above), a fight inside the exchange (a new indoor grid), or a lot beside it?
 3. **The far panel:** the splice, patch and meter as above, or an OTDR trace (find the cut by its distance) instead of the splice?
 4. **The chapter's end:** the second carrier and Harold's call as above, or only Baud's thanks and the chapter 3 card?
+
+### Decisions (2026-12-21)
+
+- You drive yourself. The marker is on the city's gate, then on the exchange.
+- The fight is in the far exchange's forecourt, fenced by the operator: four guards, a drone and a jammer.
+- The far panel is the splice, then the patch, then the meter, which reads exactly 2.2's launch minus loss.
+- The ending: the second carrier, Baud's line, Harold's call, then the chapter 3 card. Only a clue; the plot stays hidden.
