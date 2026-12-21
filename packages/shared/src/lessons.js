@@ -158,8 +158,11 @@ export function lessonSites() {
   if (civic) civic.address = addressOf(civic.cx, C.y + C.h + 40);
   const steps = hall ? personAt(hall) : null;
   const joule = civic && pickFrom(houses, b => b !== farad && b !== henry && far(b, civic.cx, civic.cy, 1000, 9000)) || houses.find(b => b !== farad && b !== henry) || null;
+  // (v22.5) chapter 2: the telephone exchange (world.js exchangeSite); Baud waits a step out from its door
+  const XB = W.exchangeSite(), exchange = XB ? { ...personAt(XB), address: addressOf(XB.x + XB.w / 2, XB.y + XB.h / 2) } : null;
+  if (exchange) exchange.meet = { x: exchange.x, y: exchange.y, a: exchange.a };
   SITES = {
-    seed, substation: sub,
+    seed, substation: sub, exchange,
     raid, plant, civic, steps: steps && { ...steps, meet: { x: steps.x, y: steps.y, a: steps.a } },
     joule: joule ? { ...personAt(joule), address: addressOf(joule.x + joule.w / 2, joule.y + joule.h / 2) } : null, henry: henry ? { ...personAt(henry), address: addressOf(henry.x + henry.w / 2, henry.y + henry.h / 2) } : null,
     farad: farad ? { ...personAt(farad), address: addressOf(farad.x + farad.w / 2, farad.y + farad.h / 2) } : null,
@@ -380,4 +383,35 @@ export function cableDistance(x, y) {
     const d = Math.hypot(a.x + dx * t - x, a.y + dy * t - y); if (d < best) best = d;
   }
   return best;
+}
+
+// ---- (v22.5) chapter 2, lesson 2.1, *Splice*: the exchange's end of the cut fiber. The near end's strands are in the
+// standard colour order; the far side's tube was re-terminated, so its 12 strands sit in another order. Join each of
+// the first six near strands to the far strand of its own colour; on the splicer the far core sits off the near one
+// by (dx, dy) steps, and a fusion's loss grows with what is left of that offset. Losses are in hundredths of a dB.
+export const FIBER_COLOURS = [['BLUE', '#2f6fe0'], ['ORANGE', '#f08a24'], ['GREEN', '#2fae4f'], ['BROWN', '#8a5a32'], ['SLATE', '#7d8a96'], ['WHITE', '#eef1f3'],
+  ['RED', '#e03a3a'], ['BLACK', '#1c1c1c'], ['YELLOW', '#f2d23a'], ['VIOLET', '#8e4fd6'], ['ROSE', '#f2a0b8'], ['AQUA', '#3fd8d8']];
+export const SPLICE_N = 6, SPLICE_LIMIT = 7, SPLICE_STEP = 3, SPLICE_REACH = 4;   // six strands; at most 0.07 dB a splice; 0.03 dB per square step
+export function splicePuzzle(seed, key = 'splice') {
+  const r = rngOf(seed, key + '|tray-v1'), far = [...FIBER_COLOURS.keys()];
+  do { for (let i = far.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [far[i], far[j]] = [far[j], far[i]]; } }
+  while (far.slice(0, SPLICE_N).filter((c, k) => c === k).length > 1);   // (re-terminated: hardly any strand in its own place)
+  const off = [], base = [];
+  for (let i = 0; i < SPLICE_N; i++) {
+    let dx, dy; do { dx = Math.floor(r() * 7) - 3; dy = Math.floor(r() * 7) - 3; } while (Math.abs(dx) + Math.abs(dy) < 2);
+    off.push([dx, dy]); base.push(2 + Math.floor(r() * 3));
+  }
+  return { far, off, base, limit: SPLICE_LIMIT };
+}
+// a fusion's loss (hundredths of a dB) for near strand i with the far core moved by (ax, ay)
+export const spliceLoss = (P, i, ax, ay) => { const ex = P.off[i][0] + ax, ey = P.off[i][1] + ay; return P.base[i] + SPLICE_STEP * (ex * ex + ey * ey); };
+// the answer: for each near strand, [the far strand's place in the far tube, ax, ay]
+export function spliceCheck(P, a) {
+  if (!Array.isArray(a) || a.length !== SPLICE_N * 3 || !a.every(Number.isInteger)) return false;
+  for (let i = 0; i < SPLICE_N; i++) {
+    const f = a[i * 3], ax = a[i * 3 + 1], ay = a[i * 3 + 2];
+    if (f < 0 || f >= P.far.length || P.far[f] !== i || Math.abs(ax) > SPLICE_REACH || Math.abs(ay) > SPLICE_REACH) return false;
+    if (spliceLoss(P, i, ax, ay) > P.limit) return false;
+  }
+  return true;
 }

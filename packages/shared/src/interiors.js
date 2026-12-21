@@ -370,8 +370,9 @@ function officeProgram(B, R0, civic, feature = null) {
   decorate(B, O, 3);
   for (let x = 40; x < L - 20; x += 90) B.lights.push({ x, y: strip + (D - strip) / 2, r: 80 });
   if (feature === 'relay') installUtilityCloset(B);
+  else if (feature === 'exchange') installUtilityCloset(B, true);   // (v22.5) the telephone exchange's carrier room
 }
-function installUtilityCloset(B) {
+function installUtilityCloset(B, carrier = false) {
   // Use one of the small, enclosed private rooms along the back of the office.
   // The room already has walls and a doorway, so converting it creates a real
   // walk-in service closet without inventing a second interior layout.
@@ -406,6 +407,19 @@ function installUtilityCloset(B) {
   const cabW = Math.min(22, R.w - 14), cabH = 11;
   if (cabW < 14 || R.h < 28) return null;
   const cabX = R.x + (R.w - cabW) / 2, cabY = R.y + 4;
+  if (carrier) {
+    // (v22.5) a carrier rack: a tall open frame of patch panels with green link lights, the cut cable coming in through
+    // the floor beside it in a yellow duct, and the splice tray's shelf at waist height
+    B.add(cabX, cabY, cabW, cabH, 0, 42, '#2b2f36');
+    for (let z = 6; z < 38; z += 6) B.add(cabX + 1.5, cabY + cabH - .7, cabW - 3, .7, z, z + 3.6, '#171a1f', { solid: false });
+    for (let z = 8; z < 38; z += 12) B.add(cabX + 3, cabY + cabH - .4, cabW - 6, .4, z, z + .8, '#2f8a4c', { solid: false, glow: '#46e27a' });
+    B.add(cabX + 2, cabY + cabH - .3, cabW - 4, 3.5, 14, 15.2, '#8d969c', { solid: false });   // the splice tray's shelf
+    B.add(cabX - 4, cabY + 1, 3, 3, 0, 42, '#d8b43a', { solid: false });                       // the duct the cut cable comes up
+    const interaction = { x: cabX + cabW / 2, y: cabY + cabH + 8 };
+    B.lights.push({ x: interaction.x, y: interaction.y, r: 58 });
+    B.utilityCloset = { x: R.x, y: R.y, w: R.w, h: R.h, cabinet: { x: cabX, y: cabY, w: cabW, h: cabH, z0: 0, z1: 42 }, interaction, carrier: true };
+    return B.utilityCloset;
+  }
   B.add(cabX, cabY, cabW, cabH, 0, 34, '#29383e');
   B.add(cabX + 1.5, cabY + cabH - .8, cabW - 3, .8, 8, 30, '#101c21', { solid: false });
   B.add(cabX + 4, cabY + cabH - .45, cabW - 8, .5, 23, 27, '#b84c45', { solid: false, glow: '#f05a52' });

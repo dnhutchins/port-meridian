@@ -78,3 +78,14 @@ Like chapter 1, one lesson per release:
 2. **Panels:** all three: the splice tray (2.1), the budget with polarity (2.2), the far end (2.3).
 3. **The far exchange:** held by the operator, with a fight.
 4. **The next city:** the nearest city outside Port Meridian's metro, by road.
+
+## As built (v22.5): chapters, Harold's call, Baud, lesson 2.1
+
+- **Chapters:** `chapter` on a mission (none: chapter 1), `CHAPTERS` and `chapterOf` in campaign.js; the summary carries `chapter` and `chapterName`. The journal's first row is "CHAPTER n · NAME", and moving into a new chapter shows its title card (`seenChapter` in game.js).
+- **Missions:** `short-done` is no longer open: Harold calls 40 s after the ceremony (`harold-call-6`), then `exchange` (meet Baud, `meetAt: 'exchange'`, `baud-splice`) → `splice` (console `splice`; flag `near-spliced`) → `splice-done` (the open stub for lesson 2.2).
+- **The exchange:** `exchangeSite()` in world.js, picked like `relaySite` among the spawn town's offices (never the relay's). Its inside gets a carrier rack in a back room (`installUtilityCloset(B, true)`: `utilityCloset.carrier`). That changes one building's interior, so it is **generator 37** (the design expected none). `lessonSites().exchange` has its door, address and `meet`.
+- **The splice tray:** `splicePuzzle`, `spliceLoss`, `spliceCheck` in lessons.js. The far tube's 12 strands are shuffled (at most one of the first six in its own place). Each of six splices has a seeded core offset (dx, dy) of 2 to 6 steps in all, and a base loss of 0.02 to 0.04 dB. A splice's loss is base + 0.03 dB × the remaining offset squared; the limit is **0.07 dB** (the design said 0.1), so one step off on one axis passes and a step off both ways fails. The answer is [far strand, ax, ay] per strand; the sim checks it at the rack (`spliceSolve`, `consoleNear` returning 'splice').
+- **The panel** (`drawSplicePanel`, `spliceAct`, `SPL` in game.js): strands with ◀ ▶, the far tube by place, the splicer's X and Y views, and FUSE. Keys: ↑ ↓ strand, ◀ ▶ partner, Enter to the splicer; there arrows move the core and Enter fuses. A wrong colour sends you back to the strands. Pointer: rows, arrows, the views (upper half up, lower down), FUSE.
+- **Protocol 50:** the `splice` console and the summary's chapter.
+- **The clue:** Baud's last line mentions a lit pair in the rack that is neither the Society's nor the city's. Nothing else yet.
+- **Checked:** `fiber.test.mjs` (4 tests): the exchange in four seeds, the puzzle over 400 seeds, the whole lesson in the sim, and the relay unchanged. `campaign.test` holds every mission's `next` to exist, with only the last open. A headless page on this machine's Intel GPU ran 16 checks, all passed. That run found a real bug, now fixed: after a wrong colour the arrows still moved the core.
