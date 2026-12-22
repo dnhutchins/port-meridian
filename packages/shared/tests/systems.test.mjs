@@ -4,7 +4,7 @@ import * as W from '../src/world.js';
 import { createSim } from '../src/sim.js';
 import { createCampaign, completeMission, grantLease, campaignSummary, MISSIONS, chapterOf } from '../src/campaign.js';
 import { lessonSites, resetLessonSites } from '../src/lessons.js';
-import { addressPuzzle, addressCheck, addressSolve, ADDR_SITES, subnetSize, usableOf, prefixFor } from '../src/systems.js';
+import { addressPuzzle, addressCheck, addressSolve, ADDR_SITES, subnetSize, usableOf, prefixFor, routePuzzle, routeCheck, routeText, holds, bestRoute, netOf, ip, ipText } from '../src/systems.js';
 
 // v22.8: chapter 3, lesson 3.1, Address. One /24 with the city's old /27 still in it; four sites to give subnets and
 // gateways. Any plan that keeps the rules passes; a wrong one is explained without the answer.
@@ -73,10 +73,62 @@ test('lesson 3.1: Harold calls, Shannon at the exchange, wrong plans explained, 
   assert.equal(sim.campaign.mission, 'address');
   P.ix = R.x + 200; assert.equal(sim.consoleSolve(1, 'address', A), false, 'only at the rack'); P.ix = R.x;
   assert.equal(sim.consoleSolve(1, 'address', A), true);
-  st = sim.statusFor(1); assert.equal(st.campaign.mission, 'address-done'); assert.equal(st.campaign.open, true);
+  st = sim.statusFor(1); assert.equal(st.campaign.mission, 'address-done'); assert.equal(st.campaign.open, false, '(v22.13) lesson 3.2 follows');
   assert.ok(sim.campaign.flags.includes('addressed')); assert.match(last(out, 'toast').text, /NETWORK UP/);
   sim.interact(1); assert.match(last(out, 'toast').text, /addressed/);
   assert.equal(JSON.stringify(campaignSummary(sim.campaign)).includes('plot'), false);
   assert.equal(JSON.stringify(st).includes('meridian-research-annex'), false);
-  assert.equal(MISSIONS['address-done'].chapter, 3);
+  assert.equal(MISSIONS['route-done'].chapter, 3);
+});
+
+// v22.13: lesson 3.2, Route
+test('the routes: 400 seeds, the longest match decides, a shorter one tempts, only the default goes on to ANNEX', () => {
+  assert.ok(holds({ net: ip(172, 20, 96, 0), p: 19 }, ip(172, 20, 113, 7)), 'Shannon\'s example'); assert.equal(ipText(ip(255, 0, 128, 1)), '255.0.128.1'); assert.equal(netOf(ip(255, 255, 255, 255), 0), 0);
+  const places = new Set();
+  for (let k = 0; k < 400; k++) {
+    const s = 'route-' + k, P = routePuzzle(s); assert.deepEqual(routePuzzle(s), P, 'the same each time'); assert.equal(P.hops.length, 4);
+    P.hops.forEach((h, i) => {
+      const v = P[h.seek], ok = h.routes.map((r, j) => holds(r, v) ? j : -1).filter(j => j >= 0);
+      assert.ok(h.routes.length >= 5 && h.routes.length <= 6); assert.equal(new Set(h.routes.map(routeText)).size, h.routes.length, `${s}: no route twice`);
+      for (const r of h.routes) assert.equal(netOf(r.net, r.p), r.net, 'a real network');
+      assert.equal(h.right, bestRoute(h.routes, v)); assert.equal(ok.length, i < 3 ? 3 : 1, `${s} hop ${i}`);
+      if (i < 3) {
+        const R = h.routes[h.right]; places.add(h.right); assert.ok(R.p >= 18); assert.notEqual((R.net >>> 8) & 255, (v >>> 8) & 255, 'it doesn\'t look like the address');
+        assert.ok(ok.filter(j => j !== h.right).every(j => h.routes[j].via !== R.via), 'a shorter match goes somewhere else'); assert.ok(h.routes.some(r => r.p === 16 && holds(r, v)));
+      } else assert.equal(h.routes[h.right].via, 'ANNEX');
+    });
+    const A = P.hops.map(h => h.right); assert.deepEqual(routeCheck(P, A), { ok: true });
+    for (let i = 0; i < 4; i++) P.hops[i].routes.forEach((r, j) => { if (j === A[i]) return; const B = A.slice(); B[i] = j; assert.deepEqual(routeCheck(P, B), { ok: false, why: holds(r, P[P.hops[i].seek]) ? 'short' : 'miss', hop: i }); });
+    for (const bad of [null, 'x', [], A.slice(1), [...A, 0], [-1, 0, 0, 0], [99, 0, 0, 0], [.5, 0, 0, 0]]) assert.equal(routeCheck(P, bad), null);
+  }
+  assert.ok(places.size > 1, 'not always the same row');
+});
+
+test('lesson 3.2: Shannon at the exchange, a wrong trail explained, the call, and the switching centre marked', () => {
+  const { sim, P, out } = game('address-done'), S = lessonSites(), X = S.exchange, D = S.switch;
+  const b = W.buildings.find(q => q.id === D.buildingId); assert.equal(W.interiorKindOf(b), 'warehouse'); assert.ok(b._u.spawn); assert.ok(D.address);
+  run(sim, .1); let st = sim.statusFor(1); assert.equal(st.campaign.open, false); assert.ok(st.campaign.brief.includes(X.address));
+  put(P, X.meet, 4); run(sim, 3); st = sim.statusFor(1); assert.equal(st.scene?.who, 'shannon'); talkThrough(sim); st = sim.statusFor(1);
+  assert.equal(st.campaign.mission, 'route'); assert.equal(st.campaign.target.buildingId, X.buildingId);
+  const e = W.exchangeSite(), R = W.interiorFor(e).utilityCloset.interaction; put(P, W.doorPost(e)); sim.interact(1); P.ix = R.x; P.iy = R.y; sim.interact(1);
+  const m = last(out, 'console'); assert.equal(m.id, 'route'); const Z = routePuzzle(m.seed), A = Z.hops.map(h => h.right), why = () => last(out, 'console-result').text;
+  const B = A.slice(); B[1] = Z.hops[1].routes.findIndex(r => r.p === 16 && holds(r, Z.src)); assert.equal(sim.consoleSolve(1, 'route', B), false); assert.match(why(), /SHORTER MATCH/); assert.ok(why().includes(Z.hops[1].name));
+  const C = A.slice(); C[3] = 1; assert.equal(sim.consoleSolve(1, 'route', C), false); assert.match(why(), /NO MATCH · At far-1/);
+  assert.equal(sim.consoleSolve(1, 'route', 'x'), false); assert.match(why(), /INCOMPLETE/); assert.equal(sim.campaign.mission, 'route');
+  assert.equal(sim.consoleSolve(1, 'route', A), true); assert.ok(sim.campaign.flags.includes('carrier-traced')); assert.match(last(out, 'toast').text, /ANNEX/); assert.equal(sim.campaign.mission, 'traced');
+  sim.interact(1); assert.match(last(out, 'toast').text, /traced/);
+  put(P, X.meet, 60); run(sim, 9); st = sim.statusFor(1); assert.equal(st.scene?.who, 'shannon-radio'); assert.ok(st.scene.text.includes(D.address), 'the warehouse named');
+  talkThrough(sim); st = sim.statusFor(1); assert.equal(st.campaign.mission, 'route-done'); assert.equal(st.campaign.open, true);
+  assert.deepEqual([st.campaign.target.x, st.campaign.target.y, st.campaign.target.buildingId], [Math.round(D.x), Math.round(D.y), b.id]); assert.ok(st.campaign.brief.includes(D.address));
+  const said = JSON.stringify([st, out.filter(([, q]) => q.t === 'toast')]); assert.ok(!/\{\w+\}/.test(said), 'every name filled in'); for (const secret of ['plot', 'meridian-research-annex', 'outputMw']) assert.ok(!said.includes(secret), secret);
+});
+
+test('the switching centre: a large warehouse in the industrial district, the same however the world was streamed', () => {
+  for (const seed of ['harbor-falcon-42', 'salt-wren-71', 'cobalt-lynx-88']) {
+    W.buildWorld(seed, { render: false }); resetLessonSites(); const S = lessonSites(), D = S.switch, b = W.buildings.find(q => q.id === D.buildingId);
+    assert.ok(Math.max(b.w, b.h) >= 160 && Math.min(b.w, b.h) >= 120, seed); assert.equal(W.areaKind(b.x + b.w / 2, b.y + b.h / 2), 'industrial'); assert.ok(W.doorsOf(b).length);
+    for (const L of [S.raid, S.plant, S.substation]) assert.ok(!L || b.x >= L.x + L.w || b.x + b.w <= L.x || b.y >= L.y + L.h || b.y + b.h <= L.y, 'not in another lesson\'s yard');
+    W.buildWorld(seed, { render: false }); W.ensureAround([{ x: 40000, y: 9000 }, { x: 600, y: 600 }], 4000); resetLessonSites(); assert.ok(W.buildings.some(q => !q._u.spawn), 'more than the spawn town');
+    assert.deepEqual(lessonSites().switch, D, `${seed}: streamed another way first`);
+  }
 });

@@ -1,5 +1,20 @@
 # Changelog
 
+## v22.13 — Route
+
+Chapter 3's second lesson (`docs/SYSTEMS-DESIGN.md`, "Lesson 3.2"). Generator 37 is unchanged.
+
+- **Lesson 3.2, Route.** Shannon is still outside the exchange and has the second carrier copied onto a spare port. At the rack's terminal you follow one packet's source back through three of the corporation's routers, then its destination on from the next city's. Each table has a default, a broad route and a narrower one that all hold the address, and near misses beside them; the longest prefix wins. The picked route's 32 bits are drawn over the address's, for you to compare.
+- **A wrong route misleads.** A shorter match takes you to a router that only sends you back where you came from. `back` steps out. A route that doesn't hold the address can't be followed.
+- **The switching centre.** The trail ends at a warehouse in Port Meridian's industrial district, worked out from the seed. Shannon calls with its street address and it is marked on the map; nothing happens there until lesson 3.3. The other way, the last router knows only a default, to a name with no address.
+- **The terminal** is split into the line (`terminal.js`), each lesson's commands (`terminal-address.js`, `terminal-route.js`) and the shared screen (`panels/terminal-screen.js`). The new panel cost what v22.12 promised: its module, one row in `consoles.js` and its mission.
+- **Checked:**
+  - Lint clean; 162 shared and 185 client tests pass, among them 400 seeds of the puzzle (one right answer each, every wrong one refused), the lesson run through in the sim, and the panel solved by keys alone and by taps alone. The smoke test passes on the built client.
+  - The whole lesson played in the page with the keyboard: the scene, a wrong route and `back`, the trail, the call, the marker and the journal.
+  - The ten older panels are the same to the pixel, and `world-sig` is unchanged. The world's drawing code wasn't touched, so the camera shots weren't retaken.
+  - On 24 seeds, every spawn town has at least 89 large warehouses with a door by a road.
+  - Not tried: a real phone, a real gamepad, and the Docker build.
+
 ## v22.12 — Panels
 
 The last release of the maintenance cycle (`docs/MAINTENANCE-PLAN.md`; the design is `docs/PANELS-DESIGN.md`). Generator 37 is unchanged, and saves load as before.

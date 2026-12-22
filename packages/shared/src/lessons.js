@@ -161,8 +161,17 @@ export function lessonSites() {
   // (v22.5) chapter 2: the telephone exchange (world.js exchangeSite); Baud waits a step out from its door
   const XB = W.exchangeSite(), exchange = XB ? { ...personAt(XB), address: addressOf(XB.x + XB.w / 2, XB.y + XB.h / 2) } : null;
   if (exchange) exchange.meet = { x: exchange.x, y: exchange.y, a: exchange.a };
+  // (v22.13) chapter 3: the corporation's switching centre, a large warehouse in the industrial district; one with an open
+  // lot beside it first (lesson 3.3's yard), never a lot a fight already uses, nor a building inside the plant's fence
+  const taken = [lots[0], RL, PL && PL.L].filter(Boolean), inLot = (b, L) => b.x < L.x + L.w && b.x + b.w > L.x && b.y < L.y + L.h && b.y + b.h > L.y;
+  const depots = spawnBuildings().filter(b => W.interiorKindOf(b) === 'warehouse' && b.model !== 'storage' && Math.max(b.w, b.h) >= 160 && Math.min(b.w, b.h) >= 120 && !taken.some(L => inLot(b, L)) && pavementBy(b.x + b.w / 2, b.y + b.h / 2)).sort((p, q) => p.id - q.id);
+  const works = depots.filter(b => W.areaKind(b.x + b.w / 2, b.y + b.h / 2) === 'industrial');
+  const open = spawnLots().filter(L => ['vacant', 'parking', 'yard'].includes(L.k) && !taken.includes(L) && L.w >= 200 && L.h >= 200 && L.w <= 700 && L.h <= 700);
+  const beside = b => open.some(L => Math.max(L.x - b.x - b.w, b.x - L.x - L.w, L.y - b.y - b.h, b.y - L.y - L.h) < 400);
+  const pickSwitch = rngOf(seed, 'switch-site'), best = [works.filter(beside), works, depots].find(a => a.length) || [];
+  const SB = best.length ? best[Math.floor(pickSwitch() * best.length)] : null;
   SITES = {
-    seed, substation: sub, exchange,
+    seed, substation: sub, exchange, switch: SB ? { ...personAt(SB), address: addressOf(SB.x + SB.w / 2, SB.y + SB.h / 2) } : null,
     raid, plant, civic, steps: steps && { ...steps, meet: { x: steps.x, y: steps.y, a: steps.a } },
     joule: joule ? { ...personAt(joule), address: addressOf(joule.x + joule.w / 2, joule.y + joule.h / 2) } : null, henry: henry ? { ...personAt(henry), address: addressOf(henry.x + henry.w / 2, henry.y + henry.h / 2) } : null,
     farad: farad ? { ...personAt(farad), address: addressOf(farad.x + farad.w / 2, farad.y + farad.h / 2) } : null,
