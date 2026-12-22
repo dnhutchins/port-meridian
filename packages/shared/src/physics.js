@@ -8,7 +8,6 @@ import {
 } from './world.js';
 
 export const STUNT_G = 185;          // gravity in world units/s² (arcade-floaty, ~1.9 g)
-export const PLANE_CEILING = 2500;   // 250 m: clear of the tallest towers (~170 m)
 import { WORLD_TO_METERS } from './index.js';
 import { interiorBlocked } from './interiors.js';
 export { WORLD_TO_METERS };

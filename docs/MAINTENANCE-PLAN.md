@@ -256,6 +256,15 @@ There is no client lockfile, because one made on glibc breaks on Alpine. Build o
 
 ---
 
+### As built (v22.11)
+
+- **Smoke test:** opens each panel through a new sim hook, `openConsole(id, which)`, which follows the sim's own path for that console. It completes the relay mission the real way: in through the door, E at the cabinet, then the solution from `relayPuzzleSolution` computed in node (the built page has no shared modules to import).
+- **Starting position:** you start facing your own car, so the walk turns round first.
+- **Run time:** about 1.5 minutes here with SwiftShader.
+- **Lint:** `npm run lint` covers `packages/shared`, `apps/client/src`, `apps/client/tests`, `apps/client/tests-browser` and `scripts`.
+- **Dead code:** with `no-unused-vars` on, ESLint still lists 16 unused locals outside `game.js` (in the shared world code and other client files). They're left alone: some sit in seeded generators, where removing a draw would change the world.
+- **Not done:** removing `MP.obj[2]` and `[3]`, which waits for the owner.
+
 ## v22.12: the panel registry and the first split
 
 ### 1. One module per lesson panel

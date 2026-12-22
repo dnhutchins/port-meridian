@@ -1464,6 +1464,7 @@ export function createSim(opts = {}) {
     setWeather(kind) { weatherFix = WEATHER_KINDS[kind] ? kind : null; weather = currentWeather(); setWetness(weather.wet); },
     addPlayer, removePlayer, queueCmds, tick, interact, bail, horn, callTow,
     consoleSolve, sceneChoose, get campaign() { return campaign; },
+    openConsole: (id, which) => { const P = players.get(id); if (P) openConsole(P, which); },   // (v22.11) the browser smoke test opens each panel
     combatAct, get fight() { return fight; }, startFight: (id, first = 'player') => { const P = players.get(id); if (P) startFight(P, first); },
     garage: (id, a) => { const P = players.get(id); if (P) garageAction(P, a || {}); },
     rail: (id, a) => railAction(id, a || {}),

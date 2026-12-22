@@ -1,100 +1,10 @@
-# Port Meridian v22.10
+# Port Meridian v22.11
 
 A procedurally generated open world in the browser with a cyberpunk blackout story: the grid is down, and you bring the power back plant by plant. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world. It is a solo game: your browser tab runs the whole world, and there is no game server.
 
-**v22.10 — Saves you can find again.** Opening the site without a link now brings back the city you last played, and its title button says **CONTINUE**, with your chapter and mission (NEW CITY sits beside it). A link to someone else's city still offers CONTINUE for yours. A save that this version can't read (say, after going back to an older version) is copied aside before anything can write over it, and you're told; a later version that knows it offers to put it back. The game also saves when you switch away from it on a phone, and says so once if the browser stops letting it save.
+**v22.11 — Checks.** Nothing changes in the game. Every pull request now also builds the client as it ships and plays it a little in a headless browser (start, walk, finish the first mission, open every lesson panel, close and CONTINUE), so a game that doesn't start can't pass. The build is repeatable (a committed lockfile, built on `node:22-slim`), nginx moves to the stable 1.30, unused code is gone, the project notes are split by subject, and `npm run bump` writes the version everywhere it lives.
 
-**v22.9 — Solo.** Multiplayer is gone: the game server, online play, chat, emotes and pings have been removed, and the page is one container. Nothing changes in the world or the story, and your solo saves load as before. **Q** now drops a pin on the map where you look (Q again clears it), and **T** skips the hour at once (still not during the blackout's night). The start screen has one PLAY button. If you ran the server, see the upgrade note: online cash, garages and progress don't come across.
-
-**v22.8 — Chapter 3, *Systems & Software*: lesson 3.1, *Address*.** Back from the next city, Harold calls on a closed channel and sends you to Shannon, a new Electron who ran the city's network until the corporation walked everyone out. The carrier rack now has a terminal: type commands, or pick each word from a list (which is how a pad or a phone does it). Carve the Society's block of 256 addresses into subnets for Harold's place, the exchange, the far cell and the link, keep clear of the city's old range that still sits in the middle, give each site its gateway, and commit. The network comes up, and the second carrier keeps talking beside it.
-
-**v22.7 — Lesson 2.3, *Far end*: chapter 2 ends.** Drive to the next city, where Baud waits at the edge of town. The operator has closed the street in front of its telephone exchange: barriers, vans, four guards, a drone and a jammer. Clear it, splice the far end, put the far receiver on the strand your transmitter lights, and bring the link up. The meter reads exactly what you worked out, and shows a second carrier that isn't yours. Chapter 3, *Systems & Software*, is next.
-
-**v22.6 — Lesson 2.2, *Budget*.** After the splice, Baud calls: the light has to reach the next city along the roads. Back at the carrier rack you add up the cable's loss, pick the one optic whose light arrives inside the far receiver's window (the weaker ones don't reach, the stronger ones blind it), and put transmit on the strand the far side's tag names by its place in the tube. The light goes out, and nothing comes back yet.
-
-**v22.5 — Chapter 2, *Data & Communications*: lesson 2.1, *Splice*.** The city has power but no voice: the corporation cut its fiber to the next city. After the callsign ceremony Harold calls and sends you to the telephone exchange, where Baud, a new Electron, teaches you what light in glass is. In the carrier rack's back room you splice the cut cable's near end: six strands, each to its own colour, every splice under 0.07 dB. The journal now shows the story's chapter.
-
-**v22.4 — A world as big as Minecraft's, with an edge you can see.** The world now runs 30,000 km from the middle in each direction, a hundred times farther than before, and the ground looks right all the way out (past about 1,500 km it used to break into squares). At the edge, a tall wall of faint blue stripes stands across the land, the HUD counts down the last 50 km, aircraft are turned back, and on foot or on wheels you stop. Countryside buildings that shared an id with another (17 round the spawn) now each have their own, so some farmhouses' insides are new.
-
-**v22.3 — Lesson 5, *Short circuit*, and your callsign.** The corporation has taken City Hall and ringed its plaza with a live fence fed from the civic line. Joule, a new Electron, teaches the deliberate short: at the fence's cabinet, put a shorting bar where the fault current (240 V over the resistance up to it) trips the fence's breaker and not the civic one. Too near the supply and City Hall goes dark and the guards come at you first; too far along and nothing trips. Then clear the plaza (three guards, two drones and the jammer). The civic feeder is locked in, so all five are, and the lease no longer matters. The whole Society meets you on City Hall's steps, and Harold gives you rank ARC and a callsign you choose from three.
-
-**v22.2 — Lesson 4, *Induction*.** Harold sends you to the town's plant, where Farad teaches induction at the gate. Inside, the guards have a jammer drone: within a few metres of it your arc caster won't fire, so short it with the Pulse or close in with the baton. Then set the plant transformer's taps without touching the live primary (a winding's volts are the primary's volts per turn times its turns) and close the core. You lock in the industrial feeder, become a CURRENT, and earn the induction coil, a trap that costs an opponent its next turn.
-
-**v22.1 — No browser bar on a phone.** On Android and iPad, tapping PLAY now fills the screen, and the drawer's first button brings fullscreen back after you switch apps. On an iPhone, where Safari won't let a page hide its bars, add the game to the home screen (Share → Add to Home Screen) and play from the icon: it opens with no bars at all. The start screen says so once.
-
-**v22.0 — Turn-based combat; lesson 3, *Load*.** After the first two lessons, Harold sends you to Henry, who arms you with an arc caster and a baton. Then comes the regional substation at the edge of town, guarded by the grid operator's security. Press E at its gate to breach it: the world holds still, the yard becomes a grid, and the fight goes in turns by initiative. Each turn you have two actions: move, strike from cover, or set overwatch. The view is raised and tilted, with everything above 3 m faded out and black fog where you can't see. Fights are non-lethal, and your tools run on charge you top up at lit street lamps. Win and the hut's switchgear is yours: divert the load, lock the transit line live, and earn the rank SPARK. Solo only for now.
-
-**v21.35 — A phone HUD that gets out of the way.** On a phone the screen is now mostly the city: a slim status line, the radar and just the buttons you need right now (USE, with what it will do; a handbrake and horn in a car; climb and dive in the air). Everything else, the radio, the status card, the journal, map, tow, emotes and chat, is in a drawer you pull out from the left edge. Push the stick to its rim to run, pinch the big map, and a controller hides the touch controls.
-
-**v21.34 — The controller does everything.** Every function now has a button on a gamepad, laid out like GTA V's controls: Y to get in and talk, RT and LT to drive, RB for the handbrake, D-pad up for the phone (the journal, with a QUICK page of the extras), Menu to pause and open the map. Dialogue choices, the lesson consoles, the big map and the pause and start screens all work from the pad, and the prompts name the pad's buttons once you pick it up.
-
-**v21.33 — The first lessons.** Harold now sends you to an address, where an Electron of the Society meets you at the door. Farad teaches *Continuity*: follow a buried cable from the town's substation along its marker posts, with your commlink humming louder over it, to a street cabinet, and find the broken link with a tester. Then Harold calls with a second address, where Ohm teaches *Resistance*: share the shops' loads between breakers so none overloads. Each lesson keeps one part of the city lit for good when the borrowed power runs out.
-
-**v21.32 — Harold's scene, tightened.** The blackout now starts at night and stays dark until the Society throws the switch. When Harold comes running, you stand still and the camera pulls back to show him crossing the street toward you, then closes in while you talk; traffic nearby pulls up and waits instead of running you down. The lights now come on in the pause after the radio answers, so the wave across the city plays with nothing on screen.
-
-**v21.31 — Light per pixel on the world.** Round things (lamp posts, poles, bins, barrels, pipes, bushes, domes) and hills are now lit per pixel from their own surface, as cars and people are: a pole shows a smooth roll of light instead of flat stripes, and hillsides lose their triangle edges. Walls, roofs, roads and boxes keep their crisp faces and look as before. The change is slight by design.
-
-**v21.30 — Knocked signals fall as they stood.** A traffic signal you hit now falls as what was standing: a mast-arm pole with its arm, name sign and hanging lights (the pole turns as it goes down so the arm lands flat beside it), a span-wire city's tall pole, or the small post. Before, every one turned into the small post the moment it was hit.
-
-**v21.29 — Street furniture kept on the graphics card.** Benches, bins, lamp posts, signal poles, fences, lot furniture, wrecked cars and the ground of car parks, plazas and fields are now built once and kept on the graphics card, instead of being rebuilt every frame, which frees some of the processor's time for each frame. The picture is the same; a lamp post's head now casts its shadow even when it is above the top of the screen. Something you knock over, or a fence you drive through, is drawn as before.
-
-**v21.28 — People.** Everyone in the world is now a smooth, jointed body: elbows, knees and shoulders bend instead of meeting as boxes, faces have eyes, brows, a nose, lips and ears, and the light falls across them per pixel. People dress differently: fitted tops with short or long sleeves, hoodies, long coats, skirts and dresses, and four kinds of hair; in the rain a hoodie's hood goes up. They walk, run, sit and fall exactly as before, and your own figure keeps its open jacket.
-
-**v21.27 — Sun shadows; street lights further out.** Near you, shadows now have their true shape: a building's shadow lies across cars, people and walls, and every car, person, lamp post and tree casts its own; beyond about 150 m the flat shadows carry on, as dark as before. Street lamps light the road further ahead and street furniture is drawn further out, so they no longer switch on close in front when driving.
-
-**v21.26 — Local lights; each town its own glow.** Street lamps, headlights and a tow truck's flashing bar now light the walls, cars and people near them, not only a painted disc on the ground, and rooms are lit by their ceiling lamps. In the blackout, dead lamps no longer lay pools of light. The haze over each town at night takes the colour of its large buildings' lights.
-
-**v21.25 — A shop behind every door.** In a row of shops, every shop's door now opens on its own shop, made from the door itself, side-street doors included; a store or mall with several doors has a doorway inside for each, so you can come in by one and leave by another. Long parked cars no longer reach into the bay behind, sidewalk joints run along the kerb and the back edge instead of down the walk, a cul-de-sac's turning circle no longer has a stray kerb at its mouth, and entrance steps and porches are solid: you walk up the steps and can't walk through a porch's glass.
-
-**v21.24 — Tower doors; no half windows under the eaves.** Towers get a glazed entrance porch where you go in, and low buildings no longer show half a row of windows cut off by the roof.
-
-**v21.23 — Brick, siding and grain on near walls.** Between the windows, near walls are drawn sharp: bricks at true size (7.6 cm courses, running bond, each brick its own shade, struck joints), siding with a dark line under each board, and fine grain on brick, siding and metal within 25 m. From a distance walls look as before.
-
-**v21.22 — No more window-frame plates.** Buildings drop any triangle with a hidden corner instead of drawing it as a plate across the screen, as some NVIDIA GPUs did after a drive. Billboard logos no longer show streaks where one colour lies over another.
-
-**v21.21 — Audit the building meshes as drawn.** `__pm.meshAudit()` replays the building shader's hiding per corner on what the GPU holds, and `objDebug` bit 256 drops any triangle with a hidden corner.
-
-**v21.20 — Redo a building mesh's GPU objects.** `__pm.meshRewire()` and `__pm.meshReload()` rebuild every building mesh's VAO, or upload its buffers again, to find which one a GPU driver got wrong.
-
-**v21.19 — Switches for the building shader.** `__pm.objDebug` switches parts of the building-mesh shader off, to find what some GPUs draw wrongly on window frames.
-
-**v21.18 — A closer look at bad building meshes.** `__pm.meshCheck()` now says what went wrong with a bad building mesh, and where.
-
-**v21.17 — The game keeps running out of focus.** Switching to another window or the developer console no longer pauses the game; only ESC does.
-
-**v21.16 — Clouds that stay in the sky.** The faint clear-sky clouds turned with the camera; they now stay put in the sky, behind buildings.
-
-**v21.15 — No more slivers from awnings; the seed box lets go.** Fixes grey sheets, pale streaks and floating shapes that could appear near shopfronts, pointing toward the middle of the screen, and a start menu that kept your keys in the seed box after Enter (no control, then a different city).
-
-**v21.14 — Window depth.** On the lowest floors of nearby buildings the windows are set into the walls, with reveals and sills, and towers' lowest floors have mullion fins. No gameplay changes.
-
-**v21.13 — Sharper ground.** Close to the camera, roads, pavements and lawns show fine grain (stones in the asphalt, pores in the paving, blades of grass) instead of going soft. No gameplay changes.
-
-**v21.12 — Headroom.** Headrests and drivers' heads no longer show through the roofs of the compact, the sport and the pickup: their seats sit lower, and the sport's recline. No gameplay changes.
-
-**v21.11 — Open bed and mirrors.** The pickup's bed is open, lined and ribbed, with humps over the wheels and a tailgate, and every vehicle has proper mirrors. Also fixes a slowdown from v21.10 that made vehicle models cost the GPU more than they should. No gameplay changes.
-
-**v21.10 — Textures and trucks.** The box truck and the tow truck are now models like the cars: a lofted cab with an opening door, a corrugated load box with a roll-up door and dual rear wheels, and a recovery deck in diamond plate with a boom, a wheel lift and a light bar that flashes on a call. Models can now use the game's own surface materials, with their bump and gloss. No gameplay changes.
-
-**v21.9 — Modern car bodies.** The five vehicle models are redesigned as smooth, curved bodies with windows that follow the roofline, cut wheel arches, wrap-round lamps and alloy wheels. Front wheels steer and the driver's door opens. Distant vehicles use a simpler version of each model, so the extra detail costs the GPU only where it can be seen. No gameplay changes.
-
-**v21.8 — Loaded vehicle models.** Five road vehicles are now drawn from model files (binary glTF, generated by a script in the repo) with smooth per-pixel lighting: round wheels that roll, rounded bodies, inset glass. The built-in drawing remains as the fallback. No gameplay changes.
-
-**v21.7 — Clean-up.** Pull requests are now checked automatically, the repo carries its own project notes (`CLAUDE.md`) and the plan for more detailed models (`docs/DETAIL-PLAN.md`), and the last pieces of the software renderer are gone. One visible change: at night only vehicles that are being driven have their lamps lit.
-
-**v21.6 — Trees and buildings on the GPU.** Tree cards and their shadows are drawn as instances, and buildings are kept as meshes in graphics memory instead of being drawn polygon by polygon every frame, so standing in town is much lighter on the CPU. No gameplay changes.
-
-**v21.5 — Far towns on the GPU.** Distant towns, their street lamps and streets, and the far land and highways are kept in graphics memory and sized and faded by the GPU, so flying is much lighter on the CPU. No gameplay changes.
-
-**v21.4 — The ground lives on the GPU.** Terrain and roads are built once and kept in graphics memory instead of being rewritten every frame, and the game now recovers when the graphics driver resets. No gameplay changes.
-
-**v21.3 — GPU projection.** A foundation release: polygons are now projected in the vertex shader instead of on the CPU, and the software renderer is removed (WebGL2 is required). No gameplay changes.
-
-**v21.2 — The Society of Watt.** Walk out of the relay office and a lineman named Harold runs up: the power isn't gone, it was diverted, and your closed circuit was the last one his Electrons needed. He talks, a radio says "switch now", and the city lights up in a wave from the office. It's borrowed power: a three-day lease (about 96 minutes of play) counted on the HUD. Online play is parked for now (solo only).
-
-**v21.1 — Neon Noir.** The look is turning cyberpunk: a terminal-style HUD with scanlines, a violet night, and neon-coloured lights and shop signs.
-
-**v21.0 — The Blackout.** The game is turning from a crime sandbox into a cyberpunk power-grid story. You start in a blacked-out Port Meridian, and the regional plant isn't broken: someone is diverting its power. Early missions bring the city back one feeder at a time, and each feeder switches services back on (the radio, workshops, fuel pumps, the trains). Version 21.0 is the baseplate: the grid, a data-driven mission list, the first mission with its hacking console, and the removal of the old crime-sandbox systems.
+Earlier releases, from v22.10 back, are in [`CHANGELOG.md`](CHANGELOG.md).
 
 ```bash
 # in a fresh folder with this package extracted
@@ -204,7 +114,7 @@ The **journal** shows your current mission, the grid's state, the access and gea
 - **The grid.** The city has five feeders: civic, residential, commerce, transit and industrial. Each is `dead`, on `emergency` power, or `live`. The HUD chip shows the city's state: BLACKOUT, EMERGENCY POWER, PARTIAL POWER, POWER RESTORED. A dark feeder means dark lamps, windows, shopfronts, signs and signals.
 - **What power gets you.** Civic power brings the radio back. Commerce power runs fuel pumps. Transit power runs the trains. Workshops (the mechanic's pad and the garage) work at half speed on emergency power and fully when live.
 - **Mission 1, DARK CITY.** Find the marked office in the spawn city, search the back rooms for the utility closet, press **E** at the cabinet and turn the couplers (click or Space) until the feed on the left reaches the output on the right. The city's civic feeder comes up on emergency power, and you earn the municipal-network access and a commlink.
-- **Mission 2, TRACE THE FEEDER** is a stub: the campaign continues from here. The missions are plain data in `packages/shared/src/campaign.js`, and the grid's tables are in `grid.js`.
+- **Then the Society of Watt.** A lineman called Harold sends you to the Electrons, who each teach one lesson at a street cabinet, a substation, the plant or City Hall, some behind a turn-based fight (chapter 1, *Electricity*). Chapter 2, *Data & Communications*, splices the fiber to the next city; chapter 3, *Systems & Software*, has begun at the exchange's terminal. The missions are plain data in `packages/shared/src/campaign.js`, and the grid's tables are in `grid.js`.
 - **Progress** lives in your browser, per seed. The truth about where the power is going (`plot`) is kept out of everything the journal and HUD are given.
 
 ### Still here
@@ -229,7 +139,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_CLIENT_IMAGE` | `port-meridian-client:v22.10` | Local image tag |
+| `PM_CLIENT_IMAGE` | `port-meridian-client:v22.11` | Local image tag |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | The container is `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` | `8080` | The client's port (host mode listens on it directly) |
@@ -259,6 +169,7 @@ An `.env.docker` from an older release still works: the old server's settings (`
 - **From 20.1 to 20.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `42` (a new aircraft, and vehicle speeds in snapshots are now whole units/s): client and server must both be 20.2. Nothing to clear.
 - **From 20.2 to 20.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only (smooth camera in flight); protocol still `42`. Nothing to clear.
 - **From 21.34 to 21.35:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged.
+- **From 22.10 to 22.11:** extract into a fresh folder, copy `.env.docker` (and music), build, run. The image now builds on `node:22-slim` from a committed lockfile and serves with nginx 1.30, so the first build downloads new base images. Nothing in the game changed; saves load as before. Generator `37` is unchanged.
 - **From 22.9 to 22.10:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before. The first time you open the site without a link, it picks the saved city with the most missions done (it hasn't recorded which one you played last yet). Generator `37` is unchanged.
 - **From 22.8 to 22.9:** extract into a fresh folder, copy `.env.docker` (and music), build, run. The game is solo only now: `run-docker.sh` starts just the client and removes the old `port-meridian-server` container (with your `PM_CONTAINER_PREFIX`). Solo saves in the browser load as before; generator `37` is unchanged, so worlds are the same. **Online cash, garages and campaign progress are not carried into solo:** they lived in the server's database, which nothing reads any more. The data volume (`port-meridian-data`, or your `PM_DATA_VOLUME`) is kept and never deleted by the scripts; `run-docker.sh` reminds you it is there. Back it up if you want it (`docker run --rm -v port-meridian-data:/d -v "$PWD":/b alpine tar czf /b/pm-data.tgz -C /d .`), then remove it with `docker volume rm port-meridian-data`. The server's port (`PM_SERVER_PORT`, 8000) and any reverse-proxy rule forwarding `/ws/` can be closed. The old server settings in `.env.docker` are ignored and can be deleted.
 - **From 22.7 to 22.8:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `53` (the terminal's answer): client and server must both be 22.8. Generator `37` is unchanged. A save at chapter 3's stub gets Harold's call. Nothing to clear.
@@ -397,15 +308,14 @@ The tests cover generator determinism (the starting city, and every piece whatev
 ## Known limitations
 
 - **The world forgets.** Knocked props and broken fences come back and traffic is new when you return; parked cars you drove away never return to their spot.
-- **No water**: no harbour, rivers or bridges, and highways meet at level junctions. Places only connect to their four lattice neighbours, so a route can be longer than the crow flies.
+- **Water** is lakes and the rivers running out of them: there is no coast or harbour, towns stay dry, and roads cross rivers on embankments rather than bridges. Places only connect to their four lattice neighbours, so a route can be longer than the crow flies.
 - **Streaming.** The radar shows what's been built around you. After a teleport or a fast drive, the distance beyond about 1 km fills in over the first frames.
 - **On foot** you can't climb onto ordinary roofs by yourself (walk or drive up a car park, or fly, then step out), and steps are scenery.
 - **Car parks.** Traffic doesn't drive into them. Big vehicles (buses, trucks) don't fit through the gate.
 - **Scenery.** Fences, hedges and walls break only for vehicles (on foot you still pass through them); the gas-station canopy posts, crane masts, pools, washing lines, flower beds, wrecks and ground clutter are scenery. Sheds, garages, containers, pump islands, tanks, silos and the other small buildings are solid. Traffic AI never hits props or fences, and doesn't slow down in the rain.
 - **Neighbourhood life** (people in gardens, at playgrounds and courts, outside diners) is drawn by each browser on its own: the same people in the same places for a seed, but not where they ran to once you leave. They never get hit (they always get out of the way), and they stay indoors at night and in the rain.
 - **Rendering.** Wet-road gloss and puddles are GPU-only, and so are the far facade's windows and the detail fades. Far towns show their buildings as blocks (no roof furniture, spires or crowns). Rain falls inside car parks.
-- **Police** don't shoot or use spike strips; the helicopter never lands, and its searchlight is only blocked by a roof directly over you. Wanted levels don't persist across sessions. Getaway interceptors can get stuck on very sparse road networks (they reverse out).
 - **Trains.** The viaduct deck and the track bed aren't solid: you can't land a plane on the deck or drive along it, a car passes through it, and trains pass through anything on the track. Roads always go under the line on a bridge; there are no level crossings yet. While riding you can only watch (no getting off mid-line, no walking through the train or first-person seat); fare gates are scenery (you can walk through them). Only metro cores have stations, so smaller towns aren't on the network yet.
-- **Interiors** are one storey: you get a tall building's ground floor (its lobby or shop floor), and a big one only up to about 56 × 36 m of it. There's one way in, the front door; a shop also lets you in anywhere along its shopfront. People inside stand or sit where they are (they don't walk about or react), only shop tills can be robbed, and nothing inside can be knocked over. Some doors aren't drawn on the building (farm buildings, some sheds), but E still works at the middle of the front wall.
+- **Interiors** are one storey: you get a tall building's ground floor (its lobby or shop floor), and a big one only up to about 56 × 36 m of it. A building's doors are worked out from its shape (since v21.25): a row of shops has an inside behind each door, and a business with several doors has one inside with a doorway for each. People inside stand or sit where they are (they don't walk about or react), and nothing inside can be knocked over. Some doors aren't drawn on the building (farm buildings, some sheds), but E still works at the middle of the front wall.
 - **The Interceptor at full speed** (570 m/s) can get ahead of the world being built: land and towns ahead may fill in as you arrive. Collisions are checked where you are each step (up to about 30 m apart at full speed), so you can pass through a thin tower.
 - **Gamepads** are tested with the standard layout (Xbox and PlayStation pads in Chrome, Edge and Firefox).

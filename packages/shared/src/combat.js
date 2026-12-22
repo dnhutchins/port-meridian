@@ -59,7 +59,6 @@ export function buildGrid(ox, oy, solid) {
   }
   return g;
 }
-export const gridString = g => g.join('');
 
 // ---- the fight
 // fighters: [{ id, side: 'player'|'foe', kind, cx, cy, charge?, tools? }]; first: 'player' (you struck first), 'foe' (they saw you)

@@ -7,7 +7,8 @@
 // for per-frame CPU without GL calls (p50/p95/worst), the number to compare between builds.
 // Headless Chrome renders with SwiftShader: GPU waits (drawImage/bufferSubData) are huge and not
 // representative; compare CPU without them. Keep presentation on (default) when comparing builds:
-// skipping it lets the emulated GPU compete with JS for the cores.
+// skipping it lets the emulated GPU compete with JS for the cores. Without a GPU the window is 480 by 270 since v22.11
+// (PM_VIEW=1600x900 gives the old size, to compare with runs from before).
 const { chromium } = await import(process.env.PLAYWRIGHT || 'playwright').catch(() => import('/opt/npm-tools/node_modules/playwright/index.mjs'));
 import fs from 'node:fs';
 const [port = 5199, outFile = '/tmp/perf.json', only] = process.argv.slice(2);
@@ -23,11 +24,13 @@ const SC = [
 const SCALE = +(process.env.PM_SCALE || .2), SYNC = process.env.PM_SYNC ? process.env.PM_SYNC === '1' : !!process.env.PM_GPU;
 for (const s of SC) Object.assign(s, { scale: SCALE, sync: SYNC });
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: [...(process.env.PM_GPU ? ['--use-gl=angle', '--use-angle=gl-egl', '--enable-gpu'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']), '--ignore-gpu-blocklist', '--enable-webgl'] });
-const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+// (v22.11) without a GPU, a small window: at 1600 by 900 a two-core machine timed out even clicking PLAY. PM_VIEW=WxH overrides.
+const [VW, VH] = (process.env.PM_VIEW || (process.env.PM_GPU ? '1600x900' : '480x270')).split('x').map(Number);
+const page = await browser.newPage({ viewport: { width: VW, height: VH } });
 page.on('pageerror', e => console.log('PAGEERROR', e.message));
 await page.goto(`http://localhost:${port}/#seed=harbor-falcon-42`);
 await page.waitForFunction(() => window.__pm && document.getElementById('startButton'), null, { timeout: 120000 });
-await page.click('#startButton');
+await page.evaluate(() => document.getElementById('startButton').click());   // (v22.11) inside the page: Playwright's click timed out on two cores
 console.log('renderer:', await page.evaluate(() => { const g = document.createElement('canvas').getContext('webgl2'), e = g && g.getExtension('WEBGL_debug_renderer_info'); return e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : 'unknown'; }), 'scale', SCALE, SYNC ? 'sync' : 'no sync');
 await page.waitForTimeout(1500);
 const cdp = await page.context().newCDPSession(page);

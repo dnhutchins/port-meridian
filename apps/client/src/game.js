@@ -7,12 +7,12 @@ const isAir = t => W.AIR.has(t);   // plane, jet, helicopter (local `W` widths s
 import {
   vehAxes, vehBaseRaw, CMD_MAX_DT, WORLD_TO_METERS, KMH_PER_WORLD_SPEED, NEUTRAL_CMD, strideRate, setWetness, planeHeight, vehicleFloorZ
 } from '@port-meridian/shared/physics';
-import { createSim, CLOCK_RATE, createPlayerState, pedLook, CLOCK_START, PAINT_SHOP, WHEEL_STYLES, GARAGE_LIMIT, TYPE_PRICE } from '@port-meridian/shared/sim';
+import { createSim, CLOCK_RATE, createPlayerState, pedLook, CLOCK_START, PAINT_SHOP, WHEEL_STYLES, GARAGE_LIMIT } from '@port-meridian/shared/sim';
 import { ISO_H, IN } from '@port-meridian/shared/interiors';
 import { CONSOLE_REACH } from '@port-meridian/shared/campaign';
 import { SPEAKERS } from '@port-meridian/shared/dialogue';
 import { createRelayPuzzle, rotateRelayTile, relayCircuitComplete, relayPoweredCells } from '@port-meridian/shared/relayPuzzle';
-import { streetName, lessonSites, cableDistance, continuityPuzzle, probeContinuity, loadPuzzle, breakerAmps, loadCheck, TERMINALS, inductionPuzzle, windingVolts, TAPS, shortPuzzle, splicePuzzle, spliceLoss, FIBER_COLOURS, SPLICE_N, SPLICE_REACH, budgetPuzzle, farSites, farSplicePuzzle, nextCity, titleCase } from '@port-meridian/shared/lessons';
+import { streetName, lessonSites, continuityPuzzle, probeContinuity, loadPuzzle, breakerAmps, loadCheck, TERMINALS, inductionPuzzle, windingVolts, TAPS, shortPuzzle, splicePuzzle, spliceLoss, FIBER_COLOURS, SPLICE_N, SPLICE_REACH, budgetPuzzle, farSites, farSplicePuzzle, nextCity, titleCase } from '@port-meridian/shared/lessons';
 import { addressPuzzle, ADDR_SITES, subnetSize, dotted } from '@port-meridian/shared/systems';
 import { createStore, campaignKey, guardSave, openingSeed, markPlayed, titleChoice, whereLabel, restoreOffer, restoreBackup } from './saves.js';
 import { createTerminal, termSuggest, termAccept, termBack, termType, termErase, termRun, termComplete, termTokens, TERM_PROMPT } from './terminal.js';
@@ -33,7 +33,7 @@ import { reach, pathTo, hitChance, coverAgainst } from '@port-meridian/shared/co
 import { readModel, readPerson } from './gltf.js';
 import { pedPose, heroPose, VS, WS, BONES, SLOTS, restJoints, boneJoints, boneMatrices } from './people.js';
 import { buildLights, LL_MAX, LG_N } from './local-lights.js';
-import { lightToneOf, glowColour } from './far-data.js';
+import { lightToneOf } from './far-data.js';
 import { farTownData } from './far-data.js';
 import { packFarItems, countAtLeast } from './far-instances.js';
 import { TREE_SHAPES, TREE_SHADOW_PTS, TREE_SHADOW_RGBA, packTrees } from './tree-instances.js';
@@ -44,7 +44,7 @@ const {
   clamp, dist, smooth01, angleWrap, hash3, inRect, rgbaColor, shade, rngFactory,
   buildings, trees, vehicles, peds, lamps, roadPaths, roadPieces,
   MECHANICS, RAMPS, TYPES, terrainHeight, groundZ, surfZ, rampHeight,
-  physGround, bgrid, BGRID, hkey, districtAt, vehicleById, randomSeedName, sampleRoad
+  bgrid, BGRID, hkey, districtAt, vehicleById, randomSeedName, sampleRoad
 } = W;
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -239,7 +239,6 @@ function onSimMessage(m) {   // (v22.9) what the tab's sim sends
 // TIME OF DAY
 // ===========================================================================
 const clockMinutes = () => sim ? sim.clock : CLOCK_START;
-function clockString() { const m = Math.floor(clockMinutes()); return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); }
 function environment() {
   const sun = -Math.cos(clockMinutes() / 1440 * Math.PI * 2);
   const day = smooth01((sun + .1) / .45), dusk = clamp(1 - Math.abs(sun + .03) / .28, 0, 1);
@@ -448,7 +447,6 @@ function drawHeli(h, night, main = HELI_NAVY, light = HELI_WHITE, lamp = true) {
     fp(td, 'rgba(30,34,38,.22)');
   });
 }
-function weatherTag() { const K = WEATHER_KINDS[wx.kind] || WEATHER_KINDS.clear; return `${K.icon} ${K.label}`; }
 const starRng = rngFactory(20261130);
 const stars = []; for (let i = 0; i < 160; i++) stars.push({ az: starRng() * Math.PI * 2, el: .04 + starRng() * 1.1, s: starRng() < .15 ? 2 : 1, tw: starRng() * 6 });
 
@@ -565,7 +563,7 @@ const farBand=d=>1-smooth01((d-(DRAW_FAR-900))/800);
 let skipPresent=false;   // __pm.skipPresent: profiling only (draw everything, don't show it)
 let gridK=1,texNightEmit=0,highQuality=true,SL=[0,0,1],AMB=.6,DIF=.45,deferredTrans=[];
 const camera={x:0,y:0,z:40};
-const TEX_BIAS=1048576,WARM=[255,214,150];
+const TEX_BIAS=1048576;
 // While a mesh is being recorded (meshN: its list of normals) the shade isn't worked out: a marker for the
 // normal comes back instead, and the shader applies this same formula with the light of the moment.
 let meshN=null;
@@ -866,7 +864,7 @@ function farCell(x,y,S){
 // highways' far strips in blocks of FAR_HW_BLOCK, built once (a few a frame, nearest first) and cut to
 // their ring per pixel. A block not built yet is drawn the old way.
 const FAR_BLOCK_CELLS=16,FAR_HW_BLOCK=11200,FAR_GROUND=new Map(),FAR_GROUND_MS=2;
-let farGroundBuilt=0,farGroundSpent=0,farGroundHQ=true;
+let farGroundSpent=0,farGroundHQ=true;
 function farBlockMesh(key,ox,oy,record){
   let B=FAR_GROUND.get(key);
   if(B){B.used=frameNo;return B.mesh;}
@@ -874,7 +872,7 @@ function farBlockMesh(key,ox,oy,record){
   const t0=performance.now(),M={rec:[],normals:[0,0,1]};
   intoMesh(M,record);
   FAR_GROUND.set(key,B={mesh:M.rec.length?GLR.meshCreate(packMesh(M.rec,M.normals,ox,oy,rgbaColor)):null,used:frameNo});
-  farGroundSpent+=performance.now()-t0;farGroundBuilt++;
+  farGroundSpent+=performance.now()-t0;
   return B.mesh;
 }
 function farGroundRing(c,k,S,r0,R){
@@ -1217,7 +1215,6 @@ function drawCar(f,b,L,head,tail,night,moving,d){
   const nose=90/l,taper=t=>{let k=1;if(head&&t<nose)k=Math.pow(t/nose,.55);if(tail&&t>1-nose)k=Math.min(k,Math.pow((1-t)/nose,.55));return k;};
   const segs=head||tail?[0,nose*.25,nose*.5,nose*.75,nose,1-nose,1-nose*.75,1-nose*.5,1-nose*.25,1]:[0,1];
   const ring=(t)=>{const k=taper(t),drop=(1-k)*16;return TRAIN_PROF.map(([lat,up])=>P(t,lat*Math.max(k,.06),Math.max(4,up-drop*(up>20?1:.2))*(k<.06?0:1)+(k<.06?18:0)));};
-  const fi=shadeN(-ux,-uy,0);
   for(let i=0;i<segs.length-1;i++){
     if(!head&&!tail&&i>0)break;
     const t0=segs[i],t1=segs[i+1];if(t1-t0<1e-4)continue;
@@ -2249,7 +2246,7 @@ function shopExtrasOf(b,c,night){
   finally{shopExtrasPass=false;}
 }
 function shopfront(b,c,night,x0,y0,ux,uy,wl,nx,ny,mul,si){
-  const base=b.base,hs=k=>hash3(b.id,k*7+si,173);
+  const base=b.base;
   const SU=W.shopUnits(b,si,wl),n=SU.n,uw=SU.uw;   // (v21.25: the units and their doors from world.js, where the way in is worked out)
   const P=(a,o,z)=>({x:x0+ux*a+nx*o,y:y0+uy*a+ny*o,z});
   const Q=(a0,a1,o,z0,z1)=>[{...P(a0,o,z0),u:a0,v:z0-base},{...P(a1,o,z0),u:a1,v:z0-base},{...P(a1,o,z1),u:a1,v:z1-base},{...P(a0,o,z1),u:a0,v:z1-base}];
@@ -2615,7 +2612,6 @@ function cabinOf(type){
   let cx0=Infinity,cx1=-Infinity,roof=0;for(let i=0;i<pts.length-1;i++){if(Math.max(pts[i][1],pts[i+1][1])>belt+.01){cx0=Math.min(cx0,pts[i][0]*L);cx1=Math.max(cx1,pts[i+1][0]*L);}}for(const[,z]of pts)roof=Math.max(roof,z);
   const zAt=x=>{for(let i=0;i<pts.length-1;i++){const x0=pts[i][0]*L,x1=pts[i+1][0]*L;if(x>=x0&&x<=x1)return pts[i][1]+(pts[i+1][1]-pts[i][1])*(x-x0)/((x1-x0)||1);}return x<pts[0][0]*L?pts[0][1]:pts[pts.length-1][1];};
   // the driver's door: between the front wheel arch and the B-pillar (a coupe's runs further back); a cab's under its glass
-  const fs=P.axles[1]*L-P.wheel-2.2,rs=P.axles[0]*L+P.wheel+2.2,mid=(fs+rs)/2;
   const[d0,d1]=doorSpan(type,P,L,cx0);   // (shared with the model generator: vehicle-shapes.js)
   // (headroom for the tallest build; v21.12: lower, or reclined, where the model's rounded roof is lower: P.seat)
   const S=P.seat||{},cushion=S.cushion??1.4,recline=S.recline||0,seatZ=clamp(roof-10.6-(S.drop||0),bot+cushion,belt-2),floor=Math.max(bot+.2,Math.min(bot+1.4,seatZ-2.2));
@@ -2698,7 +2694,7 @@ function drawProfileBody(v,P,L,W,F,body,night,cab=null){
 }
 // The inside: floor, door cards, the dash, seats (and a rear bench), the steering wheel.
 function drawCabin(v,P,F,c,body,hn,night){
-  const{at,clz}=F,iw=hn-.6,trim=c.W/2-1.1,sc=CAB_SEAT[(v.id>>>0)%CAB_SEAT.length];
+  const{at}=F,iw=hn-.6,trim=c.W/2-1.1,sc=CAB_SEAT[(v.id>>>0)%CAB_SEAT.length];
   fp([at(c.cx0,-iw,c.floor),at(c.cx1,-iw,c.floor),at(c.cx1,iw,c.floor),at(c.cx0,iw,c.floor)],'#26292b',F.wn(0,0,1)*.8);
   for(const s of[-1,1])fp([at(c.cx0,s*trim,c.floor),at(c.cx1,s*trim,c.floor),at(c.cx1,s*trim,c.belt),at(c.cx0,s*trim,c.belt)],CAB_INT,F.wn(0,-s,0)*.8);
   localBox(F,c.dash,0,5,iw*2,c.belt-4.2,c.belt+.5,'#2a2d30','#222527');
@@ -2772,7 +2768,7 @@ function doorAngleOf(v){
 function drawBoarding(who,B,c0){
   const t=nowS()-B.t0,v=B.v,c=cabinOf(v.type),T=BOARD_T[B.kind];
   if(t>T||!c){BOARD.delete(who);return;}
-  const F=carFrame(v),dl=c.d0+(c.d1-c.d0)*.35,doorL={x:dl,y:-(c.W/2+7)},seatL={x:c.hipX,y:c.drvY},ca=Math.cos(v.a),sa=Math.sin(v.a);
+  const F=carFrame(v),dl=c.d0+(c.d1-c.d0)*.35,doorL={x:dl,y:-(c.W/2+7)},seatL={x:c.hipX,y:c.drvY};
   const toLocal=(x,y)=>{const dx=x-v.x,dy=y-v.y;return{x:dx*F.f[0]+dy*F.f[1],y:dx*F.r[0]+dy*F.r[1]};};
   const look=who.hero?who:npcLook(v);
   let lx,ly,sit,a,speed=0,ph=0;
@@ -3050,7 +3046,7 @@ function drawPersonModel(p,lod){
 function drawPerson(p,lod){if(!drawPersonModel(p,lod))drawPed(p,lod);}
 const wheelTurn=new WeakMap();   // vehicle → {x, y, a}: how far its wheels have rolled
 function drawVehicleModel(v,F,night,M,see,door=0){
-  const sp=TYPES[v.type],P=PROFILES[v.type],body=rgbaColor(dentCol(v)),hub=curHub,lit=night&&lampsOn(v),{f,r,u}=F,ax=[f[0],f[1],f[2],r[0],r[1],r[2],u[0],u[1],u[2]];
+  const P=PROFILES[v.type],body=rgbaColor(dentCol(v)),hub=curHub,lit=night&&lampsOn(v),{f,r,u}=F,ax=[f[0],f[1],f[2],r[0],r[1],r[2],u[0],u[1],u[2]];
   let w=wheelTurn.get(v);if(!w)wheelTurn.set(v,w={x:v.x,y:v.y,a:(v.id%7)*.9});
   w.a=(w.a+((v.x-w.x)*f[0]+(v.y-w.y)*f[1])/(P?P.wheel:4))%(Math.PI*2);w.x=v.x;w.y=v.y;
   const c=Math.cos(w.a),s=Math.sin(w.a),wax=[f[0]*c-u[0]*s,f[1]*c-u[1]*s,f[2]*c-u[2]*s,r[0],r[1],r[2],u[0]*c+f[0]*s,u[1]*c+f[1]*s,u[2]*c+f[2]*s];
@@ -3459,7 +3455,7 @@ function drawIndustry(b,c,night,near,C){
 // Smoke from the stacks (drifting with the wind, puffs rising and spreading as they go) and the
 // flares' flames: worked out from the clock rather than as particles, so a plume shows from kilometres off.
 function drawPlumes(c,night,list){
-  const t=sigTime(),wa=wind.a||0,ws=.6+wx.wind*2.2,ux=Math.cos(wa),uy=Math.sin(wa),rx=-c.sin,ry=c.cos,lit=night?.35:1;
+  const t=sigTime(),wa=wind.a||0,ws=.6+wx.wind*2.2,ux=Math.cos(wa),uy=Math.sin(wa),rx=-c.sin,ry=c.cos;
   for(const s of list){
     const d=Math.hypot(s.x-c.x,s.y-c.y);
     if(s.k==='none')continue;
@@ -3911,7 +3907,7 @@ function drawPed(p,lod){
   // modelled in the old 2 m units, then drawn at VS height and WS width (1.75 m tall on average); the pose
   // (v21.28) comes from people.js, which the model files' skeleton shares
   const PZ=pedPose(p,base),{L,down,bob}=PZ;
-  for(const{a,hip,knee,foot}of PZ.legs){
+  for(const{hip,knee,foot}of PZ.legs){
     prismW(L(...hip),L(...knee),(1.3*bw)*WS,(1.05)*WS,n,rt,p.pants);
     prismW(L(...knee),L(...foot),(1.02)*WS,(.78)*WS,n,rt,p.pants);
     if(hi)prismW(L(foot[0]-.7,foot[1],foot[2]+.1),L(foot[0]+2.3,foot[1],foot[2]+.1),(.75)*WS,(.68)*WS,7,[0,0,1],p.shoe,null,0,true,1.1);
@@ -3956,10 +3952,10 @@ function drawHero(p){
   const fw=[ca,sa,0],rt=[-sa,ca,0],n=10;
   // (v18) p.sit blends the figure into a seated pose: thighs forward, shins to the floor (p.shin), leaning back, hands out to the wheel;
   // (v21.12) a reclined seat tilts the upper body back about the hip (Lu). The pose comes from people.js (v21.28).
-  const PZ=heroPose(p,base),{sc,bw,jog,spr,bob}=PZ;let L=PZ.L;
+  const PZ=heroPose(p,base),{sc,bw,bob}=PZ;let L=PZ.L;
   const jacket=p.shirt||'#3a3d42',jk=shade(jacket,.82);
   // legs: jeans, a knee that bends more the faster you go, boots with a dark sole
-  for(const{lift,hip,knee,ank,toe}of PZ.legs){
+  for(const{hip,knee,ank,toe}of PZ.legs){
     prismW(L(...hip),L(...knee),1.45*bw*WS,1.12*WS,n,rt,HERO.jeans);
     prismW(L(...knee),L(...ank),1.1*WS,.84*WS,n,rt,HERO.jeans);
     prismW(L(ank[0],ank[1],ank[2]+.25),L(ank[0],ank[1],ank[2]+.95),.95*WS,.9*WS,8,rt,HERO.jeansDark);   // the hem over the boot
@@ -4455,12 +4451,12 @@ function drawSign(sg,c,night){
       signPost(sg.x,sg.y,g,19,'#8a9296',.4);const m=shadeN(Math.cos(sg.a),Math.sin(sg.a),0),R=[Math.sin(sg.a),-Math.cos(sg.a),0],U=[0,0,1];
       if(st.eu){const P=signFace(sg.x,sg.y,sg.a,g+22);regularPoly((u,v,o)=>P(u,v,-.15),16,3.1,0,'#9aa1a4',m,1);
         if(front(sg.a)){regularPoly((u,v,o)=>P(u,v,o),16,3.1,0,'#d0261d',m,1.4,.1);regularPoly((u,v,o)=>P(u,v,o),16,2.35,0,'#f6f6f0',m,1.6,.16);if(words){const T0=P(0,0,.22);drawText(String(sg.n),T0.x,T0.y,T0.z,R,U,1.9,'#141414');}}}
-      else{const p=signPanel(sg.x,sg.y,sg.a,4.8,g+18.5,g+24.5,'#f6f6f0');
+      else{signPanel(sg.x,sg.y,sg.a,4.8,g+18.5,g+24.5,'#f6f6f0');
         if(front(sg.a)){const Q=signFace(sg.x,sg.y,sg.a,g+18.5);fp([Q(-2.2,.25,.14),Q(2.2,.25,.14),Q(2.2,.45,.14),Q(-2.2,.45,.14)],'#141414',m,1.5);
           if(words){for(const[t,v,h]of[['SPEED',5.15,.72],['LIMIT',4.25,.72],[String(sg.n),2.1,2.1]]){const T0=Q(0,v,.2);drawText(t,T0.x,T0.y,T0.z,R,U,h,'#141414');}}}}
       break;}
     case'deadend':case'xing':{
-      signPost(sg.x,sg.y,g,19,'#8a9296',.4);const m=shadeN(Math.cos(sg.a),Math.sin(sg.a),0),R=[Math.sin(sg.a),-Math.cos(sg.a),0],U=[0,0,1],P=signFace(sg.x,sg.y,sg.a,g+22.5);
+      signPost(sg.x,sg.y,g,19,'#8a9296',.4);const m=shadeN(Math.cos(sg.a),Math.sin(sg.a),0),U=[0,0,1],P=signFace(sg.x,sg.y,sg.a,g+22.5);
       const draw=a=>{const Pa=signFace(sg.x,sg.y,a,g+22.5),ma=shadeN(Math.cos(a),Math.sin(a),0),Ra=[Math.sin(a),-Math.cos(a),0];
         if(st.eu){regularPoly((u,v,o)=>Pa(u,v,o),4,3.6,Math.PI/4,'#1f4f9e',ma,1.4,.1);
           if(sg.k==='xing'){regularPoly((u,v,o)=>Pa(u,v,o),3,2.3,Math.PI/2,'#f6f6f0',ma,1.6,.16);pedPicto((u,v,o)=>Pa(u,v-.3,o+.1),2.1,'#141414',ma);}
@@ -4969,7 +4965,7 @@ function drawBuildingChunks(c,lit,tNow){
 // and far, what shows beyond it (fields, big lots, lamps' heads at night), so the chunks out to the drawing distance hold
 // little. Recording takes up to PROP_MS a frame (less while nothing near is waiting), nearest first.
 const PROP_MS=2,PROP_MS_FAR=.6,PROP_KEEP=2800,PROP_SPLIT=3000,PROP_UNITS=new Map();
-let propMeshes=true,propTodo=0,propKeyN=0;const PROP_FB=new Set(),PROP_UID=new Map(),SHP={h:0};
+let propMeshes=true,propTodo=0;const PROP_FB=new Set(),PROP_UID=new Map(),SHP={h:0};
 const LAMP_EDGES=[900,2400],ITEM_EDGES=[500,700,900,1100],FENCE_EDGES=[260,300,450,700];
 // the distances where drawLotGround changes a lot's ground, by kind (drawLots, drawParcelLot)
 const LOT_EDGES={field:[750,1500],garden:[1500],forecourt:[900],court:[900],depot:[900],site:[900],pen:[900],cemetery:[1000],pitch:[1200],parking:[1100],plaza:[1200],scrap:[1200]};
@@ -5715,7 +5711,7 @@ function drawCountdown(dt) {
 // Radar: the world is drawn in 2 km tiles on demand (and redrawn when towns stream in or out).
 const MAP_SCALE = .25, MTILE = 2048, mapTiles = new Map();
 let mapRedrawAt = 0;
-function mapTilesDirty(box) { for (const [k, t] of mapTiles) if (t.x < box.x + box.w + 200 && t.x + MTILE > box.x - 200 && t.y < box.y + box.h + 200 && t.y + MTILE > box.y - 200) t.stale = true; }
+function mapTilesDirty(box) { for (const [, t] of mapTiles) if (t.x < box.x + box.w + 200 && t.x + MTILE > box.x - 200 && t.y < box.y + box.h + 200 && t.y + MTILE > box.y - 200) t.stale = true; }
 const LOT_MAP = { parking: '#4a5255', plaza: '#a3a99b', scrap: '#8c8670', vacant: '#94866a', yard: '#8f8e6c', garden: '#7a9a58', drive: '#9a9890', forecourt: '#3f4649', court: '#4a6a8a', playground: '#8a6a4a', allotment: '#6a7a48', pitch: '#6f9a4a', cemetery: '#6a8a5a', containers: '#8a8676', storage: '#4f5558', depot: '#8a8c86', site: '#8a7556', lumber: '#8f8a7c', tankfarm: '#8f8a7c', trailers: '#958c78', green: '#74a050', orchard: '#6f8f48', pen: '#6f5a40', farmyard: '#9a8f78' };
 const FIELD_MAP = { wheat: '#b9a865', corn: '#7f8f47', furrow: '#7b6650', hay: '#a8a466', green: '#6f9152' };
 function renderMapTile(tx, ty) {
@@ -5964,7 +5960,6 @@ function drawMinimap() {
   drawMapTiles(t, Math.hypot(w, h) / S * .6);
   drawMapRail(t, Math.hypot(w, h) / S * .6);
   if (gps && gps.pts) { mctx.strokeStyle = 'rgba(8,20,30,.85)'; mctx.lineWidth = 64; bmStroke(mctx, gps.pts); mctx.strokeStyle = '#46d2ff'; mctx.lineWidth = 36; bmStroke(mctx, gps.pts); }
-  const flash = Math.sin(elapsed * 12) > 0;
   for (const v of vehicles) {
     if (v.hidden || v === currentVehicle || Math.abs(v.x - t.x) > 1100 || Math.abs(v.y - t.y) > 1100) continue;
     mctx.fillStyle = v.service ? '#ff9a1f' : 'rgba(235,240,235,.8)';
@@ -6202,7 +6197,6 @@ addEventListener('resize', resize); resize();
 const textCache = new Map();
 function setText(id, val) { if (textCache.get(id) === val) return; textCache.set(id, val); $(id).textContent = val; }
 function setHTML(id, val) { const k = 'h:' + id; if (textCache.get(k) === val) return; textCache.set(k, val); $(id).innerHTML = val; }
-const fmtT = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 function objectiveHTML() {
   const s = status, q = viewVeh() || me, m = (x, y) => Math.round(Math.hypot(x - q.x, y - q.y) * WORLD_TO_METERS);
   if (s.rail) { const R = s.rail, t = sigTime(), rc = railNow();
@@ -7563,7 +7557,7 @@ function drawTerminal(g, cv) {
   if (!L.length && T.line.trim()) { g.fillStyle = D; g.fillText(termComplete(T) ? '  Enter runs it' : '  nothing matches', 10, U.sugY); }
 }
 function drawLessonPanel(g, cv) {
-  const C = consoleUI, P = C.puzzle, W2 = cv.width;
+  const C = consoleUI, P = C.puzzle;
   g.font = '600 15px ui-monospace, monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
   if (C.id === 'short') return drawShortPanel(g, cv);
   if (C.id === 'splice' || (C.id === 'far-splice' && C.stage === 'tray')) return drawSplicePanel(g, cv);

@@ -11,7 +11,6 @@
 // For the round shape, corner x and y are the cosine and sine around the centre.
 export const SHAPE_FLOATS = 8;
 export const INST_STRIDE = 64;   // box 4f · heights 4f · size/fit 4f · wall rgb+style · roof rgb+tone · light, flags
-export const SHAPES = ['box', 'houseX', 'houseY', 'round'];
 export const FLAG_PART = 1, FLAG_HIDE_TINY = 2, FLAG_HOUSE = 4;
 
 function shape(quads, tris = []) {
