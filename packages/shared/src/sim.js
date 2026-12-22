@@ -975,7 +975,7 @@ export function createSim(opts = {}) {
   const MEET_SHOW = 1500, MEET_TALK = 90;
   function meetElectron(M, free) {
     const S = lessonSites(), spot = M.meetAt ? siteOf(M.meetAt) && siteOf(M.meetAt).meet : S[M.meet]; if (!spot) return;
-    const sx = spot.x + Math.cos(spot.a) * 22, sy = spot.y + Math.sin(spot.a) * 22;
+    const st = spot.step ?? 22, sx = spot.x + Math.cos(spot.a) * st, sy = spot.y + Math.sin(spot.a) * st;
     let near = null, nd = Infinity;
     for (const P of players.values()) { if (P.inside) continue; const d = Math.hypot(P.x - sx, P.y - sy); if (d < nd) { nd = d; near = P; } }
     if (!actor && near && nd < MEET_SHOW) {
@@ -1165,12 +1165,13 @@ export function createSim(opts = {}) {
     const room = (x, y) => { const z = W.terrainHeight(x, y); for (let r = 8; r < 48; r += 5) for (let k = 0; k < 12; k++) if (W.solidAt(x + Math.cos(k * Math.PI / 6) * r, y + Math.sin(k * Math.PI / 6) * r, 4, 4, z, 2)) return r; return 48; };
     const inRoad = (x, y) => { const s = W.nearestRoadSample(x, y, 200); return !!s && Math.hypot(s.x - x, s.y - y) < W.halfAt(W.roadPaths[s.ri], s.s) + 2; };
     let best = null, bs = room(P.x, P.y); if (bs >= 38) return null;   // out in the open already
-    for (const off of [0, .3, -.3, .6, -.6, .9, -.9, 1.1, -1.1, 1.25, -1.25]) for (let d = 12; d <= 60; d += 4) {
+    // (v22.17) in front of a tower's porch the kerb is a step away: then along the pavement, past the glass
+    for (const offs of [[0, .3, -.3, .6, -.6, .9, -.9, 1.1, -1.1, 1.25, -1.25], [1.4, -1.4, 1.5, -1.5, Math.PI / 2, -Math.PI / 2]]) { if (best) break; for (const off of offs) for (let d = 12; d <= 60; d += 4) {
       const a = (P.a || 0) + off, x = P.x + Math.cos(a) * d, y = P.y + Math.sin(a) * d;
       let ok = true; for (let t = 8; ok && t <= d; t += 8) { const qx = P.x + Math.cos(a) * t, qy = P.y + Math.sin(a) * t; if (W.solidAt(qx, qy, 4, 4, W.terrainHeight(qx, qy), 2)) ok = false; }
       if (!ok || inRoad(x, y) || !clearLine(P.x, P.y, x, y)) continue;
       const s = room(x, y) - Math.abs(d - 40) * .25; if (s > bs) { bs = s; best = { x, y }; }
-    }
+    } }
     return best;
   }
   function startScene(P) {

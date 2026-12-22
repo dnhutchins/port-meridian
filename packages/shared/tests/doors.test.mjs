@@ -152,7 +152,7 @@ test('entrances: steps you walk up, porches you cannot walk through, every door 
     assert.ok(top >= e.zd - .01, `${b.id}: the top step is the sill (or the walk, where it is higher)`);
     // a straight line from the street to the door is clear for a person, the whole way
     // (a door facing another building's wall a metre or so away is how some sheds were placed: counted, not this test's)
-    for (let o = e.reach + 14; o >= 10; o -= 2) { const p = at(0, o), z = G(p, e.zd + 2), s2 = W.solidAt(p.x, p.y, 10, 9, z, 6);
+    for (let o = e.reach + 14; o >= (e.tower ? 22 : 10); o -= 2) { const p = at(0, o), z = G(p, e.zd + 2), s2 = W.solidAt(p.x, p.y, 10, 9, z, 6);
       if (s2 && s2 !== b && Math.hypot(p.x - Math.max(s2.x, Math.min(p.x, s2.x + s2.w)), p.y - Math.max(s2.y, Math.min(p.y, s2.y + s2.h))) < 7.8) { facing++; break; }
       assert.ok(!s2, `${b.id} (${b.kind}${b.bank ? ' bank' : ''}): clear ${o} out from the door`); }
     // and each step is a step: never more than 7 (what a person climbs) between neighbours
@@ -165,6 +165,12 @@ test('entrances: steps you walk up, porches you cannot walk through, every door 
   const zz = W.playerGround(side.x, side.y, e.zd).g;
   assert.ok(!W.solidAt(side.x, side.y, 10, 9, zz, 6), 'beside the porch: free');
   assert.ok(W.solidAt(side.x - e.ux * 6, side.y - e.uy * 6, 10, 9, zz, 6), 'a step toward its glass side: blocked');
+  // (v22.17) and nobody gets inside a porch: its doors are shut, you go in and come out in front of them
+  for (const b of withE.filter(b => W.entranceParts(b).tower)) {
+    const q = W.entranceParts(b), z = W.playerGround(q.ex + q.nx * 8, q.ey + q.ny * 8, q.zd).g; for (const zz of [z, q.zd, W.terrainHeight(q.ex, q.ey)]) assert.ok(W.solidAt(q.ex + q.nx * 12, q.ey + q.ny * 12, 4, 4, zz, 2), `${b.id}: the porch is solid`);
+    if (!W.interiorKindOf(b)) continue; const p = W.doorPost(b), o = (p.x - q.ex) * q.nx + (p.y - q.ey) * q.ny; assert.ok(o >= 21 && !W.solidAt(p.x, p.y, 10, 9, W.playerGround(p.x, p.y, q.zd).g, 6), `${b.id}: you come out in front of the glass (${o})`);
+    assert.deepEqual([W.doorPost(b, W.doorsOf(b)[0]).x, W.doorPost(b, W.doorsOf(b)[0]).y].map(Math.round), W.doorsOf(b)[0].i < 0 ? [p.x, p.y].map(Math.round) : [W.doorPost(b, W.doorsOf(b)[0]).x, W.doorPost(b, W.doorsOf(b)[0]).y].map(Math.round));
+  }
 });
 
 test('entrances: walk up a building\'s steps from the street and in at its door', () => {
@@ -181,7 +187,7 @@ test('entrances: walk up a building\'s steps from the street and in at its door'
     const z0 = P.z, h = Math.atan2(-e.ny, -e.nx); let zmax = z0;
     for (let i = 0; i < 90; i++) { run(1, { f: 1, h }); zmax = Math.max(zmax, P.z); }
     const o = (P.x - e.ex) * e.nx + (P.y - e.ey) * e.ny;
-    assert.ok(o < 14 && o > 3, `${e.tower ? 'tower' : 'block'}: walked up to the door (${o.toFixed(1)} out)`);
+    assert.ok(e.tower ? o > 17 && o < 26 : o < 14 && o > 3, `${e.tower ? 'tower' : 'block'}: walked up to the door (${o.toFixed(1)} out)`);
     assert.ok(P.z > z0 + 1.5 && P.z <= e.zd + .01, `${e.tower ? 'tower' : 'block'}: up the steps (${z0.toFixed(1)} to ${P.z.toFixed(1)}, the sill ${e.zd.toFixed(1)})`);
     sim.interact('local'); assert.ok(P.inside && P.inside.id === b.id, 'and in');
     for (let i = 0; i < 90 && P.inside; i++) run(1, { f: -1, h: ISO_H });

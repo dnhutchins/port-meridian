@@ -3931,9 +3931,8 @@ export function entranceParts(b){
   const n=Math.max(tower?1:2,Math.min(8,Math.ceil(rise/1.8))),sh=rise/n;
   const sw=tower?TP.pw+6:b.bank?Math.min(along*.6,70):b.mall?Math.min(along*.3,80):house?16:22;
   const solids=[],cols=[],box=(a0,a1,o0,o1,z0,z1)=>{const P=(a,o)=>[E.x+ux*a+nx*o,E.y+uy*a+ny*o],[x0,y0]=P(a0,o0),[x1,y1]=P(a1,o1);solids.push({x:Math.min(x0,x1),y:Math.min(y0,y1),w:Math.abs(x1-x0),h:Math.abs(y1-y0),z0,z1});};
-  if(tower){const hw=TP.pw/2,t=.6;   // the porch's glass sides and front, open at the doors
-    for(const s0 of[-1,1])box(s0*hw-t,s0*hw+t,0,TP.po,zd,zd+TP.ph);
-    box(-hw,-TP.dw/2,TP.po-t,TP.po+t,zd,zd+TP.ph);box(TP.dw/2,hw,TP.po-t,TP.po+t,zd,zd+TP.ph);}
+  // (v22.17) a tower's porch is solid, its doors shut: they are in its front, and that is where you go in and come out
+  if(tower)box(-TP.pw/2,TP.pw/2,0,TP.po,Math.min(b.base,g),zd+TP.ph);
   else if(b.bank){const cn=Math.max(4,2*Math.round(sw/28));for(let i=0;i<cn;i++){const a=-sw/2+sw*(i+.5)/cn;cols.push(a);box(a-2,a+2,3,7,b.base,b.top-8);}}   // (an even count: the door between two, not behind one)
   else if(b.mall){for(const a of[-sw/2-5,sw/2+5])box(a-1.2,a+1.2,14.8,17.2,b.base,b.base+19);}
   else if(house){const pw=9.5+10,po=15;for(const a of[-pw/2+1.2,pw/2-1.2])box(a-.7,a+.7,po-1.9,po-.5,b.base,zd+21+4);}
@@ -3951,7 +3950,7 @@ function stepTop(x,y){
   return best;
 }
 // something of an entrance in the way of a body of radius r at (x,y), standing at z (half r: the radius
-// keeps a body clear of walls; between a bank's columns and through a porch's doors a person fits)
+// keeps a body clear of walls; between a bank's columns a person fits)
 function entranceBlocked(b,x,y,r,z,margin){
   const e=entranceParts(b);if(!e)return false;r*=.5;
   for(const s of e.solids){if(z>=s.z1-margin||z<s.z0-8)continue;const cx=clamp(x,s.x,s.x+s.w),cy=clamp(y,s.y,s.y+s.h);if(Math.hypot(x-cx,y-cy)<r)return true;}
@@ -4001,10 +4000,12 @@ export const splitsIntoUnits=b=>!oneBusiness(b)&&!!(b.shop&&shopSides(b));
 // A building's doors, worked out from the building itself (nothing is listed ahead): the door at
 // entranceOf, and on each shopfront wall every unit's door. A door: (x,y) on the wall, (nx,ny) out
 // of it, si its wall, i its unit (-1: the main door), id (its name within the building).
+// (v22.17) how far out from the wall the main door is: a tower's are in the front of its glass porch
+function porchOut(b){const e=entranceParts(b);return e&&e.tower?TOWER_PORCH.po:0;}
 export function doorsOf(b){
   if(b._doors)return b._doors;
   const S=interiorKindOf(b)?shopSides(b):null,out=[];
-  const E=entranceOf(b),main={x:E.x,y:E.y,nx:E.nx,ny:E.ny,si:E.si,i:-1,id:'m'};
+  const E=entranceOf(b),o=porchOut(b),main={x:E.x+E.nx*o,y:E.y+E.ny*o,nx:E.nx,ny:E.ny,si:E.si,i:-1,id:'m',porch:o>0};
   if(!S||oneBusiness(b))out.push(main);
   if(S)for(let si=0;si<4;si++){if(!S[si])continue;const Wl=shopWall(b,si);
     for(const u of shopUnits(b,si,Wl.wl).units)out.push({x:Wl.x0+Wl.ux*u.da,y:Wl.y0+Wl.uy*u.da,nx:Wl.nx,ny:Wl.ny,si,i:u.i,id:si+':'+u.i,unit:u});}
@@ -4134,8 +4135,9 @@ export function buildingById(id,x,y){let out=null;buildingsNear(x,y,400,b=>{if(b
 // Where you stand outside a door, facing out, when you leave (and where you're kept, a step in from
 // the doorway, while you're inside). d left out: the main door.
 export function doorPost(b,d){
-  if(!d){const E=entranceOf(b);d={x:E.x,y:E.y,nx:E.nx,ny:E.ny};}
-  return{x:d.x+d.nx*10,y:d.y+d.ny*10,a:Math.atan2(d.ny,d.nx),inX:d.x-d.nx*6,inY:d.y-d.ny*6};
+  if(!d){const E=entranceOf(b),o=porchOut(b);d={x:E.x+E.nx*o,y:E.y+E.ny*o,nx:E.nx,ny:E.ny,porch:o>0};}
+  const o=d.porch?6:10;   // (v22.17) close to a porch's glass: some towers stand right by the kerb
+  return{x:d.x+d.nx*o,y:d.y+d.ny*o,a:Math.atan2(d.ny,d.nx),inX:d.x-d.nx*6,inY:d.y-d.ny*6};
 }
 // The door a player inside came in by, from the building and where they are kept (P.x, P.y): the
 // server sends no more than that, and client and server work it out the same way.
