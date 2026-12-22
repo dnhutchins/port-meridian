@@ -1,5 +1,17 @@
 # Changelog
 
+## v22.15 — Harold
+
+The scene at the end of the first mission. Lesson 3.3 moves to v22.16. Generator 37 is unchanged.
+
+- **You meet him properly.** When Harold comes running, you walk out from the building to the kerb and a few steps along the pavement, never into the road, and turn to face him. You keep facing him while you talk. Everyone else who talks to you on foot is faced too, without the walk. Afterwards the camera is behind you, looking the way you face.
+- **The power-on is seen from above.** The camera lifts to about 170 m over the city, on the side that shows the most of it. The lights go on once it is up there, and for 8 seconds the front runs out between the towers. Then it flies back down, and Harold speaks when it has arrived. The HUD makes way, except the status panel, which turns from EMERGENCY to BORROWED POWER. The moment takes 13.4 seconds (it was 7.5).
+- **Checked:**
+  - Lint clean; 168 shared and 192 client tests pass (new: `sky-camera.test.mjs`, and the walk-out in `scene.test.mjs`). The smoke test passes on the built client.
+  - The scene played in the page in two towns, from the door to Harold's line after the lights. In nine more towns (in the simulation) you end up on the pavement, clear of the wall, facing him.
+  - `world-sig` is unchanged, and all 56 camera shots are within 0.1% of v22.14's.
+  - Not tried: a real phone, first person during the scene, the RTX 3080 Ti, and the Docker build.
+
 ## v22.14 — Walking
 
 Walking and the camera on foot. Lesson 3.3 moves to v22.15. Generator 37 is unchanged.

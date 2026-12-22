@@ -5,6 +5,7 @@
 //   who      'harold' | 'you' | 'radio' | 'sys'
 //   next     the node to go to when advanced (omitted: the conversation ends)
 //   choices  the player's lines; `set` names a flag to remember the choice by
+//   view     'sky' (v22.15): the client's camera is over the city while the node plays (scene-camera.js)
 //   effect   something the sim does on entering the node: 'power-on' (the lease and the light wave)
 //   wait     seconds to hold on this node (no key needed) before moving on, for a beat that plays out
 // A text may name a lesson's address as {farad} or {ohm} (v21.33); the sim fills it in (nodeView's `fill`).
@@ -54,9 +55,12 @@ export const DIALOGUES = {
       n5: { who: 'harold', text: 'We\'re the Society of Watt. My Electrons raid the substations they rerouted and pull the current back where it belongs. This time, here.', next: 'n6' },
       n6: { who: 'harold', text: 'Your cabinet was the last link. Without it the line dies at the substation fence. Hold on.', next: 'n7' },
       n7: { who: 'harold', text: '(into a walkie-talkie) Sparks, cabinet four is closed. All circuits closed — switch now.', next: 'n8' },
-      n8: { who: 'radio', text: 'Copy, Harold. Throwing it.', next: 'n8b' },
+      n8: { who: 'radio', text: 'Copy, Harold. Throwing it.', next: 'n8a' },
       // (v21.32) the lights come on with the pause, not with the line before it
-      n8b: { who: 'sys', text: '…', wait: 7.5, effect: 'power-on', next: 'n9' },
+      // (v22.15) the camera lifts over the city first, watches the light cross it, and is back down before he speaks
+      n8a: { who: 'sys', text: '…', wait: 2.8, view: 'sky', next: 'n8b' },
+      n8b: { who: 'sys', text: '…', wait: 8, view: 'sky', effect: 'power-on', next: 'n8c' },
+      n8c: { who: 'sys', text: '…', wait: 2.6, next: 'n9' },
       n9: { who: 'harold', text: 'There she goes. Twenty-six years, and I still get goosebumps.', next: 'n10' },
       n10: { who: 'harold', text: 'Now the bad news. It\'s borrowed. Three days, maybe. The corporation will notice the draw and cut us off, and then it\'s dark again.', next: 'n11' },
       n11: {
@@ -392,5 +396,5 @@ export function dialogueNode(dialogue, nodeId) { return DIALOGUES[dialogue]?.nod
 export function nodeView(dialogue, nodeId, fill = null) {
   const n = dialogueNode(dialogue, nodeId); if (!n) return null;
   const f = t => fill ? t.replace(/\{(\w+)\}/g, (m, k) => fill[k] ?? m) : t;   // (v22.3: the choices too, for the callsigns)
-  return { id: nodeId, who: n.who, text: f(n.text), choices: n.choices ? n.choices.map(c => f(c.t)) : null, wait: n.wait || 0, end: !n.next && !n.choices };
+  return { ...(n.view ? { view: n.view } : null), id: nodeId, who: n.who, text: f(n.text), choices: n.choices ? n.choices.map(c => f(c.t)) : null, wait: n.wait || 0, end: !n.next && !n.choices };
 }

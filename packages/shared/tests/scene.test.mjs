@@ -70,14 +70,18 @@ test('scene: leaving the office brings Harold; his talk lights the city on a lea
   assert.equal(sim.statusFor(1).scene.id, 'n8', 'the radio answers');
   assert.ok(!out.some(([, m]) => m.t === 'fx' && m.k === 'surge'), '(v21.32) the lights wait for the pause, not this line');
   assert.equal(sim.statusFor(1).campaign.grid.label, 'EMERGENCY POWER');
-  sim.sceneChoose(1, 0);   // n8 -> n8b: the beat that lets the wave play, and the lights go on with it
+  sim.sceneChoose(1, 0);   // (v22.15) n8 -> n8a: the camera lifts over the city first
+  assert.equal(sim.statusFor(1).scene.id, 'n8a'); assert.equal(sim.statusFor(1).scene.view, 'sky');
+  assert.ok(!out.some(([, m]) => m.t === 'fx' && m.k === 'surge'), 'still dark while it lifts');
+  run(sim, 2.9);           // -> n8b: the beat that lets the wave play, and the lights go on with it
   assert.equal(sim.statusFor(1).scene.id, 'n8b');
   assert.equal(last(out, 'fx').k, 'surge');
   const C = sim.statusFor(1).campaign;
-  assert.equal(C.grid.label, 'BORROWED POWER'); assert.equal(C.grid.light, 1); assert.equal(C.lease.left, 5760);
-  assert.ok(C.wave && C.wave.age < .1, 'the wave has started'); assert.equal(typeof C.wave.x, 'number');
+  assert.equal(C.grid.label, 'BORROWED POWER'); assert.equal(C.grid.light, 1); assert.ok(C.lease.left > 5759 && C.lease.left <= 5760);
+  assert.ok(C.wave && C.wave.age < .2, 'the wave has started'); assert.equal(typeof C.wave.x, 'number');
   assert.equal(sim.sceneChoose(1, 0), false, 'the beat plays out by itself');
-  run(sim, 8); assert.equal(sim.statusFor(1).scene.id, 'n9'); assert.ok(sim.clock > clk0, '(v21.32) with the power back, the clock runs'); run(sim, 7); assert.equal(sim.statusFor(1).campaign.wave, undefined, 'the wave is over');
+  run(sim, 8); assert.equal(sim.statusFor(1).scene.id, 'n8c', '(v22.15) the camera comes back down'); assert.equal(sim.statusFor(1).scene.view, undefined);
+  run(sim, 2.7); assert.equal(sim.statusFor(1).scene.id, 'n9'); assert.ok(sim.clock > clk0, '(v21.32) with the power back, the clock runs'); run(sim, 4); assert.equal(sim.statusFor(1).campaign.wave, undefined, 'the wave is over');
   assert.ok(sim.statusFor(1).campaign.lease.left < 5760 - 14);
   for (let i = 0; i < 30 && sim.statusFor(1).scene; i++) sim.sceneChoose(1, 0);
   assert.equal(sim.statusFor(1).scene, undefined, 'the conversation ends');
@@ -113,4 +117,19 @@ test('scene: a v21.0 save that was waiting on the old stub picks up at the Harol
   const c2 = createCampaign(W.worldSeed(), old);
   assert.equal(c2.mission, 'meet-harold'); assert.deepEqual(c2.flags, []); assert.equal(c2.lease, null);
   assert.equal(c2.grid.feeders.civic, 'emergency');
+});
+
+test('scene (v22.15): you are walked out from the building and turned to face Harold, whatever keys are held', () => {
+  const { sim, P } = streetGame(), post = W.doorPost(W.relaySite()), x0 = P.x, y0 = P.y; let q = 0, slid = 0, seen = 0;
+  sim.tick(1 / 30);   // the scene begins
+  for (let i = 0; i < 12 * 30; i++) {
+    sim.queueCmds(1, [{ q: ++q, dt: 1 / 30, f: -1, s: 1, h: 2, run: true, face: true }]); sim.tick(1 / 30);
+    const v = Math.hypot(P.vx, P.vy); if (v > 8) { seen++; slid = Math.max(slid, Math.abs(W.angleWrap(Math.atan2(P.vy, P.vx) - P.a))); }
+  }
+  const out = (P.x - x0) * Math.cos(post.a) + (P.y - y0) * Math.sin(post.a), H = sim.statusFor(1).actors[0];
+  const s = W.nearestRoadSample(P.x, P.y, 300);
+  assert.ok(out > 8 && Math.hypot(P.x - x0, P.y - y0) > 20, `out from the door: ${out | 0}`); assert.ok(Math.hypot(s.x - P.x, s.y - P.y) > W.halfAt(W.roadPaths[s.ri], s.s) - 2, 'on the pavement, not in the road'); assert.ok(seen > 15, 'walked, not moved at once'); assert.ok(slid < .6, 'the way they face');
+  assert.equal(H.m, 'talk'); assert.ok(Math.abs(W.angleWrap(Math.atan2(H.y - P.y, H.x - P.x) - P.a)) < .05, 'facing him');
+  assert.ok(Math.hypot(P.vx, P.vy) < 1, 'and standing');
+  const Q = streetGame(); run(Q.sim, 12); assert.ok(Math.hypot(Q.P.x - P.x, Q.P.y - P.y) < 6, 'the same spot with no keys');
 });

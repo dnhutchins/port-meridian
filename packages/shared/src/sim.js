@@ -266,7 +266,8 @@ export function createSim(opts = {}) {
   function outOfDoor(P) { const I = P.inside?.I; if (!I) return; const k = W.exitOut(I, P.ix, P.iy, 4); if (k >= 0) leaveBuilding(P, k); }
   function processPlayer(P) {
     const hooks = hooksFor(P);
-    for (const c of P.cmds) { stepPlayer(P, c, c.dt, hooks); P.ack = c.q; }
+    const led = leads(P);   // (v22.15) in a scene the sim walks and turns you (updateScene), whatever keys arrive
+    for (const c of P.cmds) { if (!led) stepPlayer(P, c, c.dt, hooks); P.ack = c.q; }
     P.cmds.length = 0; outOfDoor(P);
   }
 
@@ -1141,20 +1142,42 @@ export function createSim(opts = {}) {
       }
     }
   }
+  // (v22.15) in a scene, on foot: first out to the spot (Harold's: clear of the building), then turned to face them
+  function leads(P) { return !!scene && !scene.radio && scene.pid === P.id && !!actor && (actor.mode === 'run' || actor.mode === 'talk') && !P.vehicle && !P.inside && !P.riding && !P.dead && !P.rail; }
+  function leadPlayer(P, dt) {
+    let S = scene.spot; const d = S ? Math.hypot(S.x - P.x, S.y - P.y) : 0;
+    if (S && (d < 4 || (scene.walkT = (scene.walkT || 0) + dt) > 4)) S = scene.spot = null;
+    stepPlayer(P, S ? { ...NEUTRAL_CMD, turn: true, f: Math.max(.35, Math.min(1, d / 14)), h: Math.atan2(S.y - P.y, S.x - P.x) }
+      : { ...NEUTRAL_CMD, turn: true, face: Math.hypot(P.vx, P.vy) < 10, h: Math.atan2(actor.y - P.y, actor.x - P.x) }, dt, hooksFor(P));
+  }
+  // out from the wall you stand by: to the kerb and a few steps along the pavement (it is 2 to 3 m wide), never into the road
+  function sceneSpot(P) {
+    const room = (x, y) => { const z = W.terrainHeight(x, y); for (let r = 8; r < 48; r += 5) for (let k = 0; k < 12; k++) if (W.solidAt(x + Math.cos(k * Math.PI / 6) * r, y + Math.sin(k * Math.PI / 6) * r, 4, 4, z, 2)) return r; return 48; };
+    const inRoad = (x, y) => { const s = W.nearestRoadSample(x, y, 200); return !!s && Math.hypot(s.x - x, s.y - y) < W.halfAt(W.roadPaths[s.ri], s.s) + 2; };
+    let best = null, bs = room(P.x, P.y); if (bs >= 38) return null;   // out in the open already
+    for (const off of [0, .3, -.3, .6, -.6, .9, -.9, 1.1, -1.1, 1.25, -1.25]) for (let d = 12; d <= 60; d += 4) {
+      const a = (P.a || 0) + off, x = P.x + Math.cos(a) * d, y = P.y + Math.sin(a) * d;
+      let ok = true; for (let t = 8; ok && t <= d; t += 8) { const qx = P.x + Math.cos(a) * t, qy = P.y + Math.sin(a) * t; if (W.solidAt(qx, qy, 4, 4, W.terrainHeight(qx, qy), 2)) ok = false; }
+      if (!ok || inRoad(x, y) || !clearLine(P.x, P.y, x, y)) continue;
+      const s = room(x, y) - Math.abs(d - 40) * .25; if (s > bs) { bs = s; best = { x, y }; }
+    }
+    return best;
+  }
   function startScene(P) {
     const M = MISSIONS[campaign.mission], D = M && DIALOGUES[M.scene]; if (!D) return;
     // where Harold comes from: the first direction with a clear run to the player, starting from the street
+    const spot = sceneSpot(P), O = spot || P;
     let from = null;
     for (const dist of [800, 500, 280]) {
       for (let k = 0; k < 8 && !from; k++) {
-        const ang = (P.a || 0) + Math.PI / 2 + k * Math.PI / 4 * (k % 2 ? -1 : 1), x = P.x + Math.cos(ang) * dist, y = P.y + Math.sin(ang) * dist;
-        if (clearLine(P.x, P.y, x, y)) from = { x, y, ang };
+        const ang = (P.a || 0) + Math.PI / 2 + k * Math.PI / 4 * (k % 2 ? -1 : 1), x = O.x + Math.cos(ang) * dist, y = O.y + Math.sin(ang) * dist;
+        if (clearLine(O.x, O.y, x, y)) from = { x, y, ang };
       }
       if (from) break;
     }
-    if (!from) from = { x: P.x + 200, y: P.y, ang: 0 };
+    if (!from) from = { x: O.x + 200, y: O.y, ang: 0 };
     actor = { id: 'harold', x: from.x, y: from.y, a: Math.atan2(P.y - from.y, P.x - from.x), sp: FOOT_RUN, mode: 'run', home: { x: from.x, y: from.y } };
-    scene = { id: M.scene, pid: P.id, node: null, t: 0 };
+    scene = { id: M.scene, pid: P.id, node: null, t: 0, spot };
   }
   function enterNode(nodeId) {
     const n = dialogueNode(scene.id, nodeId); if (!n) return endScene();
@@ -1219,6 +1242,7 @@ export function createSim(opts = {}) {
     if (!actor) return;
     const P = scene ? players.get(scene.pid) : null;
     if (scene && !P) { scene = null; actor.mode = 'leave'; }
+    if (P && leads(P)) leadPlayer(P, dt);
     if (actor.mode === 'run' && P) {
       const dx = P.x - actor.x, dy = P.y - actor.y, d = Math.hypot(dx, dy);
       if (d < 70) { actor.mode = 'talk'; actor.sp = 0; const D = DIALOGUES[scene.id]; enterNode(hasFlag(campaign, 'powered') ? D.resume : D.start); }

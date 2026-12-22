@@ -74,7 +74,7 @@ All three are worked out from the world, never listed:
 
 - **3.1 and 3.2:** Port Meridian's exchange. Shannon meets you there (`meetAt: 'exchange'`). There are no new sites.
 - **The switching centre (3.3):** a warehouse in the spawn town's industrial district, picked like the exchange (never a building already used). Its lot is the fight's yard, like `raidSite` over a vacant lot, and its inside gets a server room.
-  - Changing one building's inside is **generator 38** (in v22.15).
+  - Changing one building's inside is **generator 38** (in v22.16).
   - Before building, I'll measure over many seeds that every spawn town has a warehouse with a usable lot. If one doesn't, the fallback is an office, as for the exchange.
 
 ## Technical shape
@@ -98,7 +98,8 @@ One lesson per release, as in chapters 1 and 2:
 - **v22.9 to v22.12:** the maintenance cycle (`docs/MAINTENANCE-PLAN.md`); lessons 3.2 and 3.3 moved after it.
 - **v22.13:** lesson 3.2 (Route): the captured carrier, the corporation's table, the switching centre found, ANNEX named.
 - **v22.14:** walking and the camera on foot (not part of the chapter).
-- **v22.15:** lesson 3.3 (Service): the switching centre, its fight, the firewall rule, the telemetry, the chapter's end, and chapter 4's stub. Generator 38.
+- **v22.15:** Harold's first meeting (not part of the chapter).
+- **v22.16:** lesson 3.3 (Service): the switching centre, its fight, the firewall rule, the telemetry, the chapter's end, and chapter 4's stub. Generator 38.
 
 ## Chapter 4 (sketch only)
 

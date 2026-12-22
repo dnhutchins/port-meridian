@@ -249,7 +249,7 @@ export function stepFoot(P, cmd, dt, hooks) {
   if (cmd.turn && mag > .02) {
     const to = Math.atan2(my, mx); P.a = turnToward(P.a, to, dt, P.chute ? 2.5 : 9);
     if (!P.chute) { const go = mag * clamp(.25 + .75 * Math.cos(angleWrap(to - P.a)), 0, 1); mx = Math.cos(P.a) * go; my = Math.sin(P.a) * go; }   // round first, then off
-  }
+  } else if (cmd.face) P.a = turnToward(P.a, heading, dt, 5);   // (v22.15) turned to face someone (the sim's own: queueCmds never passes it)
   const chute = !!P.chute, maxSpeed = chute ? CHUTE_STEER : cmd.run ? FOOT_RUN : FOOT_WALK, moving = mag > 0, blend = 1 - Math.exp(-dt * (chute ? .9 : moving ? 9.5 : 12.5));
   P.vx += (mx * maxSpeed - P.vx) * blend; P.vy += (my * maxSpeed - P.vy) * blend;
   // people have a height (P.z, feet). A roof is a floor once you're up on it; below its
