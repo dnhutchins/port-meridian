@@ -133,3 +133,13 @@ test('scene (v22.15): you are walked out from the building and turned to face Ha
   assert.ok(Math.hypot(P.vx, P.vy) < 1, 'and standing');
   const Q = streetGame(); run(Q.sim, 12); assert.ok(Math.hypot(Q.P.x - P.x, Q.P.y - P.y) < 6, 'the same spot with no keys');
 });
+// v22.17: a tower's glass porch used to be hollow, and you came out inside it: the scene played with you behind the glass
+test('scene (v22.17): out of a tower you stand in front of its porch, and are walked clear of it, never into the road', () => {
+  const towers = W.buildings.filter(b => b.kind === 'tower' && b._u && b._u.spawn && W.interiorKindOf(b) && W.entranceParts(b)?.tower).slice(0, 8); assert.ok(towers.length >= 4);
+  const inRoad = (x, y) => { const s = W.nearestRoadSample(x, y, 200); return !!s && Math.hypot(s.x - x, s.y - y) < W.halfAt(W.roadPaths[s.ri], s.s); };
+  for (const b of towers) {
+    const { sim, P } = streetGame(), d = W.doorPost(b), e = W.entranceParts(b); Object.assign(P, { x: d.x, y: d.y, a: d.a, z: undefined, vehicle: null });
+    assert.equal(W.doorAtPoint(P.x, P.y, 16)?.b, b, 'the door is within reach'); for (let i = 0; i < 14 * 30 && !sim.statusFor(1).scene; i++) sim.tick(1 / 30); assert.ok(sim.statusFor(1).scene, `${b.id}: Harold comes`); run(sim, 1);
+    const o = (P.x - e.ex) * e.nx + (P.y - e.ey) * e.ny; assert.ok(o > 18, `${b.id}: ${o.toFixed(1)} out from the wall`); assert.ok(Math.hypot(P.x - d.x, P.y - d.y) > 8, `${b.id}: walked`); assert.ok(!inRoad(P.x, P.y), `${b.id}: not in the road`);
+  }
+});

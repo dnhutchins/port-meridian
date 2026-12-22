@@ -101,7 +101,7 @@ function addressOf(x, y) {
   return `${n} ${streetName(r)}`;
 }
 function personAt(b) {   // where an Electron waits: a step out from the building's front door
-  const d = W.doorPost(b); return { x: d.x, y: d.y, a: d.a, buildingId: b.id };
+  const d = W.doorPost(b); return { x: d.x, y: d.y, a: d.a, buildingId: b.id, ...(W.doorsOf(b)[0]?.porch ? { step: 8 } : {}) };   // (v22.17) in front of a tower's glass: a shorter step, short of the road
 }
 export function lessonSites() {
   const seed = W.worldSeed();
@@ -160,7 +160,7 @@ export function lessonSites() {
   const joule = civic && pickFrom(houses, b => b !== farad && b !== henry && far(b, civic.cx, civic.cy, 1000, 9000)) || houses.find(b => b !== farad && b !== henry) || null;
   // (v22.5) chapter 2: the telephone exchange (world.js exchangeSite); Baud waits a step out from its door
   const XB = W.exchangeSite(), exchange = XB ? { ...personAt(XB), address: addressOf(XB.x + XB.w / 2, XB.y + XB.h / 2) } : null;
-  if (exchange) exchange.meet = { x: exchange.x, y: exchange.y, a: exchange.a };
+  if (exchange) exchange.meet = { x: exchange.x, y: exchange.y, a: exchange.a, step: exchange.step };
   // (v22.13) chapter 3: the corporation's switching centre, a large warehouse in the industrial district; one with an open
   // lot beside it first (lesson 3.3's yard), never a lot a fight already uses, nor a building inside the plant's fence
   const taken = [lots[0], RL, PL && PL.L].filter(Boolean), inLot = (b, L) => b.x < L.x + L.w && b.x + b.w > L.x && b.y < L.y + L.h && b.y + b.h > L.y;

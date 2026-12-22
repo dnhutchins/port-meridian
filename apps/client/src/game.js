@@ -5335,7 +5335,8 @@ function updateSkyLine(c){
   const De=farReach>=DRAW_FAR+300?Math.min(FAR_MAX,farReach):DRAW_FAR,G=1000;
   let z=Infinity;
   for(let k=-3;k<=3;k++){const a=c.yaw+k*.25,x=Math.round((c.x+Math.cos(a)*De*.97)/G)*G,y=Math.round((c.y+Math.sin(a)*De*.97)/G)*G;z=Math.min(z,farHeight(x,y));}
-  skyEdgeZ=skyEdgeZ===null||Math.abs(z-skyEdgeZ)>2000?z:skyEdgeZ+(z-skyEdgeZ)*.08;
+  skyEdgeZ=skyEdgeZ===null||!(Math.abs(z-skyEdgeZ)<=2000)?z:   // (v22.17: written so that a NaN from one bad frame doesn't stay for good)
+    skyEdgeZ+(z-skyEdgeZ)*.08;
   const h=Math.max(0,c.z-skyEdgeZ);
   landLine=frameHorizon+Math.min(h*frameFocal/De,ch*.45);
   skyLine=Math.min(landLine,frameHorizon+frameFocal*Math.sqrt(2*h*WORLD_TO_METERS/6.371e6));

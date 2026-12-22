@@ -28,6 +28,7 @@ export function skyPose(me, ground, yaw0, each) {
 
 // Between the two: height first on the way up (clear of the walls beside you) and last on the way down, never jerky.
 export function skyBlend(low, high, k) {
-  const e = k * k * k * (k * (k * 6 - 15) + 10), up = 1 - (1 - e) ** 1.8, out = e ** 1.4, mix = (a, b, t) => a + (b - a) * t;
+  // (v22.17) held to 1: just short of the top the sum rounds to a hair over it, and a power of a number below 0 is NaN
+  const e = Math.min(1, k * k * k * (k * (k * 6 - 15) + 10)), up = 1 - (1 - e) ** 1.8, out = e ** 1.4, mix = (a, b, t) => a + (b - a) * t;
   return { x: mix(low.x, high.x, out), y: mix(low.y, high.y, out), z: mix(low.z, high.z, up), yaw: angleWrap(low.yaw + angleWrap(high.yaw - low.yaw) * e), pitch: mix(low.pitch, high.pitch, e) };
 }

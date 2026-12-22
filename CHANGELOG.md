@@ -1,5 +1,19 @@
 # Changelog
 
+## v22.17 — Porch
+
+Two faults in the scene at the end of the first mission. **Generator 39**: the way into towers changes. What is generated outside is the same.
+
+- **The power-on no longer freezes the picture.** Near the top of the climb the camera's curve could give a value that isn't a number. It depended on the frame rate, and was likeliest at a steady 60, 120, 165 or 240 Hz. The horizon kept that value, so every frame after it failed to draw: the picture stood still until the page was reloaded, while the talk went on over it. The curve can't do that any more, and the horizon gets over a bad frame.
+- **Towers: you can't get inside the glass porch.** It was hollow, and leaving a tower put you in it, hidden and hard to get out of. Now it is solid with its doors shut. You go in at the doors in its front and come out in front of them. This holds for every tower, not only the first mission's.
+- **Harold finds you in view.** Where the kerb is close to the porch, you walk along the pavement past the glass instead of staying at the door. People who wait for you at a tower's door stand nearer to it, short of the road.
+- **Checked:**
+  - Lint clean; 176 shared and 197 client tests pass (new: the scene at a tower's door, the camera's curve at eight refresh rates). The smoke test passes on the built client.
+  - The freeze was reproduced by forcing one bad frame: 609 failed frames in a row before the fix, 1 after it, and the light goes on across the city.
+  - The scene played at two towers, and once in real time on the built client: you stand outside the porch and the camera reaches 170 m. In the simulation, 40 tower doors in four towns: never in the porch, never in the road.
+  - `world-sig` is unchanged, all 56 camera shots are within 0.1% of v22.16's, and lesson 3.3 still plays through.
+  - Not tried: the RTX 3080 Ti, a high-refresh display, a real phone, and the Docker build.
+
 ## v22.16 — Service
 
 Chapter 3's third lesson and its end (`docs/SYSTEMS-DESIGN.md`, "Lesson 3.3"). **Generator 38**: one warehouse in the first town has a server room inside. Nothing outside changes.
