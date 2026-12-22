@@ -18,13 +18,13 @@ if (!out) { console.error('usage: panel-shots.mjs <outDir> [port]'); process.exi
 fs.mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width: 480, height: 270 } });
-page.on('pageerror', e => { console.log('PAGEERROR ' + e.message); process.exitCode = 1; });
+page.on('pageerror', e => { console.log('PAGEERROR ' + e.message); process.exit(1); });
 await page.route('**/src/game.js', async r => {   // the verdict and the sounds, reached from outside whatever the code's shape
   const res = await r.fetch(), body = await res.text();
   await r.fulfill({ response: res, body: body.replace('window.__pm = {', 'window.__pm = { __sfx: sfx, __result: m => (typeof consoleResult === "function" ? consoleResult : panels.result)(m),') });
 });
 await page.goto(`http://127.0.0.1:${port}/#seed=panel-shots-1`);
-await page.waitForFunction(() => window.__pm && __pm.sim, null, { timeout: 180000 });
+await page.waitForFunction(() => window.__pm && __pm.sim, null, { timeout: 60000 });
 await page.evaluate(() => {
   __pm.setScale(.1); document.getElementById('startButton').click(); for (let i = 0; i < 5; i++) __pm.step(1 / 30);
   window.requestAnimationFrame = () => 0; performance.now = () => 5e6; window.setTimeout = () => 0;   // nothing moves by itself from here

@@ -62,12 +62,12 @@ test('combat: the fog — in sight clear, seen before dim, never black', () => {
 
 test('combat: the game, the renderer and the page are wired for it', () => {
   // keys reach the fight before anything else; Tab stays in the page; the mouse is let go
-  assert.match(game, /\(cb\.on && e\.code === 'Tab'\)\) e\.preventDefault\(\); if \(cb\.on && !paused && !menuOpen && !consoleUI && combatKey\(e\.code\)\) return; pressKey/);
+  assert.match(game, /\(cb\.on && e\.code === 'Tab'\)\) e\.preventDefault\(\); if \(cb\.on && !paused && !menuOpen && !panels\.C && combatKey\(e\.code\)\) return; pressKey/);
   assert.match(game, /if \(cb\.on\) \{ pad\.f = pad\.s = 0;[^\n]*combatPad\(dt, edges, ax\); return; \}/);
   assert.match(game, /case 'combat': sim\.combatAct\(id, msg\.a\); break;/);
   // letting go of the mouse at a fight's start is not Escape: it must not pause
-  assert.match(game, /!consoleUI && !dlg && !cb\.on\) \{/);
-  assert.match(game, /!consoleUI && !dlg && !cb\.on\) setPaused\(true\)/);
+  assert.match(game, /!panels\.C && !dlg && !cb\.on\) \{/);
+  assert.match(game, /!panels\.C && !dlg && !cb\.on\) setPaused\(true\)/);
   // the cut and the fog in the shared pixel shader, the fog texture on its own unit
   assert.match(glr, /uniform vec4 uCut; uniform highp sampler2D uFogM; uniform vec4 uFogG;/);
   assert.match(glr, /if\(uCut\.z>0\.5\)\{ if\(vP\.z>uCut\.y\) discard;/);

@@ -69,7 +69,7 @@ test('gamepad: new presses and the stick repeating in panels', () => {
 
 test('gamepad: panels take the D-pad and A, B', () => {
   // the consoles get arrows and Space from the pad, not E (which closed them)
-  assert.match(game, /for \(const d of steps\) consoleKey\('Arrow' \+ d\[0\] \+ d\.slice\(1\)\.toLowerCase\(\)\);\n {4}if \(edges\.has\('A'\)\) consoleKey\('Space'\); else if \(edges\.has\('B'\)\) consoleKey\('Escape'\);/);
+  assert.match(game, /for \(const d of steps\) panels\.key\('Arrow' \+ d\[0\] \+ d\.slice\(1\)\.toLowerCase\(\)\);\n {4}if \(edges\.has\('A'\)\) panels\.key\('Space'\); else if \(edges\.has\('B'\)\) panels\.key\('Escape'\);/);
   // a dialogue choice can be picked
   assert.match(game, /if \(k && dlg\.chars >= n\.text\.length\) dialogPick\(dlgSel\); else dialogKey\('KeyE'\);/);
   // the QUICK page is built from QUICK, and the journal links to it

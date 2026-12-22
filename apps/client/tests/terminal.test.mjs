@@ -56,9 +56,7 @@ test('completion, the back step, and what the terminal refuses', () => {
   assert.equal(L.length, 8); assert.equal(L.filter(s => /CITY RANGE/.test(s.note)).length, 1, 'the city\'s /27 marked');
 });
 
-test('the client opens it at the rack, takes typing before the game keys, and routes the pad', () => {
-  assert.match(game, /m\.id === 'address'\) return openLessonPanel\(m\)/);
-  assert.match(game, /if \(consoleUI && consoleUI\.term && !paused\) \{ e\.preventDefault\(\); termKeyDown\(e\); return; \}/);
-  assert.match(game, /if \(C\.id === 'address'\) \{ {3}\/\/ \(v22\.8\) the pad's route/);
+test('the page gives the terminal the keyboard before the game keys', () => {   // (its screen and input: panels.test.mjs)
+  assert.match(game, /if \(panels\.typing && !paused\) \{ e\.preventDefault\(\); panels\.type\(e\); return; \}/);
   assert.match(game, /shannon: \{ ri: \d+/);
 });
