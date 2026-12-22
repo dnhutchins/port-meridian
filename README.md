@@ -1,10 +1,10 @@
-# Port Meridian v22.12
+# Port Meridian v22.13
 
 A procedurally generated open world in the browser with a cyberpunk blackout story: the grid is down, and you bring the power back plant by plant. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world. It is a solo game: your browser tab runs the whole world, and there is no game server.
 
-**v22.12 — Panels.** Mostly inside work: every lesson panel is now a module of its own, with one row in the simulation, and the fights, the map, the HUD, the journal and the phone's controls have left the client's one huge file. Two old faults are fixed on the way: lesson 3.1's terminal can be finished on a phone (its long lists turn a page), and the time, the weather and your cash show again on the status card and the phone's status line.
+**v22.13 — Route.** Chapter 3's second lesson. Shannon has copied one packet of the second carrier, the one that isn't the Society's or the city's. At the exchange's terminal you read the corporation's routing tables and follow the packet back, hop by hop, the longest match winning; a wrong route takes you round in a loop. It ends at a building in Port Meridian, now on your map, and at a name nobody can place.
 
-Earlier releases, from v22.11 back, are in [`CHANGELOG.md`](CHANGELOG.md).
+Earlier releases, from v22.12 back, are in [`CHANGELOG.md`](CHANGELOG.md).
 
 ```bash
 # in a fresh folder with this package extracted
@@ -139,7 +139,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_CLIENT_IMAGE` | `port-meridian-client:v22.12` | Local image tag |
+| `PM_CLIENT_IMAGE` | `port-meridian-client:v22.13` | Local image tag |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | The container is `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` | `8080` | The client's port (host mode listens on it directly) |
@@ -169,6 +169,7 @@ An `.env.docker` from an older release still works: the old server's settings (`
 - **From 20.1 to 20.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `42` (a new aircraft, and vehicle speeds in snapshots are now whole units/s): client and server must both be 20.2. Nothing to clear.
 - **From 20.2 to 20.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only (smooth camera in flight); protocol still `42`. Nothing to clear.
 - **From 21.34 to 21.35:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged.
+- **From 22.12 to 22.13:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: a save that finished lesson 3.1 finds Shannon waiting outside the exchange. A save made in 22.13 past that point can't be read by 22.12. Generator `37` is unchanged.
 - **From 22.11 to 22.12:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before. Generator `37` is unchanged.
 - **From 22.10 to 22.11:** extract into a fresh folder, copy `.env.docker` (and music), build, run. The image now builds on `node:22-slim` from a committed lockfile and serves with nginx 1.30, so the first build downloads new base images. Nothing in the game changed; saves load as before. Generator `37` is unchanged.
 - **From 22.9 to 22.10:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before. The first time you open the site without a link, it picks the saved city with the most missions done (it hasn't recorded which one you played last yet). Generator `37` is unchanged.

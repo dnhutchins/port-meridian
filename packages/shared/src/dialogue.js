@@ -347,6 +347,42 @@ export const DIALOGUES = {
       s5: { who: 'shannon', text: 'Each site gets a gateway, its way out: the first address you can use. The link between the cities only has two ends, so it gets a /30.', next: 's6' },
       s6: { who: 'shannon', text: 'I\'ve put a terminal on the rack. Type, or pick from the list. When the plan is right, commit it. Then I want to listen to that other carrier.' }
     }
+  },
+  // (v22.13) lesson 3.2
+  'shannon-route': {
+    start: 's0',
+    nodes: {
+      s0: { who: 'shannon', text: 'Everything answers. Good work, {callsign}. Now the other pair. I\'ve copied its light onto a spare port, so we can read it and nobody loses a packet.', next: 's1' },
+      s1: { who: 'shannon', text: 'It says the same small thing once a second, all day and all night. I can\'t read what\'s inside. But every packet says where it came from and where it\'s going, or it would never arrive.', next: 's2' },
+      s2: {
+        who: 'shannon', text: 'Routers don\'t know the whole way. Each has a table: this range of addresses, that next hop. The packet goes one hop, and the next router looks it up again.',
+        choices: [
+          { t: 'What if two routes match?', next: 's3' },
+          { t: 'What if none do?', next: 's4' }
+        ]
+      },
+      s3: { who: 'shannon', text: 'They often do, and the longest prefix wins, because it says more. A /16 knows the district. A /23 knows the street.', next: 's5' },
+      s4: { who: 'shannon', text: 'Then there\'s the default, 0.0.0.0/0. No bits at all, so it holds everything. It means: I don\'t know, ask them. It only wins when nothing longer does.', next: 's6' },
+      s5: { who: 'shannon', text: 'And 0.0.0.0/0, the default, holds everything and says nothing. It only wins when nothing else matches.', next: 's7' },
+      s6: { who: 'shannon', text: 'And when several match, the longest prefix wins, because it says more. A /16 knows the district. A /23 knows the street.', next: 's7' },
+      s7: { who: 'shannon', text: 'Don\'t trust the numbers by eye: 172.20.96.0/19 holds 172.20.113.7. Look at the bits. Only the first nineteen have to agree.', next: 's8' },
+      s8: { who: 'shannon', text: 'The corporation never closed its routers\' console ports to this rack, so you can read their tables. Follow the source back, hop by hop. If a router sends you where you came from, you took the wrong route: step back.' }
+    }
+  },
+  'shannon-call-switch': {
+    start: 's0', radio: true,
+    nodes: {
+      s0: { who: 'shannon-radio', text: 'I know that port, {callsign}. I wired it. On paper it\'s a warehouse, {switch}. Inside is the corporation\'s switching centre.', next: 's1' },
+      s1: {
+        who: 'shannon-radio', text: 'The other end is what bothers me. Past {nextcity} the last router has no route for it, only a default. And the default goes to a name: ANNEX.',
+        choices: [
+          { t: 'Where is that?', next: 's2' },
+          { t: 'Whose is it?', next: 's2' }
+        ]
+      },
+      s2: { who: 'shannon-radio', text: 'I ran that network for nine years and I never saw it. No address, no site, no one to ask. Someone added it after they walked us out.', next: 'h0' },
+      h0: { who: 'harold-radio', text: 'Then we start at the end we can reach. That warehouse will be held, and not by clerks. I\'ve put it on your map. Look, and don\'t touch. We go in when we\'re ready.' }
+    }
   }
 };
 

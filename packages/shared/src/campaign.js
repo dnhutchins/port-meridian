@@ -301,12 +301,38 @@ export const MISSIONS = {
     done: { flags: ['addressed'], toast: 'NETWORK UP · Harold\'s place, the exchange and the far cell answer each other. And the second carrier keeps talking on the pair beside yours.' },
     next: 'address-done'
   },
-  // Nothing in the world completes it yet: lesson 3.2 (route) is the next release.
+  // (v22.13) Lesson 3.2, Route: Shannon, still at the exchange, has the second carrier on a spare port; a packet followed
+  // back through the corporation's routers to its switching centre, and on to a hop nobody can place
   'address-done': {
     chapter: 3, title: 'LESSON 3.2 · ROUTE',
-    brief: 'The Society\'s network is up. Shannon wants a look at what the second carrier is saying.',
-    hint: 'Shannon will be in touch.',
-    open: true
+    brief: 'The Society\'s network is up. Shannon is still outside the telephone exchange, {exchange}, and wants a look at what the second carrier is saying.',
+    hint: 'Talk to Shannon outside the telephone exchange at {exchange}.',
+    scene: 'shannon-route', meet: 'shannon', meetAt: 'exchange',
+    done: { toast: 'LESSON 3.2 · One packet is waiting at the rack\'s terminal. Follow it back: at each router, the longest prefix that holds the address wins.' },
+    next: 'route'
+  },
+  'route': {
+    chapter: 3, title: 'LESSON 3.2 · ROUTE',
+    brief: 'Shannon has copied one of the second carrier\'s packets. At the rack\'s terminal, follow its source back through three of the corporation\'s routers, then its destination on from {nextcity}. Of the routes that hold the address, the longest prefix wins.',
+    hint: 'Go back to the carrier rack in the telephone exchange at {exchange} and use the terminal.',
+    console: 'route',
+    done: { flags: ['carrier-traced'], toast: 'TRACED · It starts on a port in Port Meridian, and it ends at a name with no address: ANNEX.' },
+    next: 'traced'
+  },
+  'traced': {
+    chapter: 3, title: 'LESSON 3.2 · ROUTE',
+    brief: 'The second carrier starts in Port Meridian. Shannon is matching the port to a building.',
+    hint: 'Step outside. Shannon will call.',
+    scene: 'shannon-call-switch', call: 6,
+    done: { toast: 'THE SWITCHING CENTRE · {switch}. It is on your map.' },
+    next: 'route-done'
+  },
+  // Nothing in the world completes it yet: lesson 3.3 (service) is the next release.
+  'route-done': {
+    chapter: 3, title: 'LESSON 3.3 · SERVICE',
+    brief: 'The second carrier comes out of a warehouse at {switch}: the corporation\'s switching centre. The operator will be holding it. Shannon and Harold are working out how to get you in.',
+    hint: 'You can look at the switching centre from the street, at {switch}. Harold will be in touch.',
+    markAt: 'switch', open: true
   }
 };
 // (v22.5) the story's chapters; a mission without `chapter` is in chapter 1

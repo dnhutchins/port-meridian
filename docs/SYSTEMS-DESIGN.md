@@ -167,3 +167,17 @@ The Society's network is up, and the second carrier still talks on the pair besi
 
 1. **A wrong route:** does the trail lead you astray, or does only the commit say so?
 2. **The end:** is the switching centre marked on the map now, or only named?
+
+### Decisions (2026-12-21)
+
+1. **A wrong route misleads:** a shorter match takes you to a router that sends you back where you came from. You see the loop and step back.
+2. **The end:** the switching centre is marked on the map, to look at from the street.
+
+### As built (v22.13)
+
+- **Missions:** `address-done` (Shannon at the exchange, `shannon-route`), `route` (console `route`; flag `carrier-traced`), `traced` (a call after 6 s, `shannon-call-switch`, in which Harold speaks last), `route-done` (the open stub, titled LESSON 3.3 · SERVICE). A mission may now have `markAt`, a site to mark with nothing to do there.
+- **The puzzle:** `routePuzzle` and `routeCheck` in `systems.js`. The three hops back use prefixes of /18 or /19, /20 or /21, then /22 or /23. The source's third number is odd, so none of those routes prints it. The broad route is always the city's /16.
+- **The trail is followed in the terminal,** so the terminal itself knows a wrong turn: a trail with one in it can't be committed. The sim still checks the answer, and has its own words for a miss and a shorter match.
+- **The terminal** is now `terminal.js` (the line and the lists) with a file of commands per lesson (`terminal-address.js`, `terminal-route.js`), and `panels/terminal-screen.js` (the lower half of the screen and the input). Lesson 3.1's panel is unchanged to the pixel.
+- **The switching centre** is `lessonSites().switch`, in lessons.js and not world.js as proposed, because it needs the lots the other lessons use.
+- Generator 37.

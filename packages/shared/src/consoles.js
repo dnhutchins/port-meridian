@@ -7,7 +7,7 @@
 // AFTER_TRIP says what follows). A new panel: a row here, a module in apps/client/src/panels, and its mission.
 import { createRelayPuzzle, relayCircuitComplete } from './relayPuzzle.js';
 import { continuityPuzzle, continuityCheck, loadPuzzle, loadCheck, inductionPuzzle, inductionCheck, shortPuzzle, shortCheck, splicePuzzle, spliceCheck, budgetPuzzle, budgetCheck, farSplicePuzzle, farSpliceCheck } from './lessons.js';
-import { addressPuzzle, addressCheck } from './systems.js';
+import { addressPuzzle, addressCheck, routePuzzle, routeCheck, routeText, ipText } from './systems.js';
 
 const say = (ok, why) => ok ? { ok: true } : { ok: false, why };
 const ADDR_NAME = { harold: 'HAROLD\'S PLACE', exchange: 'THE EXCHANGE', farcell: 'THE FAR CELL', link: 'THE LINK' };
@@ -56,6 +56,14 @@ export const CONSOLES = {
         overlap: `OVERLAP · ${n} and ${ADDR_NAME[r.with]} share addresses.`,
         gateway: `WRONG GATEWAY · ${n}'s gateway goes on its first usable address.`
       }[r.why]);
+    } },
+  route: { near: 'rack',   // the route picked at each hop
+    check(seed, a) {
+      const Z = routePuzzle(seed), r = routeCheck(Z, a);
+      if (!r) return say(false, 'TRAIL INCOMPLETE · Four hops, one route at each.');
+      if (r.ok) return say(true);
+      const H = Z.hops[r.hop], t = routeText(H.routes[a[r.hop]]), v = ipText(Z[H.seek]);
+      return say(false, r.why === 'miss' ? `NO MATCH · At ${H.name}, ${t} doesn't hold ${v}.` : `SHORTER MATCH · At ${H.name}, ${t} holds ${v}, but a longer prefix holds it too, and the longest wins.`);
     } }
 };
 // what the carrier rack opens, by the current mission's console

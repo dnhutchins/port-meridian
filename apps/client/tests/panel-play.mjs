@@ -4,8 +4,9 @@
 // Load it after the '@port-meridian/shared' resolve hook (terminal.js needs it).
 import { relayPuzzleSolution, relayCircuitComplete } from '../../../packages/shared/src/relayPuzzle.js';
 import { loadCheck, SPLICE_N } from '../../../packages/shared/src/lessons.js';
-import { addressSolve, ADDR_SITES, dotted } from '../../../packages/shared/src/systems.js';
-const { createTerminal, termSuggest, termAccept, termRun } = await import('../src/terminal.js');
+import { addressSolve, ADDR_SITES, dotted, routeText } from '../../../packages/shared/src/systems.js';
+const { termSuggest, termAccept, termRun } = await import('../src/terminal.js');
+const { createTerminal } = await import('../src/terminal-address.js'), { createRouteTerminal } = await import('../src/terminal-route.js');
 
 const rep = (n, x) => Array(Math.max(0, n)).fill(x), lr = d => rep(Math.abs(d), d < 0 ? 'ArrowLeft' : 'ArrowRight'), ud = d => rep(Math.abs(d), d < 0 ? 'ArrowUp' : 'ArrowDown');
 export function loadAnswer(P) {
@@ -28,10 +29,13 @@ function loadMoves(P) {
   return out;
 }
 // the terminal's picks: each step is an index into the suggestions, or 'run'
-function termPicks(P) {
-  const A = addressSolve(P), T = createTerminal(P), out = [];
+const TERM = { address: createTerminal, route: createRouteTerminal };
+function termPicks(id, P) {
+  const T = TERM[id](P), out = [];
   const pick = tok => { const i = termSuggest(T).findIndex(s => s.tok === tok); out.push({ i, n: termSuggest(T).length }); termAccept(T, i); }, run = () => { out.push('run'); termRun(T); };
-  ADDR_SITES.forEach((k, i) => {
+  if (id === 'route') for (const h of P.hops) { pick('follow'); pick(routeText(h.routes[h.right])); run(); }
+  const A = id === 'address' && addressSolve(P);
+  if (A) ADDR_SITES.forEach((k, i) => {
     pick('subnet'); pick(k); pick('/' + A[i * 3]); pick(dotted(P, A[i * 3 + 1])); run();
     pick('gateway'); pick(k); pick(dotted(P, A[i * 3 + 2])); run();
   });
@@ -52,7 +56,7 @@ export function keysFor(id, P, seed, key) {
     const tray = Array.from({ length: SPLICE_N }, (_, k) => [...lr(P.far.indexOf(k) + 1), 'Space', ...lr(-P.off[k][0]), ...ud(-P.off[k][1]), 'Space']).flat();
     return id === 'splice' ? tray : [...tray, ...lr(P.nearTx), 'Space'];
   }
-  if (id === 'address') return termPicks(P).flatMap(s => s === 'run' ? ['Space'] : [...ud(s.i), 'ArrowRight']);
+  if (TERM[id]) return termPicks(id, P).flatMap(s => s === 'run' ? ['Space'] : [...ud(s.i), 'ArrowRight']);
   throw new Error('no play for ' + id);
 }
 export function tapsFor(id, P, seed, key) {
@@ -69,7 +73,7 @@ export function tapsFor(id, P, seed, key) {
     }).flat();
     return id === 'splice' ? tray : [...tray, ...rep(P.nearTx, [224, 214]), [224, 403]];
   }
-  if (id === 'address') return termPicks(P).flatMap(s => {
+  if (TERM[id]) return termPicks(id, P).flatMap(s => {
     if (s === 'run') return [[413, 330]];
     let top = 0; const out = [];   // five suggestions show; MORE (the counter, bottom right) turns the page
     while (s.i >= top + 5) { out.push([424, 430]); top = Math.min(top + 5, s.n - 5); }
