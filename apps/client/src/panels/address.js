@@ -7,7 +7,7 @@ import { createTerminal, termSuggest, termAccept, termBack, termType, termErase,
 import { hit } from './common.js';
 
 const TERM_UI = { barX: 40, barY: 30, cell: 6, rowH: 13, tabY: 100, outY: 196, outN: 7, lineY: 330, sugY: 362, sugH: 17, sugN: 5,
-  back: { x: 336, y: 318, w: 44, h: 24 }, run: { x: 386, y: 318, w: 54, h: 24 } };
+  back: { x: 336, y: 318, w: 44, h: 24 }, run: { x: 386, y: 318, w: 54, h: 24 }, more: { x: 380, y: 420, w: 62, h: 20 } };
 const TERM_COL = { harold: '#ffb23e', exchange: '#19f3ff', farcell: '#c58cff', link: '#ff2bd6' };
 function termWrap(s, n = 60) {   // by words; a word longer than the line is cut
   const o = []; let l = '';
@@ -54,8 +54,10 @@ export default {
     const U = TERM_UI;
     if (hit(U.run, x, y)) { this.act(C, ['enter'], ctx); return; }
     if (hit(U.back, x, y)) { this.act(C, ['back'], ctx); return; }
+    const n = termSuggest(C.term).length, top = C.term._top || 0;
+    if (n > U.sugN && hit(U.more, x, y)) { C.term.sel = top >= n - U.sugN ? 0 : Math.min(top + U.sugN, n - U.sugN) + 2; ctx.sfx.blip(); return; }   // (v22.12) ▼ the next page: touch had no way past the fifth row
     const k = Math.floor((y - U.sugY + U.sugH / 2) / U.sugH);
-    if (y > U.sugY - U.sugH / 2 && k >= 0 && k < U.sugN) this.act(C, ['take', (C.term._top || 0) + k], ctx);
+    if (y > U.sugY - U.sugH / 2 && k >= 0 && k < U.sugN) this.act(C, ['take', top + k], ctx);
   },
   result(C, m) { C.term.out.push(m.ok ? 'COMMITTED · every site answers its gateway' : `% ${C.fault}`); },
   feed: (C, ctx) => C.done ? 'NETWORK UP · FOUR SUBNETS, FOUR GATEWAYS' : ctx.pad() ? 'D-PAD PICKS · A TAKES OR RUNS · ◀ BACK' : 'TYPE OR PICK · ↑ ↓ · TAB TAKES · ENTER RUNS',
@@ -98,6 +100,6 @@ function draw(g, cv, C) {
     g.fillStyle = on ? '#e6fdff' : G; g.fillText(`${on ? '›' : ' '} ${s.tok}`, 10, y);
     g.fillStyle = on ? G : D; g.fillText(s.note.slice(0, 34), 196, y);
   });
-  if (L.length > U.sugN) { g.fillStyle = D; g.textAlign = 'right'; g.fillText(`${T.sel + 1}/${L.length}`, 438, U.sugY + (U.sugN - 1) * U.sugH); g.textAlign = 'left'; }
+  if (L.length > U.sugN) { const B = U.more; g.fillStyle = '#13241b'; g.beginPath(); g.roundRect(B.x, B.y, B.w, B.h, 5); g.fill(); g.fillStyle = G; g.textAlign = 'center'; g.fillText(`▼ ${T.sel + 1}/${L.length}`, B.x + B.w / 2, B.y + B.h / 2 + 1); g.textAlign = 'left'; }
   if (!L.length && T.line.trim()) { g.fillStyle = D; g.fillText(termComplete(T) ? '  Enter runs it' : '  nothing matches', 10, U.sugY); }
 }
