@@ -7,7 +7,7 @@ const { clamp, dist, vehicles, TYPES, groundZ, districtAt, vehicleById } = W;
 
 export function createHud(game) {
 const {
-  isAir, $, esc, towTruck, viewVeh, bigText, sigTime, railNow, updateCableHum, leaseText, updateScene, BAIL_HOLD
+  isAir, $, esc, towTruck, viewVeh, bigText, sigTime, railNow, updateCableHum, leaseText, updateScene, BAIL_HOLD, clockString, weatherTag
 } = game;
 // ===========================================================================
 // HUD
@@ -60,7 +60,10 @@ let seenChapter = 0;
 function updateHUD(dt) {
   { const C = game.status.campaign; if (C && C.chapter) { if (seenChapter && C.chapter > seenChapter) bigText(`CHAPTER ${C.chapter} · ${C.chapterName}`, '', 4); seenChapter = C.chapter; } }
   const t = viewVeh() || game.me, district = districtAt(t.x, t.y);
-  setText('districtName', district); setText('mapDistrict', district); { const q = viewVeh() || game.me, e = W.edgeDistance(q.x, q.y); setText('townName', e < W.EDGE_WARN ? `EDGE OF THE REGION · ${Math.max(0, Math.round(e * WORLD_TO_METERS / 1000))} KM` : W.townAt(q.x, q.y)); }   // (v22.4) setText('clock', clockString()); setText('weatherTag', weatherTag()); setText('cash', `$${(status.cash || 0).toLocaleString()}`); setText('mClock', clockString()); setText('mCash', `$${(status.cash || 0).toLocaleString()}`);
+  setText('districtName', district); setText('mapDistrict', district); { const q = viewVeh() || game.me, e = W.edgeDistance(q.x, q.y); setText('townName', e < W.EDGE_WARN ? `EDGE OF THE REGION · ${Math.max(0, Math.round(e * WORLD_TO_METERS / 1000))} KM` : W.townAt(q.x, q.y)); }
+  // (v22.12: from v22.4 to v22.11 these sat behind a comment on the line above, and the page kept its first 14:32, CLEAR and $0)
+  const clock = clockString(), cash = `$${(game.status.cash || 0).toLocaleString()}`;
+  setText('clock', clock); setText('mClock', clock); setText('weatherTag', weatherTag()); setText('cash', cash); setText('mCash', cash);
   const v = viewVeh(), rn = !v && game.status.rail && game.status.rail.phase !== 'ticket' ? railNow() : null, speed = v ? Math.round(Math.abs(v.speed) * KMH_PER_WORLD_SPEED) : rn ? Math.round((rn.run ? Math.abs(rn.run.v) : 0) * KMH_PER_WORLD_SPEED) : Math.round(Math.hypot(game.me.vx, game.me.vy) * KMH_PER_WORLD_SPEED);
   setHTML('speedReadout', `${speed}<small>KM/H</small>`);
   const max = v ? TYPES[v.type].max * KMH_PER_WORLD_SPEED : rn ? W.RAIL.vmax * KMH_PER_WORLD_SPEED : 20;

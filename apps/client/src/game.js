@@ -240,6 +240,8 @@ function onSimMessage(m) {   // (v22.9) what the tab's sim sends
 // TIME OF DAY
 // ===========================================================================
 const clockMinutes = () => sim ? sim.clock : CLOCK_START;
+function clockString() { const m = Math.floor(clockMinutes()); return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); }
+function weatherTag() { const K = WEATHER_KINDS[wx.kind] || WEATHER_KINDS.clear; return `${K.icon} ${K.label}`; }
 function environment() {
   const sun = -Math.cos(clockMinutes() / 1440 * Math.PI * 2);
   const day = smooth01((sun + .1) / .45), dusk = clamp(1 - Math.abs(sun + .03) / .28, 0, 1);
@@ -6726,7 +6728,7 @@ addEventListener('hashchange', () => { const s = seedFromURL(); if (s && normali
 const game = {
   shadeN, fp, inFrustum, prismW, ellipsoidW, worldBox, nowS, drawPerson, at, canvas, ctx, $, esc, localAvatar, toast, bigText, project, padPrompts,
   sendAction, sfx, pressKey, mini, mctx, viewVeh, worldPolyT, sigTime, objectiveTarget, ISO, isAir, towTruck, railNow, updateCableHum, leaseText,
-  updateScene, BAIL_HOLD, cameraState, pad, store, touchAxis, promptsChanged, applyLook, fsElement, enterFullscreen, toggleFullscreen,
+  updateScene, BAIL_HOLD, cameraState, pad, store, touchAxis, promptsChanged, applyLook, fsElement, enterFullscreen, toggleFullscreen, clockString, weatherTag,
   get me() { return me; },
   get status() { return status; },
   get currentVehicle() { return currentVehicle; },

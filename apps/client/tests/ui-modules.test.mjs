@@ -65,6 +65,12 @@ test('HUD: your place, and what E does at a door', () => {
   game.menuOpen = 'main'; let drawn = 0; game.renderMenu = () => drawn++; hud.updateHUD(1 / 30); assert.equal(drawn, 1, 'an open journal stays fresh');
 });
 
+test('HUD: the time, the weather and your cash, on the card and on the phone\'s line', () => {
+  const { hud, game, $ } = all(); hud.updateHUD(1 / 30); const read = () => ['clock', 'mClock', 'weatherTag', 'cash', 'mCash'].map(id => $(id).textContent);
+  assert.deepEqual(read(), ['21:47', '21:47', '☂ RAIN', '$1,250', '$1,250']);
+  game.status.cash = 40; hud.updateHUD(1 / 30); assert.equal($('cash').textContent, '$40');
+});
+
 test('journal: QUICK has every one-key action, each closing the journal and pressing its key', () => {
   const { journal, game, pressed, $ } = all(); journal.openMenu('main'); assert.equal($('actMenuTitle').textContent, 'JOURNAL');
   journal.menuKey('Digit2'); assert.equal(game.menuOpen, 'quick', 'the journal links to it');
