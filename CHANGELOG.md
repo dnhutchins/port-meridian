@@ -1,5 +1,33 @@
 # Changelog
 
+## v22.11 — Checks
+
+The third release of the maintenance cycle (`docs/MAINTENANCE-PLAN.md`). Nothing in the game changes. Generator 37 is unchanged.
+
+- **A browser test in CI.** `apps/client/tests-browser/smoke.mjs` serves the **built** client and plays it in headless Chromium without a GPU (480 by 270, a tenth of the scale):
+  - the page boots with no page error, and PLAY starts;
+  - walking moves you;
+  - the first mission completes through the sim (into the office, E at the relay cabinet, the circuit closed) and the journal shows the next one;
+  - every lesson panel (ten, the relay included) opens and draws;
+  - leaving and opening `/` offers CONTINUE on that mission, and plays on.
+  CI runs it as a second job after `vite build`. Breaking `game.js` at start-up on purpose fails it; all 143 client tests still passed with that break, since they read `game.js` as text.
+- **ESLint is a real dev dependency** (root `package.json` and lockfile, with Playwright); `npm run check` lints first. ESLint replaces the hand-made `node --check` list, which missed `combat-ui.js`, `gamepad.js` and `touch.js`.
+- **A repeatable build.** The client's lockfile is committed; the image builds on `node:22-slim` with `npm ci`, and serves with `nginx:1.30-alpine` (the stable branch; was 1.27).
+- **Dead code** gone, with the world signature and all 56 camera shots unchanged:
+  - in `game.js`: the imports `cableDistance`, `glowColour`, `TYPE_PRICE` and `physGround`; `clockString`, the function `weatherTag` (the element of that id stays), `WARM`, `farGroundBuilt`, `propKeyN`, `fmtT`, and 19 unused locals. A call that draws (`signPanel`) keeps its call.
+  - in `world.js`: `railPath`, `railPathsNear`, `onOtherAsphalt` (its explanation now heads `asphaltCands`), `buildJoints`, `buildCity`, `buildProps`, `unloadUnit`, `isShopFront`, `stationDoorNear`, `shopAt`, `nearestYard`.
+  - unused exports: `SHAPES`, `gridString`, `interiorOut`, `PLANE_CEILING`.
+  - The two pre-v21.22 building shaders (`MP.obj[2]`, `[3]`) are kept until the owner says the plates haven't come back on the 3080 Ti.
+- **Docs.** `CLAUDE.md` is 7.5 KB (was 27.5 KB): what the project is, the layout, how to check, the rules. Its notes moved word for word into `docs/NOTES-RENDERER.md`, `NOTES-WORLD.md`, `NOTES-STORY.md` and `NOTES-CONTROLS.md`, with a table of which to read for which files. README keeps only the newest release at the top and links here; its Blackout section no longer calls mission 2 a stub, and the limitations lose the police and till robberies, say what water there is, and describe doors as they are. `DETAIL-PLAN.md`: the several-doors note is marked fixed (v21.25), `game.js`'s size updated, and the 908 MB note closed with the v22.8 measurements.
+- **A version script.** `npm run bump -- X.Y` (`scripts/bump-version.mjs`) writes every version place in the checklist; `versions.test.mjs` fails if any two disagree, and checks a bump and its undo change nothing else. This release was bumped with it.
+- `dev-tools/perf.mjs` presses PLAY inside the page and, without a GPU, uses a 480 by 270 window (`PM_VIEW` for another size). The sim exposes `openConsole` for the smoke test.
+- **Checked:**
+  - `npm run check`: lint clean, then 159 shared and 145 client tests pass.
+  - The smoke test passes on the built client (22 checks).
+  - `world-sig` is unchanged.
+  - All 56 camera shots are within 0.1% of v22.8's (0.00% each).
+  - Not tried: the Docker build (no Docker on the test machine), and CI on GitHub before the push.
+
 ## v22.10 — Saves
 
 The second release of the maintenance cycle (`docs/MAINTENANCE-PLAN.md`). Generator 37 is unchanged.

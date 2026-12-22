@@ -1,4 +1,5 @@
-# Runs the whole check (shared and client tests) on every pull request and on pushes to main.
+# Runs on every pull request and on pushes to main (v22.11): lint and the shared and client tests; and, as a separate
+# job, the client built as it ships and played in headless Chromium (apps/client/tests-browser/smoke.mjs).
 name: check
 on:
   pull_request:
@@ -18,5 +19,24 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # the tests need nothing installed
+          cache: npm
+      # ESLint (and Playwright, for the other job) from the root lockfile
+      - run: npm ci --no-audit --no-fund
       - run: npm run check
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/client/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm ci --prefix apps/client --no-audit --no-fund
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run smoke

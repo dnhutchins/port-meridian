@@ -11,4 +11,3 @@ node_modules
 .env.swarm
 data
 **/data
-apps/client/package-lock.json

@@ -713,4 +713,3 @@ export function exitOut(I, x, y, pad = 2) {
     if ((x - e.x) * S.nx + (y - e.y) * S.ny > 2 && Math.abs((x - e.x) * S.ny - (y - e.y) * S.nx) < e.w / 2 + pad) return k; }
   return -1;
 }
-export const interiorOut = (I, x, y) => exitOut(I, x, y) >= 0;

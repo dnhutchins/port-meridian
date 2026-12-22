@@ -1101,7 +1101,6 @@ export const stationWidth=st=>Math.max(1,stationLinks(st).length)*RAIL.slot+120;
 // alone), then its deck
 const RAILPATHS=new Map();
 
-function railPath(A,B){return runGen(railPathGen(A,B));}
 function* railPathGen(A,B){
   if(A.key>B.key)[A,B]=[B,A];
   const key='R:'+A.key+'~'+B.key;let P=RAILPATHS.get(key);if(P)return P;
@@ -1167,7 +1166,6 @@ function* railPathGen(A,B){
   RAILPATHS.set(key,P);return P;
 }
 // the lines (as paths) whose stations are near a box
-function railPathsNear(box){return runGen(railPathsNearGen(box));}
 function* railPathsNearGen(box){
   const out=new Map(),R=Math.ceil(RAIL.max/(METRO_B*SET_CELL))+1,B=METRO_B*SET_CELL;
   for(let bi=Math.floor(box.x/B)-R;bi<=Math.floor((box.x+box.w)/B)+R;bi++)for(let bj=Math.floor(box.y/B)-R;bj<=Math.floor((box.y+box.h)/B)+R;bj++){
@@ -1524,11 +1522,6 @@ function railBuild(B,own){
     for(let i=0;i<Math.max(1,links.length);i++){const y=st.y+(i-(links.length-1)/2)*RAIL.slot;for(let x=st.x-RAIL.plat+100;x<=st.x+RAIL.plat-100;x+=400)if(!hall||!inRect(x,y,hall.R,30))pier(x,y,st.z-16,0,st.key);}
   }
   buildBuildingGrid();
-}
-// the station door within r of (x,y) in the loaded world, with its station
-export function stationDoorNear(x,y,r=80){
-  for(const l of LAYOUTS.values()){const s=l.station;if(s&&Math.hypot(s.door.x-x,s.door.y-y)<r){const st=STATION_BY_KEY(s.key);if(st)return{...s,st};}}
-  return null;
 }
 // a station's door (if its town is loaded)
 export function stationDoorOf(key){for(const l of LAYOUTS.values())if(l.station&&l.station.key===key)return{...l.station,st:STATION_BY_KEY(key)};return null;}
@@ -1948,22 +1941,11 @@ function nearestRoadSample(x,y,rad=500,ri=-1){
   forSamplesNear(x,y,rad,s=>{if(ri>=0&&s.ri!==ri)return;const d=(s.x-x)**2+(s.y-y)**2;if(d<bd){bd=d;best=s;}});
   return best;
 }
-// Is (x,y) on another road's asphalt? Uses the true lateral/along distance to the nearest
-// centreline sample (no angle exemptions, so shallow merges are caught). With `collinear`,
-// a coincident continuation of the same carriageway (markings that line up) is not a hit.
-function onOtherAsphalt(x,y,ri,tx=0,ty=0,collinear=false){
-  return forSamplesNear(x,y,90,o=>{
-    if(o.ri===ri)return;
-    const dx=x-o.x,dy=y-o.y,lat=Math.abs(-o.ty*dx+o.tx*dy),along=Math.abs(o.tx*dx+o.ty*dy);
-    if(along>SAMPLE_STEP*.55)return;
-    const R=roadPaths[o.ri],oh=R&&R.tapers?halfAt(R,o.s):o.half;if(lat>=oh-.5)return;
-    if(collinear&&Math.abs(o.tx*tx+o.ty*ty)>.97&&lat<4)return;
-    return true;
-  });
-}
-// onOtherAsphalt for many points close together: asphaltCands gathers the other roads' samples
-// around them once (rad must reach 90 past every point), and onAsphaltIn tests a point against
-// them exactly as onOtherAsphalt would, keeping to the hash cells it would have scanned.
+// Is (x,y) on another road's asphalt? The true lateral/along distance to the nearest centreline sample (no angle
+// exemptions, so shallow merges are caught); with `collinear`, a coincident continuation of the same carriageway
+// (markings that line up) is not a hit. For many points close together: asphaltCands gathers the other roads'
+// samples around them once (rad must reach 90 past every point), and onAsphaltIn tests a point against them,
+// keeping to the hash cells a 90-unit search round the point would have scanned.
 const ASPH_C=[];
 function asphaltCands(x,y,rad,ri){ASPH_C.length=0;forSamplesNear(x,y,rad,o=>{if(o.ri!==ri)ASPH_C.push(o);});return ASPH_C;}
 function onAsphaltIn(C,x,y,tx=0,ty=0,collinear=false){
@@ -2092,7 +2074,6 @@ function hull(P){
 let sliceT0=0;const SLICE_MS=4;
 const sliceDue=()=>now()-sliceT0>SLICE_MS;
 function runGen(g){let r;do r=g.next();while(!r.done);return r.value;}
-function buildJoints(){runGen(buildJointsG());}
 function* buildJointsG(){
   const ends=new Map();
   for(const pc of roadPieces){if(pc.joint)continue;const r=pc.road;let e=ends.get(r);if(!e)ends.set(r,e=[null,null]);if(pc.s0<.01)e[0]=pc;if(pc.s1>r.len-.01)e[1]=pc;}
@@ -2190,7 +2171,6 @@ function addBuilding(b){
   }
   buildings.push(b);gridBuilding(bgrid,b);   // always: the grid answers overlapsBuilding exactly as a scan of every building would, without the scan
 }
-function buildCity(S){runGen(buildCityG(S));}
 function* buildCityG(S){
   const palettes=['#78858a','#8c9694','#9a8d7d','#6f8289','#a19a8c','#727c80','#8a887e','#67777a'];
   if(airport.w>0){   // the airport's own buildings, as its plan lays them out: terminal or club house, tower, hangars, sheds
@@ -2561,7 +2541,6 @@ export const isShop=b=>!!(b.store||b.gasShop||b.model==='diner');
 export function shopDoor(b,x,y){const s=b.front??0,cl=(v,a,l)=>Math.max(a+6,Math.min(a+l-6,v));
   return s===0?{x:cl(x,b.x,b.w),y:b.y-8}:s===1?{x:cl(x,b.x,b.w),y:b.y+b.h+8}:s===2?{x:b.x-8,y:cl(y,b.y,b.h)}:{x:b.x+b.w+8,y:cl(y,b.y,b.h)};}
 // the shop whose door is within reach of a point
-export function shopAt(x,y,reach=16){let best=null,bd=reach;buildingsNear(x,y,120,b=>{if(!isShop(b))return;const d=shopDoor(b,x,y),dd=Math.hypot(d.x-x,d.y-y);if(dd<bd){bd=dd;best=b;}});return best;}
 function roofAt(x,y){const a=bgrid.get(hkey(Math.floor(x/BGRID),Math.floor(y/BGRID)));if(a)for(const b of a)if(x>b.x&&x<b.x+b.w&&y>b.y&&y<b.y+b.h)return b;return null;}
 function playerGround(x,y,z){
   const T=stationSurface(x,y,z);if(T)return{g:T.g,surf:0,roof:null,ceil:T.ceil,conv:T.conv,station:T};
@@ -3212,7 +3191,6 @@ function buildCrossings(){
     r.crossings.sort((a,b)=>a.s-b.s);
   }
 }
-function buildProps(){runGen(buildPropsG());}
 function* buildPropsG(){
   lamps.forEach((l,i)=>{const p=addProp('lamp',l.x,l.y,Math.atan2(l.dy,l.dx),{li:i});if(p)l.pid=p.id;});
   yield 'props';
@@ -3763,7 +3741,6 @@ function linkUnit(u){
   }
 }
 function filterInPlace(a,keep){let k=0;for(let i=0;i<a.length;i++)if(keep(a[i]))a[k++]=a[i];a.length=k;}
-function unloadUnit(u){unloadUnits([u]);}
 // Units dropped together are taken out of the world's lists in one pass (each pass is over every
 // road piece, prop, building and tree loaded, and a dozen countryside squares often go at once).
 function unloadUnits(us){
@@ -4003,7 +3980,6 @@ export function interiorKindOf(b){
   }
   return b._ik=ik;
 }
-const isShopFront=b=>isShop(b)||!!(b.shop&&shopSides(b));
 // ---- doors (v21.25) -------------------------------------------------------------------------------
 // A shopfront wall as the client draws it (shopfront in game.js, which takes its units from here):
 // corner to corner less the near chamfer, walked round the building, so "along" runs the same way
@@ -4162,7 +4138,6 @@ export function doorInside(b,x,y){return doorNear(b,x,y);}
 // the door outside that doorway k of an inside leads out of (the first that maps to it)
 export function exitDoor(I,k){const j=I.doorExit.indexOf(k);return I.outDoors[j>=0?j:0];}
 export { INTERIOR_KINDS, atExit, atTill, exitAt, exitOut };
-export function nearestYard(x,y){const L=nearestLayout(x,y,L=>L.yard);return L?L.yard:null;}
 export function layouts(){return LAYOUTS;}
 
 export {
