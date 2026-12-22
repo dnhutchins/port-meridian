@@ -79,3 +79,11 @@ Modules from steps 3 to 5 are made by a function that takes one explicit object 
 ## 5. What a new panel costs afterwards
 
 One client module (and its line in `panels/index.js`), one row in `consoles.js`, and its mission. Lesson 3.2 (v22.13) is the proof.
+
+## As built (v22.12)
+
+- **Sizes:** `game.js` went from 674 KB to 526 KB. Steps 4 and 5 are one commit: the map, the HUD and the journal read each other.
+- **The host** also takes `line`, `pad` and `opened`, and a panel's `tap` gets canvas pixels. `ctx` has `now()` and `pad()`.
+- **The shared object** is called `game`, between `SHARED` and `END SHARED` in `game.js`. Functions and constants are plain entries; what changes, or is made by a later module, is a getter, with a setter only where a module writes it. The split was made by a script working on the parsed code, so the moved lines are the old ones with `x` turned to `game.x` where needed.
+- **Found on the way, both older than this release:** the terminal couldn't be finished by touch (its list stopped at the fifth suggestion; found by the taps-alone test), and the HUD's clock, weather and cash hadn't been written since v22.4 (a comment had swallowed the line). Each is fixed in its own commit.
+- **New tools:** `dev-tools/panel-shots.mjs` and `dev-tools/ui-shots.mjs`.

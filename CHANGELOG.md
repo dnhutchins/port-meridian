@@ -1,5 +1,22 @@
 # Changelog
 
+## v22.12 — Panels
+
+The last release of the maintenance cycle (`docs/MAINTENANCE-PLAN.md`; the design is `docs/PANELS-DESIGN.md`). Generator 37 is unchanged, and saves load as before.
+
+- **Fixed: lesson 3.1 can be finished on a phone.** The terminal's suggestions stop at five to a page, and touch had no way to turn it, so `/30` for the link couldn't be reached. A ▼ button now turns the page. (Since v22.8; found by solving every panel with taps alone.)
+- **Fixed: the clock, the weather and your cash show again**, on the status card and on the phone's status line. Since v22.4 a comment had swallowed the line that writes them, so the page kept its first values. v22.11 then removed `clockString` and `weatherTag` as dead code; they are back.
+- **One module per lesson panel.** `apps/client/src/panels/` holds all ten and their host (`host.js`), which does what they share. In the sim, one table (`packages/shared/src/consoles.js`) and one `consoleSolve` replace `RACK_LESSONS` and six `…Solve` functions. A new panel is one module, one row and its mission.
+- **`game.js` is 526 KB (was 674 KB).** Out of it, unchanged: the fights (`fight-sites.js`, `fight-view.js`), the maps and GPS (`big-map.js`), the HUD (`hud.js`), the journal (`journal.js`) and the phone's controls (`touch-hud.js`). Each is given one shared object; none imports `game.js`.
+- **Tests that play.** Every panel is solved by keys alone and by taps alone, over eight seeds, through the sim's own table. The fight's controls, the map, the GPS, the HUD, the journal and the phone's controls are driven on a fake page (`fake-page.mjs`, `ui-modules.test.mjs`), in place of tests that matched `game.js` as text.
+- **Review tools:** `dev-tools/panel-shots.mjs` (each panel's pixels, sounds and answers) and `dev-tools/ui-shots.mjs` (28 stops round the HUD, journal, map, sites, fights and phone layout).
+- **Checked:**
+  - Lint clean; 159 shared and 181 client tests pass. The smoke test passes on the built client.
+  - Every panel's pixels, sounds, feed lines and answers are the same before and after the move (solves by keys and by taps, and 250 random inputs on each); only the terminal's new button differs from v22.11.
+  - The tour of the HUD, map, journal, sites, fights and phone layout: the page's markup identical and all 28 pictures within 0.1% after the split. The clock fix then changes the HUD's words, as meant.
+  - `world-sig` is unchanged, and all 56 camera shots are within 0.1% of v22.11's.
+  - Not tried: a real phone, a real gamepad, the RTX 3080 Ti, and the Docker build.
+
 ## v22.11 — Checks
 
 The third release of the maintenance cycle (`docs/MAINTENANCE-PLAN.md`). Nothing in the game changes. Generator 37 is unchanged.

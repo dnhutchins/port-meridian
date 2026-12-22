@@ -1,10 +1,10 @@
-# Port Meridian v22.11
+# Port Meridian v22.12
 
 A procedurally generated open world in the browser with a cyberpunk blackout story: the grid is down, and you bring the power back plant by plant. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world. It is a solo game: your browser tab runs the whole world, and there is no game server.
 
-**v22.11 — Checks.** Nothing changes in the game. Every pull request now also builds the client as it ships and plays it a little in a headless browser (start, walk, finish the first mission, open every lesson panel, close and CONTINUE), so a game that doesn't start can't pass. The build is repeatable (a committed lockfile, built on `node:22-slim`), nginx moves to the stable 1.30, unused code is gone, the project notes are split by subject, and `npm run bump` writes the version everywhere it lives.
+**v22.12 — Panels.** Mostly inside work: every lesson panel is now a module of its own, with one row in the simulation, and the fights, the map, the HUD, the journal and the phone's controls have left the client's one huge file. Two old faults are fixed on the way: lesson 3.1's terminal can be finished on a phone (its long lists turn a page), and the time, the weather and your cash show again on the status card and the phone's status line.
 
-Earlier releases, from v22.10 back, are in [`CHANGELOG.md`](CHANGELOG.md).
+Earlier releases, from v22.11 back, are in [`CHANGELOG.md`](CHANGELOG.md).
 
 ```bash
 # in a fresh folder with this package extracted
@@ -139,7 +139,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_CLIENT_IMAGE` | `port-meridian-client:v22.11` | Local image tag |
+| `PM_CLIENT_IMAGE` | `port-meridian-client:v22.12` | Local image tag |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | The container is `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` | `8080` | The client's port (host mode listens on it directly) |
@@ -169,6 +169,7 @@ An `.env.docker` from an older release still works: the old server's settings (`
 - **From 20.1 to 20.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `42` (a new aircraft, and vehicle speeds in snapshots are now whole units/s): client and server must both be 20.2. Nothing to clear.
 - **From 20.2 to 20.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only (smooth camera in flight); protocol still `42`. Nothing to clear.
 - **From 21.34 to 21.35:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged.
+- **From 22.11 to 22.12:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before. Generator `37` is unchanged.
 - **From 22.10 to 22.11:** extract into a fresh folder, copy `.env.docker` (and music), build, run. The image now builds on `node:22-slim` from a committed lockfile and serves with nginx 1.30, so the first build downloads new base images. Nothing in the game changed; saves load as before. Generator `37` is unchanged.
 - **From 22.9 to 22.10:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before. The first time you open the site without a link, it picks the saved city with the most missions done (it hasn't recorded which one you played last yet). Generator `37` is unchanged.
 - **From 22.8 to 22.9:** extract into a fresh folder, copy `.env.docker` (and music), build, run. The game is solo only now: `run-docker.sh` starts just the client and removes the old `port-meridian-server` container (with your `PM_CONTAINER_PREFIX`). Solo saves in the browser load as before; generator `37` is unchanged, so worlds are the same. **Online cash, garages and campaign progress are not carried into solo:** they lived in the server's database, which nothing reads any more. The data volume (`port-meridian-data`, or your `PM_DATA_VOLUME`) is kept and never deleted by the scripts; `run-docker.sh` reminds you it is there. Back it up if you want it (`docker run --rm -v port-meridian-data:/d -v "$PWD":/b alpine tar czf /b/pm-data.tgz -C /d .`), then remove it with `docker volume rm port-meridian-data`. The server's port (`PM_SERVER_PORT`, 8000) and any reverse-proxy rule forwarding `/ws/` can be closed. The old server settings in `.env.docker` are ignored and can be deleted.
@@ -283,7 +284,9 @@ packages/shared/src/
   relayPuzzle.js the relay console's wiring puzzle
   props.js     street furniture knocks; weather.js the seeded weather timeline
 apps/client/src/
-  game.js         renderer, camera, HUD, input, and the host of the tab's simulation
+  game.js         renderer, camera, input, and the host of the tab's simulation
+  panels/         the lesson panels, one module each, and their host
+  fight-*.js, big-map.js, hud.js, journal.js, touch-hud.js   the fights, the map, the HUD, the journal, a phone's controls
   gl-renderer.js  WebGL2 backend for the triangle pipeline; textures.js procedural materials
   far-worker.js   builds far-off towns in the background for the far layer (far-data.js: what it keeps)
   audio/          procedural sound effects and the radio
