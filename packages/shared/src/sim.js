@@ -1467,6 +1467,7 @@ export function createSim(opts = {}) {
     combatAct, get fight() { return fight; }, startFight: (id, first = 'player') => { const P = players.get(id); if (P) startFight(P, first); },
     garage: (id, a) => { const P = players.get(id); if (P) garageAction(P, a || {}); },
     rail: (id, a) => railAction(id, a || {}),
-    skipHour, statusFor, vehicleInfo, repairCost, mechanicFor
+    skipHour, statusFor, vehicleInfo, repairCost, mechanicFor,
+    saveCampaign   // (v22.10) the client saves when the page is hidden or closed, too
   };
 }

@@ -1,5 +1,30 @@
 # Changelog
 
+## v22.10 — Saves
+
+The second release of the maintenance cycle (`docs/MAINTENANCE-PLAN.md`). Generator 37 is unchanged.
+
+- **CONTINUE.** The title opens the link's city (`#seed=`), else the last city a game was started in (`pm.last.v1`, written when a game starts, never when the title rolls a city), else a new one. For a player without `pm.last.v1` yet, the readable save with the most missions done. When the city has a game, the main button is CONTINUE with its chapter and mission (`CHAPTER 3 · LESSON 3.1 · ADDRESS`), and NEW CITY is beside it; when a link opened another city, the second button is CONTINUE for the last one. The pad walks both buttons, as every title button; on a phone they sit side by side.
+- **Never lose a save.** Before the sim reads a city's save, one this build can't read (an unknown mission, another version) is copied, as the very text it was, to `pm.campaign.bak.<seed>` (then `.2` … `.9`: a backup is never written over), and the title says so. If no copy can be written, that city's campaign isn't saved at all. A backup this build can read, and further on than the game there, is offered back (RESTORE); the game it replaces is backed up in its turn.
+- **Room to grow.** A save's lists (missions done, flags, access…) hold 512 entries, and `setFlag` stops at the same bound (both were 64; there are 32 missions already).
+- **Saving that fails is said once** (private mode, storage full), instead of silently.
+- **Saved when hidden.** The profile, and the campaign once a game has started, are saved on `pagehide` and when the page is hidden, as well as `beforeunload` (phones often skip it). The sim exposes `saveCampaign` for it.
+- The rules are in a new DOM-free module, `apps/client/src/saves.js`; `campaign.js` gains `savedCampaignState` and `LIST_MAX`.
+- **Tests:** new `saves.test.mjs` (5): the city the title opens, the buttons, a save this build can't read backed up and never written over (and blocked when there's no room), restore keeping the replaced game, the hidden-page saves. In `campaign.test.mjs` (3): every mission id ever saved loads (`trace-feeder` included), what can't be read, and 100 missions and flags surviving a save and load.
+- **Checked:**
+  - All tests pass (shared 159, client 143); lint is clean. One full run had a timing failure in an untouched test (`lessons.test.mjs`, "more than the spawn town is loaded": how much streams in a 99 ms budget under the suite's load); it passed alone and in the next full run.
+  - A headless page on this machine's Intel GPU, one browser profile across visits, ran 15 checks, all passed:
+    - a first visit to `/` shows PLAY alone;
+    - after playing into lesson 3.1 and leaving, `/` opens the same city with CONTINUE · CHAPTER 3 · LESSON 3.1 · ADDRESS and NEW CITY, and CONTINUE lands on the same mission;
+    - a link to another city shows PLAY and CONTINUE for the last one, which plays it;
+    - a save with a newer build's mission is kept as a backup (the same text) and the title says so;
+    - once readable, it is offered back and RESTORE brings it back, keeping the replaced game;
+    - the phone layout shows both buttons;
+    - no page errors.
+- **Not checked:**
+  - The camera shots: the world and the HUD in play are unchanged, and only the title changed (judged from screenshots).
+  - A real phone (Safari's handling of `pagehide`), a real gamepad on the new button (the pad walks every visible title button, but I didn't drive it), and storage actually filling up in a browser (only a fake storage that throws).
+
 ## v22.9 — Solo
 
 The first release of the maintenance cycle (`docs/MAINTENANCE-PLAN.md`). Multiplayer is removed; solo play is otherwise unchanged. Generator 37 is unchanged, and there is no protocol any more.

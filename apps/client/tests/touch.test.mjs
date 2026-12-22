@@ -87,7 +87,7 @@ test('fullscreen: wired in the game, the page, the manifest and the server', () 
   assert.match(game, /el\.webkitRequestFullscreen/);
   // the tip shows once, until GOT IT
   assert.match(game, /if \(fsp\.tip && !store\.get\('pm\.hometip\.v1', ''\)\)/);
-  assert.match(html, /id="homeTip"[^>]*>[^\n]*Add to Home Screen[^\n]*own saves[^\n]*id="homeTipOk"[^\n]*\n\s*<div class="netpanel">/);
+  assert.match(html, /id="homeTip"[^>]*>[^\n]*Add to Home Screen[^\n]*own saves[^\n]*id="homeTipOk"[^\n]*\n(\s*<div class="hometip savenote[^\n]*\n)?\s*<div class="netpanel">/);
   assert.match(css, /\.hometip\.hidden\{display:none\}/);
   for (const t of ['<link rel="manifest" href="/manifest.webmanifest">', '<meta name="apple-mobile-web-app-capable" content="yes">', '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">', '<link rel="apple-touch-icon" href="/icons/icon-180.png">', 'viewport-fit=cover']) assert.ok(html.includes(t), t);
   const M = JSON.parse(readFileSync(new URL('../public/manifest.webmanifest', import.meta.url), 'utf8'));

@@ -315,11 +315,22 @@ export const chapterOf = id => (MISSIONS[id] && MISSIONS[id].chapter) || 1;
 // (v22.3) the callsign Harold gives you at the ceremony (lessons.js CALLSIGNS); older saves have none
 const CALLSIGN_RE = /^[A-Z][a-z]{2,9}$/;
 
-const strings = a => Array.isArray(a) ? a.filter(x => typeof x === 'string').slice(0, 64) : [];
+// (v22.10) a save's lists hold up to 512 entries (64 before: chapter 4 could have passed it and lost progress)
+export const LIST_MAX = 512;
+const strings = a => Array.isArray(a) ? a.filter(x => typeof x === 'string').slice(0, LIST_MAX) : [];
+const upgrade = saved => saved && saved.mission === 'trace-feeder' ? { ...saved, mission: 'meet-harold' } : saved;   // v21.0's stub became the Harold scene
+const loadable = (seed, saved) => !!(saved && saved.version === CAMPAIGN_VERSION && saved.seed === seed && MISSIONS[saved.mission]);
+// (v22.10) what createCampaign would do with a save: 'none' (nothing saved: a new game), 'ok' (it carries on), or
+// 'unknown' (something saved that this build can't read, such as a mission from a newer build after a rollback:
+// createCampaign would start again, so the client keeps a copy before anything overwrites it)
+export function savedCampaignState(seed, saved) {
+  if (saved === null || saved === undefined) return 'none';
+  return loadable(seed, upgrade(saved)) ? 'ok' : 'unknown';
+}
 
 export function createCampaign(seed, saved = null) {
-  if (saved && saved.mission === 'trace-feeder') saved = { ...saved, mission: 'meet-harold' };   // v21.0's stub became the Harold scene
-  const ok = saved && saved.version === CAMPAIGN_VERSION && saved.seed === seed && MISSIONS[saved.mission];
+  saved = upgrade(saved);
+  const ok = loadable(seed, saved);
   if (ok) {
     const L = saved.lease && Number.isFinite(saved.lease.left) && Number.isFinite(saved.lease.total) ? { left: Math.max(0, saved.lease.left), total: Math.max(1, saved.lease.total), warned: saved.lease.warned | 0 } : null;
     return {
@@ -365,7 +376,7 @@ export function completeMission(c, id) {
 
 export function hasFlag(c, f) { return c.flags.includes(f); }
 export function setCallsign(c, name) { if (typeof name === 'string' && CALLSIGN_RE.test(name)) c.callsign = name; }
-export function setFlag(c, f) { if (typeof f === 'string' && f && !c.flags.includes(f) && c.flags.length < 64) c.flags.push(f); }
+export function setFlag(c, f) { if (typeof f === 'string' && f && !c.flags.includes(f) && c.flags.length < LIST_MAX) c.flags.push(f); }
 
 // The Society's borrowed power: every feeder live, for `seconds` of play (the sim's clock, so
 // skipping the hour doesn't spend it). Idempotent: it can only be granted once.

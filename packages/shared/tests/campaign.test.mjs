@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as W from '../src/world.js';
 import { createSim } from '../src/sim.js';
 import { createGrid, setFeeder, serviceState, cityLight, gridSummary, FEEDERS } from '../src/grid.js';
-import { createCampaign, completeMission, campaignSummary, MISSIONS, CAMPAIGN_VERSION } from '../src/campaign.js';
+import { createCampaign, completeMission, campaignSummary, MISSIONS, CAMPAIGN_VERSION, savedCampaignState, setFlag, LIST_MAX } from '../src/campaign.js';
 import { createRelayPuzzle, relayPuzzleSolution } from '../src/relayPuzzle.js';
 
 // v21.0: The Blackout. The grid, the first mission, and the municipal relay hidden in an office.
@@ -130,4 +130,35 @@ test('the crime and contest systems are gone from the sim', () => {
   const P = sim.addPlayer({ id: 1, name: 'T' });
   for (const k of ['wanted', 'job', 'taxi', 'act', 'frozen']) assert.equal(k in P, false, k);
   assert.equal('wanted' in sim.statusFor(1) || 'job' in sim.statusFor(1) || 'act' in sim.statusFor(1), false);
+});
+
+// v22.10: saves (docs/MAINTENANCE-PLAN.md). Every mission id a release ever saved: today's, and v21.0's stub.
+const PAST_MISSIONS = [...Object.keys(MISSIONS), 'trace-feeder'];
+test('saves: every mission id ever saved still loads, through JSON as the browser keeps it', () => {
+  for (const id of PAST_MISSIONS) {
+    const saved = JSON.parse(JSON.stringify({ ...createCampaign(SEED), mission: id, done: ['dark-city'] }));
+    assert.equal(savedCampaignState(SEED, saved), 'ok', id);
+    const c = createCampaign(SEED, saved);
+    assert.equal(c.mission, id === 'trace-feeder' ? 'meet-harold' : id, id); assert.deepEqual(c.done, ['dark-city'], id);
+  }
+});
+
+test('saves: an unknown mission, another version or another seed is not readable (the client backs it up)', () => {
+  const base = createCampaign(SEED);
+  assert.equal(savedCampaignState(SEED, null), 'none');
+  assert.equal(savedCampaignState(SEED, { ...base, mission: 'from-a-newer-build' }), 'unknown');
+  assert.equal(savedCampaignState(SEED, { ...base, version: CAMPAIGN_VERSION + 1 }), 'unknown');
+  assert.equal(savedCampaignState('other-seed', base), 'unknown');
+  assert.equal(createCampaign(SEED, { ...base, mission: 'from-a-newer-build', done: ['x'] }).done.length, 0, 'createCampaign starts again: hence the backup');
+});
+
+test('saves: 100 finished missions and 100 flags survive a save and load (the lists hold 512)', () => {
+  const c = createCampaign(SEED);
+  for (let i = 0; i < 100; i++) { c.done.push('mission-' + i); setFlag(c, 'flag-' + i); }
+  const back = createCampaign(SEED, JSON.parse(JSON.stringify(c)));
+  assert.equal(back.done.length, 100); assert.equal(back.flags.length, 100);
+  assert.equal(back.done[99], 'mission-99'); assert.equal(back.flags[99], 'flag-99');
+  assert.equal(LIST_MAX, 512);
+  for (let i = 100; i < 600; i++) setFlag(back, 'flag-' + i);
+  assert.equal(back.flags.length, 512, 'setFlag stops at the same bound the load keeps');
 });

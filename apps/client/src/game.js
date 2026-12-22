@@ -14,6 +14,7 @@ import { SPEAKERS } from '@port-meridian/shared/dialogue';
 import { createRelayPuzzle, rotateRelayTile, relayCircuitComplete, relayPoweredCells } from '@port-meridian/shared/relayPuzzle';
 import { streetName, lessonSites, cableDistance, continuityPuzzle, probeContinuity, loadPuzzle, breakerAmps, loadCheck, TERMINALS, inductionPuzzle, windingVolts, TAPS, shortPuzzle, splicePuzzle, spliceLoss, FIBER_COLOURS, SPLICE_N, SPLICE_REACH, budgetPuzzle, farSites, farSplicePuzzle, nextCity, titleCase } from '@port-meridian/shared/lessons';
 import { addressPuzzle, ADDR_SITES, subnetSize, dotted } from '@port-meridian/shared/systems';
+import { createStore, campaignKey, guardSave, openingSeed, markPlayed, titleChoice, whereLabel, restoreOffer, restoreBackup } from './saves.js';
 import { createTerminal, termSuggest, termAccept, termBack, termType, termErase, termRun, termComplete, termTokens, TERM_PROMPT } from './terminal.js';
 import { PROP_SPEC, propPose, FENCE_SPEC, fenceFall } from '@port-meridian/shared/props';
 import { weatherAt, fixedWeather, lightningAt, flashLevel, WEATHER_KINDS } from '@port-meridian/shared/weather';
@@ -53,10 +54,9 @@ const $ = id => document.getElementById(id);
 const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const rgbStr = c => `rgb(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])})`;
 const rnd = Math.random;
-const store = {
-  get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } }
-};
+// (v22.10, saves.js) the browser's storage; a write that fails is reported once (private mode, storage full)
+const store = createStore((() => { try { return localStorage; } catch { return null; } })(),
+  () => setTimeout(() => toast('Saving has stopped working in this browser (private mode, or its storage is full): progress from now on won\'t be kept.'), 0));
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ===========================================================================
@@ -121,14 +121,17 @@ function offlineEmit(target, msg) {
   if (target === '*' || target === 'local') return onSimMessage(msg);
   if (target && target.near) { const q = viewVeh() || me, n = target.near; if (Math.abs(q.x - n.x) < n.r && Math.abs(q.y - n.y) < n.r) onSimMessage(msg); }
 }
+let saveGuard = { backedUp: null, blocked: false, info: null };
 function startOfflineSim() {
   const prof = store.get('pm.profile.v9', null);
-  const seed = W.worldSeed();
-  const campaignKey = `pm.campaign.v21.${seed}`;
+  const seed = W.worldSeed(), key = campaignKey(seed);
+  // (v22.10) a save this build can't read is copied aside first (saveGuard.backedUp); if that fails, this city's
+  // campaign isn't saved at all, so the original is never written over
+  saveGuard = guardSave(store, seed);
   sim = createSim({
     emit: offlineEmit,
-    campaign: store.get(campaignKey, null),   // (a solo game keeps its campaign in this browser, per world seed)
-    onCampaign: state => store.set(campaignKey, state)
+    campaign: store.get(key, null),   // (a solo game keeps its campaign in this browser, per world seed)
+    onCampaign: state => { if (!saveGuard.blocked) store.set(key, state); }
   });
   me = sim.addPlayer({ id: 'local', profile: prof });
   if (wxPref !== 'live') sim.setWeather(wxPref);
@@ -7912,6 +7915,7 @@ function startGame() {
   const s = $('seedInput').value.trim();
   if (s && normalizeCitySeed(s) !== W.worldSeed()) newOfflineSession(s);
   gameStarted = true; paused = false; $('startOverlay').classList.add('hidden');
+  markPlayed(store, W.worldSeed(), Date.now());   // (v22.10) CONTINUE opens this city next time
   // the title screen slowly turns you round; start facing your car, which is where the story starts
   const home = !me.vehicle && Math.hypot(me.x - W.SPAWN.x, me.y - W.SPAWN.y) < 40;
   if (home) { me.a = W.SPAWN.a; footLookYaw = me.a; footLookTouched = false; }
@@ -7996,7 +8000,11 @@ addEventListener('keydown', e => { if (lastInput !== 'keys') { lastInput = 'keys
 addEventListener('keyup', e => { keys[KEYMAP[e.code] || e.code] = false; });
 // (v21.17) out of focus the game keeps running (a flight left on screen); only the held keys and a drag are let go. ESC pauses.
 addEventListener('blur', () => { keys = Object.create(null); dragging = false; lastBlur = performance.now(); });
-addEventListener('beforeunload', saveOfflineProfile);
+// (v22.10) phones often skip beforeunload: save when the page is hidden or put away too. The campaign only once a
+// game has started (the title screen's cities are not games yet).
+function saveAll() { saveOfflineProfile(); if (sim && gameStarted) sim.saveCampaign(); }
+addEventListener('beforeunload', saveAll); addEventListener('pagehide', saveAll);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveAll(); });
 
 // ===========================================================================
 // TOUCH (v21.35, touch.js and docs/MOBILE-DESIGN.md): on a phone the picture comes first. A slim status line, the
@@ -8207,7 +8215,48 @@ function newOfflineSession(seed) {
   startOfflineSim();
   lookYaw = 0; footLookTouched = false; viewPitch = .06;
   syncRefs(); snapCamera();
+  refreshTitle();
 }
+// (v22.10) the title's buttons and notes, from saves.js: CONTINUE (with where you are) when this city has a game,
+// else PLAY; beside it NEW CITY, or CONTINUE the last city played when a link opened another. A note says when this
+// city's save couldn't be read (kept as a backup) or when a backup can be put back.
+let titleAlt = null, saveNoteAct = null;
+const notesSeen = new Set();   // cities whose note was closed in this page
+function refreshTitle() {
+  if (gameStarted) return;
+  const seed = W.worldSeed(), T = titleChoice(store, seed), sb = $('startButton'), ab = $('altButton');
+  sb.innerHTML = T.main.kind === 'continue' ? `CONTINUE&nbsp; →<small>${esc(whereLabel(T.main.info))}</small>` : 'PLAY&nbsp; →';
+  titleAlt = T.second;
+  ab.classList.toggle('hidden', !T.second);
+  if (T.second) ab.innerHTML = T.second.kind === 'new' ? 'NEW CITY' : `CONTINUE ${esc(T.second.info.seed.toUpperCase())}<small>${esc(whereLabel(T.second.info))}</small>`;
+  const offer = restoreOffer(store, seed), g = saveGuard;
+  saveNoteAct = null;
+  if (notesSeen.has(seed)) { /* closed already */ } else if (g.backedUp || g.blocked) {
+    $('saveNoteHead').textContent = 'SAVED GAME KEPT';
+    $('saveNoteText').textContent = g.blocked
+      ? `This city's saved game is from a newer version (mission "${g.info.mission || '?'}"), and there's no room to keep a copy, so this city won't be saved until there is.`
+      : `This city's saved game is from a newer version (mission "${g.info.mission || '?'}"), so this one can't carry it on. It is kept as a backup; a version that knows it will offer it back.`;
+    saveNoteAct = 'ok';
+  } else if (offer) {
+    $('saveNoteHead').textContent = 'BACKUP';
+    $('saveNoteText').textContent = `An older save of this city can be put back: ${whereLabel(offer.info)} (${offer.info.done} done). The game here now is kept as a backup.`;
+    saveNoteAct = { restore: offer.key };
+  }
+  $('saveNote').classList.toggle('hidden', !saveNoteAct);
+  $('saveNoteYes').classList.toggle('hidden', !(saveNoteAct && saveNoteAct.restore));
+  $('saveNoteNo').textContent = saveNoteAct && saveNoteAct.restore ? 'NOT NOW' : 'OK';
+}
+$('altButton').addEventListener('click', () => {
+  const a = titleAlt; if (!a) return;
+  if (a.kind === 'new') { newOfflineSession(randomSeedName()); toast(`New city: ${W.worldSeed()}`); }
+  else { newOfflineSession(a.info.seed); startGame(); }
+});
+$('saveNoteNo').addEventListener('click', () => { notesSeen.add(W.worldSeed()); saveNoteAct = null; $('saveNote').classList.add('hidden'); });
+$('saveNoteYes').addEventListener('click', () => {
+  if (!saveNoteAct || !saveNoteAct.restore) return;
+  if (restoreBackup(store, W.worldSeed(), saveNoteAct.restore)) { newOfflineSession(W.worldSeed()); toast('Backup restored.'); }
+  else toast('The backup could not be put back (storage full?). Nothing was changed.');
+});
 function shareLink() { let base = ''; try { base = location.href.split('#')[0]; } catch { /* ignore */ } return base + '#seed=' + encodeURIComponent(W.worldSeed()); }
 function seedFromURL() { try { const m = /[#&]seed=([^&]+)/.exec(location.hash || ''); return m ? decodeURIComponent(m[1]) : null; } catch { return null; } }
 $('seedRandom').addEventListener('click', () => { newOfflineSession(randomSeedName()); toast(`New city: ${W.worldSeed()}`); });
@@ -8228,7 +8277,7 @@ $('versionTag').textContent = `v${GAME_VERSION}`;
 setupRenderer();
 loadModels();
 loadPeople();
-newOfflineSession(seedFromURL() || randomSeedName());
+newOfflineSession(openingSeed(store, seedFromURL()) || randomSeedName());   // (v22.10) the link's city, else the last one played
 setStation(0);
 requestAnimationFrame(frame);
 // Exposed for automated play-tests and debugging in the console.
