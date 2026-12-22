@@ -235,11 +235,21 @@ export const FOOT_WALK = 62, FOOT_RUN = 115,   // (v17.5: walking is a brisk jog
 // Animation phase per second for a given ground speed: stride lengthens as you speed up,
 // so a run is long bounding steps rather than a fast shuffle. One phase cycle = two steps.
 export const strideRate = sp => sp * 2 * Math.PI / (14 + 24 * Math.max(0, Math.min(1, (sp - 18) / 44)) + 16 * Math.max(0, Math.min(1, (sp - 62) / 53)));   // (a sprint lengthens the stride)
+// (v22.14) a heading turned toward `to`: quickly at first, then settling, never faster than `max` radians a second
+export function turnToward(a, to, dt, max = 9) {
+  const d = angleWrap(to - a); return angleWrap(a + clamp(d * (1 - Math.exp(-dt * 11)), -max * dt, max * dt));
+}
+// cmd.turn (v22.14, the third-person view): the body turns toward where you walk and goes where it faces, and standing
+// still it keeps its heading. Without it (first person) it faces the view and steps sideways.
 export function stepFoot(P, cmd, dt, hooks) {
   const forward = clamp(+cmd.f || 0, -1, 1), strafe = clamp(+cmd.s || 0, -1, 1), heading = Number.isFinite(cmd.h) ? cmd.h : P.a;
-  P.a = angleWrap(heading);
+  if (!cmd.turn || !Number.isFinite(P.a)) P.a = angleWrap(heading);
   let mx = Math.cos(heading) * forward - Math.sin(heading) * strafe, my = Math.sin(heading) * forward + Math.cos(heading) * strafe;
-  const mag = Math.hypot(mx, my); if (mag > 1) { mx /= mag; my /= mag; }
+  let mag = Math.hypot(mx, my); if (mag > 1) { mx /= mag; my /= mag; mag = 1; }
+  if (cmd.turn && mag > .02) {
+    const to = Math.atan2(my, mx); P.a = turnToward(P.a, to, dt, P.chute ? 2.5 : 9);
+    if (!P.chute) { const go = mag * clamp(.25 + .75 * Math.cos(angleWrap(to - P.a)), 0, 1); mx = Math.cos(P.a) * go; my = Math.sin(P.a) * go; }   // round first, then off
+  }
   const chute = !!P.chute, maxSpeed = chute ? CHUTE_STEER : cmd.run ? FOOT_RUN : FOOT_WALK, moving = mag > 0, blend = 1 - Math.exp(-dt * (chute ? .9 : moving ? 9.5 : 12.5));
   P.vx += (mx * maxSpeed - P.vx) * blend; P.vy += (my * maxSpeed - P.vy) * blend;
   // people have a height (P.z, feet). A roof is a floor once you're up on it; below its
@@ -285,7 +295,7 @@ export function stepInside(P, cmd, dt) {
   const nx = clamp(P.ix + P.ivx * dt, -20, I.L + 20), ny = clamp(P.iy + P.ivy * dt, -20, I.D + 20);
   if (!interiorBlocked(I, nx, P.iy)) P.ix = nx; else P.ivx = 0;
   if (!interiorBlocked(I, P.ix, ny)) P.iy = ny; else P.ivy = 0;
-  if (Math.hypot(P.ivx, P.ivy) > 6) P.ia = Math.atan2(P.ivy, P.ivx);
+  if (Math.hypot(P.ivx, P.ivy) > 6) P.ia = Number.isFinite(P.ia) ? turnToward(P.ia, Math.atan2(P.ivy, P.ivx), dt) : Math.atan2(P.ivy, P.ivx);
   P.vx = P.vy = 0;
 }
 

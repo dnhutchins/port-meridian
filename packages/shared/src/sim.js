@@ -258,7 +258,7 @@ export function createSim(opts = {}) {
       if (!raw || typeof raw !== 'object') continue;
       const q = raw.q | 0; if (q <= P.ack || (P.cmds.length && q <= P.cmds[P.cmds.length - 1].q)) continue;
       const num = (v, lo, hi, d = 0) => { const n = +v; return Number.isFinite(n) ? clamp(n, lo, hi) : d; };
-      P.cmds.push({ q, dt: num(raw.dt, .001, CMD_MAX_DT, 1 / 30), f: num(raw.f, -1, 1), s: num(raw.s, -1, 1), h: num(raw.h, -10, 10, P.a), run: !!raw.run, hb: !!raw.hb, dn: !!raw.dn });
+      P.cmds.push({ q, dt: num(raw.dt, .001, CMD_MAX_DT, 1 / 30), f: num(raw.f, -1, 1), s: num(raw.s, -1, 1), h: num(raw.h, -10, 10, P.a), run: !!raw.run, turn: !!raw.turn, hb: !!raw.hb, dn: !!raw.dn });
     }
     let total = 0; for (const c of P.cmds) total += c.dt;
     while (total > 1 && P.cmds.length) { const c = P.cmds.shift(); total -= c.dt; P.ack = c.q; }

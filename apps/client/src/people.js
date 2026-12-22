@@ -35,8 +35,9 @@ export function heroPose(p, base) {
   const ca = Math.cos(p.a), sa = Math.sin(p.a), sc = (p.scale || 1.02), bw = (p.build || 1.02);
   const spd = p.panic > 0 ? 58 : (p.speed || 0), jog = clamp((spd - 14) / 40, 0, 1), spr = clamp((spd - 66) / 45, 0, 1);
   const sit = clamp(p.sit || 0, 0, 1), ns = 1 - sit, ph = p.phase || 0, sw = Math.sin(ph) * (.3 + .34 * jog + .26 * spr) * ns, bob = Math.abs(Math.cos(ph)) * (.25 + .7 * jog + .5 * spr) * ns, lean = (jog * 1.1 + spr * 2.4) * ns - 1.3 * sit, twist = sw * .35;
+  const bank = (p.bank || 0) * ns;   // (v22.14) leaning into a turn, from the feet up
   const rc = (p.recline || 0) * sit, rC = Math.cos(rc), rS = Math.sin(rc);
-  const mk = tilt => (lx, ly, lz) => { let fx = lx + lean * Math.max(0, lz - 9) / 9; if (tilt && lz > 9) { const d = lz - 9; lz = 9 + fx * rS + d * rC; fx = fx * rC - d * rS; } return { x: p.x + (ca * fx * VS - sa * ly * WS) * sc, y: p.y + (sa * fx * VS + ca * ly * WS) * sc, z: base + lz * VS * sc }; };
+  const mk = tilt => (lx, ly, lz) => { let fx = lx + lean * Math.max(0, lz - 9) / 9; if (tilt && lz > 9) { const d = lz - 9; lz = 9 + fx * rS + d * rC; fx = fx * rC - d * rS; } ly += bank * lz / 9; return { x: p.x + (ca * fx * VS - sa * ly * WS) * sc, y: p.y + (sa * fx * VS + ca * ly * WS) * sc, z: base + lz * VS * sc }; };
   const L = mk(false), Lu = rc > 0 ? mk(true) : L;
   const legs = [], arms = [];
   for (const s of [-1, 1]) {
