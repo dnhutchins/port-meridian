@@ -15,7 +15,7 @@ async function open(name, opts) {
   const p = await b.newPage(opts); let n = 0;
   p.on('pageerror', e => { console.log(name, 'PAGEERROR', e.message); process.exit(1); });
   await p.addInitScript(() => { let s = 12345; Math.random = () => (s = (s * 16807) % 2147483647) / 2147483647; });
-  await p.goto(`http://127.0.0.1:${port}/#seed=harbor-falcon-42`);
+  await p.goto(`http://127.0.0.1:${port}/#seed=harbor-falcon-42`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await p.waitForFunction(() => window.__pm && __pm.sim && (!__pm.people || __pm.people.files.length >= 3), null, { timeout: 60000 });
   await p.evaluate(() => {
     const pm = __pm; document.getElementById('startButton').click(); pm.step(1 / 30); window.requestAnimationFrame = () => 0;

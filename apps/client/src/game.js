@@ -11,8 +11,10 @@ import { createSim, CLOCK_RATE, createPlayerState, pedLook, CLOCK_START, PAINT_S
 import { ISO_H, IN } from '@port-meridian/shared/interiors';
 import { CONSOLE_REACH } from '@port-meridian/shared/campaign';
 import { SPEAKERS } from '@port-meridian/shared/dialogue';
-import { streetName, lessonSites, farSites } from '@port-meridian/shared/lessons';
+import { streetName } from '@port-meridian/shared/lessons';
 import { createPanels } from './panels/host.js';
+import { createFightView } from './fight-view.js';
+import { createFightSites } from './fight-sites.js';
 import { PANELS } from './panels/index.js';
 import { createStore, campaignKey, guardSave, openingSeed, markPlayed, titleChoice, whereLabel, restoreOffer, restoreBackup } from './saves.js';
 import { PROP_SPEC, propPose, FENCE_SPEC, fenceFall } from '@port-meridian/shared/props';
@@ -27,8 +29,7 @@ import { buildMaterials, windowLine } from './textures.js';
 import { PROFILES, doorSpan } from './vehicle-shapes.js';
 import { BTN, PLAY, QUICK, deadZone, padDrive, padEdges, padNav, padText } from './gamepad.js';
 import { TOUCH_SETS, DRAWER_ACTIONS, touchContext, useCaption, RUN_AT, fullscreenPlan, deviceFacts, FULLSCREEN_ACTION } from './touch.js';
-import { CB_KEYS, CB_CURSOR_KEYS, CB_PAD, touchButtons, camYaw, bestSide, cursorStep, screenToGround, fogBytes } from './combat-ui.js';
-import { reach, pathTo, hitChance, coverAgainst } from '@port-meridian/shared/combat';
+import { touchButtons } from './combat-ui.js';
 import { readModel, readPerson } from './gltf.js';
 import { pedPose, heroPose, VS, WS, BONES, SLOTS, restJoints, boneJoints, boneMatrices } from './people.js';
 import { buildLights, LL_MAX, LG_N } from './local-lights.js';
@@ -6601,107 +6602,6 @@ function sendAction(msg) {
     case 'combat': sim.combatAct(id, msg.a); break;   // (v22.0)
   }
 }
-// ===========================================================================
-// LESSON SITES (v21.33) — the substation, the two street cabinets and the buried cable's markers, where
-// lessons.js says they are (worked out from the spawn town, the same in the sim). Drawn each frame near the
-// camera: a few dozen boxes.
-// ===========================================================================
-let lessonS = null;
-function lessonSitesReady() { if (!lessonS && W.relaySite()) lessonS = lessonSites(); return lessonS; }
-const cableStrength = d => clamp(1 - (d - 25) / 375, 0, 1);   // full within 2.5 m of the cable, nothing past 40 m
-function lessonCabinetNear() {
-  const C = status.campaign, S = lessonSitesReady(); if (!C || !S || me.inside || currentVehicle) return null;
-  const site = C.fightAt && C.fightAt !== 'farx' && S[C.fightAt];
-  const c = C.mission === 'continuity-trace' ? S.cabinets.residential : C.mission === 'resistance-load' ? S.cabinets.commerce : C.mission === 'short-fence' && S.civic ? S.civic.panel : site && C.raid === 'won' ? site.panel : null;
-  return c && Math.hypot(me.x - c.x, me.y - c.y) <= 30 ? c : null;
-}
-function drawCabinet(q, live, night) {
-  const g = groundZ(q.x, q.y);
-  worldBox(q, q.a, 6, 14, g, g + 15, '#3d6a4b', '#335a40');
-  worldBox(at(q, q.a, 3.1), q.a, .4, 12.4, g + 1.5, g + 13.5, '#46795a');   // the doors
-  worldBox(at(q, q.a, 3.4, -4), q.a, .5, 1, g + 7, g + 9, '#c8ccd0');       // the handle
-  worldBox(at(q, q.a, 3.2, 3), q.a, .3, 4, g + 10.5, g + 12.5, '#e6d24a');  // the warning label
-  if (live) { emitLevel = 200; worldBox(at(q, q.a, 3.4, 5), q.a, .4, 1.2, g + 13, g + 14, (nowS() % 1.2) < .6 ? '#ffb23e' : '#5a3a10'); emitLevel = 0; }
-}
-function drawSubstation(S, night) {
-  const B = S.substation, g = groundZ(B.cx, B.cy), x0 = B.x + 4, y0 = B.y + 4, x1 = B.x + B.w - 4, y1 = B.y + B.h - 4;
-  fp([{ x: x0, y: y0, z: g + 1.5 }, { x: x1, y: y0, z: g + 1.5 }, { x: x1, y: y1, z: g + 1.5 }, { x: x0, y: y1, z: g + 1.5 }], '#77736b');   // gravel
-  // the chain-link fence: posts, a top rail and see-through mesh, with a gap for the gate on the street side
-  const G = B.gate, gx = clamp(G ? G.x : B.cx, x0, x1), gy = clamp(G ? G.y : B.cy, y0, y1);
-  const sides = [[x0, y0, x1, y0], [x1, y0, x1, y1], [x1, y1, x0, y1], [x0, y1, x0, y0]];
-  for (const [ax, ay, bx, by] of sides) {
-    const L = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.round(L / 30)), ux = (bx - ax) / L, uy = (by - ay) / L, ang = Math.atan2(uy, ux);
-    for (let i = 0; i < n; i++) {
-      const sx = ax + ux * L * i / n, sy = ay + uy * L * i / n, ex = ax + ux * L * (i + 1) / n, ey = ay + uy * L * (i + 1) / n, mx = (sx + ex) / 2, my = (sy + ey) / 2;
-      worldBox({ x: sx, y: sy }, ang, 1.2, 1.2, g, g + 24, '#8c9196');
-      if (Math.hypot(mx - gx, my - gy) < 22) continue;   // the gate
-      worldBox({ x: mx, y: my }, ang, L / n, .6, g + 23, g + 24, '#8c9196');
-      fp([{ x: sx, y: sy, z: g + 1 }, { x: ex, y: ey, z: g + 1 }, { x: ex, y: ey, z: g + 23 }, { x: sx, y: sy, z: g + 23 }], 'rgba(150,156,162,.28)');
-    }
-    // a warning sign on each side
-    worldBox({ x: (ax + bx) / 2 - uy * .8, y: (ay + by) / 2 + ux * .8 }, ang, 7, .4, g + 12, g + 18, '#e6d24a');
-  }
-  // two transformers with radiator fins and bushings, a steel gantry, and the control hut
-  const T = [[B.cx - B.w * .18, B.cy - B.h * .08], [B.cx + B.w * .12, B.cy - B.h * .08]];
-  for (const [tx, ty] of T) {
-    const p = { x: tx, y: ty };
-    worldBox(p, 0, 20, 15, g, g + 2, '#9a9892');
-    worldBox(p, 0, 17, 12, g + 2, g + 21, '#7b8879', '#6a7668');
-    for (const o of [-6, -2, 2, 6]) { worldBox({ x: tx + o, y: ty - 7.6 }, 0, 1, 3, g + 4, g + 18, '#6f7b6d'); worldBox({ x: tx + o, y: ty + 7.6 }, 0, 1, 3, g + 4, g + 18, '#6f7b6d'); }
-    for (const o of [-5, 0, 5]) { worldBox({ x: tx + o, y: ty }, 0, 1.6, 1.6, g + 21, g + 29, '#8a4f32'); worldBox({ x: tx + o, y: ty }, 0, 2.4, 2.4, g + 29, g + 30, '#c9c9c4'); }
-  }
-  const gxA = B.cx + B.w * .32;
-  for (const o of [-1, 1]) worldBox({ x: gxA, y: B.cy + o * B.h * .3 }, 0, 2, 2, g, g + 46, '#8b9096');
-  worldBox({ x: gxA, y: B.cy }, Math.PI / 2, B.h * .6 + 2, 2, g + 42, g + 45, '#8b9096');
-  for (const o of [-.15, 0, .15]) worldBox({ x: gxA, y: B.cy + o * B.h }, 0, 1.4, 1.4, g + 34, g + 42, '#8a4f32');
-  const hut = { x: B.cx - B.w * .2, y: B.cy + B.h * .3 };
-  worldBox(hut, 0, 34, 20, g, g + 26, '#b5ae9f', '#55585b');
-  worldBox({ x: hut.x, y: hut.y - 10.2 }, 0, 8, .4, g, g + 20, '#59626b');   // the door
-  if (night) { emitLevel = 220; worldBox({ x: hut.x, y: hut.y - 10.6 }, 0, 3, 1, g + 21, g + 22.5, '#ffe2a0'); emitLevel = 0; }
-}
-function drawLessonSites(c, night) {
-  const S = lessonSitesReady(); if (!S) return;
-  const near = (x, y, r) => Math.abs(x - c.x) < r && Math.abs(y - c.y) < r && inFrustum(x, y, 60);
-  if (S.substation && near(S.substation.cx, S.substation.cy, 2600)) drawSubstation(S, night);
-  for (const key of ['raid', 'plant', 'civic']) if (S[key] && near(S[key].cx, S[key].cy, 2600)) drawFightSite(S[key], key, night);   // (v22.2: lesson 4's plant too)
-  const M = status.campaign && status.campaign.mission;
-  if (M === 'far-road' || M === 'far-fight') { const F = farSites(); if (F && near(F.farx.cx, F.farx.cy, 2600)) drawFightSite(F.farx, 'farx', night); }   // (v22.7) the closed street, once the next city is built
-  for (const [k, q] of Object.entries(S.cabinets)) if (q && near(q.x, q.y, 1800)) drawCabinet(q, (k === 'residential' && M === 'continuity-trace') || (k === 'commerce' && M === 'resistance-load'), night);
-  for (const q of S.markers || []) if (near(q.x, q.y, 1500)) {
-    const g = groundZ(q.x, q.y);
-    worldBox(q, q.a, 1.6, 1.6, g, g + 9, '#e8e4da');
-    if (night) emitLevel = 90; worldBox(q, q.a, 1.9, 1.9, g + 9, g + 11.5, '#ff7a1a'); emitLevel = 0;
-  }
-}
-// ===========================================================================
-// THE REGIONAL SUBSTATION AND FIGHTS (v22.0, docs/COMBAT-DESIGN.md) — the yard is drawn from lessons.js's parts (the
-// sim's grid comes from the same ones); its guards stand at their posts until the fight; the fight itself is the sim's
-// (status.combat) and this draws it: the raised camera, the grid, the fighters, the bolts, the HUD and the controls.
-// ===========================================================================
-const GUARD_LOOK = [
-  { ri: 9411, shirt: '#1e2a3a', pants: '#171c24', skin: '#c9946c', hair: '#1c1612' },
-  { ri: 9433, shirt: '#1e2a3a', pants: '#171c24', skin: '#6b4430', hair: '#2a2018' }
-];
-function drawDrone(x, y, z, a, down, own) {
-  const t = nowS(), q = { x, y }, tilt = down ? .5 : 0;
-  worldBox(q, a, 7, 7, z, z + 2.4, '#2a2f36', '#3a414a');
-  for (const k of [0, 1, 2, 3]) {
-    const ang = a + Math.PI / 4 + k * Math.PI / 2, ax = x + Math.cos(ang) * 6, ay = y + Math.sin(ang) * 6;
-    worldBox({ x: (x + ax) / 2, y: (y + ay) / 2 }, ang, 6, 1, z + 1, z + 1.8, '#3a414a');
-    const r = 3.6, n = 10, pts = []; for (let i = 0; i < n; i++) { const b = i / n * Math.PI * 2; pts.push({ x: ax + Math.cos(b) * r, y: ay + Math.sin(b) * r, z: z + 2.6 + (down ? tilt * Math.cos(b) : 0) }); }
-    fp(pts, down ? '#30353c' : 'rgba(170,180,190,.35)');
-  }
-  if (!down) { emitLevel = 255; worldBox(at(q, a, 3.6), a, .6, 2.4, z + .6, z + 1.8, (t % .8) < .4 ? '#ff3b3b' : '#9a1010'); emitLevel = 0; }
-}
-// (v22.2) the jammer: a drone with a mast, its tip pulsing magenta while it jams
-function drawJammer(x, y, z, a, down) {
-  drawDrone(x, y, z, a, down);
-  worldBox({ x, y }, a, 1, 1, z + 2.4, z + (down ? 4 : 9), '#3a414a');
-  if (!down) { emitLevel = 255; worldBox({ x, y }, a, 2.2, 2.2, z + 9, z + 10.6, (nowS() % .6) < .3 ? '#ff2bd6' : '#7a1466'); emitLevel = 0; }
-}
-const drawFlyer = (kind, x, y, z, a, down) => kind === 'jammer' ? drawJammer(x, y, z, a, down) : drawDrone(x, y, z, a, down);
-const FLYERS = new Set(['drone', 'jammer']);
-// (v22.3) the operator's fence round City Hall's plaza: mesh panels on posts; live, it hums and sparks at the joints
 // (v22.4) the edge of the world: a tall, faint wall of drifting diagonal stripes along the line, 2 m outside where
 // everything stops (WORLD_LIMIT - 1000), drawn within 3 km of the camera and fading in as you come
 const EDGE_SEE = 30000, EDGE_SPAN = 40000, EDGE_PANEL = 400, EDGE_H = 4000;
@@ -6726,355 +6626,6 @@ function drawWorldEdge(c, night) {
     }
     emitLevel = 0;
   }
-}
-function drawCivicSite(R, C, night) {
-  if (!CIVIC_FENCE.has(C.mission)) return;
-  const live = CIVIC_LIVE.has(C.mission), t = nowS();
-  for (const f of R.fence) {
-    const L = Math.hypot(f.bx - f.ax, f.by - f.ay); if (L < 1) continue;
-    const n = Math.max(1, Math.round(L / 30)), ux = (f.bx - f.ax) / L, uy = (f.by - f.ay) / L, ang = Math.atan2(uy, ux), g = groundZ((f.ax + f.bx) / 2, (f.ay + f.by) / 2);
-    for (let i = 0; i <= n; i++) { const q = { x: f.ax + ux * L * i / n, y: f.ay + uy * L * i / n }; worldBox(q, ang, 1.4, 1.4, g, g + 24, '#6f747a'); worldBox(q, ang, 3, 1.2, g + 23, g + 25, '#2a2e33'); }
-    fp([{ x: f.ax, y: f.ay, z: g + 1 }, { x: f.bx, y: f.by, z: g + 1 }, { x: f.bx, y: f.by, z: g + 22 }, { x: f.ax, y: f.ay, z: g + 22 }], live ? 'rgba(120,200,255,.26)' : 'rgba(130,136,142,.22)');
-    for (const z of [8, 15, 22]) { if (live) emitLevel = 140; worldBox({ x: (f.ax + f.bx) / 2, y: (f.ay + f.by) / 2 }, ang, L, .4, g + z - .3, g + z + .3, live ? '#7fd4ff' : '#4c5258'); emitLevel = 0; }
-    if (live && L > 60) { const k = Math.floor(t * 3 + f.ax) % (n + 1), q = { x: f.ax + ux * L * k / n, y: f.ay + uy * L * k / n }; emitLevel = 255; worldBox(q, ang, 2.6, 2.6, g + 21, g + 23.6, (t * 7 % 1) < .5 ? '#e8f8ff' : '#62c8ff'); emitLevel = 0; }
-    // the warning plates on the long runs
-    if (L > 120) { const m = { x: (f.ax + f.bx) / 2 - uy * .8, y: (f.ay + f.by) / 2 + ux * .8 }; worldBox(m, ang, 8, .4, g + 11, g + 17, live ? '#ffd84a' : '#8a7a3a'); }
-  }
-}
-function drawGuard(id, x, y, a, down, look, aim) {
-  const p = guardPeds.get(id) || { who: id, phase: 0, speed: 0, panic: 0, down: 0, ...look };
-  guardPeds.set(id, p); p.x = x; p.y = y; p.a = a; p.down = down ? 1 : 0; p.speed = 0;
-  if (inFrustum(x, y, 20)) drawPerson(p, 2);
-  if (!down) { const g = groundZ(x, y), h = at({ x, y }, a, 2.5, 2.2); worldBox(h, a, 6, .9, g + 11, g + 12, '#2c3138'); emitLevel = aim ? 255 : 120; worldBox(at(h, a, 3), a, .5, .5, g + 11.2, g + 11.8, '#ff7a1a'); emitLevel = 0; }
-}
-const guardPeds = new Map();
-// a fight's site (lesson 3's yard, lesson 4's plant): what lessons.js adds to it (parts the world already draws are
-// `keep`), its panel, and its guards at their posts until the fight
-const SITE_MISSION = { raid: 'load-raid', plant: 'induction-raid', civic: 'short-raid', farx: 'far-fight' };
-// (v22.3) City Hall's plaza: the operator's things are there from Harold's call; the fence until the fight is won
-const CIVIC_LIVE = new Set(['short', 'short-fence']), CIVIC_FENCE = new Set(['short', 'short-fence', 'short-raid']);
-function drawFightSite(R, key, night) {
-  const g = groundZ(R.cx, R.cy), C = status.campaign, mission = SITE_MISSION[key];
-  if (key === 'civic') { if (!C || !(C.done.includes('induction-done') || CIVIC_FENCE.has(C.mission))) return; drawCivicSite(R, C, night); }
-  if (key === 'raid') fp([{ x: R.x + 4, y: R.y + 4, z: g + 1.4 }, { x: R.x + R.w - 4, y: R.y + 4, z: g + 1.4 }, { x: R.x + R.w - 4, y: R.y + R.h - 4, z: g + 1.4 }, { x: R.x + 4, y: R.y + R.h - 4, z: g + 1.4 }], '#6f6b63');
-  if (!R.own && key !== 'civic') for (const f of R.fence) {   // (a lot with a fence of its own keeps it: the game draws that one)
-    const L = Math.hypot(f.bx - f.ax, f.by - f.ay), n = Math.max(1, Math.round(L / 30)), ux = (f.bx - f.ax) / L, uy = (f.by - f.ay) / L, ang = Math.atan2(uy, ux);
-    for (let i = 0; i <= n; i++) worldBox({ x: f.ax + ux * L * i / n, y: f.ay + uy * L * i / n }, ang, 1.2, 1.2, g, g + 26, '#8c9196');
-    const mx = (f.ax + f.bx) / 2, my = (f.ay + f.by) / 2;
-    worldBox({ x: mx, y: my }, ang, L, .6, g + 25, g + 26, '#8c9196');
-    fp([{ x: f.ax, y: f.ay, z: g + 1 }, { x: f.bx, y: f.by, z: g + 1 }, { x: f.bx, y: f.by, z: g + 25 }, { x: f.ax, y: f.ay, z: g + 25 }], 'rgba(150,156,162,.28)');
-    worldBox({ x: mx - uy * .8, y: my + ux * .8 }, ang, 7, .4, g + 12, g + 18, '#e6d24a');
-  }
-  for (const p of R.parts) {
-    if (p.keep) continue;
-    const q = { x: p.x + p.w / 2, y: p.y + p.h / 2 };
-    if (p.kind === 'transformer') {
-      worldBox(q, 0, p.w + 3, p.h + 3, g, g + 2, '#9a9892'); worldBox(q, 0, p.w, p.h, g + 2, g + p.z, '#7b8879', '#6a7668');
-      const along = p.w > p.h; for (const o of [-6, -2, 2, 6]) for (const s of [-1, 1]) worldBox(along ? { x: q.x + o, y: q.y + s * (p.h / 2 + .6) } : { x: q.x + s * (p.w / 2 + .6), y: q.y + o }, 0, along ? 1 : 3, along ? 3 : 1, g + 4, g + p.z - 3, '#6f7b6d');
-      for (const o of [-5, 0, 5]) { const b = along ? { x: q.x + o, y: q.y } : { x: q.x, y: q.y + o }; worldBox(b, 0, 1.6, 1.6, g + p.z, g + p.z + 8, '#8a4f32'); worldBox(b, 0, 2.4, 2.4, g + p.z + 8, g + p.z + 9, '#c9c9c4'); }
-    } else if (p.kind === 'hut') {
-      worldBox(q, 0, p.w, p.h, g, g + p.z, '#b5ae9f', '#55585b');
-      const d = { x: R.panel.x, y: R.panel.y }, dx = d.x - q.x, dy = d.y - q.y, a = Math.atan2(dy, dx), e = at(q, a, Math.abs(dx) > Math.abs(dy) ? p.w / 2 + .3 : p.h / 2 + .3);
-      worldBox(e, a + Math.PI / 2, 8, .4, g, g + 20, '#59626b');
-      const won = C && C.raid === 'won'; emitLevel = 220; worldBox(at(e, a, .5), a + Math.PI / 2, 3, 1, g + 21, g + 22.5, won && C.mission === mission ? ((nowS() % 1) < .5 ? '#39ff9c' : '#1a6a40') : night ? '#ffe2a0' : '#9a9a8a'); emitLevel = 0;
-    } else if (p.kind === 'gantry') worldBox(q, 0, p.w, p.h, g, g + p.z, '#8b9096');
-    else if (p.kind === 'barrier') { worldBox(q, 0, p.w, p.h, g, g + p.z - 2, '#a9a59b', '#b8b4aa'); worldBox(q, 0, p.w * .8, p.h * .6, g + p.z - 2, g + p.z, '#b8b4aa'); }
-    else if (p.kind === 'planter') { worldBox(q, 0, p.w, p.h, g, g + p.z, '#a9a59b', '#b8b4aa'); ellipsoidW({ x: q.x, y: q.y, z: g + p.z + 2 }, [1, 0], [0, 1], p.w * .42, p.h * .42, 6, 8, 3, '#3f6b3a', 0, Math.PI / 2); }
-    else if (p.kind === 'bench') { worldBox(q, 0, p.w, p.h, g + 3, g + 4.2, '#6b4a2e'); for (const s of [-1, 1]) worldBox(p.w > p.h ? { x: q.x + s * p.w * .38, y: q.y } : { x: q.x, y: q.y + s * p.h * .38 }, 0, 1.2, 1.2, g, g + 3, '#3a3d40'); }
-    else if (p.kind === 'cabinet') { const won = C && C.mission === 'short-fence'; worldBox(q, 0, p.w, p.h, g, g + p.z, '#5d6b62', '#4b574f'); emitLevel = 220; worldBox({ x: q.x, y: q.y + p.h / 2 + .3 }, 0, 3, .6, g + p.z - 3, g + p.z - 1.6, won ? ((nowS() % 1) < .5 ? '#ffb23e' : '#6a4a10') : '#3a3a3a'); emitLevel = 0; }
-    else if (p.kind === 'flood') {
-      const lit = C && (CIVIC_LIVE.has(C.mission) || (key === 'farx' && C.mission === 'far-fight')), hz = g + p.z, a = Math.atan2(R.cy - q.y, R.cx - q.x);
-      worldBox(q, 0, p.w, p.h, g, hz, '#5a5f66'); worldBox(at(q, a, 3), a, 6, 8, hz - 3, hz + 2, '#2c3036');
-      if (lit) { emitLevel = 255; worldBox(at(q, a, 6.4), a, .6, 7, hz - 2.4, hz + 1.4, '#fff6d8'); emitLevel = 0; const c0 = at(q, a, 90), pts = []; for (let i = 0; i < 16; i++) { const b = i / 16 * Math.PI * 2; pts.push({ x: c0.x + Math.cos(b) * 80, y: c0.y + Math.sin(b) * 80, z: groundZ(c0.x, c0.y) + 1.2 }); } fp(pts, 'rgba(255,246,210,.14)'); }
-    }
-    else if (p.kind === 'van') {   // (v22.7) the operator's vans across the lanes: a box body, a lower cab at one end
-      const along = p.w > p.h, L = along ? p.w : p.h, Wd = along ? p.h : p.w, ang = along ? 0 : Math.PI / 2, ca = Math.cos(ang), sa = Math.sin(ang);
-      worldBox({ x: q.x - ca * L * .12, y: q.y - sa * L * .12 }, ang, L * .76, Wd, g + 3, g + p.z, '#2b2f36', '#33383f');
-      worldBox({ x: q.x + ca * L * .38, y: q.y + sa * L * .38 }, ang, L * .24, Wd, g + 3, g + p.z * .7, '#2b2f36', '#3a3f47');
-      worldBox({ x: q.x + ca * L * .5, y: q.y + sa * L * .5 }, ang, .4, Wd * .8, g + p.z * .4, g + p.z * .66, '#111418');
-      for (const f of [-.32, .32]) for (const s2 of [-1, 1]) worldBox({ x: q.x + ca * L * f - sa * s2 * Wd * .5, y: q.y + sa * L * f + ca * s2 * Wd * .5 }, ang, 6, 1.2, g, g + 6, '#141414');
-      worldBox({ x: q.x - ca * L * .12 - sa * Wd * .505, y: q.y - sa * L * .12 + ca * Wd * .505 }, ang, L * .5, .2, g + p.z * .45, g + p.z * .62, '#e6d24a');
-    }
-    else if (p.kind === 'crate') worldBox(q, 0, p.w, p.h, g, g + p.z, '#7a6a4f', '#8a7a5c');
-    else if (p.kind === 'drum') { prismW({ x: q.x, y: q.y, z: g }, { x: q.x, y: q.y, z: g + p.z }, p.w / 2, p.w / 2, 10, shadeN(0, 0, 1), '#7a5a3a', null, 0, true); }
-  }
-  // the gantry's beam between its posts (lesson 3's yard)
-  const gp = R.parts.filter(p => p.kind === 'gantry'); if (gp.length === 2) { const a = { x: gp[0].x + 1.5, y: gp[0].y + 1.5 }, b = { x: gp[1].x + 1.5, y: gp[1].y + 1.5 }; worldBox({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, Math.atan2(b.y - a.y, b.x - a.x), Math.hypot(b.x - a.x, b.y - a.y) + 2, 2, g + 42, g + 45, '#8b9096'); }
-  // the plant's panel: a cabinet in front of the transformer bay, its light blinking green once the plant is quiet
-  if (R.bay) {
-    const a = Math.atan2(R.panel.y - R.bay.y, R.panel.x - R.bay.x), pg = groundZ(R.panel.x, R.panel.y), won = C && C.fightAt === key && C.raid === 'won';
-    worldBox(R.panel, a + Math.PI / 2, 9, 4, pg, pg + 15, '#5d6b62', '#4b574f');
-    emitLevel = 220; worldBox(at(R.panel, a, 2.2), a + Math.PI / 2, 2.4, .6, pg + 12, pg + 13.4, won && C.mission === mission ? ((nowS() % 1) < .5 ? '#39ff9c' : '#1a6a40') : night ? '#ff7a3a' : '#9a6a4a'); emitLevel = 0;
-  }
-  // the guards: at their posts before a fight (facing the gate), lying where they fell after it
-  if (cb.on || !C || C.mission !== mission) return;
-  if (C.raid === 'won') { for (const d of status.raidDown || []) FLYERS.has(d.kind) ? drawFlyer(d.kind, d.x, d.y, groundZ(d.x, d.y) + 1, 0, true) : drawGuard(d.id, d.x, d.y, 0, true, GUARD_LOOK[d.id === 'g1' ? 0 : 1]); return; }
-  for (const q of R.posts) {
-    const a = Math.atan2(R.door.y - q.y, R.door.x - q.x) + Math.sin(nowS() * .4 + q.x) * .6;
-    if (FLYERS.has(q.kind)) drawFlyer(q.kind, q.x + Math.cos(nowS() * .5 + q.y) * 6, q.y + Math.sin(nowS() * .5 + q.x) * 6, g + 18 + Math.sin(nowS() * 2) * 1.2, nowS() * .3, false);
-    else drawGuard(q.id, q.x, q.y, a, false, GUARD_LOOK[q.id === 'g1' ? 0 : 1], false);
-  }
-}
-
-// ---- the fight on screen
-const cb = { on: false, gridStr: '', grid: null, vis: '', seen: '', cursor: { cx: 0, cy: 0 }, tool: 'arc', side: 0, yaw: camYaw(0), seq: 0, anim: new Map(), fx: [], tapAt: null, result: null, hover: null, lastMine: false, view: null };
-const CB_CELL = 15;
-function cbFighter(id) { return cb.view && cb.view.fighters.find(f => f.id === id); }
-function cbMe() { return cb.view && cb.view.fighters.find(f => f.side === 'player'); }
-// the fight as combat.js wants it, from what the client is told (only the opponents in sight; the sim checks the rest)
-function cbPseudo() { const V = cb.view; return { grid: cb.grid, fighters: V.fighters.map(f => ({ ...f, tools: f.tools || [] })), ox: V.ox, oy: V.oy }; }
-function cbCentre(cx, cy) { const V = cb.view; return { x: V.ox + (cx + .5) * CB_CELL, y: V.oy + (cy + .5) * CB_CELL }; }
-function cbPos(f) { const A = cb.anim.get(f.id); return A ? A : { ...cbCentre(f.cx, f.cy), a: f.face, moving: false }; }
-function cbStart(C) {
-  cb.on = true; cb.seq = 0; cb.anim.clear(); cb.fx.length = 0; cb.result = null; cb.gridStr = ''; cb.vis = cb.seen = '';
-  for (const e of C.log) cb.seq = Math.max(cb.seq, e.s);
-  const P = C.fighters.find(f => f.side === 'player'); cb.cursor = { cx: P.cx, cy: P.cy };
-  cb.side = bestSide(P.cx, P.cy, C.n / 2, C.n / 2); cb.yaw = camYaw(cb.side);
-  cb.tool = (P.tools || []).includes('arc') ? 'arc' : 'baton';
-  document.body.classList.add('combat'); $('combatHUD').classList.remove('hidden');
-  if (document.pointerLockElement) document.exitPointerLock?.();
-  keys = Object.create(null); dragging = false; touchSet = ''; sfx.walkie();
-}
-function cbStop() {
-  cb.on = false; cb.view = null; GLR.setCombat(null); document.body.classList.remove('combat'); $('combatHUD').classList.add('hidden'); touchSet = ''; sceneCam = null;
-}
-function updateCombat(dt) {
-  const C = status.combat;
-  if (!C) { if (cb.on) cbStop(); return; }
-  if (!cb.on) cbStart(C);
-  cb.view = C;
-  if (C.grid !== cb.gridStr) { cb.gridStr = C.grid; cb.grid = Array.from(C.grid, ch => +ch); }
-  if (C.vis !== cb.vis || C.seen !== cb.seen) { cb.vis = C.vis; cb.seen = C.seen; GLR.setCombat(fogBytes(C.vis, C.seen, C.n), C.n); }
-  // what happened since last frame: walks to play, bolts, falls
-  for (const e of C.log) {
-    if (e.s <= cb.seq) continue; cb.seq = e.s;
-    const f = e.id && cbFighter(e.id);
-    if (e.k === 'move' && f) { const A = cb.anim.get(e.id) || { ...cbCentre(e.path[0][0], e.path[0][1]), a: f.face }; const prev = cb.anim.get(e.id); A.path = (prev && prev.path ? prev.path : []).concat(e.path.map(([x, y]) => cbCentre(x, y))); A.moving = true; cb.anim.set(e.id, A); }
-    else if (e.k === 'shot') {
-      const from = f ? cbPos(f) : null, t = cbFighter(e.at), to = t ? cbPos(t) : null;
-      if (from && to) cb.fx.push({ k: 'bolt', from, to, hit: e.hit, t: 0, side: f.side, kind: f.kind, tool: e.tool, seed: e.s });
-      if (t && t.side === 'player') cb.fx.push({ k: 'flash', t: 0 });
-      cbFloat(to, e.hit ? (e.dmg ? `-${e.dmg}` : 'HIT') : 'MISS', e.hit ? (t && t.side === 'player' ? '#ff6a6a' : '#ffd36b') : '#9fb2c8');
-      sfx.walkie(); if (e.hit) sfx.thud(140);
-    }
-    else if (e.k === 'pulse' && f) { cb.fx.push({ k: 'ring', at: cbPos(f), t: 0 }); sfx.surge(); }
-    else if (e.k === 'down' && f) { cbFloat(cbPos(f), FLYERS.has(f.kind) ? 'SHORTED' : f.side === 'player' ? 'DOWN' : 'STUNNED', '#ff9b5c'); sfx.thud(300); }
-    else if (e.k === 'over' && f) cbFloat(cbPos(f), 'OVERWATCH', '#8ab4ff');
-    else if (e.k === 'trap') { cbFloat(cbCentre(e.cx, e.cy), 'COIL SET', '#19f3ff'); sfx.blip(); }   // (v22.2)
-    else if (e.k === 'sprung') { cbFloat(cbCentre(e.cx, e.cy), 'CAUGHT', '#19f3ff'); cb.fx.push({ k: 'ring', at: cbCentre(e.cx, e.cy), t: 0, small: true }); sfx.surge(); }
-    else if (e.k === 'stunned' && f) cbFloat(cbPos(f), 'LOSES A TURN', '#19f3ff');
-    else if (e.k === 'round') bigText(`ROUND ${e.round}`, 'cb', 1);
-    else if (e.k === 'end') { cb.result = e.result; bigText(e.result === 'won' ? 'YARD CLEARED' : e.result === 'lost' ? 'KNOCKED OUT' : 'SLIPPED AWAY', 'cb', 2); }
-  }
-  // walks: a square every 0.11 s, as the sim paces them
-  for (const [id, A] of cb.anim) {
-    const f = cbFighter(id); if (!f) { cb.anim.delete(id); continue; }
-    if (A.path && A.path.length) {
-      const T = A.path[0], dx = T.x - A.x, dy = T.y - A.y, d = Math.hypot(dx, dy), s = dt * CB_CELL / .11;
-      if (d > .01) A.a = Math.atan2(dy, dx);
-      if (d <= s) { A.x = T.x; A.y = T.y; A.path.shift(); } else { A.x += dx / d * s; A.y += dy / d * s; }
-      A.moving = true;
-    } else { const c = cbCentre(f.cx, f.cy); A.x = c.x; A.y = c.y; A.moving = false; A.a = f.face; cb.anim.delete(id); }
-  }
-  for (let i = cb.fx.length - 1; i >= 0; i--) { const F = cb.fx[i]; F.t += dt; if (F.t > (F.k === 'float' ? 1.2 : F.k === 'ring' ? .8 : .45)) cb.fx.splice(i, 1); }
-  if (C.mine && !cb.lastMine) { const P = cbMe(); if (P) cb.cursor = cbFirstTarget() || { cx: P.cx, cy: P.cy }; }
-  cb.lastMine = C.mine;
-  { const want = camYaw(cb.side); let d = want - cb.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); cb.yaw += d * Math.min(1, dt * 6); }
-  // the player's figure walks the path; the sim has already put you at its end
-  const P = cbMe(); if (P) { const q = cbPos(P); localAvatar.x = q.x; localAvatar.y = q.y; localAvatar.a = q.a; localAvatar.speed = q.moving ? 60 : 0; }
-  updateCombatHUD();
-}
-function cbFloat(at, text, col) { if (at) cb.fx.push({ k: 'float', at: { x: at.x, y: at.y }, text, col, t: 0 }); }
-function cbFirstTarget() { const P = cbMe(), S = cbPseudo(); let best = null; for (const f of cb.view.fighters) if (f.side === 'foe' && !f.down) { const ch = hitChance(S, P, f, cb.tool) || 0; if (!best || ch > best.ch) best = { cx: f.cx, cy: f.cy, ch }; } return best && { cx: best.cx, cy: best.cy }; }
-// the camera: raised behind the side you look from, 45 degrees down, on the fighter whose turn it is (or the cursor)
-function combatCamPose() {
-  const V = cb.view, cur = V.turn && V.turn !== '?' ? cbFighter(V.turn) : null, P = cbMe();
-  let fx, fy;
-  // on your turn the view stays on you; a cursor moved by keys or the pad pulls it halfway (never the mouse's: the
-  // square under the pointer would slide as the view moved)
-  if (V.mine || !cur) { const q = P ? cbPos(P) : cbCentre(cb.cursor.cx, cb.cursor.cy), c = cb.keyCursor ? cbCentre(cb.cursor.cx, cb.cursor.cy) : q; fx = (c.x + q.x) / 2; fy = (c.y + q.y) / 2; }
-  else { const q = cbPos(cur); fx = q.x; fy = q.y; }
-  const fz = V.z + 6, dist = 300, pitch = -.82, yaw = cb.yaw, hd = Math.cos(pitch) * dist;
-  const focus = { x: fx, y: fy, z: fz };
-  return { x: fx - Math.cos(yaw) * hd, y: fy - Math.sin(yaw) * hd, z: fz - Math.sin(pitch) * dist, focus, yaw, pitch, roll: 0 };
-}
-// the grid, the reach, the path, the cursor and cover, the fighters, the bolts
-function drawCombat(c, night) {
-  const V = cb.view; if (!V) return;
-  const P = cbMe(), S = cbPseudo(), n = V.n, z0 = V.z;
-  const gz = (cx, cy) => { const q = cbCentre(cx, cy); return groundZ(q.x, q.y) + .5; };
-  const quad = (cx, cy, inset, col, lift = 0) => { const q = cbCentre(cx, cy), h = CB_CELL / 2 - inset, z = gz(cx, cy) + lift; fp([{ x: q.x - h, y: q.y - h, z }, { x: q.x + h, y: q.y - h, z }, { x: q.x + h, y: q.y + h, z }, { x: q.x - h, y: q.y + h, z }], col); };
-  emitLevel = 160;
-  // where you can walk this turn: blue for one action point, amber for two
-  let R = null;
-  // (v22.2) a jammer's field (where the arc caster won't fire), your coil, and where the coil could go
-  for (const j of V.fighters) if (j.kind === 'jammer' && !j.down) for (let cy = Math.max(0, j.cy - 3); cy <= Math.min(n - 1, j.cy + 3); cy++) for (let cx = Math.max(0, j.cx - 3); cx <= Math.min(n - 1, j.cx + 3); cx++) if (Math.hypot(cx - j.cx, cy - j.cy) <= 3) quad(cx, cy, 1.6, 'rgba(255,43,214,.30)', .45);
-  for (const t of V.traps || []) { quad(t.cx, t.cy, 3.2, 'rgba(25,243,255,.5)', .35); const q = cbCentre(t.cx, t.cy), z = gz(t.cx, t.cy); emitLevel = 255; worldBox(q, nowS() * 2, 3, 3, z + .4, z + 1.6, '#19f3ff'); emitLevel = 160; }
-  if (P && V.mine && cb.tool === 'coil') for (let cy = Math.max(0, P.cy - 4); cy <= Math.min(n - 1, P.cy + 4); cy++) for (let cx = Math.max(0, P.cx - 4); cx <= Math.min(n - 1, P.cx + 4); cx++) if (cbCoilOk(P, cx, cy)) quad(cx, cy, 1.2, 'rgba(25,243,255,.30)');
-  if (P && V.mine && V.opts && cb.tool !== 'coil') {
-    R = reach(S, P, P.ap * CB_MOVE);
-    for (const [k, cost] of R.cost) { const cx = k % n, cy = Math.floor(k / n); if (cx === P.cx && cy === P.cy) continue; quad(cx, cy, 1.2, cost <= CB_MOVE ? 'rgba(40,170,255,.46)' : 'rgba(255,178,62,.40)'); }
-  }
-  // the faint grid over the squares you have seen, and full cover marked dark
-  for (let cy = 0; cy < n; cy++) for (let cx = 0; cx < n; cx++) {
-    const i = cy * n + cx; if (V.seen[i] !== '1') continue;
-    const v = cb.grid[i]; if (v === 1) quad(cx, cy, 5.5, 'rgba(255,214,107,.35)', .2);
-    else if (!R || !R.cost.has(i)) quad(cx, cy, 6.8, 'rgba(160,200,230,.16)');
-  }
-  // the path to the cursor, and the cursor (red on an opponent, with your chance)
-  const cur = cb.cursor, foe = V.fighters.find(f => f.side === 'foe' && !f.down && f.cx === cur.cx && f.cy === cur.cy);
-  if (R && !foe) { const path = pathTo(R, P, cur.cx, cur.cy); if (path) for (const [x, y] of path) quad(x, y, 5.6, 'rgba(230,253,255,.85)', .3); }
-  if (V.mine) {
-    const col = foe ? '#ff4a5a' : '#e6fdff', q = cbCentre(cur.cx, cur.cy), h = CB_CELL / 2 - .6, z = gz(cur.cx, cur.cy) + .4, w = 1;
-    for (const [ax, ay, bx, by] of [[-h, -h, h, -h + w], [-h, h - w, h, h], [-h, -h, -h + w, h], [h - w, -h, h, h]]) fp([{ x: q.x + ax, y: q.y + ay, z }, { x: q.x + bx, y: q.y + ay, z }, { x: q.x + bx, y: q.y + by, z }, { x: q.x + ax, y: q.y + by, z }], col);
-    // cover beside the cursor: a short post for half, a tall one for full, on each side that has some
-    if (!foe) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const x = cur.cx + dx, y = cur.cy + dy; if (x < 0 || y < 0 || x >= n || y >= n) continue; const v = cb.grid[y * n + x]; if (!v) continue; worldBox({ x: q.x + dx * (h - 1), y: q.y + dy * (h - 1) }, Math.atan2(dy, dx), 1.2, 7, z, z + (v === 2 ? 14 : 7), v === 2 ? '#39c6ff' : '#ffd36b'); }
-  }
-  emitLevel = 0;
-  // the fighters (you are drawn as always, from localAvatar); opponents only as the sim sends them (in sight)
-  for (const f of V.fighters) {
-    if (f.side === 'player') continue;
-    const q = cbPos(f), g = groundZ(q.x, q.y), aim = V.turn === f.id;
-    if (FLYERS.has(f.kind)) drawFlyer(f.kind, q.x, q.y, f.down ? g + 1 : g + 18 + Math.sin(nowS() * 2 + f.cx) * 1.2, q.a, f.down);
-    else drawGuard(f.id, q.x, q.y, q.a, f.down, GUARD_LOOK[f.id === 'g1' ? 0 : 1], aim);
-    if (!f.down) { emitLevel = 220; for (let i = 0; i < f.max; i++) worldBox({ x: q.x + (i - (f.max - 1) / 2) * 2.2 * Math.cos(cb.yaw + Math.PI / 2), y: q.y + (i - (f.max - 1) / 2) * 2.2 * Math.sin(cb.yaw + Math.PI / 2) }, cb.yaw, 1.6, 1.6, g + 24, g + 25.4, i < f.hp ? '#ff4a5a' : '#3a1418'); emitLevel = 0; }
-    if (f.over && !f.down) { emitLevel = 200; worldBox({ x: q.x, y: q.y }, nowS(), 2, 2, g + 27, g + 29, '#8ab4ff'); emitLevel = 0; }
-  }
-  if (P && P.over) { const q = cbPos(P), g = groundZ(q.x, q.y); emitLevel = 200; worldBox(q, nowS(), 2, 2, g + 22, g + 24, '#8ab4ff'); emitLevel = 0; }
-  // the bolts: a jagged line of light, cyan for you and orange for them, ending wide of the mark on a miss
-  for (const F of cb.fx) {
-    if (F.k === 'ring') { const r = F.small ? 4 + F.t / .8 * 14 : 8 + F.t / .8 * TOOL_PULSE_R * CB_CELL, g = groundZ(F.at.x, F.at.y) + 8, pts = []; for (let i = 0; i < 24; i++) { const b = i / 24 * Math.PI * 2; pts.push({ x: F.at.x + Math.cos(b) * r, y: F.at.y + Math.sin(b) * r, z: g }); } emitLevel = 255; fp(pts, `rgba(120,240,255,${(.45 * (1 - F.t / .8)).toFixed(3)})`); emitLevel = 0; continue; }
-    if (F.k !== 'bolt') continue;
-    const melee = F.tool === 'baton' || F.tool === 'stick', a = F.from, b = F.to, ga = groundZ(a.x, a.y) + (FLYERS.has(F.kind) ? 19 : 12), gb = groundZ(b.x, b.y) + 11;
-    const mx = F.hit ? 0 : (hash2(F.seed, 1) - .5) * 30, my = F.hit ? 0 : (hash2(F.seed, 2) - .5) * 30;
-    const col = F.side === 'player' ? '#7ff6ff' : '#ffb35a', N2 = melee ? 2 : 9, pts = [];
-    for (let i = 0; i <= N2; i++) { const t = i / N2, j = i && i < N2 ? (hash2(F.seed + Math.floor(F.t * 30), i) - .5) * 3.5 : 0; pts.push({ x: a.x + (b.x + mx - a.x) * t + j, y: a.y + (b.y + my - a.y) * t - j, z: ga + (gb - ga) * t + j * .6 }); }
-    emitLevel = 255;
-    for (let i = 1; i < pts.length; i++) { const p0 = pts[i - 1], p1 = pts[i], w = .5; fp([{ ...p0, z: p0.z - w }, { ...p1, z: p1.z - w }, { ...p1, z: p1.z + w }, { ...p0, z: p0.z + w }], col); fp([{ x: p0.x - w, y: p0.y, z: p0.z }, { x: p1.x - w, y: p1.y, z: p1.z }, { x: p1.x + w, y: p1.y, z: p1.z }, { x: p0.x + w, y: p0.y, z: p0.z }], col); }
-    emitLevel = 0;
-  }
-  // a dark lid on every building the cut goes through, so it reads as a block from above
-  { const cz = z0 + 30, cx = V.ox + n * CB_CELL / 2, cy = V.oy + n * CB_CELL / 2;
-    W.buildingsNear(cx, cy, n * CB_CELL, b => { if (b.top <= cz + 1 || b.hollow) return; if (b.x > V.ox + n * CB_CELL || b.x + b.w < V.ox || b.y > V.oy + n * CB_CELL || b.y + b.h < V.oy) return; fp([{ x: b.x, y: b.y, z: cz }, { x: b.x + b.w, y: b.y, z: cz }, { x: b.x + b.w, y: b.y + b.h, z: cz }, { x: b.x, y: b.y + b.h, z: cz }], '#0b0d10'); }); }
-}
-const CB_MOVE = 6, TOOL_PULSE_R = 3.2;
-const hash2 = (a, b) => { let h = Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
-// floating words and your chance, on the 2D layer over the picture
-function drawCombatLabels() {
-  const V = cb.view; if (!V) return;
-  ctx.save(); ctx.textAlign = 'center'; ctx.font = '800 13px ui-sans-serif,system-ui';
-  for (const F of cb.fx) if (F.k === 'float') { const g = groundZ(F.at.x, F.at.y), q = project(F.at.x, F.at.y, g + 30 + F.t * 14, activeCamera); if (!q) continue; ctx.globalAlpha = 1 - F.t / 1.2; ctx.fillStyle = '#05070b'; ctx.fillText(F.text, q.x + 1, q.y + 1); ctx.fillStyle = F.col; ctx.fillText(F.text, q.x, q.y); }
-  ctx.globalAlpha = 1;
-  const P = cbMe(), foe = V.mine && V.fighters.find(f => f.side === 'foe' && !f.down && f.cx === cb.cursor.cx && f.cy === cb.cursor.cy);
-  if (P && foe) {
-    const S = cbPseudo(), ch = hitChance(S, P, foe, cb.tool), cov = coverAgainst(S, foe, P.cx, P.cy), q0 = cbCentre(foe.cx, foe.cy), q = project(q0.x, q0.y, groundZ(q0.x, q0.y) + 34, activeCamera);
-    const jam = cb.tool === 'arc' && V.opts && V.opts.jammed;
-    if (q) { const txt = ch ? `${ch}% · ${CB_TOOL_NAME[cb.tool]}${cov ? cov === 2 ? ' · FULL COVER' : ' · HALF COVER' : ''}` : jam ? 'JAMMED · ARC CASTER (get out of its field, or use the baton)' : `NO SHOT · ${CB_TOOL_NAME[cb.tool]}${cb.tool === 'baton' ? ' (get next to it)' : cb.tool === 'coil' ? ' (the coil goes on the ground)' : ''}`;
-      const w = ctx.measureText(txt).width + 16; ctx.fillStyle = 'rgba(8,10,16,.82)'; ctx.fillRect(q.x - w / 2, q.y - 14, w, 22); ctx.fillStyle = ch ? '#ffd36b' : '#9fb2c8'; ctx.fillText(txt, q.x, q.y + 2); }
-  }
-  // (v22.2) the coil's tip on the square it would go on
-  if (P && V.mine && cb.tool === 'coil' && !foe) {
-    const okSq = cbCoilOk(P, cb.cursor.cx, cb.cursor.cy), q0 = cbCentre(cb.cursor.cx, cb.cursor.cy), q = project(q0.x, q0.y, groundZ(q0.x, q0.y) + 20, activeCamera);
-    if (q) { const txt = okSq ? `SET THE COIL · ${TOOL_COST.coil} CHARGE` : 'TOO FAR, OR NOT OPEN GROUND'; const w = ctx.measureText(txt).width + 16; ctx.fillStyle = 'rgba(8,10,16,.82)'; ctx.fillRect(q.x - w / 2, q.y - 14, w, 22); ctx.fillStyle = okSq ? '#19f3ff' : '#9fb2c8'; ctx.fillText(txt, q.x, q.y + 2); }
-  }
-  // a fighter caught in a coil
-  for (const f of V.fighters) if (f.stun && !f.down) { const q0 = cbPos(f), q = project(q0.x, q0.y, groundZ(q0.x, q0.y) + 30, activeCamera); if (q) { ctx.fillStyle = '#19f3ff'; ctx.fillText('⚡ CAUGHT', q.x, q.y); } }
-  ctx.restore();
-}
-// (v22.2) a square the coil may go on: open, unoccupied, in sight, within 4 (the sim checks again)
-function cbCoilOk(P, cx, cy) {
-  const V = cb.view, i = cy * V.n + cx;
-  if (cx < 0 || cy < 0 || cx >= V.n || cy >= V.n || cb.grid[i] !== 0 || V.vis[i] !== '1' || (cx === P.cx && cy === P.cy)) return false;
-  if (V.fighters.some(f => !f.down && f.cx === cx && f.cy === cy)) return false;
-  return Math.hypot(cx - P.cx, cy - P.cy) <= COIL_REACH;
-}
-const CB_TOOL_NAME = { arc: 'ARC CASTER', baton: 'BATON', pulse: 'PULSE', coil: 'COIL' };
-// the HUD: the round's order along the top, your health, charge and action points, the tools, what to do
-const CB_KIND_GLYPH = { player: '◆', guard: 'G', drone: 'D', jammer: 'J' };
-let cbHudKey = '';
-function updateCombatHUD() {
-  const V = cb.view, P = cbMe(); if (!V || !P) return;
-  const key = JSON.stringify([V.order, V.turn, V.round, P.hp, P.charge, P.ap, V.mine, cb.tool, V.opts, V.fighters.map(f => [f.id, f.hp, f.down]), padPrompts(), document.body.classList.contains('mobile')]);
-  if (key === cbHudKey) return; cbHudKey = key;
-  $('cbRound').textContent = `ROUND ${V.round}`;
-  $('cbOrder').innerHTML = V.order.map(id => { const f = cbFighter(id); if (!f) return ''; return `<span class="cbchip ${f.side}${V.turn === id ? ' now' : ''}" title="${esc(id)}">${CB_KIND_GLYPH[f.kind] || '?'}<small>${f.side === 'player' ? 'YOU' : esc(id.toUpperCase())}</small></span>`; }).join('') + (V.turn === '?' ? '<span class="cbchip foe now">?<small>UNSEEN</small></span>' : '');
-  $('cbHp').style.width = `${Math.round(P.hp / P.max * 100)}%`; $('cbHpT').textContent = `${P.hp}/${P.max}`;
-  $('cbCharge').style.width = `${Math.round(P.charge)}%`; $('cbChargeT').textContent = `${Math.round(P.charge)}`;
-  $('cbAp').innerHTML = [0, 1].map(i => `<i class="${i < (V.mine ? P.ap : 0) ? 'on' : ''}"></i>`).join('');
-  const tools = (P.tools || []).filter(t => CB_TOOL_NAME[t]);
-  $('cbTools').innerHTML = tools.map((t, i) => `<button class="cbtool${cb.tool === t ? ' sel' : ''}" data-cbact="tool:${t}"><b><span class="kbonly">${i + 1}</span><span class="padonly">X</span></b>${CB_TOOL_NAME[t]}<small>${TOOL_COST[t] ? `${TOOL_COST[t]} charge` : 'no charge'}</small></button>`).join('');
-  const pad = padPrompts();
-  $('cbHint').innerHTML = !V.mine ? (V.turn === '?' ? 'Something moves out of sight…' : V.turn ? 'Their move…' : '…')
-    : pad ? 'Stick: square · <b>A</b> go / strike · <b>X</b> tool · ◀▶ targets · ▲ overwatch · <b>Y</b> end turn · LB/RB turn view' + (V.opts && V.opts.flee ? ' · ▼ slip away' : '')
-    : cb.tool === 'coil' ? 'Click an open square within 4 to set the coil (one action) · <b>1</b> back to the arc caster · <b>Space</b> end turn'
-    : (V.opts && V.opts.jammed ? '<b style="color:#ff2bd6">JAMMED</b> · the arc caster won\'t fire this close to the jammer · ' : '') + 'Click a square to walk, an opponent to strike · <b>1-4</b> tool · <b>Tab</b> next target · <b>O</b> overwatch · <b>Space</b> end turn · <b>Q/E</b> turn view' + (V.opts && V.opts.flee ? ' · <b>X</b> slip away' : '');
-}
-const TOOL_COST = { arc: 10, pulse: 35, baton: 0, coil: 20 };
-const COIL_REACH = 4;
-// one action, from whichever device
-function combatDo(act) {
-  const V = cb.view, P = cbMe(); if (!V || !P) return false;
-  if (act === 'turn-left' || act === 'turn-right') { cb.side = (cb.side + (act === 'turn-left' ? 3 : 1)) % 4; return true; }
-  if (act === 'recentre') { cb.cursor = { cx: P.cx, cy: P.cy }; cb.keyCursor = false; return true; }
-  if (act.startsWith('tool:')) { const t = act.slice(5); if ((P.tools || []).includes(t)) { if (t === 'pulse' && V.mine) { sendAction({ t: 'combat', a: { k: 'pulse' } }); return true; } cb.tool = t; sfx.blip(); } return true; }
-  if (act === 'tool-next') { const T = (P.tools || []).filter(t => t !== 'pulse'); cb.tool = T[(T.indexOf(cb.tool) + 1) % T.length] || cb.tool; sfx.blip(); return true; }
-  if (act === 'target-next' || act === 'target-prev') {
-    const F = V.fighters.filter(f => f.side === 'foe' && !f.down); if (!F.length) return true;
-    const i = F.findIndex(f => f.cx === cb.cursor.cx && f.cy === cb.cursor.cy), j = (i + (act === 'target-next' ? 1 : F.length - 1) + (i < 0 ? 1 : 0)) % F.length;
-    cb.cursor = { cx: F[j].cx, cy: F[j].cy }; cb.keyCursor = true; return true;
-  }
-  if (!V.mine) return false;
-  if (act === 'over') { sendAction({ t: 'combat', a: { k: 'over' } }); return true; }
-  if (act === 'end') { sendAction({ t: 'combat', a: { k: 'end' } }); return true; }
-  if (act === 'flee') { sendAction({ t: 'combat', a: { k: 'flee' } }); return true; }
-  if (act === 'confirm') {
-    const foe = V.fighters.find(f => f.side === 'foe' && !f.down && f.cx === cb.cursor.cx && f.cy === cb.cursor.cy);
-    if (cb.tool === 'coil') {   // (v22.2) the coil goes on an open square; then back to a strike tool
-      if (foe || (cb.cursor.cx === P.cx && cb.cursor.cy === P.cy)) { toast('The coil goes on open ground.'); return true; }
-      sendAction({ t: 'combat', a: { k: 'trap', cx: cb.cursor.cx, cy: cb.cursor.cy } }); cb.tool = (P.tools || []).includes('arc') ? 'arc' : 'baton'; return true;
-    }
-    if (foe) sendAction({ t: 'combat', a: { k: 'attack', target: foe.id, tool: cb.tool } });
-    else if (cb.cursor.cx !== P.cx || cb.cursor.cy !== P.cy) sendAction({ t: 'combat', a: { k: 'move', cx: cb.cursor.cx, cy: cb.cursor.cy } });
-    return true;
-  }
-  return false;
-}
-function cbMoveCursor(dx, dy) { cb.keyCursor = true; const [gx, gy] = cursorStep(cb.side, dx, dy), n = cb.view.n; cb.cursor = { cx: clamp(cb.cursor.cx + gx, 0, n - 1), cy: clamp(cb.cursor.cy + gy, 0, n - 1) }; }
-function combatKey(code) {
-  if (!cb.on) return false;
-  if (code === 'Escape') return false;   // still pauses
-  const a = CB_KEYS[code]; if (a) { combatDo(a); return true; }
-  const m = CB_CURSOR_KEYS[code]; if (m) { cbMoveCursor(m[0], m[1]); return true; }
-  return true;   // nothing else does anything in a fight
-}
-// the square under a screen point
-function cbCellAt(sx, sy) {
-  const V = cb.view, c = activeCamera; if (!V || !c) return null;
-  const g = screenToGround(c, fPC, fPS, frameFocal, cw / 2, frameCenter, sx, sy, V.z); if (!g) return null;
-  const cx = Math.floor((g.x - V.ox) / CB_CELL), cy = Math.floor((g.y - V.oy) / CB_CELL);
-  return cx >= 0 && cy >= 0 && cx < V.n && cy < V.n ? { cx, cy } : null;
-}
-canvas.addEventListener('mousemove', e => { if (!cb.on || paused) return; const q = cbCellAt(e.clientX, e.clientY); if (q) { cb.cursor = q; cb.keyCursor = false; } });
-canvas.addEventListener('click', e => { if (!cb.on || paused || lastInput === 'touch') return; const q = cbCellAt(e.clientX, e.clientY); if (q) { cb.cursor = q; combatDo('confirm'); } });
-// touch: tap a square for the cursor, tap it again to go; a two-finger twist turns the view
-canvas.addEventListener('touchstart', e => {
-  if (!cb.on || paused) return;
-  if (e.touches.length === 2) { const [a, b] = e.touches; cb.twist = Math.atan2(b.clientY - a.clientY, b.clientX - a.clientX); return; }
-  const t = e.changedTouches[0], q = cbCellAt(t.clientX, t.clientY); if (!q) return;
-  if (cb.tapAt && cb.tapAt.cx === q.cx && cb.tapAt.cy === q.cy && cb.cursor.cx === q.cx && cb.cursor.cy === q.cy) { combatDo('confirm'); cb.tapAt = null; }
-  else { cb.cursor = q; cb.tapAt = q; }
-}, { passive: true });
-canvas.addEventListener('touchmove', e => { if (!cb.on || e.touches.length !== 2 || cb.twist === undefined) return; const [a, b] = e.touches, t = Math.atan2(b.clientY - a.clientY, b.clientX - a.clientX), d = Math.atan2(Math.sin(t - cb.twist), Math.cos(t - cb.twist)); if (Math.abs(d) > .5) { combatDo(d > 0 ? 'turn-right' : 'turn-left'); cb.twist = t; } }, { passive: true });
-canvas.addEventListener('touchend', e => { if (e.touches.length < 2) cb.twist = undefined; }, { passive: true });
-$('cbTools').addEventListener('click', e => { const b = e.target.closest('[data-cbact]'); if (b) combatDo(b.dataset.cbact); });
-// the pad in a fight: the stick moves the cursor (repeating), the buttons as CB_PAD
-const cbPadNav = { t: 0, dir: '' };
-function combatPad(dt, edges, ax) {
-  const x = ax(0), y = ax(1), dir = Math.abs(x) > .5 || Math.abs(y) > .5 ? `${Math.round(x)},${Math.round(-y)}` : '';
-  if (dir && dir !== cbPadNav.dir) { cbPadNav.t = .35; const [dx, dy] = dir.split(',').map(Number); cbMoveCursor(dx, dy); }
-  else if (dir) { cbPadNav.t -= dt; if (cbPadNav.t <= 0) { cbPadNav.t = .12; const [dx, dy] = dir.split(',').map(Number); cbMoveCursor(dx, dy); } }
-  cbPadNav.dir = dir;
-  for (const name of edges) { if (name === 'MENU') { pressKey('Escape'); continue; } const a = CB_PAD[name]; if (a) combatDo(a); }
 }
 // the commlink's hum over the cable: a tick that comes faster as the signal rises
 let cableTickT = 0;
@@ -7738,6 +7289,41 @@ $('newCity').addEventListener('click', () => {
   newOfflineSession(randomSeedName());
 });
 addEventListener('hashchange', () => { const s = seedFromURL(); if (s && normalizeCitySeed(s) !== W.worldSeed() && !gameStarted) newOfflineSession(s); });
+// SHARED (v22.12): the one object the modules below are given (docs/PANELS-DESIGN.md, 3). What changes or is made later is read
+// through a getter; a setter is there only where a module writes it. No module imports this file.
+const game = {
+  shadeN, fp, inFrustum, prismW, ellipsoidW, worldBox, nowS, drawPerson, at, canvas, ctx, $, esc, localAvatar, toast, bigText, project, padPrompts,
+  sendAction, sfx, pressKey,
+  get me() { return me; },
+  get status() { return status; },
+  get currentVehicle() { return currentVehicle; },
+  get emitLevel() { return emitLevel; }, set emitLevel(v) { emitLevel = v; },
+  get cb() { return cb; },
+  get cw() { return cw; },
+  get paused() { return paused; },
+  get keys() { return keys; }, set keys(v) { keys = v; },
+  get frameCenter() { return frameCenter; },
+  get fPC() { return fPC; },
+  get fPS() { return fPS; },
+  get activeCamera() { return activeCamera; },
+  get frameFocal() { return frameFocal; },
+  get sceneCam() { return sceneCam; }, set sceneCam(v) { sceneCam = v; },
+  get GLR() { return GLR; },
+  get lastInput() { return lastInput; },
+  get dragging() { return dragging; }, set dragging(v) { dragging = v; },
+  get touchSet() { return touchSet; }, set touchSet(v) { touchSet = v; },
+  get GUARD_LOOK() { return GUARD_LOOK; },
+  get drawFlyer() { return drawFlyer; },
+  get FLYERS() { return FLYERS; },
+  get drawGuard() { return drawGuard; }
+};
+const fightSites = createFightSites(game), {
+  lessonSitesReady, cableStrength, lessonCabinetNear, drawLessonSites, GUARD_LOOK, drawFlyer, FLYERS, drawGuard
+} = fightSites;
+const fightView = createFightView(game), {
+  cb, CB_CELL, cbMe, cbCentre, updateCombat, combatCamPose, drawCombat, drawCombatLabels, combatDo, combatKey, combatPad
+} = fightView;
+// END SHARED
 $('versionTag').textContent = `v${GAME_VERSION}`;
 setupRenderer();
 loadModels();

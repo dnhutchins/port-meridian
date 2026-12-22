@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { register } from 'node:module';
 import { CB_ACTIONS, CB_KEYS, CB_CURSOR_KEYS, CB_PAD, CB_TOUCH, touchButtons, camYaw, bestSide, cursorStep, screenToGround, fogBytes } from '../src/combat-ui.js';
+
+const shared = new URL('../../../packages/shared/src/', import.meta.url).href;
+register('data:text/javascript,' + encodeURIComponent(`export async function resolve(s, c, next) {
+  const m = /^@port-meridian\\/shared\\/(.+)$/.exec(s); return next(m ? ${JSON.stringify(shared)} + m[1] + '.js' : s, c); }`));
+const { createFightView } = await import('../src/fight-view.js');
 
 // v22.0: the fight's controls and view (docs/COMBAT-DESIGN.md)
 const game = readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
@@ -18,8 +24,6 @@ test('combat: every action is reachable from the keys, the pad and touch', () =>
   for (const m of [...Object.values(CB_KEYS), ...Object.values(CB_PAD), ...CB_TOUCH.map(b => b.act)]) assert.ok(CB_ACTIONS.includes(m), `${m} is an action`);
   // the cursor: WASD and the arrows; the pad's stick; on touch a tap (twice to go)
   assert.equal(Object.keys(CB_CURSOR_KEYS).length, 8);
-  assert.match(game, /function combatPad\(dt, edges, ax\)/);
-  assert.match(game, /canvas\.addEventListener\('touchstart', e => \{\n {2}if \(!cb\.on \|\| paused\) return;/);
   // the pad's Menu still pauses: the fight never takes it
   assert.ok(!('MENU' in CB_PAD) && !('START' in CB_PAD));
   // the touch buttons: only tools you carry, and SLIP AWAY only on the edge
@@ -76,4 +80,39 @@ test('combat: the game, the renderer and the page are wired for it', () => {
   // the HUD
   for (const id of ['combatHUD', 'cbRound', 'cbOrder', 'cbHp', 'cbCharge', 'cbAp', 'cbTools', 'cbHint']) assert.match(html, new RegExp(`id="${id}"`), id);
   assert.match(css, /body\.combat [^{]*\.objective\{opacity:0/);
+});
+
+// (v22.12) the fight's own module, given a page that only remembers: one opponent in sight on an open 24 by 24 grid
+function fight() {
+  const on = {}, sent = [], pressed = [], el = () => ({ style: {}, classList: { add() {}, remove() {}, toggle() {} }, addEventListener() {}, innerHTML: '', textContent: '' }), els = {}, n = 24;
+  globalThis.document ??= { body: { classList: { add() {}, remove() {}, contains: () => false } } };
+  const opts = { moves: [], flee: false, jammed: false }, me = { id: 'P', side: 'player', kind: 'player', cx: 6, cy: 6, face: 0, hp: 14, max: 14, charge: 100, ap: 2, tools: ['arc', 'baton', 'pulse', 'coil'] };
+  const foe = { id: 'G1', side: 'foe', kind: 'guard', cx: 10, cy: 6, face: 0, hp: 5, max: 5, down: false };
+  const game = {
+    canvas: { addEventListener: (t, f) => { (on[t] ||= []).push(f); } }, ctx: {}, $: id => els[id] ||= el(), esc: x => x, localAvatar: {}, toast() {}, bigText() {}, nowS: () => 0, padPrompts: () => false,
+    sendAction: m => sent.push(m), sfx: new Proxy({}, { get: () => () => {} }), pressKey: c => pressed.push(c), GLR: { setCombat() {} }, FLYERS: new Set(['drone', 'jammer']), paused: false, lastInput: 'touch', keys: {},
+    frameCenter: 300, cw: 800, fPC: Math.cos(-1.2), fPS: Math.sin(-1.2), frameFocal: 500,
+    status: { combat: { n, ox: 0, oy: 0, z: 0, round: 1, turn: 'P', mine: true, order: ['P', 'G1'], log: [], opts, grid: '0'.repeat(n * n), vis: '1'.repeat(n * n), seen: '1'.repeat(n * n), traps: [], fighters: [me, foe] } }
+  };
+  const V = createFightView(game); V.updateCombat(1 / 30); return { V, game, on, sent, pressed };
+}
+test('combat: the pad plays a fight, and its Menu still pauses', () => {
+  const { V, sent, pressed } = fight(); assert.ok(V.cb.on); assert.deepEqual(V.cb.cursor, { cx: 10, cy: 6 }, 'the cursor starts on an opponent in reach');
+  const pad = (...e) => V.combatPad(1 / 30, new Set(e), () => 0);
+  pad('A'); assert.deepEqual(sent.pop(), { t: 'combat', a: { k: 'attack', target: 'G1', tool: 'arc' } });
+  pad('X'); assert.equal(V.cb.tool, 'baton'); pad('B'); assert.deepEqual(V.cb.cursor, { cx: 6, cy: 6 }, 'back to you'); pad('RIGHT'); assert.deepEqual(V.cb.cursor, { cx: 10, cy: 6 }, 'the next target');
+  const side = V.cb.side; pad('RB'); assert.equal(V.cb.side, (side + 1) % 4); pad('Y'); assert.equal(sent.pop().a.k, 'end');
+  pad('MENU'); assert.deepEqual(pressed, ['Escape']); assert.equal(sent.length, 0);
+});
+test('combat: the keys move the cursor and act; outside a fight they are the game\'s', () => {
+  const { V, game, sent } = fight(); V.combatKey('KeyC'); assert.ok(V.combatKey('ArrowUp')); const q = { ...V.cb.cursor }; assert.notDeepEqual(q, { cx: 6, cy: 6 });
+  V.combatKey('Enter'); assert.deepEqual(sent.pop(), { t: 'combat', a: { k: 'move', cx: q.cx, cy: q.cy } });
+  game.status.combat = null; V.updateCombat(1 / 30); assert.equal(V.cb.on, false); assert.equal(V.combatKey('Enter'), false);
+});
+test('combat: touch puts the cursor on a tapped square, and a second tap goes', () => {
+  const { V, game, on, sent } = fight(); game.activeCamera = { x: 60, y: 97, z: 200, cos: 1, sin: 0 };
+  const tap = (x, y) => on.touchstart.forEach(f => f({ touches: [{}], changedTouches: [{ clientX: x, clientY: y }] }));
+  V.cb.cursor = { cx: 0, cy: 0 }; tap(400, 300); const q = { ...V.cb.cursor }; assert.ok(q.cx > 0 && q.cy > 0, JSON.stringify(q)); assert.equal(sent.length, 0, 'one tap only looks');
+  tap(400, 300); assert.equal(sent.length, 1); assert.match(sent[0].a.k, /^(move|attack)$/);
+  game.paused = true; tap(100, 100); assert.deepEqual(V.cb.cursor, q, 'not while paused');
 });
