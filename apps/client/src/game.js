@@ -9,6 +9,7 @@ import {
 } from '@port-meridian/shared/physics';
 import { createSim, CLOCK_RATE, createPlayerState, pedLook, CLOCK_START } from '@port-meridian/shared/sim';
 import { followYaw, turnPose, LOOK_HOLD } from './foot-camera.js';
+import { skyStep, skyPose, skyBlend } from './scene-camera.js';
 import { ISO_H, IN } from '@port-meridian/shared/interiors';
 import { SPEAKERS } from '@port-meridian/shared/dialogue';
 import { streetName } from '@port-meridian/shared/lessons';
@@ -5542,6 +5543,20 @@ function sceneCamPose(){
     if(!cameraBuildingAt(x,y,z)){best={x,y,z};break;}if(!best)best={x,y,z};}
   return{...best,focus,yaw:Math.atan2(focus.y-best.y,focus.x-best.x),pitch:Math.atan2(focus.z-best.z,Math.hypot(focus.x-best.x,focus.y-best.y)),roll:0};
 }
+// (v22.15) over the city while the power comes back (scene-camera.js): k is how far up it is, low where it left the talk
+const sky={k:0,low:null,high:null};
+function skyCamera(dt,pose){
+  const on=!!sceneCam&&!cb.on&&sceneOn(),up=on&&status.scene?.view==='sky',was=sky.k;
+  sky.k=on?skyStep(sky.k,up,dt):0;
+  if(sky.hud!==up){sky.hud=up;document.body.classList.toggle('skyview',up);}
+  if(!sky.k)return false;
+  const aim=(p,f)=>({x:p.x,y:p.y,z:p.z,yaw:Math.atan2(f.y-p.y,f.x-p.x),pitch:Math.atan2(f.z-p.z,Math.max(1,Math.hypot(f.x-p.x,f.y-p.y)))});
+  if(!was){sky.low=aim(camera,sceneCam.focus);sky.high=skyPose(me,groundZ(me.x,me.y),sky.low.yaw,fn=>{for(const b of buildings)fn(b.x+b.w/2,b.y+b.h/2,b.top||0);});}
+  const q=skyBlend(up?sky.low:aim(pose,pose.focus),sky.high,sky.k),c=Math.cos(q.pitch)*1000;
+  camera.x=q.x;camera.y=q.y;camera.z=Math.max(q.z,groundZ(q.x,q.y)+10);
+  sceneCam.focus={x:camera.x+Math.cos(q.yaw)*c,y:camera.y+Math.sin(q.yaw)*c,z:camera.z+Math.sin(q.pitch)*1000};
+  return true;
+}
 function desiredCameraPose(){
   const v=viewVeh();rideCam=railNow();if(rideCam&&!rideCam.run)rideCam=null;
   if(rideCam){   // riding: a chase view of the train, the mouse swings it round
@@ -5615,6 +5630,7 @@ function updateCamera(dt){
     if(v&&camCarry.v===v){const w=smooth01((Math.abs(v.speed)-600)/1500);camera.x+=(v.x-camCarry.x)*w;camera.y+=(v.y-camCarry.y)*w;camera.z+=(vz-camCarry.z)*w;}
     camCarry.v=v;if(v){camCarry.x=v.x;camCarry.y=v.y;camCarry.z=vz;}}
   const pose=desiredCameraPose();
+  if(skyCamera(dt,pose))return;
   const follow=cb.on?6:sceneCam?2.2:rideCam?14:cameraMode==='first'?(currentVehicle?40:18):(currentVehicle?9.5:7.5);
   const k=1-Math.exp(-dt*follow);
   camera.x+=(pose.x-camera.x)*k;camera.y+=(pose.y-camera.y)*k;camera.z+=(pose.z-camera.z)*k;
@@ -5660,6 +5676,7 @@ function updateLook(dt){
     footLookYaw=angleWrap((rideCam?rideCam.a:viewVeh().a)+lookYaw);}   // (v22.14) getting out, the view stays where it was
   else{
     lookYaw=0;lookIdle+=dt;
+    if(sceneOn())footLookYaw=me.a;   // (v22.15) the sim turns you to face them; afterwards the view is behind you
     if(wasInside&&!me.inside){footLookYaw=me.a;lookIdle=LOOK_HOLD;snapCamera();}   // out of a door: the camera behind you
     else if(cameraMode==='third'&&!me.inside&&!inputBlocked())footLookYaw=followYaw(footLookYaw,me.vx,me.vy,lookIdle,dt);
   }

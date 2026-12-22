@@ -388,6 +388,9 @@ body.mobile.padprompts .pausekeys>span:not(.padrow){display:none}
 .bigtext.cb{color:#ff8a5c;font-size:clamp(22px,3.6vw,40px);top:22%}
 body.combat .bottomright,body.combat .mapbox,body.combat .cornerhint,body.combat #mSpeed,body.combat .objective{opacity:0;pointer-events:none}
 body.combat #touch .stick{display:none}
+/* (v22.15) the camera over the city while the power comes back: the picture is the whole of it */
+.bottomright,.mapbox,.cornerhint,.objective{transition:opacity .5s}
+body.skyview .bottomright,body.skyview .mapbox,body.skyview .cornerhint,body.skyview .objective,body.skyview #touch{opacity:0;pointer-events:none}
 body.mobile .cbbottom{bottom:calc(10px + var(--sb));width:min(70vw,560px);left:calc(12px + var(--sl,0px));transform:none;align-items:flex-start}
 body.mobile .cbtools,body.mobile .cbhint{display:none}
 body.mobile .cbtop{top:calc(30px + var(--st,0px))}
