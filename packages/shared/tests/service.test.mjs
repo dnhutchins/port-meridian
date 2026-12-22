@@ -97,7 +97,7 @@ test('lesson 3.3: Shannon, the forecourt, the server, a wrong rule and a right o
   sim.interact(1); assert.match(last(out, 'toast').text, /still running/);
   run(sim, 8); assert.ok(!sim.statusFor(1).scene, 'no call indoors'); put(P, W.doorPost(b), 30); run(sim, 7); st = sim.statusFor(1);
   assert.equal(st.scene?.who, 'shannon-radio'); talkThrough(sim); st = sim.statusFor(1);
-  assert.equal(st.campaign.mission, 'tapped'); assert.equal(st.campaign.chapter, 4); assert.equal(st.campaign.open, true); assert.match(last(out, 'toast').text, /CHAPTER 3 COMPLETE/);
+  assert.equal(st.campaign.mission, 'tapped'); assert.equal(st.campaign.chapter, 4); assert.ok(!st.campaign.open, '(v22.18) chapter 4 begins'); assert.match(last(out, 'toast').text, /CHAPTER 3 COMPLETE/);
   // the hidden plot stays in the sim
   assert.equal(sim.campaign.plot.found, false); const sum = JSON.stringify([campaignSummary(sim.campaign), st]); for (const w of ['plot', 'meridian-research-annex', 'divertedMw']) assert.equal(sum.includes(w), false, w);
 });

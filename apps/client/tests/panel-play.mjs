@@ -5,6 +5,7 @@
 import { relayPuzzleSolution, relayCircuitComplete } from '../../../packages/shared/src/relayPuzzle.js';
 import { loadCheck, SPLICE_N } from '../../../packages/shared/src/lessons.js';
 import { addressSolve, ADDR_SITES, dotted, routeText, rangeText, serviceCheck } from '../../../packages/shared/src/systems.js';
+import { SEQ_RIGHT, ACK_RIGHT } from '../../../packages/shared/src/underlay.js';
 const { termSuggest, termAccept, termRun } = await import('../src/terminal.js');
 const { createTerminal } = await import('../src/terminal-address.js'), { createRouteTerminal } = await import('../src/terminal-route.js'), { createServiceTerminal } = await import('../src/terminal-service.js');
 
@@ -59,6 +60,7 @@ export function keysFor(id, P, seed, key) {
     const tray = Array.from({ length: SPLICE_N }, (_, k) => [...lr(P.far.indexOf(k) + 1), 'Space', ...lr(-P.off[k][0]), ...ud(-P.off[k][1]), 'Space']).flat();
     return id === 'splice' ? tray : [...tray, ...lr(P.nearTx), 'Space'];
   }
+  if (id === 'handshake') return [...ud(P.port), 'Space', ...lr(SEQ_RIGHT), ...ud(1), ...lr(ACK_RIGHT), 'Space'];
   if (TERM[id]) return termPicks(id, P).flatMap(s => s === 'run' ? ['Space'] : [...ud(s.i), 'ArrowRight']);
   throw new Error('no play for ' + id);
 }
@@ -67,6 +69,7 @@ export function tapsFor(id, P, seed, key) {
   if (id === 'continuity') return [[28, 150], [84, 150], [28 + P.broken * 56 + 28, 150]];
   if (id === 'resistance' || id === 'load') return loadMoves(P).map(([i, b]) => [190 + b * 90, 160 + i * 46]);
   if (id === 'induction') return [...P.answer.flatMap((t, i) => rep(Math.abs(t - P.start[i]), [t < P.start[i] ? 188 : 308, 168 + i * 86])), [224, 109]];
+  if (id === 'handshake') return [[100, 112 + P.port * 26], [361, 414], ...rep(SEQ_RIGHT, [260, 345]), ...rep(4 - ACK_RIGHT, [320, 345]), [361, 414]];
   if (id === 'short') return [[200, 128 + P.answer * 44], [361, 416]];
   if (id === 'budget') return [...rep(P.right, [400, 232]), ...rep(P.rxColour, [400, 344]), [224, 408]];
   if (id === 'splice' || id === 'far-splice') {

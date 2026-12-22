@@ -316,6 +316,31 @@ void main(){
   gl_Position=shClip(q);
 #endif
 }`;
+// (v22.18) The Underlay's strands (underlay-view.js): each instance is a piece of one, two ends with how far along it they are,
+// turned to the camera and never thinner than a pixel or so. A pulse of light runs along it, moved here by the clock.
+const STRAND_VS = `#version 300 es
+precision highp float;
+layout(location=0) in vec2 aShp;   // side -1 or 1, end 0 or 1
+layout(location=1) in vec4 iA; layout(location=2) in vec4 iB; layout(location=3) in vec4 iC; layout(location=4) in vec4 iP;
+uniform vec2 uScreen; uniform vec2 uYaw; uniform vec2 uProj; uniform vec2 uPitch; uniform vec3 uOff;
+out float vT; out float vD; flat out vec3 vCol; flat out vec4 vPulse;
+const float N=4.0, F=70000.0, ZA=(F+N)/(F-N), ZB=2.0*F*N/(F-N);
+void main(){
+  vec3 a=iA.xyz+uOff, b=iB.xyz+uOff, p=mix(a,b,aShp.y), side=cross(b-a,-p); float l=length(side), dist=length(p);
+  side=l>1e-6?side/l:vec3(0.0); p+=side*aShp.x*0.5*max(iC.w,1.15*dist/uProj.x);
+  float h=p.x*uYaw.x+p.y*uYaw.y, r=p.y*uYaw.x-p.x*uYaw.y, d=h*uPitch.x+p.z*uPitch.y, zc=p.z*uPitch.x-h*uPitch.y;
+  gl_Position=vec4(2.0*uProj.x*r/uScreen.x, (1.0-2.0*uProj.y/uScreen.y)*d+2.0*uProj.x*zc/uScreen.y, d>=N?ZA*d-ZB*d/max(d-0.6,1.0):ZA*d-ZB, d);
+  vT=mix(iA.w,iB.w,aShp.y); vD=dist; vCol=iC.rgb; vPulse=iP;
+}`;
+const STRAND_FS = `#version 300 es
+precision highp float;
+in float vT; in float vD; flat in vec3 vCol; flat in vec4 vPulse; out vec4 o;
+uniform vec3 uFog; uniform vec2 uFogRange; uniform float uTime;
+void main(){
+  float q=vPulse.y>0.0?fract(uTime*vPulse.y+vPulse.z-vT):1.0, k=q<vPulse.w?1.0-0.6*q/vPulse.w:0.0;   // a bright head, a fading tail
+  vec3 c=mix(vCol,vec3(vPulse.x)*mix(vec3(1.0),normalize(vCol+1e-4)*1.5,0.25),k);
+  float f=clamp((vD-uFogRange.x)/(uFogRange.y-uFogRange.x),0.0,1.0); o=vec4(mix(c,uFog,f*(2.0-f)),1.0);
+}`;
 const FS = `
 precision highp float; precision highp int; precision mediump sampler2DArray;   // highp int: the window hashes need 32 bits (mediump ints can be 16-bit on Apple/mobile GPUs)
 uniform sampler2DArray uTex; uniform sampler2DArray uMatTex;
@@ -854,6 +879,30 @@ export function createGLBackend(textureList) {
     // (v21.27) the same vertex shaders with SHADOW: the building meshes keep MESH_OBJ's hide tests and OBJ_CUT
     SP = { main: sceneProgram(VS, SHADOW_FS, ['SHADOW']), obj: sceneProgram(MESH_VS, SHADOW_FS, ['MESH_OBJ', 'OBJ_CUT', 'SHADOW']), tree: sceneProgram(TREE_VS, SHADOW_FS, ['SHADOW']), model: sceneProgram(MODEL_VS, SHADOW_FS, ['MODEL_TEX', 'SHADOW']), skin: sceneProgram(MODEL_VS, SHADOW_FS, ['SKIN', 'SHADOW']), prop: sceneProgram(MESH_VS, SHADOW_FS, ['MESH_OBJ', 'MESH_PROP', 'OBJ_CUT', 'SHADOW']) };
   } catch (e) { console.warn('WebGL shader error', e); return null; }
+  // (v22.18) the strands' program, made the first time you go under
+  let strandP = null; const stq = [];
+  function strandsCreate(data) {   // Float32Array, 16 a piece: ends (xyz, along), colour and width, pulse (brightness, speed, start, length)
+    if (!strandP) {
+      const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, STRAND_VS)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, STRAND_FS)); gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+      const U = {}; for (const n of ['uScreen', 'uYaw', 'uProj', 'uPitch', 'uOff', 'uFog', 'uFogRange', 'uTime']) U[n] = gl.getUniformLocation(p, n);
+      const quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, 0, 1, 0, -1, 1, 1, 1]), gl.STATIC_DRAW); strandP = { p, U, quad };
+    }
+    const vao = gl.createVertexArray(), buf = gl.createBuffer(); gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, strandP.quad); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    for (let k = 0; k < 4; k++) { gl.enableVertexAttribArray(k + 1); gl.vertexAttribPointer(k + 1, 4, gl.FLOAT, false, 64, k * 16); gl.vertexAttribDivisor(k + 1, 1); }
+    gl.bindVertexArray(null); return { vao, buf, n: data.length / 16 };
+  }
+  const strandsFree = h => { gl.deleteVertexArray(h.vao); gl.deleteBuffer(h.buf); };
+  const strands = h => { stq.push(h); tris += h.n * 2; };
+  function drawStrands(env, f) {
+    if (!stq.length) return; const { p, U } = strandP; gl.useProgram(p);
+    gl.uniform2f(U.uScreen, W, H); gl.uniform2f(U.uYaw, f.cos, f.sin); gl.uniform2f(U.uProj, f.focal, f.center ?? f.horizon); gl.uniform2f(U.uPitch, f.pcos ?? 1, f.psin ?? 0); gl.uniform3f(U.uOff, -f.x, -f.y, -f.z);
+    gl.uniform3f(U.uFog, env.fog[0] / 255, env.fog[1] / 255, env.fog[2] / 255); gl.uniform2f(U.uFogRange, env.fogStart, env.fogEnd); gl.uniform1f(U.uTime, f.time % 1000);
+    for (const h of stq) { gl.bindVertexArray(h.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, h.n); }
+    gl.useProgram(prog);
+  }
   const prog = main.p, U = main.U, meshPrograms = [...MP.near, ...MP.far, ...MP.depth, ...MP.obj, ...MP.prop, MP.propDepth, IP, LP, TP, MDP, MDT, MDS];
   gl.useProgram(prog);
 
@@ -1307,7 +1356,7 @@ export function createGLBackend(textureList) {
     const pw = Math.max(1, Math.round(cssW * pixelScale)), ph = Math.max(1, Math.round(cssH * pixelScale));
     if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
     for (const l of lists) for (const L of l) L.n = 0;
-    layer = 0; tris = 0; frameId++; queue.length = 0; pool.drawn = 0; iqueue.length = 0; lqueue.length = 0; ipool.drawn = 0; ipool.blocks = 0; tqueue.length = 0; ohide = []; squeue.length = 0; tpool.drawn = 0; tpool.trees = 0; oqueue.length = 0; pgq.length = 0; psq.length = 0; pshq.length = 0; pinfo.drawn = 0; mqueue.length = 0; pqueue.length = 0; pn = 0; ppool.drawn = 0; mtrans.length = 0; mpool.drawn = 0;
+    layer = 0; tris = 0; frameId++; stq.length = 0; queue.length = 0; pool.drawn = 0; iqueue.length = 0; lqueue.length = 0; ipool.drawn = 0; ipool.blocks = 0; tqueue.length = 0; ohide = []; squeue.length = 0; tpool.drawn = 0; tpool.trees = 0; oqueue.length = 0; pgq.length = 0; psq.length = 0; pshq.length = 0; pinfo.drawn = 0; mqueue.length = 0; pqueue.length = 0; pn = 0; ppool.drawn = 0; mtrans.length = 0; mpool.drawn = 0;
     for (let i = retired.length - 1; i >= 0; i--) if (frameId - retired[i].frame > 4) { gl.deleteBuffer(retired[i].vbo); gl.deleteVertexArray(retired[i].vao); retired.splice(i, 1); }
   }
   function draw(L) {
@@ -1469,7 +1518,7 @@ export function createGLBackend(textureList) {
     for (let li = 0; li < 2; li++) {
       const [op, tr, gw, sd] = lists[li];
       gl.uniform1f(U.uBiasOn, 1); gl.uniform1i(U.uGlow, 0);
-      gl.disable(gl.BLEND); gl.depthMask(true); if (li === 0) { drawMeshes('opaque', f); drawPropMeshes(pgq, 'opaque', f); } else { drawInst(f); drawModels(f, false); drawPeople(f, MDS); } draw(op);
+      gl.disable(gl.BLEND); gl.depthMask(true); if (li === 0) { drawMeshes('opaque', f); drawPropMeshes(pgq, 'opaque', f); } else { drawInst(f); drawModels(f, false); drawPeople(f, MDS); drawStrands(env, f); } draw(op);
       gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
       if (li === 0) { drawMeshes('trans', f); drawPropMeshes(pgq, 'trans', f); } else { drawObjMeshes('trans', f); drawPropMeshes(psq, 'trans', f); drawTrees(f, true); } draw(tr); if (li === 1) drawModels(f, true);
       if (sd.n) {
@@ -1519,6 +1568,7 @@ export function createGLBackend(textureList) {
     // (v21.27) the sun's shadow map: whether it could be made, the kept part's redraws, __pm.shadowMap
     get shadowsOK() { return SH.ok; }, get shadowInfo() { return { ok: SH.ok, on: shOn, kept: SH.drawn, size: SHN, extra: squeue.length / 5 }; },
     set shadowDebug(v) { shDbg = v ? 1 : 0; }, get shadowDebug() { return shDbg; }, objShadow,
+    strandsCreate, strandsFree, strands,   // (v22.18)
     canvas, tri, begin, end, setLights, setCombat, mesh, objMesh, objHide, propMesh, propShadow, propHide, propInfo: pinfo, get objDebug() { return objDbg; }, get objLast() { return objLast; }, set objDebug(v) { objDbg = v | 0; }, meshCreate, meshRead, meshRewire, meshReload, meshFree, meshes: pool, inst, instCreate, instFree, lamps, lampCreate, instances: ipool, trees, treeCreate, treeFree, treeReach, treeInfo: tpool, model, modelCreate, modelFree, modelInfo: mpool, person, personCreate, personFree, personInfo: ppool,
     loseContext() { const x = gl.getExtension('WEBGL_lose_context'); x.loseContext(); setTimeout(() => x.restoreContext(), 500); },   // (harness: a graphics reset)
     setLayer(l) { layer = l ? 1 : 0; },

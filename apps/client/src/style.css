@@ -405,3 +405,7 @@ body.mobile .tbtn.cb{min-width:76px;font-size:11px}
 .start.hidden,.savenote .smallbtn.hidden{display:none}
 .start small{display:block;margin-top:5px;font-size:9px;letter-spacing:.1em;font-weight:700;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (max-height:500px){body.mobile .intro:has(.hometip:not(.hidden)) p{display:none}}   /* landscape: the tip takes the blurb's place, so PLAY stays on screen */
+/* (v22.18) a chapter's title is long: it takes a second line on a narrow screen instead of running off both sides */
+.bigtext{white-space:normal;width:max-content;max-width:94vw;text-align:center}
+/* (v22.18) under, there is no map: the radar is put away */
+.under .mapbox{visibility:hidden}

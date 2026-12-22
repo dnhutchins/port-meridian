@@ -115,6 +115,7 @@ function lakeCanvas(L) {
 }
 function openBigMap() {
   if (mapOpen || !game.gameStarted) return;
+  if (game.me.under) { game.toast('No map reaches down here.'); return; }   // (v22.18)
   mapOpen = true; game.keys = Object.create(null); game.dragging = false;
   const o = viewVeh() || game.me; bm.x = o.x; bm.y = o.y; if (!bm.opened) { bm.s = .016; bm.opened = true; }
   bm.pois = gatherPois(); bm.poiAt = game.elapsed; bigMapEl.classList.remove('hidden');

@@ -1,5 +1,25 @@
 # Changelog
 
+## v22.18 — Handshake
+
+Chapter 4, *Hacking & Decking*, begins with lesson 4.1 (`docs/DECK-DESIGN.md`). Generator 39 is unchanged.
+
+- **Hartley and the deck.** A new Electron waits outside the telephone exchange. They went in once, years ago, and won't again. They give you a deck, and tell you what they know.
+- **Going under.** Plug the deck in at the carrier rack and you stand in the Underlay, the real network beneath the one people see. Sites are floors of woven strands hanging in the dark, links are bundles you walk along, machines are stacks of plates. A lit plate is a port that answers. The city stands still until you come up, and you can go back whenever you like.
+- **The watchers** walk the city's old range. In their light a trace fills in about two seconds; behind a machine they can't see you. A full trace throws you out beside the rack, and costs you nothing else.
+- **Lesson 4.1, Handshake.** Six old machines. Read what each port says to a knock (it answers, it refuses, or there is silence) and who the machine talks to, and find the one that is a way through. Then open the connection by hand: your next number, and its number plus one. A wrong answer is explained, and heard.
+- **The end of it** is a lit bundle to the corporation's edge, a gate that wants a login, and a call. Lesson 4.2 is the new open end of the story.
+- You walk, look and press E as on the street, on keys, gamepad and touch, in third and first person. There is no map or radar down there.
+- A chapter's title no longer runs off both sides of a phone's screen.
+- **Checked:**
+  - Lint clean; 181 shared and 199 client tests pass (new: `underlay.test.mjs`). The smoke test passes on the built client and opens the new panel.
+  - The puzzle on 400 seeds: exactly one right answer, and every kind of mistake is there and told apart. The space on 60 seeds: every place is reached on foot. Random walking at 20, 60 and 144 steps a second never left the floor or entered a machine.
+  - The lesson played in the page with the keyboard, from Hartley to lesson 4.2's title: thrown out once, one wrong machine, the right one, the gate, up, the call. To save time some of the walks were skipped by moving the player. The panel is solved by keys alone and by taps alone in the client tests.
+  - In real time on the built client on an Intel HD 4600 at 1280 by 720: 33 ms a frame (median) while walking. The JavaScript takes 17 ms a frame there, the same as inside a building; the street takes 31.
+  - A graphics reset while under brings the same picture back.
+  - `world-sig` is unchanged, and all 56 camera shots are within 0.1% of v22.17's.
+  - Not tried: a real gamepad or phone (the phone's layout was looked at in an emulated one), the RTX 3080 Ti, the Docker build, and a person dodging the watchers: how hard that feels is a guess.
+
 ## v22.17 — Porch
 
 Two faults in the scene at the end of the first mission. **Generator 39**: the way into towers changes. What is generated outside is the same.

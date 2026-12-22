@@ -1,10 +1,10 @@
-# Port Meridian v22.17
+# Port Meridian v22.18
 
 A procedurally generated open world in the browser with a cyberpunk blackout story: the grid is down, and you bring the power back plant by plant. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world. It is a solo game: your browser tab runs the whole world, and there is no game server.
 
-**v22.17 — Porch.** The camera's flight over the city when the power comes on no longer freezes the picture at some frame rates, and you can't get stuck inside a tower's glass porch: you go in and come out in front of its doors.
+**v22.18 — Handshake.** Chapter 4 begins. Hartley brings you a deck, and at the exchange's carrier rack you go under: into the network itself, a dark place of woven strands where every site is somewhere you can stand. Keep out of the watchers' light, find the old machine that still talks to the corporation, and open a connection to it by hand.
 
-Earlier releases, from v22.16 back, are in [`CHANGELOG.md`](CHANGELOG.md).
+Earlier releases, from v22.17 back, are in [`CHANGELOG.md`](CHANGELOG.md).
 
 ```bash
 # in a fresh folder with this package extracted
@@ -114,7 +114,7 @@ The **journal** shows your current mission, the grid's state, the access and gea
 - **The grid.** The city has five feeders: civic, residential, commerce, transit and industrial. Each is `dead`, on `emergency` power, or `live`. The HUD chip shows the city's state: BLACKOUT, EMERGENCY POWER, PARTIAL POWER, POWER RESTORED. A dark feeder means dark lamps, windows, shopfronts, signs and signals.
 - **What power gets you.** Civic power brings the radio back. Commerce power runs fuel pumps. Transit power runs the trains. Workshops (the mechanic's pad and the garage) work at half speed on emergency power and fully when live.
 - **Mission 1, DARK CITY.** Find the marked office in the spawn city, search the back rooms for the utility closet, press **E** at the cabinet and turn the couplers (click or Space) until the feed on the left reaches the output on the right. The city's civic feeder comes up on emergency power, and you earn the municipal-network access and a commlink.
-- **Then the Society of Watt.** A lineman called Harold sends you to the Electrons, who each teach one lesson at a street cabinet, a substation, the plant or City Hall, some behind a turn-based fight (chapter 1, *Electricity*). Chapter 2, *Data & Communications*, splices the fiber to the next city; chapter 3, *Systems & Software*, has begun at the exchange's terminal. The missions are plain data in `packages/shared/src/campaign.js`, and the grid's tables are in `grid.js`.
+- **Then the Society of Watt.** A lineman called Harold sends you to the Electrons, who each teach one lesson at a street cabinet, a substation, the plant or City Hall, some behind a turn-based fight (chapter 1, *Electricity*). Chapter 2, *Data & Communications*, splices the fiber to the next city; chapter 3, *Systems & Software*, follows the wire to a machine on no map; chapter 4, *Hacking & Decking*, has begun inside the network itself. The missions are plain data in `packages/shared/src/campaign.js`, and the grid's tables are in `grid.js`.
 - **Progress** lives in your browser, per seed. The truth about where the power is going (`plot`) is kept out of everything the journal and HUD are given.
 
 ### Still here
@@ -139,7 +139,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_CLIENT_IMAGE` | `port-meridian-client:v22.17` | Local image tag |
+| `PM_CLIENT_IMAGE` | `port-meridian-client:v22.18` | Local image tag |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | The container is `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` | `8080` | The client's port (host mode listens on it directly) |
@@ -169,6 +169,7 @@ An `.env.docker` from an older release still works: the old server's settings (`
 - **From 20.1 to 20.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `42` (a new aircraft, and vehicle speeds in snapshots are now whole units/s): client and server must both be 20.2. Nothing to clear.
 - **From 20.2 to 20.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only (smooth camera in flight); protocol still `42`. Nothing to clear.
 - **From 21.34 to 21.35:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged.
+- **From 22.17 to 22.18:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: a save that finished chapter 3 finds Hartley waiting outside the telephone exchange. A save made in 22.18 past that point can't be read by 22.17. Generator `39` is unchanged.
 - **From 22.16 to 22.17:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before. Generator `39`: towers are entered at the front of their porch; the world looks the same.
 - **From 22.15 to 22.16:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: a save that finished lesson 3.2 finds Shannon waiting down the street from the switching centre. A save made in 22.16 past that point can't be read by 22.15. Generator `38`: the inside of one warehouse changes; the world outside is the same.
 - **From 22.14 to 22.15:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before. Generator `37` is unchanged.
@@ -286,12 +287,14 @@ packages/shared/src/
   sim.js       traffic, pedestrians, tow, mechanics, the grid and consoles
   grid.js      the power grid: feeders, levels, what each service needs
   campaign.js  the Blackout: missions as data, progress, the hidden plot
+  underlay.js  chapter 4's space inside the network
   relayPuzzle.js the relay console's wiring puzzle
   props.js     street furniture knocks; weather.js the seeded weather timeline
 apps/client/src/
   game.js         renderer, camera, input, and the host of the tab's simulation
   panels/         the lesson panels, one module each, and their host
   fight-*.js, big-map.js, hud.js, journal.js, touch-hud.js   the fights, the map, the HUD, the journal, a phone's controls
+  underlay-view.js  the picture of the space inside the network
   gl-renderer.js  WebGL2 backend for the triangle pipeline; textures.js procedural materials
   far-worker.js   builds far-off towns in the background for the far layer (far-data.js: what it keeps)
   audio/          procedural sound effects and the radio
