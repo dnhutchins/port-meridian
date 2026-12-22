@@ -87,3 +87,17 @@ test('the page gives the terminal the keyboard before the game keys', () => {   
   assert.match(game, /if \(panels\.typing && !paused\) \{ e\.preventDefault\(\); panels\.type\(e\); return; \}/);
   assert.match(game, /shannon: \{ ri: \d+/);
 });
+
+// v22.16: lesson 3.3
+test('service: typed, a rule in its place is accepted; the terminal says what it catches, never whether it is right', async () => {
+  const { servicePuzzle, serviceCheck, rangeText } = await import('../../../packages/shared/src/systems.js'), { createServiceTerminal } = await import('../src/terminal-service.js'), { serviceAnswer } = await import('./panel-play.mjs');
+  for (let k = 0; k < 60; k++) {
+    const P = servicePuzzle('fw-' + k), T = createServiceTerminal(P), [s, d, p, at] = serviceAnswer(P), go = l => { typeLine(T, l); return termRun(T); };
+    assert.equal(go('commit'), null); assert.match(T.out.at(-1), /no rule yet/); go('move 1'); assert.match(T.out.at(-1), /no rule to move/);
+    typeLine(T, `rule ${rangeText(P.src[s])} ${rangeText(P.dst[d])} ${P.ports[p]}`); assert.ok(termComplete(T)); termRun(T); assert.match(T.out.at(-1), /number 6 · it catches 0 of 7/, 'last in the list to begin with');
+    go(`move ${at + 1}`); assert.match(T.out.at(-1), /catches 2 of 7/); assert.deepEqual(serviceCheck(P, go('commit').send), { ok: true });
+  }
+  const P = servicePuzzle('x'), T = createServiceTerminal(P), go = l => { typeLine(T, l); return termRun(T); };
+  for (const [l, re] of [['rule 1.2.3.4/32 any any', /isn't one of the sources/], ['rule any', /FROM TO PORT/], ['move 9', /no rule/], ['show', /show services/], ['rule any any any', /catches 0/], ['move 9', /1 to 6/], ['move x', /1 to 6/], ['move 1', /catches 7 of 7/]]) { go(l); assert.match(T.out.at(-1), re, l); }
+  go('clear'); go('show services'); assert.equal(T.out.length, 7); go('clear'); go('show traffic'); assert.equal(T.out.length, 8); assert.ok(T.out.every(l => l.length <= 60), 'a line each');
+});

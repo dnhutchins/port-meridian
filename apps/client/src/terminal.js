@@ -9,7 +9,7 @@
 //   complete(T, words)    is this a whole command?
 //   run(T, words)         does it, saying what happened; { send: answer } hands an answer to the sim
 // Logic only (no drawing, no DOM), so the tests can drive it. Only the sim checks an answer.
-export const TERM_PROMPT = 'exch#';
+export const TERM_PROMPT = 'exch#', termPrompt = T => T.prompt || TERM_PROMPT;   // (v22.16) a lesson elsewhere brings its own
 export const TERM_OUT_MAX = 60;
 const COMMON = [['help', 'what each command does'], ['clear', 'clear the screen'], ['exit', 'close the terminal']];
 
@@ -50,7 +50,7 @@ export function termErase(T) { T.line = T.line.slice(0, -1); T.sel = 0; }
 export function termRun(T) {
   const { done, part } = termTokens(T.line), t = part ? [...done, part.toLowerCase()] : done;
   if (!t.length) return null;
-  say(T, `${TERM_PROMPT} ${t.join(' ')}`); T.line = ''; T.sel = 0;
+  say(T, `${termPrompt(T)} ${t.join(' ')}`); T.line = ''; T.sel = 0;
   if (t[0] === 'help') { say(T, ...T.lesson.help(T)); return null; }
   if (t[0] === 'clear') { T.out.length = 0; return null; }
   if (t[0] === 'exit') return { exit: true };

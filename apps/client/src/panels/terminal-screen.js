@@ -1,7 +1,7 @@
 // The terminal's screen and input, common to its lessons (v22.8; shared since v22.13): the output, the line, the
 // suggestions. A lesson's panel spreads `terminalInput`, keeps its terminal in C.term, and draws the page above.
 // Actions: ['sel', ±1], ['take', i?] (a suggestion), ['back'] (a token), ['enter'] (take, or run a whole command).
-import { termSuggest, termAccept, termBack, termType, termErase, termRun, termComplete, termTokens, TERM_PROMPT } from '../terminal.js';
+import { termSuggest, termAccept, termBack, termType, termErase, termRun, termComplete, termTokens, termPrompt } from '../terminal.js';
 import { hit } from './common.js';
 
 export const TERM_GREEN = '#39ff9c', TERM_DIM = '#1f7a52', TERM_LIT = '#e6fdff';
@@ -60,8 +60,8 @@ export function drawTerminal(g, C) {
   const T = C.term, U = TERM_UI, G = TERM_GREEN, D = TERM_DIM;
   g.strokeStyle = D; g.lineWidth = 1; g.beginPath(); g.moveTo(8, U.outY - 12); g.lineTo(440, U.outY - 12); g.stroke();
   const lines = T.out.flatMap(l => termWrap(l)), show = lines.slice(-U.outN);
-  show.forEach((l, i) => { g.fillStyle = l.startsWith('%') ? '#ff6a8a' : l.startsWith(TERM_PROMPT) ? '#e6fdff' : G; g.fillText(l, 10, U.outY + i * 17); });
-  const blink = !C.awaiting && !C.done, ln = `${TERM_PROMPT} ${T.line}`;
+  show.forEach((l, i) => { g.fillStyle = l.startsWith('%') ? '#ff6a8a' : l.startsWith(termPrompt(T)) ? '#e6fdff' : G; g.fillText(l, 10, U.outY + i * 17); });
+  const blink = !C.awaiting && !C.done, ln = `${termPrompt(T)} ${T.line}`;
   g.fillStyle = '#e6fdff'; g.fillText(ln.length > 44 ? '…' + ln.slice(-43) : ln + (blink ? '█' : ''), 10, U.lineY);
   for (const [B, t] of [[U.back, '⌫'], [U.run, 'RUN']]) { g.fillStyle = B === U.run && termComplete(T) ? G : '#13241b'; g.beginPath(); g.roundRect(B.x, B.y, B.w, B.h, 5); g.fill(); g.fillStyle = B === U.run && termComplete(T) ? '#04050c' : G; g.textAlign = 'center'; g.fillText(t, B.x + B.w / 2, B.y + B.h / 2 + 1); g.textAlign = 'left'; }
   const L = termSuggest(T), top = T._top = Math.max(0, Math.min(T.sel - 2, L.length - U.sugN));

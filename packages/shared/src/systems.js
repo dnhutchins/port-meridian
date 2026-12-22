@@ -115,3 +115,52 @@ export function routeCheck(P, a) {
   for (let i = 0; i < ROUTE_HOPS; i++) if (a[i] !== P.hops[i].right) return { ok: false, why: holds(P.hops[i].routes[a[i]], P[P.hops[i].seek]) ? 'short' : 'miss', hop: i };
   return { ok: true };
 }
+
+// ---- Lesson 3.3, Service (v22.16): one firewall rule that copies the traffic to ANNEX and nothing else.
+// A rule is { act, src: { net, p }, dst: { net, p }, port } (port 0: any). The list is read from the top and the first
+// rule that matches decides. `copy` lets a packet through and sends a copy to the Society. The two collectors sit in one
+// small subnet; one of them sent lesson 3.2's packet. An answer is judged by what it does to the flows seen on the wire.
+export const SERVICES = { relay: 'telemetry relay', mgmt: 'management', time: 'time', web: 'web', mail: 'mail', names: 'name lookup' };
+export const MGMT = 22, MAIL = 25, NAMES = 53, TIME = 123, WEB = 443;
+const ANY = { net: 0, p: 0 }, host = v => ({ net: v, p: 32 }), cut = (v, p) => ({ net: netOf(v, p), p });
+export const rangeText = r => r.p === 0 ? 'any' : routeText(r);
+export function servicePuzzle(seed) {
+  const R = routePuzzle(seed), r = rngOf(seed, 'service|firewall-v1'), int = (a, b) => a + Math.floor(r() * (b - a + 1));
+  const c1 = R.src, annex = R.dst, lan = cut(c1, 23);   // (a /23: the subnet below can be a whole /24, when the collector is .127 or .128)
+  // the smallest subnet that holds the first collector as a usable address, and a second one that no smaller subnet shares
+  let p = 29; while (c1 === netOf(c1, p) || c1 === netOf(c1, p) + 2 ** (32 - p) - 1) p--;
+  const net = cut(c1, p), size = 2 ** (32 - p), half = size / 2, side = c1 - net.net < half ? half : 0;
+  const c2 = net.net + side + int(side ? 0 : 1, half - (side ? 2 : 1));
+  const taken = [], other = () => { for (;;) { const v = lan.net + int(0, 1) * 256 + int(10, 250); if (!holds(net, v) && !taken.includes(v)) { taken.push(v); return v; } } };
+  const lab = other(), admin = other(), desk = other(), desk2 = other();
+  const base = lan.net - 256, srv = int(10, 200), web = base + srv, mail = base + srv + int(1, 9), time = base + srv + int(10, 19), names = base + srv + int(20, 29);   // the servers, in the block below
+  const port = int(50, 59) * 100 + int(10, 89);
+  const D = { act: 'deny', src: host(lab), dst: ANY, port: 0 }, Wb = { act: 'allow', src: lan, dst: host(web), port: WEB }, A = { act: 'allow', src: lan, dst: host(annex), port: 0 };
+  const rules = [...[[D, Wb, A], [Wb, D, A], [D, A, Wb]][int(0, 2)], { act: 'allow', src: lan, dst: ANY, port: 0 }, { act: 'deny', src: ANY, dst: ANY, port: 0 }];
+  const flows = [{ src: c1, dst: annex, port, want: true }, { src: c2, dst: annex, port, want: true }, { src: c1, dst: time, port: TIME }, { src: admin, dst: annex, port: MGMT },
+    { src: lab, dst: annex, port }, { src: desk, dst: web, port: WEB }, { src: desk2, dst: mail, port: MAIL }];
+  for (let i = flows.length - 1; i > 0; i--) { const j = int(0, i); [flows[i], flows[j]] = [flows[j], flows[i]]; }
+  return {
+    annex, port, rules, flows, services: [['relay', annex, port], ['mgmt', annex, MGMT], ['time', time, TIME], ['web', web, WEB], ['mail', mail, MAIL], ['names', names, NAMES]],
+    // what a rule may be made of; in this order everywhere (an answer is places in these lists, and the place in the rules)
+    src: [ANY, lan, net, host(Math.min(c1, c2)), host(Math.max(c1, c2)), host(lab), host(admin)], dst: [ANY, host(annex), host(time), host(web)], ports: [0, port, MGMT, TIME, WEB]
+  };
+}
+export const ruleHits = (R, f) => holds(R.src, f.src) && holds(R.dst, f.dst) && (!R.port || R.port === f.port);
+// the list with your rule in it, and for each flow the place of the rule that decides it
+export function serviceList(P, a) {
+  const mine = a && a[0] !== null ? { act: 'copy', src: P.src[a[0]], dst: P.dst[a[1]], port: P.ports[a[2]] } : null, rules = P.rules.slice();
+  if (mine) rules.splice(a[3], 0, mine);
+  return { rules, mine, hits: P.flows.map(f => rules.findIndex(R => ruleHits(R, f))) };
+}
+// the answer is [source, destination, port, place]: { ok } or { ok: false, why }; null when it doesn't parse
+//   low: an earlier rule takes it all first · miss: it doesn't match that traffic · open: it lets through what was denied ·
+//   narrow: only one of the two collectors · broad: other traffic is copied too
+export function serviceCheck(P, a) {
+  if (!Array.isArray(a) || a.length !== 4 || !a.every(Number.isInteger) || [P.src, P.dst, P.ports].some((L, i) => a[i] < 0 || a[i] >= L.length) || a[3] < 0 || a[3] > P.rules.length) return null;
+  const { rules, mine, hits } = serviceList(P, a), was = serviceList(P, null), copied = P.flows.map((f, i) => rules[hits[i]] === mine), want = P.flows.filter((f, i) => f.want && copied[i]).length;
+  if (P.flows.some((f, i) => copied[i] && was.rules[was.hits[i]].act === 'deny')) return { ok: false, why: 'open' };
+  if (!want) return { ok: false, why: P.flows.some(f => f.want && ruleHits(mine, f)) ? 'low' : 'miss' };
+  if (want < 2) return { ok: false, why: 'narrow' };
+  return P.flows.some((f, i) => copied[i] && !f.want) ? { ok: false, why: 'broad' } : { ok: true };
+}

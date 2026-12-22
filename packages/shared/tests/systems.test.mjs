@@ -118,8 +118,8 @@ test('lesson 3.2: Shannon at the exchange, a wrong trail explained, the call, an
   assert.equal(sim.consoleSolve(1, 'route', A), true); assert.ok(sim.campaign.flags.includes('carrier-traced')); assert.match(last(out, 'toast').text, /ANNEX/); assert.equal(sim.campaign.mission, 'traced');
   sim.interact(1); assert.match(last(out, 'toast').text, /traced/);
   put(P, X.meet, 60); run(sim, 9); st = sim.statusFor(1); assert.equal(st.scene?.who, 'shannon-radio'); assert.ok(st.scene.text.includes(D.address), 'the warehouse named');
-  talkThrough(sim); st = sim.statusFor(1); assert.equal(st.campaign.mission, 'route-done'); assert.equal(st.campaign.open, true);
-  assert.deepEqual([st.campaign.target.x, st.campaign.target.y, st.campaign.target.buildingId], [Math.round(D.x), Math.round(D.y), b.id]); assert.ok(st.campaign.brief.includes(D.address));
+  talkThrough(sim); st = sim.statusFor(1); assert.equal(st.campaign.mission, 'route-done'); assert.equal(st.campaign.open, false, '(v22.16) lesson 3.3 goes on from here');
+  assert.deepEqual([st.campaign.target.x, st.campaign.target.y, st.campaign.target.buildingId], [Math.round(S.switchmeet.x), Math.round(S.switchmeet.y), undefined], '(v22.16) the marker on Shannon, down the street from it'); assert.ok(st.campaign.brief.includes(D.address));
   const said = JSON.stringify([st, out.filter(([, q]) => q.t === 'toast')]); assert.ok(!/\{\w+\}/.test(said), 'every name filled in'); for (const secret of ['plot', 'meridian-research-annex', 'outputMw']) assert.ok(!said.includes(secret), secret);
 });
 

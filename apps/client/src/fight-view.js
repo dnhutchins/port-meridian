@@ -2,7 +2,7 @@
 // (status.combat); this is the raised camera, the grid, the fighters, the bolts, the HUD and the controls.
 import * as W from '@port-meridian/shared/world';
 import { CB_KEYS, CB_CURSOR_KEYS, CB_PAD, camYaw, bestSide, cursorStep, screenToGround, fogBytes } from './combat-ui.js';
-import { reach, pathTo, hitChance, coverAgainst } from '@port-meridian/shared/combat';
+import { reach, pathTo, hitChance, coverAgainst, sightOf } from '@port-meridian/shared/combat';
 const { clamp, groundZ } = W;
 
 export function createFightView(game) {
@@ -96,7 +96,7 @@ function drawCombat(c, night) {
   const V = cb.view; if (!V) return;
   const P = cbMe(), S = cbPseudo(), n = V.n, z0 = V.z;
   const gz = (cx, cy) => { const q = cbCentre(cx, cy); return groundZ(q.x, q.y) + .5; };
-  const quad = (cx, cy, inset, col, lift = 0) => { const q = cbCentre(cx, cy), h = CB_CELL / 2 - inset, z = gz(cx, cy) + lift; fp([{ x: q.x - h, y: q.y - h, z }, { x: q.x + h, y: q.y - h, z }, { x: q.x + h, y: q.y + h, z }, { x: q.x - h, y: q.y + h, z }], col); };
+  const quad = (cx, cy, inset, col, lift = 0) => { const q = cbCentre(cx, cy), h = CB_CELL / 2 - inset, z = gz(cx, cy) + lift; game.matLevel = 254; fp([{ x: q.x - h, y: q.y - h, z }, { x: q.x + h, y: q.y - h, z }, { x: q.x + h, y: q.y + h, z }, { x: q.x - h, y: q.y + h, z }], col, 1, 3); game.matLevel = 0; };
   game.emitLevel = 160;
   // where you can walk this turn: blue for one action point, amber for two
   let R = null;
@@ -113,6 +113,12 @@ function drawCombat(c, night) {
     const i = cy * n + cx; if (V.seen[i] !== '1') continue;
     const v = cb.grid[i]; if (v === 1) quad(cx, cy, 5.5, 'rgba(255,214,107,.35)', .2);
     else if (!R || !R.cost.has(i)) quad(cx, cy, 6.8, 'rgba(160,200,230,.16)');
+  }
+  // (v22.16) what the watch camera sees from where it stands (it never moves, nor does the ground: worked out once): a red
+  // mark in the square, over the walking colours
+  for (const j of V.fighters) if (j.kind === 'camera' && !j.down) {
+    if (!cb.watch || cb.watch.grid !== cb.grid) cb.watch = { grid: cb.grid, sees: sightOf(S, j) };
+    for (let i = 0; i < n * n; i++) if (cb.watch.sees[i] && V.seen[i] === '1' && cb.grid[i] === 0) quad(i % n, Math.floor(i / n), 5.3, 'rgba(255,60,60,.8)', .3);
   }
   // the path to the cursor, and the cursor (red on an opponent, with your chance)
   const cur = cb.cursor, foe = V.fighters.find(f => f.side === 'foe' && !f.down && f.cx === cur.cx && f.cy === cur.cy);
@@ -183,7 +189,7 @@ function cbCoilOk(P, cx, cy) {
 }
 const CB_TOOL_NAME = { arc: 'ARC CASTER', baton: 'BATON', pulse: 'PULSE', coil: 'COIL' };
 // the HUD: the round's order along the top, your health, charge and action points, the tools, what to do
-const CB_KIND_GLYPH = { player: '◆', guard: 'G', drone: 'D', jammer: 'J' };
+const CB_KIND_GLYPH = { player: '◆', guard: 'G', drone: 'D', jammer: 'J', camera: 'C' };
 let cbHudKey = '';
 function updateCombatHUD() {
   const V = cb.view, P = cbMe(); if (!V || !P) return;
@@ -198,9 +204,9 @@ function updateCombatHUD() {
   $('cbTools').innerHTML = tools.map((t, i) => `<button class="cbtool${cb.tool === t ? ' sel' : ''}" data-cbact="tool:${t}"><b><span class="kbonly">${i + 1}</span><span class="padonly">X</span></b>${CB_TOOL_NAME[t]}<small>${TOOL_COST[t] ? `${TOOL_COST[t]} charge` : 'no charge'}</small></button>`).join('');
   const pad = padPrompts();
   $('cbHint').innerHTML = !V.mine ? (V.turn === '?' ? 'Something moves out of sight…' : V.turn ? 'Their move…' : '…')
-    : pad ? 'Stick: square · <b>A</b> go / strike · <b>X</b> tool · ◀▶ targets · ▲ overwatch · <b>Y</b> end turn · LB/RB turn view' + (V.opts && V.opts.flee ? ' · ▼ slip away' : '')
+    : pad ? (V.opts && V.opts.marked ? '<b style="color:#ff6a6a">WATCHED</b> · ' : '') + 'Stick: square · <b>A</b> go / strike · <b>X</b> tool · ◀▶ targets · ▲ overwatch · <b>Y</b> end turn · LB/RB turn view' + (V.opts && V.opts.flee ? ' · ▼ slip away' : '')
     : cb.tool === 'coil' ? 'Click an open square within 4 to set the coil (one action) · <b>1</b> back to the arc caster · <b>Space</b> end turn'
-    : (V.opts && V.opts.jammed ? '<b style="color:#ff2bd6">JAMMED</b> · the arc caster won\'t fire this close to the jammer · ' : '') + 'Click a square to walk, an opponent to strike · <b>1-4</b> tool · <b>Tab</b> next target · <b>O</b> overwatch · <b>Space</b> end turn · <b>Q/E</b> turn view' + (V.opts && V.opts.flee ? ' · <b>X</b> slip away' : '');
+    : (V.opts && V.opts.marked ? '<b style="color:#ff6a6a">WATCHED</b> · the camera sees you: they aim better · ' : '') + (V.opts && V.opts.jammed ? '<b style="color:#ff2bd6">JAMMED</b> · the arc caster won\'t fire this close to the jammer · ' : '') + 'Click a square to walk, an opponent to strike · <b>1-4</b> tool · <b>Tab</b> next target · <b>O</b> overwatch · <b>Space</b> end turn · <b>Q/E</b> turn view' + (V.opts && V.opts.flee ? ' · <b>X</b> slip away' : '');
 }
 const TOOL_COST = { arc: 10, pulse: 35, baton: 0, coil: 20 };
 const COIL_REACH = 4;

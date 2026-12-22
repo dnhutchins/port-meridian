@@ -34,7 +34,10 @@ export const KINDS = {
   player: { hp: 14, init: 8, sight: 14 },
   guard: { hp: 6, init: 6, sight: 12, tools: ['rifle', 'stick'] },
   drone: { hp: 4, init: 9, sight: 10, fly: true, tools: ['zap'] },
-  jammer: { hp: 5, init: 7, sight: 10, fly: true, tools: ['zap'], jam: 3 }   // (v22.2) jams the arc caster within 3 squares of it
+  jammer: { hp: 5, init: 7, sight: 10, fly: true, tools: ['zap'], jam: 3 },   // (v22.2) jams the arc caster within 3 squares of it
+  // (v22.16) the watch camera on its mast: it takes no turns and can't attack, but while it sees you its side shoots
+  // `mark` percent better. It stands above cover, and it doesn't hold the ground: with everyone else down the fight is won
+  camera: { hp: 4, init: 0, sight: 13, still: true, tools: [], mark: 15 }
 };
 export const CHARGE_MAX = 100;
 
@@ -77,17 +80,18 @@ export const playerOf = F => F.fighters.find(f => f.side === 'player') || null;
 export const current = F => F.result ? null : fighter(F, F.order[F.turn]);
 const say = (F, e) => { e.s = ++F.seq; F.log.push(e); if (F.log.length > 40) F.log.shift(); return e; };
 const living = (F, side) => F.fighters.filter(f => !f.down && (!side || f.side === side));
-const occupied = (F, cx, cy, except) => F.fighters.some(f => f !== except && !f.down && f.cx === cx && f.cy === cy);
+const occupied = (F, cx, cy, except) => F.fighters.some(f => f !== except && (!f.down || KINDS[f.kind].still) && f.cx === cx && f.cy === cy);
 
 function nextRound(F) {
   F.round++;
   for (const f of living(F)) {
+    if (KINDS[f.kind].still) continue;
     let bonus = 0;
     if (F.round === 1) bonus = F.first === 'player' ? (f.side === 'player' ? 6 : 0) : (f.side === 'foe' ? 3 : 0);
     f.init = KINDS[f.kind].init + die(F, 1, 6) + bonus;
   }
   // highest first; on a tie the player, then the order they were listed in
-  F.order = living(F).map((f, i) => ({ f, i })).sort((a, b) => b.f.init - a.f.init || (a.f.side === 'player' ? -1 : b.f.side === 'player' ? 1 : a.i - b.i)).map(o => o.f.id);
+  F.order = living(F).filter(f => !KINDS[f.kind].still).map((f, i) => ({ f, i })).sort((a, b) => b.f.init - a.f.init || (a.f.side === 'player' ? -1 : b.f.side === 'player' ? 1 : a.i - b.i)).map(o => o.f.id);
   F.turn = -1;
   say(F, { k: 'round', round: F.round, order: F.order.slice() });
   nextTurn(F);
@@ -105,7 +109,7 @@ function nextTurn(F) {
 function checkEnd(F) {
   if (F.result) return true;
   if (!living(F, 'player').length) F.result = 'lost';
-  else if (!living(F, 'foe').length) F.result = 'won';
+  else if (!living(F, 'foe').some(f => !KINDS[f.kind].still)) F.result = 'won';
   if (F.result) { say(F, { k: 'end', result: F.result }); return true; }
   return false;
 }
@@ -148,7 +152,7 @@ function updateSeen(F) { const P = playerOf(F); if (!P || P.down) return; const 
 // ---- cover: the most solid square beside the target on the side the attack comes from (none for a drone, or
 // against an attacker standing next to it)
 export function coverAgainst(F, t, ax, ay) {
-  if (KINDS[t.kind].fly) return 0;
+  if (KINDS[t.kind].fly || KINDS[t.kind].still) return 0;
   const vx = ax - t.cx, vy = ay - t.cy, L = Math.hypot(vx, vy); if (L < 1.5) return 0;
   let c = 0;
   for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
@@ -162,6 +166,11 @@ export function coverAgainst(F, t, ax, ay) {
 export function jammedAt(F, f, cx = f.cx, cy = f.cy) {
   return F.fighters.some(o => !o.down && o.side !== f.side && KINDS[o.kind].jam && dist(o.cx, o.cy, cx, cy) <= KINDS[o.kind].jam);
 }
+// (v22.16) does an opposing watch camera see this fighter? The bonus its side shoots with, or 0
+export function markOn(F, t) {
+  let m = 0; for (const o of F.fighters) { const k = KINDS[o.kind].mark; if (k && !o.down && o.side !== t.side && canSee(F, o, t.cx, t.cy)) m = Math.max(m, k); }
+  return m;
+}
 // the chance (percent) that `a` hits `t` with a tool from a's own square (or from (fx, fy))
 export function hitChance(F, a, t, tool, fx = a.cx, fy = a.cy) {
   const T = TOOLS[tool]; if (!T || T.radius || T.trap) return 0;
@@ -169,7 +178,7 @@ export function hitChance(F, a, t, tool, fx = a.cx, fy = a.cy) {
   const d = dist(fx, fy, t.cx, t.cy);
   if (T.melee) return Math.max(Math.abs(fx - t.cx), Math.abs(fy - t.cy)) <= 1 ? T.base : 0;
   if (d > T.range || !canSee(F, { ...a, cx: fx, cy: fy }, t.cx, t.cy, T.range)) return 0;
-  return Math.max(5, Math.min(95, Math.round(T.base - Math.max(0, d - 4) * 3 - COVER_PCT[coverAgainst(F, t, fx, fy)])));
+  return Math.max(5, Math.min(95, Math.round(T.base - Math.max(0, d - 4) * 3 - COVER_PCT[coverAgainst(F, t, fx, fy)] + markOn(F, t))));
 }
 
 // ---- moving: every square a fighter can reach this turn and what it costs (a step 1, a diagonal 1.5, never across
@@ -208,6 +217,7 @@ export function options(F, f) {
     tools: f.tools.filter(t => (TOOLS[t].charge || 0) <= (f.side === 'player' ? f.charge : Infinity)),
     overwatch: f.ap >= AP && f.tools.some(t => TOOLS[t].range),
     jammed: jammedAt(F, f),
+    marked: markOn(F, f) > 0,
     flee: f.side === 'player' && (f.cx === 0 || f.cy === 0 || f.cx === N - 1 || f.cy === N - 1)
   };
 }
@@ -263,7 +273,7 @@ function doAct(F, f, a) {
     f.charge -= T.charge; f.ap = 0;
     const hits = [];
     for (const t of living(F)) if (t.side !== f.side && dist(f.cx, f.cy, t.cx, t.cy) <= T.radius) {
-      const dmg = KINDS[t.kind].fly ? T.dmgDrone : T.dmgGuard; t.hp = Math.max(0, t.hp - dmg); hits.push({ id: t.id, dmg });
+      const dmg = KINDS[t.kind].fly || KINDS[t.kind].still ? T.dmgDrone : T.dmgGuard; t.hp = Math.max(0, t.hp - dmg); hits.push({ id: t.id, dmg });
     }
     say(F, { k: 'pulse', id: f.id, hits });
     for (const h of hits) { const t = fighter(F, h.id); if (t.hp <= 0 && !t.down) { t.down = true; say(F, { k: 'down', id: t.id }); } }

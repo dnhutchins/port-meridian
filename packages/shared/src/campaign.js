@@ -327,12 +327,46 @@ export const MISSIONS = {
     done: { toast: 'THE SWITCHING CENTRE · {switch}. It is on your map.' },
     next: 'route-done'
   },
-  // Nothing in the world completes it yet: lesson 3.3 (service) is the next release.
+  // (v22.16) lesson 3.3, Service, and the chapter's end: Shannon down the street from the switching centre; its forecourt
+  // is the fight; one firewall rule at the server copies the traffic to ANNEX; what it says comes over the commlink
   'route-done': {
     chapter: 3, title: 'LESSON 3.3 · SERVICE',
-    brief: 'The second carrier comes out of a warehouse at {switch}: the corporation\'s switching centre. The operator will be holding it. Shannon and Harold are working out how to get you in.',
-    hint: 'You can look at the switching centre from the street, at {switch}. Harold will be in touch.',
-    markAt: 'switch', open: true
+    brief: 'The second carrier comes out of a warehouse at {switch}: the corporation\'s switching centre. The operator has closed the street in front of it. Shannon is watching from outside the barrier.',
+    hint: 'Meet Shannon down the street from the switching centre, {switch}.',
+    scene: 'shannon-service', meet: 'shannon', meetAt: 'switchmeet',
+    done: { toast: 'THE FORECOURT · Through the gate in the barrier. While the camera on the mast sees you, everyone shoots straighter.' },
+    next: 'switch-yard'
+  },
+  'switch-yard': {
+    chapter: 3, title: 'LESSON 3.3 · SERVICE',
+    brief: 'Three guards, a drone and a watch camera hold the forecourt. The camera can\'t hurt you, but while it sees you the others hardly miss. Short it, or stay behind the containers.',
+    hint: 'The switching centre is at {switch}. On foot, through the gate.',
+    fight: 'switchyard',
+    done: { toast: 'THE FORECOURT IS QUIET · The warehouse door is open. The server room is in the back corner.' },
+    next: 'service'
+  },
+  'service': {
+    chapter: 3, title: 'LESSON 3.3 · SERVICE',
+    brief: 'At the server, add one rule to the firewall: copy what the two collectors send to ANNEX\'s relay, and nothing else. The list is read from the top and the first match decides.',
+    hint: 'The console in the server room of the switching centre, {switch}.',
+    console: 'service',
+    done: { flags: ['tapped'], toast: 'COPYING · Every reading now goes to ANNEX and to the Society. Nothing on their side has changed.' },
+    next: 'service-done'
+  },
+  'service-done': {
+    chapter: 3, title: 'LESSON 3.3 · SERVICE',
+    brief: 'The copy is running: the plant\'s own readings. Shannon and Harold have them too.',
+    hint: 'Step outside. Shannon will call.',
+    scene: 'annex-call', call: 6,
+    done: { toast: 'CHAPTER 3 COMPLETE · The plant never stopped. Almost all of it goes to ANNEX.' },
+    next: 'tapped'
+  },
+  // Nothing in the world completes it yet: chapter 4 is not designed.
+  'tapped': {
+    chapter: 4, title: 'CHAPTER 4 · HACKING & DECKING',
+    brief: 'The plant is running and nearly all of its power goes to ANNEX, a name with no address and no place on any map. The only way there is along the wire. Harold and Shannon are building something to go in with.',
+    hint: 'The city is yours for now. Harold will be in touch.',
+    open: true
   }
 };
 // (v22.5) the story's chapters; a mission without `chapter` is in chapter 1

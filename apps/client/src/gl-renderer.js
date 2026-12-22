@@ -975,7 +975,8 @@ export function createGLBackend(textureList) {
   // d0/d1: screen-door range in 0..255 (d1 = 0: no screen door)
   // tone: light tone byte (bits 3-6 palette index, bit 7 mixed), shares aMat.y with the far facade style
   function tri(A, B, C, R, G, Bc, alpha, t, bias, emit, nightE, mat = 0, d0 = 0, d1 = 0, tone = 0) {
-    const shadow = mat === 255, glow = !shadow && alpha < .985 && !t && emit > 0, opaque = !shadow && (alpha >= .985 || !!t);
+    const shadow = mat === 255, glow = !shadow && mat !== 254 && alpha < .985 && !t && emit > 0,   // (v22.16) 254: a colour laid over the ground that shines by day and by night (the fight's squares), not a pool of lamplight
+      opaque = !shadow && (alpha >= .985 || !!t);
     const L = lists[layer][shadow ? 3 : glow ? 2 : opaque ? 0 : 1];
     L.ensure(3);
     const r = c8(R), g = c8(G), b = c8(Bc), a = opaque ? 255 : Math.max(0, Math.min(255, Math.round(alpha * 255)));

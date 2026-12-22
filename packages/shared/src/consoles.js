@@ -1,13 +1,13 @@
 // Port Meridian — the consoles' answers (v22.12, docs/PANELS-DESIGN.md): one row per panel, pure.
 //
 // near: where you must stand: 'relay' (the municipal relay), 'cabinet' (a lesson's own cabinet), 'rack' (the
-// exchange's carrier rack) or 'far-rack' (the next city's). check(seed, answer, key) → { ok, why }: `why` is what a
+// exchange's carrier rack) 'far-rack' (the next city's) or 'server' (the switching centre's). check(seed, answer, key) → { ok, why }: `why` is what a
 // wrong answer is told. sim.js's consoleSolve does the rest: the place, the mission, the save, the toast and the reply.
 // A row may name the mission it always belongs to (the relay's), and a right answer may carry a `trip` (sim.js's
 // AFTER_TRIP says what follows). A new panel: a row here, a module in apps/client/src/panels, and its mission.
 import { createRelayPuzzle, relayCircuitComplete } from './relayPuzzle.js';
 import { continuityPuzzle, continuityCheck, loadPuzzle, loadCheck, inductionPuzzle, inductionCheck, shortPuzzle, shortCheck, splicePuzzle, spliceCheck, budgetPuzzle, budgetCheck, farSplicePuzzle, farSpliceCheck } from './lessons.js';
-import { addressPuzzle, addressCheck, routePuzzle, routeCheck, routeText, ipText } from './systems.js';
+import { addressPuzzle, addressCheck, routePuzzle, routeCheck, routeText, ipText, servicePuzzle, serviceCheck } from './systems.js';
 
 const say = (ok, why) => ok ? { ok: true } : { ok: false, why };
 const ADDR_NAME = { harold: 'HAROLD\'S PLACE', exchange: 'THE EXCHANGE', farcell: 'THE FAR CELL', link: 'THE LINK' };
@@ -64,9 +64,21 @@ export const CONSOLES = {
       if (r.ok) return say(true);
       const H = Z.hops[r.hop], t = routeText(H.routes[a[r.hop]]), v = ipText(Z[H.seek]);
       return say(false, r.why === 'miss' ? `NO MATCH · At ${H.name}, ${t} doesn't hold ${v}.` : `SHORTER MATCH · At ${H.name}, ${t} holds ${v}, but a longer prefix holds it too, and the longest wins.`);
+    } },
+  service: { near: 'server',   // (v22.16) [source, destination, port, place in the list]
+    check(seed, a) {
+      const r = serviceCheck(servicePuzzle(seed), a);
+      if (!r) return say(false, 'NO RULE · Set a source, a destination and a port first.');
+      return say(r.ok, {
+        open: 'OPENED · Your rule stands above a deny and lets through a machine they had blocked. They would see that.',
+        low: 'NEVER FIRES · An earlier rule already takes that traffic, and the first match decides.',
+        miss: 'NO MATCH · Nothing on its way to ANNEX\'s relay fits that rule.',
+        narrow: 'HALF OF IT · One collector is copied and the other isn\'t. Two machines are sending.',
+        broad: 'TOO BROAD · Other traffic is copied too. They would see the load.'
+      }[r.why]);
     } }
 };
 // what the carrier rack opens, by the current mission's console
 export const rackLesson = id => !!CONSOLES[id] && CONSOLES[id].near === 'rack';
 // said when you've walked away from it
-export const lostText = id => `CONNECTION LOST · Return to the ${/rack/.test(CONSOLES[id]?.near || '') ? 'carrier rack' : 'cabinet'}.`;
+export const lostText = id => `CONNECTION LOST · Return to the ${/rack/.test(CONSOLES[id]?.near || '') ? 'carrier rack' : CONSOLES[id]?.near === 'server' ? 'server' : 'cabinet'}.`;

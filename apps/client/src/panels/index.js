@@ -10,5 +10,6 @@ import budget from './budget.js';
 import farSplice from './far-splice.js';
 import address from './address.js';
 import route from './route.js';
+import service from './service.js';
 
-export const PANELS = Object.fromEntries([relay, continuity, resistance, load, induction, short, splice, budget, farSplice, address, route].map(p => [p.id, p]));
+export const PANELS = Object.fromEntries([relay, continuity, resistance, load, induction, short, splice, budget, farSplice, address, route, service].map(p => [p.id, p]));

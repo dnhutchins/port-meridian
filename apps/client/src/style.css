@@ -144,7 +144,7 @@
 .consolehead{display:flex;justify-content:space-between;align-items:center;gap:20px;font-size:10px;letter-spacing:.22em;color:var(--cyan)}
 .consolesub{font-size:10.5px;color:var(--muted);margin:6px 0 10px;max-width:448px}
 #consoleCanvas{display:block;margin:0 auto;border-radius:8px;background:#06090d;cursor:pointer;max-width:min(448px,86vw);height:auto;touch-action:manipulation}
-.consolefeed{margin-top:9px;font-size:10px;letter-spacing:.22em;font-weight:900;color:#ff8b7e}
+.consolefeed{max-width:448px;margin:9px auto 0;font-size:10px;letter-spacing:.22em;font-weight:900;color:#ff8b7e}
 .consolefeed.live{color:#6be38f}
 .bigtext.red{color:#ff5a50}
 .menuitem.sel{background:rgba(100,228,232,.14);border-color:rgba(100,228,232,.55)}

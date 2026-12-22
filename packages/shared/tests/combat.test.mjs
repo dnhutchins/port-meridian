@@ -196,3 +196,22 @@ test('the coil: set on open ground in sight within 4; the first opponent onto it
   // the opponents never know where it is: their plans don't read F.traps
   assert.ok(!/traps/.test(foePlan.toString()));
 });
+
+// v22.16: lesson 3.3's watch camera
+const camera = (id, cx, cy) => ({ id, side: 'foe', kind: 'camera', cx, cy });
+test('the watch camera: no turns, its side aims 15 better at what it sees, a tall thing between ends that', () => {
+  const F = fight(open(), [me(10, 10), guard('g', 10, 18), camera('c', 16, 10)]), P = playerOf(F), G = fighter(F, 'g'), base = hitChance({ ...F, fighters: [P, G] }, G, P, 'rifle');
+  assert.deepEqual(F.order.slice().sort(), ['P', 'g']); assert.equal(hitChance(F, G, P, 'rifle'), base + 15); assert.equal(options({ ...F, turn: F.order.indexOf('P') }, P).marked, true);
+  assert.equal(hitChance(F, P, G, 'arc'), hitChance({ ...F, fighters: [P, G] }, P, G, 'arc'), 'it does nothing for you');
+  const B = fight(wall(open(), 13, 8, 13, 12), [me(10, 10), guard('g', 10, 18), camera('c', 16, 10)]); assert.equal(hitChance(B, fighter(B, 'g'), playerOf(B), 'rifle'), base, 'behind a container');
+  fighter(F, 'c').down = true; assert.equal(hitChance(F, G, P, 'rifle'), base, 'shorted');
+  assert.ok(!reach(F, { ...P, cx: 15, cy: 10, ap: 1 }, MOVE).cost.has(idx(16, 10)), 'its mast still stands there');
+});
+test('the watch camera: the others know where it sees you; the Pulse shorts it; it doesn\'t hold the ground', () => {
+  const F = fight(wall(open(), 4, 14, 28, 14), [me(10, 10, { tools: ['arc', 'baton', 'pulse'] }), guard('g', 10, 20), camera('c', 12, 10)], 'player', 'cam-2'), P = playerOf(F);
+  for (let i = 0; i < 5 && current(F) !== P; i++) act(F, current(F).id, { k: 'end' });
+  act(F, 'P', { k: 'move', cx: 9, cy: 10 }); assert.deepEqual(F.known, { cx: 9, cy: 10 }, 'told by the camera: the guard is behind a wall');
+  act(F, 'P', { k: 'pulse' }); assert.equal(fighter(F, 'c').down, true);
+  const H = fight(open(), [me(10, 10), guard('g', 11, 10), camera('c', 20, 20)], 'player', 'cam-3'); fighter(H, 'g').hp = 1; for (let i = 0; i < 40 && !H.result; i++) { const f = current(H); if (f.side === 'foe') act(H, f.id, { k: 'end' }); else act(H, 'P', { k: 'attack', target: 'g', tool: 'baton' }); }
+  assert.equal(H.result, 'won'); assert.equal(fighter(H, 'c').down, false);
+});

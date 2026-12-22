@@ -85,7 +85,7 @@ try {
   await page.keyboard.press('Escape'); await steps(page, 2);
 
   // 4. every lesson panel opens and draws (opened the sim's way, for the current campaign's seed)
-  for (const id of ['continuity', 'resistance', 'load', 'induction', 'short', 'splice', 'budget', 'far-splice', 'address', 'route', 'relay']) {
+  for (const id of ['continuity', 'resistance', 'load', 'induction', 'short', 'splice', 'budget', 'far-splice', 'address', 'route', 'service', 'relay']) {
     if (id === 'relay') await ev(page, () => { __pm.sim.campaign.done.splice(__pm.sim.campaign.done.indexOf('dark-city'), 1); });   // the relay offers itself only before it is fixed
     await ev(page, id => __pm.sim.openConsole('local', id), id); await steps(page, 3);
     const r = await ev(page, () => {

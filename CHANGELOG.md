@@ -1,5 +1,24 @@
 # Changelog
 
+## v22.16 — Service
+
+Chapter 3's third lesson and its end (`docs/SYSTEMS-DESIGN.md`, "Lesson 3.3"). **Generator 38**: one warehouse in the first town has a server room inside. Nothing outside changes.
+
+- **The switching centre.** Shannon waits down the street from the warehouse lesson 3.2 marked. The operator has fenced off the ground in front of it and the street: containers, pallets, barriers, three guards, a drone and a watch camera.
+- **The watch camera** is new. It can't hurt you and takes no turns, but while it sees you the others hit 15 points more often, and they know where you are. The squares it sees carry a red mark, and the hint says WATCHED. Short it with the arc caster or the Pulse, or keep a container between you. You don't have to take it down to win.
+- **The firewall.** At the server you write one rule: from where, to where, which port, and its place in the list. It must copy what two collectors send to ANNEX and nothing else. The page shows which rule decides each of seven flows as you change yours. A wrong rule is explained, and you try again: too broad, too narrow, too low in the list, no match, or it opens something they had shut.
+- **What the copy says** ends the chapter: the readings on the screen, a call once you step outside, and the title of chapter 4, which is the new open end of the story.
+- **Every fight: the squares you can walk to show again.** They were drawn as lamplight, so by day they couldn't be seen at all and at night they had lost their colours. They are blue for one action and amber for two, day and night.
+- A long answer in a lesson's panel wraps instead of stretching the panel.
+- **Checked:**
+  - Lint clean; 175 shared and 196 client tests pass (new: `service.test.mjs`). The smoke test passes on the built client and opens the new panel.
+  - The lesson played in the page from Shannon to the chapter 4 title, with a wrong rule and a right one. To save time the opponents were weakened for that run. The panel is solved by keys alone and by taps alone in the client tests.
+  - In 15 towns: a way from the gate to the warehouse door and from there to the server, cover within five squares of the gate, open ground where Shannon stands. A right rule and all five mistakes exist on 400 seeds.
+  - The fight's difficulty: a simple bot wins 0 to 45% on the forecourt (15 towns) and 0% on lesson 2.3's street (3 towns). That says it is not harder than 2.3, not how it feels to play.
+  - `world-sig` is unchanged, and all 56 camera shots are within 0.1% of v22.14's.
+  - Not tried: a person playing the fight at full strength, a real phone or gamepad, the RTX 3080 Ti, and the Docker build.
+  - Seen and left alone (v22.15 does it too): on leaving a building with a canopy over its door, the camera can look down on the canopy until you walk on.
+
 ## v22.15 — Harold
 
 The scene at the end of the first mission. Lesson 3.3 moves to v22.16. Generator 37 is unchanged.
