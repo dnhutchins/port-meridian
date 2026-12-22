@@ -138,9 +138,11 @@
       </div>
       <div class="seedrow"><label for="seedInput">CITY SEED</label><input id="seedInput" spellcheck="false" autocomplete="off" maxlength="40" aria-label="City seed"><button class="smallbtn" id="seedRandom" title="Roll a new city">🎲</button><button class="smallbtn" id="seedDaily" title="Today's city — the same for everyone">📅 DAILY<span class="dailybadge" id="dailyBadge">●</span></button></div>
       <div class="hometip hidden" id="homeTip"><b>NO BROWSER BAR</b>An iPhone won't let a page hide Safari's bars: tap <b>Share</b>, then <b>Add to Home Screen</b>, and play from the icon. That copy keeps its own saves. <button class="smallbtn" id="homeTipOk" type="button">GOT IT</button></div>
+      <div class="hometip savenote hidden" id="saveNote"><b id="saveNoteHead">SAVED GAME</b><span id="saveNoteText"></span> <button class="smallbtn" id="saveNoteYes" type="button">RESTORE</button><button class="smallbtn" id="saveNoteNo" type="button">OK</button></div>
       <div class="netpanel">
         <div class="netactions">
           <button class="start" id="startButton">PLAY&nbsp; →</button>
+          <button class="start alt hidden" id="altButton" type="button">NEW CITY</button>
         </div>
       </div>
       <div class="footnote">WASD DRIVE · MOUSE LOOK · E ENTER · J JOURNAL · C TOW · Q PIN · V CAMERA · ESC MENU<br>CONTROLLER: Menu starts · X random city · Y today's city · the full layout is on the pause screen<br>PHONE/TABLET: LEFT STICK TO MOVE · DRAG TO LOOK · BUTTONS ON THE RIGHT</div>

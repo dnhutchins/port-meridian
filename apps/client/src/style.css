@@ -397,4 +397,8 @@ body.mobile .tbtn.cb{min-width:76px;font-size:11px}
 .hometip>b:first-child{color:var(--cyan);letter-spacing:.12em;font-size:10px;margin-right:8px}
 .hometip .smallbtn{margin-left:8px;padding:3px 9px}
 .hometip.hidden{display:none}
+/* (v22.10) the title's second choice (NEW CITY, or CONTINUE another city) and CONTINUE's line under it */
+.start.alt{background:rgba(25,243,255,.06);color:#dffbff;box-shadow:none;outline:1px solid rgba(25,243,255,.45);outline-offset:-1px}
+.start.hidden,.savenote .smallbtn.hidden{display:none}
+.start small{display:block;margin-top:5px;font-size:9px;letter-spacing:.1em;font-weight:700;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (max-height:500px){body.mobile .intro:has(.hometip:not(.hidden)) p{display:none}}   /* landscape: the tip takes the blurb's place, so PLAY stays on screen */

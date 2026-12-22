@@ -199,6 +199,15 @@ Other tests pass `offline: true`. It does no harm, but remove it.
 
 ---
 
+### As built (v22.10)
+
+- The rules are in `apps/client/src/saves.js`, without the DOM, so node tests drive them with a fake storage. `campaign.js` gains `savedCampaignState` ('none', 'ok', 'unknown') and `LIST_MAX`.
+- Backups go to `pm.campaign.bak.<seed>`, then `.2` to `.9`. A slot already holding the same text is reused, and no slot is ever written over. If no copy can be written, that city's campaign isn't saved at all (`saveGuard.blocked`).
+- The restore offer appears only for a backup this build can read **and** that has more missions done than the game there now. Otherwise a game replaced by a restore would be offered back on every visit. Restoring backs up the game it replaces.
+- A version mismatch or another seed's save in the key also counts as unreadable and is backed up.
+- The campaign is saved on hide only once a game has started, so cities rolled on the title don't create saves.
+- Playwright's `context.close()` doesn't fire `pagehide`. The page check leaves for `about:blank` first, which does.
+
 ## v22.11: checks, docs and dead code
 
 ### 1. A browser test in CI

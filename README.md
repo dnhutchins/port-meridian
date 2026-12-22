@@ -1,6 +1,8 @@
-# Port Meridian v22.9
+# Port Meridian v22.10
 
 A procedurally generated open world in the browser with a cyberpunk blackout story: the grid is down, and you bring the power back plant by plant. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world. It is a solo game: your browser tab runs the whole world, and there is no game server.
+
+**v22.10 — Saves you can find again.** Opening the site without a link now brings back the city you last played, and its title button says **CONTINUE**, with your chapter and mission (NEW CITY sits beside it). A link to someone else's city still offers CONTINUE for yours. A save that this version can't read (say, after going back to an older version) is copied aside before anything can write over it, and you're told; a later version that knows it offers to put it back. The game also saves when you switch away from it on a phone, and says so once if the browser stops letting it save.
 
 **v22.9 — Solo.** Multiplayer is gone: the game server, online play, chat, emotes and pings have been removed, and the page is one container. Nothing changes in the world or the story, and your solo saves load as before. **Q** now drops a pin on the map where you look (Q again clears it), and **T** skips the hour at once (still not during the blackout's night). The start screen has one PLAY button. If you ran the server, see the upgrade note: online cash, garages and progress don't come across.
 
@@ -153,7 +155,7 @@ Coming from 12.x, that's all (from before 22.9, read its note about online saves
 
 ## Playing
 
-**Play** (`PLAY`): your browser tab runs the whole simulation. Progress is saved in that browser, per seed. (Online play was removed in v22.9.)
+**Play** (`PLAY`, or `CONTINUE`): your browser tab runs the whole simulation. Progress is saved in that browser, per seed, and the title opens the city you last played (a `#seed=` link opens its own city, with CONTINUE for yours beside it). (Online play was removed in v22.9.)
 
 **📅 DAILY** picks `daily-YYYY-MM-DD`: one world for everyone, all day, with its own campaign.
 
@@ -227,7 +229,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_CLIENT_IMAGE` | `port-meridian-client:v22.9` | Local image tag |
+| `PM_CLIENT_IMAGE` | `port-meridian-client:v22.10` | Local image tag |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | The container is `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` | `8080` | The client's port (host mode listens on it directly) |
@@ -257,6 +259,7 @@ An `.env.docker` from an older release still works: the old server's settings (`
 - **From 20.1 to 20.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `42` (a new aircraft, and vehicle speeds in snapshots are now whole units/s): client and server must both be 20.2. Nothing to clear.
 - **From 20.2 to 20.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only (smooth camera in flight); protocol still `42`. Nothing to clear.
 - **From 21.34 to 21.35:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged.
+- **From 22.9 to 22.10:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before. The first time you open the site without a link, it picks the saved city with the most missions done (it hasn't recorded which one you played last yet). Generator `37` is unchanged.
 - **From 22.8 to 22.9:** extract into a fresh folder, copy `.env.docker` (and music), build, run. The game is solo only now: `run-docker.sh` starts just the client and removes the old `port-meridian-server` container (with your `PM_CONTAINER_PREFIX`). Solo saves in the browser load as before; generator `37` is unchanged, so worlds are the same. **Online cash, garages and campaign progress are not carried into solo:** they lived in the server's database, which nothing reads any more. The data volume (`port-meridian-data`, or your `PM_DATA_VOLUME`) is kept and never deleted by the scripts; `run-docker.sh` reminds you it is there. Back it up if you want it (`docker run --rm -v port-meridian-data:/d -v "$PWD":/b alpine tar czf /b/pm-data.tgz -C /d .`), then remove it with `docker volume rm port-meridian-data`. The server's port (`PM_SERVER_PORT`, 8000) and any reverse-proxy rule forwarding `/ws/` can be closed. The old server settings in `.env.docker` are ignored and can be deleted.
 - **From 22.7 to 22.8:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `53` (the terminal's answer): client and server must both be 22.8. Generator `37` is unchanged. A save at chapter 3's stub gets Harold's call. Nothing to clear.
 - **From 22.6 to 22.7:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `52` (the far end's panel): client and server must both be 22.7. Generator `37` is unchanged. A save that sent the light gets Baud's call. Nothing to clear.
