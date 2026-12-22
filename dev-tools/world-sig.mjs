@@ -3,6 +3,7 @@
 // interleaved) and hashes everything generated: buildings, lots, lamps, trees, props, road pieces with
 // their pavement and marking runs, junctions, lanes, ramps, races, parked cars. Run it on two builds
 // (or two budgets): a change meant to be performance-only must print the same lines (ms aside).
+// Run it alone: the budget is time, so on a busy machine less gets loaded and the lines differ.
 const W = await import(process.argv[2] + '/packages/shared/src/world.js');
 W.buildWorld('harbor-falcon-42');
 const budget = +(process.argv[3] || 5);

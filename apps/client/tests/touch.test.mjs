@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { TOUCH_SETS, DRAWER_ACTIONS, touchContext, useCaption, RUN_AT, fullscreenPlan, deviceFacts, FULLSCREEN_ACTION } from '../src/touch.js';
 
+// (v22.12: the controls themselves, touch-hud.js, are driven in ui-modules.test.mjs)
 // v21.35: the phone layout (docs/MOBILE-DESIGN.md): buttons by what you are doing, the rest in a drawer.
 const game = readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
 const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
@@ -12,10 +13,8 @@ test('touch: everything the old eight buttons did is still reachable', () => {
   const reach = new Set([...Object.values(TOUCH_SETS).flat().map(b => b.code), ...DRAWER_ACTIONS.map(a => a.code)]);
   for (const code of ['KeyE', 'Space', 'KeyJ', 'KeyH', 'KeyC', 'KeyQ', 'KeyV']) assert.ok(reach.has(code), code);
   // the radio (R) through the radio card, which moves into the drawer; pause through its own button
-  assert.match(game, /\$\('dRadio'\)\.appendChild\(document\.querySelector\('\.bottomright'\)\)/);
   assert.match(html, /id="nextStation"/);
   assert.match(html, /id="tpause" data-k="Escape"/);
-  assert.match(game, /\$\('tpause'\)\.addEventListener\('touchstart', e => \{ e\.preventDefault\(\); pressKey\('Escape'\); \}/);
 });
 
 test('touch: the buttons follow what you are doing, and fill the old gaps', () => {
@@ -33,8 +32,7 @@ test('touch: the buttons follow what you are doing, and fill the old gaps', () =
   assert.ok(codes('plane').includes('ShiftLeft'), 'plane air brake');
   // running: the stick's rim (no touch run before)
   assert.ok(RUN_AT > .8 && RUN_AT <= 1);
-  assert.match(game, /touchRun = m >= RUN_AT;/);
-  assert.match(game, /run: !!keys\.ShiftLeft \|\| pad\.run \|\| touchRun,/);
+  assert.match(game, /run: !!keys\.ShiftLeft \|\| pad\.run \|\| touchHud\.touchRun,/);
 });
 
 test('touch: USE says what it would do', () => {
@@ -46,15 +44,9 @@ test('touch: USE says what it would do', () => {
 });
 
 test('touch: the phone layout is by device, and a controller hides the touch controls', () => {
-  assert.match(game, /if \(!touchDevice\) return;\n {2}document\.body\.classList\.add\('mobile'\);/);
   assert.match(css, /body\.padprompts \.touch\{display:none!important\}/);
-  assert.match(game, /addEventListener\('touchstart', \(\) => \{ if \(lastInput !== 'touch'\) \{ lastInput = 'touch'; promptsChanged\(\); \} \}/);
   // the drawer is on the left, and its handle is what starts a drag (not the screen's edge)
   assert.match(css, /body\.mobile \.drawer\{display:block;position:absolute;left:0;/);
-  assert.match(game, /hd\.addEventListener\('touchstart', e => \{ e\.preventDefault\(\);/);
-  // the big map takes a finger: drag, pinch, hold for a pin
-  assert.match(game, /bmc\.addEventListener\('touchmove'/);
-  assert.match(game, /mt\.hold = setTimeout\(/);
 });
 
 // v22.1: the browser's bars
@@ -81,12 +73,7 @@ test('fullscreen: on the PLAY tap and from the drawer where the browser allows i
 });
 
 test('fullscreen: wired in the game, the page, the manifest and the server', () => {
-  assert.match(game, /const fsp = fullscreenPlan\(deviceFacts\(window\)\);/);
-  assert.match(game, /if \(fsp\.onStart\) \$\('startButton'\)\.addEventListener\('click', \(\) => \{ if \(!fsElement\(\)\) enterFullscreen\(true\); \}\);/);
-  assert.match(game, /if \(code === 'fullscreen'\) \{ setDrawer\(false\); toggleFullscreen\(\); return; \}/);
   assert.match(game, /el\.webkitRequestFullscreen/);
-  // the tip shows once, until GOT IT
-  assert.match(game, /if \(fsp\.tip && !store\.get\('pm\.hometip\.v1', ''\)\)/);
   assert.match(html, /id="homeTip"[^>]*>[^\n]*Add to Home Screen[^\n]*own saves[^\n]*id="homeTipOk"[^\n]*\n(\s*<div class="hometip savenote[^\n]*\n)?\s*<div class="netpanel">/);
   assert.match(css, /\.hometip\.hidden\{display:none\}/);
   for (const t of ['<link rel="manifest" href="/manifest.webmanifest">', '<meta name="apple-mobile-web-app-capable" content="yes">', '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">', '<link rel="apple-touch-icon" href="/icons/icon-180.png">', 'viewport-fit=cover']) assert.ok(html.includes(t), t);

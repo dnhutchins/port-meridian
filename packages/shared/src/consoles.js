@@ -1,0 +1,64 @@
+// Port Meridian — the consoles' answers (v22.12, docs/PANELS-DESIGN.md): one row per panel, pure.
+//
+// near: where you must stand: 'relay' (the municipal relay), 'cabinet' (a lesson's own cabinet), 'rack' (the
+// exchange's carrier rack) or 'far-rack' (the next city's). check(seed, answer, key) → { ok, why }: `why` is what a
+// wrong answer is told. sim.js's consoleSolve does the rest: the place, the mission, the save, the toast and the reply.
+// A row may name the mission it always belongs to (the relay's), and a right answer may carry a `trip` (sim.js's
+// AFTER_TRIP says what follows). A new panel: a row here, a module in apps/client/src/panels, and its mission.
+import { createRelayPuzzle, relayCircuitComplete } from './relayPuzzle.js';
+import { continuityPuzzle, continuityCheck, loadPuzzle, loadCheck, inductionPuzzle, inductionCheck, shortPuzzle, shortCheck, splicePuzzle, spliceCheck, budgetPuzzle, budgetCheck, farSplicePuzzle, farSpliceCheck } from './lessons.js';
+import { addressPuzzle, addressCheck } from './systems.js';
+
+const say = (ok, why) => ok ? { ok: true } : { ok: false, why };
+const ADDR_NAME = { harold: 'HAROLD\'S PLACE', exchange: 'THE EXCHANGE', farcell: 'THE FAR CELL', link: 'THE LINK' };
+
+export const CONSOLES = {
+  relay: { near: 'relay', mission: 'dark-city',   // `key`: the relay's building
+    check: (seed, a, key) => say(relayCircuitComplete(createRelayPuzzle(seed, key), a), 'SIGNAL OPEN · Every connector must mate cleanly from feed to output.') },
+  continuity: { near: 'cabinet',   // [the open link]
+    check: (seed, a) => say(continuityCheck(continuityPuzzle(seed), Array.isArray(a) ? a[0] : null), 'STILL OPEN · That link was whole. Test again.') },
+  resistance: { near: 'cabinet',   // each load's breaker
+    check: (seed, a) => say(loadCheck(loadPuzzle(seed, 'resistance'), a), 'OVERLOAD · A breaker is still over its rating.') },
+  load: { near: 'cabinet',
+    check: (seed, a) => say(loadCheck(loadPuzzle(seed, 'load'), a), 'OVERLOAD · A transformer is still over its rating, or a feeder is still on the export line.') },
+  induction: { near: 'cabinet',   // [three taps, the core]
+    check: (seed, a) => say(inductionCheck(inductionPuzzle(seed), a), 'WRONG VOLTAGE · A winding is on the wrong tap, or the core is open.') },
+  short: { near: 'cabinet',   // [the point]; one that beats the civic breaker too is right, at a price
+    check(seed, a) {
+      const Z = shortPuzzle(seed), r = shortCheck(Z, a), amps = r && Math.round(Z.volts / Z.points[a[0]]);
+      if (!r) return say(false, 'NO SUCH POINT.');
+      if (r === 'none') return say(false, `NOTHING TRIPS · The bar glows red. ${amps} A is under the fence breaker's ${Z.fence} A. Short nearer the supply.`);
+      return r === 'civic' ? { ok: true, trip: 'civic', why: `CIVIC BREAKER TRIPPED · ${amps} A beat the civic breaker's ${Z.civic} A. City Hall is dark and the guards are coming. Everything else holds still.` } : { ok: true };
+    } },
+  splice: { near: 'rack',   // for each near strand: its far strand's place, x, y
+    check: (seed, a) => say(spliceCheck(splicePuzzle(seed), a), 'BAUD: "Not like that." Every strand to its own colour, every splice under 0.07 dB.') },
+  budget: { near: 'rack',   // [optic, the strand on TX]
+    check(seed, a) {
+      const r = budgetCheck(budgetPuzzle(seed), a);
+      return say(r === 'ok', { weak: 'TOO WEAK · What arrives is under the receiver\'s sensitivity plus Baud\'s 3 dB. Launch minus loss.', blind: 'BLINDED · What arrives is over the receiver\'s overload. A weaker optic.', polarity: 'WRONG STRAND · Your transmitter is shining into the far side\'s transmitter. Look up the tag\'s place in the far tube.' }[r] || 'NO SUCH OPTIC.');
+    } },
+  'far-splice': { near: 'far-rack',   // the splices, then the strand on RX
+    check(seed, a) {
+      const r = farSpliceCheck(farSplicePuzzle(seed), a);
+      return say(r === true, r === 'polarity' ? 'NO LIGHT · The far receiver is on the strand that carries nothing. Your transmitter in Port Meridian lights the other one.' : 'SPLICE REJECTED · Every strand to its own colour, each under 0.07 dB.');
+    } },
+  address: { near: 'rack',   // [prefix, start, gateway] for each site; a wrong plan is explained, not solved
+    check(seed, a) {
+      const Z = addressPuzzle(seed), r = addressCheck(Z, a);
+      if (!r) return say(false, 'COMMIT FAILED · The plan doesn\'t parse.');
+      const n = ADDR_NAME[r.site], hosts = Z.hosts[r.site];
+      return say(r.ok, {
+        unset: `INCOMPLETE · ${n} has no subnet yet.`,
+        link: 'THE LINK · Two ends, so a /30: four addresses, two of them usable.',
+        align: `MISALIGNED · ${n}'s subnet must start on a multiple of its own size, inside the block.`,
+        small: `TOO SMALL · ${n} needs ${hosts} hosts. Two addresses in every subnet aren't usable.`,
+        reserved: `CITY RANGE · ${n} sits over the city's old range. Its machines still answer.`,
+        overlap: `OVERLAP · ${n} and ${ADDR_NAME[r.with]} share addresses.`,
+        gateway: `WRONG GATEWAY · ${n}'s gateway goes on its first usable address.`
+      }[r.why]);
+    } }
+};
+// what the carrier rack opens, by the current mission's console
+export const rackLesson = id => !!CONSOLES[id] && CONSOLES[id].near === 'rack';
+// said when you've walked away from it
+export const lostText = id => `CONNECTION LOST · Return to the ${/rack/.test(CONSOLES[id]?.near || '') ? 'carrier rack' : 'cabinet'}.`;

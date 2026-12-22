@@ -7,15 +7,19 @@ const isAir = t => W.AIR.has(t);   // plane, jet, helicopter (local `W` widths s
 import {
   vehAxes, vehBaseRaw, CMD_MAX_DT, WORLD_TO_METERS, KMH_PER_WORLD_SPEED, NEUTRAL_CMD, strideRate, setWetness, planeHeight, vehicleFloorZ
 } from '@port-meridian/shared/physics';
-import { createSim, CLOCK_RATE, createPlayerState, pedLook, CLOCK_START, PAINT_SHOP, WHEEL_STYLES, GARAGE_LIMIT } from '@port-meridian/shared/sim';
+import { createSim, CLOCK_RATE, createPlayerState, pedLook, CLOCK_START } from '@port-meridian/shared/sim';
 import { ISO_H, IN } from '@port-meridian/shared/interiors';
-import { CONSOLE_REACH } from '@port-meridian/shared/campaign';
 import { SPEAKERS } from '@port-meridian/shared/dialogue';
-import { createRelayPuzzle, rotateRelayTile, relayCircuitComplete, relayPoweredCells } from '@port-meridian/shared/relayPuzzle';
-import { streetName, lessonSites, continuityPuzzle, probeContinuity, loadPuzzle, breakerAmps, loadCheck, TERMINALS, inductionPuzzle, windingVolts, TAPS, shortPuzzle, splicePuzzle, spliceLoss, FIBER_COLOURS, SPLICE_N, SPLICE_REACH, budgetPuzzle, farSites, farSplicePuzzle, nextCity, titleCase } from '@port-meridian/shared/lessons';
-import { addressPuzzle, ADDR_SITES, subnetSize, dotted } from '@port-meridian/shared/systems';
+import { streetName } from '@port-meridian/shared/lessons';
+import { createPanels } from './panels/host.js';
+import { createTouchHud } from './touch-hud.js';
+import { createJournal } from './journal.js';
+import { createHud } from './hud.js';
+import { createBigMap } from './big-map.js';
+import { createFightView } from './fight-view.js';
+import { createFightSites } from './fight-sites.js';
+import { PANELS } from './panels/index.js';
 import { createStore, campaignKey, guardSave, openingSeed, markPlayed, titleChoice, whereLabel, restoreOffer, restoreBackup } from './saves.js';
-import { createTerminal, termSuggest, termAccept, termBack, termType, termErase, termRun, termComplete, termTokens, TERM_PROMPT } from './terminal.js';
 import { PROP_SPEC, propPose, FENCE_SPEC, fenceFall } from '@port-meridian/shared/props';
 import { weatherAt, fixedWeather, lightningAt, flashLevel, WEATHER_KINDS } from '@port-meridian/shared/weather';
 import { GAME_VERSION, dailySeed, normalizeCitySeed } from '@port-meridian/shared';
@@ -26,10 +30,7 @@ import { packMesh, uvShift, propSteps, stepRuns, MESH_OBJ_STRIDE, REC_SLOTS, OBJ
 import { createGroundChunks, CHUNK } from './ground-chunks.js';
 import { buildMaterials, windowLine } from './textures.js';
 import { PROFILES, doorSpan } from './vehicle-shapes.js';
-import { BTN, PLAY, QUICK, deadZone, padDrive, padEdges, padNav, padText } from './gamepad.js';
-import { TOUCH_SETS, DRAWER_ACTIONS, touchContext, useCaption, RUN_AT, fullscreenPlan, deviceFacts, FULLSCREEN_ACTION } from './touch.js';
-import { CB_KEYS, CB_CURSOR_KEYS, CB_PAD, touchButtons, camYaw, bestSide, cursorStep, screenToGround, fogBytes } from './combat-ui.js';
-import { reach, pathTo, hitChance, coverAgainst } from '@port-meridian/shared/combat';
+import { BTN, PLAY, deadZone, padDrive, padEdges, padNav, padText } from './gamepad.js';
 import { readModel, readPerson } from './gltf.js';
 import { pedPose, heroPose, VS, WS, BONES, SLOTS, restJoints, boneJoints, boneMatrices } from './people.js';
 import { buildLights, LL_MAX, LG_N } from './local-lights.js';
@@ -41,10 +42,10 @@ import { TREE_SHAPES, TREE_SHADOW_PTS, TREE_SHADOW_RGBA, packTrees } from './tre
 (() => {
 'use strict';
 const {
-  clamp, dist, smooth01, angleWrap, hash3, inRect, rgbaColor, shade, rngFactory,
+  clamp, smooth01, angleWrap, hash3, inRect, rgbaColor, shade, rngFactory,
   buildings, trees, vehicles, peds, lamps, roadPaths, roadPieces,
   MECHANICS, RAMPS, TYPES, terrainHeight, groundZ, surfZ, rampHeight,
-  bgrid, BGRID, hkey, districtAt, vehicleById, randomSeedName, sampleRoad
+  bgrid, BGRID, hkey, vehicleById, randomSeedName, sampleRoad
 } = W;
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -98,14 +99,14 @@ function updateLocalAvatar(dt) {
 // INPUT → COMMANDS
 // ===========================================================================
 let cmdSeq = 0;
-const inputBlocked = () => paused || !!menuOpen || !!consoleUI || !!dlg || !gameStarted || mapOpen || cb.on || sceneOn();   // (v22.0: a fight takes the keys itself)
+const inputBlocked = () => paused || !!menuOpen || !!panels.C || !!dlg || !gameStarted || bigMap.mapOpen || cb.on || sceneOn();   // (v22.0: a fight takes the keys itself)
 function readInput() {
   if (inputBlocked()) return { ...NEUTRAL_CMD, h: currentVehicle ? currentVehicle.a : footLookYaw, hb: !!currentVehicle };
   return {
     f: clamp((keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0) - touchAxis.y + pad.f, -1, 1),
     s: clamp((keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0) + touchAxis.x + pad.s, -1, 1),
     h: me && me.inside ? ISO_H : currentVehicle ? currentVehicle.a : footLookYaw,
-    run: !!keys.ShiftLeft || pad.run || touchRun, hb: !!keys.Space || pad.hb, dn: !!(keys.KeyX || keys.ControlLeft) || pad.dn
+    run: !!keys.ShiftLeft || pad.run || touchHud.touchRun, hb: !!keys.Space || pad.hb, dn: !!(keys.KeyX || keys.ControlLeft) || pad.dn
   };
 }
 function makeCmds(dt, input) {
@@ -227,9 +228,9 @@ function onSimMessage(m) {   // (v22.9) what the tab's sim sends
     case 'toast': toast(m.text); break;
     case 'fx': onFx(m); break;
     case 'me': status = m.s || status; me.cash = status.cash; break;
-    case 'console': openConsole(m); break;
+    case 'console': panels.open(m); break;
     case 'scene': break;   // (the conversation is drawn from status.scene)
-    case 'console-result': consoleResult(m); break;
+    case 'console-result': panels.result(m); break;
     case 'spawn': ensureVehicle(m.v); break;
     case 'restyle': { const v = vehicleById.get(m.id); if (v) { v.color = m.color || v.color; v.wheel = m.wheel | 0; if (m.service !== undefined) v.service = m.service; } break; }
   }
@@ -239,6 +240,8 @@ function onSimMessage(m) {   // (v22.9) what the tab's sim sends
 // TIME OF DAY
 // ===========================================================================
 const clockMinutes = () => sim ? sim.clock : CLOCK_START;
+function clockString() { const m = Math.floor(clockMinutes()); return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); }
+function weatherTag() { const K = WEATHER_KINDS[wx.kind] || WEATHER_KINDS.clear; return `${K.icon} ${K.label}`; }
 function environment() {
   const sun = -Math.cos(clockMinutes() / 1440 * Math.PI * 2);
   const day = smooth01((sun + .1) / .45), dusk = clamp(1 - Math.abs(sun + .03) / .28, 0, 1);
@@ -4735,7 +4738,7 @@ function objectiveTarget() {
   const T = s.campaign && s.campaign.target;
   if (T && !(me.inside && me.inside.id === T.buildingId)) return { x: T.x, y: T.y, beam: BEAM_GREEN, color: '#63dfe6', label: s.campaign.title };
   if (s.tow && s.tow.mx !== undefined) return { x: s.tow.mx, y: s.tow.my, beam: BEAM_GREEN, color: '#6be38f', label: s.tow.mech, noBeam: true };
-  if (gps) return { x: gps.x, y: gps.y, beam: BEAM_GREEN, color: '#46d2ff', label: gps.name.toUpperCase() };
+  if (bigMap.gps) return { x: bigMap.gps.x, y: bigMap.gps.y, beam: BEAM_GREEN, color: '#46d2ff', label: bigMap.gps.name.toUpperCase() };
   return null;
 }
 let curHub = [168, 176, 178, 1];
@@ -5707,282 +5710,6 @@ function drawCountdown(dt) {
   ctx.globalAlpha = .4 + .6 * f; ctx.fillStyle = '#f5c56b'; ctx.fillText(String(n), cw / 2, ch * .4); ctx.restore();
 }
 
-// ---- radar ------------------------------------------------------------------
-// Radar: the world is drawn in 2 km tiles on demand (and redrawn when towns stream in or out).
-const MAP_SCALE = .25, MTILE = 2048, mapTiles = new Map();
-let mapRedrawAt = 0;
-function mapTilesDirty(box) { for (const [, t] of mapTiles) if (t.x < box.x + box.w + 200 && t.x + MTILE > box.x - 200 && t.y < box.y + box.h + 200 && t.y + MTILE > box.y - 200) t.stale = true; }
-const LOT_MAP = { parking: '#4a5255', plaza: '#a3a99b', scrap: '#8c8670', vacant: '#94866a', yard: '#8f8e6c', garden: '#7a9a58', drive: '#9a9890', forecourt: '#3f4649', court: '#4a6a8a', playground: '#8a6a4a', allotment: '#6a7a48', pitch: '#6f9a4a', cemetery: '#6a8a5a', containers: '#8a8676', storage: '#4f5558', depot: '#8a8c86', site: '#8a7556', lumber: '#8f8a7c', tankfarm: '#8f8a7c', trailers: '#958c78', green: '#74a050', orchard: '#6f8f48', pen: '#6f5a40', farmyard: '#9a8f78' };
-const FIELD_MAP = { wheat: '#b9a865', corn: '#7f8f47', furrow: '#7b6650', hay: '#a8a466', green: '#6f9152' };
-function renderMapTile(tx, ty) {
-  const x0 = tx * MTILE, y0 = ty * MTILE, cv = document.createElement('canvas'); cv.width = cv.height = MTILE * MAP_SCALE;
-  const g = cv.getContext('2d'), hit = (x, y, w, h) => x < x0 + MTILE && x + w > x0 && y < y0 + MTILE && y + h > y0;
-  g.setTransform(MAP_SCALE, 0, 0, MAP_SCALE, -x0 * MAP_SCALE, -y0 * MAP_SCALE);
-  const tileRivers = W.riversNear({ x: x0, y: y0, w: MTILE, h: MTILE }, 200), wet = tileRivers.length > 0 || W.lakesNear({ x: x0, y: y0, w: MTILE, h: MTILE }, 0).length > 0;
-  for (let x = x0; x < x0 + MTILE; x += 64) for (let y = y0; y < y0 + MTILE; y += 64) { const k = clamp(terrainHeight(x + 32, y + 32) / 300, 0, 1), wa = wet ? W.waterAt(x + 32, y + 32) : null; g.fillStyle = wa ? (wa.kind === 'playa' ? '#d6cbb0' : '#5d8ea3') : `rgb(${100 + k * 55 | 0},${128 + k * 32 | 0},${96 + k * 18 | 0})`; g.fillRect(x, y, 65, 65); }
-  g.strokeStyle = '#5d8ea3'; g.lineJoin = g.lineCap = 'round';
-  for (const Rv of tileRivers) { for (let i = 0; i < Rv.pts.length - 1; i++) { g.lineWidth = Math.max(40, Rv.w[i]); g.beginPath(); g.moveTo(Rv.pts[i].x, Rv.pts[i].y); g.lineTo(Rv.pts[i + 1].x, Rv.pts[i + 1].y); g.stroke(); } }
-  for (const L of W.LOTS) if (L.k === 'field' && hit(L.x, L.y, L.w, L.h)) { g.fillStyle = FIELD_MAP[L.crop] || '#6f9152'; g.fillRect(L.x, L.y, L.w, L.h); }
-  for (const L of W.layouts().values()) {
-    g.fillStyle = 'rgba(128,175,117,.95)'; for (const p of L.parks) if (hit(p.x, p.y, p.w, p.h)) g.fillRect(p.x, p.y, p.w, p.h);
-    if (L.civic.w > 0) { g.fillStyle = '#a7ad9f'; g.fillRect(L.civic.x, L.civic.y, L.civic.w, L.civic.h); }
-    if (L.airport.w > 0) { g.fillStyle = '#8b9692'; g.fillRect(L.airport.x, L.airport.y, L.airport.w, L.airport.h); g.fillStyle = '#303a3e'; for (const r of L.RUNWAYS) g.fillRect(r.x, r.y, r.w, r.h); }
-    if (L.yard.w > 0) { g.fillStyle = 'rgba(150,140,110,.55)'; g.fillRect(L.yard.x, L.yard.y, L.yard.w, L.yard.h); }
-  }
-  g.lineCap = 'round'; g.lineJoin = 'round';
-  const roads = roadPaths.filter(r => { if (!r) return false; if (!r.bb) { const xs = r.pts.map(p => p.x), ys = r.pts.map(p => p.y); r.bb = { x: Math.min(...xs) - 70, y: Math.min(...ys) - 70 }; r.bb.w = Math.max(...xs) + 70 - r.bb.x; r.bb.h = Math.max(...ys) + 70 - r.bb.y; } return hit(r.bb.x, r.bb.y, r.bb.w, r.bb.h); });
-  for (const r of roads) { g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.strokeStyle = r.kind === 'highway' || r.ist ? '#4a4f52' : '#3f474a'; g.lineWidth = r.width; g.stroke(); }
-  for (const r of roads) { g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.strokeStyle = r.ist || r.ramp ? 'rgba(90,150,230,.75)' : r.kind === 'highway' ? 'rgba(240,200,110,.55)' : 'rgba(225,221,196,.35)'; g.lineWidth = r.ist ? 16 : r.kind === 'highway' ? 9 : 5; g.stroke(); }
-  g.strokeStyle = 'rgba(176,148,100,.9)'; for (const L of W.LANES) { if (!L.pts.some(p => hit(p.x - 300, p.y - 300, 600, 600))) continue; g.beginPath(); L.pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.lineWidth = L.wid * 1.4; g.stroke(); }
-  for (const L of W.LOTS) if (LOT_MAP[L.k] && hit(L.x, L.y, L.w, L.h)) { g.fillStyle = LOT_MAP[L.k]; g.fillRect(L.x, L.y, L.w, L.h); }
-  for (const b of buildings) if (hit(b.x, b.y, b.w, b.h)) { g.fillStyle = b.deck ? '#5b6266' : b.mall ? 'rgba(60,52,44,.85)' : b.barn ? 'rgba(110,52,40,.85)' : 'rgba(30,43,47,.72)'; g.fillRect(b.x, b.y, b.w, b.h); }
-  for (const m of MECHANICS) if (hit(m.cx - 60, m.cy - 60, 120, 120)) { g.fillStyle = '#2f9e62'; g.fillRect(m.cx - 55, m.cy - 55, 110, 110); g.fillStyle = '#fff'; g.fillRect(m.cx - 36, m.cy - 10, 72, 20); g.fillRect(m.cx - 10, m.cy - 36, 20, 72); }
-  return { x: x0, y: y0, cv, used: frameNo };
-}
-function drawMapTiles(t, R) {
-  let made = 0;
-  for (let tx = Math.floor((t.x - R) / MTILE); tx <= Math.floor((t.x + R) / MTILE); tx++) for (let ty = Math.floor((t.y - R) / MTILE); ty <= Math.floor((t.y + R) / MTILE); ty++) {
-    const k = W.hkey(tx, ty); let T0 = mapTiles.get(k);
-    if (!T0) { if (made++ > 0) continue; T0 = renderMapTile(tx, ty); mapTiles.set(k, T0); }
-    // a tile the world changed under keeps showing until it's redrawn, one every 10 frames at most
-    else if (T0.stale && !made && frameNo - mapRedrawAt > 10) { made++; mapRedrawAt = frameNo; T0 = renderMapTile(tx, ty); mapTiles.set(k, T0); }
-    T0.used = frameNo; mctx.drawImage(T0.cv, T0.x, T0.y, MTILE, MTILE);
-  }
-  if (mapTiles.size > 30) for (const [k, T0] of mapTiles) if (frameNo - T0.used > 120) mapTiles.delete(k);
-}
-// the express lines on the map: a dark casing and the line's colour, the stations as white bars
-// along their platforms, the trains as bright dashes
-function drawMapRail(t, R) {
-  const box = { x: t.x - R, y: t.y - R, w: 2 * R, h: 2 * R }, lines = W.railLinesNear(box, 0, true);
-  if (!lines.length) return;
-  mctx.lineCap = 'round'; mctx.lineJoin = 'round';
-  for (const pass of [0, 1]) for (const L of lines) {
-    mctx.strokeStyle = pass ? L.col : 'rgba(10,14,18,.85)'; mctx.lineWidth = pass ? 22 : 40;
-    mctx.beginPath(); const P = L.pts;
-    for (let k = 0; k < P.length; k += 5) k ? mctx.lineTo(P[k].x, P[k].y) : mctx.moveTo(P[k].x, P[k].y);
-    mctx.lineTo(P[P.length - 1].x, P[P.length - 1].y); mctx.stroke();
-  }
-  const now = sigTime();
-  mctx.fillStyle = '#ffffff';
-  for (const L of lines) for (const tr of W.railTrains(L, now)) {
-    const a = W.railPoint(L, tr.s + tr.dir * 760, tr.off), b = W.railPoint(L, tr.s - tr.dir * 760, tr.off);
-    mctx.strokeStyle = '#ffffff'; mctx.lineWidth = 34; mctx.beginPath(); mctx.moveTo(a.x, a.y); mctx.lineTo(b.x, b.y); mctx.stroke();
-  }
-  for (const st of W.stationsNear(box, 0)) {
-    const sw = W.stationWidth(st);
-    mctx.fillStyle = 'rgba(10,14,18,.9)'; mctx.fillRect(st.x - W.RAIL.plat - 30, st.y - sw / 2 - 30, 2 * W.RAIL.plat + 60, sw + 60);
-    mctx.fillStyle = '#f4f4ee'; mctx.fillRect(st.x - W.RAIL.plat, st.y - sw / 2, 2 * W.RAIL.plat, sw);
-  }
-}
-// ============================================================================================
-// THE MAP (N or Tab, or click the radar): zoom from the city and its neighbours down to a block.
-// Far out it draws the world's plan straight from the generator (towns' street grids, highways,
-// interstates, lanes, rail, water, airports), so it covers places not yet built; closer in, the
-// radar's detailed tiles (lots, fields, parks) and then every building. Places of interest can be
-// picked and a GPS route set: it is drawn on the map, on the radar and on the road ahead of you.
-// ============================================================================================
-const bigMapEl = $('bigMap'), bmc = $('bigMapCanvas'), bctx = bmc.getContext('2d');
-const POI_KIND = {
-  garage: { label: 'GARAGES', icon: 'G', col: '#3fbf7a' }, gas: { label: 'GAS', icon: 'F', col: '#e8a83a' },
-  dealer: { label: 'CAR DEALERS', icon: '$', col: '#5a9be6' }, diner: { label: 'DINERS', icon: 'D', col: '#e06a52' },
-  station: { label: 'STATIONS', icon: 'R', col: '#a77ee0' }, airport: { label: 'AIRPORTS', icon: 'A', col: '#9aa8ae' },
-  relay: { label: 'OBJECTIVE', icon: '⚡', col: '#63dfe6' }, pin: { label: 'PIN', icon: '•', col: '#46d2ff' }, interceptor: { label: 'INTERCEPTOR', icon: '✦', col: '#38e8ff' }
-};
-const BM_MIN = .009, BM_MAX = .55;   // (out: the city and its neighbours, ~15 km across; in: a block or two)
-let mapOpen = false, gps = null;
-const bm = { x: 0, y: 0, s: .03, drag: null, sel: null, pois: [], poiAt: -9, cats: { garage: 1, gas: 1, dealer: 1, diner: 1, station: 1, airport: 1, relay: 1, interceptor: 1 }, listAt: -9, lakes: new Map() };
-const placeName = (x, y) => W.townAt(x, y) || W.regionName(x, y) || '';
-function gatherPois() {
-  const o = viewVeh() || me, out = [], seen = new Set(), R = 60000, box = { x: o.x - R, y: o.y - R, w: 2 * R, h: 2 * R };
-  const add = (kind, name, x, y) => { const k = kind + Math.round(x / 200) + ',' + Math.round(y / 200); if (seen.has(k)) return; seen.add(k); out.push({ kind, name, x, y, d: Math.hypot(x - o.x, y - o.y) }); };
-  for (const m of MECHANICS) add('garage', m.name || 'Garage', m.cx, m.cy);
-  for (const b of buildings) { if (b.gasShop) add('gas', 'Gas · ' + placeName(b.x, b.y), b.x + b.w / 2, b.y + b.h / 2); else if (b.model === 'diner') add('diner', 'Diner · ' + placeName(b.x, b.y), b.x + b.w / 2, b.y + b.h / 2); }
-  for (const L of W.LOTS) if (L.dealer) add('dealer', 'Car dealer · ' + placeName(L.x, L.y), L.x + L.w / 2, L.y + L.h / 2);
-  for (const st of W.stationsNear(box, 0)) add('station', `${st.name} station`, st.x, st.y);
-  for (const S of W.settlementsNear(box, 0)) if (S.pads && S.pads.length) { const P = S.pads[0]; add('airport', `${S.name} airport`, P.x + P.w / 2, P.y + P.h / 2); }
-  { const T = status.campaign && status.campaign.target; if (T) add('relay', status.campaign.title, T.x, T.y); }   // the current mission's objective
-  for (const v of vehicles) if (v.type === 'interceptor' && !v.hidden) add('interceptor', 'Meridian Interceptor', v.x, v.y);   // (v20.2) the warp-drive test aircraft
-  out.sort((a, b) => a.d - b.d);
-  return out;
-}
-// a lake as a little picture of where waterAt says there is water (made once)
-function lakeCanvas(L) {
-  let cv = bm.lakes.get(L.key); if (cv) return cv;
-  const n = 48, R = L.R * 1.15; cv = document.createElement('canvas'); cv.width = cv.height = n; const g = cv.getContext('2d');
-  g.fillStyle = '#5d8ea3';
-  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const x = L.x - R + (i + .5) * 2 * R / n, y = L.y - R + (j + .5) * 2 * R / n, w = W.waterAt(x, y); if (w && w.kind !== 'river') g.fillRect(i, j, 1, 1); }
-  if (bm.lakes.size > 200) bm.lakes.clear(); bm.lakes.set(L.key, cv); return cv;
-}
-function openBigMap() {
-  if (mapOpen || !gameStarted) return;
-  mapOpen = true; keys = Object.create(null); dragging = false;
-  const o = viewVeh() || me; bm.x = o.x; bm.y = o.y; if (!bm.opened) { bm.s = .016; bm.opened = true; }
-  bm.pois = gatherPois(); bm.poiAt = elapsed; bigMapEl.classList.remove('hidden');
-  if (document.pointerLockElement) document.exitPointerLock?.();
-  renderBmSide(true);
-}
-function closeBigMap() { if (!mapOpen) return; mapOpen = false; bm.drag = null; bigMapEl.classList.add('hidden'); }
-function bmView() { const Wd = bmc.clientWidth || 1, Hd = bmc.clientHeight || 1; return { Wd, Hd, box: { x: bm.x - Wd / 2 / bm.s, y: bm.y - Hd / 2 / bm.s, w: Wd / bm.s, h: Hd / bm.s } }; }
-const bmToWorld = (sx, sy) => { const { Wd, Hd } = bmView(); return { x: bm.x + (sx - Wd / 2) / bm.s, y: bm.y + (sy - Hd / 2) / bm.s }; };
-const bmToScreen = (x, y) => { const { Wd, Hd } = bmView(); return { x: (x - bm.x) * bm.s + Wd / 2, y: (y - bm.y) * bm.s + Hd / 2 }; };
-function bmZoom(f, sx, sy) {
-  const { Wd, Hd } = bmView(); if (sx === undefined) { sx = Wd / 2; sy = Hd / 2; }
-  const p = bmToWorld(sx, sy); bm.s = clamp(bm.s * f, BM_MIN, BM_MAX);
-  bm.x = p.x - (sx - Wd / 2) / bm.s; bm.y = p.y - (sy - Hd / 2) / bm.s;
-}
-function bmStroke(g, pts, step = 1) { g.beginPath(); for (let k = 0; k < pts.length; k += step) k ? g.lineTo(pts[k].x, pts[k].y) : g.moveTo(pts[k].x, pts[k].y); const e = pts[pts.length - 1]; g.lineTo(e.x, e.y); g.stroke(); }
-function drawBigMap() {
-  const dpr = Math.min(2, devicePixelRatio || 1), { Wd, Hd, box } = bmView();
-  if (bmc.width !== Math.round(Wd * dpr) || bmc.height !== Math.round(Hd * dpr)) { bmc.width = Math.round(Wd * dpr); bmc.height = Math.round(Hd * dpr); }
-  const g = bctx, s = bm.s, px = 1 / s, wide = (w, minPx) => Math.max(w, minPx * px);
-  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#56704d'; g.fillRect(0, 0, Wd, Hd);
-  g.save(); g.translate(Wd / 2, Hd / 2); g.scale(s, s); g.translate(-bm.x, -bm.y);
-  g.lineCap = g.lineJoin = 'round';
-  const sets = W.settlementsNear(box, 0);
-  for (const S of sets) { g.fillStyle = 'rgba(196,188,160,.28)'; g.fillRect(S.core.x, S.core.y, S.core.w, S.core.h); }
-  for (const L of W.lakesNear(box, 0)) if (!L.dry) g.drawImage(lakeCanvas(L), L.x - L.R * 1.15, L.y - L.R * 1.15, L.R * 2.3, L.R * 2.3);
-  g.strokeStyle = '#5d8ea3';
-  for (const Rv of W.riversNear(box, 0)) for (let i = 0; i < Rv.pts.length - 1; i += 2) { g.lineWidth = wide(Rv.w[i] || 60, 1.5); g.beginPath(); g.moveTo(Rv.pts[i].x, Rv.pts[i].y); const q = Rv.pts[Math.min(Rv.pts.length - 1, i + 2)]; g.lineTo(q.x, q.y); g.stroke(); }
-  for (const S of sets) for (const P of S.pads || []) { g.fillStyle = '#8b9692'; g.fillRect(P.x, P.y, P.w, P.h); }
-  // the plan: towns' streets, lanes, highways, interstates and their ramps
-  g.strokeStyle = '#3f474a';
-  for (const S of sets) for (const st of S.streets) { g.lineWidth = wide(st.width, st.kind === 'local' ? .8 : 1.4); bmStroke(g, st.pts); }
-  const hws = W.highwaysNear(box, 0, true);
-  for (const H of hws) if (H.lane) { g.strokeStyle = 'rgba(176,148,100,.95)'; g.lineWidth = wide(H.width, 1); bmStroke(g, H.pts, 3); }
-  for (const H of hws) if (!H.lane && !H.ist && !H.ramp) { g.strokeStyle = '#1d2326'; g.lineWidth = wide(H.width + 30, 3.4); bmStroke(g, H.pts, 3); g.strokeStyle = H.kind === 'highway' ? '#e3b45c' : '#d8c79a'; g.lineWidth = wide(H.width, 2); bmStroke(g, H.pts, 3); }
-  for (const H of hws) if (H.ramp) { g.strokeStyle = '#6fa3e6'; g.lineWidth = wide(H.width, 1.2); bmStroke(g, H.pts, 2); }
-  for (const H of hws) if (H.ist) {
-    g.strokeStyle = '#13202c'; g.lineWidth = wide(2 * W.IST.half + 40, 5); bmStroke(g, H.pts, 4);
-    if (s < .1) { g.strokeStyle = '#4f8fd9'; g.lineWidth = wide(2 * W.IST.half, 3); bmStroke(g, H.pts, 4); }
-    else for (const side of [1, -1]) { g.strokeStyle = '#4f8fd9'; g.lineWidth = wide(W.IST.cw, 2); bmStroke(g, W.istCarriage(H, side), 4); }
-  }
-  // closer in, where the world is built: the radar's tiles over the plan (they're opaque, and show the real roads, lots and fields)
-  if (s >= .12) {
-    let made = 0;
-    for (let tx = Math.floor(box.x / MTILE); tx <= Math.floor((box.x + box.w) / MTILE); tx++) for (let ty = Math.floor(box.y / MTILE); ty <= Math.floor((box.y + box.h) / MTILE); ty++) {
-      const x0 = tx * MTILE, y0 = ty * MTILE; if (!buildings.some(b => b.x < x0 + MTILE && b.x + b.w > x0 && b.y < y0 + MTILE && b.y + b.h > y0)) continue;
-      const k = W.hkey(tx, ty); let T0 = mapTiles.get(k);
-      if (!T0 || T0.stale) { if (made++ > 1) continue; T0 = renderMapTile(tx, ty); mapTiles.set(k, T0); }
-      T0.used = frameNo; g.drawImage(T0.cv, T0.x, T0.y, MTILE, MTILE);
-    }
-  }
-  for (const L of W.railLinesNear(box, 0, true)) { g.strokeStyle = 'rgba(10,14,18,.85)'; g.lineWidth = wide(60, 3.5); bmStroke(g, L.pts, 5); g.strokeStyle = L.col; g.lineWidth = wide(30, 2); bmStroke(g, L.pts, 5); }
-  // close in: every building, crisp
-  if (s >= .3) for (const b of buildings) { if (b.x > box.x + box.w || b.x + b.w < box.x || b.y > box.y + box.h || b.y + b.h < box.y || b.turbine) continue; g.fillStyle = b.deck ? '#5b6266' : b.barn ? '#6e3428' : '#26353a'; g.fillRect(b.x, b.y, b.w, b.h); }
-  // the route
-  if (gps && gps.pts) { g.strokeStyle = 'rgba(8,20,30,.9)'; g.lineWidth = wide(60, 7); bmStroke(g, gps.pts); g.strokeStyle = '#46d2ff'; g.lineWidth = wide(34, 4); bmStroke(g, gps.pts); }
-  else if (gps) { const o = viewVeh() || me; g.setLineDash([12 * px, 9 * px]); g.strokeStyle = '#46d2ff'; g.lineWidth = 3 * px; g.beginPath(); g.moveTo(o.x, o.y); g.lineTo(gps.x, gps.y); g.stroke(); g.setLineDash([]); }
-  g.restore();
-  // labels and markers, in screen space
-  g.textAlign = 'center'; g.textBaseline = 'middle';
-  if (s < .25) for (const S of sets) { const p = bmToScreen(S.cx, S.cy); if (p.x < -100 || p.x > Wd + 100 || p.y < -20 || p.y > Hd + 20) continue; const big = S.kind === 'city' || S.metro; g.font = `900 ${big ? 13 : 11}px system-ui,sans-serif`; g.lineWidth = 4; g.strokeStyle = 'rgba(12,18,22,.85)'; g.strokeText(S.name, p.x, p.y); g.fillStyle = big ? '#ffffff' : '#e8eee8'; g.fillText(S.name, p.x, p.y); }
-  if (s < .14) for (const H of hws) if (H.ist) { const m = H.pts[Math.floor(H.pts.length / 2)], p = bmToScreen(m.x, m.y); if (p.x < 0 || p.x > Wd || p.y < 0 || p.y > Hd) continue; g.fillStyle = '#1f4e9a'; g.strokeStyle = '#f4f4ee'; g.lineWidth = 1.5; g.beginPath(); g.roundRect(p.x - 17, p.y - 9, 34, 18, 5); g.fill(); g.stroke(); g.fillStyle = '#c3241d'; g.fillRect(p.x - 16, p.y - 8, 32, 4); g.fillStyle = '#fff'; g.font = '900 10px system-ui,sans-serif'; g.fillText(H.name.slice(2), p.x, p.y + 2); }
-  for (const P of bm.pois) {
-    if (!bm.cats[P.kind] && P !== bm.sel) continue;
-    const p = bmToScreen(P.x, P.y); if (p.x < -12 || p.x > Wd + 12 || p.y < -12 || p.y > Hd + 12) continue;
-    const K = POI_KIND[P.kind], r = P === bm.sel ? 12 : 9;
-    g.fillStyle = 'rgba(8,14,18,.85)'; g.beginPath(); g.arc(p.x, p.y, r + 2.5, 0, Math.PI * 2); g.fill();
-    g.fillStyle = K.col; g.beginPath(); g.arc(p.x, p.y, r, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#0b141c'; g.font = `900 ${r + 1}px system-ui,sans-serif`; g.fillText(K.icon, p.x, p.y + 1);
-    if (P === bm.sel || s >= .45) { g.font = '800 11px system-ui,sans-serif'; g.lineWidth = 3.5; g.strokeStyle = 'rgba(8,14,18,.9)'; g.strokeText(P.name, p.x, p.y - r - 10); g.fillStyle = '#fff'; g.fillText(P.name, p.x, p.y - r - 10); }
-  }
-  if (gps) { const p = bmToScreen(gps.x, gps.y); g.fillStyle = '#46d2ff'; g.strokeStyle = '#08141e'; g.lineWidth = 3; g.beginPath(); g.moveTo(p.x, p.y); g.arc(p.x, p.y - 17, 8, Math.PI * .75, Math.PI * 2.25); g.closePath(); g.fill(); g.stroke(); }
-  { const o = viewVeh() || me, q = bmToScreen(o.x, o.y), a = currentVehicle ? currentVehicle.a : footLookYaw; g.save(); g.translate(q.x, q.y); g.rotate(a); g.fillStyle = '#fff'; g.strokeStyle = '#0b141c'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(11, 0); g.lineTo(-7, 7); g.lineTo(-3, 0); g.lineTo(-7, -7); g.closePath(); g.fill(); g.stroke(); g.restore(); }
-  // scale bar
-  { const want = 120 / s, mag = 10 ** Math.floor(Math.log10(want)), u = [1, 2, 5, 10].map(k => k * mag).filter(v => v <= want).pop() || mag, w = u * s, x0 = 70, y0 = Hd - 26; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(x0, y0 - 5); g.lineTo(x0, y0); g.lineTo(x0 + w, y0); g.lineTo(x0 + w, y0 - 5); g.stroke(); g.fillStyle = '#fff'; g.font = '800 10px system-ui,sans-serif'; g.textAlign = 'left'; g.fillText(u >= 10000 ? `${u / 10000} km` : `${u / 10} m`, x0 + w + 8, y0 - 3); }
-  if (padPrompts()) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(Wd / 2 - 12, Hd / 2); g.lineTo(Wd / 2 - 4, Hd / 2); g.moveTo(Wd / 2 + 4, Hd / 2); g.lineTo(Wd / 2 + 12, Hd / 2); g.moveTo(Wd / 2, Hd / 2 - 12); g.lineTo(Wd / 2, Hd / 2 - 4); g.moveTo(Wd / 2, Hd / 2 + 4); g.lineTo(Wd / 2, Hd / 2 + 12); g.stroke(); }   // (v21.34) the pad's crosshair: A routes here
-  $('bmPlace').textContent = placeName(bm.x, bm.y).toUpperCase();
-}
-function poiAtScreen(sx, sy) { let best = null, bd = 15; for (const P of bm.pois) { if (!bm.cats[P.kind] && P !== bm.sel) continue; const p = bmToScreen(P.x, P.y), d = Math.hypot(p.x - sx, p.y - sy); if (d < bd) { bd = d; best = P; } } return best; }
-const fmtDist = d => d >= 10000 ? `${(d / 10000).toFixed(d >= 100000 ? 0 : 1)} km` : `${Math.round(d / 10 / 10) * 10} m`;
-function renderBmSide(full) {
-  const o = viewVeh() || me;
-  if (full) $('bmCats').innerHTML = Object.entries(POI_KIND).filter(([k]) => k !== 'pin').map(([k, K]) => `<button data-cat="${k}" class="${bm.cats[k] ? 'on' : ''}" style="--c:${K.col}">${K.label}</button>`).join('');
-  const P = bm.sel;
-  $('bmSel').innerHTML = P ? `<b>${esc(P.name)}</b><small>${POI_KIND[P.kind].label} · ${fmtDist(Math.hypot(P.x - o.x, P.y - o.y))} away</small><div class="row"><button data-act="route">${gps && gps.x === P.x && gps.y === P.y ? 'ROUTE SET' : 'SET GPS ROUTE'}</button><button class="alt" data-act="centre">CENTRE</button>${gps ? '<button class="alt" data-act="clear">CLEAR GPS</button>' : ''}</div>`
-    : gps ? `<b>${esc(gps.name)}</b><small>GPS · ${fmtDist(gps.left ?? 0)} to go</small><div class="row"><button class="alt" data-act="clear">CLEAR GPS</button></div>` : '';
-  const list = bm.pois.filter(q => bm.cats[q.kind]).slice(0, 80);
-  $('bmList').innerHTML = list.map((q, i) => `<div data-i="${bm.pois.indexOf(q)}" class="${q === bm.sel ? 'sel' : ''}"><i style="background:${POI_KIND[q.kind].col}">${POI_KIND[q.kind].icon}</i><span>${esc(q.name)}</span><em>${fmtDist(Math.hypot(q.x - o.x, q.y - o.y))}</em></div>`).join('') || '<div><span>Nothing of these kinds nearby yet: places fill in as the city is built round you.</span></div>';
-}
-$('bmCats').addEventListener('click', e => { const k = e.target.dataset?.cat; if (!k) return; bm.cats[k] = bm.cats[k] ? 0 : 1; renderBmSide(true); });
-$('bmList').addEventListener('click', e => { const el = e.target.closest('[data-i]'); if (!el) return; const P = bm.pois[+el.dataset.i]; if (!P) return; bm.sel = P; bm.x = P.x; bm.y = P.y; if (bm.s < .08) bm.s = .08; renderBmSide(); });
-$('bmSel').addEventListener('click', e => { const a = e.target.dataset?.act; if (!a) return; if (a === 'route' && bm.sel) setGps(bm.sel); else if (a === 'centre' && bm.sel) { bm.x = bm.sel.x; bm.y = bm.sel.y; } else if (a === 'clear') clearGps(); renderBmSide(); });
-$('bmIn').onclick = () => bmZoom(1.6); $('bmOut').onclick = () => bmZoom(1 / 1.6); $('bmMe').onclick = () => { const o = viewVeh() || me; bm.x = o.x; bm.y = o.y; };
-$('bmClose').onclick = closeBigMap;
-mini.addEventListener('click', () => { if (gameStarted && !paused && !menuOpen) openBigMap(); });
-bmc.addEventListener('wheel', e => { e.preventDefault(); bmZoom(Math.exp(-e.deltaY * .0016), e.offsetX, e.offsetY); }, { passive: false });
-canvas.addEventListener('wheel', e => { if (!me || !me.inside) return; e.preventDefault(); ISO.zoom = clamp(ISO.zoom * Math.exp(-e.deltaY * .0012), .6, 1.8); }, { passive: false });   // (v20.0) zoom the view inside
-bmc.addEventListener('mousedown', e => { if (e.button !== 0) return; bm.drag = { sx: e.clientX, sy: e.clientY, x: bm.x, y: bm.y, moved: false }; bmc.classList.add('drag'); });
-addEventListener('mousemove', e => { const D = bm.drag; if (!D) return; const dx = e.clientX - D.sx, dy = e.clientY - D.sy; if (Math.abs(dx) + Math.abs(dy) > 4) D.moved = true; bm.x = D.x - dx / bm.s; bm.y = D.y - dy / bm.s; });
-addEventListener('mouseup', e => { const D = bm.drag; if (!D) return; bm.drag = null; bmc.classList.remove('drag'); if (!D.moved && mapOpen) { const r = bmc.getBoundingClientRect(); bm.sel = poiAtScreen(e.clientX - r.left, e.clientY - r.top); renderBmSide(); } });
-bmc.addEventListener('dblclick', e => { const P = poiAtScreen(e.offsetX, e.offsetY); if (P) { bm.sel = P; setGps(P); renderBmSide(); } });
-bmc.addEventListener('contextmenu', e => { e.preventDefault(); const p = bmToWorld(e.offsetX, e.offsetY), P = { kind: 'pin', name: 'Pin · ' + placeName(p.x, p.y), x: p.x, y: p.y }; bm.sel = P; setGps(P); renderBmSide(); });
-// ---- GPS: a route over the road network from wherever you are, kept fresh as you drive
-function setGps(P) { gps = { name: P.name, kind: P.kind, x: P.x, y: P.y, pts: null, at: -9, left: 0 }; gpsRoute(); $('gpsBar').classList.remove('hidden'); toast(`GPS set: ${P.name}.`); }
-function clearGps() { gps = null; $('gpsBar').classList.add('hidden'); }
-function gpsRoute() {
-  const o = viewVeh() || me; gps.at = elapsed;
-  const a = W.nearestRoadSample(o.x, o.y, 900), b = W.nearestRoadSample(gps.x, gps.y, 1800);
-  const r = a && b ? W.findRoute(a.ri, a.s, b.ri, b.s) : null;
-  if (!r) { gps.pts = null; return; }   // not built out there yet: a straight line until it is
-  const pts = [{ x: o.x, y: o.y }];
-  for (const sg of r.segs) { const R = roadPaths[sg.ri]; if (!R) continue; const n = Math.max(1, Math.ceil(Math.abs(sg.s1 - sg.s0) / 40)); for (let k = 0; k <= n; k++) { const p = W.sampleRoad(R, sg.s0 + (sg.s1 - sg.s0) * k / n); pts.push({ x: p.x, y: p.y, ri: sg.ri }); } }
-  pts.push({ x: gps.x, y: gps.y }); gps.pts = pts;
-}
-function gpsTick() {
-  if (!gps) return;
-  const o = viewVeh() || me, dT = Math.hypot(gps.x - o.x, gps.y - o.y);
-  if (dT < 140) { toast(`You've arrived: ${gps.name}.`); clearGps(); return; }
-  let off = Infinity, k0 = 0;
-  if (gps.pts) for (let k = 0; k < gps.pts.length; k += 2) { const d = Math.hypot(gps.pts[k].x - o.x, gps.pts[k].y - o.y); if (d < off) { off = d; k0 = k; } }
-  if (elapsed - gps.at > (gps.pts ? 2.5 : 1.2) || off > 260) gpsRoute();
-  let left = 0; if (gps.pts) { for (let k = k0; k < gps.pts.length - 1; k++) left += Math.hypot(gps.pts[k + 1].x - gps.pts[k].x, gps.pts[k + 1].y - gps.pts[k].y); } else left = dT;
-  gps.left = left; gps.k0 = k0;
-  $('gpsName').textContent = gps.name.toUpperCase(); $('gpsDist').textContent = fmtDist(left);
-}
-// the route on the road ahead of you: a dashed cyan line laid on the surface, the next 1.5 km
-const GPS_COL = rgbaColor('rgba(70,210,255,.62)');
-function drawGpsRibbon(c) {
-  if (!gps || !gps.pts) return;
-  const P = gps.pts, mul = shadeN(0, 0, 1); let run = 0, dash = 0;
-  for (let k = gps.k0 || 0; k < P.length - 1 && run < 15000; k++) {
-    const a = P[k], b = P[k + 1], L = Math.hypot(b.x - a.x, b.y - a.y); if (L < 1) continue; run += L;
-    if (Math.hypot(a.x - c.x, a.y - c.y) > 2600) continue;
-    const nx = -(b.y - a.y) / L * 4.5, ny = (b.x - a.x) / L * 4.5, R = roadPaths[a.ri], z = (x, y) => { const t = terrainHeight(x, y); if (R && R.ist) { const d = W.istDeckZ(x, y, R.dir); if (d !== null && d > t) return d + 3.8; } return t + 3.8; };
-    for (let u = 0; u < L; u += 20) { if ((dash++ % 3) === 2) continue; const t0 = u / L, t1 = Math.min(1, (u + 20) / L), x0 = a.x + (b.x - a.x) * t0, y0 = a.y + (b.y - a.y) * t0, x1 = a.x + (b.x - a.x) * t1, y1 = a.y + (b.y - a.y) * t1;
-      worldPolyT([{ x: x0 + nx, y: y0 + ny, z: z(x0, y0) }, { x: x1 + nx, y: y1 + ny, z: z(x1, y1) }, { x: x1 - nx, y: y1 - ny, z: z(x1, y1) }, { x: x0 - nx, y: y0 - ny, z: z(x0, y0) }], GPS_COL, mul, null, 6); }
-  }
-}
-function drawMinimap() {
-  const w = mini.width, h = mini.height, t = viewVeh() || me, yaw = currentVehicle ? currentVehicle.a : footLookYaw, S = .28, cx = w / 2, cy = h * .6, th = -Math.PI / 2 - yaw;
-  mctx.save(); mctx.fillStyle = '#22302e'; mctx.fillRect(0, 0, w, h);
-  mctx.translate(cx, cy); mctx.rotate(th); mctx.scale(S, S); mctx.translate(-t.x, -t.y);
-  drawMapTiles(t, Math.hypot(w, h) / S * .6);
-  drawMapRail(t, Math.hypot(w, h) / S * .6);
-  if (gps && gps.pts) { mctx.strokeStyle = 'rgba(8,20,30,.85)'; mctx.lineWidth = 64; bmStroke(mctx, gps.pts); mctx.strokeStyle = '#46d2ff'; mctx.lineWidth = 36; bmStroke(mctx, gps.pts); }
-  for (const v of vehicles) {
-    if (v.hidden || v === currentVehicle || Math.abs(v.x - t.x) > 1100 || Math.abs(v.y - t.y) > 1100) continue;
-    mctx.fillStyle = v.service ? '#ff9a1f' : 'rgba(235,240,235,.8)';
-    const s = v.service ? 13 : 8; mctx.fillRect(v.x - s, v.y - s, s * 2, s * 2);
-  }
-  mctx.restore();
-  const ct = Math.cos(th), st = Math.sin(th);
-  const T = objectiveTarget();
-  if (T) {
-    const rx = T.x - t.x, ry = T.y - t.y; let sx = (rx * ct - ry * st) * S, sy = (rx * st + ry * ct) * S;
-    const k = Math.min(1, (w / 2 - 12) / Math.max(1, Math.abs(sx)), (h * .6 - 12) / Math.max(1, -sy), (h * .4 - 12) / Math.max(1, sy));
-    if (k < 1) { sx *= k; sy *= k; }
-    mctx.save(); mctx.translate(cx + sx, cy + sy); mctx.fillStyle = T.color; mctx.strokeStyle = '#1b1406'; mctx.lineWidth = 2;
-    mctx.beginPath(); mctx.moveTo(0, -10); mctx.lineTo(9, 0); mctx.lineTo(0, 10); mctx.lineTo(-9, 0); mctx.closePath(); mctx.fill(); mctx.stroke(); mctx.restore();
-  }
-  mctx.fillStyle = 'rgba(255,255,255,.08)'; mctx.beginPath(); mctx.moveTo(cx, cy); mctx.arc(cx, cy, 120, -Math.PI / 2 - .6, -Math.PI / 2 + .6); mctx.closePath(); mctx.fill();
-  mctx.fillStyle = '#e9c46e'; mctx.strokeStyle = '#fff'; mctx.lineWidth = 2; mctx.beginPath(); mctx.moveTo(cx, cy - 11); mctx.lineTo(cx + 8, cy + 8); mctx.lineTo(cx, cy + 3); mctx.lineTo(cx - 8, cy + 8); mctx.closePath(); mctx.fill(); mctx.stroke();
-  const nx = st, ny = -ct, rr = Math.min(w, h) * .44, k = Math.min(1, (w / 2 - 14) / Math.max(1e-3, Math.abs(nx * rr)), (Math.min(cy, h - cy) - 12) / Math.max(1e-3, Math.abs(ny * rr)));
-  mctx.fillStyle = 'rgba(8,14,22,.8)'; mctx.beginPath(); mctx.arc(cx + nx * rr * k, cy + ny * rr * k, 11, 0, Math.PI * 2); mctx.fill();
-  mctx.fillStyle = '#fff'; mctx.font = '800 13px system-ui'; mctx.textAlign = 'center'; mctx.textBaseline = 'middle'; mctx.fillText('N', cx + nx * rr * k, cy + ny * rr * k + 1);
-  mctx.strokeStyle = 'rgba(255,255,255,.16)'; mctx.lineWidth = 2; mctx.strokeRect(1, 1, w - 2, h - 2);
-  setText('mapCoords', `${Math.round(t.x)} / ${Math.round(t.y)}`);
-}
 function snapCamera() { const pose = desiredCameraPose(); camera.x = pose.x; camera.y = pose.y; camera.z = pose.z; }
 
 // ===========================================================================
@@ -6144,7 +5871,7 @@ function renderInterior(dt) {
   { const g = ctx.createRadialGradient(cw / 2, ch / 2, Math.min(cw, ch) * .35, cw / 2, ch / 2, Math.max(cw, ch) * .75); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, `rgba(4,6,10,${(.42 + night * .2).toFixed(2)})`); ctx.fillStyle = g; ctx.fillRect(0, 0, cw, ch); }
   env = e0; ISO.lastIn = I;
   gpsTick(); drawMinimap();
-  if (mapOpen) drawBigMap();
+  if (bigMap.mapOpen) drawBigMap();
 }
 // a quick fade through black going in or out
 function drawFade(dt) {
@@ -6185,109 +5912,11 @@ function render(dt) {
   drawRain(c);
   if (rolled) ctx.restore();
   if (cb.on) drawCombatLabels(); else { drawMechanicLabels(c); drawTargetMarker(c); } drawFirstPersonOverlay(c); drawSpeedFx(); drawCountdown(dt); gpsTick(); drawMinimap();
-  if (mapOpen) { if (elapsed - bm.poiAt > 2) { const S0 = bm.sel; bm.pois = gatherPois(); bm.poiAt = elapsed; if (S0 && S0.kind !== 'pin') bm.sel = bm.pois.find(q => q.kind === S0.kind && Math.abs(q.x - S0.x) < 1 && Math.abs(q.y - S0.y) < 1) || S0; renderBmSide(); } drawBigMap(); }
+  if (bigMap.mapOpen) { if (elapsed - bm.poiAt > 2) { const S0 = bm.sel; bm.pois = gatherPois(); bm.poiAt = elapsed; if (S0 && S0.kind !== 'pin') bm.sel = bm.pois.find(q => q.kind === S0.kind && Math.abs(q.x - S0.x) < 1 && Math.abs(q.y - S0.y) < 1) || S0; renderBmSide(); } drawBigMap(); }
   drawFade(dt);
 }
 function resize() { cw = innerWidth; ch = innerHeight; dpr = Math.min(devicePixelRatio || 1, 2); canvas.width = Math.floor(cw * dpr); canvas.height = Math.floor(ch * dpr); }
 addEventListener('resize', resize); resize();
-
-// ===========================================================================
-// HUD
-// ===========================================================================
-const textCache = new Map();
-function setText(id, val) { if (textCache.get(id) === val) return; textCache.set(id, val); $(id).textContent = val; }
-function setHTML(id, val) { const k = 'h:' + id; if (textCache.get(k) === val) return; textCache.set(k, val); $(id).innerHTML = val; }
-function objectiveHTML() {
-  const s = status, q = viewVeh() || me, m = (x, y) => Math.round(Math.hypot(x - q.x, y - q.y) * WORLD_TO_METERS);
-  if (s.rail) { const R = s.rail, t = sigTime(), rc = railNow();
-    if (R.phase === 'ticket') return R.board ? `<b>PLATFORM ${R.plat}</b>&nbsp;&nbsp; Your train to ${esc(R.toName)} is here · <b>E: board</b> · leaves in ${mmss(R.dep - t)}`
-      : `<b>TICKET · ${esc(R.toName)}</b>&nbsp;&nbsp; Platform ${R.plat} · ${R.standing ? `train in, leaves in ${mmss(R.dep - t)}` : `train in ${mmss(Math.max(0, R.arrives - t))}, leaves in ${mmss(R.dep - t)}`} · J: ticket menu`;
-    if (R.phase === 'aboard') return `<b>${esc(R.name)}</b>&nbsp;&nbsp; To ${esc(R.toName)} · doors close in ${mmss(R.dep - t)} · J: skip`;
-    return `<b>${esc(R.name)}</b>&nbsp;&nbsp; To ${esc(R.toName)} · ${rc && rc.run ? Math.round(rc.run.v * KMH_PER_WORLD_SPEED) : 0} km/h · arrives in ${mmss(R.arr - t)} · J: skip`; }
-  const noTransit = s.campaign && s.campaign.grid.services.transit !== 'online';
-  if (s.station && !currentVehicle) return noTransit ? `<b>TICKET MACHINE · NO POWER</b>&nbsp;&nbsp; The transit feeder is dead. Trains won’t run until it’s restored.` : `<b>TICKET MACHINE · ${esc(s.station.name)}</b>&nbsp;&nbsp; E: buy a ticket to ${s.station.to.map(o => esc(o.name)).join(', ') || '—'}`;
-  if (s.platform && !currentVehicle && noTransit) return `<b>PLATFORM ${s.platform.plat} · NO POWER</b>&nbsp;&nbsp; The transit feeder is dead.`;
-  if (s.platform && !currentVehicle) { const t = sigTime(); return `<b>PLATFORM ${s.platform.plat}</b>&nbsp;&nbsp; ${s.platform.next.map(o => `<i class="sw" style="background:${esc(o.col)}"></i> ${esc(o.to)} ${o.in ? 'in now, leaves ' + mmss(o.dep - t) : mmss(o.dep - t)}`).join(' · ') || 'No trains from this platform'}${s.rail ? '' : ' · tickets from the machine'}`; }
-  if (s.tow) {
-    const truck = towTruck(), car = vehicleById.get(s.tow.car);
-    if (s.tow.phase === 'enroute') return `<b>TOW</b>&nbsp;&nbsp; Meridian Recovery en route${truck && car ? ` · ${Math.round(dist(truck, car) * WORLD_TO_METERS)} m` : ''} · C to cancel`;
-    if (s.tow.phase === 'hook') return `<b>TOW</b>&nbsp;&nbsp; Hooking up your car… ${riding ? '' : '· E by the cab to ride along'}`;
-    if (s.tow.phase === 'towing') return `<b>TOW</b>&nbsp;&nbsp; Towing to ${esc(s.tow.mech)}${s.tow.mx !== undefined ? ` · ${m(s.tow.mx, s.tow.my)} m` : ''}${riding ? ' · riding along' : ' · E by the cab to ride along'}`;
-    return `<b>TOW</b>&nbsp;&nbsp; Unloading at ${esc(s.tow.mech)}…`;
-  }
-  if (s.mech && s.mech.power === 'offline') return `<b>🔧 ${esc(s.mech.name)}</b>&nbsp;&nbsp; <span class="warn">NO POWER</span> · the civic feeder is dead`;
-  if (s.mech) return s.mech.cost ? `<b>🔧 ${esc(s.mech.name)}</b>&nbsp;&nbsp; Hold still to repair · $${s.mech.cost} · J → GARAGE to buy, paint or swap wheels` : `<b>🔧 ${esc(s.mech.name)}</b>&nbsp;&nbsp; In good shape · J → GARAGE: buy $${s.mech.price}, paint, wheels`;
-  if (s.combat) { const V = s.combat, P = V.fighters.find(f => f.side === 'player'), foes = V.fighters.filter(f => f.side === 'foe' && !f.down).length;
-    return `<b>FIGHT · ROUND ${V.round}</b>&nbsp;&nbsp; ${V.mine ? `Your move · ${P ? P.ap : 0} action point${P && P.ap === 1 ? '' : 's'}` : 'Their move'} · ${foes} in sight`; }
-  if (s.breach && !currentVehicle) return `<b>${esc(s.campaign.title)}</b>&nbsp;&nbsp; <b>E: breach the gate</b> · you move first`;
-  const C = s.campaign;
-  if (C) {
-    const T = C.target;
-    if (T && me.inside && me.inside.id === T.buildingId) {
-      const c = me.inside.I && me.inside.I.utilityCloset;
-      return c ? `<b>${esc(C.title)}</b>&nbsp;&nbsp; ${c.carrier ? 'The carrier rack is in the back room' : 'The relay cabinet is in a back room'} · ${Math.round(Math.hypot(me.ix - c.interaction.x, me.iy - c.interaction.y) * WORLD_TO_METERS)} m` : `<b>${esc(C.title)}</b>&nbsp;&nbsp; ${esc(C.hint)}`;
-    }
-    const cab = lessonCabinetNear();
-    if (cab) return `<b>${esc(C.title)}</b>&nbsp;&nbsp; <b>E: open ${C.mission === 'short-fence' ? 'the fence\'s cabinet' : C.fightAt === 'plant' ? 'the tap changer' : C.fightAt === 'raid' ? 'the switchgear' : 'the street cabinet'}</b>`;
-    if (C.cable !== undefined) {   // (v21.33) past the substation fence: the commlink's meter over the buried cable
-      const k = cableStrength(C.cable), n = Math.round(k * 10);
-      return `<b>${esc(C.title)}</b>&nbsp;&nbsp; CABLE <span class="cablebar">${'▮'.repeat(n)}${'▯'.repeat(10 - n)}</span> · ${k > .85 ? 'right over it' : k > .4 ? 'close' : k > 0 ? 'faint' : 'no signal: back to the last marker'} · follow the orange markers`;
-    }
-    return `<b>${esc(C.title)}</b>&nbsp;&nbsp; ${esc(C.hint)}${T ? ` · ${m(T.x, T.y)} m` : ''}`;
-  }
-  return '<b>FREE ROAM</b>&nbsp;&nbsp; <span class="kbonly">Grab a car (E) · J opens the journal · Q drops a map pin</span><span class="padonly">Grab a car (Y) · ▲ opens the journal · RB drops a map pin</span><span class="touchonly">Grab a car (USE) · JOURNAL and PIN are in the drawer</span>';   // (v22.9: the chat panel's welcome line, which told a phone where the journal is, is gone)
-}
-// (v22.5) a new chapter's title card, once, when the story moves into it
-let seenChapter = 0;
-function updateHUD(dt) {
-  { const C = status.campaign; if (C && C.chapter) { if (seenChapter && C.chapter > seenChapter) bigText(`CHAPTER ${C.chapter} · ${C.chapterName}`, '', 4); seenChapter = C.chapter; } }
-  const t = viewVeh() || me, district = districtAt(t.x, t.y);
-  setText('districtName', district); setText('mapDistrict', district); { const q = viewVeh() || me, e = W.edgeDistance(q.x, q.y); setText('townName', e < W.EDGE_WARN ? `EDGE OF THE REGION · ${Math.max(0, Math.round(e * WORLD_TO_METERS / 1000))} KM` : W.townAt(q.x, q.y)); }   // (v22.4) setText('clock', clockString()); setText('weatherTag', weatherTag()); setText('cash', `$${(status.cash || 0).toLocaleString()}`); setText('mClock', clockString()); setText('mCash', `$${(status.cash || 0).toLocaleString()}`);
-  const v = viewVeh(), rn = !v && status.rail && status.rail.phase !== 'ticket' ? railNow() : null, speed = v ? Math.round(Math.abs(v.speed) * KMH_PER_WORLD_SPEED) : rn ? Math.round((rn.run ? Math.abs(rn.run.v) : 0) * KMH_PER_WORLD_SPEED) : Math.round(Math.hypot(me.vx, me.vy) * KMH_PER_WORLD_SPEED);
-  setHTML('speedReadout', `${speed}<small>KM/H</small>`);
-  const max = v ? TYPES[v.type].max * KMH_PER_WORLD_SPEED : rn ? W.RAIL.vmax * KMH_PER_WORLD_SPEED : 20;
-  $('speedMeter').style.width = `${clamp(speed / max * 100, 0, 100).toFixed(1)}%`;
-  if (!v && status.rail && status.rail.phase !== 'ticket') { const R = status.rail; setText('vehName', R.phase === 'aboard' ? 'ON THE TRAIN' : 'HIGH-SPEED TRAIN'); setText('vehSub', `${R.name} · TO ${R.toName}`); }
-  else if (riding && v) { setText('vehName', 'RIDING ALONG'); setText('vehSub', 'MERIDIAN RECOVERY · E TO HOP OUT'); }
-  else if (!v && me.chute) { setText('vehName', 'PARACHUTE'); setText('vehSub', `${Math.max(0, Math.round(((me.z ?? 0) - groundZ(me.x, me.y)) * WORLD_TO_METERS))}M · WASD TO STEER`); }
-  else if (v) {
-    setText('vehName', (v.owner === me.id || v.owned && status.owned === v.id ? '★ ' : '') + W.specOf(v).label.toUpperCase());
-    const bar = eHold ? '▮'.repeat(Math.ceil(eHold.t / BAIL_HOLD * 6)).padEnd(6, '▯') : '';
-    setText('vehSub', eHold ? `HOLD E · BAILING OUT ${bar}` : v.air ? `AIRBORNE · ${(v.airT || 0).toFixed(1)}s` : (v.type === 'interceptor' ? (planeHeight(v) < W.AIR_SPEC.interceptor.low.h ? 'WARP FIELD FURLED · BELOW 200M' : 'WARP FIELD OPEN') : W.specOf(v).class) + (isAir(v.type) ? ` · ALT ${Math.round(v.alt * WORLD_TO_METERS)}M` + (W.WINGS.has(v.type) ? ` · THR ${Math.round((v.thr || 0) * 100)}%` : '') : ` · ENGINE ${Math.round(clamp(1 - v.damage, 0, 1) * 100)}% · BODY ${Math.round(clamp(1 - (v.body || 0), 0, 1) * 100)}%`));
-  } else if (me.inside && me.inside.I) {   // (v20.0) inside: what's here, and what E does
-    const I = me.inside.I, out = W.atExit(I, me.ix, me.iy), cab = I.utilityCloset && Math.hypot(me.ix - I.utilityCloset.interaction.x, me.iy - I.utilityCloset.interaction.y) <= CONSOLE_REACH;
-    setText('vehName', I.utilityCloset && I.utilityCloset.carrier ? 'EXCHANGE' : I.label); setText('vehSub', cab ? (I.utilityCloset.carrier ? (status.campaign && status.campaign.mission === 'splice' ? 'E · OPEN THE SPLICE TRAY' : status.campaign && status.campaign.mission === 'budget' ? 'E · OPEN THE OPTICS' : status.campaign && status.campaign.mission === 'address' ? 'E · OPEN THE TERMINAL' : status.campaign && status.campaign.mission === 'far-splice' && status.campaign.target && me.inside.id === status.campaign.target.buildingId ? 'E · OPEN THE FAR END' : 'THE CARRIER RACK') : status.campaign && status.campaign.done.includes('dark-city') ? 'THE RELAY IS STABLE' : 'E · ACCESS THE MUNICIPAL RELAY') : out ? 'E OR WALK OUT · LEAVE' : 'WASD TO WALK · OUT BY THE DOOR');
-  } else {
-    const n = nearbyVehicle();
-    const hit = !n || Math.hypot(n.x - me.x, n.y - me.y) > 30 ? W.doorAtPoint(me.x, me.y, 16, me.z) : null, door = hit && hit.b, dk = hit && W.doorKind(hit.b, hit.door);
-    if (status.breach) { setText('vehName', status.campaign.fightAt === 'plant' ? 'THE PLANT' : status.campaign.fightAt === 'civic' ? 'CITY HALL PLAZA' : status.campaign.fightAt === 'farx' ? 'THE CLOSED STREET' : 'REGIONAL SUBSTATION'); setText('vehSub', 'E · BREACH THE GATE'); }
-    else if (door) { setText('vehName', (W.INTERIOR_KINDS[dk]?.label || 'BUILDING')); setText('vehSub', 'E · GO INSIDE'); }
-    else if (n) { setText('vehName', n.sale && !n.owned ? 'FOR SALE' : 'VEHICLE NEARBY'); setText('vehSub', n.sale && !n.owned ? `E · TEST DRIVE ${TYPES[n.type].label.toUpperCase()} · $${n.sale}` : `E · ${n.ai || n.occupied ? 'JACK' : 'ENTER'} ${n.police ? 'POLICE ' : ''}${TYPES[n.type].label.toUpperCase()}`); }
-    else { setText('vehName', 'ON FOOT'); setText('vehSub', 'PEDESTRIAN · EXPLORE'); }
-  }
-  setHTML('objective', objectiveHTML());
-  updateTouchHUD();
-  updateScene(dt); updateCableHum(dt); updateCombat(dt);
-  { const G = status.campaign && status.campaign.grid, tgt = G ? clamp(G.light * 3, 0, 1) : 1; gridK += (tgt - gridK) * Math.min(1, dt * 1.5);   // the city's lights come up over a second or two
-   // the grid chip: how dark the city is
-    $('gridChip').classList.toggle('show', !!G); if (G) { setText('gridLabel', G.label); setText('gridLease', leaseText(status.campaign.lease)); $('gridLease').classList.toggle('low', !!status.campaign.lease && status.campaign.lease.left < status.campaign.lease.total / 12); $('gridChip').dataset.level = G.light < .05 ? 'dark' : G.light < 1 ? 'part' : 'full'; $('mPower').dataset.level = $('gridChip').dataset.level; setText('mPower', '⚡ ' + (status.campaign.lease ? leaseText(status.campaign.lease) : G.label)); } }
-  if (toastTimer > 0) { toastTimer -= dt; if (toastTimer <= 0) $('toast').classList.remove('show'); }
-  if (bigTimer > 0) { bigTimer -= dt; if (bigTimer <= 0) $('bigText').classList.remove('show'); }
-  crashToastCool -= dt; blockedCool -= dt; deadCool -= dt;
-  if (menuOpen) renderMenu();
-}
-function nearbyVehicle() {
-  let best = null, bd = 60;
-  for (const v of vehicles) {
-    if (v.hidden || (isAir(v.type) && planeHeight(v) > 10) || Math.abs(vehicleFloorZ(v) - (me.z ?? groundZ(me.x, me.y))) > 25 || v.towed || v.service) continue;
-    if (Math.abs(v.x - me.x) > 160 || Math.abs(v.y - me.y) > 160) continue;
-    const d = Math.hypot(v.x - me.x, v.y - me.y) - TYPES[v.type].length * .5; if (d < bd) { bd = d; best = v; }
-  }
-  return best;
-}
-
-
-
 
 // ===========================================================================
 // GROUND CLUTTER: grass tufts, wildflowers, stones, weeds and
@@ -6530,7 +6159,7 @@ function pollGamepad(dt) {
   const val = i => g.buttons[i] ? g.buttons[i].value : 0, down = i => !!(g.buttons[i] && g.buttons[i].pressed), ax = i => deadZone(g.axes[i] || 0);
   const edges = padEdges(pad.st, down);
   if (edges.size || ax(0) || ax(1) || ax(2) || ax(3) || val(BTN.LT) > .1 || val(BTN.RT) > .1) { if (lastInput !== 'pad') { lastInput = 'pad'; promptsChanged(); } }
-  const panel = !gameStarted || paused || !!menuOpen || mapOpen || !!dlg || !!consoleUI;
+  const panel = !gameStarted || paused || !!menuOpen || bigMap.mapOpen || !!dlg || !!panels.C;
   const steps = panel ? padNav(pad.st, edges, ax, dt) : (pad.st.nav = null, []);
   if (panel) padIdle();
   if (!gameStarted) {   // the start screen: Menu starts, X a random city, Y today's; the D-pad walks the buttons
@@ -6546,9 +6175,9 @@ function pollGamepad(dt) {
     if (edges.has('A') || edges.has('Y')) { if (k && dlg.chars >= n.text.length) dialogPick(dlgSel); else dialogKey('KeyE'); }
     return;
   }
-  if (consoleUI) {
-    for (const d of steps) consoleKey('Arrow' + d[0] + d.slice(1).toLowerCase());
-    if (edges.has('A')) consoleKey('Space'); else if (edges.has('B')) consoleKey('Escape');
+  if (panels.C) {
+    for (const d of steps) panels.key('Arrow' + d[0] + d.slice(1).toLowerCase());
+    if (edges.has('A')) panels.key('Space'); else if (edges.has('B')) panels.key('Escape');
     return;
   }
   if (menuOpen) {
@@ -6563,7 +6192,7 @@ function pollGamepad(dt) {
     if (menuOpen) { menuSel = Math.min(menuSel, Math.max(0, menuItems().filter(it => it.run).length - 1)); textCache.delete('h:actMenuBody'); renderMenu(); }
     return;
   }
-  if (mapOpen) {   // the stick pans under the crosshair, the triggers zoom, A routes there, Y clears, D-pad up/down step the list
+  if (bigMap.mapOpen) {   // the stick pans under the crosshair, the triggers zoom, A routes there, Y clears, D-pad up/down step the list
     const lx = ax(0), ly = ax(1); if (lx || ly) { bm.x += lx * dt * 520 / bm.s; bm.y += ly * dt * 520 / bm.s; }
     const z = val(BTN.RT) - val(BTN.LT); if (Math.abs(z) > .05) bmZoom(Math.exp(z * dt * 2.2));
     if (edges.has('A')) { const { Wd, Hd } = bmView(); const P = poiAtScreen(Wd / 2, Hd / 2) || { kind: 'pin', name: 'Pin · ' + placeName(bm.x, bm.y), x: bm.x, y: bm.y }; bm.sel = P; setGps(P); renderBmSide(); }
@@ -6602,107 +6231,6 @@ function sendAction(msg) {
     case 'combat': sim.combatAct(id, msg.a); break;   // (v22.0)
   }
 }
-// ===========================================================================
-// LESSON SITES (v21.33) — the substation, the two street cabinets and the buried cable's markers, where
-// lessons.js says they are (worked out from the spawn town, the same in the sim). Drawn each frame near the
-// camera: a few dozen boxes.
-// ===========================================================================
-let lessonS = null;
-function lessonSitesReady() { if (!lessonS && W.relaySite()) lessonS = lessonSites(); return lessonS; }
-const cableStrength = d => clamp(1 - (d - 25) / 375, 0, 1);   // full within 2.5 m of the cable, nothing past 40 m
-function lessonCabinetNear() {
-  const C = status.campaign, S = lessonSitesReady(); if (!C || !S || me.inside || currentVehicle) return null;
-  const site = C.fightAt && C.fightAt !== 'farx' && S[C.fightAt];
-  const c = C.mission === 'continuity-trace' ? S.cabinets.residential : C.mission === 'resistance-load' ? S.cabinets.commerce : C.mission === 'short-fence' && S.civic ? S.civic.panel : site && C.raid === 'won' ? site.panel : null;
-  return c && Math.hypot(me.x - c.x, me.y - c.y) <= 30 ? c : null;
-}
-function drawCabinet(q, live, night) {
-  const g = groundZ(q.x, q.y);
-  worldBox(q, q.a, 6, 14, g, g + 15, '#3d6a4b', '#335a40');
-  worldBox(at(q, q.a, 3.1), q.a, .4, 12.4, g + 1.5, g + 13.5, '#46795a');   // the doors
-  worldBox(at(q, q.a, 3.4, -4), q.a, .5, 1, g + 7, g + 9, '#c8ccd0');       // the handle
-  worldBox(at(q, q.a, 3.2, 3), q.a, .3, 4, g + 10.5, g + 12.5, '#e6d24a');  // the warning label
-  if (live) { emitLevel = 200; worldBox(at(q, q.a, 3.4, 5), q.a, .4, 1.2, g + 13, g + 14, (nowS() % 1.2) < .6 ? '#ffb23e' : '#5a3a10'); emitLevel = 0; }
-}
-function drawSubstation(S, night) {
-  const B = S.substation, g = groundZ(B.cx, B.cy), x0 = B.x + 4, y0 = B.y + 4, x1 = B.x + B.w - 4, y1 = B.y + B.h - 4;
-  fp([{ x: x0, y: y0, z: g + 1.5 }, { x: x1, y: y0, z: g + 1.5 }, { x: x1, y: y1, z: g + 1.5 }, { x: x0, y: y1, z: g + 1.5 }], '#77736b');   // gravel
-  // the chain-link fence: posts, a top rail and see-through mesh, with a gap for the gate on the street side
-  const G = B.gate, gx = clamp(G ? G.x : B.cx, x0, x1), gy = clamp(G ? G.y : B.cy, y0, y1);
-  const sides = [[x0, y0, x1, y0], [x1, y0, x1, y1], [x1, y1, x0, y1], [x0, y1, x0, y0]];
-  for (const [ax, ay, bx, by] of sides) {
-    const L = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.round(L / 30)), ux = (bx - ax) / L, uy = (by - ay) / L, ang = Math.atan2(uy, ux);
-    for (let i = 0; i < n; i++) {
-      const sx = ax + ux * L * i / n, sy = ay + uy * L * i / n, ex = ax + ux * L * (i + 1) / n, ey = ay + uy * L * (i + 1) / n, mx = (sx + ex) / 2, my = (sy + ey) / 2;
-      worldBox({ x: sx, y: sy }, ang, 1.2, 1.2, g, g + 24, '#8c9196');
-      if (Math.hypot(mx - gx, my - gy) < 22) continue;   // the gate
-      worldBox({ x: mx, y: my }, ang, L / n, .6, g + 23, g + 24, '#8c9196');
-      fp([{ x: sx, y: sy, z: g + 1 }, { x: ex, y: ey, z: g + 1 }, { x: ex, y: ey, z: g + 23 }, { x: sx, y: sy, z: g + 23 }], 'rgba(150,156,162,.28)');
-    }
-    // a warning sign on each side
-    worldBox({ x: (ax + bx) / 2 - uy * .8, y: (ay + by) / 2 + ux * .8 }, ang, 7, .4, g + 12, g + 18, '#e6d24a');
-  }
-  // two transformers with radiator fins and bushings, a steel gantry, and the control hut
-  const T = [[B.cx - B.w * .18, B.cy - B.h * .08], [B.cx + B.w * .12, B.cy - B.h * .08]];
-  for (const [tx, ty] of T) {
-    const p = { x: tx, y: ty };
-    worldBox(p, 0, 20, 15, g, g + 2, '#9a9892');
-    worldBox(p, 0, 17, 12, g + 2, g + 21, '#7b8879', '#6a7668');
-    for (const o of [-6, -2, 2, 6]) { worldBox({ x: tx + o, y: ty - 7.6 }, 0, 1, 3, g + 4, g + 18, '#6f7b6d'); worldBox({ x: tx + o, y: ty + 7.6 }, 0, 1, 3, g + 4, g + 18, '#6f7b6d'); }
-    for (const o of [-5, 0, 5]) { worldBox({ x: tx + o, y: ty }, 0, 1.6, 1.6, g + 21, g + 29, '#8a4f32'); worldBox({ x: tx + o, y: ty }, 0, 2.4, 2.4, g + 29, g + 30, '#c9c9c4'); }
-  }
-  const gxA = B.cx + B.w * .32;
-  for (const o of [-1, 1]) worldBox({ x: gxA, y: B.cy + o * B.h * .3 }, 0, 2, 2, g, g + 46, '#8b9096');
-  worldBox({ x: gxA, y: B.cy }, Math.PI / 2, B.h * .6 + 2, 2, g + 42, g + 45, '#8b9096');
-  for (const o of [-.15, 0, .15]) worldBox({ x: gxA, y: B.cy + o * B.h }, 0, 1.4, 1.4, g + 34, g + 42, '#8a4f32');
-  const hut = { x: B.cx - B.w * .2, y: B.cy + B.h * .3 };
-  worldBox(hut, 0, 34, 20, g, g + 26, '#b5ae9f', '#55585b');
-  worldBox({ x: hut.x, y: hut.y - 10.2 }, 0, 8, .4, g, g + 20, '#59626b');   // the door
-  if (night) { emitLevel = 220; worldBox({ x: hut.x, y: hut.y - 10.6 }, 0, 3, 1, g + 21, g + 22.5, '#ffe2a0'); emitLevel = 0; }
-}
-function drawLessonSites(c, night) {
-  const S = lessonSitesReady(); if (!S) return;
-  const near = (x, y, r) => Math.abs(x - c.x) < r && Math.abs(y - c.y) < r && inFrustum(x, y, 60);
-  if (S.substation && near(S.substation.cx, S.substation.cy, 2600)) drawSubstation(S, night);
-  for (const key of ['raid', 'plant', 'civic']) if (S[key] && near(S[key].cx, S[key].cy, 2600)) drawFightSite(S[key], key, night);   // (v22.2: lesson 4's plant too)
-  const M = status.campaign && status.campaign.mission;
-  if (M === 'far-road' || M === 'far-fight') { const F = farSites(); if (F && near(F.farx.cx, F.farx.cy, 2600)) drawFightSite(F.farx, 'farx', night); }   // (v22.7) the closed street, once the next city is built
-  for (const [k, q] of Object.entries(S.cabinets)) if (q && near(q.x, q.y, 1800)) drawCabinet(q, (k === 'residential' && M === 'continuity-trace') || (k === 'commerce' && M === 'resistance-load'), night);
-  for (const q of S.markers || []) if (near(q.x, q.y, 1500)) {
-    const g = groundZ(q.x, q.y);
-    worldBox(q, q.a, 1.6, 1.6, g, g + 9, '#e8e4da');
-    if (night) emitLevel = 90; worldBox(q, q.a, 1.9, 1.9, g + 9, g + 11.5, '#ff7a1a'); emitLevel = 0;
-  }
-}
-// ===========================================================================
-// THE REGIONAL SUBSTATION AND FIGHTS (v22.0, docs/COMBAT-DESIGN.md) — the yard is drawn from lessons.js's parts (the
-// sim's grid comes from the same ones); its guards stand at their posts until the fight; the fight itself is the sim's
-// (status.combat) and this draws it: the raised camera, the grid, the fighters, the bolts, the HUD and the controls.
-// ===========================================================================
-const GUARD_LOOK = [
-  { ri: 9411, shirt: '#1e2a3a', pants: '#171c24', skin: '#c9946c', hair: '#1c1612' },
-  { ri: 9433, shirt: '#1e2a3a', pants: '#171c24', skin: '#6b4430', hair: '#2a2018' }
-];
-function drawDrone(x, y, z, a, down, own) {
-  const t = nowS(), q = { x, y }, tilt = down ? .5 : 0;
-  worldBox(q, a, 7, 7, z, z + 2.4, '#2a2f36', '#3a414a');
-  for (const k of [0, 1, 2, 3]) {
-    const ang = a + Math.PI / 4 + k * Math.PI / 2, ax = x + Math.cos(ang) * 6, ay = y + Math.sin(ang) * 6;
-    worldBox({ x: (x + ax) / 2, y: (y + ay) / 2 }, ang, 6, 1, z + 1, z + 1.8, '#3a414a');
-    const r = 3.6, n = 10, pts = []; for (let i = 0; i < n; i++) { const b = i / n * Math.PI * 2; pts.push({ x: ax + Math.cos(b) * r, y: ay + Math.sin(b) * r, z: z + 2.6 + (down ? tilt * Math.cos(b) : 0) }); }
-    fp(pts, down ? '#30353c' : 'rgba(170,180,190,.35)');
-  }
-  if (!down) { emitLevel = 255; worldBox(at(q, a, 3.6), a, .6, 2.4, z + .6, z + 1.8, (t % .8) < .4 ? '#ff3b3b' : '#9a1010'); emitLevel = 0; }
-}
-// (v22.2) the jammer: a drone with a mast, its tip pulsing magenta while it jams
-function drawJammer(x, y, z, a, down) {
-  drawDrone(x, y, z, a, down);
-  worldBox({ x, y }, a, 1, 1, z + 2.4, z + (down ? 4 : 9), '#3a414a');
-  if (!down) { emitLevel = 255; worldBox({ x, y }, a, 2.2, 2.2, z + 9, z + 10.6, (nowS() % .6) < .3 ? '#ff2bd6' : '#7a1466'); emitLevel = 0; }
-}
-const drawFlyer = (kind, x, y, z, a, down) => kind === 'jammer' ? drawJammer(x, y, z, a, down) : drawDrone(x, y, z, a, down);
-const FLYERS = new Set(['drone', 'jammer']);
-// (v22.3) the operator's fence round City Hall's plaza: mesh panels on posts; live, it hums and sparks at the joints
 // (v22.4) the edge of the world: a tall, faint wall of drifting diagonal stripes along the line, 2 m outside where
 // everything stops (WORLD_LIMIT - 1000), drawn within 3 km of the camera and fading in as you come
 const EDGE_SEE = 30000, EDGE_SPAN = 40000, EDGE_PANEL = 400, EDGE_H = 4000;
@@ -6727,355 +6255,6 @@ function drawWorldEdge(c, night) {
     }
     emitLevel = 0;
   }
-}
-function drawCivicSite(R, C, night) {
-  if (!CIVIC_FENCE.has(C.mission)) return;
-  const live = CIVIC_LIVE.has(C.mission), t = nowS();
-  for (const f of R.fence) {
-    const L = Math.hypot(f.bx - f.ax, f.by - f.ay); if (L < 1) continue;
-    const n = Math.max(1, Math.round(L / 30)), ux = (f.bx - f.ax) / L, uy = (f.by - f.ay) / L, ang = Math.atan2(uy, ux), g = groundZ((f.ax + f.bx) / 2, (f.ay + f.by) / 2);
-    for (let i = 0; i <= n; i++) { const q = { x: f.ax + ux * L * i / n, y: f.ay + uy * L * i / n }; worldBox(q, ang, 1.4, 1.4, g, g + 24, '#6f747a'); worldBox(q, ang, 3, 1.2, g + 23, g + 25, '#2a2e33'); }
-    fp([{ x: f.ax, y: f.ay, z: g + 1 }, { x: f.bx, y: f.by, z: g + 1 }, { x: f.bx, y: f.by, z: g + 22 }, { x: f.ax, y: f.ay, z: g + 22 }], live ? 'rgba(120,200,255,.26)' : 'rgba(130,136,142,.22)');
-    for (const z of [8, 15, 22]) { if (live) emitLevel = 140; worldBox({ x: (f.ax + f.bx) / 2, y: (f.ay + f.by) / 2 }, ang, L, .4, g + z - .3, g + z + .3, live ? '#7fd4ff' : '#4c5258'); emitLevel = 0; }
-    if (live && L > 60) { const k = Math.floor(t * 3 + f.ax) % (n + 1), q = { x: f.ax + ux * L * k / n, y: f.ay + uy * L * k / n }; emitLevel = 255; worldBox(q, ang, 2.6, 2.6, g + 21, g + 23.6, (t * 7 % 1) < .5 ? '#e8f8ff' : '#62c8ff'); emitLevel = 0; }
-    // the warning plates on the long runs
-    if (L > 120) { const m = { x: (f.ax + f.bx) / 2 - uy * .8, y: (f.ay + f.by) / 2 + ux * .8 }; worldBox(m, ang, 8, .4, g + 11, g + 17, live ? '#ffd84a' : '#8a7a3a'); }
-  }
-}
-function drawGuard(id, x, y, a, down, look, aim) {
-  const p = guardPeds.get(id) || { who: id, phase: 0, speed: 0, panic: 0, down: 0, ...look };
-  guardPeds.set(id, p); p.x = x; p.y = y; p.a = a; p.down = down ? 1 : 0; p.speed = 0;
-  if (inFrustum(x, y, 20)) drawPerson(p, 2);
-  if (!down) { const g = groundZ(x, y), h = at({ x, y }, a, 2.5, 2.2); worldBox(h, a, 6, .9, g + 11, g + 12, '#2c3138'); emitLevel = aim ? 255 : 120; worldBox(at(h, a, 3), a, .5, .5, g + 11.2, g + 11.8, '#ff7a1a'); emitLevel = 0; }
-}
-const guardPeds = new Map();
-// a fight's site (lesson 3's yard, lesson 4's plant): what lessons.js adds to it (parts the world already draws are
-// `keep`), its panel, and its guards at their posts until the fight
-const SITE_MISSION = { raid: 'load-raid', plant: 'induction-raid', civic: 'short-raid', farx: 'far-fight' };
-// (v22.3) City Hall's plaza: the operator's things are there from Harold's call; the fence until the fight is won
-const CIVIC_LIVE = new Set(['short', 'short-fence']), CIVIC_FENCE = new Set(['short', 'short-fence', 'short-raid']);
-function drawFightSite(R, key, night) {
-  const g = groundZ(R.cx, R.cy), C = status.campaign, mission = SITE_MISSION[key];
-  if (key === 'civic') { if (!C || !(C.done.includes('induction-done') || CIVIC_FENCE.has(C.mission))) return; drawCivicSite(R, C, night); }
-  if (key === 'raid') fp([{ x: R.x + 4, y: R.y + 4, z: g + 1.4 }, { x: R.x + R.w - 4, y: R.y + 4, z: g + 1.4 }, { x: R.x + R.w - 4, y: R.y + R.h - 4, z: g + 1.4 }, { x: R.x + 4, y: R.y + R.h - 4, z: g + 1.4 }], '#6f6b63');
-  if (!R.own && key !== 'civic') for (const f of R.fence) {   // (a lot with a fence of its own keeps it: the game draws that one)
-    const L = Math.hypot(f.bx - f.ax, f.by - f.ay), n = Math.max(1, Math.round(L / 30)), ux = (f.bx - f.ax) / L, uy = (f.by - f.ay) / L, ang = Math.atan2(uy, ux);
-    for (let i = 0; i <= n; i++) worldBox({ x: f.ax + ux * L * i / n, y: f.ay + uy * L * i / n }, ang, 1.2, 1.2, g, g + 26, '#8c9196');
-    const mx = (f.ax + f.bx) / 2, my = (f.ay + f.by) / 2;
-    worldBox({ x: mx, y: my }, ang, L, .6, g + 25, g + 26, '#8c9196');
-    fp([{ x: f.ax, y: f.ay, z: g + 1 }, { x: f.bx, y: f.by, z: g + 1 }, { x: f.bx, y: f.by, z: g + 25 }, { x: f.ax, y: f.ay, z: g + 25 }], 'rgba(150,156,162,.28)');
-    worldBox({ x: mx - uy * .8, y: my + ux * .8 }, ang, 7, .4, g + 12, g + 18, '#e6d24a');
-  }
-  for (const p of R.parts) {
-    if (p.keep) continue;
-    const q = { x: p.x + p.w / 2, y: p.y + p.h / 2 };
-    if (p.kind === 'transformer') {
-      worldBox(q, 0, p.w + 3, p.h + 3, g, g + 2, '#9a9892'); worldBox(q, 0, p.w, p.h, g + 2, g + p.z, '#7b8879', '#6a7668');
-      const along = p.w > p.h; for (const o of [-6, -2, 2, 6]) for (const s of [-1, 1]) worldBox(along ? { x: q.x + o, y: q.y + s * (p.h / 2 + .6) } : { x: q.x + s * (p.w / 2 + .6), y: q.y + o }, 0, along ? 1 : 3, along ? 3 : 1, g + 4, g + p.z - 3, '#6f7b6d');
-      for (const o of [-5, 0, 5]) { const b = along ? { x: q.x + o, y: q.y } : { x: q.x, y: q.y + o }; worldBox(b, 0, 1.6, 1.6, g + p.z, g + p.z + 8, '#8a4f32'); worldBox(b, 0, 2.4, 2.4, g + p.z + 8, g + p.z + 9, '#c9c9c4'); }
-    } else if (p.kind === 'hut') {
-      worldBox(q, 0, p.w, p.h, g, g + p.z, '#b5ae9f', '#55585b');
-      const d = { x: R.panel.x, y: R.panel.y }, dx = d.x - q.x, dy = d.y - q.y, a = Math.atan2(dy, dx), e = at(q, a, Math.abs(dx) > Math.abs(dy) ? p.w / 2 + .3 : p.h / 2 + .3);
-      worldBox(e, a + Math.PI / 2, 8, .4, g, g + 20, '#59626b');
-      const won = C && C.raid === 'won'; emitLevel = 220; worldBox(at(e, a, .5), a + Math.PI / 2, 3, 1, g + 21, g + 22.5, won && C.mission === mission ? ((nowS() % 1) < .5 ? '#39ff9c' : '#1a6a40') : night ? '#ffe2a0' : '#9a9a8a'); emitLevel = 0;
-    } else if (p.kind === 'gantry') worldBox(q, 0, p.w, p.h, g, g + p.z, '#8b9096');
-    else if (p.kind === 'barrier') { worldBox(q, 0, p.w, p.h, g, g + p.z - 2, '#a9a59b', '#b8b4aa'); worldBox(q, 0, p.w * .8, p.h * .6, g + p.z - 2, g + p.z, '#b8b4aa'); }
-    else if (p.kind === 'planter') { worldBox(q, 0, p.w, p.h, g, g + p.z, '#a9a59b', '#b8b4aa'); ellipsoidW({ x: q.x, y: q.y, z: g + p.z + 2 }, [1, 0], [0, 1], p.w * .42, p.h * .42, 6, 8, 3, '#3f6b3a', 0, Math.PI / 2); }
-    else if (p.kind === 'bench') { worldBox(q, 0, p.w, p.h, g + 3, g + 4.2, '#6b4a2e'); for (const s of [-1, 1]) worldBox(p.w > p.h ? { x: q.x + s * p.w * .38, y: q.y } : { x: q.x, y: q.y + s * p.h * .38 }, 0, 1.2, 1.2, g, g + 3, '#3a3d40'); }
-    else if (p.kind === 'cabinet') { const won = C && C.mission === 'short-fence'; worldBox(q, 0, p.w, p.h, g, g + p.z, '#5d6b62', '#4b574f'); emitLevel = 220; worldBox({ x: q.x, y: q.y + p.h / 2 + .3 }, 0, 3, .6, g + p.z - 3, g + p.z - 1.6, won ? ((nowS() % 1) < .5 ? '#ffb23e' : '#6a4a10') : '#3a3a3a'); emitLevel = 0; }
-    else if (p.kind === 'flood') {
-      const lit = C && (CIVIC_LIVE.has(C.mission) || (key === 'farx' && C.mission === 'far-fight')), hz = g + p.z, a = Math.atan2(R.cy - q.y, R.cx - q.x);
-      worldBox(q, 0, p.w, p.h, g, hz, '#5a5f66'); worldBox(at(q, a, 3), a, 6, 8, hz - 3, hz + 2, '#2c3036');
-      if (lit) { emitLevel = 255; worldBox(at(q, a, 6.4), a, .6, 7, hz - 2.4, hz + 1.4, '#fff6d8'); emitLevel = 0; const c0 = at(q, a, 90), pts = []; for (let i = 0; i < 16; i++) { const b = i / 16 * Math.PI * 2; pts.push({ x: c0.x + Math.cos(b) * 80, y: c0.y + Math.sin(b) * 80, z: groundZ(c0.x, c0.y) + 1.2 }); } fp(pts, 'rgba(255,246,210,.14)'); }
-    }
-    else if (p.kind === 'van') {   // (v22.7) the operator's vans across the lanes: a box body, a lower cab at one end
-      const along = p.w > p.h, L = along ? p.w : p.h, Wd = along ? p.h : p.w, ang = along ? 0 : Math.PI / 2, ca = Math.cos(ang), sa = Math.sin(ang);
-      worldBox({ x: q.x - ca * L * .12, y: q.y - sa * L * .12 }, ang, L * .76, Wd, g + 3, g + p.z, '#2b2f36', '#33383f');
-      worldBox({ x: q.x + ca * L * .38, y: q.y + sa * L * .38 }, ang, L * .24, Wd, g + 3, g + p.z * .7, '#2b2f36', '#3a3f47');
-      worldBox({ x: q.x + ca * L * .5, y: q.y + sa * L * .5 }, ang, .4, Wd * .8, g + p.z * .4, g + p.z * .66, '#111418');
-      for (const f of [-.32, .32]) for (const s2 of [-1, 1]) worldBox({ x: q.x + ca * L * f - sa * s2 * Wd * .5, y: q.y + sa * L * f + ca * s2 * Wd * .5 }, ang, 6, 1.2, g, g + 6, '#141414');
-      worldBox({ x: q.x - ca * L * .12 - sa * Wd * .505, y: q.y - sa * L * .12 + ca * Wd * .505 }, ang, L * .5, .2, g + p.z * .45, g + p.z * .62, '#e6d24a');
-    }
-    else if (p.kind === 'crate') worldBox(q, 0, p.w, p.h, g, g + p.z, '#7a6a4f', '#8a7a5c');
-    else if (p.kind === 'drum') { prismW({ x: q.x, y: q.y, z: g }, { x: q.x, y: q.y, z: g + p.z }, p.w / 2, p.w / 2, 10, shadeN(0, 0, 1), '#7a5a3a', null, 0, true); }
-  }
-  // the gantry's beam between its posts (lesson 3's yard)
-  const gp = R.parts.filter(p => p.kind === 'gantry'); if (gp.length === 2) { const a = { x: gp[0].x + 1.5, y: gp[0].y + 1.5 }, b = { x: gp[1].x + 1.5, y: gp[1].y + 1.5 }; worldBox({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, Math.atan2(b.y - a.y, b.x - a.x), Math.hypot(b.x - a.x, b.y - a.y) + 2, 2, g + 42, g + 45, '#8b9096'); }
-  // the plant's panel: a cabinet in front of the transformer bay, its light blinking green once the plant is quiet
-  if (R.bay) {
-    const a = Math.atan2(R.panel.y - R.bay.y, R.panel.x - R.bay.x), pg = groundZ(R.panel.x, R.panel.y), won = C && C.fightAt === key && C.raid === 'won';
-    worldBox(R.panel, a + Math.PI / 2, 9, 4, pg, pg + 15, '#5d6b62', '#4b574f');
-    emitLevel = 220; worldBox(at(R.panel, a, 2.2), a + Math.PI / 2, 2.4, .6, pg + 12, pg + 13.4, won && C.mission === mission ? ((nowS() % 1) < .5 ? '#39ff9c' : '#1a6a40') : night ? '#ff7a3a' : '#9a6a4a'); emitLevel = 0;
-  }
-  // the guards: at their posts before a fight (facing the gate), lying where they fell after it
-  if (cb.on || !C || C.mission !== mission) return;
-  if (C.raid === 'won') { for (const d of status.raidDown || []) FLYERS.has(d.kind) ? drawFlyer(d.kind, d.x, d.y, groundZ(d.x, d.y) + 1, 0, true) : drawGuard(d.id, d.x, d.y, 0, true, GUARD_LOOK[d.id === 'g1' ? 0 : 1]); return; }
-  for (const q of R.posts) {
-    const a = Math.atan2(R.door.y - q.y, R.door.x - q.x) + Math.sin(nowS() * .4 + q.x) * .6;
-    if (FLYERS.has(q.kind)) drawFlyer(q.kind, q.x + Math.cos(nowS() * .5 + q.y) * 6, q.y + Math.sin(nowS() * .5 + q.x) * 6, g + 18 + Math.sin(nowS() * 2) * 1.2, nowS() * .3, false);
-    else drawGuard(q.id, q.x, q.y, a, false, GUARD_LOOK[q.id === 'g1' ? 0 : 1], false);
-  }
-}
-
-// ---- the fight on screen
-const cb = { on: false, gridStr: '', grid: null, vis: '', seen: '', cursor: { cx: 0, cy: 0 }, tool: 'arc', side: 0, yaw: camYaw(0), seq: 0, anim: new Map(), fx: [], tapAt: null, result: null, hover: null, lastMine: false, view: null };
-const CB_CELL = 15;
-function cbFighter(id) { return cb.view && cb.view.fighters.find(f => f.id === id); }
-function cbMe() { return cb.view && cb.view.fighters.find(f => f.side === 'player'); }
-// the fight as combat.js wants it, from what the client is told (only the opponents in sight; the sim checks the rest)
-function cbPseudo() { const V = cb.view; return { grid: cb.grid, fighters: V.fighters.map(f => ({ ...f, tools: f.tools || [] })), ox: V.ox, oy: V.oy }; }
-function cbCentre(cx, cy) { const V = cb.view; return { x: V.ox + (cx + .5) * CB_CELL, y: V.oy + (cy + .5) * CB_CELL }; }
-function cbPos(f) { const A = cb.anim.get(f.id); return A ? A : { ...cbCentre(f.cx, f.cy), a: f.face, moving: false }; }
-function cbStart(C) {
-  cb.on = true; cb.seq = 0; cb.anim.clear(); cb.fx.length = 0; cb.result = null; cb.gridStr = ''; cb.vis = cb.seen = '';
-  for (const e of C.log) cb.seq = Math.max(cb.seq, e.s);
-  const P = C.fighters.find(f => f.side === 'player'); cb.cursor = { cx: P.cx, cy: P.cy };
-  cb.side = bestSide(P.cx, P.cy, C.n / 2, C.n / 2); cb.yaw = camYaw(cb.side);
-  cb.tool = (P.tools || []).includes('arc') ? 'arc' : 'baton';
-  document.body.classList.add('combat'); $('combatHUD').classList.remove('hidden');
-  if (document.pointerLockElement) document.exitPointerLock?.();
-  keys = Object.create(null); dragging = false; touchSet = ''; sfx.walkie();
-}
-function cbStop() {
-  cb.on = false; cb.view = null; GLR.setCombat(null); document.body.classList.remove('combat'); $('combatHUD').classList.add('hidden'); touchSet = ''; sceneCam = null;
-}
-function updateCombat(dt) {
-  const C = status.combat;
-  if (!C) { if (cb.on) cbStop(); return; }
-  if (!cb.on) cbStart(C);
-  cb.view = C;
-  if (C.grid !== cb.gridStr) { cb.gridStr = C.grid; cb.grid = Array.from(C.grid, ch => +ch); }
-  if (C.vis !== cb.vis || C.seen !== cb.seen) { cb.vis = C.vis; cb.seen = C.seen; GLR.setCombat(fogBytes(C.vis, C.seen, C.n), C.n); }
-  // what happened since last frame: walks to play, bolts, falls
-  for (const e of C.log) {
-    if (e.s <= cb.seq) continue; cb.seq = e.s;
-    const f = e.id && cbFighter(e.id);
-    if (e.k === 'move' && f) { const A = cb.anim.get(e.id) || { ...cbCentre(e.path[0][0], e.path[0][1]), a: f.face }; const prev = cb.anim.get(e.id); A.path = (prev && prev.path ? prev.path : []).concat(e.path.map(([x, y]) => cbCentre(x, y))); A.moving = true; cb.anim.set(e.id, A); }
-    else if (e.k === 'shot') {
-      const from = f ? cbPos(f) : null, t = cbFighter(e.at), to = t ? cbPos(t) : null;
-      if (from && to) cb.fx.push({ k: 'bolt', from, to, hit: e.hit, t: 0, side: f.side, kind: f.kind, tool: e.tool, seed: e.s });
-      if (t && t.side === 'player') cb.fx.push({ k: 'flash', t: 0 });
-      cbFloat(to, e.hit ? (e.dmg ? `-${e.dmg}` : 'HIT') : 'MISS', e.hit ? (t && t.side === 'player' ? '#ff6a6a' : '#ffd36b') : '#9fb2c8');
-      sfx.walkie(); if (e.hit) sfx.thud(140);
-    }
-    else if (e.k === 'pulse' && f) { cb.fx.push({ k: 'ring', at: cbPos(f), t: 0 }); sfx.surge(); }
-    else if (e.k === 'down' && f) { cbFloat(cbPos(f), FLYERS.has(f.kind) ? 'SHORTED' : f.side === 'player' ? 'DOWN' : 'STUNNED', '#ff9b5c'); sfx.thud(300); }
-    else if (e.k === 'over' && f) cbFloat(cbPos(f), 'OVERWATCH', '#8ab4ff');
-    else if (e.k === 'trap') { cbFloat(cbCentre(e.cx, e.cy), 'COIL SET', '#19f3ff'); sfx.blip(); }   // (v22.2)
-    else if (e.k === 'sprung') { cbFloat(cbCentre(e.cx, e.cy), 'CAUGHT', '#19f3ff'); cb.fx.push({ k: 'ring', at: cbCentre(e.cx, e.cy), t: 0, small: true }); sfx.surge(); }
-    else if (e.k === 'stunned' && f) cbFloat(cbPos(f), 'LOSES A TURN', '#19f3ff');
-    else if (e.k === 'round') bigText(`ROUND ${e.round}`, 'cb', 1);
-    else if (e.k === 'end') { cb.result = e.result; bigText(e.result === 'won' ? 'YARD CLEARED' : e.result === 'lost' ? 'KNOCKED OUT' : 'SLIPPED AWAY', 'cb', 2); }
-  }
-  // walks: a square every 0.11 s, as the sim paces them
-  for (const [id, A] of cb.anim) {
-    const f = cbFighter(id); if (!f) { cb.anim.delete(id); continue; }
-    if (A.path && A.path.length) {
-      const T = A.path[0], dx = T.x - A.x, dy = T.y - A.y, d = Math.hypot(dx, dy), s = dt * CB_CELL / .11;
-      if (d > .01) A.a = Math.atan2(dy, dx);
-      if (d <= s) { A.x = T.x; A.y = T.y; A.path.shift(); } else { A.x += dx / d * s; A.y += dy / d * s; }
-      A.moving = true;
-    } else { const c = cbCentre(f.cx, f.cy); A.x = c.x; A.y = c.y; A.moving = false; A.a = f.face; cb.anim.delete(id); }
-  }
-  for (let i = cb.fx.length - 1; i >= 0; i--) { const F = cb.fx[i]; F.t += dt; if (F.t > (F.k === 'float' ? 1.2 : F.k === 'ring' ? .8 : .45)) cb.fx.splice(i, 1); }
-  if (C.mine && !cb.lastMine) { const P = cbMe(); if (P) cb.cursor = cbFirstTarget() || { cx: P.cx, cy: P.cy }; }
-  cb.lastMine = C.mine;
-  { const want = camYaw(cb.side); let d = want - cb.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); cb.yaw += d * Math.min(1, dt * 6); }
-  // the player's figure walks the path; the sim has already put you at its end
-  const P = cbMe(); if (P) { const q = cbPos(P); localAvatar.x = q.x; localAvatar.y = q.y; localAvatar.a = q.a; localAvatar.speed = q.moving ? 60 : 0; }
-  updateCombatHUD();
-}
-function cbFloat(at, text, col) { if (at) cb.fx.push({ k: 'float', at: { x: at.x, y: at.y }, text, col, t: 0 }); }
-function cbFirstTarget() { const P = cbMe(), S = cbPseudo(); let best = null; for (const f of cb.view.fighters) if (f.side === 'foe' && !f.down) { const ch = hitChance(S, P, f, cb.tool) || 0; if (!best || ch > best.ch) best = { cx: f.cx, cy: f.cy, ch }; } return best && { cx: best.cx, cy: best.cy }; }
-// the camera: raised behind the side you look from, 45 degrees down, on the fighter whose turn it is (or the cursor)
-function combatCamPose() {
-  const V = cb.view, cur = V.turn && V.turn !== '?' ? cbFighter(V.turn) : null, P = cbMe();
-  let fx, fy;
-  // on your turn the view stays on you; a cursor moved by keys or the pad pulls it halfway (never the mouse's: the
-  // square under the pointer would slide as the view moved)
-  if (V.mine || !cur) { const q = P ? cbPos(P) : cbCentre(cb.cursor.cx, cb.cursor.cy), c = cb.keyCursor ? cbCentre(cb.cursor.cx, cb.cursor.cy) : q; fx = (c.x + q.x) / 2; fy = (c.y + q.y) / 2; }
-  else { const q = cbPos(cur); fx = q.x; fy = q.y; }
-  const fz = V.z + 6, dist = 300, pitch = -.82, yaw = cb.yaw, hd = Math.cos(pitch) * dist;
-  const focus = { x: fx, y: fy, z: fz };
-  return { x: fx - Math.cos(yaw) * hd, y: fy - Math.sin(yaw) * hd, z: fz - Math.sin(pitch) * dist, focus, yaw, pitch, roll: 0 };
-}
-// the grid, the reach, the path, the cursor and cover, the fighters, the bolts
-function drawCombat(c, night) {
-  const V = cb.view; if (!V) return;
-  const P = cbMe(), S = cbPseudo(), n = V.n, z0 = V.z;
-  const gz = (cx, cy) => { const q = cbCentre(cx, cy); return groundZ(q.x, q.y) + .5; };
-  const quad = (cx, cy, inset, col, lift = 0) => { const q = cbCentre(cx, cy), h = CB_CELL / 2 - inset, z = gz(cx, cy) + lift; fp([{ x: q.x - h, y: q.y - h, z }, { x: q.x + h, y: q.y - h, z }, { x: q.x + h, y: q.y + h, z }, { x: q.x - h, y: q.y + h, z }], col); };
-  emitLevel = 160;
-  // where you can walk this turn: blue for one action point, amber for two
-  let R = null;
-  // (v22.2) a jammer's field (where the arc caster won't fire), your coil, and where the coil could go
-  for (const j of V.fighters) if (j.kind === 'jammer' && !j.down) for (let cy = Math.max(0, j.cy - 3); cy <= Math.min(n - 1, j.cy + 3); cy++) for (let cx = Math.max(0, j.cx - 3); cx <= Math.min(n - 1, j.cx + 3); cx++) if (Math.hypot(cx - j.cx, cy - j.cy) <= 3) quad(cx, cy, 1.6, 'rgba(255,43,214,.30)', .45);
-  for (const t of V.traps || []) { quad(t.cx, t.cy, 3.2, 'rgba(25,243,255,.5)', .35); const q = cbCentre(t.cx, t.cy), z = gz(t.cx, t.cy); emitLevel = 255; worldBox(q, nowS() * 2, 3, 3, z + .4, z + 1.6, '#19f3ff'); emitLevel = 160; }
-  if (P && V.mine && cb.tool === 'coil') for (let cy = Math.max(0, P.cy - 4); cy <= Math.min(n - 1, P.cy + 4); cy++) for (let cx = Math.max(0, P.cx - 4); cx <= Math.min(n - 1, P.cx + 4); cx++) if (cbCoilOk(P, cx, cy)) quad(cx, cy, 1.2, 'rgba(25,243,255,.30)');
-  if (P && V.mine && V.opts && cb.tool !== 'coil') {
-    R = reach(S, P, P.ap * CB_MOVE);
-    for (const [k, cost] of R.cost) { const cx = k % n, cy = Math.floor(k / n); if (cx === P.cx && cy === P.cy) continue; quad(cx, cy, 1.2, cost <= CB_MOVE ? 'rgba(40,170,255,.46)' : 'rgba(255,178,62,.40)'); }
-  }
-  // the faint grid over the squares you have seen, and full cover marked dark
-  for (let cy = 0; cy < n; cy++) for (let cx = 0; cx < n; cx++) {
-    const i = cy * n + cx; if (V.seen[i] !== '1') continue;
-    const v = cb.grid[i]; if (v === 1) quad(cx, cy, 5.5, 'rgba(255,214,107,.35)', .2);
-    else if (!R || !R.cost.has(i)) quad(cx, cy, 6.8, 'rgba(160,200,230,.16)');
-  }
-  // the path to the cursor, and the cursor (red on an opponent, with your chance)
-  const cur = cb.cursor, foe = V.fighters.find(f => f.side === 'foe' && !f.down && f.cx === cur.cx && f.cy === cur.cy);
-  if (R && !foe) { const path = pathTo(R, P, cur.cx, cur.cy); if (path) for (const [x, y] of path) quad(x, y, 5.6, 'rgba(230,253,255,.85)', .3); }
-  if (V.mine) {
-    const col = foe ? '#ff4a5a' : '#e6fdff', q = cbCentre(cur.cx, cur.cy), h = CB_CELL / 2 - .6, z = gz(cur.cx, cur.cy) + .4, w = 1;
-    for (const [ax, ay, bx, by] of [[-h, -h, h, -h + w], [-h, h - w, h, h], [-h, -h, -h + w, h], [h - w, -h, h, h]]) fp([{ x: q.x + ax, y: q.y + ay, z }, { x: q.x + bx, y: q.y + ay, z }, { x: q.x + bx, y: q.y + by, z }, { x: q.x + ax, y: q.y + by, z }], col);
-    // cover beside the cursor: a short post for half, a tall one for full, on each side that has some
-    if (!foe) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const x = cur.cx + dx, y = cur.cy + dy; if (x < 0 || y < 0 || x >= n || y >= n) continue; const v = cb.grid[y * n + x]; if (!v) continue; worldBox({ x: q.x + dx * (h - 1), y: q.y + dy * (h - 1) }, Math.atan2(dy, dx), 1.2, 7, z, z + (v === 2 ? 14 : 7), v === 2 ? '#39c6ff' : '#ffd36b'); }
-  }
-  emitLevel = 0;
-  // the fighters (you are drawn as always, from localAvatar); opponents only as the sim sends them (in sight)
-  for (const f of V.fighters) {
-    if (f.side === 'player') continue;
-    const q = cbPos(f), g = groundZ(q.x, q.y), aim = V.turn === f.id;
-    if (FLYERS.has(f.kind)) drawFlyer(f.kind, q.x, q.y, f.down ? g + 1 : g + 18 + Math.sin(nowS() * 2 + f.cx) * 1.2, q.a, f.down);
-    else drawGuard(f.id, q.x, q.y, q.a, f.down, GUARD_LOOK[f.id === 'g1' ? 0 : 1], aim);
-    if (!f.down) { emitLevel = 220; for (let i = 0; i < f.max; i++) worldBox({ x: q.x + (i - (f.max - 1) / 2) * 2.2 * Math.cos(cb.yaw + Math.PI / 2), y: q.y + (i - (f.max - 1) / 2) * 2.2 * Math.sin(cb.yaw + Math.PI / 2) }, cb.yaw, 1.6, 1.6, g + 24, g + 25.4, i < f.hp ? '#ff4a5a' : '#3a1418'); emitLevel = 0; }
-    if (f.over && !f.down) { emitLevel = 200; worldBox({ x: q.x, y: q.y }, nowS(), 2, 2, g + 27, g + 29, '#8ab4ff'); emitLevel = 0; }
-  }
-  if (P && P.over) { const q = cbPos(P), g = groundZ(q.x, q.y); emitLevel = 200; worldBox(q, nowS(), 2, 2, g + 22, g + 24, '#8ab4ff'); emitLevel = 0; }
-  // the bolts: a jagged line of light, cyan for you and orange for them, ending wide of the mark on a miss
-  for (const F of cb.fx) {
-    if (F.k === 'ring') { const r = F.small ? 4 + F.t / .8 * 14 : 8 + F.t / .8 * TOOL_PULSE_R * CB_CELL, g = groundZ(F.at.x, F.at.y) + 8, pts = []; for (let i = 0; i < 24; i++) { const b = i / 24 * Math.PI * 2; pts.push({ x: F.at.x + Math.cos(b) * r, y: F.at.y + Math.sin(b) * r, z: g }); } emitLevel = 255; fp(pts, `rgba(120,240,255,${(.45 * (1 - F.t / .8)).toFixed(3)})`); emitLevel = 0; continue; }
-    if (F.k !== 'bolt') continue;
-    const melee = F.tool === 'baton' || F.tool === 'stick', a = F.from, b = F.to, ga = groundZ(a.x, a.y) + (FLYERS.has(F.kind) ? 19 : 12), gb = groundZ(b.x, b.y) + 11;
-    const mx = F.hit ? 0 : (hash2(F.seed, 1) - .5) * 30, my = F.hit ? 0 : (hash2(F.seed, 2) - .5) * 30;
-    const col = F.side === 'player' ? '#7ff6ff' : '#ffb35a', N2 = melee ? 2 : 9, pts = [];
-    for (let i = 0; i <= N2; i++) { const t = i / N2, j = i && i < N2 ? (hash2(F.seed + Math.floor(F.t * 30), i) - .5) * 3.5 : 0; pts.push({ x: a.x + (b.x + mx - a.x) * t + j, y: a.y + (b.y + my - a.y) * t - j, z: ga + (gb - ga) * t + j * .6 }); }
-    emitLevel = 255;
-    for (let i = 1; i < pts.length; i++) { const p0 = pts[i - 1], p1 = pts[i], w = .5; fp([{ ...p0, z: p0.z - w }, { ...p1, z: p1.z - w }, { ...p1, z: p1.z + w }, { ...p0, z: p0.z + w }], col); fp([{ x: p0.x - w, y: p0.y, z: p0.z }, { x: p1.x - w, y: p1.y, z: p1.z }, { x: p1.x + w, y: p1.y, z: p1.z }, { x: p0.x + w, y: p0.y, z: p0.z }], col); }
-    emitLevel = 0;
-  }
-  // a dark lid on every building the cut goes through, so it reads as a block from above
-  { const cz = z0 + 30, cx = V.ox + n * CB_CELL / 2, cy = V.oy + n * CB_CELL / 2;
-    W.buildingsNear(cx, cy, n * CB_CELL, b => { if (b.top <= cz + 1 || b.hollow) return; if (b.x > V.ox + n * CB_CELL || b.x + b.w < V.ox || b.y > V.oy + n * CB_CELL || b.y + b.h < V.oy) return; fp([{ x: b.x, y: b.y, z: cz }, { x: b.x + b.w, y: b.y, z: cz }, { x: b.x + b.w, y: b.y + b.h, z: cz }, { x: b.x, y: b.y + b.h, z: cz }], '#0b0d10'); }); }
-}
-const CB_MOVE = 6, TOOL_PULSE_R = 3.2;
-const hash2 = (a, b) => { let h = Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
-// floating words and your chance, on the 2D layer over the picture
-function drawCombatLabels() {
-  const V = cb.view; if (!V) return;
-  ctx.save(); ctx.textAlign = 'center'; ctx.font = '800 13px ui-sans-serif,system-ui';
-  for (const F of cb.fx) if (F.k === 'float') { const g = groundZ(F.at.x, F.at.y), q = project(F.at.x, F.at.y, g + 30 + F.t * 14, activeCamera); if (!q) continue; ctx.globalAlpha = 1 - F.t / 1.2; ctx.fillStyle = '#05070b'; ctx.fillText(F.text, q.x + 1, q.y + 1); ctx.fillStyle = F.col; ctx.fillText(F.text, q.x, q.y); }
-  ctx.globalAlpha = 1;
-  const P = cbMe(), foe = V.mine && V.fighters.find(f => f.side === 'foe' && !f.down && f.cx === cb.cursor.cx && f.cy === cb.cursor.cy);
-  if (P && foe) {
-    const S = cbPseudo(), ch = hitChance(S, P, foe, cb.tool), cov = coverAgainst(S, foe, P.cx, P.cy), q0 = cbCentre(foe.cx, foe.cy), q = project(q0.x, q0.y, groundZ(q0.x, q0.y) + 34, activeCamera);
-    const jam = cb.tool === 'arc' && V.opts && V.opts.jammed;
-    if (q) { const txt = ch ? `${ch}% · ${CB_TOOL_NAME[cb.tool]}${cov ? cov === 2 ? ' · FULL COVER' : ' · HALF COVER' : ''}` : jam ? 'JAMMED · ARC CASTER (get out of its field, or use the baton)' : `NO SHOT · ${CB_TOOL_NAME[cb.tool]}${cb.tool === 'baton' ? ' (get next to it)' : cb.tool === 'coil' ? ' (the coil goes on the ground)' : ''}`;
-      const w = ctx.measureText(txt).width + 16; ctx.fillStyle = 'rgba(8,10,16,.82)'; ctx.fillRect(q.x - w / 2, q.y - 14, w, 22); ctx.fillStyle = ch ? '#ffd36b' : '#9fb2c8'; ctx.fillText(txt, q.x, q.y + 2); }
-  }
-  // (v22.2) the coil's tip on the square it would go on
-  if (P && V.mine && cb.tool === 'coil' && !foe) {
-    const okSq = cbCoilOk(P, cb.cursor.cx, cb.cursor.cy), q0 = cbCentre(cb.cursor.cx, cb.cursor.cy), q = project(q0.x, q0.y, groundZ(q0.x, q0.y) + 20, activeCamera);
-    if (q) { const txt = okSq ? `SET THE COIL · ${TOOL_COST.coil} CHARGE` : 'TOO FAR, OR NOT OPEN GROUND'; const w = ctx.measureText(txt).width + 16; ctx.fillStyle = 'rgba(8,10,16,.82)'; ctx.fillRect(q.x - w / 2, q.y - 14, w, 22); ctx.fillStyle = okSq ? '#19f3ff' : '#9fb2c8'; ctx.fillText(txt, q.x, q.y + 2); }
-  }
-  // a fighter caught in a coil
-  for (const f of V.fighters) if (f.stun && !f.down) { const q0 = cbPos(f), q = project(q0.x, q0.y, groundZ(q0.x, q0.y) + 30, activeCamera); if (q) { ctx.fillStyle = '#19f3ff'; ctx.fillText('⚡ CAUGHT', q.x, q.y); } }
-  ctx.restore();
-}
-// (v22.2) a square the coil may go on: open, unoccupied, in sight, within 4 (the sim checks again)
-function cbCoilOk(P, cx, cy) {
-  const V = cb.view, i = cy * V.n + cx;
-  if (cx < 0 || cy < 0 || cx >= V.n || cy >= V.n || cb.grid[i] !== 0 || V.vis[i] !== '1' || (cx === P.cx && cy === P.cy)) return false;
-  if (V.fighters.some(f => !f.down && f.cx === cx && f.cy === cy)) return false;
-  return Math.hypot(cx - P.cx, cy - P.cy) <= COIL_REACH;
-}
-const CB_TOOL_NAME = { arc: 'ARC CASTER', baton: 'BATON', pulse: 'PULSE', coil: 'COIL' };
-// the HUD: the round's order along the top, your health, charge and action points, the tools, what to do
-const CB_KIND_GLYPH = { player: '◆', guard: 'G', drone: 'D', jammer: 'J' };
-let cbHudKey = '';
-function updateCombatHUD() {
-  const V = cb.view, P = cbMe(); if (!V || !P) return;
-  const key = JSON.stringify([V.order, V.turn, V.round, P.hp, P.charge, P.ap, V.mine, cb.tool, V.opts, V.fighters.map(f => [f.id, f.hp, f.down]), padPrompts(), document.body.classList.contains('mobile')]);
-  if (key === cbHudKey) return; cbHudKey = key;
-  $('cbRound').textContent = `ROUND ${V.round}`;
-  $('cbOrder').innerHTML = V.order.map(id => { const f = cbFighter(id); if (!f) return ''; return `<span class="cbchip ${f.side}${V.turn === id ? ' now' : ''}" title="${esc(id)}">${CB_KIND_GLYPH[f.kind] || '?'}<small>${f.side === 'player' ? 'YOU' : esc(id.toUpperCase())}</small></span>`; }).join('') + (V.turn === '?' ? '<span class="cbchip foe now">?<small>UNSEEN</small></span>' : '');
-  $('cbHp').style.width = `${Math.round(P.hp / P.max * 100)}%`; $('cbHpT').textContent = `${P.hp}/${P.max}`;
-  $('cbCharge').style.width = `${Math.round(P.charge)}%`; $('cbChargeT').textContent = `${Math.round(P.charge)}`;
-  $('cbAp').innerHTML = [0, 1].map(i => `<i class="${i < (V.mine ? P.ap : 0) ? 'on' : ''}"></i>`).join('');
-  const tools = (P.tools || []).filter(t => CB_TOOL_NAME[t]);
-  $('cbTools').innerHTML = tools.map((t, i) => `<button class="cbtool${cb.tool === t ? ' sel' : ''}" data-cbact="tool:${t}"><b><span class="kbonly">${i + 1}</span><span class="padonly">X</span></b>${CB_TOOL_NAME[t]}<small>${TOOL_COST[t] ? `${TOOL_COST[t]} charge` : 'no charge'}</small></button>`).join('');
-  const pad = padPrompts();
-  $('cbHint').innerHTML = !V.mine ? (V.turn === '?' ? 'Something moves out of sight…' : V.turn ? 'Their move…' : '…')
-    : pad ? 'Stick: square · <b>A</b> go / strike · <b>X</b> tool · ◀▶ targets · ▲ overwatch · <b>Y</b> end turn · LB/RB turn view' + (V.opts && V.opts.flee ? ' · ▼ slip away' : '')
-    : cb.tool === 'coil' ? 'Click an open square within 4 to set the coil (one action) · <b>1</b> back to the arc caster · <b>Space</b> end turn'
-    : (V.opts && V.opts.jammed ? '<b style="color:#ff2bd6">JAMMED</b> · the arc caster won\'t fire this close to the jammer · ' : '') + 'Click a square to walk, an opponent to strike · <b>1-4</b> tool · <b>Tab</b> next target · <b>O</b> overwatch · <b>Space</b> end turn · <b>Q/E</b> turn view' + (V.opts && V.opts.flee ? ' · <b>X</b> slip away' : '');
-}
-const TOOL_COST = { arc: 10, pulse: 35, baton: 0, coil: 20 };
-const COIL_REACH = 4;
-// one action, from whichever device
-function combatDo(act) {
-  const V = cb.view, P = cbMe(); if (!V || !P) return false;
-  if (act === 'turn-left' || act === 'turn-right') { cb.side = (cb.side + (act === 'turn-left' ? 3 : 1)) % 4; return true; }
-  if (act === 'recentre') { cb.cursor = { cx: P.cx, cy: P.cy }; cb.keyCursor = false; return true; }
-  if (act.startsWith('tool:')) { const t = act.slice(5); if ((P.tools || []).includes(t)) { if (t === 'pulse' && V.mine) { sendAction({ t: 'combat', a: { k: 'pulse' } }); return true; } cb.tool = t; sfx.blip(); } return true; }
-  if (act === 'tool-next') { const T = (P.tools || []).filter(t => t !== 'pulse'); cb.tool = T[(T.indexOf(cb.tool) + 1) % T.length] || cb.tool; sfx.blip(); return true; }
-  if (act === 'target-next' || act === 'target-prev') {
-    const F = V.fighters.filter(f => f.side === 'foe' && !f.down); if (!F.length) return true;
-    const i = F.findIndex(f => f.cx === cb.cursor.cx && f.cy === cb.cursor.cy), j = (i + (act === 'target-next' ? 1 : F.length - 1) + (i < 0 ? 1 : 0)) % F.length;
-    cb.cursor = { cx: F[j].cx, cy: F[j].cy }; cb.keyCursor = true; return true;
-  }
-  if (!V.mine) return false;
-  if (act === 'over') { sendAction({ t: 'combat', a: { k: 'over' } }); return true; }
-  if (act === 'end') { sendAction({ t: 'combat', a: { k: 'end' } }); return true; }
-  if (act === 'flee') { sendAction({ t: 'combat', a: { k: 'flee' } }); return true; }
-  if (act === 'confirm') {
-    const foe = V.fighters.find(f => f.side === 'foe' && !f.down && f.cx === cb.cursor.cx && f.cy === cb.cursor.cy);
-    if (cb.tool === 'coil') {   // (v22.2) the coil goes on an open square; then back to a strike tool
-      if (foe || (cb.cursor.cx === P.cx && cb.cursor.cy === P.cy)) { toast('The coil goes on open ground.'); return true; }
-      sendAction({ t: 'combat', a: { k: 'trap', cx: cb.cursor.cx, cy: cb.cursor.cy } }); cb.tool = (P.tools || []).includes('arc') ? 'arc' : 'baton'; return true;
-    }
-    if (foe) sendAction({ t: 'combat', a: { k: 'attack', target: foe.id, tool: cb.tool } });
-    else if (cb.cursor.cx !== P.cx || cb.cursor.cy !== P.cy) sendAction({ t: 'combat', a: { k: 'move', cx: cb.cursor.cx, cy: cb.cursor.cy } });
-    return true;
-  }
-  return false;
-}
-function cbMoveCursor(dx, dy) { cb.keyCursor = true; const [gx, gy] = cursorStep(cb.side, dx, dy), n = cb.view.n; cb.cursor = { cx: clamp(cb.cursor.cx + gx, 0, n - 1), cy: clamp(cb.cursor.cy + gy, 0, n - 1) }; }
-function combatKey(code) {
-  if (!cb.on) return false;
-  if (code === 'Escape') return false;   // still pauses
-  const a = CB_KEYS[code]; if (a) { combatDo(a); return true; }
-  const m = CB_CURSOR_KEYS[code]; if (m) { cbMoveCursor(m[0], m[1]); return true; }
-  return true;   // nothing else does anything in a fight
-}
-// the square under a screen point
-function cbCellAt(sx, sy) {
-  const V = cb.view, c = activeCamera; if (!V || !c) return null;
-  const g = screenToGround(c, fPC, fPS, frameFocal, cw / 2, frameCenter, sx, sy, V.z); if (!g) return null;
-  const cx = Math.floor((g.x - V.ox) / CB_CELL), cy = Math.floor((g.y - V.oy) / CB_CELL);
-  return cx >= 0 && cy >= 0 && cx < V.n && cy < V.n ? { cx, cy } : null;
-}
-canvas.addEventListener('mousemove', e => { if (!cb.on || paused) return; const q = cbCellAt(e.clientX, e.clientY); if (q) { cb.cursor = q; cb.keyCursor = false; } });
-canvas.addEventListener('click', e => { if (!cb.on || paused || lastInput === 'touch') return; const q = cbCellAt(e.clientX, e.clientY); if (q) { cb.cursor = q; combatDo('confirm'); } });
-// touch: tap a square for the cursor, tap it again to go; a two-finger twist turns the view
-canvas.addEventListener('touchstart', e => {
-  if (!cb.on || paused) return;
-  if (e.touches.length === 2) { const [a, b] = e.touches; cb.twist = Math.atan2(b.clientY - a.clientY, b.clientX - a.clientX); return; }
-  const t = e.changedTouches[0], q = cbCellAt(t.clientX, t.clientY); if (!q) return;
-  if (cb.tapAt && cb.tapAt.cx === q.cx && cb.tapAt.cy === q.cy && cb.cursor.cx === q.cx && cb.cursor.cy === q.cy) { combatDo('confirm'); cb.tapAt = null; }
-  else { cb.cursor = q; cb.tapAt = q; }
-}, { passive: true });
-canvas.addEventListener('touchmove', e => { if (!cb.on || e.touches.length !== 2 || cb.twist === undefined) return; const [a, b] = e.touches, t = Math.atan2(b.clientY - a.clientY, b.clientX - a.clientX), d = Math.atan2(Math.sin(t - cb.twist), Math.cos(t - cb.twist)); if (Math.abs(d) > .5) { combatDo(d > 0 ? 'turn-right' : 'turn-left'); cb.twist = t; } }, { passive: true });
-canvas.addEventListener('touchend', e => { if (e.touches.length < 2) cb.twist = undefined; }, { passive: true });
-$('cbTools').addEventListener('click', e => { const b = e.target.closest('[data-cbact]'); if (b) combatDo(b.dataset.cbact); });
-// the pad in a fight: the stick moves the cursor (repeating), the buttons as CB_PAD
-const cbPadNav = { t: 0, dir: '' };
-function combatPad(dt, edges, ax) {
-  const x = ax(0), y = ax(1), dir = Math.abs(x) > .5 || Math.abs(y) > .5 ? `${Math.round(x)},${Math.round(-y)}` : '';
-  if (dir && dir !== cbPadNav.dir) { cbPadNav.t = .35; const [dx, dy] = dir.split(',').map(Number); cbMoveCursor(dx, dy); }
-  else if (dir) { cbPadNav.t -= dt; if (cbPadNav.t <= 0) { cbPadNav.t = .12; const [dx, dy] = dir.split(',').map(Number); cbMoveCursor(dx, dy); } }
-  cbPadNav.dir = dir;
-  for (const name of edges) { if (name === 'MENU') { pressKey('Escape'); continue; } const a = CB_PAD[name]; if (a) combatDo(a); }
 }
 // the commlink's hum over the cable: a tick that comes faster as the signal rises
 let cableTickT = 0;
@@ -7179,631 +6358,20 @@ function updateScene(dt) {
   else { waveSeen = false; waveU = null; }
 }
 // ===========================================================================
-// CONSOLES — a terminal inside a building opens a challenge here. The answer goes to the sim, which
-// alone decides whether it is right (offline it is the same code in this tab).
-// ===========================================================================
-let consoleUI = null;   // { id, puzzle, rot[], sel, awaiting }
-const CON_TILE = 64, CON_DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
-const CONSOLE_TEXT = {
-  relay: ['MUNICIPAL RELAY · CABINET 4', 'Turn the couplers (click or Space) until the feed on the left reaches the output on the right.'],
-  continuity: ['RESIDENTIAL FEEDER · STREET CABINET', 'Click two terminals to test between them: a beep means every link between them is whole. Then click the open link to replace it.'],
-  resistance: ['COMMERCIAL FEEDER · STREET CABINET', 'Click a breaker on each shop\'s row (or arrows and 1 to 3) until no breaker is over its rating. Amps = 240 V ÷ the load\'s resistance.'],
-  load: ['REGIONAL SUBSTATION · SWITCHGEAR', 'Move every feeder off the EXPORT line onto the town\'s two transformers (click, or arrows and 1 to 3) without taking either over its rating.'],
-  short: ['CITY HALL · FENCE CABINET', 'Pick a point on the fence\'s run (↑ ↓ or click) to read the resistance to it, then SHORT HERE (Enter). Amps = 240 V ÷ the resistance. Trip the fence\'s breaker, not the civic one.'],
-  splice: ['TELEPHONE EXCHANGE · SPLICE TRAY', 'Pick a near strand (↑ ↓), give it the far strand of its own colour (◀ ▶), then Enter: line the cores up on the splicer (arrows) and FUSE (Enter). Every splice under 0.07 dB.'],
-  'far-splice': ['FAR EXCHANGE · THE FAR END', 'Splice the cable from Port Meridian to the far pigtails: every strand to its own colour (find it in the far tube by place), lined up under 0.07 dB. Then put the far receiver (RX) on the strand your transmitter in Port Meridian lights, and bring the link up.'],
-  budget: ['TELEPHONE EXCHANGE · OPTICS', 'Pick the optic (◀ ▶) whose launch power minus the loss lands inside the far receiver\'s window, with Baud\'s 3 dB over its sensitivity. Put TX on the strand the far tag names (look its place up in the far tube). Then SEND LIGHT.'],
-  address: ['TELEPHONE EXCHANGE · TERMINAL', 'Give each site a subnet that holds its hosts (two addresses in every subnet aren\'t usable), starting on a multiple of its own size, clear of the city\'s range and of each other; the link is a /30. Each gateway is its subnet\'s first usable address. Type, or pick (↑ ↓, then → or Tab); Enter runs. commit when done.'],
-  induction: ['PLANT TRANSFORMER · TAP CHANGER', 'Set each winding\'s tap (◀ ▶) to the turns its load needs: a winding\'s volts = the primary\'s volts per turn × its turns. Change taps only with the core open, then close it. Never touch the primary.']
-};
-function openConsole(m) {
-  if (consoleUI) return;
-  if (m.id === 'continuity' || m.id === 'resistance' || m.id === 'load' || m.id === 'induction' || m.id === 'short' || m.id === 'splice' || m.id === 'budget' || m.id === 'far-splice' || m.id === 'address') return openLessonPanel(m);
-  if (m.id !== 'relay') return;
-  consoleHead('relay');
-  const puzzle = createRelayPuzzle(m.seed, m.key);
-  consoleUI = { id: m.id, puzzle, rot: puzzle.tiles.map(t => t.rotation), sel: puzzle.start[1] * puzzle.size + 1, awaiting: false };
-  keys = Object.create(null); dragging = false;
-  $('consoleOverlay').classList.remove('hidden'); if (document.pointerLockElement) document.exitPointerLock?.();
-  drawConsole();
-}
-function consoleHead(id) { const T = CONSOLE_TEXT[id]; $('consoleOverlay').querySelector('.consolehead b').textContent = T[0]; $('consoleSub').textContent = T[1]; $('consoleOverlay').setAttribute('aria-label', T[0]); }
-// (v21.33) the lesson panels. Continuity: 8 terminals and the 7 links between them, one open; you pick two terminals
-// to test (`pick`), and a link to replace. Resistance: each shop's load on one of three breakers.
-function openLessonPanel(m) {
-  consoleHead(m.id);
-  const C = consoleUI = { id: m.id, awaiting: false, sel: 0 };
-  if (m.id === 'continuity') { C.puzzle = continuityPuzzle(m.seed); C.pick = -1; C.log = []; }
-  else if (m.id === 'far-splice') { C.puzzle = farSplicePuzzle(m.seed); C.pair = Array(SPLICE_N).fill(-1); C.adj = Array.from({ length: SPLICE_N }, () => [0, 0]); C.loss = Array(SPLICE_N).fill(null); C.mode = 'rows'; C.stage = 'tray'; C.rx = 0; }   // (v22.7)
-  else if (m.id === 'splice') { C.puzzle = splicePuzzle(m.seed, m.id); C.pair = Array(SPLICE_N).fill(-1); C.adj = Array.from({ length: SPLICE_N }, () => [0, 0]); C.loss = Array(SPLICE_N).fill(null); C.mode = 'rows'; }   // (v22.5)
-  else if (m.id === 'address') { C.puzzle = addressPuzzle(m.seed); const N = nextCity(); C.term = createTerminal(C.puzzle, N && N.name ? { farcell: `${titleCase(N.name).toUpperCase()} CELL` } : {}); }   // (v22.8) the terminal
-  else if (m.id === 'budget') { C.puzzle = budgetPuzzle(m.seed, m.id); C.optic = 0; C.tx = 0; C.sel = 0; }   // (v22.6) sel 0 the optic, 1 TX, 2 SEND
-  else if (m.id === 'short') { C.puzzle = shortPuzzle(m.seed, m.id); C.sel = 0; C.read = new Set([0]); C.glow = -1; }   // (v22.3)
-  else if (m.id === 'induction') { C.puzzle = inductionPuzzle(m.seed, m.id); C.taps = C.puzzle.start.slice(); C.core = 0; C.sel = 1; }   // (v22.2) sel 0 the core, 1..3 the windings
-  else { C.puzzle = loadPuzzle(m.seed, m.id); C.assign = C.puzzle.start.slice(); }
-  keys = Object.create(null); dragging = false;
-  $('consoleOverlay').classList.remove('hidden'); if (document.pointerLockElement) document.exitPointerLock?.();
-  drawConsole();
-}
-const CT_X = i => 28 + i * 56, CT_Y = 150;   // continuity: terminal i's place on the canvas
-function lessonAct(i) {   // continuity: items alternate terminal (even) and link (odd); resistance: i = load * 3 + breaker
-  const C = consoleUI; if (!C || C.awaiting || C.done) return;
-  C.fault = null;
-  if (C.id === 'induction') { inductionAct(i); return; }
-  if (C.id === 'splice' || (C.id === 'far-splice' && C.stage === 'tray')) { spliceAct(i); return; }
-  if (C.id === 'far-splice') {   // (v22.7) the patch: i: 'rx' (the other strand), 'link', 'tray' (back)
-    if (i === 'tray') { C.stage = 'tray'; C.mode = 'rows'; sfx.blip(); }
-    else if (i === 'rx') { C.rx = 1 - C.rx; C.fault = null; sfx.beep(false); }
-    else if (i === 'link') { C.awaiting = true; sfx.blip(); sendAction({ t: 'console', id: C.id, rot: [...C.pair.flatMap((f, j) => [f, C.adj[j][0], C.adj[j][1]]), C.rx] }); }
-    drawConsole(); return;
-  }
-  if (C.id === 'budget') {   // (v22.6) i: ['optic' | 'tx', ±1], 'send'
-    if (i === 'send') { C.sel = 2; C.awaiting = true; sfx.blip(); sendAction({ t: 'console', id: C.id, rot: [C.optic, C.tx] }); }
-    else if (i[0] === 'optic') { C.sel = 0; C.optic = (C.optic + i[1] + 3) % 3; sfx.beep(false); }
-    else { C.sel = 1; C.tx = 1 - C.tx; sfx.beep(false); }
-    drawConsole(); return;
-  }
-  if (C.id === 'short') {   // i: a point to read, or 'short'
-    if (i === 'short') { C.awaiting = true; C.tried = C.sel; sfx.blip(); sendAction({ t: 'console', id: C.id, rot: [C.sel] }); }
-    else { C.sel = i; C.read.add(i); C.glow = -1; sfx.beep(false); }
-    drawConsole(); return;
-  }
-  if (C.id === 'continuity') {
-    if (i % 2 === 0) {
-      const t = i / 2;
-      if (C.pick < 0 || C.pick === t) { C.pick = C.pick === t ? -1 : t; sfx.blip(); }
-      else { const a = Math.min(C.pick, t), b = Math.max(C.pick, t), ok = probeContinuity(C.puzzle, a, b); C.log.unshift({ a, b, ok }); C.log.length = Math.min(C.log.length, 6); C.pick = -1; sfx.beep(ok); }
-    } else { C.awaiting = true; C.tried = (i - 1) / 2; sendAction({ t: 'console', id: C.id, rot: [(i - 1) / 2] }); }
-  } else {
-    const L = Math.floor(i / 3), b = i % 3; C.assign[L] = b; C.sel = i; sfx.beep(false);
-    if (loadCheck(C.puzzle, C.assign)) { C.awaiting = true; sendAction({ t: 'console', id: C.id, rot: C.assign.slice() }); }
-  }
-  drawConsole();
-}
-// (v22.2) the tap changer. i: 'core' (open or close it), 'primary' (touching the live side), or [winding, ±1]
-function inductionAct(i) {
-  const C = consoleUI, P = C.puzzle;
-  const flash = why => { C.flash = performance.now(); C.fault = why; C.core = 0; C.taps = P.start.slice(); sfx.smash(.7); drawConsole(); setTimeout(drawConsole, 260); };
-  if (i === 'primary') return flash('ARC FLASH · The primary is live. You never touch it. The panel is reset.');
-  if (i === 'core') { C.core = C.core ? 0 : 1; sfx.knock(.8, C.core ? 1.2 : .8); }
-  else { const [w, d] = i; if (C.core) return flash('ARC FLASH · A tap changed under load. Open the core first. The panel is reset.'); C.taps[w] = clamp(C.taps[w] + d, 0, TAPS.length - 1); sfx.blip(); }
-  if (C.core && C.taps.every((t, k) => windingVolts(P, t, 1) === P.loads[k].volts)) { C.awaiting = true; sendAction({ t: 'console', id: C.id, rot: [...C.taps, 1] }); }
-  drawConsole();
-}
-// (v22.5) the splice tray. i: ['row', k], ['strand', ±1], 'splicer', ['x' | 'y', ±1], 'fuse'
-function spliceAct(i) {
-  const C = consoleUI, P = C.puzzle, k = C.sel, [kind, d] = Array.isArray(i) ? i : [i, 0];
-  if (kind === 'row') { C.sel = d; C.mode = 'rows'; sfx.blip(); }
-  else if (kind === 'strand') { C.pair[k] = ((C.pair[k] < 0 ? (d > 0 ? -1 : 0) : C.pair[k]) + d + P.far.length) % P.far.length; C.loss[k] = null; C.mode = 'rows'; sfx.beep(false); }
-  else if (kind === 'splicer') { if (C.pair[k] < 0) { C.fault = 'Pick the far strand first (◀ ▶).'; } else { C.mode = 'align'; sfx.blip(); } }
-  else if (kind === 'x' || kind === 'y') { if (C.pair[k] >= 0) { const a = C.adj[k], j = kind === 'x' ? 0 : 1; a[j] = clamp(a[j] + d, -SPLICE_REACH, SPLICE_REACH); C.loss[k] = null; C.mode = 'align'; sfx.blip(); } }
-  else if (kind === 'fuse') {
-    if (C.pair[k] < 0) { C.fault = 'Pick the far strand first (◀ ▶).'; drawConsole(); return; }
-    const near = FIBER_COLOURS[k][0], far = FIBER_COLOURS[P.far[C.pair[k]]][0];
-    if (P.far[C.pair[k]] !== k) { C.fault = `BAUD: "That's ${far} on ${near}. Read the colours."`; C.mode = 'rows'; sfx.smash(.4); drawConsole(); return; }   // (back to the strands: the arrows pick again)
-    const L = spliceLoss(P, k, C.adj[k][0], C.adj[k][1]); C.loss[k] = L; sfx.knock(.8, 1.4);
-    if (L > P.limit) { C.fault = `${(L / 100).toFixed(2)} dB · over Baud's 0.07. Line the cores up and fuse again.`; drawConsole(); return; }
-    C.mode = 'rows'; const next = C.loss.findIndex((x, j) => x === null || x > P.limit || C.pair[j] < 0 || P.far[C.pair[j]] !== j); if (next >= 0) C.sel = next;
-    if (C.loss.every((x, j) => x !== null && x <= P.limit && C.pair[j] >= 0 && P.far[C.pair[j]] === j)) {
-      if (C.id === 'far-splice') { C.stage = 'patch'; sfx.blip(); }   // (v22.7) spliced: on to the patch
-      else { C.awaiting = true; sendAction({ t: 'console', id: C.id, rot: C.pair.flatMap((f, j) => [f, C.adj[j][0], C.adj[j][1]]) }); }
-    }
-  }
-  drawConsole();
-}
-// (v22.8) the terminal: 'sel' ±1, 'take' (the picked suggestion, or i), 'back' (a token), 'enter' (take, or run a
-// whole command), 'run'; typing comes from termKeyDown
-function termAct(kind, i) {
-  const C = consoleUI; if (!C || !C.term || C.awaiting || C.done) return;
-  const T = C.term, L = termSuggest(T);
-  if (kind === 'sel') { if (L.length) T.sel = (T.sel + i + L.length) % L.length; }
-  else if (kind === 'take') { if (termAccept(T, i ?? T.sel)) sfx.blip(); }
-  else if (kind === 'back') termBack(T);
-  else if (kind === 'enter' || kind === 'run') {
-    const { part } = termTokens(T.line), exact = L.some(s => s.tok.toLowerCase() === part.toLowerCase());
-    if (kind === 'enter' && L.length && (!termComplete(T) || (part && !exact))) { termAccept(T); sfx.blip(); }
-    else {
-      const r = termRun(T);
-      if (r && r.exit) { closeConsole(); return; }
-      if (r && r.send) { C.awaiting = true; C.fault = null; sfx.blip(); sendAction({ t: 'console', id: C.id, rot: r.send }); }
-      else sfx.beep(false);
-    }
-  }
-  drawConsole();
-}
-function termKeyDown(e) {
-  const k = e.key;
-  if (k === 'Escape') { closeConsole(); return; }
-  if (k === 'ArrowUp' || k === 'ArrowDown') termAct('sel', k === 'ArrowUp' ? -1 : 1);
-  else if (k === 'Tab' || k === 'ArrowRight') termAct('take');
-  else if (k === 'Enter') termAct('enter');
-  else if (k === 'Backspace') { const C = consoleUI; if (C.awaiting || C.done) return; termErase(C.term); drawConsole(); }
-  else if (k.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) { const C = consoleUI; if (C.awaiting || C.done) return; termType(C.term, k); drawConsole(); }
-}
-function lessonKey(code) {
-  const C = consoleUI;
-  if (C.id === 'address') {   // (v22.8) the pad's route (D-pad, A): ↑ ↓ pick, → take, ← a token back, A: take or run
-    if (code === 'ArrowUp' || code === 'ArrowDown') termAct('sel', code === 'ArrowUp' ? -1 : 1);
-    else if (code === 'ArrowRight') termAct('take'); else if (code === 'ArrowLeft') termAct('back');
-    else if (code === 'Space' || code === 'Enter') termAct('enter');
-    return;
-  }
-  if (C.id === 'budget') {   // (v22.6) ↑ ↓ the row, ◀ ▶ change it, Enter: the next row, or SEND LIGHT
-    const L = code === 'ArrowLeft' || code === 'KeyA', R = code === 'ArrowRight' || code === 'KeyD';
-    if (code === 'ArrowUp' || code === 'KeyW') C.sel = Math.max(0, C.sel - 1); else if (code === 'ArrowDown' || code === 'KeyS') C.sel = Math.min(2, C.sel + 1);
-    else if ((L || R) && C.sel < 2) { lessonAct([C.sel ? 'tx' : 'optic', R ? 1 : -1]); return; }
-    else if (code === 'Space' || code === 'Enter') { if (C.sel === 2) lessonAct('send'); else C.sel++; }
-    else return;
-    drawConsole(); return;
-  }
-  if (C.id === 'far-splice' && C.stage === 'patch') {   // (v22.7) ◀ ▶ the RX strand, Enter: LINK UP, Backspace: back to the tray
-    if (code === 'ArrowLeft' || code === 'KeyA' || code === 'ArrowRight' || code === 'KeyD' || code === 'ArrowUp' || code === 'KeyW' || code === 'ArrowDown' || code === 'KeyS') lessonAct('rx');
-    else if (code === 'Space' || code === 'Enter') lessonAct('link'); else if (code === 'Backspace') lessonAct('tray');
-    return;
-  }
-  if (C.id === 'splice' || C.id === 'far-splice') {   // (v22.5) rows: ↑ ↓ a strand, ◀ ▶ its partner, Enter the splicer; the splicer: arrows move the core, Enter fuses
-    const L = code === 'ArrowLeft' || code === 'KeyA', R = code === 'ArrowRight' || code === 'KeyD', U = code === 'ArrowUp' || code === 'KeyW', D = code === 'ArrowDown' || code === 'KeyS', go = code === 'Space' || code === 'Enter';
-    if (C.mode === 'align') { if (L || R) lessonAct(['x', R ? 1 : -1]); else if (U || D) lessonAct(['y', D ? 1 : -1]); else if (go) lessonAct('fuse'); return; }
-    if (U || D) lessonAct(['row', clamp(C.sel + (D ? 1 : -1), 0, SPLICE_N - 1)]); else if (L || R) lessonAct(['strand', R ? 1 : -1]); else if (go) lessonAct('splicer');
-    return;
-  }
-  if (C.id === 'short') {
-    const n = C.puzzle.points.length;
-    if (code === 'ArrowUp' || code === 'KeyW') lessonAct(Math.max(0, C.sel - 1)); else if (code === 'ArrowDown' || code === 'KeyS') lessonAct(Math.min(n - 1, C.sel + 1));
-    else if (code === 'Space' || code === 'Enter') lessonAct('short');
-    return;
-  }
-  if (C.id === 'induction') {
-    if (code === 'ArrowUp' || code === 'KeyW') C.sel = Math.max(0, C.sel - 1); else if (code === 'ArrowDown' || code === 'KeyS') C.sel = Math.min(3, C.sel + 1);
-    else if ((code === 'ArrowLeft' || code === 'KeyA' || code === 'ArrowRight' || code === 'KeyD') && C.sel > 0) { lessonAct([C.sel - 1, code === 'ArrowLeft' || code === 'KeyA' ? -1 : 1]); return; }
-    else if ((code === 'Space' || code === 'Enter') && C.sel === 0) { lessonAct('core'); return; } else return;
-    drawConsole(); return;
-  }
-  if (C.id === 'continuity') {
-    if (code === 'ArrowLeft' || code === 'KeyA') C.sel = Math.max(0, C.sel - 1); else if (code === 'ArrowRight' || code === 'KeyD') C.sel = Math.min(TERMINALS * 2 - 2, C.sel + 1);
-    else if (code === 'Space' || code === 'Enter') { lessonAct(C.sel); return; } else return;
-  } else {
-    const n = C.puzzle.loads.length; let L = Math.floor(C.sel / 3), b = C.sel % 3;
-    if (code === 'ArrowUp' || code === 'KeyW') L = Math.max(0, L - 1); else if (code === 'ArrowDown' || code === 'KeyS') L = Math.min(n - 1, L + 1);
-    else if (code === 'ArrowLeft' || code === 'KeyA') b = Math.max(0, b - 1); else if (code === 'ArrowRight' || code === 'KeyD') b = Math.min(2, b + 1);
-    else if (/^Digit[1-3]$/.test(code)) { lessonAct(L * 3 + (+code.slice(5) - 1)); return; }
-    else if (code === 'Space' || code === 'Enter') { lessonAct(L * 3 + b); return; } else return;
-    C.sel = L * 3 + b;
-  }
-  drawConsole();
-}
-// (v22.2) the tap changer's layout, shared by the drawing and the pointer
-const IND = { prim: { x: 24, y: 14, w: 400, h: 62 }, core: { x: 144, y: 92, w: 160, h: 34 }, rowY: i => 168 + i * 86, left: 196, right: 300 };
-function drawInductionPanel(g, cv) {
-  const C = consoleUI, P = C.puzzle, I = IND;
-  // the primary: live, hazard-striped, touch it and it flashes
-  g.save(); g.beginPath(); g.rect(I.prim.x, I.prim.y, I.prim.w, I.prim.h); g.clip();
-  for (let x = -60; x < 460; x += 22) { g.fillStyle = (x / 22) % 2 ? '#2a0c22' : '#3d1030'; g.beginPath(); g.moveTo(x, I.prim.y + I.prim.h); g.lineTo(x + 22, I.prim.y + I.prim.h); g.lineTo(x + 44, I.prim.y); g.lineTo(x + 22, I.prim.y); g.fill(); }
-  g.restore(); g.strokeStyle = '#ff2bd6'; g.lineWidth = 2; g.strokeRect(I.prim.x, I.prim.y, I.prim.w, I.prim.h);
-  g.fillStyle = '#ff9be8'; g.fillText(`PRIMARY · LIVE · ${P.v1} V · ${P.n1} TURNS`, 224, I.prim.y + 22); g.fillStyle = '#c47ab4'; g.font = '600 12px ui-monospace, monospace'; g.fillText('DO NOT TOUCH', 224, I.prim.y + 44); g.font = '600 15px ui-monospace, monospace';
-  // the core
-  const cs = C.sel === 0; g.fillStyle = C.core ? '#19f3ff' : '#0d1020'; g.strokeStyle = cs ? '#ff2bd6' : '#19f3ff'; g.lineWidth = cs ? 3 : 1.5;
-  g.beginPath(); g.roundRect(I.core.x, I.core.y, I.core.w, I.core.h, 6); g.fill(); g.stroke();
-  g.fillStyle = C.core ? '#04050c' : '#e6fdff'; g.fillText(C.core ? 'CORE · CLOSED' : 'CORE · OPEN', I.core.x + I.core.w / 2, I.core.y + I.core.h / 2 + 1);
-  // the windings
-  P.loads.forEach((L, i) => {
-    const y = I.rowY(i), sel = C.sel === i + 1, v = windingVolts(P, C.taps[i], C.core), good = C.core && v === L.volts;
-    g.textAlign = 'left'; g.font = '600 13px ui-monospace, monospace'; g.fillStyle = '#e6fdff'; g.fillText(L.name, 12, y - 10); g.fillStyle = '#7f8db8'; g.fillText(`NEEDS ${L.volts} V`, 12, y + 10);
-    g.textAlign = 'center'; g.font = '600 15px ui-monospace, monospace';
-    g.strokeStyle = sel ? '#ff2bd6' : 'rgba(25,243,255,.3)'; g.lineWidth = sel ? 3 : 1.5; g.fillStyle = '#0d1020';
-    g.beginPath(); g.roundRect(I.left - 24, y - 20, I.right - I.left + 48, 40, 6); g.fill(); g.stroke();
-    g.fillStyle = C.core ? '#4a5a80' : '#19f3ff'; g.fillText('◀', I.left - 8, y + 1); g.fillText('▶', I.right + 8, y + 1);
-    g.fillStyle = '#e6fdff'; g.fillText(`${TAPS[C.taps[i]]} TURNS`, (I.left + I.right) / 2, y + 1);
-    g.fillStyle = good ? '#39ff9c' : C.core ? '#ffb23e' : '#4a5a80'; g.fillText(C.core ? `${Math.round(v)} V` : '— V', 392, y + 1);
-  });
-  if (C.flash && performance.now() - C.flash < 240) { g.fillStyle = 'rgba(255,240,255,.85)'; g.fillRect(0, 0, cv.width, cv.height); }
-}
-// (v22.7) the far end's patch: the near TX strand (2.2's answer), the far transceiver's RX and TX, the light meter
-const FPATCH = { rxY: 214, link: { x: 124, y: 380, w: 200, h: 46 } };
-function drawFarPatch(g, cv) {
-  const C = consoleUI, P = C.puzzle, I = FPATCH, col = k => FIBER_COLOURS[k];
-  g.font = '600 12px ui-monospace, monospace'; g.fillStyle = '#39ff9c'; g.fillText('SIX STRANDS SPLICED UNDER 0.07 dB · BACKSPACE: THE TRAY', 224, 18);
-  // Port Meridian on the left, the far transceiver on the right, the working pair between
-  const box = (x, y, w, h, t, c) => { g.fillStyle = '#0d1020'; g.strokeStyle = c; g.lineWidth = 1.5; g.beginPath(); g.roundRect(x, y, w, h, 6); g.fill(); g.stroke(); g.fillStyle = c; g.fillText(t, x + w / 2, y + 14); };
-  box(14, 44, 120, 110, 'PORT MERIDIAN', '#7f8db8'); box(314, 44, 120, 110, 'FAR TRANSCEIVER', '#19f3ff');
-  g.font = '600 12px ui-monospace, monospace';
-  const near = [P.nearTx, 1 - P.nearTx], rxOn = C.rx, line = (y, k) => { g.strokeStyle = col(k)[1]; g.lineWidth = 5; g.beginPath(); g.moveTo(134, y); g.lineTo(314, y); g.stroke(); };
-  line(84, 0); line(124, 1); g.fillStyle = '#9fb2c8'; g.fillText('BLUE', 224, 74); g.fillText('ORANGE', 224, 114);
-  g.textAlign = 'left'; g.fillStyle = '#e6fdff';
-  g.fillText(near[0] === 0 ? 'TX →' : 'RX ←', 26, 84 + 1); g.fillText(near[0] === 1 ? 'TX →' : 'RX ←', 26, 124 + 1);
-  g.textAlign = 'right'; g.fillStyle = '#19f3ff'; g.fillText(rxOn === 0 ? '→ RX' : 'TX ←', 422, 84 + 1); g.fillText(rxOn === 1 ? '→ RX' : 'TX ←', 422, 124 + 1); g.textAlign = 'center';
-  g.fillStyle = '#7f8db8'; g.font = '600 11px ui-monospace, monospace'; g.fillText(`IN PORT MERIDIAN, TX IS ON ${col(P.nearTx)[0]} (LESSON 2.2)`, 224, 172);
-  // the choice
-  const y = I.rxY, sel = !C.done; g.strokeStyle = sel ? '#ff2bd6' : 'rgba(25,243,255,.3)'; g.lineWidth = sel ? 3 : 1.5; g.fillStyle = '#0d1020'; g.beginPath(); g.roundRect(26, y - 20, 396, 40, 6); g.fill(); g.stroke();
-  g.font = '600 13px ui-monospace, monospace'; g.fillStyle = '#19f3ff'; g.fillText('◀', 44, y + 1); g.fillText('▶', 404, y + 1); g.fillStyle = '#e6fdff'; g.fillText(`FAR RX ON ${col(C.rx)[0]} · FAR TX ON ${col(1 - C.rx)[0]}`, 224, y + 1);
-  // the meter: nothing until the link is up; then what arrives, and a second carrier on the lit pair
-  box(26, 252, 396, 104, 'LIGHT METER · FAR RX', '#8ab4ff');
-  const dbm = v => `${v < 0 ? '−' : '+'}${(Math.abs(v) / 100).toFixed(1)} dBm`;
-  g.font = '700 22px ui-monospace, monospace';
-  if (C.done) {
-    g.fillStyle = '#39ff9c'; g.fillText(`${dbm(P.arrive)}  LINK UP`, 224, 292);
-    g.font = '600 12px ui-monospace, monospace'; g.fillStyle = (nowS() % 1) < .6 ? '#ff6a8a' : '#7a3346'; g.fillText(`2ND CARRIER ${dbm(P.second)} · THE LIT PAIR · NOT OURS`, 224, 326);
-  } else { g.fillStyle = '#4a5a80'; g.fillText('— NO LIGHT —', 224, 300); }
-  const B = I.link; g.fillStyle = C.awaiting || C.done ? '#2a3350' : '#19f3ff'; g.beginPath(); g.roundRect(B.x, B.y, B.w, B.h, 8); g.fill();
-  g.fillStyle = '#04050c'; g.font = '700 15px ui-monospace, monospace'; g.fillText('LINK UP', B.x + B.w / 2, B.y + B.h / 2 + 1);
-}
-// (v22.6) the optics page: the loss as a sum, the far receiver, the optic, the far tube and its tag, TX and RX
-const BUD = { opticY: 232, tubeY: 290, txY: 344, send: { x: 124, y: 386, w: 200, h: 44 }, l: 60, r: 388 };
-const dbm = v => `${v < 0 ? '−' : '+'}${(Math.abs(v) / 100).toFixed(1)} dBm`, dB = v => `${(v / 100).toFixed(2)} dB`;
-function drawBudgetPanel(g, cv) {
-  const C = consoleUI, P = C.puzzle, L = P.loss, I = BUD, row = (y, a, b, c, col = '#e6fdff') => { g.textAlign = 'left'; g.fillStyle = '#7f8db8'; g.fillText(a, 14, y); g.fillStyle = col; g.fillText(b, 130, y); g.textAlign = 'right'; g.fillText(c, 434, y); g.textAlign = 'center'; };
-  g.font = '600 12px ui-monospace, monospace'; g.fillStyle = '#19f3ff'; g.fillText(`PORT MERIDIAN → ${String(P.next || 'THE NEXT CITY').toUpperCase()} · ${L.km.toFixed(1)} KM OF FIBER`, 224, 18);
-  row(46, 'FIBER', `${L.km.toFixed(1)} km × 0.35 dB/km`, dB(L.fiber)); row(66, 'SPLICES', `${L.splices} × 0.10 dB (ends, reel joints)`, dB(L.splice)); row(86, 'CONNECTORS', `2 × 0.50 dB`, dB(L.connector));
-  g.strokeStyle = 'rgba(25,243,255,.3)'; g.beginPath(); g.moveTo(14, 98); g.lineTo(434, 98); g.stroke(); row(112, 'TOTAL LOSS', '', dB(L.total), '#ffb23e');
-  g.fillStyle = '#0d1020'; g.strokeStyle = '#8ab4ff'; g.lineWidth = 1.5; g.beginPath(); g.roundRect(14, 132, 420, 62, 6); g.fill(); g.stroke();
-  g.fillStyle = '#8ab4ff'; g.fillText(`FAR RECEIVER · SENSITIVITY ${dbm(P.sens)} · OVERLOAD ${dbm(P.over)}`, 224, 152);
-  g.fillStyle = '#9fb2c8'; g.fillText(`BAUD: AT LEAST ${dbm(P.sens + P.margin)} MUST ARRIVE (3 dB TO SPARE)`, 224, 176);
-  const arrows = (y, sel, text, col = '#e6fdff') => { g.strokeStyle = sel ? '#ff2bd6' : 'rgba(25,243,255,.3)'; g.lineWidth = sel ? 3 : 1.5; g.fillStyle = '#0d1020'; g.beginPath(); g.roundRect(I.l - 34, y - 20, I.r - I.l + 68, 40, 6); g.fill(); g.stroke(); g.fillStyle = sel ? '#19f3ff' : '#4a5a80'; g.fillText('◀', I.l - 18, y + 1); g.fillText('▶', I.r + 18, y + 1); g.fillStyle = col; g.fillText(text, 224, y + 1); };
-  g.font = '600 13px ui-monospace, monospace';
-  arrows(I.opticY, C.sel === 0, `${P.optics[C.optic]} · LAUNCH ${dbm(P.launch[C.optic])}`);
-  g.font = '600 10px ui-monospace, monospace'; g.fillStyle = '#7f8db8'; g.textAlign = 'left'; g.fillText(`FAR TUBE, BY PLACE · THE FAR TAG SAYS: RX ON #${P.rxPlace}`, 14, I.tubeY - 20); g.textAlign = 'center';
-  P.far.forEach((c, k) => { const x = 14 + k * 36; g.fillStyle = FIBER_COLOURS[c][1]; g.fillRect(x, I.tubeY - 8, 30, 14); g.strokeStyle = k + 1 === P.rxPlace ? '#ff2bd6' : '#5a6788'; g.lineWidth = k + 1 === P.rxPlace ? 2 : 1; g.strokeRect(x + .5, I.tubeY - 7.5, 29, 13); g.fillStyle = '#9fb2c8'; g.fillText(String(k + 1), x + 15, I.tubeY + 16); });
-  g.font = '600 13px ui-monospace, monospace';
-  arrows(I.txY, C.sel === 1, `TX → ${FIBER_COLOURS[C.tx][0]} · RX → ${FIBER_COLOURS[1 - C.tx][0]}`);
-  const S = I.send, on = C.sel === 2; g.fillStyle = on ? '#19f3ff' : '#123a48'; g.strokeStyle = '#19f3ff'; g.lineWidth = 1.5; g.beginPath(); g.roundRect(S.x, S.y, S.w, S.h, 8); g.fill(); g.stroke();
-  g.fillStyle = on ? '#04050c' : '#e6fdff'; g.font = '700 15px ui-monospace, monospace'; g.fillText('SEND LIGHT', S.x + S.w / 2, S.y + S.h / 2 + 1);
-}
-// (v22.5) the splice tray's layout, shared by the drawing and the pointer
-const SPL = { rowY: i => 56 + i * 36, chip: 22, nearX: 14, lArrow: 150, farX: 166, rArrow: 268, lossX: 360, tubeY: 284, pane: [{ x: 14, y: 322, w: 136, h: 112 }, { x: 160, y: 322, w: 136, h: 112 }], fuse: { x: 312, y: 352, w: 122, h: 52 } };
-function drawSplicePanel(g, cv) {
-  const C = consoleUI, P = C.puzzle, I = SPL, chip = (x, y, c) => { g.fillStyle = FIBER_COLOURS[c][1]; g.strokeStyle = '#5a6788'; g.lineWidth = 1; g.beginPath(); g.roundRect(x, y - 11, 22, 22, 4); g.fill(); g.stroke(); g.fillStyle = '#e6fdff'; g.textAlign = 'left'; g.fillText(FIBER_COLOURS[c][0], x + 30, y + 1); g.textAlign = 'center'; };
-  g.font = '600 12px ui-monospace, monospace'; g.fillStyle = '#7f8db8'; g.textAlign = 'left';
-  const far = C.id === 'far-splice'; g.fillText(far ? 'CABLE IN' : 'NEAR END', I.nearX, 22); g.fillText(far ? 'FAR PIGTAILS' : 'FAR SIDE (RE-TERMINATED)', I.farX, 22); g.textAlign = 'center'; g.fillText('LOSS', I.lossX, 22);
-  g.font = '600 13px ui-monospace, monospace';
-  for (let i = 0; i < SPLICE_N; i++) {
-    const y = I.rowY(i), sel = C.sel === i, f = C.pair[i], L = C.loss[i], good = L !== null && L <= P.limit && f >= 0 && P.far[f] === i;
-    if (sel) { g.strokeStyle = C.mode === 'align' ? '#19f3ff' : '#ff2bd6'; g.lineWidth = 2; g.beginPath(); g.roundRect(6, y - 16, 436, 32, 6); g.stroke(); }
-    chip(I.nearX, y, i);
-    g.fillStyle = sel ? '#19f3ff' : '#4a5a80'; g.fillText('◀', I.lArrow, y + 1); g.fillText('▶', I.rArrow + 40, y + 1);
-    if (f >= 0) { chip(I.farX, y, P.far[f]); g.fillStyle = '#7f8db8'; g.textAlign = 'left'; g.fillText(`#${f + 1}`, I.rArrow, y + 1); g.textAlign = 'center'; }
-    else { g.fillStyle = '#4a5a80'; g.fillText('— pick —', I.farX + 50, y + 1); }
-    g.fillStyle = good ? '#39ff9c' : L !== null ? '#ffb23e' : '#4a5a80'; g.fillText(L !== null ? `${(L / 100).toFixed(2)} dB` : '—', I.lossX, y + 1);
-  }
-  // the far tube as it lies: twelve strands, numbered by place
-  g.font = '600 10px ui-monospace, monospace'; g.fillStyle = '#7f8db8'; g.textAlign = 'left'; g.fillText('FAR TUBE, BY PLACE', 14, I.tubeY - 18); g.textAlign = 'center';
-  P.far.forEach((c, k) => { const x = 14 + k * 36; g.fillStyle = FIBER_COLOURS[c][1]; g.fillRect(x, I.tubeY - 8, 30, 14); g.strokeStyle = '#5a6788'; g.lineWidth = 1; g.strokeRect(x + .5, I.tubeY - 7.5, 29, 13); g.fillStyle = '#9fb2c8'; g.fillText(String(k + 1), x + 15, I.tubeY + 16); });
-  // the splicer's two views of the selected splice: each core's offset, in steps
-  const k = C.sel, a = C.adj[k], e = [P.off[k][0] + a[0], P.off[k][1] + a[1]];
-  I.pane.forEach((Q, j) => {
-    g.fillStyle = '#080a16'; g.strokeStyle = C.mode === 'align' ? '#19f3ff' : 'rgba(25,243,255,.3)'; g.lineWidth = 1.5; g.beginPath(); g.roundRect(Q.x, Q.y, Q.w, Q.h, 6); g.fill(); g.stroke();
-    const cy = Q.y + Q.h / 2 + 6, mx = Q.x + Q.w / 2, off = C.pair[k] >= 0 ? e[j] * 6 : 0;
-    g.fillStyle = '#c9d6e8'; g.fillRect(Q.x + 8, cy - 5, mx - Q.x - 10, 10); g.fillRect(mx + 2, cy - 5 + off, Q.x + Q.w - mx - 10, 10);
-    g.fillStyle = '#ffb23e'; g.fillRect(Q.x + 8, cy - 1, mx - Q.x - 10, 2); g.fillRect(mx + 2, cy - 1 + off, Q.x + Q.w - mx - 10, 2);
-    g.font = '600 11px ui-monospace, monospace'; g.fillStyle = '#7f8db8'; g.fillText(j ? 'Y VIEW · ▲ ▼' : 'X VIEW · ◀ ▶', mx, Q.y + 13);
-  });
-  const F = I.fuse; g.fillStyle = C.pair[k] >= 0 ? '#19f3ff' : '#2a3350'; g.beginPath(); g.roundRect(F.x, F.y, F.w, F.h, 8); g.fill();
-  g.fillStyle = '#04050c'; g.font = '700 15px ui-monospace, monospace'; g.fillText(C.mode === 'align' ? 'FUSE' : 'SPLICER', F.x + F.w / 2, F.y + F.h / 2 + 1);
-  g.font = '600 11px ui-monospace, monospace'; g.fillStyle = '#7f8db8'; g.fillText(`LIMIT ${(P.limit / 100).toFixed(2)} dB`, F.x + F.w / 2, F.y + F.h + 16);
-}
-// (v22.3) the fence's run: the supply and both breakers along the top, the cable's points down the left
-const SHORT_UI = { y: k => 128 + k * 44, x: 52, btn: { x: 288, y: 396, w: 146, h: 40 } };
-function drawShortPanel(g, cv) {
-  const C = consoleUI, P = C.puzzle, I = SHORT_UI;
-  const boxAt = (x, w, title, line, col) => { g.fillStyle = '#0d1020'; g.strokeStyle = col; g.lineWidth = 1.5; g.beginPath(); g.roundRect(x, 12, w, 62, 6); g.fill(); g.stroke(); g.fillStyle = col; g.fillText(title, x + w / 2, 32); g.fillStyle = '#9fb2c8'; g.font = '600 12px ui-monospace, monospace'; g.fillText(line, x + w / 2, 54); g.font = '600 15px ui-monospace, monospace'; };
-  boxAt(8, 132, `SUPPLY ${P.volts} V`, `SOURCE ${P.src.toFixed(2)} Ω`, '#ffb23e');
-  boxAt(150, 140, 'CIVIC BREAKER', `TRIPS OVER ${P.civic} A`, '#ff6a8a');
-  boxAt(300, 140, 'FENCE BREAKER', `TRIPS OVER ${P.fence} A`, '#19f3ff');
-  g.strokeStyle = '#4a3d78'; g.lineWidth = 3; g.beginPath(); g.moveTo(140, 43); g.lineTo(150, 43); g.moveTo(290, 43); g.lineTo(300, 43); g.moveTo(370, 74); g.lineTo(370, 92); g.lineTo(I.x, 92); g.lineTo(I.x, I.y(P.points.length - 1) + 16); g.stroke();
-  g.textAlign = 'left'; g.fillStyle = '#7f8db8'; g.font = '600 11px ui-monospace, monospace'; g.fillText('THE FENCE\'S RUN ↓', I.x + 200, 104); g.font = '600 15px ui-monospace, monospace';
-  P.points.forEach((R, k) => {
-    const y = I.y(k), sel = C.sel === k, glow = C.glow === k;
-    g.fillStyle = '#7f8db8'; g.font = '600 12px ui-monospace, monospace'; g.fillText(`+${P.segs[k].toFixed(2)} Ω`, I.x + 14, y - 20); g.font = '600 15px ui-monospace, monospace';
-    if (sel) { g.fillStyle = 'rgba(255,43,214,.10)'; g.fillRect(I.x - 30, y - 15, 410, 30); }
-    g.fillStyle = glow ? '#ff3b3b' : sel ? '#ff2bd6' : '#0d1020'; g.strokeStyle = sel ? '#ff2bd6' : '#19f3ff'; g.lineWidth = 2;
-    g.beginPath(); g.arc(I.x, y, 9, 0, 7); g.fill(); g.stroke();
-    g.fillStyle = '#e6fdff'; g.fillText(`P${k + 1}`, I.x - 34, y + 1);
-    g.fillStyle = C.read.has(k) ? '#ffd36b' : '#4a5a80'; g.fillText(C.read.has(k) ? `${R.toFixed(2)} Ω TO HERE` : 'tap to read', I.x + 24, y + 1);
-    if (glow) { g.fillStyle = '#ff6a6a'; g.fillText('BAR GLOWS', I.x + 230, y + 1); }
-  });
-  const B = I.btn; g.fillStyle = C.awaiting ? '#4a3d78' : '#ff2bd6'; g.beginPath(); g.roundRect(B.x, B.y, B.w, B.h, 6); g.fill();
-  g.textAlign = 'center'; g.fillStyle = '#04050c'; g.fillText(`SHORT P${C.sel + 1}`, B.x + B.w / 2, B.y + B.h / 2 + 1);
-}
-// (v22.8) the terminal: the block's 256 addresses as four rows of 64, the plan, the output, the line, the suggestions
-const TERM_UI = { barX: 40, barY: 30, cell: 6, rowH: 13, tabY: 100, outY: 196, outN: 7, lineY: 330, sugY: 362, sugH: 17, sugN: 5,
-  back: { x: 336, y: 318, w: 44, h: 24 }, run: { x: 386, y: 318, w: 54, h: 24 } };
-const TERM_COL = { harold: '#ffb23e', exchange: '#19f3ff', farcell: '#c58cff', link: '#ff2bd6' };
-function termWrap(s, n = 60) {   // by words; a word longer than the line is cut
-  const o = []; let l = '';
-  for (const w of s.split(' ')) {
-    if (l && (l + ' ' + w).length > n) { o.push(l); l = ''; }
-    l = l ? l + ' ' + w : w;
-    while (l.length > n) { o.push(l.slice(0, n)); l = l.slice(n); }
-  }
-  o.push(l); return o;
-}
-function drawTerminal(g, cv) {
-  const C = consoleUI, T = C.term, P = T.P, U = TERM_UI, G = '#39ff9c', D = '#1f7a52';
-  g.font = '12px ui-monospace, monospace'; g.textBaseline = 'middle'; g.textAlign = 'left';
-  g.fillStyle = G; g.fillText(`BLOCK ${dotted(P, 0)}/24`, 10, 12);
-  g.fillStyle = '#7f8db8'; g.textAlign = 'right'; g.fillText(`CITY ${dotted(P, P.reserved.start)}/${P.reserved.prefix} · IN USE`, 438, 12); g.textAlign = 'left';
-  const owner = new Array(256).fill(null), clash = new Array(256).fill(false), rs = P.reserved.start, rn = subnetSize(P.reserved.prefix);
-  for (let o = rs; o < rs + rn; o++) owner[o] = 'city';
-  for (const k of ADDR_SITES) { const q = T.plan[k]; if (q.p < 0) continue; for (let o = q.start; o < q.start + subnetSize(q.p); o++) { if (owner[o]) clash[o] = true; owner[o] = k; } }
-  for (let r = 0; r < 4; r++) {
-    const y = U.barY + r * U.rowH; g.fillStyle = D; g.fillText(`.${r * 64}`, 6, y + 5);
-    for (let c = 0; c < 64; c++) {
-      const o = r * 64 + c, w = owner[o];
-      g.fillStyle = clash[o] ? '#ff3b5c' : w === 'city' ? '#4a5068' : w ? TERM_COL[w] : '#0f1a14';
-      g.fillRect(U.barX + c * U.cell, y, U.cell - 1, U.rowH - 3);
-    }
-  }
-  ADDR_SITES.forEach((k, i) => {
-    const y = U.tabY + i * 22, q = T.plan[k], small = q.p > 0 && subnetSize(q.p) - 2 < P.hosts[k];
-    g.fillStyle = TERM_COL[k]; g.fillRect(10, y - 6, 10, 12);
-    g.fillStyle = G; g.fillText(T.names[k].slice(0, 18), 28, y);
-    g.fillStyle = small ? '#ff3b5c' : '#e6fdff'; g.fillText(`${P.hosts[k]} hosts`, 168, y);
-    g.fillStyle = q.p > 0 ? '#e6fdff' : D; g.fillText(q.p > 0 ? `.${q.start}/${q.p}` : 'no subnet', 248, y);
-    g.fillText(q.gw >= 0 ? `gw .${q.gw}` : q.p > 0 ? 'no gw' : '', 342, y);
-  });
-  g.strokeStyle = D; g.lineWidth = 1; g.beginPath(); g.moveTo(8, U.outY - 12); g.lineTo(440, U.outY - 12); g.stroke();
-  const lines = T.out.flatMap(l => termWrap(l)), show = lines.slice(-U.outN);
-  show.forEach((l, i) => { g.fillStyle = l.startsWith('%') ? '#ff6a8a' : l.startsWith(TERM_PROMPT) ? '#e6fdff' : G; g.fillText(l, 10, U.outY + i * 17); });
-  const blink = !C.awaiting && !C.done, ln = `${TERM_PROMPT} ${T.line}`;
-  g.fillStyle = '#e6fdff'; g.fillText(ln.length > 44 ? '…' + ln.slice(-43) : ln + (blink ? '█' : ''), 10, U.lineY);
-  for (const [B, t] of [[U.back, '⌫'], [U.run, 'RUN']]) { g.fillStyle = B === U.run && termComplete(T) ? G : '#13241b'; g.beginPath(); g.roundRect(B.x, B.y, B.w, B.h, 5); g.fill(); g.fillStyle = B === U.run && termComplete(T) ? '#04050c' : G; g.textAlign = 'center'; g.fillText(t, B.x + B.w / 2, B.y + B.h / 2 + 1); g.textAlign = 'left'; }
-  const L = termSuggest(T), top = T._top = Math.max(0, Math.min(T.sel - 2, L.length - U.sugN));
-  L.slice(top, top + U.sugN).forEach((s, i) => {
-    const y = U.sugY + i * U.sugH, on = top + i === T.sel;
-    if (on) { g.fillStyle = '#13301f'; g.fillRect(6, y - U.sugH / 2, 436, U.sugH); }
-    g.fillStyle = on ? '#e6fdff' : G; g.fillText(`${on ? '›' : ' '} ${s.tok}`, 10, y);
-    g.fillStyle = on ? G : D; g.fillText(s.note.slice(0, 34), 196, y);
-  });
-  if (L.length > U.sugN) { g.fillStyle = D; g.textAlign = 'right'; g.fillText(`${T.sel + 1}/${L.length}`, 438, U.sugY + (U.sugN - 1) * U.sugH); g.textAlign = 'left'; }
-  if (!L.length && T.line.trim()) { g.fillStyle = D; g.fillText(termComplete(T) ? '  Enter runs it' : '  nothing matches', 10, U.sugY); }
-}
-function drawLessonPanel(g, cv) {
-  const C = consoleUI, P = C.puzzle;
-  g.font = '600 15px ui-monospace, monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  if (C.id === 'short') return drawShortPanel(g, cv);
-  if (C.id === 'splice' || (C.id === 'far-splice' && C.stage === 'tray')) return drawSplicePanel(g, cv);
-  if (C.id === 'far-splice') return drawFarPatch(g, cv);
-  if (C.id === 'budget') return drawBudgetPanel(g, cv);
-  if (C.id === 'address') return drawTerminal(g, cv);
-  if (C.id === 'induction') return drawInductionPanel(g, cv);
-  if (C.id === 'continuity') {
-    for (let k = 0; k < TERMINALS - 1; k++) {   // the links all look the same: only the tester tells
-      const x0 = CT_X(k), x1 = CT_X(k + 1), sel = C.sel === k * 2 + 1, fixed = C.done && k === P.broken;
-      g.strokeStyle = fixed ? '#39ff9c' : sel ? '#ff2bd6' : '#4a3d78'; g.lineWidth = sel ? 8 : 6; g.lineCap = 'round';
-      g.beginPath(); g.moveTo(x0 + 12, CT_Y); g.lineTo(x1 - 12, CT_Y); g.stroke();
-      g.fillStyle = '#7f8db8'; g.fillText(`L${k + 1}`, (x0 + x1) / 2, CT_Y + 26);
-    }
-    for (let t = 0; t < TERMINALS; t++) {
-      const x = CT_X(t), sel = C.sel === t * 2, pk = C.pick === t;
-      g.fillStyle = pk ? '#ffb23e' : '#0d1020'; g.strokeStyle = sel ? '#ff2bd6' : '#19f3ff'; g.lineWidth = sel ? 3 : 2;
-      g.beginPath(); g.arc(x, CT_Y, 12, 0, 7); g.fill(); g.stroke();
-      g.fillStyle = pk ? '#04050c' : '#e6fdff'; g.fillText(P.terminals[t], x, CT_Y - 30);
-    }
-    g.textAlign = 'left'; g.fillStyle = '#7f8db8'; g.fillText(C.pick >= 0 ? `PROBE ON ${P.terminals[C.pick]} · pick the second terminal` : 'TESTER · pick two terminals', 20, 230);
-    C.log.forEach((L, i) => { g.fillStyle = L.ok ? '#39ff9c' : '#ff6a8a'; g.fillText(`${P.terminals[L.a]} – ${P.terminals[L.b]}   ${L.ok ? 'BEEP · whole' : 'silent · open between them'}`, 20, 262 + i * 26); });
-    return;
-  }
-  const amps = breakerAmps(P, C.assign);
-  for (let b = 0; b < 3; b++) {   // the breakers: load against rating
-    const x = 190 + b * 90, over = amps[b] > P.ratings[b] + 1e-9, k = P.ratings[b] ? Math.min(1.4, amps[b] / P.ratings[b]) : (amps[b] > 0 ? 1.4 : 0);
-    g.fillStyle = '#0d1020'; g.fillRect(x - 36, 20, 72, 92);
-    g.fillStyle = over ? '#ff2bd6' : k > .85 ? '#ffb23e' : '#19f3ff'; g.fillRect(x - 30, 106 - 80 * Math.min(1, k), 60, 80 * Math.min(1, k));
-    g.fillStyle = '#e6fdff'; g.fillText(P.divert ? (b === 2 ? 'EXPORT' : `T${b + 1}`) : `B${b + 1}`, x, 10); g.fillText(P.divert && b === 2 ? `${Math.round(amps[b] * 10) / 10} A OUT` : `${Math.round(amps[b] * 10) / 10} / ${P.ratings[b]} A`, x, 124);
-  }
-  P.loads.forEach((L, i) => {
-    const y = 160 + i * 46;
-    g.textAlign = 'left'; g.font = '600 13px ui-monospace, monospace'; g.fillStyle = '#e6fdff'; g.fillText(L.name, 8, y - 4); g.fillStyle = '#7f8db8'; g.fillText(`${L.ohm} Ω · ${L.amps} A`, 8, y + 12);
-    g.textAlign = 'center'; g.font = '600 15px ui-monospace, monospace';
-    for (let b = 0; b < 3; b++) {
-      const x = 190 + b * 90, on = C.assign[i] === b, sel = C.sel === i * 3 + b;
-      g.fillStyle = on ? '#19f3ff' : '#0d1020'; g.strokeStyle = sel ? '#ff2bd6' : 'rgba(25,243,255,.25)'; g.lineWidth = sel ? 3 : 1.5;
-      g.beginPath(); g.roundRect(x - 34, y - 14, 68, 30, 6); g.fill(); g.stroke();
-      g.fillStyle = on ? '#04050c' : '#4a5a80'; g.fillText(on ? 'ON' : P.divert ? (b === 2 ? 'EXP' : `T${b + 1}`) : `B${b + 1}`, x, y + 1);
-    }
-  });
-}
-function closeConsole() { consoleUI = null; $('consoleOverlay').classList.add('hidden'); }
-function consoleResult(m) {
-  if (!consoleUI) return;
-  consoleUI.awaiting = false;
-  if (m.ok) { consoleUI.done = true; consoleUI.trip = m.trip || null; if (consoleUI.term) consoleUI.term.out.push('COMMITTED · every site answers its gateway'); drawConsole(); if (consoleUI.id === 'far-splice') { const t0 = nowS(), C0 = consoleUI, blink = () => { if (consoleUI !== C0) return; drawConsole(); if (nowS() - t0 < 3.4) setTimeout(blink, 250); }; blink(); } setTimeout(closeConsole, consoleUI.id === 'far-splice' ? 3600 : consoleUI.id === 'address' ? 2200 : 1100); }
-  else { consoleUI.fault = m.text || 'SIGNAL OPEN'; if (consoleUI.id === 'short') consoleUI.glow = consoleUI.tried; if (consoleUI.term) consoleUI.term.out.push(`% ${consoleUI.fault}`); drawConsole(); }
-}
-function turnTile(i) {
-  const C = consoleUI; if (!C || C.awaiting || C.done) return;
-  const next = rotateRelayTile(C.puzzle, C.rot, i); if (next === C.rot) return;
-  C.rot = next; C.sel = i; C.fault = null; sfx.beep(false);
-  if (relayCircuitComplete(C.puzzle, C.rot)) { C.awaiting = true; sendAction({ t: 'console', id: C.id, rot: C.rot }); }
-  drawConsole();
-}
-function consoleKey(code) {
-  const C = consoleUI, n = C.puzzle.size;
-  if (code === 'Escape' || code === 'KeyE') { closeConsole(); return; }
-  if (C.id !== 'relay') { lessonKey(code); return; }
-  let x = C.sel % n, y = Math.floor(C.sel / n);
-  if (code === 'ArrowLeft' || code === 'KeyA') x = Math.max(0, x - 1); else if (code === 'ArrowRight' || code === 'KeyD') x = Math.min(n - 1, x + 1);
-  else if (code === 'ArrowUp' || code === 'KeyW') y = Math.max(0, y - 1); else if (code === 'ArrowDown' || code === 'KeyS') y = Math.min(n - 1, y + 1);
-  else if (code === 'Space' || code === 'Enter') { turnTile(C.sel); return; }
-  else return;
-  C.sel = y * n + x; drawConsole();
-}
-function drawConsole() {
-  const C = consoleUI; if (!C) return;
-  if (C.id !== 'relay') {
-    const cv = $('consoleCanvas'), g = cv.getContext('2d');
-    g.clearRect(0, 0, cv.width, cv.height); g.fillStyle = '#04050c'; g.fillRect(0, 0, cv.width, cv.height);
-    drawLessonPanel(g, cv);
-    const feed = $('consoleFeed'), ok = C.done; feed.classList.toggle('live', !!ok);
-    feed.textContent = ok ? (C.id === 'short' ? (C.trip === 'civic' ? 'CIVIC BREAKER TRIPPED · CITY HALL IS DARK' : 'FENCE BREAKER TRIPPED · THE FENCE IS DEAD') : C.id === 'induction' ? 'TAPS SET · EVERY WINDING ON ITS VOLTAGE' : C.id === 'splice' ? 'NEAR END SPLICED · SIX STRANDS UNDER 0.07 dB' : C.id === 'budget' ? 'LIGHT SENT · NOTHING COMES BACK YET' : C.id === 'far-splice' ? 'LINK UP · AND A SECOND CARRIER' : C.id === 'address' ? 'NETWORK UP · FOUR SUBNETS, FOUR GATEWAYS' : C.id === 'continuity' ? 'LINK REPLACED · FEEDER CONTINUOUS' : 'LOAD SHARED · ALL BREAKERS IN RATING') : C.awaiting ? 'VERIFYING…' : C.fault || (C.id === 'short' ? 'FENCE LIVE · PICK A POINT, THEN SHORT IT' : C.id === 'induction' ? (C.core ? 'CORE CLOSED · CHECK THE METERS' : 'CORE OPEN · SET THE TAPS') : C.id === 'continuity' ? 'FEEDER OPEN' : C.id === 'budget' ? 'PICK THE OPTIC AND THE TX STRAND · THEN SEND LIGHT' : C.id === 'address' ? (lastInput === 'pad' ? 'D-PAD PICKS · A TAKES OR RUNS · ◀ BACK' : 'TYPE OR PICK · ↑ ↓ · TAB TAKES · ENTER RUNS') : C.id === 'far-splice' && C.stage === 'patch' ? 'FAR RX ON THE STRAND YOUR TRANSMITTER LIGHTS · THEN LINK UP' : C.id === 'splice' || C.id === 'far-splice' ? `${C.loss.filter((x, j) => x !== null && x <= C.puzzle.limit && C.pair[j] >= 0 && C.puzzle.far[C.pair[j]] === j).length} OF 6 SPLICED · ${C.mode === 'align' ? 'LINE THE CORES UP, THEN FUSE' : 'PICK EACH STRAND\'S PARTNER'}` : 'OVERLOAD');
-    return;
-  }
-  const cv = $('consoleCanvas'), g = cv.getContext('2d'), P = C.puzzle, n = P.size, T = CON_TILE;
-  const live = relayPoweredCells(P, C.rot), ok = C.done || (relayCircuitComplete(P, C.rot));
-  g.clearRect(0, 0, cv.width, cv.height); g.fillStyle = '#04050c'; g.fillRect(0, 0, cv.width, cv.height);
-  const port = (i, p) => { const cx = (i % n) * T + T / 2, cy = Math.floor(i / n) * T + T / 2, d = CON_DIRS[p]; return [cx + d[0] * T / 2, cy + d[1] * T / 2]; };
-  for (let i = 0; i < n * n; i++) {
-    const x = (i % n) * T, y = Math.floor(i / n) * T, t = P.tiles[i], cx = x + T / 2, cy = y + T / 2;
-    g.fillStyle = i === C.sel ? '#1b1038' : '#080a16'; g.strokeStyle = i === C.sel ? 'rgba(255,43,214,.85)' : 'rgba(25,243,255,.10)'; g.lineWidth = 1.5;
-    g.beginPath(); g.roundRect(x + 3, y + 3, T - 6, T - 6, 7); g.fill(); g.stroke();
-    if (t.kind === 'blank') { g.fillStyle = 'rgba(255,255,255,.07)'; g.beginPath(); g.arc(cx, cy, 2, 0, 7); g.fill(); continue; }
-    const base = t.kind === 'line' ? [0, 2] : [0, 1], r = C.rot[i] | 0, lit = live.has(i);
-    g.strokeStyle = lit ? '#19f3ff' : '#4a3d78'; g.lineWidth = 9; g.lineCap = 'round'; g.shadowColor = lit ? '#19f3ff' : '#8a5cff'; g.shadowBlur = lit ? 16 : 5;
-    g.beginPath();
-    for (const b of base) { const [px, py] = port(i, (b + r) & 3); g.moveTo(cx, cy); g.lineTo(cx + (px - cx) * .86, cy + (py - cy) * .86); }
-    g.stroke(); g.shadowBlur = 0; g.fillStyle = lit ? '#e6fdff' : '#8a5cff'; g.beginPath(); g.arc(cx, cy, 6, 0, 7); g.fill();
-  }
-  // the feed (left) and the output (right)
-  const fy = P.start[1] * T + T / 2, oy = P.end[1] * T + T / 2;
-  g.shadowBlur = 10; g.shadowColor = '#ffb23e'; g.fillStyle = '#ffb23e'; g.fillRect(0, fy - 5, 6, 10); g.shadowColor = ok ? '#39ff9c' : '#ff2bd6'; g.fillStyle = ok ? '#39ff9c' : '#ff2bd6'; g.fillRect(cv.width - 6, oy - 5, 6, 10); g.shadowBlur = 0;
-  const feed = $('consoleFeed'); feed.classList.toggle('live', ok);
-  feed.textContent = C.done ? 'CIRCUIT CLOSED · RELAY ONLINE' : C.awaiting ? 'VERIFYING…' : C.fault || (ok ? 'CIRCUIT CLOSED' : 'SIGNAL OPEN');
-}
-$('consoleCanvas').addEventListener('pointerdown', e => {
-  const C = consoleUI; if (!C) return;
-  if (C.id !== 'relay') {   // (v21.33) the lesson panels, in canvas pixels
-    const r = e.currentTarget.getBoundingClientRect(), cv = e.currentTarget, x = (e.clientX - r.left) / r.width * cv.width, y = (e.clientY - r.top) / r.height * cv.height;
-    if (C.id === 'short') {   // (v22.3)
-      const B = SHORT_UI.btn; if (x >= B.x && x <= B.x + B.w && y >= B.y && y <= B.y + B.h) { if (!C.awaiting && !C.done) lessonAct('short'); return; }
-      for (let k = 0; k < C.puzzle.points.length; k++) if (Math.abs(y - SHORT_UI.y(k)) < 18 && x < 420) { if (!C.awaiting && !C.done) lessonAct(k); return; }
-      return;
-    }
-    if (C.id === 'address') {   // (v22.8) the terminal: a suggestion row takes it; ⌫ and RUN
-      const inR = b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
-      if (inR(TERM_UI.run)) { termAct('enter'); return; }
-      if (inR(TERM_UI.back)) { termAct('back'); return; }
-      const k = Math.floor((y - TERM_UI.sugY + TERM_UI.sugH / 2) / TERM_UI.sugH);
-      if (y > TERM_UI.sugY - TERM_UI.sugH / 2 && k >= 0 && k < TERM_UI.sugN) { const top = C.term._top || 0; termAct('take', top + k); }
-      return;
-    }
-    if (C.id === 'budget') {   // (v22.6)
-      if (C.awaiting || C.done) return;
-      const B = BUD, S = B.send;
-      if (x >= S.x && x <= S.x + S.w && y >= S.y && y <= S.y + S.h) { lessonAct('send'); return; }
-      for (const [ry, kind] of [[B.opticY, 'optic'], [B.txY, 'tx']]) if (Math.abs(y - ry) < 20 && x > B.l - 36 && x < B.r + 36) { lessonAct([kind, x < 224 ? -1 : 1]); return; }
-      return;
-    }
-    if (C.id === 'far-splice' && C.stage === 'patch') {   // (v22.7)
-      if (C.awaiting || C.done) return;
-      const B = FPATCH.link; if (x >= B.x && x <= B.x + B.w && y >= B.y && y <= B.y + B.h) { lessonAct('link'); return; }
-      if (Math.abs(y - FPATCH.rxY) < 22 && x > 20 && x < 428) { lessonAct('rx'); return; }
-      if (y < 30) lessonAct('tray');
-      return;
-    }
-    if (C.id === 'splice' || C.id === 'far-splice') {   // (v22.5)
-      if (C.awaiting || C.done) return;
-      const S = SPL, inR = b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
-      if (inR(S.fuse)) { lessonAct(C.mode === 'align' ? 'fuse' : 'splicer'); return; }
-      for (let j = 0; j < 2; j++) if (inR(S.pane[j])) { const Q = S.pane[j]; C.mode = 'align'; lessonAct([j ? 'y' : 'x', y < Q.y + Q.h / 2 + 6 ? -1 : 1]); return; }
-      for (let i = 0; i < SPLICE_N; i++) { const ry = S.rowY(i); if (Math.abs(y - ry) > 16) continue; if (C.sel !== i) lessonAct(['row', i]); if (x > S.lArrow - 14 && x < S.lArrow + 14) lessonAct(['strand', -1]); else if (x > S.farX && x < S.rArrow + 56) lessonAct(['strand', 1]); return; }
-      return;
-    }
-    if (C.id === 'induction') {   // (v22.2)
-      const I = IND, inR = (b) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
-      if (inR(I.prim)) { lessonAct('primary'); return; }
-      if (inR(I.core)) { C.sel = 0; lessonAct('core'); return; }
-      for (let i = 0; i < 3; i++) { const ry = I.rowY(i); if (Math.abs(y - ry) > 20) continue; C.sel = i + 1; if (x < (I.left + I.right) / 2 && x > I.left - 26) lessonAct([i, -1]); else if (x >= (I.left + I.right) / 2 && x < I.right + 26) lessonAct([i, 1]); else drawConsole(); return; }
-      return;
-    }
-    if (C.id === 'continuity') {
-      if (Math.abs(y - CT_Y) > 26) return;
-      for (let t = 0; t < TERMINALS; t++) if (Math.abs(x - CT_X(t)) < 16) { C.sel = t * 2; lessonAct(t * 2); return; }
-      for (let k = 0; k < TERMINALS - 1; k++) if (x > CT_X(k) + 16 && x < CT_X(k + 1) - 16) { C.sel = k * 2 + 1; lessonAct(k * 2 + 1); return; }
-    } else {
-      const i = Math.round((y - 160) / 46), b = Math.round((x - 190) / 90);
-      if (i >= 0 && i < C.puzzle.loads.length && b >= 0 && b < 3 && Math.abs(x - 190 - b * 90) < 36 && Math.abs(y - 160 - i * 46) < 18) lessonAct(i * 3 + b);
-    }
-    return;
-  }
-  const r = e.currentTarget.getBoundingClientRect(), n = C.puzzle.size, x = Math.floor((e.clientX - r.left) / r.width * n), y = Math.floor((e.clientY - r.top) / r.height * n);
-  if (x >= 0 && y >= 0 && x < n && y < n) turnTile(y * n + x);
-});
-$('consoleClose').addEventListener('click', closeConsole);
-const mmss = t => { t = Math.max(0, Math.round(t)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
-function menuItems() {
-  const s = status, v = currentVehicle, items = [];
-  if (menuOpen === 'rail') {   // the departures board at a station's door
-    const st = s.station, now = sigTime();
-    if (!st) { items.push({ key: '–', label: 'NO MACHINE HERE', sub: 'Ticket machines are in the station hall and on the platforms', run: null }); }
-    else st.to.forEach((o, i) => items.push({ key: String(i + 1), label: `TO ${o.name} · PLATFORM ${o.plat}`, sub: `<i class="sw" style="background:${esc(o.col)}"></i> ${esc(o.line)} · leaves in ${mmss(o.dep - now)} · ${o.km} km, ${mmss(o.ride)} · $${st.fare}`, run: () => { sendAction({ t: 'rail', op: 'go', to: o.key }); closeMenu(); } }));
-    items.push({ key: 'Esc', label: 'CLOSE', run: () => closeMenu() });
-    return items;
-  }
-  if (s.rail) {
-    const R = s.rail;
-    if (R.phase === 'ticket') items.push({ key: '0', label: 'CANCEL TICKET', sub: `Refund $${R.fare}`, run: () => sendAction({ t: 'rail', op: 'cancel' }) });
-    items.push({ key: 'S', label: R.phase === 'ticket' ? 'SKIP THE TRIP' : 'SKIP THE RIDE', sub: `Arrive on the platform at ${esc(R.toName)} now`, run: () => sendAction({ t: 'rail', op: 'skip' }) });
-  }
-  if (menuOpen === 'garage') {
-    const g = s.garage || [];
-    g.forEach((c, i) => items.push({ key: String(i + 1), label: `DELIVER · ${TYPES[c.type]?.label || c.type}`, sub: `<i class="sw" style="background:${esc(c.color)}"></i> ${WHEEL_STYLES[c.wheel | 0]} wheels`, run: () => sendAction({ t: 'garage', op: 'deliver', i }) }));
-    if (!g.length) items.push({ key: '–', label: 'GARAGE EMPTY', sub: 'Buy a car at a dealer or any mechanic’s pad (green wrench)', run: null });
-    if (s.sale) items.push({ key: 'B', label: `BUY THIS ${s.sale.label.toUpperCase()} · $${s.sale.price}`, sub: `From the dealer · ${g.length}/${GARAGE_LIMIT} slots used`, run: () => sendAction({ t: 'garage', op: 'buy' }) });
-    if (s.mech && s.mech.canGarage) {
-      items.push({ key: 'B', label: s.mech.owned ? 'ALREADY YOURS' : `BUY THIS CAR · $${s.mech.price}`, sub: `${g.length}/${GARAGE_LIMIT} slots used`, run: s.mech.owned ? null : () => sendAction({ t: 'garage', op: 'buy' }) });
-      items.push({ key: 'P', label: 'RESPRAY · $120', sub: PAINT_SHOP.map((c, i) => `<i class="sw${i === paintPick ? ' on' : ''}" style="background:${c}"></i>`).join('') + ' ← → to choose', run: () => sendAction({ t: 'garage', op: 'paint', c: paintPick }) });
-      items.push({ key: 'W', label: 'SWAP WHEELS · $80', sub: `Next: ${WHEEL_STYLES[((v?.wheel | 0) + 1) % WHEEL_STYLES.length]}`, run: () => sendAction({ t: 'garage', op: 'wheels' }) });
-    }
-    items.push({ key: 'Esc', label: 'BACK', run: () => { menuOpen = 'main'; } });
-    return items;
-  }
-  if (menuOpen === 'quick') {   // (v21.34) the phone's second page: every one-key action, so the pad reaches them all
-    for (const q of QUICK) items.push({ key: q.key, label: q.label, run: () => { closeMenu(); pressKey(q.code); } });
-    items.push({ key: 'Esc', label: 'BACK', run: () => { menuOpen = 'main'; } });
-    return items;
-  }
-  // the journal: where the story stands (read-only rows), then the garage
-  const C = s.campaign;
-  if (C) {
-    const sv = C.grid.services, st = x => x === 'online' ? 'ON' : x === 'limited' ? 'LIMITED' : 'OFF';
-    if (C.chapterName) items.push({ key: '§', label: `CHAPTER ${C.chapter} · ${esc(C.chapterName)}`, sub: '', run: null });   // (v22.5)
-    items.push({ key: '◆', label: C.title, sub: esc(C.brief), run: null });
-    items.push({ key: '⚡', label: `POWER · ${C.grid.label}`, sub: `RADIO ${st(sv.radio)} · WORKSHOPS ${st(sv.workshop)} · FUEL ${st(sv.fuel)} · TRANSIT ${st(sv.transit)}`, run: null });
-    if (C.rank) items.push({ key: 'e⁻', label: `ELECTRON · ${C.callsign ? esc(C.callsign.toUpperCase()) + ' · ' : ''}RANK ${C.rank}`, sub: `FEEDERS LOCKED IN · ${C.locked.length ? esc(C.locked.join(' · ').toUpperCase()) : 'NONE YET'}`, run: null });   // (v22.3)
-    if (C.lease) items.push({ key: '⏳', label: `BORROWED POWER · ${leaseText(C.lease)} LEFT`, sub: 'THE SOCIETY OF WATT DIVERTED THIS. IT RUNS OUT. LEARN FAST.', run: null });
-    if (C.access.length || C.equipment.length) items.push({ key: '▣', label: 'ACCESS & GEAR', sub: esc([...C.access, ...C.equipment].map(x => x.replace(/-/g, ' ')).join(' · ')), run: null });
-  }
-  items.push({ key: '1', label: 'GARAGE', sub: `${(s.garage || []).length} car${(s.garage || []).length === 1 ? '' : 's'} owned${s.mech ? ' · on a mechanic pad' : s.sale ? ` · buy this car $${s.sale.price}` : ''}`, run: () => { menuOpen = 'garage'; } });
-  items.push({ key: '2', label: 'QUICK', sub: 'Tow · skip the hour · drop a pin · radio presets · mute · settings', run: () => { menuOpen = 'quick'; } });
-  return items;
-}
-let paintPick = 0;
-function renderMenu() {
-  const items = menuItems();
-  let k = 0; const sel = pad.on ? menuSel : -1;
-  setHTML('actMenuBody', items.map(it => `<button class="menuitem${it.run ? '' : ' off'}${it.run && k++ === sel ? ' sel' : ''}" data-k="${esc(it.key)}"><kbd>${esc(it.key)}</kbd><span><b>${esc(it.label)}</b>${it.sub ? `<small>${it.sub}</small>` : ''}</span></button>`).join(''));
-  setText('actMenuTitle', menuOpen === 'garage' ? 'GARAGE' : menuOpen === 'quick' ? 'QUICK' : menuOpen === 'rail' ? `TICKETS · ${status.station ? status.station.name : ''}` : 'JOURNAL');
-}
-function openMenu(which) { menuOpen = which; menuSel = 0; $('actMenu').classList.remove('hidden'); textCache.delete('h:actMenuBody'); renderMenu(); if (document.pointerLockElement) document.exitPointerLock?.(); }
-function closeMenu() { menuOpen = null; $('actMenu').classList.add('hidden'); }
-function menuKey(code) {
-  if (code === 'Escape' || code === 'KeyJ') { if ((menuOpen === 'garage' || menuOpen === 'quick') && code === 'Escape') { menuOpen = 'main'; renderMenu(); } else closeMenu(); return true; }
-  if (menuOpen === 'garage' && (code === 'ArrowLeft' || code === 'ArrowRight' || code === 'KeyA' || code === 'KeyD')) { paintPick = (paintPick + (code === 'ArrowLeft' || code === 'KeyA' ? -1 : 1) + PAINT_SHOP.length) % PAINT_SHOP.length; textCache.delete('h:actMenuBody'); renderMenu(); return true; }
-  const key = code.startsWith('Digit') ? code.slice(5) : code.startsWith('Key') ? code.slice(3) : code;
-  const it = menuItems().find(i => i.key === key);
-  if (it && it.run) runMenuItem(it);
-  return true;
-}
-// after an item: a page of its own (main, garage) is drawn again; a page change shows the new page; the QUICK page closes
-function runMenuItem(it) {
-  const before = menuOpen; it.run(); if (!menuOpen) return;
-  if (menuOpen !== before) menuSel = 0;
-  if (menuOpen === before && before !== 'main' && before !== 'garage') closeMenu(); else { textCache.delete('h:actMenuBody'); renderMenu(); }
-}
-$('actMenuBody').addEventListener('click', e => { const b = e.target.closest('.menuitem'); if (!b) return; const k = b.dataset.k; menuKey(k === 'Esc' ? 'Escape' : /^\d$/.test(k) ? 'Digit' + k : 'Key' + k); });
-$('actMenuClose').addEventListener('click', closeMenu);
-// (v22.9) Q: a pin on the map where the camera is looking (the view ray marched to the ground), or just ahead;
-// the GPS then routes to it like the big map's pin. Q again with a pin set clears it.
-function dropPin() {
-  if (gps && gps.kind === 'pin') { clearGps(); toast('Pin cleared.'); return; }
-  const c = cameraState(), dirx = Math.cos(c.yaw), diry = Math.sin(c.yaw), slope = Math.tan(clamp(c.pitch - .05, -.6, .3)), q = viewVeh() || me;
-  let x = c.x, y = c.y, z = c.z, hit = null;
-  for (let i = 0; i < 160; i++) { x += dirx * 40; y += diry * 40; z += slope * 40; if (z < groundZ(x, y)) { hit = { x, y }; break; } }
-  if (!hit || Math.hypot(hit.x - q.x, hit.y - q.y) < 200) hit = { x: q.x + dirx * 600, y: q.y + diry * 600 };   // (the GPS counts 140 as arrived)
-  setGps({ kind: 'pin', name: 'Pin · ' + placeName(hit.x, hit.y), x: hit.x, y: hit.y });
-}
-// ===========================================================================
 // AUDIO
 // ===========================================================================
 const sfx = createSfx();
+// CONSOLES (v22.12): the panels are apps/client/src/panels, one module each; this wires their host to the page.
+const panels = createPanels({
+  list: PANELS, overlay: $('consoleOverlay'), title: $('consoleOverlay').querySelector('.consolehead b'), hint: $('consoleSub'), canvas: $('consoleCanvas'), line: $('consoleFeed'),
+  sfx, send: sendAction, pad: () => lastInput === 'pad',
+  opened() { keys = Object.create(null); dragging = false; if (document.pointerLockElement) document.exitPointerLock?.(); }
+});
+$('consoleCanvas').addEventListener('pointerdown', e => {
+  const cv = e.currentTarget, r = cv.getBoundingClientRect();
+  panels.tap((e.clientX - r.left) / r.width * cv.width, (e.clientY - r.top) / r.height * cv.height);
+});
+$('consoleClose').addEventListener('click', () => panels.close());
 const stations = RADIO_STATIONS;
 let stationIndex = 0, muted = false;
 const radioPlayer = createRadioController({
@@ -7876,17 +6444,17 @@ function applyLook(mx, my) {
   else { footLookYaw = angleWrap(footLookYaw + mx * .0024); footLookTouched = true; }
   viewPitch = clamp(viewPitch - my * .0017, -1.5, 1.5);   // right up to the sky, right down at your feet
 }
-canvas.addEventListener('mousedown', () => { if (lastInput !== 'keys') { lastInput = 'keys'; promptsChanged(); } if (!gameStarted || paused || menuOpen || mapOpen || consoleUI || dlg || cb.on) return; dragging = true; if (!pointerLocked) requestLock(); });
+canvas.addEventListener('mousedown', () => { if (lastInput !== 'keys') { lastInput = 'keys'; promptsChanged(); } if (!gameStarted || paused || menuOpen || bigMap.mapOpen || panels.C || dlg || cb.on) return; dragging = true; if (!pointerLocked) requestLock(); });
 addEventListener('mouseup', () => { dragging = false; });
-document.addEventListener('mousemove', e => { if (!gameStarted || paused || menuOpen || mapOpen || (!pointerLocked && !dragging)) return; applyLook(e.movementX || 0, e.movementY || 0); });
+document.addEventListener('mousemove', e => { if (!gameStarted || paused || menuOpen || bigMap.mapOpen || (!pointerLocked && !dragging)) return; applyLook(e.movementX || 0, e.movementY || 0); });
 document.addEventListener('pointerlockchange', () => {
   const was = pointerLocked; pointerLocked = document.pointerLockElement === canvas;
   if (pointerLocked) toast('Mouse look on · ESC to pause.');
   // (v21.17) losing the lock pauses only when it was Escape: with the window still focused a moment later. Losing focus
   // (the developer console, another window) lets go of the mouse but the game keeps running.
-  else if (was && gameStarted && !paused && !menuOpen && !mapOpen && !consoleUI && !dlg && !cb.on) {   // (v22.0: a fight lets go of the mouse itself)
+  else if (was && gameStarted && !paused && !menuOpen && !bigMap.mapOpen && !panels.C && !dlg && !cb.on) {   // (v22.0: a fight lets go of the mouse itself)
     lastUnlock = performance.now();
-    setTimeout(() => { if (document.hasFocus() && performance.now() - lastBlur > 400 && !pointerLocked && gameStarted && !paused && !menuOpen && !mapOpen && !consoleUI && !dlg && !cb.on) setPaused(true); }, 150);
+    setTimeout(() => { if (document.hasFocus() && performance.now() - lastBlur > 400 && !pointerLocked && gameStarted && !paused && !menuOpen && !bigMap.mapOpen && !panels.C && !dlg && !cb.on) setPaused(true); }, 150);
   }
 });
 function setPaused(p) {
@@ -7966,9 +6534,9 @@ function updateEHold() {
 function pressKey(code, repeat = false, raw = code) {
   if (repeat && ONE_SHOT.has(code)) return;
   if (dlg) { dialogKey(code); return; }
-  if (consoleUI) { consoleKey(code); return; }
+  if (panels.C) { panels.key(code); return; }
   if (menuOpen) { menuKey(raw.startsWith('Arrow') ? raw : code); return; }
-  if (mapOpen) { if (code === 'Escape' || code === 'KeyN' || code === 'Tab') closeBigMap(); else if (code === 'Equal' || code === 'NumpadAdd') bmZoom(1.6); else if (code === 'Minus' || code === 'NumpadSubtract') bmZoom(1 / 1.6); return; }
+  if (bigMap.mapOpen) { if (code === 'Escape' || code === 'KeyN' || code === 'Tab') closeBigMap(); else if (code === 'Equal' || code === 'NumpadAdd') bmZoom(1.6); else if (code === 'Minus' || code === 'NumpadSubtract') bmZoom(1 / 1.6); return; }
   keys[code] = true;
   if (!gameStarted) { if (code === 'Enter') startGame(); return; }
   if (code === 'Escape') { if (performance.now() - lastUnlock < 450) return; setPaused(!paused); return; }
@@ -7990,7 +6558,7 @@ function pressKey(code, repeat = false, raw = code) {
     case 'Digit1': setStation(0); break; case 'Digit2': setStation(1); break; case 'Digit3': setStation(2); break;
   }
 }
-addEventListener('keydown', e => { if (lastInput !== 'keys') { lastInput = 'keys'; promptsChanged(); } if (e.target && e.target.tagName === 'INPUT') return; if (consoleUI && consoleUI.term && !paused) { e.preventDefault(); termKeyDown(e); return; }   /* (v22.8) the terminal takes typing */ if (PREVENT.has(e.code) || (cb.on && e.code === 'Tab')) e.preventDefault(); if (cb.on && !paused && !menuOpen && !consoleUI && combatKey(e.code)) return; pressKey(KEYMAP[e.code] || e.code, e.repeat, e.code); });
+addEventListener('keydown', e => { if (lastInput !== 'keys') { lastInput = 'keys'; promptsChanged(); } if (e.target && e.target.tagName === 'INPUT') return; if (panels.typing && !paused) { e.preventDefault(); panels.type(e); return; }   /* (v22.8) the terminal takes typing */ if (PREVENT.has(e.code) || (cb.on && e.code === 'Tab')) e.preventDefault(); if (cb.on && !paused && !menuOpen && !panels.C && combatKey(e.code)) return; pressKey(KEYMAP[e.code] || e.code, e.repeat, e.code); });
 addEventListener('keyup', e => { keys[KEYMAP[e.code] || e.code] = false; });
 // (v21.17) out of focus the game keeps running (a flight left on screen); only the held keys and a drag are let go. ESC pauses.
 addEventListener('blur', () => { keys = Object.create(null); dragging = false; lastBlur = performance.now(); });
@@ -7999,118 +6567,6 @@ addEventListener('blur', () => { keys = Object.create(null); dragging = false; l
 function saveAll() { saveOfflineProfile(); if (sim && gameStarted) sim.saveCampaign(); }
 addEventListener('beforeunload', saveAll); addEventListener('pagehide', saveAll);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveAll(); });
-
-// ===========================================================================
-// TOUCH (v21.35, touch.js and docs/MOBILE-DESIGN.md): on a phone the picture comes first. A slim status line, the
-// radar, the buttons that apply now, and a drawer from the left edge holding the status card, the radio and the actions.
-// The stick runs at its rim. With a controller in use the stick and buttons hide.
-// ===========================================================================
-let touchRun = false, touchSet = '', drawerOpen = false;
-const isMobile = () => document.body.classList.contains('mobile');
-function setDrawer(open) {
-  drawerOpen = open; $('drawer').classList.toggle('open', open); $('drawer').style.transform = ''; $('drawerVeil').classList.toggle('on', open);
-  if (open) { touchAxis.x = touchAxis.y = 0; }
-}
-// the buttons for what you are doing, rebuilt only when that changes; USE carries what it would do
-function updateTouchHUD() {
-  if (!isMobile()) return;
-  if (cb.on) {   // (v22.0) a fight's buttons: the tools you carry, the actions, the view
-    const P = cbMe(), V = cb.view, B = touchButtons(V && V.opts, P && P.tools), key = 'cb|' + B.map(b => b.act).join() + '|' + cb.tool + '|' + (V && V.mine);
-    if (key !== touchSet) { touchSet = key; $('tbtns').innerHTML = B.map(b => `<button class="tbtn cb${b.tool === cb.tool ? ' live' : ''}" data-cbact="${b.act}">${b.label}</button>`).join(''); }
-    setText('mSpeed', ''); return;
-  }
-  const v = currentVehicle, ctx = touchContext({ vehicleType: v && v.type, air: !!v && isAir(v.type), heli: !!v && v.type === 'heli', riding, inside: !!(me && me.inside) });
-  const cap = useCaption(textCache.get('vehSub'));
-  const key = ctx + '|' + cap;
-  if (key !== touchSet) {
-    touchSet = key;
-    $('tbtns').innerHTML = TOUCH_SETS[ctx].map(b => `<button class="tbtn${b.use ? ' tuse' : ''}${b.use && cap ? ' live' : ''}" data-k="${b.code}">${b.label}${b.use && cap ? `<small>${esc(cap)}</small>` : ''}</button>`).join('');
-  }
-  const kmh = v ? Math.round(Math.abs(v.speed || 0) * KMH_PER_WORLD_SPEED) : null;
-  setText('mSpeed', kmh === null ? '' : `${kmh} KM/H`);
-}
-(function setupTouch() {
-  const touchDevice = ('ontouchstart' in window) || (window.matchMedia && matchMedia('(pointer:coarse)').matches);
-  if (!touchDevice) return;
-  document.body.classList.add('mobile');
-  $('touch').classList.add('on');
-  // the panels move into the drawer: their buttons and fields keep working where they are
-  $('dNow').appendChild(document.querySelector('.brand')); $('dRadio').appendChild(document.querySelector('.bottomright'));
-  // (v22.1) the browser's bars: gone on the PLAY tap where the browser allows it, a drawer button to come back after
-  // leaving the app; on an iPhone in the browser, the start screen's tip to play from the home screen
-  const fsp = fullscreenPlan(deviceFacts(window));
-  const acts = fsp.button ? [FULLSCREEN_ACTION, ...DRAWER_ACTIONS] : DRAWER_ACTIONS;   // first: needed after every app switch, and above the fold in landscape
-  $('dActs').innerHTML = acts.map(a => `<button class="dbtn" data-k="${a.code}">${a.label}</button>`).join('');
-  if (fsp.onStart) $('startButton').addEventListener('click', () => { if (!fsElement()) enterFullscreen(true); });
-  if (fsp.tip && !store.get('pm.hometip.v1', '')) { $('homeTip').classList.remove('hidden'); $('homeTipOk').addEventListener('click', () => { $('homeTip').classList.add('hidden'); store.set('pm.hometip.v1', '1'); }); }
-  const act = code => {
-    if (code === 'map') { setDrawer(false); openBigMap(); return; }
-    if (code === 'fullscreen') { setDrawer(false); toggleFullscreen(); return; }
-    setDrawer(false); pressKey(code); keys[code] = false;
-  };
-  for (const id of ['dActs']) $(id).addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (b) act(b.dataset.k); });
-  // the handle: drag it out (or tap it); a swipe back or a tap on the veil shuts it
-  const dr = $('drawer'), hd = $('drawerHandle'); let drag = null;
-  const width = () => dr.querySelector('.drawerbody').getBoundingClientRect().width || 300;
-  hd.addEventListener('touchstart', e => { e.preventDefault(); const t = e.changedTouches[0]; drag = { id: t.identifier, x0: t.clientX, moved: false, from: drawerOpen, handle: true }; dr.classList.add('drag'); }, { passive: false });
-  dr.addEventListener('touchstart', e => { if (!drawerOpen || drag || e.target.closest('button,input')) return; const t = e.changedTouches[0]; drag = { id: t.identifier, x0: t.clientX, moved: false, from: true }; dr.classList.add('drag'); }, { passive: true });
-  addEventListener('touchmove', e => { if (!drag) return; for (const t of e.changedTouches) if (t.identifier === drag.id) {
-    const dx = t.clientX - drag.x0, w = width(); if (Math.abs(dx) > 6) drag.moved = true;
-    const x = clamp((drag.from ? 0 : -w) + dx, -w, 0); dr.style.transform = `translateX(${x}px)`; drag.x = x; } }, { passive: true });
-  const dragEnd = e => { if (!drag) return; for (const t of e.changedTouches) if (t.identifier === drag.id) {
-    dr.classList.remove('drag'); const w = width();
-    if (!drag.moved) { if (drag.handle) setDrawer(!drag.from); } else setDrawer((drag.x ?? -w) > -w * .6);   // a tap on the handle toggles; a drag opens past 40%
-    drag = null; } };
-  addEventListener('touchend', dragEnd); addEventListener('touchcancel', dragEnd);
-  hd.addEventListener('click', () => { if (!('ontouchstart' in window)) setDrawer(!drawerOpen); });   // a mouse on a touch-screen laptop
-  $('drawerVeil').addEventListener('touchstart', e => { e.preventDefault(); setDrawer(false); }, { passive: false });
-  $('drawerVeil').addEventListener('click', () => setDrawer(false));
-  // the objective: one line; a tap shows it whole for a few seconds
-  let objT = 0; $('objective').addEventListener('click', () => { $('objective').classList.add('full'); clearTimeout(objT); objT = setTimeout(() => $('objective').classList.remove('full'), 5000); });
-  // a touch anywhere: the touch controls come back if a controller had hidden them
-  addEventListener('touchstart', () => { if (lastInput !== 'touch') { lastInput = 'touch'; promptsChanged(); } }, { passive: true, capture: true });
-  // the stick: at its rim you run
-  const stick = $('stick'), knob = $('knob'); let stickId = null, lookId = null, lx = 0, ly = 0, pinch = null;
-  const setStick = t => { const r = stick.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, rad = r.width / 2 - 12; let dx = (t.clientX - cx) / rad, dy = (t.clientY - cy) / rad; const m = Math.hypot(dx, dy); if (m > 1) { dx /= m; dy /= m; }
-    touchRun = m >= RUN_AT; stick.classList.toggle('run', touchRun);
-    touchAxis.x = Math.abs(dx) < .12 ? 0 : dx; touchAxis.y = Math.abs(dy) < .12 ? 0 : dy; knob.style.transform = `translate(${dx * rad * .78}px,${dy * rad * .78}px)`; };
-  stick.addEventListener('touchstart', e => { e.preventDefault(); const t = e.changedTouches[0]; stickId = t.identifier; setStick(t); }, { passive: false });
-  addEventListener('touchmove', e => {
-    if (pinch && me && me.inside) { const [a, b] = [...e.touches].filter(t => t.identifier === pinch.a || t.identifier === pinch.b); if (a && b) { const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); ISO.zoom = clamp(pinch.z * d / pinch.d, .6, 1.8); } return; }
-    for (const t of e.changedTouches) { if (t.identifier === stickId) setStick(t); else if (t.identifier === lookId && gameStarted && !paused) { applyLook((t.clientX - lx) * 1.5, (t.clientY - ly) * 1.5); lx = t.clientX; ly = t.clientY; } } }, { passive: true });
-  const end = e => { for (const t of e.changedTouches) { if (t.identifier === stickId) { stickId = null; touchAxis.x = touchAxis.y = 0; touchRun = false; stick.classList.remove('run'); knob.style.transform = ''; } if (t.identifier === lookId) lookId = null; if (pinch && (t.identifier === pinch.a || t.identifier === pinch.b)) pinch = null; } };
-  addEventListener('touchend', end); addEventListener('touchcancel', end);
-  canvas.addEventListener('touchstart', e => {
-    const t = e.changedTouches[0];
-    if (me && me.inside) { const cv = [...e.touches].filter(x => x.target === canvas); if (cv.length >= 2) { const [a, b] = cv; pinch = { a: a.identifier, b: b.identifier, d: Math.max(20, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)), z: ISO.zoom }; lookId = null; return; } }   // indoors: pinch to zoom
-    if (lookId === null) { lookId = t.identifier; lx = t.clientX; ly = t.clientY; } }, { passive: true });
-  // the buttons: held while touched, whichever set is up (they are rebuilt as you get in and out)
-  const held = new Map();
-  $('tbtns').addEventListener('touchstart', e => { const b = e.target.closest('.tbtn'); if (!b) return; e.preventDefault(); if (b.dataset.cbact) { combatDo(b.dataset.cbact); touchSet = ''; return; } const code = b.dataset.k; b.classList.add('down'); for (const t of e.changedTouches) held.set(t.identifier, { code, b }); pressKey(code); }, { passive: false });
-  const up = e => { for (const t of e.changedTouches) { const h = held.get(t.identifier); if (!h) continue; held.delete(t.identifier); h.b.classList.remove('down'); keys[h.code] = false; } };
-  addEventListener('touchend', up); addEventListener('touchcancel', up);
-  $('tpause').addEventListener('touchstart', e => { e.preventDefault(); pressKey('Escape'); }, { passive: false });
-  // the big map: drag to pan, pinch to zoom, tap a place, hold for a pin
-  let mt = null;
-  bmc.addEventListener('touchstart', e => {
-    e.preventDefault(); const r = bmc.getBoundingClientRect(), T = [...e.touches];
-    if (T.length >= 2) { const [a, b] = T; mt = { pinch: true, d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), s: bm.s, mx: (a.clientX + b.clientX) / 2 - r.left, my: (a.clientY + b.clientY) / 2 - r.top }; return; }
-    const t = T[0]; mt = { x0: t.clientX, y0: t.clientY, bx: bm.x, by: bm.y, moved: false, t0: performance.now() };
-    mt.hold = setTimeout(() => { if (mt && !mt.moved && !mt.pinch) { const p = bmToWorld(t.clientX - r.left, t.clientY - r.top), P = { kind: 'pin', name: 'Pin · ' + placeName(p.x, p.y), x: p.x, y: p.y }; bm.sel = P; setGps(P); renderBmSide(); mt.done = true; } }, 550);
-  }, { passive: false });
-  bmc.addEventListener('touchmove', e => {
-    if (!mt) return; e.preventDefault(); const T = [...e.touches];
-    if (mt.pinch && T.length >= 2) { const [a, b] = T, d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); bmZoom(mt.s * d / Math.max(10, mt.d) / bm.s, mt.mx, mt.my); return; }
-    if (mt.pinch) return;
-    const t = T[0], dx = t.clientX - mt.x0, dy = t.clientY - mt.y0; if (Math.abs(dx) + Math.abs(dy) > 8) mt.moved = true;
-    bm.x = mt.bx - dx / bm.s; bm.y = mt.by - dy / bm.s;
-  }, { passive: false });
-  bmc.addEventListener('touchend', e => {
-    if (!mt) return; clearTimeout(mt.hold);
-    if (!mt.pinch && !mt.moved && !mt.done) { const r = bmc.getBoundingClientRect(), t = e.changedTouches[0]; bm.sel = poiAtScreen(t.clientX - r.left, t.clientY - r.top); renderBmSide(); }
-    if (!e.touches.length) mt = null;
-  });
-})();
 
 // Adaptive resolution keeps either renderer near 60 fps on slower machines.
 let perfEMA = 16, perfTimer = 0, treeLod = 1;
@@ -8267,6 +6723,91 @@ $('newCity').addEventListener('click', () => {
   newOfflineSession(randomSeedName());
 });
 addEventListener('hashchange', () => { const s = seedFromURL(); if (s && normalizeCitySeed(s) !== W.worldSeed() && !gameStarted) newOfflineSession(s); });
+// SHARED (v22.12): the one object the modules below are given (docs/PANELS-DESIGN.md, 3). What changes or is made later is read
+// through a getter; a setter is there only where a module writes it. No module imports this file.
+const game = {
+  shadeN, fp, inFrustum, prismW, ellipsoidW, worldBox, nowS, drawPerson, at, canvas, ctx, $, esc, localAvatar, toast, bigText, project, padPrompts,
+  sendAction, sfx, pressKey, mini, mctx, viewVeh, worldPolyT, sigTime, objectiveTarget, ISO, isAir, towTruck, railNow, updateCableHum, leaseText,
+  updateScene, BAIL_HOLD, cameraState, pad, store, touchAxis, promptsChanged, applyLook, fsElement, enterFullscreen, toggleFullscreen, clockString, weatherTag,
+  get me() { return me; },
+  get status() { return status; },
+  get currentVehicle() { return currentVehicle; },
+  get emitLevel() { return emitLevel; }, set emitLevel(v) { emitLevel = v; },
+  get cb() { return cb; },
+  get cw() { return cw; },
+  get paused() { return paused; },
+  get keys() { return keys; }, set keys(v) { keys = v; },
+  get frameCenter() { return frameCenter; },
+  get fPC() { return fPC; },
+  get fPS() { return fPS; },
+  get activeCamera() { return activeCamera; },
+  get frameFocal() { return frameFocal; },
+  get sceneCam() { return sceneCam; }, set sceneCam(v) { sceneCam = v; },
+  get GLR() { return GLR; },
+  get lastInput() { return lastInput; }, set lastInput(v) { lastInput = v; },
+  get dragging() { return dragging; }, set dragging(v) { dragging = v; },
+  get touchSet() { return touchHud.touchSet; }, set touchSet(v) { touchHud.touchSet = v; },
+  get GUARD_LOOK() { return GUARD_LOOK; },
+  get drawFlyer() { return drawFlyer; },
+  get FLYERS() { return FLYERS; },
+  get drawGuard() { return drawGuard; },
+  get gameStarted() { return gameStarted; },
+  get elapsed() { return elapsed; },
+  get frameNo() { return frameNo; },
+  get footLookYaw() { return footLookYaw; },
+  get menuOpen() { return menuOpen; }, set menuOpen(v) { menuOpen = v; },
+  get setText() { return setText; },
+  get toastTimer() { return toastTimer; }, set toastTimer(v) { toastTimer = v; },
+  get riding() { return riding; },
+  get bigTimer() { return bigTimer; }, set bigTimer(v) { bigTimer = v; },
+  get crashToastCool() { return crashToastCool; }, set crashToastCool(v) { crashToastCool = v; },
+  get blockedCool() { return blockedCool; }, set blockedCool(v) { blockedCool = v; },
+  get deadCool() { return deadCool; }, set deadCool(v) { deadCool = v; },
+  get gridK() { return gridK; }, set gridK(v) { gridK = v; },
+  get mmss() { return mmss; },
+  get renderMenu() { return renderMenu; },
+  get eHold() { return eHold; },
+  get updateTouchHUD() { return updateTouchHUD; },
+  get cableStrength() { return cableStrength; },
+  get lessonCabinetNear() { return lessonCabinetNear; },
+  get updateCombat() { return updateCombat; },
+  get menuSel() { return menuSel; }, set menuSel(v) { menuSel = v; },
+  get placeName() { return placeName; },
+  get setGps() { return setGps; },
+  get clearGps() { return clearGps; },
+  get textCache() { return textCache; },
+  get setHTML() { return setHTML; },
+  get cbMe() { return cbMe; },
+  get combatDo() { return combatDo; },
+  get bmc() { return bmc; },
+  get bm() { return bm; },
+  get openBigMap() { return openBigMap; },
+  get bmToWorld() { return bmToWorld; },
+  get bmZoom() { return bmZoom; },
+  get poiAtScreen() { return poiAtScreen; },
+  get renderBmSide() { return renderBmSide; },
+  get gps() { return bigMap.gps; }
+};
+const fightSites = createFightSites(game), {
+  lessonSitesReady, cableStrength, lessonCabinetNear, drawLessonSites, GUARD_LOOK, drawFlyer, FLYERS, drawGuard
+} = fightSites;
+const fightView = createFightView(game), {
+  cb, CB_CELL, cbMe, cbCentre, updateCombat, combatCamPose, drawCombat, drawCombatLabels, combatDo, combatKey, combatPad
+} = fightView;
+const bigMap = createBigMap(game), {
+  mapTiles, mapTilesDirty, bmc, bm, placeName, gatherPois, openBigMap, closeBigMap, bmView, bmToWorld, bmZoom, drawBigMap, poiAtScreen, renderBmSide,
+  setGps, clearGps, gpsTick, drawGpsRibbon, drawMinimap
+} = bigMap;
+const hud = createHud(game), {
+  textCache, setText, setHTML, updateHUD
+} = hud;
+const journal = createJournal(game), {
+  mmss, menuItems, renderMenu, openMenu, menuKey, runMenuItem, dropPin
+} = journal;
+const touchHud = createTouchHud(game), {
+  isMobile, updateTouchHUD
+} = touchHud;
+// END SHARED
 $('versionTag').textContent = `v${GAME_VERSION}`;
 setupRenderer();
 loadModels();
@@ -8283,5 +6824,5 @@ window.__pm = { meshCheck: bldMeshCheck, meshAudit: bldMeshAudit, meshRewire: ()
   // v21.22, which draw a triangle with hidden corners as a sheet (since v21.22 such a triangle is dropped)
   get sunShadows() { return sunShadowsOn; }, set sunShadows(v) { sunShadowsOn = !!v; }, get shadowMap() { return GLR ? GLR.shadowDebug : 0; }, set shadowMap(v) { if (GLR) GLR.shadowDebug = v; }, get shadowInfo() { return GLR ? { ...GLR.shadowInfo, centres: SHK.n } : null; },
   get localLights() { return localLightsOn; }, set localLights(v) { localLightsOn = !!v; }, get lightGrid() { return lightGridDbg; }, set lightGrid(v) { lightGridDbg = +v || 0; }, get lights() { return LL_LIST.length; }, get glowColours() { return [...GLOW_COL]; }, get lightData() { return { list: LL_LIST.slice(), out: { n: LL_OUT.n, ox: LL_OUT.ox, oy: LL_OUT.oy, ll: Array.from(LL_OUT.ll), grid: Array.from(LL_OUT.grid) } }; },
-  get objDebug() { return GLR ? GLR.objDebug : 0; }, set objDebug(v) { if (GLR) GLR.objDebug = v; }, get paused() { return paused; }, get lessons() { return lessonSitesReady(); }, get bldTodo() { return bldTodo; }, get deep() { return deepOn; }, set deep(v) { deepOn = !!v; for (const L of BLD_UNITS.values()) for (const C of L) bldDrop(C); }, get groundDetail() { return GLR.groundDetail; }, set groundDetail(v) { GLR.groundDetail = v; }, get wallDetail() { return GLR.wallDetail; }, set wallDetail(v) { GLR.wallDetail = v; }, get wallJoints() { return GLR.wallJoints; }, set wallJoints(v) { GLR.wallJoints = v; }, get consoleUI() { return consoleUI; }, get bm() { return { x: bm.x, y: bm.y, s: bm.s, sel: bm.sel && bm.sel.name }; }, get waveU() { return waveU; }, get scenePed() { return scenePed; }, get cb() { return cb.on ? { cursor: { ...cb.cursor }, side: cb.side, tool: cb.tool, mine: !!(cb.view && cb.view.mine), act: a => combatDo(a), screen: (cx, cy) => { const q0 = cbCentre(cx, cy), q = project(q0.x, q0.y, groundZ(q0.x, q0.y), activeCamera); return q && { x: q.x, y: q.y }; } } : null; }, turnTile, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR.postInfo; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, set meshes(v) { groundMeshes = !!v; }, set farInst(v) { farInst = !!v; }, set treeInst(v) { treeInst = !!v; }, set bldMeshes(v) { bldMeshes = !!v; }, get propMeshes() { return propMeshes; }, set propMeshes(v) { propMeshes = !!v; }, get pixelLight() { return pixelLight; }, set pixelLight(v) { pixelLight = !!v; lightKey = ''; }, get propGPU() { let chunks = 0, done = 0, bytes = 0, tris = 0; for (const L of PROP_UNITS.values()) for (const C of L) { chunks++; for (const B of [C.near, C.far]) if (B && B.done) { done++; for (const M of [B.ground, B.solid]) if (M) { bytes += M.bytes; tris += (M.opaque + M.trans) / 3; } } } return { chunks, done, pending: propTodo, mb: +(bytes / 1048576).toFixed(1), tris, drawn: GLR ? GLR.propInfo.drawn : 0, hidden: GLR ? GLR.propInfo.hidden : 0 }; }, get models() { return modelsOn; }, set models(v) { modelsOn = !!v; }, get peopleModels() { return peopleOn; }, set peopleModels(v) { peopleOn = !!v; }, get stagePeople() { return stagePeople; }, set stagePeople(v) { stagePeople = Array.isArray(v) ? v : []; }, get people() { return { files: Object.keys(PEOPLE), notes: PEOPLE_NOTES.slice(), drawn: GLR ? GLR.personInfo.drawn : 0 }; }, set door(v) { doorHold = +v || 0; }, get farModels() { return farModels; }, set farModels(v) { farModels = !!v; }, get modelInfo() { return { loaded: Object.keys(MODELS).filter(t => MODELS[t].gpu), far: Object.keys(MODELS).filter(t => MODELS[t].far && MODELS[t].far.gpu), notes: MODEL_NOTES, ...GLR.modelInfo }; }, get bldGPU() { let chunks = 0, far = 0, near = 0, bytes = 0; for (const L of BLD_UNITS.values()) for (const C of L) { chunks++; for (const k of ['far', 'near']) { const B = C[k]; if (B && B.done) { if (k === 'far') far++; else near++; if (B.mesh) bytes += B.mesh.bytes; } } } return { chunks, far, near, pending: bldTodo, mb: +(bytes / 1048576).toFixed(1) }; }, get treeGPU() { const I = GLR.treeInfo; let tiles = 0, packed = 0; for (const L of TREE_UNITS.values()) for (const T of L) { tiles++; if (T.pk) packed++; } return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, trees: I.trees, tiles, packed, pending: treeTodo }; }, get ground() { return { ...GROUND.info, buffers: GLR.meshes.n, drawn: GLR.meshes.drawn, mb: +(GLR.meshes.bytes / 1048576).toFixed(1) }; }, clearGroundWorst() { GROUND.clearWorst(); }, get farGPU() { const I = GLR.instances; return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, blocks: I.blocks, records: FAR_GPU.size }; }, loseContext() { GLR.loseContext(); }, get gfxLost() { return gfxLost; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR.triangles; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, W, get renderer() { return 'gpu'; }, sendAction, get vehicles() { return vehicles; }, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
+  get objDebug() { return GLR ? GLR.objDebug : 0; }, set objDebug(v) { if (GLR) GLR.objDebug = v; }, get paused() { return paused; }, get lessons() { return lessonSitesReady(); }, get bldTodo() { return bldTodo; }, get deep() { return deepOn; }, set deep(v) { deepOn = !!v; for (const L of BLD_UNITS.values()) for (const C of L) bldDrop(C); }, get groundDetail() { return GLR.groundDetail; }, set groundDetail(v) { GLR.groundDetail = v; }, get wallDetail() { return GLR.wallDetail; }, set wallDetail(v) { GLR.wallDetail = v; }, get wallJoints() { return GLR.wallJoints; }, set wallJoints(v) { GLR.wallJoints = v; }, get consoleUI() { return panels.C; }, get bm() { return { x: bm.x, y: bm.y, s: bm.s, sel: bm.sel && bm.sel.name }; }, get waveU() { return waveU; }, get scenePed() { return scenePed; }, get cb() { return cb.on ? { cursor: { ...cb.cursor }, side: cb.side, tool: cb.tool, mine: !!(cb.view && cb.view.mine), act: a => combatDo(a), screen: (cx, cy) => { const q0 = cbCentre(cx, cy), q = project(q0.x, q0.y, groundZ(q0.x, q0.y), activeCamera); return q && { x: q.x, y: q.y }; } } : null; }, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR.postInfo; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, set meshes(v) { groundMeshes = !!v; }, set farInst(v) { farInst = !!v; }, set treeInst(v) { treeInst = !!v; }, set bldMeshes(v) { bldMeshes = !!v; }, get propMeshes() { return propMeshes; }, set propMeshes(v) { propMeshes = !!v; }, get pixelLight() { return pixelLight; }, set pixelLight(v) { pixelLight = !!v; lightKey = ''; }, get propGPU() { let chunks = 0, done = 0, bytes = 0, tris = 0; for (const L of PROP_UNITS.values()) for (const C of L) { chunks++; for (const B of [C.near, C.far]) if (B && B.done) { done++; for (const M of [B.ground, B.solid]) if (M) { bytes += M.bytes; tris += (M.opaque + M.trans) / 3; } } } return { chunks, done, pending: propTodo, mb: +(bytes / 1048576).toFixed(1), tris, drawn: GLR ? GLR.propInfo.drawn : 0, hidden: GLR ? GLR.propInfo.hidden : 0 }; }, get models() { return modelsOn; }, set models(v) { modelsOn = !!v; }, get peopleModels() { return peopleOn; }, set peopleModels(v) { peopleOn = !!v; }, get stagePeople() { return stagePeople; }, set stagePeople(v) { stagePeople = Array.isArray(v) ? v : []; }, get people() { return { files: Object.keys(PEOPLE), notes: PEOPLE_NOTES.slice(), drawn: GLR ? GLR.personInfo.drawn : 0 }; }, set door(v) { doorHold = +v || 0; }, get farModels() { return farModels; }, set farModels(v) { farModels = !!v; }, get modelInfo() { return { loaded: Object.keys(MODELS).filter(t => MODELS[t].gpu), far: Object.keys(MODELS).filter(t => MODELS[t].far && MODELS[t].far.gpu), notes: MODEL_NOTES, ...GLR.modelInfo }; }, get bldGPU() { let chunks = 0, far = 0, near = 0, bytes = 0; for (const L of BLD_UNITS.values()) for (const C of L) { chunks++; for (const k of ['far', 'near']) { const B = C[k]; if (B && B.done) { if (k === 'far') far++; else near++; if (B.mesh) bytes += B.mesh.bytes; } } } return { chunks, far, near, pending: bldTodo, mb: +(bytes / 1048576).toFixed(1) }; }, get treeGPU() { const I = GLR.treeInfo; let tiles = 0, packed = 0; for (const L of TREE_UNITS.values()) for (const T of L) { tiles++; if (T.pk) packed++; } return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, trees: I.trees, tiles, packed, pending: treeTodo }; }, get ground() { return { ...GROUND.info, buffers: GLR.meshes.n, drawn: GLR.meshes.drawn, mb: +(GLR.meshes.bytes / 1048576).toFixed(1) }; }, clearGroundWorst() { GROUND.clearWorst(); }, get farGPU() { const I = GLR.instances; return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, blocks: I.blocks, records: FAR_GPU.size }; }, loseContext() { GLR.loseContext(); }, get gfxLost() { return gfxLost; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR.triangles; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, W, get renderer() { return 'gpu'; }, sendAction, get vehicles() { return vehicles; }, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
 })();

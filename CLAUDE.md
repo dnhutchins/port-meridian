@@ -15,7 +15,9 @@ A browser game in plain JavaScript: a procedurally generated open world (WebGL2)
 | Path | What it holds |
 | --- | --- |
 | `packages/shared/src/` | World generator (`world.js`), simulation (`sim.js`), campaign and dialogue, the lessons' puzzles. The client runs them; they must stay deterministic. |
-| `apps/client/src/game.js` | The client: input, drawing code for everything, HUD. One very large file. |
+| `apps/client/src/game.js` | The client: input, the world's drawing code, and the wiring of the modules below. Still one very large file. |
+| `apps/client/src/panels/`, `packages/shared/src/consoles.js` | The lesson panels, one module each, with their host; and the sim's row for each. How to add one: `docs/NOTES-STORY.md`. |
+| `apps/client/src/fight-sites.js`, `fight-view.js`, `big-map.js`, `hud.js`, `journal.js`, `touch-hud.js` | Split from `game.js` (v22.12): each is made by a function given the shared object `game`. None imports `game.js`. |
 | `apps/client/src/gl-renderer.js` | The WebGL2 renderer: shaders, retained meshes, instances, the finishing pass. |
 | `apps/client/src/mesh.js`, `ground-chunks.js`, `far-instances.js`, `tree-instances.js`, `far-worker.js` | Packing recorded polygons into GPU meshes and instance tables. |
 | `apps/client/src/gltf.js`, `vehicle-shapes.js`, `public/models/` | The model reader, the vehicle body profiles, and the generated vehicle models (`dev-tools/make-models.mjs` writes them; never edit a `.glb` by hand without updating `CREDITS.md`). |
@@ -23,7 +25,7 @@ A browser game in plain JavaScript: a procedurally generated open world (WebGL2)
 | `apps/client/src/textures.js` | The 35 procedural materials (256 by 256, with bump, gloss and crevice maps). Models use them by name. |
 | `apps/client/src/terminal.js`, `saves.js`, `gamepad.js`, `touch.js`, `combat-ui.js` | Client logic with no DOM, each driven by its own test. |
 | `apps/client/tests-browser/smoke.mjs` | The browser smoke test: the built client, played a little in headless Chromium. |
-| `dev-tools/` | Review scripts: camera shots and their comparison, picture checks, CPU profile, story run-through, lint config. Each file's header says how to run it. |
+| `dev-tools/` | Review scripts: camera shots, UI and panel shots and their comparison, picture checks, CPU profile, story run-through, lint config. Each file's header says how to run it. |
 | `scripts/` | Docker scripts, and `bump-version.mjs`. |
 | `docs/MAINTENANCE-PLAN.md` | The current plan: v22.9 to v22.12, step by step. |
 | `docs/*-DESIGN.md`, `docs/DETAIL-PLAN.md` | The design of each feature and story chapter, with "As built" notes. |
@@ -66,10 +68,11 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **No real brands and no copyrighted characters** in names, models or art.
 - **Determinism:** nothing in `packages/shared` may depend on time, random numbers without the seed, or the order chunks are built in. The shared tests enforce this.
 
-## State at v22.11
+## State at v22.12
 
 - Generator 37. No protocol any more (v22.9).
 - The deployed site may run an older version than `main`; it only changes when its images are rebuilt.
 - The story: chapter 1 (*Electricity*) and chapter 2 (*Data & Communications*) are done; chapter 3 (*Systems & Software*) has lesson 3.1 (v22.8). `address-done` (lesson 3.2) is the open stub. See `docs/NOTES-STORY.md`.
 - The build is repeatable: `node:22-slim` and `npm ci` from the committed client lockfile; nginx `1.30-alpine` (v22.11).
-- **Next: v22.12 Panels, in `docs/MAINTENANCE-PLAN.md`.** Don't start it until v22.11 is merged. Then lesson 3.2, *Route* (v22.13), and 3.3 (v22.14), in `docs/SYSTEMS-DESIGN.md`.
+- The maintenance cycle (v22.9 to v22.12) is done.
+- **Next: lesson 3.2, *Route* (v22.13), in `docs/SYSTEMS-DESIGN.md`**, the first panel on the registry. Don't start it until v22.12 is merged. Then 3.3 (v22.14).

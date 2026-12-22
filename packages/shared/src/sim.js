@@ -11,9 +11,8 @@ import { weatherAt, fixedWeather, WEATHER_KINDS } from './weather.js';
 import { serviceState, setFeeder } from './grid.js';
 import { createCampaign, completeMission, campaignSummary, CONSOLE_REACH, MISSIONS, LEASE_DAYS, grantLease, tickLease, expireLease, hasFlag, setFlag, setCallsign, fillText } from './campaign.js';
 import { DIALOGUES, dialogueNode, nodeView } from './dialogue.js';
-import { createRelayPuzzle, relayCircuitComplete } from './relayPuzzle.js';
-import { lessonSites, cableDistance, continuityPuzzle, continuityCheck, loadPuzzle, loadCheck, raidSolid, inductionPuzzle, inductionCheck, shortPuzzle, shortCheck, callsignOptions, splicePuzzle, spliceCheck, budgetPuzzle, budgetCheck, nextCity, titleCase, siteOf, farSites, farSplicePuzzle, farSpliceCheck } from './lessons.js';
-import { addressPuzzle, addressCheck } from './systems.js';   // (v22.8) chapter 3's terminal
+import { lessonSites, cableDistance, raidSolid, callsignOptions, nextCity, titleCase, siteOf, farSites } from './lessons.js';
+import { CONSOLES, rackLesson, lostText } from './consoles.js';   // (v22.12) every panel's place and check
 import { N as FN, CELL as FCELL, HIGH as FHIGH, LOW as FLOW, buildGrid, createFight, current as fightCurrent, playerOf as fightPlayer, act as fightAct, foePlan, canSee as fightSees, cellCentre, cellAt, idx as fIdx, fightView, options as fightOptions, CHARGE_MAX, KINDS as FKINDS } from './combat.js';
 import { PROP_SPEC, PROP_RESPAWN, vehiclePropContacts, vehicleHitProp, footPropContacts, makeKnock, FENCE_SPEC, FENCE_RESPAWN, vehicleFenceContacts, vehicleHitFence, makeFenceBreak } from './props.js';
 
@@ -868,11 +867,10 @@ export function createSim(opts = {}) {
     const N = nextCity(), b = N.key && W.farExchangeSite(N.key), I = b && W.interiorFor(b);
     return I && I.utilityCloset ? { b, x: I.utilityCloset.interaction.x, y: I.utilityCloset.interaction.y } : null;
   }
-  const RACK_LESSONS = new Set(['splice', 'budget', 'address']);   // (v22.6) what the carrier rack opens, by the current mission (v22.8: its terminal)
   function openConsole(P, which = 'relay') {
     if (which === 'rack') {   // (v22.5) the carrier rack: the splice tray, (v22.6) the optics; only while it is the mission's
       const M = MISSIONS[campaign.mission];
-      if (!M || !RACK_LESSONS.has(M.console)) return toast(P, M && M.console === 'far-splice' ? `CARRIER RACK · The near end is done. The far end is in ${titleCase(nextCity().name)}.` : campaign.done.includes('address') ? 'CARRIER RACK · The Society\'s network is addressed. The second carrier blinks away on the pair beside it.' : campaign.done.includes('far-splice') ? 'CARRIER RACK · The link is up. Two carriers on the lit pair, and only one of them is yours.' : campaign.done.includes('budget') ? 'CARRIER RACK · The optic is in and light is going out. Nothing comes back yet.' : campaign.done.includes('splice') ? 'CARRIER RACK · The near end is spliced. Six strands lit to the cut.' : 'CARRIER RACK · Patch panels and a splice tray. Nothing for you here yet.');
+      if (!M || !rackLesson(M.console)) return toast(P, M && M.console === 'far-splice' ? `CARRIER RACK · The near end is done. The far end is in ${titleCase(nextCity().name)}.` : campaign.done.includes('address') ? 'CARRIER RACK · The Society\'s network is addressed. The second carrier blinks away on the pair beside it.' : campaign.done.includes('far-splice') ? 'CARRIER RACK · The link is up. Two carriers on the lit pair, and only one of them is yours.' : campaign.done.includes('budget') ? 'CARRIER RACK · The optic is in and light is going out. Nothing comes back yet.' : campaign.done.includes('splice') ? 'CARRIER RACK · The near end is spliced. Six strands lit to the cut.' : 'CARRIER RACK · Patch panels and a splice tray. Nothing for you here yet.');
       return emit(P.id, { t: 'console', id: M.console, seed: W.worldSeed(), key: M.console });
     }
     if (which === 'far-rack') {   // (v22.7) the far exchange's rack: the far end, only while it is the mission's
@@ -884,115 +882,27 @@ export function createSim(opts = {}) {
     if (campaign.done.includes('dark-city')) return toast(P, 'The relay is stable. The emergency circuit is carrying its limited load.');
     emit(P.id, { t: 'console', id: 'relay', seed: W.worldSeed(), key: relayBuilding().id });
   }
+  // the one place an answer is judged: the consoles' own checks are the table in consoles.js (v22.12)
   function consoleSolve(id, which, rot) {
     const P = players.get(id); if (!P) return false;
-    if (which === 'continuity' || which === 'resistance' || which === 'load' || which === 'induction') return lessonSolve(P, which, rot);
-    if (which === 'short') return shortSolve(P, rot);
-    if (which === 'splice') return spliceSolve(P, rot);
-    if (which === 'budget') return budgetSolve(P, rot);
-    if (which === 'far-splice') return farSpliceSolve(P, rot);
-    if (which === 'address') return addressSolve(P, rot);
-    if (which !== 'relay' || consoleNear(P) !== 'relay') { emit(P.id, { t: 'console-result', ok: false, text: 'CONNECTION LOST · Return to the cabinet.' }); return false; }
-    if (campaign.done.includes('dark-city')) { emit(P.id, { t: 'console-result', ok: true }); return true; }
-    const puzzle = createRelayPuzzle(W.worldSeed(), relayBuilding().id);
-    if (!relayCircuitComplete(puzzle, rot)) { emit(P.id, { t: 'console-result', ok: false, text: 'SIGNAL OPEN · Every connector must mate cleanly from feed to output.' }); return false; }
-    const text = completeMission(campaign, 'dark-city');
-    if (text) { saveCampaign(); broadcast({ t: 'toast', text }); emit(P.id, { t: 'fx', k: 'chime', good: true }); }
-    emit(P.id, { t: 'console-result', ok: true });
-    return true;
+    const R = Object.hasOwn(CONSOLES, which) ? CONSOLES[which] : null, reply = m => { emit(P.id, { t: 'console-result', ...m }); return m.ok; };
+    const here = R && (R.near === 'cabinet' ? lessonConsoleNear(P) === which : consoleNear(P) === R.near);
+    if (!here || !(R.mission || MISSIONS[campaign.mission]?.console === which)) return reply({ ok: false, text: lostText(which) });
+    if (R.mission && campaign.done.includes(R.mission)) return reply({ ok: true });
+    const r = R.check(W.worldSeed(), rot, which === 'relay' ? relayBuilding().id : which);
+    if (!r.ok) return reply({ ok: false, text: r.why });
+    const text = completeMission(campaign, R.mission || campaign.mission);
+    if (r.trip) { AFTER_TRIP[r.trip](P, r, reply); return true; }
+    if (text) { saveCampaign(); toast(P, text); chime(P); }
+    return reply({ ok: true });
   }
-  // (v21.33) the lesson panels: the answer is in `rot` (the open link's number; or each load's breaker)
-  function lessonSolve(P, which, ans) {
-    const M = MISSIONS[campaign.mission];
-    if (!M || M.console !== which || lessonConsoleNear(P) !== which) { emit(P.id, { t: 'console-result', ok: false, text: 'CONNECTION LOST · Return to the cabinet.' }); return false; }
-    const seed = W.worldSeed();
-    const ok = which === 'continuity' ? continuityCheck(continuityPuzzle(seed), ans[0]) : which === 'induction' ? inductionCheck(inductionPuzzle(seed), ans) : loadCheck(loadPuzzle(seed, which), ans);
-    if (!ok) { emit(P.id, { t: 'console-result', ok: false, text: which === 'continuity' ? 'STILL OPEN · That link was whole. Test again.' : which === 'load' ? 'OVERLOAD · A transformer is still over its rating, or a feeder is still on the export line.' : which === 'induction' ? 'WRONG VOLTAGE · A winding is on the wrong tap, or the core is open.' : 'OVERLOAD · A breaker is still over its rating.' }); return false; }
-    const text = completeMission(campaign, campaign.mission);
-    if (text) { saveCampaign(); broadcast({ t: 'toast', text }); emit(P.id, { t: 'fx', k: 'chime', good: true }); }
-    emit(P.id, { t: 'console-result', ok: true });
-    return true;
-  }
-  // (v22.3) the fence's short: right, the fence drops; too near the supply, the civic breaker trips too (City Hall goes
-  // dark, and the guards come at you first); too far along, nothing happens
-  function shortSolve(P, ans) {
-    const M = MISSIONS[campaign.mission];
-    if (!M || M.console !== 'short' || lessonConsoleNear(P) !== 'short') { emit(P.id, { t: 'console-result', ok: false, text: 'CONNECTION LOST · Return to the cabinet.' }); return false; }
-    const Z = shortPuzzle(W.worldSeed()), r = shortCheck(Z, ans);
-    if (!r) { emit(P.id, { t: 'console-result', ok: false, text: 'NO SUCH POINT.' }); return false; }
-    if (r === 'none') { emit(P.id, { t: 'console-result', ok: false, text: `NOTHING TRIPS · The bar glows red. ${Math.round(Z.volts / Z.points[ans[0]])} A is under the fence breaker's ${Z.fence} A. Short nearer the supply.` }); return false; }
-    if (r === 'fence') {
-      const text = completeMission(campaign, campaign.mission);
-      if (text) { saveCampaign(); toast(P, text); chime(P); }
-      emit(P.id, { t: 'console-result', ok: true });
-      return true;
+  // (v22.3) the civic breaker went too: City Hall goes dark, the fence with it, and the guards know you're here
+  const AFTER_TRIP = {
+    civic(P, r, reply) {
+      setFlag(campaign, 'civic-tripped'); setFeeder(campaign.grid, 'civic', 'dead'); saveCampaign();
+      reply({ ok: true, trip: 'civic' }); chime(P, false); startFight(P, 'foe', r.why);
     }
-    // the civic breaker too: City Hall goes dark, the fence with it, and the guards know you're here
-    completeMission(campaign, campaign.mission); setFlag(campaign, 'civic-tripped'); setFeeder(campaign.grid, 'civic', 'dead'); saveCampaign();
-    emit(P.id, { t: 'console-result', ok: true, trip: 'civic' });
-    chime(P, false);
-    const why = `CIVIC BREAKER TRIPPED · ${Math.round(Z.volts / Z.points[ans[0]])} A beat the civic breaker's ${Z.civic} A. City Hall is dark and the guards are coming. Everything else holds still.`;
-    startFight(P, 'foe', why);
-    return true;
-  }
-  // (v22.5) lesson 2.1: six strands, each to its own colour, every splice under the limit
-  function spliceSolve(P, ans) {
-    const M = MISSIONS[campaign.mission];
-    if (!M || M.console !== 'splice' || consoleNear(P) !== 'rack') { emit(P.id, { t: 'console-result', ok: false, text: 'CONNECTION LOST · Return to the carrier rack.' }); return false; }
-    if (!spliceCheck(splicePuzzle(W.worldSeed()), ans)) { emit(P.id, { t: 'console-result', ok: false, text: 'BAUD: "Not like that." Every strand to its own colour, every splice under 0.07 dB.' }); return false; }
-    const text = completeMission(campaign, campaign.mission);
-    if (text) { saveCampaign(); toast(P, text); chime(P); }
-    emit(P.id, { t: 'console-result', ok: true });
-    return true;
-  }
-  // (v22.6) lesson 2.2: the optic that lands in the far receiver's window, TX on the strand the far tag names
-  function budgetSolve(P, ans) {
-    const M = MISSIONS[campaign.mission];
-    if (!M || M.console !== 'budget' || consoleNear(P) !== 'rack') { emit(P.id, { t: 'console-result', ok: false, text: 'CONNECTION LOST · Return to the carrier rack.' }); return false; }
-    const Z = budgetPuzzle(W.worldSeed()), r = budgetCheck(Z, ans);
-    if (r !== 'ok') {
-      const why = { weak: 'TOO WEAK · What arrives is under the receiver\'s sensitivity plus Baud\'s 3 dB. Launch minus loss.', blind: 'BLINDED · What arrives is over the receiver\'s overload. A weaker optic.', polarity: 'WRONG STRAND · Your transmitter is shining into the far side\'s transmitter. Look up the tag\'s place in the far tube.' }[r] || 'NO SUCH OPTIC.';
-      emit(P.id, { t: 'console-result', ok: false, text: why }); return false;
-    }
-    const text = completeMission(campaign, campaign.mission);
-    if (text) { saveCampaign(); toast(P, text); chime(P); }
-    emit(P.id, { t: 'console-result', ok: true });
-    return true;
-  }
-  // (v22.7) lesson 2.3: the far splice, then the far RX onto the strand the near TX lights
-  function farSpliceSolve(P, ans) {
-    const M = MISSIONS[campaign.mission];
-    if (!M || M.console !== 'far-splice' || consoleNear(P) !== 'far-rack') { emit(P.id, { t: 'console-result', ok: false, text: 'CONNECTION LOST · Return to the carrier rack.' }); return false; }
-    const r = farSpliceCheck(farSplicePuzzle(W.worldSeed()), ans);
-    if (r !== true) { emit(P.id, { t: 'console-result', ok: false, text: r === 'polarity' ? 'NO LIGHT · The far receiver is on the strand that carries nothing. Your transmitter in Port Meridian lights the other one.' : 'SPLICE REJECTED · Every strand to its own colour, each under 0.07 dB.' }); return false; }
-    const text = completeMission(campaign, campaign.mission);
-    if (text) { saveCampaign(); toast(P, text); chime(P); }
-    emit(P.id, { t: 'console-result', ok: true });
-    return true;
-  }
-  // (v22.8) lesson 3.1: the Society's block carved into subnets at the rack's terminal; a wrong plan is explained, not solved
-  const ADDR_NAME = { harold: 'HAROLD\'S PLACE', exchange: 'THE EXCHANGE', farcell: 'THE FAR CELL', link: 'THE LINK' };
-  function addressSolve(P, ans) {
-    const M = MISSIONS[campaign.mission];
-    if (!M || M.console !== 'address' || consoleNear(P) !== 'rack') { emit(P.id, { t: 'console-result', ok: false, text: 'CONNECTION LOST · Return to the carrier rack.' }); return false; }
-    const Z = addressPuzzle(W.worldSeed()), r = addressCheck(Z, ans);
-    if (!r || !r.ok) {
-      const n = r && ADDR_NAME[r.site], hosts = r && Z.hosts[r.site];
-      const why = !r ? 'COMMIT FAILED · The plan doesn\'t parse.'
-        : r.why === 'unset' ? `INCOMPLETE · ${n} has no subnet yet.`
-        : r.why === 'link' ? 'THE LINK · Two ends, so a /30: four addresses, two of them usable.'
-        : r.why === 'align' ? `MISALIGNED · ${n}'s subnet must start on a multiple of its own size, inside the block.`
-        : r.why === 'small' ? `TOO SMALL · ${n} needs ${hosts} hosts. Two addresses in every subnet aren't usable.`
-        : r.why === 'reserved' ? `CITY RANGE · ${n} sits over the city's old range. Its machines still answer.`
-        : r.why === 'overlap' ? `OVERLAP · ${n} and ${ADDR_NAME[r.with]} share addresses.`
-        : `WRONG GATEWAY · ${n}'s gateway goes on its first usable address.`;
-      emit(P.id, { t: 'console-result', ok: false, text: why }); return false;
-    }
-    const text = completeMission(campaign, campaign.mission);
-    if (text) { saveCampaign(); toast(P, text); chime(P); }
-    emit(P.id, { t: 'console-result', ok: true });
-    return true;
-  }
+  };
   // (v22.3) the operator's fence is live from Harold's call until the short: walk into it and it throws you back out
   let zapT = 0;
   function updateFenceZap(dt) {
@@ -1041,7 +951,7 @@ export function createSim(opts = {}) {
     const M = MISSIONS[campaign.mission]; if (!M) return null;
     if (M.console === 'relay') return relayTarget();
     if (M.console === 'far-splice') { const F = farSites(); return F ? { x: F.farex.x, y: F.farex.y, buildingId: F.farex.buildingId } : null; }   // (v22.7)
-    if (RACK_LESSONS.has(M.console)) { const b = W.exchangeSite(); if (!b) return null; const p = W.doorPost(b); return { x: Math.round(p.x), y: Math.round(p.y), buildingId: b.id }; }   // (v22.5)
+    if (rackLesson(M.console)) { const b = W.exchangeSite(); if (!b) return null; const p = W.doorPost(b); return { x: Math.round(p.x), y: Math.round(p.y), buildingId: b.id }; }   // (v22.5)
     const S = lessonSites(), at = q => q ? { x: Math.round(q.x), y: Math.round(q.y) } : null;
     if (M.meet) return at(M.meetAt ? siteOf(M.meetAt) && siteOf(M.meetAt).meet : S[M.meet]);   // (v22.2) meetAt: somewhere else than their door
     if (M.console === 'continuity') return hasFlag(campaign, 'fence') ? null : at(S.substation && S.substation.gate);   // past the fence, the cable is the guide

@@ -79,7 +79,7 @@ All three are worked out from the world, never listed:
 
 ## Technical shape
 
-- **The terminal:** `terminal.js` in the client (drawing, the command lists, typing), and `TERM_LESSONS` in sim.js, the way `RACK_LESSONS` opens the rack's pages.
+- **The terminal:** `terminal.js` in the client (drawing, the command lists, typing), as a panel in `panels/`, with its row in `consoles.js` (v22.12), which is how the rack opens its pages.
 - **The puzzles:** `addressPuzzle`/`addressCheck`, `routePuzzle`/`routeCheck`, `servicePuzzle`/`serviceCheck` in a new `packages/shared/src/systems.js`. They are pure and seeded, like combat.js.
 - **The site:** `switchSite()` in lessons.js for the warehouse and its yard; `FIGHT_SITES.switch` in sim.js.
 - **The story:** Shannon in SPEAKERS and ACTOR_LOOK; the missions with `chapter: 3`; the calls and scenes in dialogue.js.
@@ -119,7 +119,7 @@ The player gets a deck and goes into the network itself, along the route that 3.
 
 ## As built (v22.8): Harold's call, Shannon, the terminal, lesson 3.1
 
-- **Missions:** `link-done` is Harold's call (`harold-call-8`, 40 s), then `shannon` (`meetAt: 'exchange'`, `shannon-address`), then `address` (console `address` at the rack, through `RACK_LESSONS`; flag `addressed`), then `address-done`, the open stub for lesson 3.2.
+- **Missions:** `link-done` is Harold's call (`harold-call-8`, 40 s), then `shannon` (`meetAt: 'exchange'`, `shannon-address`), then `address` (console `address` at the rack, through its row in `consoles.js` since v22.12; flag `addressed`), then `address-done`, the open stub for lesson 3.2.
 - **The puzzle:** `addressPuzzle`, `addressCheck` and `addressSolve` (one valid plan, for the tests) in `packages/shared/src/systems.js`. The block is 10.x.y.0/24, and the city's old /27 is at a seeded slot. The answer is [prefix, start, gateway] per site, as offsets in the block. Any plan that keeps the rules passes: oversized subnets are allowed if everything still fits, as the proposal said. Over 400 seeds every puzzle has a plan.
 - **The terminal:** `apps/client/src/terminal.js` holds the logic only (tokens, suggestions, commands, the answer), with no DOM. `drawTerminal` in game.js draws it.
   - The output is word-wrapped, and suggestion rows carry a note: a prefix's size and usable count, a network's range and whether it is over the city's range or another site.

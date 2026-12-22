@@ -1,6 +1,6 @@
 # Maintenance plan: v22.9 to v22.12
 
-Status: **agreed 2026-12-21; nothing is built yet.** Written against `main` at `e0da4d5` (v22.8). It comes before lesson 3.2, which moves to v22.13.
+Status: **agreed 2026-12-21; all four releases are built (v22.12 the last).** Written against `main` at `e0da4d5` (v22.8). It comes before lesson 3.2, which moves to v22.13.
 
 Line numbers are from v22.8 and are only given for v22.9. They drift as soon as you edit, so search for the name. The later releases use names only.
 
@@ -315,6 +315,10 @@ In this order, each step its own commit with the checks passing:
 - Every lesson can be finished by keyboard, pad and touch.
 - Adding a panel means one client module, one row in the sim's table and its mission. Prove it with lesson 3.2.
 - `game.js` is under 600 KB, and the camera shots are unchanged.
+
+### As built (v22.12)
+
+To the design in `docs/PANELS-DESIGN.md`, which has its own "As built". `game.js` is 526 KB. Lesson 3.2 is still the proof that a panel costs one module, one row and a mission.
 
 ---
 
