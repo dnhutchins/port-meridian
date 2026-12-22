@@ -73,7 +73,7 @@ Each puzzle's numbers come from the seed, and each is checked over 400 seeds.
 All three are worked out from the world, never listed:
 
 - **3.1 and 3.2:** Port Meridian's exchange. Shannon meets you there (`meetAt: 'exchange'`). There are no new sites.
-- **The switching centre (3.3):** a warehouse in the spawn town's industrial district, picked like the exchange (never a building already used). Its lot is the fight's yard, like `raidSite` over a vacant lot, and its inside gets a server room.
+- **The switching centre (3.3):** a warehouse in the spawn town's industrial district, picked like the exchange (never a building already used). Its lot is the fight's yard, like `raidSite` over a vacant lot (changed: the forecourt, see lesson 3.3 below), and its inside gets a server room.
   - Changing one building's inside is **generator 38** (in v22.16).
   - Before building, I'll measure over many seeds that every spawn town has a warehouse with a usable lot. If one doesn't, the fallback is an office, as for the exchange.
 
@@ -183,3 +183,82 @@ The Society's network is up, and the second carrier still talks on the pair besi
 - **The terminal** is now `terminal.js` (the line and the lists) with a file of commands per lesson (`terminal-address.js`, `terminal-route.js`), and `panels/terminal-screen.js` (the lower half of the screen and the input). Lesson 3.1's panel is unchanged to the pixel.
 - **The switching centre** is `lessonSites().switch`, in lessons.js and not world.js as proposed, because it needs the lots the other lessons use.
 - Generator 37.
+
+## Lesson 3.3, *Service* (v22.16): proposal
+
+The second carrier starts in a warehouse the operator holds. You take its forecourt, get to the server inside, and add one firewall rule that copies the traffic to ANNEX to the Society without stopping it. What the copy shows ends the chapter.
+
+### Flow
+
+1. `route-done` stops being the stub: Shannon waits down the street from the switching centre (`meet: 'shannon'`, `meetAt: 'switchyard'`, scene `shannon-service`). It is already on the player's map, and a save waiting at the stub continues here.
+2. `switch-yard`: the fight (`fight: 'switchyard'`), complete on the win. After a lost fight you wake beside Shannon.
+3. `service`: the console in the server room (`console: 'service'`, near `'server'`; flag `tapped`).
+4. `service-done`: a call on a closed channel (scene `annex-call`), the chapter's end, then the title card CHAPTER 4 · HACKING & DECKING.
+5. `tapped-done`: the open stub for chapter 4.
+
+### The fight: the forecourt
+
+- **Not the lot beside it.** The proposal put the fight on a lot next to the warehouse. On 12 seeds the nearest open lot is 2 to 39 m away and often fenced or a car park. The ground in front of the door is better: on 14 seeds it is 98 to 100% open and all in one piece, the road always runs along the front, and it is 10 to 28 m deep from the door to the far pavement.
+- `switchSite()` in lessons.js: the forecourt with the road in front closed to traffic, on foot only, as `farxSite` does it. The shared shape (closing the street, the fence, the gap) comes out of `farxSite` as a helper; lesson 2.3's site must stay the same to the unit, with a test.
+- It should not look like lesson 2.3's street: loading bays along the wall, stacked containers (full cover), pallets and cable drums (half cover), a barrier arm at the gate.
+- The shallowest forecourt (10 m) is seven squares deep: the layout is by depth, with fewer containers when it is shallow. Every seed tried must have a way from the gate to the door, and cover within one move of the gate.
+
+### The inside: a server room (generator 38)
+
+- The marked warehouse gets a room in a back corner: two rows of racks with status lights, a cooling unit, and the console. It is made as the exchange's carrier room is (`feature: 'switch'` in interiors.js), only in this building.
+- All 12 warehouses looked at inside are at least 25 m by 21 m, so the room (about 8 by 6 m) fits. To be checked on more seeds, with a clear way from the door.
+- Generator 38: one building's inside changes, nothing outside. To check: that saves from generator 37 load, as they did at earlier bumps.
+- `lessonSites()` picks the building and world.js makes the inside, so world.js has to know the pick without importing lessons.js: the lesson code hands it over (as `pinSettlement` does), or the pick moves to world.js with the same seed and the same result. Players have it on their map, so a test compares the two on many seeds.
+
+### The puzzle
+
+- **The services:** six on the page, each a name, an address and a port: web, mail, time, name lookup, router management, and the telemetry relay. No product names.
+- **The rules:** six, each `allow` or `deny` with a source, a destination and a port. Read from the top; the first that matches decides.
+- **The traffic:** eight flows seen in the last minute, with the rule each one hits now. Two of them are the telemetry: two collectors in one small subnet, both sending to ANNEX on one port.
+- **Your rule** is `copy`: it lets a packet through as before and sends a copy to the Society. You choose its source, destination, port and place in the list.
+- **It is right when** both telemetry flows are copied, nothing else is, and every other flow is treated as before. Any rule that does that passes: it is checked by running the eight flows through the list, not against one answer.
+- **Four ways to be wrong,** each explained without the answer:
+  - *too broad*: other flows are copied too ("they'll see the load");
+  - *too narrow*: one collector's address instead of their subnet, so half the readings are missing;
+  - *too low*: an earlier rule already allows the telemetry, so yours never fires;
+  - *too high and too broad*: it stands above a `deny` and lets through what they had blocked.
+- `servicePuzzle` and `serviceCheck` in `systems.js`. It uses the earlier lessons: a subnet that holds two hosts (3.1), and which entry matches (3.2).
+
+### The terminal's page
+
+- Above: the rule list with your rule in its place, and beside each flow the rule that catches it, updated as you change the rule.
+- Commands: `show services`, `show traffic`, `rule SOURCE DESTINATION PORT`, `move PLACE`, `commit`, and `help`, `clear`, `exit`. All can be picked from the lists.
+- After the right commit the screen shows the copied readings arriving, line by line, before the panel closes.
+
+### The chapter's end
+
+- The readings: the plant's feeds in megawatts. The city's feeders get a sliver; one line, with no name but ANNEX, gets nearly all of it (decision 4). The figures are authored text. `plot` stays in the sim, and `plot.found` stays false.
+- Shannon reads it out. Harold said on the first night that the plant never went down; now there is proof, and a name for where it goes. He asks for one thing: someone to go in along the wire.
+
+### Tests
+
+- The puzzle on 400 seeds: a right rule exists, each of the four mistakes is possible and is named correctly.
+- The site and the room on many seeds; the building is the one v22.13 marked; lesson 2.3's street unchanged.
+- The panel by keys alone and by taps alone. The lesson run through in the sim, and in the page. An old save at `route-done`. `plot` in no summary.
+- `world-sig` and the camera shots: the same, except this one inside.
+
+### Open questions
+
+1. **The opponents:** the same four kinds, or something new for the switching centre?
+2. **A wrong rule:** explained and tried again, or does it cost something?
+3. **The last scene:** a call, or in person?
+
+### Decisions (2026-12-22)
+
+1. **The opponents:** guards and a drone, and one new kind, the watch camera: it can't attack, but while it sees you everyone's shots at you are more accurate.
+2. **A wrong rule** is explained, and you try again.
+3. **The last scene:** the readings on the terminal, then a call on a closed channel, then the title card.
+
+### As built (v22.16)
+
+- The missions are `route-done`, `switch-yard`, `service`, `service-done` and `tapped` (the open stub; the proposal called it `tapped-done`).
+- **The site** is `forecourtSite` in lessons.js, over `closedStreet`, which came out of `farxSite`. Lesson 2.3's street is the same to the unit on six seeds. There are no loading bays and no barrier arm: containers, pallets, barriers, drums and two floodlights. A deep forecourt gets four containers, a shallow one two, both in the road.
+- **The watch camera:** 4 health, sees 13 squares, +15 points. On 15 seeds it sees 26 to 53% of the open squares. A fight is won with it still up.
+- **The room** is 84 by 64 units, racks in two rows, the console beside them.
+- **The puzzle** has five rules of theirs and seven flows (the proposal said six and eight: the page has room for this many), and a fifth mistake, *no match*. The floor is a /23, because a collector ending in .127 or .128 needs a whole /24 around it. Between 10 and 17 of the 840 possible rules are right.
+- **Found on the way:** the fight's walking squares had been invisible by day (see NOTES-RENDERER, "See-through and self-lit").

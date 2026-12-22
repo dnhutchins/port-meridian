@@ -116,3 +116,10 @@ test('combat: touch puts the cursor on a tapped square, and a second tap goes', 
   tap(400, 300); assert.equal(sent.length, 1); assert.match(sent[0].a.k, /^(move|attack)$/);
   game.paused = true; tap(100, 100); assert.deepEqual(V.cb.cursor, q, 'not while paused');
 });
+
+// v22.16: the fight's squares were drawn as pools of lamplight, so by day they didn't show at all and at night had no colour
+test('the fight\'s squares are colours over the ground, not lamplight; the watch camera is a machine with its own sign', async () => {
+  const { readFileSync } = await import('node:fs'), src = f => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8'), view = src('fight-view.js');
+  assert.match(view, /const quad = .*game\.matLevel = 254; fp\(.*game\.matLevel = 0;/); assert.match(src('gl-renderer.js'), /glow = !shadow && mat !== 254 &&/); assert.match(src('game.js'), /set matLevel\(v\)/);
+  assert.ok(view.indexOf('cb.watch.sees[i]') > view.indexOf('R = reach(S, P'), 'the red marks go over the walking squares'); assert.match(view, /camera: 'C'/); assert.match(src('fight-sites.js'), /'jammer', 'camera'\]/);
+});

@@ -527,7 +527,31 @@ function bankProgram(B) {
   for (let k = 0; k < 2; k++) { const x = 40 + r() * (L - 80), y = ty + 30 + r() * (D - ty - 70); if (B.free({ x: x - 4, y: y - 4, w: 8, h: 8 }, 3)) B.person(x, y, -Math.PI / 2, 'customer'); }
   for (let x = 40; x < L - 20; x += 80) B.lights.push({ x, y: (ty + D) / 2, r: 80 });
 }
-function workProgram(B, kind) {
+// (v22.16) the switching centre's server room, in the back corner with no doorway in it: racks along the back wall and in
+// a second row, the cooling unit, and the console, with its aisle from the room's own door
+const SRV = { W: 84, H: 64 };
+function installServerRoom(B) {
+  const near = right => B.exits.filter(e => (e.side === 'back' && (right ? e.at > B.L - SRV.W - 16 : e.at < SRV.W + 16)) || (e.side === (right ? 'right' : 'left') && e.at < SRV.H + 16)).length;
+  const right = near(false) > near(true), X = (x, w = 0) => right ? B.L - x - w : x, door = X(70);
+  const R = { x: X(0, SRV.W), y: 0, w: SRV.W, h: SRV.H, kind: 'utility', floor: '#5d676d', pattern: 'concrete' };
+  B.rooms.push(R);
+  B.wall(X(SRV.W), 0, X(SRV.W), SRV.H, 'in');
+  B.wall(R.x, SRV.H, R.x + R.w, SRV.H, 'in', [[door - IN.DOOR / 2, door + IN.DOOR / 2]]); B.door(door, SRV.H, false);
+  const rack = (x, y) => {
+    const w = 11, d = 9, x0 = X(x, w); B.add(x0, y, w, d, 0, 44, '#23272e');
+    for (let k = 0; k < 6; k++) { const z = 5 + k * 6.4; B.add(x0 + 1, y + d - .5, w - 2, .6, z, z + 4.6, '#12151a', { solid: false }); B.add(x0 + 2 + (k * 3 + x) % 6, y + d, 1.6, .3, z + 1.6, z + 2.8, k % 3 ? '#2f8a4c' : '#8a5a1e', { solid: false, glow: k % 3 ? '#46e27a' : '#ffb23e' }); }
+  };
+  for (let k = 0; k < 4; k++) rack(6 + k * 12, 4);
+  for (let k = 0; k < 4; k++) rack(6 + k * 12, 32);
+  const cw = 16, cx = X(63, cw); B.add(cx, 4, cw, 9, 0, 26, '#39424b'); B.add(cx + 2, 12.6, cw - 4, .6, 16, 24, '#0a1712', { solid: false, glow: '#39ff9c' }); B.add(cx + 1, 12.6, cw - 2, 3, 12, 13, '#8d969c', { solid: false });   // the console: a screen and its shelf
+  B.add(X(5, 24), SRV.H - 13, 24, 9, 0, 30, '#c3cacf'); B.add(X(8, 18), SRV.H - 4.2, 18, .5, 6, 24, '#8f989e', { solid: false });   // the cooling unit
+  const interaction = { x: cx + cw / 2, y: 22 };
+  B.lights.push({ x: interaction.x, y: 30, r: 64 }); B.lights.push({ x: X(30), y: 22, r: 60 });
+  B.zones.push({ x: R.x - 6, y: 0, w: R.w + 12, h: SRV.H + 24 });
+  B.utilityCloset = { x: R.x, y: 0, w: R.w, h: R.h, cabinet: { x: cx, y: 4, w: cw, h: 9, z0: 0, z1: 26 }, interaction, server: true };
+  return { right };
+}
+function workProgram(B, kind, feature = null) {
   const r = B.r, L = B.L, D = B.D;
   const floor = kind === 'barn' ? FLOORS.dirt[0] : kind === 'greenhouse' ? '#7a6a4e' : pick(r, FLOORS.concrete);
   const H = { x: 0, y: 0, w: L, h: D, kind: 'hall', floor, pattern: kind === 'barn' || kind === 'greenhouse' ? 'dirt' : 'concrete' }; B.rooms.push(H);
@@ -542,7 +566,8 @@ function workProgram(B, kind) {
     B.zones.push({ x: ox - 4, y: oy - 4, w: ow + 8, h: oh + 8 });
   }
   if (kind === 'warehouse') {
-    for (let y = 16; y + 14 < D - 70; y += 44) { const n = L - 60; addRack(B, 30, y, n); }
+    const S = feature === 'switch' ? installServerRoom(B) : null;
+    for (let y = 16; y + 14 < D - 70; y += 44) { const cut = S && y < SRV.H + 24 ? SRV.W : 0, n = L - 60 - cut; if (n > 40) addRack(B, S && !S.right ? 30 + cut : 30, y, n); }
     for (let k = 0; k < 10; k++) { const x = 20 + r() * (L - 40), y = 20 + r() * (D - 60); if (B.free({ x, y, w: 12, h: 12 }, 4)) for (const [a0, a1, d0, d1, z0, z1, c, o] of FURN.crate(r)) B.add(x + a0, y + d0, a1 - a0, d1 - d0, z0, z1, c, o || {}); }
     for (let k = 0; k < 8; k++) { const x = 20 + r() * (L - 50), y = 40 + r() * (D - 100); if (B.free({ x, y: y - 10, w: 12, h: 30 }, 4)) { for (const [a0, a1, d0, d1, z0, z1, c, o] of FURN.forklift()) B.add(x + a0, y + d0, a1 - a0, d1 - d0, z0, z1, c, o || {}); break; } }
     for (let k = 0; k < 8; k++) { const x = 30 + r() * (L - 60), y = 30 + r() * (D - 80); if (B.free({ x: x - 4, y: y - 4, w: 8, h: 8 }, 3)) { B.person(x, y, r() * 6.28, 'worker', { shirt: '#e0b230' }); break; } }
@@ -657,7 +682,7 @@ export function genInterior(spec) {
     case 'store': case 'mart': case 'boutique': case 'showroom': storeProgram(B, R0, spec.kind); break;
     case 'diner': dinerProgram(B); break;
     case 'bank': bankProgram(B); break;
-    case 'warehouse': case 'factory': case 'barn': case 'greenhouse': workProgram(B, spec.kind); break;
+    case 'warehouse': case 'factory': case 'barn': case 'greenhouse': workProgram(B, spec.kind, spec.feature || null); break;
     case 'church': churchProgram(B); break;
     default: smallProgram(B, spec.kind);
   }

@@ -6761,7 +6761,7 @@ const game = {
   get me() { return me; },
   get status() { return status; },
   get currentVehicle() { return currentVehicle; },
-  get emitLevel() { return emitLevel; }, set emitLevel(v) { emitLevel = v; },
+  get emitLevel() { return emitLevel; }, set emitLevel(v) { emitLevel = v; }, get matLevel() { return matLevel; }, set matLevel(v) { matLevel = v; },
   get cb() { return cb; },
   get cw() { return cw; },
   get paused() { return paused; },

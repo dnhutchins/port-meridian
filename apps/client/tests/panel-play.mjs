@@ -4,9 +4,9 @@
 // Load it after the '@port-meridian/shared' resolve hook (terminal.js needs it).
 import { relayPuzzleSolution, relayCircuitComplete } from '../../../packages/shared/src/relayPuzzle.js';
 import { loadCheck, SPLICE_N } from '../../../packages/shared/src/lessons.js';
-import { addressSolve, ADDR_SITES, dotted, routeText } from '../../../packages/shared/src/systems.js';
+import { addressSolve, ADDR_SITES, dotted, routeText, rangeText, serviceCheck } from '../../../packages/shared/src/systems.js';
 const { termSuggest, termAccept, termRun } = await import('../src/terminal.js');
-const { createTerminal } = await import('../src/terminal-address.js'), { createRouteTerminal } = await import('../src/terminal-route.js');
+const { createTerminal } = await import('../src/terminal-address.js'), { createRouteTerminal } = await import('../src/terminal-route.js'), { createServiceTerminal } = await import('../src/terminal-service.js');
 
 const rep = (n, x) => Array(Math.max(0, n)).fill(x), lr = d => rep(Math.abs(d), d < 0 ? 'ArrowLeft' : 'ArrowRight'), ud = d => rep(Math.abs(d), d < 0 ? 'ArrowUp' : 'ArrowDown');
 export function loadAnswer(P) {
@@ -29,11 +29,14 @@ function loadMoves(P) {
   return out;
 }
 // the terminal's picks: each step is an index into the suggestions, or 'run'
-const TERM = { address: createTerminal, route: createRouteTerminal };
+const TERM = { address: createTerminal, route: createRouteTerminal, service: createServiceTerminal };
+// the rule a careful player makes: both collectors' subnet, ANNEX, the relay's port, as low in the list as still works
+export const serviceAnswer = P => [5, 4, 3, 2, 1, 0].map(k => [2, 1, 1, k]).find(a => serviceCheck(P, a).ok);
 function termPicks(id, P) {
   const T = TERM[id](P), out = [];
   const pick = tok => { const i = termSuggest(T).findIndex(s => s.tok === tok); out.push({ i, n: termSuggest(T).length }); termAccept(T, i); }, run = () => { out.push('run'); termRun(T); };
   if (id === 'route') for (const h of P.hops) { pick('follow'); pick(routeText(h.routes[h.right])); run(); }
+  if (id === 'service') { const [s, d, p, k] = serviceAnswer(P); pick('rule'); pick(rangeText(P.src[s])); pick(rangeText(P.dst[d])); pick(String(P.ports[p])); run(); pick('move'); pick(String(k + 1)); run(); }
   const A = id === 'address' && addressSolve(P);
   if (A) ADDR_SITES.forEach((k, i) => {
     pick('subnet'); pick(k); pick('/' + A[i * 3]); pick(dotted(P, A[i * 3 + 1])); run();

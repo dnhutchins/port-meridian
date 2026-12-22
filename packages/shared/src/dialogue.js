@@ -387,6 +387,52 @@ export const DIALOGUES = {
       s2: { who: 'shannon-radio', text: 'I ran that network for nine years and I never saw it. No address, no site, no one to ask. Someone added it after they walked us out.', next: 'h0' },
       h0: { who: 'harold-radio', text: 'Then we start at the end we can reach. That warehouse will be held, and not by clerks. I\'ve put it on your map. Look, and don\'t touch. We go in when we\'re ready.' }
     }
+  },
+  // (v22.16) lesson 3.3 and the chapter's end
+  'shannon-service': {
+    start: 's0',
+    nodes: {
+      s0: { who: 'shannon', text: 'Keep your voice down, {callsign}. Stay on this side of the barrier. Nine years of my work in there, and they\'ve put a fence round it.', next: 's1' },
+      s1: {
+        who: 'shannon', text: 'Three guards and a drone. And see the mast by the door? That\'s a watch camera. It can\'t touch you, but while it sees you it tells the others exactly where to aim.',
+        choices: [
+          { t: 'How do I deal with it?', next: 's2' },
+          { t: 'And once I\'m inside?', next: 's3' }
+        ]
+      },
+      s2: { who: 'shannon', text: 'Short it like anything else with a wire in it: the arc caster, or the Pulse if you\'re close. Or keep a container between you and the mast. You don\'t have to take it down to win.', next: 's3' },
+      s3: { who: 'shannon', text: 'Inside there\'s a server, and in it a firewall: a list of rules. A packet comes in, and the list is read from the top. The first rule that fits decides, and nothing below it is read.', next: 's4' },
+      s4: { who: 'shannon', text: 'A rule says where from, where to, and which port. An address gets you to the building. The port is which door: every service on a machine listens at its own.', next: 's5' },
+      s5: {
+        who: 'shannon', text: 'Add one rule. It lets the traffic for ANNEX\'s relay through, as now, and sends us a copy.',
+        choices: [
+          { t: 'Why not just cut it off?', next: 's6' },
+          { t: 'What can go wrong?', next: 's7' }
+        ]
+      },
+      s6: { who: 'shannon', text: 'Because then they\'d know. A line that goes quiet gets a visit. A line that\'s being read looks the same as ever.', next: 's7' },
+      s7: { who: 'shannon', text: 'Too broad, and you copy everything: they\'ll see the load. Too narrow, and we get half. Too low in the list, and something above takes it first. Too high, and you may open a door they had shut.', next: 's8' },
+      s8: { who: 'shannon', text: 'The gate\'s in the barrier on this side. If it goes wrong, I\'ll drag you back here. Go.' }
+    }
+  },
+  'annex-call': {
+    start: 's0', radio: true,
+    nodes: {
+      s0: { who: 'shannon-radio', text: 'Closed channel. It\'s coming through, {callsign}, every second. I know what these are. They\'re meter readings. From the plant.', next: 's1' },
+      s1: { who: 'shannon-radio', text: 'Output, six hundred and forty megawatts. That\'s flat out. All five of the city\'s feeders together get fifty-four.', next: 'h0' },
+      h0: { who: 'harold-radio', text: 'I told you the first night it never went down. I\'ve been saying it for years, and people looked at me like I was grieving. Now I can show them.', next: 'h1' },
+      h1: {
+        who: 'harold-radio', text: 'And the rest?',
+        choices: [
+          { t: 'It goes to ANNEX.', next: 's2' },
+          { t: 'Five hundred and eighty-six megawatts.', next: 's2' }
+        ]
+      },
+      s2: { who: 'shannon-radio', text: 'All of it, to one line. You could light a dozen cities with that. Whatever ANNEX is, it eats more than everything we\'ve ever switched on, and it isn\'t on a single map.', next: 'h2' },
+      h2: { who: 'harold-radio', text: 'Then a map won\'t find it. We\'ve followed the current, and we\'ve followed the light. There\'s one road left that goes there, and it\'s the one that copy is running on.', next: 's3' },
+      s3: { who: 'shannon-radio', text: 'He means going in. Along the wire. I know how to build something that could do it. I don\'t know what it does to the person using it.', next: 'h3' },
+      h3: { who: 'harold-radio', text: 'Nobody has to answer that tonight. You did well, {callsign}. Go and look at some lights.' }
+    }
   }
 };
 

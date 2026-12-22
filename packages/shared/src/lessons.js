@@ -170,7 +170,9 @@ export function lessonSites() {
   const beside = b => open.some(L => Math.max(L.x - b.x - b.w, b.x - L.x - L.w, L.y - b.y - b.h, b.y - L.y - L.h) < 400);
   const pickSwitch = rngOf(seed, 'switch-site'), best = [works.filter(beside), works, depots].find(a => a.length) || [];
   const SB = best.length ? best[Math.floor(pickSwitch() * best.length)] : null;
+  const from = exchange || R, yard = SB ? forecourtSite(SB, from) : null;   // (v22.16) lesson 3.3: its forecourt, the gate on the side you come from
   SITES = {
+    switchyard: yard, switchmeet: yard && { ...yard.meet, meet: yard.meet },
     seed, substation: sub, exchange, switch: SB ? { ...personAt(SB), address: addressOf(SB.x + SB.w / 2, SB.y + SB.h / 2) } : null,
     raid, plant, civic, steps: steps && { ...steps, meet: { x: steps.x, y: steps.y, a: steps.a } },
     joule: joule ? { ...personAt(joule), address: addressOf(joule.x + joule.w / 2, joule.y + joule.h / 2) } : null, henry: henry ? { ...personAt(henry), address: addressOf(henry.x + henry.w / 2, henry.y + henry.h / 2) } : null,
@@ -182,6 +184,7 @@ export function lessonSites() {
   return SITES;
 }
 export function resetLessonSites() { SITES = null; FAR = null; }
+W.setSwitchPick(() => lessonSites().switch?.buildingId);   // (v22.16) world.js furnishes it (interiorFor)
 
 // ---- (v22.0) the regional substation: what stands in its yard, where its guards wait, and how solid each thing is
 // for a fight's grid (combat.js: 1 half cover, 2 full). The client draws it from the same parts.
@@ -504,7 +507,9 @@ export function siteOf(key) { return key === 'fargate' ? farGate() : FAR_KEYS.ha
 // and along the far pavement, the exchange's own front for the fourth side; the gate is in the barrier nearer the
 // road from Port Meridian. Its vans and barriers are the cover. (A door is 1.5 to 2 m from the kerb downtown: a
 // forecourt alone is too shallow for the 48 m grid.)
-function farxSite(b, from) {
+// the ground in front of a door and the street beyond it, fenced off across both ends with the gate in one (v22.16:
+// shared by lesson 2.3's street and lesson 3.3's forecourt). (u, v): out from the door, and along the front.
+function closedStreet(b, from) {
   const d = W.doorPost(b), ux = Math.round(Math.cos(d.a)), uy = Math.round(Math.sin(d.a)), vx = -uy, vy = ux;
   const w = (u, v) => ({ x: Math.round(d.x + ux * u + vx * v), y: Math.round(d.y + uy * u + vy * v) });
   const s = W.nearestRoadSample(d.x + ux * 40, d.y + uy * 40, 900), half = s ? W.halfAt(W.roadPaths[s.ri], s.s) : 40;
@@ -525,6 +530,10 @@ function farxSite(b, from) {
     return !parts.some(p => p.x < q.x + q.w + m && p.x + p.w > q.x - m && p.y < q.y + q.h + m && p.y + p.h > q.y - m);
   };
   const add = (...a) => { const q = box(...a); if (clear(q)) parts.push(q); };
+  return { d, w, D, half, far, L, end, x0, y0, x1, y1, fence, parts, clear, add };
+}
+function farxSite(b, from) {
+  const { d, w, D, half, far, L, end, x0, y0, x1, y1, fence, parts, add } = closedStreet(b, from);
   // two vans across the lanes, jersey barriers in the road, crates on the pavement; floodlights at the far corners
   add('van', D - half * .45, -70, 20, 50, 22, 2); add('van', D + half * .45, 95, 20, 50, 22, 2);
   add('barrier', D, -150 * end, 5, 18, 8, 1); add('barrier', D + half * .5, 20, 5, 18, 8, 1); add('barrier', D - half * .5, 150, 5, 18, 8, 1);
@@ -537,6 +546,31 @@ function farxSite(b, from) {
   const c = w(far / 2, 0), gate = w(D, end * (L + 40)), door = w(D, end * (L - 6)), meet = w(D + half + 20, end * (L + 60));
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, cx: c.x, cy: c.y, gate, side: 'street', own: false, street: true, door, parts, fence, posts,
     panel: { x: Math.round(d.x), y: Math.round(d.y) }, meet: { ...meet, a: Math.atan2(c.y - meet.y, c.x - meet.x) }, exchange: { x: Math.round(d.x), y: Math.round(d.y), a: d.a } };
+}
+// ---- (v22.16) lesson 3.3: the switching centre's forecourt. The warehouse stands 5 to 18 m back from the road, and that
+// ground with the street in front of it is the yard: containers and pallets being unloaded, the operator's barriers, and
+// a watch camera on a mast by the door. Shannon waits outside the gate, on whichever end has open ground.
+function forecourtSite(b, from) {
+  const open = q => { const z = W.terrainHeight(q.x, q.y); for (const [dx, dy] of [[0, 0], [14, 0], [-14, 0], [0, 14], [0, -14]]) if (W.solidAt(q.x + dx, q.y + dy, 4, 4, z, 2) || W.waterAt(q.x + dx, q.y + dy, 6)) return false; return true; };
+  let S = closedStreet(b, from), meet = null;
+  const spots = S => [[S.D + S.half + 18, 60], [S.D - S.half - 16, 60], [S.D + S.half + 18, 90], [S.D - S.half - 16, 90], [S.D + S.half + 30, 130]].map(([u, v]) => S.w(u, S.end * (S.L + v)));
+  meet = spots(S).find(open);
+  if (!meet) { const far = S.w(S.D, -S.end * 600), T = closedStreet(b, far), q = spots(T).find(open); if (q) { S = T; meet = q; } else meet = spots(S)[0]; }
+  const { d, w, D, half, far, L, end, x0, y0, x1, y1, fence, parts, add } = S, F = D - half - 14, e = end;   // F: from the wall to the pavement
+  // containers (full cover) on the forecourt where it is deep enough, and one across the near lane
+  if (F > 62) { add('container', F * .5, 118 * e, 24, 62, 26, 2); add('container', F * .5, -112 * e, 24, 62, 26, 2); }
+  add('container', D + half * .35, 34 * e, 24, 60, 26, 2); add('container', D - half * .4, -128 * e, 24, 60, 26, 2);
+  // barriers inside the gate and along the road, pallets by the wall, cable drums between
+  add('barrier', D - 6, 146 * e, 5, 18, 8, 1); add('barrier', D + half * .55, 118 * e, 5, 18, 8, 1); add('barrier', D - half * .5, 78 * e, 5, 18, 8, 1); add('barrier', D, -60 * e, 5, 18, 8, 1); add('barrier', D + half * .4, -100 * e, 5, 18, 8, 1);
+  add('pallet', 12, 62 * e, 13, 13, 10, 1); add('pallet', 12, -58 * e, 13, 13, 10, 1); add('pallet', Math.max(14, F * .8), -20 * e, 13, 13, 10, 1);
+  add('drum', Math.max(12, F * .6), 40 * e, 9, 9, 9, 1); add('drum', D + half + 6, -40 * e, 9, 9, 9, 1);
+  add('flood', far - 4, -(L - 10), 3, 3, 70, 0); add('flood', far - 4, L - 10, 3, 3, 70, 0);
+  // three guards, a drone, and the camera where it looks down the road to the gate
+  const post = (id, kind, u, v) => ({ id, kind, ...w(u, v) });
+  const posts = [post('g1', 'guard', D - half * .3, -88 * e), post('g2', 'guard', D + half * .7, -6 * e), post('g3', 'guard', 14, 30 * e), post('d1', 'drone', D, -30 * e), post('c1', 'camera', Math.max(18, D - half - 6), 6 * e)];
+  const c = w(far / 2, 0), gate = w(D, e * (L + 40)), door = w(D, e * (L - 6)), a = Math.atan2(c.y - meet.y, c.x - meet.x);
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, cx: c.x, cy: c.y, gate, side: 'street', own: false, street: true, door, parts, fence, posts,
+    panel: { x: Math.round(d.x), y: Math.round(d.y) }, meet: { ...meet, a } };
 }
 // the far end's panel: lesson 2.1's tray from the far side (its own pigtails, re-terminated by place), then the far
 // transceiver's RX onto the strand the near TX lights (2.2's answer); the meter then reads 2.2's launch minus loss.

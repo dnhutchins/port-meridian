@@ -18,7 +18,7 @@ function lessonSitesReady() { if (!lessonS && W.relaySite()) lessonS = lessonSit
 const cableStrength = d => clamp(1 - (d - 25) / 375, 0, 1);   // full within 2.5 m of the cable, nothing past 40 m
 function lessonCabinetNear() {
   const C = game.status.campaign, S = lessonSitesReady(); if (!C || !S || game.me.inside || game.currentVehicle) return null;
-  const site = C.fightAt && C.fightAt !== 'farx' && S[C.fightAt];
+  const site = C.fightAt && C.fightAt !== 'farx' && C.fightAt !== 'switchyard' && S[C.fightAt];
   const c = C.mission === 'continuity-trace' ? S.cabinets.residential : C.mission === 'resistance-load' ? S.cabinets.commerce : C.mission === 'short-fence' && S.civic ? S.civic.panel : site && C.raid === 'won' ? site.panel : null;
   return c && Math.hypot(game.me.x - c.x, game.me.y - c.y) <= 30 ? c : null;
 }
@@ -73,6 +73,7 @@ function drawLessonSites(c, night) {
   for (const key of ['raid', 'plant', 'civic']) if (S[key] && near(S[key].cx, S[key].cy, 2600)) drawFightSite(S[key], key, night);   // (v22.2: lesson 4's plant too)
   const M = game.status.campaign && game.status.campaign.mission;
   if (M === 'far-road' || M === 'far-fight') { const F = farSites(); if (F && near(F.farx.cx, F.farx.cy, 2600)) drawFightSite(F.farx, 'farx', night); }   // (v22.7) the closed street, once the next city is built
+  if (S.switchyard && (M === 'route-done' || M === 'switch-yard') && near(S.switchyard.cx, S.switchyard.cy, 2600)) drawFightSite(S.switchyard, 'switchyard', night);   // (v22.16) the switching centre's forecourt
   for (const [k, q] of Object.entries(S.cabinets)) if (q && near(q.x, q.y, 1800)) drawCabinet(q, (k === 'residential' && M === 'continuity-trace') || (k === 'commerce' && M === 'resistance-load'), night);
   for (const q of S.markers || []) if (near(q.x, q.y, 1500)) {
     const g = groundZ(q.x, q.y);
@@ -106,8 +107,15 @@ function drawJammer(x, y, z, a, down) {
   worldBox({ x, y }, a, 1, 1, z + 2.4, z + (down ? 4 : 9), '#3a414a');
   if (!down) { game.emitLevel = 255; worldBox({ x, y }, a, 2.2, 2.2, z + 9, z + 10.6, (nowS() % .6) < .3 ? '#ff2bd6' : '#7a1466'); game.emitLevel = 0; }
 }
-const drawFlyer = (kind, x, y, z, a, down) => kind === 'jammer' ? drawJammer(x, y, z, a, down) : drawDrone(x, y, z, a, down);
-const FLYERS = new Set(['drone', 'jammer']);
+// (v22.16) the watch camera on its mast: the head turns to you, its light red while it works
+function drawCamera(x, y, down) {
+  const q = { x, y }, g = groundZ(x, y), h = g + 34, a = down ? .4 : game.cb.on ? Math.atan2(game.me.y - y, game.me.x - x) : Math.sin(nowS() * .5) * 1.2 + x;
+  worldBox(q, 0, 8, 8, g, g + 1.6, '#6f747a'); worldBox(q, 0, 2, 2, g + 1.6, h, '#8b9096'); worldBox(q, a, 3, 3, h, h + 1.4, '#3a414a');
+  const c = at(q, a, 1.5); worldBox(c, a, 8, 4, h + (down ? -1.6 : 1.4), h + (down ? 2 : 5), '#d5d9dc', '#e6e9eb'); worldBox(at(c, a, 4.3), a, .8, 3, h + (down ? -1 : 2), h + (down ? 1.4 : 4.4), '#0c0f13');
+  if (!down) { game.emitLevel = 255; worldBox(at(c, a, 4.4, 1.2), a, 1, .9, h + 4.2, h + 5.1, (nowS() % 1) < .6 ? '#ff3b3b' : '#7a1010'); game.emitLevel = 0; }
+}
+const drawFlyer = (kind, x, y, z, a, down) => kind === 'camera' ? drawCamera(x, y, down) : kind === 'jammer' ? drawJammer(x, y, z, a, down) : drawDrone(x, y, z, a, down);
+const FLYERS = new Set(['drone', 'jammer', 'camera']);   // the machines: drawn here, SHORTED rather than stunned
 // (v22.3) the operator's fence round City Hall's plaza: mesh panels on posts; live, it hums and sparks at the joints
 function drawCivicSite(R, C, night) {
   if (!CIVIC_FENCE.has(C.mission)) return;
@@ -132,7 +140,7 @@ function drawGuard(id, x, y, a, down, look, aim) {
 const guardPeds = new Map();
 // a fight's site (lesson 3's yard, lesson 4's plant): what lessons.js adds to it (parts the world already draws are
 // `keep`), its panel, and its guards at their posts until the fight
-const SITE_MISSION = { raid: 'load-raid', plant: 'induction-raid', civic: 'short-raid', farx: 'far-fight' };
+const SITE_MISSION = { raid: 'load-raid', plant: 'induction-raid', civic: 'short-raid', farx: 'far-fight', switchyard: 'switch-yard' };
 // (v22.3) City Hall's plaza: the operator's things are there from Harold's call; the fence until the fight is won
 const CIVIC_LIVE = new Set(['short', 'short-fence']), CIVIC_FENCE = new Set(['short', 'short-fence', 'short-raid']);
 function drawFightSite(R, key, night) {
@@ -165,7 +173,7 @@ function drawFightSite(R, key, night) {
     else if (p.kind === 'bench') { worldBox(q, 0, p.w, p.h, g + 3, g + 4.2, '#6b4a2e'); for (const s of [-1, 1]) worldBox(p.w > p.h ? { x: q.x + s * p.w * .38, y: q.y } : { x: q.x, y: q.y + s * p.h * .38 }, 0, 1.2, 1.2, g, g + 3, '#3a3d40'); }
     else if (p.kind === 'cabinet') { const won = C && C.mission === 'short-fence'; worldBox(q, 0, p.w, p.h, g, g + p.z, '#5d6b62', '#4b574f'); game.emitLevel = 220; worldBox({ x: q.x, y: q.y + p.h / 2 + .3 }, 0, 3, .6, g + p.z - 3, g + p.z - 1.6, won ? ((nowS() % 1) < .5 ? '#ffb23e' : '#6a4a10') : '#3a3a3a'); game.emitLevel = 0; }
     else if (p.kind === 'flood') {
-      const lit = C && (CIVIC_LIVE.has(C.mission) || (key === 'farx' && C.mission === 'far-fight')), hz = g + p.z, a = Math.atan2(R.cy - q.y, R.cx - q.x);
+      const lit = C && (CIVIC_LIVE.has(C.mission) || (key === 'farx' && C.mission === 'far-fight') || (key === 'switchyard' && (C.mission === 'route-done' || C.mission === 'switch-yard'))), hz = g + p.z, a = Math.atan2(R.cy - q.y, R.cx - q.x);
       worldBox(q, 0, p.w, p.h, g, hz, '#5a5f66'); worldBox(at(q, a, 3), a, 6, 8, hz - 3, hz + 2, '#2c3036');
       if (lit) { game.emitLevel = 255; worldBox(at(q, a, 6.4), a, .6, 7, hz - 2.4, hz + 1.4, '#fff6d8'); game.emitLevel = 0; const c0 = at(q, a, 90), pts = []; for (let i = 0; i < 16; i++) { const b = i / 16 * Math.PI * 2; pts.push({ x: c0.x + Math.cos(b) * 80, y: c0.y + Math.sin(b) * 80, z: groundZ(c0.x, c0.y) + 1.2 }); } fp(pts, 'rgba(255,246,210,.14)'); }
     }
@@ -177,6 +185,13 @@ function drawFightSite(R, key, night) {
       for (const f of [-.32, .32]) for (const s2 of [-1, 1]) worldBox({ x: q.x + ca * L * f - sa * s2 * Wd * .5, y: q.y + sa * L * f + ca * s2 * Wd * .5 }, ang, 6, 1.2, g, g + 6, '#141414');
       worldBox({ x: q.x - ca * L * .12 - sa * Wd * .505, y: q.y - sa * L * .12 + ca * Wd * .505 }, ang, L * .5, .2, g + p.z * .45, g + p.z * .62, '#e6d24a');
     }
+    else if (p.kind === 'container') {   // (v22.16) a shipping container: ribbed sides, doors at one end, no markings
+      const along = p.w > p.h, L = along ? p.w : p.h, Wd = along ? p.h : p.w, ang = along ? 0 : Math.PI / 2, col = ['#3f5f73', '#7a4a34', '#4d6650', '#6b6f75'][Math.abs(Math.round(p.x * 3 + p.y)) % 4];
+      worldBox(q, ang, L, Wd, g + .8, g + p.z, col);
+      for (let k = -4; k <= 4; k++) for (const s of [-1, 1]) worldBox(at(q, ang, k * L / 9.5, s * (Wd / 2 + .2)), ang, 2.2, .5, g + 2.4, g + p.z - 1.6, k % 2 ? '#2f3a42' : col);
+      const e = at(q, ang, L / 2 + .2); for (const s of [-1, 1]) { worldBox(at(e, ang, 0, s * Wd * .25), ang, .5, Wd * .44, g + 2, g + p.z - 1.4, '#59636b'); worldBox(at(e, ang, .5, s * Wd * .1), ang, .5, .6, g + 3, g + p.z - 2.4, '#c3cacf'); }
+    }
+    else if (p.kind === 'pallet') { for (const s of [-1, 0, 1]) worldBox({ x: q.x, y: q.y + s * p.h * .4 }, 0, p.w, 1.4, g, g + 1.2, '#8a6d48'); worldBox(q, 0, p.w, p.h, g + 1.2, g + 2, '#a5855a'); worldBox(q, 0, p.w * .88, p.h * .88, g + 2, g + p.z, '#8f9aa3', '#a7b1b9'); worldBox(q, 0, p.w * .92, 1, g + 2, g + p.z + .2, '#2c3138'); }
     else if (p.kind === 'crate') worldBox(q, 0, p.w, p.h, g, g + p.z, '#7a6a4f', '#8a7a5c');
     else if (p.kind === 'drum') { prismW({ x: q.x, y: q.y, z: g }, { x: q.x, y: q.y, z: g + p.z }, p.w / 2, p.w / 2, 10, shadeN(0, 0, 1), '#7a5a3a', null, 0, true); }
   }

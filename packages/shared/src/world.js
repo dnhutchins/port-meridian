@@ -4115,12 +4115,17 @@ function unitGen(b,d){
 export function doorKind(b,d){return splitsIntoUnits(b)&&d&&d.unit?(b.store||hash3(Math.round(d.x),Math.round(d.y),SEED_NUM^0x5a5a)<.2?'store':'boutique'):interiorKindOf(b);}
 export function interiorKey(b,d){return splitsIntoUnits(b)&&d&&d.unit?b.id+':'+d.id:String(b.id);}
 // The inside behind door d of b (d left out: its first door, the main one where it has one).
+// (v22.16) the corporation's switching centre: lessons.js picks the warehouse and says so here (it reads this file, not
+// the other way), so its inside gets the server room whoever builds it first
+let switchPick=null;
+export function setSwitchPick(fn){switchPick=fn;}
+const isSwitch=b=>!!(switchPick&&b._u&&b._u.spawn&&switchPick()===b.id);
 export function interiorFor(b,d){
   const kind=interiorKindOf(b);if(!kind)return null;
   if(!d)d=doorsOf(b)[0];
   const unit=splitsIntoUnits(b)&&d&&d.unit,key=unit?b.id+':'+d.id:String(b.id);
   let I=INTERIORS.get(key);if(I)return I;
-  I=unit?unitGen(b,d):genOf(b,kind==='office'&&relaySite()===b?'relay':kind==='office'&&isExchange(b)?'exchange':null);
+  I=unit?unitGen(b,d):genOf(b,kind==='office'&&relaySite()===b?'relay':kind==='office'&&isExchange(b)?'exchange':kind==='warehouse'&&isSwitch(b)?'switch':null);
   if(INTERIORS.size>400)INTERIORS.delete(INTERIORS.keys().next().value);
   INTERIORS.set(key,I);return I;
 }

@@ -68,11 +68,11 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **No real brands and no copyrighted characters** in names, models or art.
 - **Determinism:** nothing in `packages/shared` may depend on time, random numbers without the seed, or the order chunks are built in. The shared tests enforce this.
 
-## State at v22.15
+## State at v22.16
 
-- Generator 37. No protocol any more (v22.9).
+- Generator 38. No protocol any more (v22.9).
 - The deployed site may run an older version than `main`; it only changes when its images are rebuilt.
-- The story: chapter 1 (*Electricity*) and chapter 2 (*Data & Communications*) are done; chapter 3 (*Systems & Software*) has lessons 3.1 (v22.8) and 3.2 (v22.13). `route-done` (lesson 3.3) is the open stub. See `docs/NOTES-STORY.md`.
+- The story: chapter 1 (*Electricity*) and chapter 2 (*Data & Communications*) are done; chapter 3 (*Systems & Software*, lessons 3.1 v22.8, 3.2 v22.13, 3.3 v22.16) is done. `tapped` (chapter 4, *Hacking & Decking*) is the open stub. See `docs/NOTES-STORY.md`.
 - The build is repeatable: `node:22-slim` and `npm ci` from the committed client lockfile; nginx `1.30-alpine` (v22.11).
 - The maintenance cycle (v22.9 to v22.12) is done.
-- **Next: lesson 3.3, *Service* (v22.16), in `docs/SYSTEMS-DESIGN.md`**: the switching centre's fight and its firewall, chapter 3's end, generator 38. Don't start it until v22.15 is merged.
+- **Next: chapter 4's design.** Not discussed yet. Don't start it until v22.16 is merged.
