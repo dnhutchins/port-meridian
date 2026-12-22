@@ -1,5 +1,20 @@
 # Changelog
 
+## v22.14 — Walking
+
+Walking and the camera on foot. Lesson 3.3 moves to v22.15. Generator 37 is unchanged.
+
+- **The figure turns.** In third person, A and D no longer slide you sideways and S no longer walks you backwards: the body comes round to where you're going and walks the way it faces. A quarter turn takes about a quarter of a second, a full about turn under half. It steps round when it turns on the spot and leans into a turn on the move. Inside buildings it turns too, instead of snapping. The same for the keys, the stick and touch.
+- **The camera is its own.** Moving it doesn't turn you. Left alone, it swings gently round behind you as you walk: most when you cross the view, not at all when you walk straight at it. A look by hand (mouse, right stick, finger) stops that until 1.2 seconds after you let go.
+- **First person** is as it was: you face where you look, and A and D sidestep.
+- **Getting out of a car** keeps the view where it was (it swung to where you looked before you got in), and **leaving a building** puts the camera behind you, facing the street.
+- **The maps:** on foot, the arrow points the way you face; the radar's cone is the camera's.
+- **Checked:**
+  - Lint clean; 167 shared and 189 client tests pass (new: `foot.test.mjs`, `foot-camera.test.mjs`). The smoke test passes on the built client.
+  - In the page, by keys and mouse: A, D and S turn the body and walk that way, the camera comes round for A and D and holds for S, the mouse turns the camera and not the body, first person sidesteps, and the view is right out of a door and out of a car.
+  - `world-sig` is unchanged, and all 56 camera shots are within 0.1% of v22.13's.
+  - Not tried: a real gamepad, a real phone, how it feels at a high frame rate on the RTX 3080 Ti, a parachute, and the Docker build.
+
 ## v22.13 — Route
 
 Chapter 3's second lesson (`docs/SYSTEMS-DESIGN.md`, "Lesson 3.2"). Generator 37 is unchanged.
