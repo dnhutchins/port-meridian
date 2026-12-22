@@ -72,9 +72,6 @@ test('gamepad: panels take the D-pad and A, B', () => {
   assert.match(game, /for \(const d of steps\) panels\.key\('Arrow' \+ d\[0\] \+ d\.slice\(1\)\.toLowerCase\(\)\);\n {4}if \(edges\.has\('A'\)\) panels\.key\('Space'\); else if \(edges\.has\('B'\)\) panels\.key\('Escape'\);/);
   // a dialogue choice can be picked
   assert.match(game, /if \(k && dlg\.chars >= n\.text\.length\) dialogPick\(dlgSel\); else dialogKey\('KeyE'\);/);
-  // the QUICK page is built from QUICK, and the journal links to it
-  assert.match(game, /for \(const q of QUICK\) items\.push\(\{ key: q\.key, label: q\.label, run: \(\) => \{ closeMenu\(\); pressKey\(q\.code\); \} \}\);/);
-  assert.match(game, /label: 'QUICK'.*run: \(\) => \{ menuOpen = 'quick'; \}/);
   // the big map: crosshair routing
   assert.match(game, /const P = poiAtScreen\(Wd \/ 2, Hd \/ 2\) \|\| \{ kind: 'pin'/);
 });

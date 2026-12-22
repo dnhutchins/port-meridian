@@ -7,12 +7,15 @@ const isAir = t => W.AIR.has(t);   // plane, jet, helicopter (local `W` widths s
 import {
   vehAxes, vehBaseRaw, CMD_MAX_DT, WORLD_TO_METERS, KMH_PER_WORLD_SPEED, NEUTRAL_CMD, strideRate, setWetness, planeHeight, vehicleFloorZ
 } from '@port-meridian/shared/physics';
-import { createSim, CLOCK_RATE, createPlayerState, pedLook, CLOCK_START, PAINT_SHOP, WHEEL_STYLES, GARAGE_LIMIT } from '@port-meridian/shared/sim';
+import { createSim, CLOCK_RATE, createPlayerState, pedLook, CLOCK_START } from '@port-meridian/shared/sim';
 import { ISO_H, IN } from '@port-meridian/shared/interiors';
-import { CONSOLE_REACH } from '@port-meridian/shared/campaign';
 import { SPEAKERS } from '@port-meridian/shared/dialogue';
 import { streetName } from '@port-meridian/shared/lessons';
 import { createPanels } from './panels/host.js';
+import { createTouchHud } from './touch-hud.js';
+import { createJournal } from './journal.js';
+import { createHud } from './hud.js';
+import { createBigMap } from './big-map.js';
 import { createFightView } from './fight-view.js';
 import { createFightSites } from './fight-sites.js';
 import { PANELS } from './panels/index.js';
@@ -27,9 +30,7 @@ import { packMesh, uvShift, propSteps, stepRuns, MESH_OBJ_STRIDE, REC_SLOTS, OBJ
 import { createGroundChunks, CHUNK } from './ground-chunks.js';
 import { buildMaterials, windowLine } from './textures.js';
 import { PROFILES, doorSpan } from './vehicle-shapes.js';
-import { BTN, PLAY, QUICK, deadZone, padDrive, padEdges, padNav, padText } from './gamepad.js';
-import { TOUCH_SETS, DRAWER_ACTIONS, touchContext, useCaption, RUN_AT, fullscreenPlan, deviceFacts, FULLSCREEN_ACTION } from './touch.js';
-import { touchButtons } from './combat-ui.js';
+import { BTN, PLAY, deadZone, padDrive, padEdges, padNav, padText } from './gamepad.js';
 import { readModel, readPerson } from './gltf.js';
 import { pedPose, heroPose, VS, WS, BONES, SLOTS, restJoints, boneJoints, boneMatrices } from './people.js';
 import { buildLights, LL_MAX, LG_N } from './local-lights.js';
@@ -41,10 +42,10 @@ import { TREE_SHAPES, TREE_SHADOW_PTS, TREE_SHADOW_RGBA, packTrees } from './tre
 (() => {
 'use strict';
 const {
-  clamp, dist, smooth01, angleWrap, hash3, inRect, rgbaColor, shade, rngFactory,
+  clamp, smooth01, angleWrap, hash3, inRect, rgbaColor, shade, rngFactory,
   buildings, trees, vehicles, peds, lamps, roadPaths, roadPieces,
   MECHANICS, RAMPS, TYPES, terrainHeight, groundZ, surfZ, rampHeight,
-  bgrid, BGRID, hkey, districtAt, vehicleById, randomSeedName, sampleRoad
+  bgrid, BGRID, hkey, vehicleById, randomSeedName, sampleRoad
 } = W;
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -98,14 +99,14 @@ function updateLocalAvatar(dt) {
 // INPUT → COMMANDS
 // ===========================================================================
 let cmdSeq = 0;
-const inputBlocked = () => paused || !!menuOpen || !!panels.C || !!dlg || !gameStarted || mapOpen || cb.on || sceneOn();   // (v22.0: a fight takes the keys itself)
+const inputBlocked = () => paused || !!menuOpen || !!panels.C || !!dlg || !gameStarted || bigMap.mapOpen || cb.on || sceneOn();   // (v22.0: a fight takes the keys itself)
 function readInput() {
   if (inputBlocked()) return { ...NEUTRAL_CMD, h: currentVehicle ? currentVehicle.a : footLookYaw, hb: !!currentVehicle };
   return {
     f: clamp((keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0) - touchAxis.y + pad.f, -1, 1),
     s: clamp((keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0) + touchAxis.x + pad.s, -1, 1),
     h: me && me.inside ? ISO_H : currentVehicle ? currentVehicle.a : footLookYaw,
-    run: !!keys.ShiftLeft || pad.run || touchRun, hb: !!keys.Space || pad.hb, dn: !!(keys.KeyX || keys.ControlLeft) || pad.dn
+    run: !!keys.ShiftLeft || pad.run || touchHud.touchRun, hb: !!keys.Space || pad.hb, dn: !!(keys.KeyX || keys.ControlLeft) || pad.dn
   };
 }
 function makeCmds(dt, input) {
@@ -4735,7 +4736,7 @@ function objectiveTarget() {
   const T = s.campaign && s.campaign.target;
   if (T && !(me.inside && me.inside.id === T.buildingId)) return { x: T.x, y: T.y, beam: BEAM_GREEN, color: '#63dfe6', label: s.campaign.title };
   if (s.tow && s.tow.mx !== undefined) return { x: s.tow.mx, y: s.tow.my, beam: BEAM_GREEN, color: '#6be38f', label: s.tow.mech, noBeam: true };
-  if (gps) return { x: gps.x, y: gps.y, beam: BEAM_GREEN, color: '#46d2ff', label: gps.name.toUpperCase() };
+  if (bigMap.gps) return { x: bigMap.gps.x, y: bigMap.gps.y, beam: BEAM_GREEN, color: '#46d2ff', label: bigMap.gps.name.toUpperCase() };
   return null;
 }
 let curHub = [168, 176, 178, 1];
@@ -5707,282 +5708,6 @@ function drawCountdown(dt) {
   ctx.globalAlpha = .4 + .6 * f; ctx.fillStyle = '#f5c56b'; ctx.fillText(String(n), cw / 2, ch * .4); ctx.restore();
 }
 
-// ---- radar ------------------------------------------------------------------
-// Radar: the world is drawn in 2 km tiles on demand (and redrawn when towns stream in or out).
-const MAP_SCALE = .25, MTILE = 2048, mapTiles = new Map();
-let mapRedrawAt = 0;
-function mapTilesDirty(box) { for (const [, t] of mapTiles) if (t.x < box.x + box.w + 200 && t.x + MTILE > box.x - 200 && t.y < box.y + box.h + 200 && t.y + MTILE > box.y - 200) t.stale = true; }
-const LOT_MAP = { parking: '#4a5255', plaza: '#a3a99b', scrap: '#8c8670', vacant: '#94866a', yard: '#8f8e6c', garden: '#7a9a58', drive: '#9a9890', forecourt: '#3f4649', court: '#4a6a8a', playground: '#8a6a4a', allotment: '#6a7a48', pitch: '#6f9a4a', cemetery: '#6a8a5a', containers: '#8a8676', storage: '#4f5558', depot: '#8a8c86', site: '#8a7556', lumber: '#8f8a7c', tankfarm: '#8f8a7c', trailers: '#958c78', green: '#74a050', orchard: '#6f8f48', pen: '#6f5a40', farmyard: '#9a8f78' };
-const FIELD_MAP = { wheat: '#b9a865', corn: '#7f8f47', furrow: '#7b6650', hay: '#a8a466', green: '#6f9152' };
-function renderMapTile(tx, ty) {
-  const x0 = tx * MTILE, y0 = ty * MTILE, cv = document.createElement('canvas'); cv.width = cv.height = MTILE * MAP_SCALE;
-  const g = cv.getContext('2d'), hit = (x, y, w, h) => x < x0 + MTILE && x + w > x0 && y < y0 + MTILE && y + h > y0;
-  g.setTransform(MAP_SCALE, 0, 0, MAP_SCALE, -x0 * MAP_SCALE, -y0 * MAP_SCALE);
-  const tileRivers = W.riversNear({ x: x0, y: y0, w: MTILE, h: MTILE }, 200), wet = tileRivers.length > 0 || W.lakesNear({ x: x0, y: y0, w: MTILE, h: MTILE }, 0).length > 0;
-  for (let x = x0; x < x0 + MTILE; x += 64) for (let y = y0; y < y0 + MTILE; y += 64) { const k = clamp(terrainHeight(x + 32, y + 32) / 300, 0, 1), wa = wet ? W.waterAt(x + 32, y + 32) : null; g.fillStyle = wa ? (wa.kind === 'playa' ? '#d6cbb0' : '#5d8ea3') : `rgb(${100 + k * 55 | 0},${128 + k * 32 | 0},${96 + k * 18 | 0})`; g.fillRect(x, y, 65, 65); }
-  g.strokeStyle = '#5d8ea3'; g.lineJoin = g.lineCap = 'round';
-  for (const Rv of tileRivers) { for (let i = 0; i < Rv.pts.length - 1; i++) { g.lineWidth = Math.max(40, Rv.w[i]); g.beginPath(); g.moveTo(Rv.pts[i].x, Rv.pts[i].y); g.lineTo(Rv.pts[i + 1].x, Rv.pts[i + 1].y); g.stroke(); } }
-  for (const L of W.LOTS) if (L.k === 'field' && hit(L.x, L.y, L.w, L.h)) { g.fillStyle = FIELD_MAP[L.crop] || '#6f9152'; g.fillRect(L.x, L.y, L.w, L.h); }
-  for (const L of W.layouts().values()) {
-    g.fillStyle = 'rgba(128,175,117,.95)'; for (const p of L.parks) if (hit(p.x, p.y, p.w, p.h)) g.fillRect(p.x, p.y, p.w, p.h);
-    if (L.civic.w > 0) { g.fillStyle = '#a7ad9f'; g.fillRect(L.civic.x, L.civic.y, L.civic.w, L.civic.h); }
-    if (L.airport.w > 0) { g.fillStyle = '#8b9692'; g.fillRect(L.airport.x, L.airport.y, L.airport.w, L.airport.h); g.fillStyle = '#303a3e'; for (const r of L.RUNWAYS) g.fillRect(r.x, r.y, r.w, r.h); }
-    if (L.yard.w > 0) { g.fillStyle = 'rgba(150,140,110,.55)'; g.fillRect(L.yard.x, L.yard.y, L.yard.w, L.yard.h); }
-  }
-  g.lineCap = 'round'; g.lineJoin = 'round';
-  const roads = roadPaths.filter(r => { if (!r) return false; if (!r.bb) { const xs = r.pts.map(p => p.x), ys = r.pts.map(p => p.y); r.bb = { x: Math.min(...xs) - 70, y: Math.min(...ys) - 70 }; r.bb.w = Math.max(...xs) + 70 - r.bb.x; r.bb.h = Math.max(...ys) + 70 - r.bb.y; } return hit(r.bb.x, r.bb.y, r.bb.w, r.bb.h); });
-  for (const r of roads) { g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.strokeStyle = r.kind === 'highway' || r.ist ? '#4a4f52' : '#3f474a'; g.lineWidth = r.width; g.stroke(); }
-  for (const r of roads) { g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.strokeStyle = r.ist || r.ramp ? 'rgba(90,150,230,.75)' : r.kind === 'highway' ? 'rgba(240,200,110,.55)' : 'rgba(225,221,196,.35)'; g.lineWidth = r.ist ? 16 : r.kind === 'highway' ? 9 : 5; g.stroke(); }
-  g.strokeStyle = 'rgba(176,148,100,.9)'; for (const L of W.LANES) { if (!L.pts.some(p => hit(p.x - 300, p.y - 300, 600, 600))) continue; g.beginPath(); L.pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.lineWidth = L.wid * 1.4; g.stroke(); }
-  for (const L of W.LOTS) if (LOT_MAP[L.k] && hit(L.x, L.y, L.w, L.h)) { g.fillStyle = LOT_MAP[L.k]; g.fillRect(L.x, L.y, L.w, L.h); }
-  for (const b of buildings) if (hit(b.x, b.y, b.w, b.h)) { g.fillStyle = b.deck ? '#5b6266' : b.mall ? 'rgba(60,52,44,.85)' : b.barn ? 'rgba(110,52,40,.85)' : 'rgba(30,43,47,.72)'; g.fillRect(b.x, b.y, b.w, b.h); }
-  for (const m of MECHANICS) if (hit(m.cx - 60, m.cy - 60, 120, 120)) { g.fillStyle = '#2f9e62'; g.fillRect(m.cx - 55, m.cy - 55, 110, 110); g.fillStyle = '#fff'; g.fillRect(m.cx - 36, m.cy - 10, 72, 20); g.fillRect(m.cx - 10, m.cy - 36, 20, 72); }
-  return { x: x0, y: y0, cv, used: frameNo };
-}
-function drawMapTiles(t, R) {
-  let made = 0;
-  for (let tx = Math.floor((t.x - R) / MTILE); tx <= Math.floor((t.x + R) / MTILE); tx++) for (let ty = Math.floor((t.y - R) / MTILE); ty <= Math.floor((t.y + R) / MTILE); ty++) {
-    const k = W.hkey(tx, ty); let T0 = mapTiles.get(k);
-    if (!T0) { if (made++ > 0) continue; T0 = renderMapTile(tx, ty); mapTiles.set(k, T0); }
-    // a tile the world changed under keeps showing until it's redrawn, one every 10 frames at most
-    else if (T0.stale && !made && frameNo - mapRedrawAt > 10) { made++; mapRedrawAt = frameNo; T0 = renderMapTile(tx, ty); mapTiles.set(k, T0); }
-    T0.used = frameNo; mctx.drawImage(T0.cv, T0.x, T0.y, MTILE, MTILE);
-  }
-  if (mapTiles.size > 30) for (const [k, T0] of mapTiles) if (frameNo - T0.used > 120) mapTiles.delete(k);
-}
-// the express lines on the map: a dark casing and the line's colour, the stations as white bars
-// along their platforms, the trains as bright dashes
-function drawMapRail(t, R) {
-  const box = { x: t.x - R, y: t.y - R, w: 2 * R, h: 2 * R }, lines = W.railLinesNear(box, 0, true);
-  if (!lines.length) return;
-  mctx.lineCap = 'round'; mctx.lineJoin = 'round';
-  for (const pass of [0, 1]) for (const L of lines) {
-    mctx.strokeStyle = pass ? L.col : 'rgba(10,14,18,.85)'; mctx.lineWidth = pass ? 22 : 40;
-    mctx.beginPath(); const P = L.pts;
-    for (let k = 0; k < P.length; k += 5) k ? mctx.lineTo(P[k].x, P[k].y) : mctx.moveTo(P[k].x, P[k].y);
-    mctx.lineTo(P[P.length - 1].x, P[P.length - 1].y); mctx.stroke();
-  }
-  const now = sigTime();
-  mctx.fillStyle = '#ffffff';
-  for (const L of lines) for (const tr of W.railTrains(L, now)) {
-    const a = W.railPoint(L, tr.s + tr.dir * 760, tr.off), b = W.railPoint(L, tr.s - tr.dir * 760, tr.off);
-    mctx.strokeStyle = '#ffffff'; mctx.lineWidth = 34; mctx.beginPath(); mctx.moveTo(a.x, a.y); mctx.lineTo(b.x, b.y); mctx.stroke();
-  }
-  for (const st of W.stationsNear(box, 0)) {
-    const sw = W.stationWidth(st);
-    mctx.fillStyle = 'rgba(10,14,18,.9)'; mctx.fillRect(st.x - W.RAIL.plat - 30, st.y - sw / 2 - 30, 2 * W.RAIL.plat + 60, sw + 60);
-    mctx.fillStyle = '#f4f4ee'; mctx.fillRect(st.x - W.RAIL.plat, st.y - sw / 2, 2 * W.RAIL.plat, sw);
-  }
-}
-// ============================================================================================
-// THE MAP (N or Tab, or click the radar): zoom from the city and its neighbours down to a block.
-// Far out it draws the world's plan straight from the generator (towns' street grids, highways,
-// interstates, lanes, rail, water, airports), so it covers places not yet built; closer in, the
-// radar's detailed tiles (lots, fields, parks) and then every building. Places of interest can be
-// picked and a GPS route set: it is drawn on the map, on the radar and on the road ahead of you.
-// ============================================================================================
-const bigMapEl = $('bigMap'), bmc = $('bigMapCanvas'), bctx = bmc.getContext('2d');
-const POI_KIND = {
-  garage: { label: 'GARAGES', icon: 'G', col: '#3fbf7a' }, gas: { label: 'GAS', icon: 'F', col: '#e8a83a' },
-  dealer: { label: 'CAR DEALERS', icon: '$', col: '#5a9be6' }, diner: { label: 'DINERS', icon: 'D', col: '#e06a52' },
-  station: { label: 'STATIONS', icon: 'R', col: '#a77ee0' }, airport: { label: 'AIRPORTS', icon: 'A', col: '#9aa8ae' },
-  relay: { label: 'OBJECTIVE', icon: '⚡', col: '#63dfe6' }, pin: { label: 'PIN', icon: '•', col: '#46d2ff' }, interceptor: { label: 'INTERCEPTOR', icon: '✦', col: '#38e8ff' }
-};
-const BM_MIN = .009, BM_MAX = .55;   // (out: the city and its neighbours, ~15 km across; in: a block or two)
-let mapOpen = false, gps = null;
-const bm = { x: 0, y: 0, s: .03, drag: null, sel: null, pois: [], poiAt: -9, cats: { garage: 1, gas: 1, dealer: 1, diner: 1, station: 1, airport: 1, relay: 1, interceptor: 1 }, listAt: -9, lakes: new Map() };
-const placeName = (x, y) => W.townAt(x, y) || W.regionName(x, y) || '';
-function gatherPois() {
-  const o = viewVeh() || me, out = [], seen = new Set(), R = 60000, box = { x: o.x - R, y: o.y - R, w: 2 * R, h: 2 * R };
-  const add = (kind, name, x, y) => { const k = kind + Math.round(x / 200) + ',' + Math.round(y / 200); if (seen.has(k)) return; seen.add(k); out.push({ kind, name, x, y, d: Math.hypot(x - o.x, y - o.y) }); };
-  for (const m of MECHANICS) add('garage', m.name || 'Garage', m.cx, m.cy);
-  for (const b of buildings) { if (b.gasShop) add('gas', 'Gas · ' + placeName(b.x, b.y), b.x + b.w / 2, b.y + b.h / 2); else if (b.model === 'diner') add('diner', 'Diner · ' + placeName(b.x, b.y), b.x + b.w / 2, b.y + b.h / 2); }
-  for (const L of W.LOTS) if (L.dealer) add('dealer', 'Car dealer · ' + placeName(L.x, L.y), L.x + L.w / 2, L.y + L.h / 2);
-  for (const st of W.stationsNear(box, 0)) add('station', `${st.name} station`, st.x, st.y);
-  for (const S of W.settlementsNear(box, 0)) if (S.pads && S.pads.length) { const P = S.pads[0]; add('airport', `${S.name} airport`, P.x + P.w / 2, P.y + P.h / 2); }
-  { const T = status.campaign && status.campaign.target; if (T) add('relay', status.campaign.title, T.x, T.y); }   // the current mission's objective
-  for (const v of vehicles) if (v.type === 'interceptor' && !v.hidden) add('interceptor', 'Meridian Interceptor', v.x, v.y);   // (v20.2) the warp-drive test aircraft
-  out.sort((a, b) => a.d - b.d);
-  return out;
-}
-// a lake as a little picture of where waterAt says there is water (made once)
-function lakeCanvas(L) {
-  let cv = bm.lakes.get(L.key); if (cv) return cv;
-  const n = 48, R = L.R * 1.15; cv = document.createElement('canvas'); cv.width = cv.height = n; const g = cv.getContext('2d');
-  g.fillStyle = '#5d8ea3';
-  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const x = L.x - R + (i + .5) * 2 * R / n, y = L.y - R + (j + .5) * 2 * R / n, w = W.waterAt(x, y); if (w && w.kind !== 'river') g.fillRect(i, j, 1, 1); }
-  if (bm.lakes.size > 200) bm.lakes.clear(); bm.lakes.set(L.key, cv); return cv;
-}
-function openBigMap() {
-  if (mapOpen || !gameStarted) return;
-  mapOpen = true; keys = Object.create(null); dragging = false;
-  const o = viewVeh() || me; bm.x = o.x; bm.y = o.y; if (!bm.opened) { bm.s = .016; bm.opened = true; }
-  bm.pois = gatherPois(); bm.poiAt = elapsed; bigMapEl.classList.remove('hidden');
-  if (document.pointerLockElement) document.exitPointerLock?.();
-  renderBmSide(true);
-}
-function closeBigMap() { if (!mapOpen) return; mapOpen = false; bm.drag = null; bigMapEl.classList.add('hidden'); }
-function bmView() { const Wd = bmc.clientWidth || 1, Hd = bmc.clientHeight || 1; return { Wd, Hd, box: { x: bm.x - Wd / 2 / bm.s, y: bm.y - Hd / 2 / bm.s, w: Wd / bm.s, h: Hd / bm.s } }; }
-const bmToWorld = (sx, sy) => { const { Wd, Hd } = bmView(); return { x: bm.x + (sx - Wd / 2) / bm.s, y: bm.y + (sy - Hd / 2) / bm.s }; };
-const bmToScreen = (x, y) => { const { Wd, Hd } = bmView(); return { x: (x - bm.x) * bm.s + Wd / 2, y: (y - bm.y) * bm.s + Hd / 2 }; };
-function bmZoom(f, sx, sy) {
-  const { Wd, Hd } = bmView(); if (sx === undefined) { sx = Wd / 2; sy = Hd / 2; }
-  const p = bmToWorld(sx, sy); bm.s = clamp(bm.s * f, BM_MIN, BM_MAX);
-  bm.x = p.x - (sx - Wd / 2) / bm.s; bm.y = p.y - (sy - Hd / 2) / bm.s;
-}
-function bmStroke(g, pts, step = 1) { g.beginPath(); for (let k = 0; k < pts.length; k += step) k ? g.lineTo(pts[k].x, pts[k].y) : g.moveTo(pts[k].x, pts[k].y); const e = pts[pts.length - 1]; g.lineTo(e.x, e.y); g.stroke(); }
-function drawBigMap() {
-  const dpr = Math.min(2, devicePixelRatio || 1), { Wd, Hd, box } = bmView();
-  if (bmc.width !== Math.round(Wd * dpr) || bmc.height !== Math.round(Hd * dpr)) { bmc.width = Math.round(Wd * dpr); bmc.height = Math.round(Hd * dpr); }
-  const g = bctx, s = bm.s, px = 1 / s, wide = (w, minPx) => Math.max(w, minPx * px);
-  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#56704d'; g.fillRect(0, 0, Wd, Hd);
-  g.save(); g.translate(Wd / 2, Hd / 2); g.scale(s, s); g.translate(-bm.x, -bm.y);
-  g.lineCap = g.lineJoin = 'round';
-  const sets = W.settlementsNear(box, 0);
-  for (const S of sets) { g.fillStyle = 'rgba(196,188,160,.28)'; g.fillRect(S.core.x, S.core.y, S.core.w, S.core.h); }
-  for (const L of W.lakesNear(box, 0)) if (!L.dry) g.drawImage(lakeCanvas(L), L.x - L.R * 1.15, L.y - L.R * 1.15, L.R * 2.3, L.R * 2.3);
-  g.strokeStyle = '#5d8ea3';
-  for (const Rv of W.riversNear(box, 0)) for (let i = 0; i < Rv.pts.length - 1; i += 2) { g.lineWidth = wide(Rv.w[i] || 60, 1.5); g.beginPath(); g.moveTo(Rv.pts[i].x, Rv.pts[i].y); const q = Rv.pts[Math.min(Rv.pts.length - 1, i + 2)]; g.lineTo(q.x, q.y); g.stroke(); }
-  for (const S of sets) for (const P of S.pads || []) { g.fillStyle = '#8b9692'; g.fillRect(P.x, P.y, P.w, P.h); }
-  // the plan: towns' streets, lanes, highways, interstates and their ramps
-  g.strokeStyle = '#3f474a';
-  for (const S of sets) for (const st of S.streets) { g.lineWidth = wide(st.width, st.kind === 'local' ? .8 : 1.4); bmStroke(g, st.pts); }
-  const hws = W.highwaysNear(box, 0, true);
-  for (const H of hws) if (H.lane) { g.strokeStyle = 'rgba(176,148,100,.95)'; g.lineWidth = wide(H.width, 1); bmStroke(g, H.pts, 3); }
-  for (const H of hws) if (!H.lane && !H.ist && !H.ramp) { g.strokeStyle = '#1d2326'; g.lineWidth = wide(H.width + 30, 3.4); bmStroke(g, H.pts, 3); g.strokeStyle = H.kind === 'highway' ? '#e3b45c' : '#d8c79a'; g.lineWidth = wide(H.width, 2); bmStroke(g, H.pts, 3); }
-  for (const H of hws) if (H.ramp) { g.strokeStyle = '#6fa3e6'; g.lineWidth = wide(H.width, 1.2); bmStroke(g, H.pts, 2); }
-  for (const H of hws) if (H.ist) {
-    g.strokeStyle = '#13202c'; g.lineWidth = wide(2 * W.IST.half + 40, 5); bmStroke(g, H.pts, 4);
-    if (s < .1) { g.strokeStyle = '#4f8fd9'; g.lineWidth = wide(2 * W.IST.half, 3); bmStroke(g, H.pts, 4); }
-    else for (const side of [1, -1]) { g.strokeStyle = '#4f8fd9'; g.lineWidth = wide(W.IST.cw, 2); bmStroke(g, W.istCarriage(H, side), 4); }
-  }
-  // closer in, where the world is built: the radar's tiles over the plan (they're opaque, and show the real roads, lots and fields)
-  if (s >= .12) {
-    let made = 0;
-    for (let tx = Math.floor(box.x / MTILE); tx <= Math.floor((box.x + box.w) / MTILE); tx++) for (let ty = Math.floor(box.y / MTILE); ty <= Math.floor((box.y + box.h) / MTILE); ty++) {
-      const x0 = tx * MTILE, y0 = ty * MTILE; if (!buildings.some(b => b.x < x0 + MTILE && b.x + b.w > x0 && b.y < y0 + MTILE && b.y + b.h > y0)) continue;
-      const k = W.hkey(tx, ty); let T0 = mapTiles.get(k);
-      if (!T0 || T0.stale) { if (made++ > 1) continue; T0 = renderMapTile(tx, ty); mapTiles.set(k, T0); }
-      T0.used = frameNo; g.drawImage(T0.cv, T0.x, T0.y, MTILE, MTILE);
-    }
-  }
-  for (const L of W.railLinesNear(box, 0, true)) { g.strokeStyle = 'rgba(10,14,18,.85)'; g.lineWidth = wide(60, 3.5); bmStroke(g, L.pts, 5); g.strokeStyle = L.col; g.lineWidth = wide(30, 2); bmStroke(g, L.pts, 5); }
-  // close in: every building, crisp
-  if (s >= .3) for (const b of buildings) { if (b.x > box.x + box.w || b.x + b.w < box.x || b.y > box.y + box.h || b.y + b.h < box.y || b.turbine) continue; g.fillStyle = b.deck ? '#5b6266' : b.barn ? '#6e3428' : '#26353a'; g.fillRect(b.x, b.y, b.w, b.h); }
-  // the route
-  if (gps && gps.pts) { g.strokeStyle = 'rgba(8,20,30,.9)'; g.lineWidth = wide(60, 7); bmStroke(g, gps.pts); g.strokeStyle = '#46d2ff'; g.lineWidth = wide(34, 4); bmStroke(g, gps.pts); }
-  else if (gps) { const o = viewVeh() || me; g.setLineDash([12 * px, 9 * px]); g.strokeStyle = '#46d2ff'; g.lineWidth = 3 * px; g.beginPath(); g.moveTo(o.x, o.y); g.lineTo(gps.x, gps.y); g.stroke(); g.setLineDash([]); }
-  g.restore();
-  // labels and markers, in screen space
-  g.textAlign = 'center'; g.textBaseline = 'middle';
-  if (s < .25) for (const S of sets) { const p = bmToScreen(S.cx, S.cy); if (p.x < -100 || p.x > Wd + 100 || p.y < -20 || p.y > Hd + 20) continue; const big = S.kind === 'city' || S.metro; g.font = `900 ${big ? 13 : 11}px system-ui,sans-serif`; g.lineWidth = 4; g.strokeStyle = 'rgba(12,18,22,.85)'; g.strokeText(S.name, p.x, p.y); g.fillStyle = big ? '#ffffff' : '#e8eee8'; g.fillText(S.name, p.x, p.y); }
-  if (s < .14) for (const H of hws) if (H.ist) { const m = H.pts[Math.floor(H.pts.length / 2)], p = bmToScreen(m.x, m.y); if (p.x < 0 || p.x > Wd || p.y < 0 || p.y > Hd) continue; g.fillStyle = '#1f4e9a'; g.strokeStyle = '#f4f4ee'; g.lineWidth = 1.5; g.beginPath(); g.roundRect(p.x - 17, p.y - 9, 34, 18, 5); g.fill(); g.stroke(); g.fillStyle = '#c3241d'; g.fillRect(p.x - 16, p.y - 8, 32, 4); g.fillStyle = '#fff'; g.font = '900 10px system-ui,sans-serif'; g.fillText(H.name.slice(2), p.x, p.y + 2); }
-  for (const P of bm.pois) {
-    if (!bm.cats[P.kind] && P !== bm.sel) continue;
-    const p = bmToScreen(P.x, P.y); if (p.x < -12 || p.x > Wd + 12 || p.y < -12 || p.y > Hd + 12) continue;
-    const K = POI_KIND[P.kind], r = P === bm.sel ? 12 : 9;
-    g.fillStyle = 'rgba(8,14,18,.85)'; g.beginPath(); g.arc(p.x, p.y, r + 2.5, 0, Math.PI * 2); g.fill();
-    g.fillStyle = K.col; g.beginPath(); g.arc(p.x, p.y, r, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#0b141c'; g.font = `900 ${r + 1}px system-ui,sans-serif`; g.fillText(K.icon, p.x, p.y + 1);
-    if (P === bm.sel || s >= .45) { g.font = '800 11px system-ui,sans-serif'; g.lineWidth = 3.5; g.strokeStyle = 'rgba(8,14,18,.9)'; g.strokeText(P.name, p.x, p.y - r - 10); g.fillStyle = '#fff'; g.fillText(P.name, p.x, p.y - r - 10); }
-  }
-  if (gps) { const p = bmToScreen(gps.x, gps.y); g.fillStyle = '#46d2ff'; g.strokeStyle = '#08141e'; g.lineWidth = 3; g.beginPath(); g.moveTo(p.x, p.y); g.arc(p.x, p.y - 17, 8, Math.PI * .75, Math.PI * 2.25); g.closePath(); g.fill(); g.stroke(); }
-  { const o = viewVeh() || me, q = bmToScreen(o.x, o.y), a = currentVehicle ? currentVehicle.a : footLookYaw; g.save(); g.translate(q.x, q.y); g.rotate(a); g.fillStyle = '#fff'; g.strokeStyle = '#0b141c'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(11, 0); g.lineTo(-7, 7); g.lineTo(-3, 0); g.lineTo(-7, -7); g.closePath(); g.fill(); g.stroke(); g.restore(); }
-  // scale bar
-  { const want = 120 / s, mag = 10 ** Math.floor(Math.log10(want)), u = [1, 2, 5, 10].map(k => k * mag).filter(v => v <= want).pop() || mag, w = u * s, x0 = 70, y0 = Hd - 26; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(x0, y0 - 5); g.lineTo(x0, y0); g.lineTo(x0 + w, y0); g.lineTo(x0 + w, y0 - 5); g.stroke(); g.fillStyle = '#fff'; g.font = '800 10px system-ui,sans-serif'; g.textAlign = 'left'; g.fillText(u >= 10000 ? `${u / 10000} km` : `${u / 10} m`, x0 + w + 8, y0 - 3); }
-  if (padPrompts()) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(Wd / 2 - 12, Hd / 2); g.lineTo(Wd / 2 - 4, Hd / 2); g.moveTo(Wd / 2 + 4, Hd / 2); g.lineTo(Wd / 2 + 12, Hd / 2); g.moveTo(Wd / 2, Hd / 2 - 12); g.lineTo(Wd / 2, Hd / 2 - 4); g.moveTo(Wd / 2, Hd / 2 + 4); g.lineTo(Wd / 2, Hd / 2 + 12); g.stroke(); }   // (v21.34) the pad's crosshair: A routes here
-  $('bmPlace').textContent = placeName(bm.x, bm.y).toUpperCase();
-}
-function poiAtScreen(sx, sy) { let best = null, bd = 15; for (const P of bm.pois) { if (!bm.cats[P.kind] && P !== bm.sel) continue; const p = bmToScreen(P.x, P.y), d = Math.hypot(p.x - sx, p.y - sy); if (d < bd) { bd = d; best = P; } } return best; }
-const fmtDist = d => d >= 10000 ? `${(d / 10000).toFixed(d >= 100000 ? 0 : 1)} km` : `${Math.round(d / 10 / 10) * 10} m`;
-function renderBmSide(full) {
-  const o = viewVeh() || me;
-  if (full) $('bmCats').innerHTML = Object.entries(POI_KIND).filter(([k]) => k !== 'pin').map(([k, K]) => `<button data-cat="${k}" class="${bm.cats[k] ? 'on' : ''}" style="--c:${K.col}">${K.label}</button>`).join('');
-  const P = bm.sel;
-  $('bmSel').innerHTML = P ? `<b>${esc(P.name)}</b><small>${POI_KIND[P.kind].label} · ${fmtDist(Math.hypot(P.x - o.x, P.y - o.y))} away</small><div class="row"><button data-act="route">${gps && gps.x === P.x && gps.y === P.y ? 'ROUTE SET' : 'SET GPS ROUTE'}</button><button class="alt" data-act="centre">CENTRE</button>${gps ? '<button class="alt" data-act="clear">CLEAR GPS</button>' : ''}</div>`
-    : gps ? `<b>${esc(gps.name)}</b><small>GPS · ${fmtDist(gps.left ?? 0)} to go</small><div class="row"><button class="alt" data-act="clear">CLEAR GPS</button></div>` : '';
-  const list = bm.pois.filter(q => bm.cats[q.kind]).slice(0, 80);
-  $('bmList').innerHTML = list.map((q, i) => `<div data-i="${bm.pois.indexOf(q)}" class="${q === bm.sel ? 'sel' : ''}"><i style="background:${POI_KIND[q.kind].col}">${POI_KIND[q.kind].icon}</i><span>${esc(q.name)}</span><em>${fmtDist(Math.hypot(q.x - o.x, q.y - o.y))}</em></div>`).join('') || '<div><span>Nothing of these kinds nearby yet: places fill in as the city is built round you.</span></div>';
-}
-$('bmCats').addEventListener('click', e => { const k = e.target.dataset?.cat; if (!k) return; bm.cats[k] = bm.cats[k] ? 0 : 1; renderBmSide(true); });
-$('bmList').addEventListener('click', e => { const el = e.target.closest('[data-i]'); if (!el) return; const P = bm.pois[+el.dataset.i]; if (!P) return; bm.sel = P; bm.x = P.x; bm.y = P.y; if (bm.s < .08) bm.s = .08; renderBmSide(); });
-$('bmSel').addEventListener('click', e => { const a = e.target.dataset?.act; if (!a) return; if (a === 'route' && bm.sel) setGps(bm.sel); else if (a === 'centre' && bm.sel) { bm.x = bm.sel.x; bm.y = bm.sel.y; } else if (a === 'clear') clearGps(); renderBmSide(); });
-$('bmIn').onclick = () => bmZoom(1.6); $('bmOut').onclick = () => bmZoom(1 / 1.6); $('bmMe').onclick = () => { const o = viewVeh() || me; bm.x = o.x; bm.y = o.y; };
-$('bmClose').onclick = closeBigMap;
-mini.addEventListener('click', () => { if (gameStarted && !paused && !menuOpen) openBigMap(); });
-bmc.addEventListener('wheel', e => { e.preventDefault(); bmZoom(Math.exp(-e.deltaY * .0016), e.offsetX, e.offsetY); }, { passive: false });
-canvas.addEventListener('wheel', e => { if (!me || !me.inside) return; e.preventDefault(); ISO.zoom = clamp(ISO.zoom * Math.exp(-e.deltaY * .0012), .6, 1.8); }, { passive: false });   // (v20.0) zoom the view inside
-bmc.addEventListener('mousedown', e => { if (e.button !== 0) return; bm.drag = { sx: e.clientX, sy: e.clientY, x: bm.x, y: bm.y, moved: false }; bmc.classList.add('drag'); });
-addEventListener('mousemove', e => { const D = bm.drag; if (!D) return; const dx = e.clientX - D.sx, dy = e.clientY - D.sy; if (Math.abs(dx) + Math.abs(dy) > 4) D.moved = true; bm.x = D.x - dx / bm.s; bm.y = D.y - dy / bm.s; });
-addEventListener('mouseup', e => { const D = bm.drag; if (!D) return; bm.drag = null; bmc.classList.remove('drag'); if (!D.moved && mapOpen) { const r = bmc.getBoundingClientRect(); bm.sel = poiAtScreen(e.clientX - r.left, e.clientY - r.top); renderBmSide(); } });
-bmc.addEventListener('dblclick', e => { const P = poiAtScreen(e.offsetX, e.offsetY); if (P) { bm.sel = P; setGps(P); renderBmSide(); } });
-bmc.addEventListener('contextmenu', e => { e.preventDefault(); const p = bmToWorld(e.offsetX, e.offsetY), P = { kind: 'pin', name: 'Pin · ' + placeName(p.x, p.y), x: p.x, y: p.y }; bm.sel = P; setGps(P); renderBmSide(); });
-// ---- GPS: a route over the road network from wherever you are, kept fresh as you drive
-function setGps(P) { gps = { name: P.name, kind: P.kind, x: P.x, y: P.y, pts: null, at: -9, left: 0 }; gpsRoute(); $('gpsBar').classList.remove('hidden'); toast(`GPS set: ${P.name}.`); }
-function clearGps() { gps = null; $('gpsBar').classList.add('hidden'); }
-function gpsRoute() {
-  const o = viewVeh() || me; gps.at = elapsed;
-  const a = W.nearestRoadSample(o.x, o.y, 900), b = W.nearestRoadSample(gps.x, gps.y, 1800);
-  const r = a && b ? W.findRoute(a.ri, a.s, b.ri, b.s) : null;
-  if (!r) { gps.pts = null; return; }   // not built out there yet: a straight line until it is
-  const pts = [{ x: o.x, y: o.y }];
-  for (const sg of r.segs) { const R = roadPaths[sg.ri]; if (!R) continue; const n = Math.max(1, Math.ceil(Math.abs(sg.s1 - sg.s0) / 40)); for (let k = 0; k <= n; k++) { const p = W.sampleRoad(R, sg.s0 + (sg.s1 - sg.s0) * k / n); pts.push({ x: p.x, y: p.y, ri: sg.ri }); } }
-  pts.push({ x: gps.x, y: gps.y }); gps.pts = pts;
-}
-function gpsTick() {
-  if (!gps) return;
-  const o = viewVeh() || me, dT = Math.hypot(gps.x - o.x, gps.y - o.y);
-  if (dT < 140) { toast(`You've arrived: ${gps.name}.`); clearGps(); return; }
-  let off = Infinity, k0 = 0;
-  if (gps.pts) for (let k = 0; k < gps.pts.length; k += 2) { const d = Math.hypot(gps.pts[k].x - o.x, gps.pts[k].y - o.y); if (d < off) { off = d; k0 = k; } }
-  if (elapsed - gps.at > (gps.pts ? 2.5 : 1.2) || off > 260) gpsRoute();
-  let left = 0; if (gps.pts) { for (let k = k0; k < gps.pts.length - 1; k++) left += Math.hypot(gps.pts[k + 1].x - gps.pts[k].x, gps.pts[k + 1].y - gps.pts[k].y); } else left = dT;
-  gps.left = left; gps.k0 = k0;
-  $('gpsName').textContent = gps.name.toUpperCase(); $('gpsDist').textContent = fmtDist(left);
-}
-// the route on the road ahead of you: a dashed cyan line laid on the surface, the next 1.5 km
-const GPS_COL = rgbaColor('rgba(70,210,255,.62)');
-function drawGpsRibbon(c) {
-  if (!gps || !gps.pts) return;
-  const P = gps.pts, mul = shadeN(0, 0, 1); let run = 0, dash = 0;
-  for (let k = gps.k0 || 0; k < P.length - 1 && run < 15000; k++) {
-    const a = P[k], b = P[k + 1], L = Math.hypot(b.x - a.x, b.y - a.y); if (L < 1) continue; run += L;
-    if (Math.hypot(a.x - c.x, a.y - c.y) > 2600) continue;
-    const nx = -(b.y - a.y) / L * 4.5, ny = (b.x - a.x) / L * 4.5, R = roadPaths[a.ri], z = (x, y) => { const t = terrainHeight(x, y); if (R && R.ist) { const d = W.istDeckZ(x, y, R.dir); if (d !== null && d > t) return d + 3.8; } return t + 3.8; };
-    for (let u = 0; u < L; u += 20) { if ((dash++ % 3) === 2) continue; const t0 = u / L, t1 = Math.min(1, (u + 20) / L), x0 = a.x + (b.x - a.x) * t0, y0 = a.y + (b.y - a.y) * t0, x1 = a.x + (b.x - a.x) * t1, y1 = a.y + (b.y - a.y) * t1;
-      worldPolyT([{ x: x0 + nx, y: y0 + ny, z: z(x0, y0) }, { x: x1 + nx, y: y1 + ny, z: z(x1, y1) }, { x: x1 - nx, y: y1 - ny, z: z(x1, y1) }, { x: x0 - nx, y: y0 - ny, z: z(x0, y0) }], GPS_COL, mul, null, 6); }
-  }
-}
-function drawMinimap() {
-  const w = mini.width, h = mini.height, t = viewVeh() || me, yaw = currentVehicle ? currentVehicle.a : footLookYaw, S = .28, cx = w / 2, cy = h * .6, th = -Math.PI / 2 - yaw;
-  mctx.save(); mctx.fillStyle = '#22302e'; mctx.fillRect(0, 0, w, h);
-  mctx.translate(cx, cy); mctx.rotate(th); mctx.scale(S, S); mctx.translate(-t.x, -t.y);
-  drawMapTiles(t, Math.hypot(w, h) / S * .6);
-  drawMapRail(t, Math.hypot(w, h) / S * .6);
-  if (gps && gps.pts) { mctx.strokeStyle = 'rgba(8,20,30,.85)'; mctx.lineWidth = 64; bmStroke(mctx, gps.pts); mctx.strokeStyle = '#46d2ff'; mctx.lineWidth = 36; bmStroke(mctx, gps.pts); }
-  for (const v of vehicles) {
-    if (v.hidden || v === currentVehicle || Math.abs(v.x - t.x) > 1100 || Math.abs(v.y - t.y) > 1100) continue;
-    mctx.fillStyle = v.service ? '#ff9a1f' : 'rgba(235,240,235,.8)';
-    const s = v.service ? 13 : 8; mctx.fillRect(v.x - s, v.y - s, s * 2, s * 2);
-  }
-  mctx.restore();
-  const ct = Math.cos(th), st = Math.sin(th);
-  const T = objectiveTarget();
-  if (T) {
-    const rx = T.x - t.x, ry = T.y - t.y; let sx = (rx * ct - ry * st) * S, sy = (rx * st + ry * ct) * S;
-    const k = Math.min(1, (w / 2 - 12) / Math.max(1, Math.abs(sx)), (h * .6 - 12) / Math.max(1, -sy), (h * .4 - 12) / Math.max(1, sy));
-    if (k < 1) { sx *= k; sy *= k; }
-    mctx.save(); mctx.translate(cx + sx, cy + sy); mctx.fillStyle = T.color; mctx.strokeStyle = '#1b1406'; mctx.lineWidth = 2;
-    mctx.beginPath(); mctx.moveTo(0, -10); mctx.lineTo(9, 0); mctx.lineTo(0, 10); mctx.lineTo(-9, 0); mctx.closePath(); mctx.fill(); mctx.stroke(); mctx.restore();
-  }
-  mctx.fillStyle = 'rgba(255,255,255,.08)'; mctx.beginPath(); mctx.moveTo(cx, cy); mctx.arc(cx, cy, 120, -Math.PI / 2 - .6, -Math.PI / 2 + .6); mctx.closePath(); mctx.fill();
-  mctx.fillStyle = '#e9c46e'; mctx.strokeStyle = '#fff'; mctx.lineWidth = 2; mctx.beginPath(); mctx.moveTo(cx, cy - 11); mctx.lineTo(cx + 8, cy + 8); mctx.lineTo(cx, cy + 3); mctx.lineTo(cx - 8, cy + 8); mctx.closePath(); mctx.fill(); mctx.stroke();
-  const nx = st, ny = -ct, rr = Math.min(w, h) * .44, k = Math.min(1, (w / 2 - 14) / Math.max(1e-3, Math.abs(nx * rr)), (Math.min(cy, h - cy) - 12) / Math.max(1e-3, Math.abs(ny * rr)));
-  mctx.fillStyle = 'rgba(8,14,22,.8)'; mctx.beginPath(); mctx.arc(cx + nx * rr * k, cy + ny * rr * k, 11, 0, Math.PI * 2); mctx.fill();
-  mctx.fillStyle = '#fff'; mctx.font = '800 13px system-ui'; mctx.textAlign = 'center'; mctx.textBaseline = 'middle'; mctx.fillText('N', cx + nx * rr * k, cy + ny * rr * k + 1);
-  mctx.strokeStyle = 'rgba(255,255,255,.16)'; mctx.lineWidth = 2; mctx.strokeRect(1, 1, w - 2, h - 2);
-  setText('mapCoords', `${Math.round(t.x)} / ${Math.round(t.y)}`);
-}
 function snapCamera() { const pose = desiredCameraPose(); camera.x = pose.x; camera.y = pose.y; camera.z = pose.z; }
 
 // ===========================================================================
@@ -6144,7 +5869,7 @@ function renderInterior(dt) {
   { const g = ctx.createRadialGradient(cw / 2, ch / 2, Math.min(cw, ch) * .35, cw / 2, ch / 2, Math.max(cw, ch) * .75); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, `rgba(4,6,10,${(.42 + night * .2).toFixed(2)})`); ctx.fillStyle = g; ctx.fillRect(0, 0, cw, ch); }
   env = e0; ISO.lastIn = I;
   gpsTick(); drawMinimap();
-  if (mapOpen) drawBigMap();
+  if (bigMap.mapOpen) drawBigMap();
 }
 // a quick fade through black going in or out
 function drawFade(dt) {
@@ -6185,109 +5910,11 @@ function render(dt) {
   drawRain(c);
   if (rolled) ctx.restore();
   if (cb.on) drawCombatLabels(); else { drawMechanicLabels(c); drawTargetMarker(c); } drawFirstPersonOverlay(c); drawSpeedFx(); drawCountdown(dt); gpsTick(); drawMinimap();
-  if (mapOpen) { if (elapsed - bm.poiAt > 2) { const S0 = bm.sel; bm.pois = gatherPois(); bm.poiAt = elapsed; if (S0 && S0.kind !== 'pin') bm.sel = bm.pois.find(q => q.kind === S0.kind && Math.abs(q.x - S0.x) < 1 && Math.abs(q.y - S0.y) < 1) || S0; renderBmSide(); } drawBigMap(); }
+  if (bigMap.mapOpen) { if (elapsed - bm.poiAt > 2) { const S0 = bm.sel; bm.pois = gatherPois(); bm.poiAt = elapsed; if (S0 && S0.kind !== 'pin') bm.sel = bm.pois.find(q => q.kind === S0.kind && Math.abs(q.x - S0.x) < 1 && Math.abs(q.y - S0.y) < 1) || S0; renderBmSide(); } drawBigMap(); }
   drawFade(dt);
 }
 function resize() { cw = innerWidth; ch = innerHeight; dpr = Math.min(devicePixelRatio || 1, 2); canvas.width = Math.floor(cw * dpr); canvas.height = Math.floor(ch * dpr); }
 addEventListener('resize', resize); resize();
-
-// ===========================================================================
-// HUD
-// ===========================================================================
-const textCache = new Map();
-function setText(id, val) { if (textCache.get(id) === val) return; textCache.set(id, val); $(id).textContent = val; }
-function setHTML(id, val) { const k = 'h:' + id; if (textCache.get(k) === val) return; textCache.set(k, val); $(id).innerHTML = val; }
-function objectiveHTML() {
-  const s = status, q = viewVeh() || me, m = (x, y) => Math.round(Math.hypot(x - q.x, y - q.y) * WORLD_TO_METERS);
-  if (s.rail) { const R = s.rail, t = sigTime(), rc = railNow();
-    if (R.phase === 'ticket') return R.board ? `<b>PLATFORM ${R.plat}</b>&nbsp;&nbsp; Your train to ${esc(R.toName)} is here · <b>E: board</b> · leaves in ${mmss(R.dep - t)}`
-      : `<b>TICKET · ${esc(R.toName)}</b>&nbsp;&nbsp; Platform ${R.plat} · ${R.standing ? `train in, leaves in ${mmss(R.dep - t)}` : `train in ${mmss(Math.max(0, R.arrives - t))}, leaves in ${mmss(R.dep - t)}`} · J: ticket menu`;
-    if (R.phase === 'aboard') return `<b>${esc(R.name)}</b>&nbsp;&nbsp; To ${esc(R.toName)} · doors close in ${mmss(R.dep - t)} · J: skip`;
-    return `<b>${esc(R.name)}</b>&nbsp;&nbsp; To ${esc(R.toName)} · ${rc && rc.run ? Math.round(rc.run.v * KMH_PER_WORLD_SPEED) : 0} km/h · arrives in ${mmss(R.arr - t)} · J: skip`; }
-  const noTransit = s.campaign && s.campaign.grid.services.transit !== 'online';
-  if (s.station && !currentVehicle) return noTransit ? `<b>TICKET MACHINE · NO POWER</b>&nbsp;&nbsp; The transit feeder is dead. Trains won’t run until it’s restored.` : `<b>TICKET MACHINE · ${esc(s.station.name)}</b>&nbsp;&nbsp; E: buy a ticket to ${s.station.to.map(o => esc(o.name)).join(', ') || '—'}`;
-  if (s.platform && !currentVehicle && noTransit) return `<b>PLATFORM ${s.platform.plat} · NO POWER</b>&nbsp;&nbsp; The transit feeder is dead.`;
-  if (s.platform && !currentVehicle) { const t = sigTime(); return `<b>PLATFORM ${s.platform.plat}</b>&nbsp;&nbsp; ${s.platform.next.map(o => `<i class="sw" style="background:${esc(o.col)}"></i> ${esc(o.to)} ${o.in ? 'in now, leaves ' + mmss(o.dep - t) : mmss(o.dep - t)}`).join(' · ') || 'No trains from this platform'}${s.rail ? '' : ' · tickets from the machine'}`; }
-  if (s.tow) {
-    const truck = towTruck(), car = vehicleById.get(s.tow.car);
-    if (s.tow.phase === 'enroute') return `<b>TOW</b>&nbsp;&nbsp; Meridian Recovery en route${truck && car ? ` · ${Math.round(dist(truck, car) * WORLD_TO_METERS)} m` : ''} · C to cancel`;
-    if (s.tow.phase === 'hook') return `<b>TOW</b>&nbsp;&nbsp; Hooking up your car… ${riding ? '' : '· E by the cab to ride along'}`;
-    if (s.tow.phase === 'towing') return `<b>TOW</b>&nbsp;&nbsp; Towing to ${esc(s.tow.mech)}${s.tow.mx !== undefined ? ` · ${m(s.tow.mx, s.tow.my)} m` : ''}${riding ? ' · riding along' : ' · E by the cab to ride along'}`;
-    return `<b>TOW</b>&nbsp;&nbsp; Unloading at ${esc(s.tow.mech)}…`;
-  }
-  if (s.mech && s.mech.power === 'offline') return `<b>🔧 ${esc(s.mech.name)}</b>&nbsp;&nbsp; <span class="warn">NO POWER</span> · the civic feeder is dead`;
-  if (s.mech) return s.mech.cost ? `<b>🔧 ${esc(s.mech.name)}</b>&nbsp;&nbsp; Hold still to repair · $${s.mech.cost} · J → GARAGE to buy, paint or swap wheels` : `<b>🔧 ${esc(s.mech.name)}</b>&nbsp;&nbsp; In good shape · J → GARAGE: buy $${s.mech.price}, paint, wheels`;
-  if (s.combat) { const V = s.combat, P = V.fighters.find(f => f.side === 'player'), foes = V.fighters.filter(f => f.side === 'foe' && !f.down).length;
-    return `<b>FIGHT · ROUND ${V.round}</b>&nbsp;&nbsp; ${V.mine ? `Your move · ${P ? P.ap : 0} action point${P && P.ap === 1 ? '' : 's'}` : 'Their move'} · ${foes} in sight`; }
-  if (s.breach && !currentVehicle) return `<b>${esc(s.campaign.title)}</b>&nbsp;&nbsp; <b>E: breach the gate</b> · you move first`;
-  const C = s.campaign;
-  if (C) {
-    const T = C.target;
-    if (T && me.inside && me.inside.id === T.buildingId) {
-      const c = me.inside.I && me.inside.I.utilityCloset;
-      return c ? `<b>${esc(C.title)}</b>&nbsp;&nbsp; ${c.carrier ? 'The carrier rack is in the back room' : 'The relay cabinet is in a back room'} · ${Math.round(Math.hypot(me.ix - c.interaction.x, me.iy - c.interaction.y) * WORLD_TO_METERS)} m` : `<b>${esc(C.title)}</b>&nbsp;&nbsp; ${esc(C.hint)}`;
-    }
-    const cab = lessonCabinetNear();
-    if (cab) return `<b>${esc(C.title)}</b>&nbsp;&nbsp; <b>E: open ${C.mission === 'short-fence' ? 'the fence\'s cabinet' : C.fightAt === 'plant' ? 'the tap changer' : C.fightAt === 'raid' ? 'the switchgear' : 'the street cabinet'}</b>`;
-    if (C.cable !== undefined) {   // (v21.33) past the substation fence: the commlink's meter over the buried cable
-      const k = cableStrength(C.cable), n = Math.round(k * 10);
-      return `<b>${esc(C.title)}</b>&nbsp;&nbsp; CABLE <span class="cablebar">${'▮'.repeat(n)}${'▯'.repeat(10 - n)}</span> · ${k > .85 ? 'right over it' : k > .4 ? 'close' : k > 0 ? 'faint' : 'no signal: back to the last marker'} · follow the orange markers`;
-    }
-    return `<b>${esc(C.title)}</b>&nbsp;&nbsp; ${esc(C.hint)}${T ? ` · ${m(T.x, T.y)} m` : ''}`;
-  }
-  return '<b>FREE ROAM</b>&nbsp;&nbsp; <span class="kbonly">Grab a car (E) · J opens the journal · Q drops a map pin</span><span class="padonly">Grab a car (Y) · ▲ opens the journal · RB drops a map pin</span><span class="touchonly">Grab a car (USE) · JOURNAL and PIN are in the drawer</span>';   // (v22.9: the chat panel's welcome line, which told a phone where the journal is, is gone)
-}
-// (v22.5) a new chapter's title card, once, when the story moves into it
-let seenChapter = 0;
-function updateHUD(dt) {
-  { const C = status.campaign; if (C && C.chapter) { if (seenChapter && C.chapter > seenChapter) bigText(`CHAPTER ${C.chapter} · ${C.chapterName}`, '', 4); seenChapter = C.chapter; } }
-  const t = viewVeh() || me, district = districtAt(t.x, t.y);
-  setText('districtName', district); setText('mapDistrict', district); { const q = viewVeh() || me, e = W.edgeDistance(q.x, q.y); setText('townName', e < W.EDGE_WARN ? `EDGE OF THE REGION · ${Math.max(0, Math.round(e * WORLD_TO_METERS / 1000))} KM` : W.townAt(q.x, q.y)); }   // (v22.4) setText('clock', clockString()); setText('weatherTag', weatherTag()); setText('cash', `$${(status.cash || 0).toLocaleString()}`); setText('mClock', clockString()); setText('mCash', `$${(status.cash || 0).toLocaleString()}`);
-  const v = viewVeh(), rn = !v && status.rail && status.rail.phase !== 'ticket' ? railNow() : null, speed = v ? Math.round(Math.abs(v.speed) * KMH_PER_WORLD_SPEED) : rn ? Math.round((rn.run ? Math.abs(rn.run.v) : 0) * KMH_PER_WORLD_SPEED) : Math.round(Math.hypot(me.vx, me.vy) * KMH_PER_WORLD_SPEED);
-  setHTML('speedReadout', `${speed}<small>KM/H</small>`);
-  const max = v ? TYPES[v.type].max * KMH_PER_WORLD_SPEED : rn ? W.RAIL.vmax * KMH_PER_WORLD_SPEED : 20;
-  $('speedMeter').style.width = `${clamp(speed / max * 100, 0, 100).toFixed(1)}%`;
-  if (!v && status.rail && status.rail.phase !== 'ticket') { const R = status.rail; setText('vehName', R.phase === 'aboard' ? 'ON THE TRAIN' : 'HIGH-SPEED TRAIN'); setText('vehSub', `${R.name} · TO ${R.toName}`); }
-  else if (riding && v) { setText('vehName', 'RIDING ALONG'); setText('vehSub', 'MERIDIAN RECOVERY · E TO HOP OUT'); }
-  else if (!v && me.chute) { setText('vehName', 'PARACHUTE'); setText('vehSub', `${Math.max(0, Math.round(((me.z ?? 0) - groundZ(me.x, me.y)) * WORLD_TO_METERS))}M · WASD TO STEER`); }
-  else if (v) {
-    setText('vehName', (v.owner === me.id || v.owned && status.owned === v.id ? '★ ' : '') + W.specOf(v).label.toUpperCase());
-    const bar = eHold ? '▮'.repeat(Math.ceil(eHold.t / BAIL_HOLD * 6)).padEnd(6, '▯') : '';
-    setText('vehSub', eHold ? `HOLD E · BAILING OUT ${bar}` : v.air ? `AIRBORNE · ${(v.airT || 0).toFixed(1)}s` : (v.type === 'interceptor' ? (planeHeight(v) < W.AIR_SPEC.interceptor.low.h ? 'WARP FIELD FURLED · BELOW 200M' : 'WARP FIELD OPEN') : W.specOf(v).class) + (isAir(v.type) ? ` · ALT ${Math.round(v.alt * WORLD_TO_METERS)}M` + (W.WINGS.has(v.type) ? ` · THR ${Math.round((v.thr || 0) * 100)}%` : '') : ` · ENGINE ${Math.round(clamp(1 - v.damage, 0, 1) * 100)}% · BODY ${Math.round(clamp(1 - (v.body || 0), 0, 1) * 100)}%`));
-  } else if (me.inside && me.inside.I) {   // (v20.0) inside: what's here, and what E does
-    const I = me.inside.I, out = W.atExit(I, me.ix, me.iy), cab = I.utilityCloset && Math.hypot(me.ix - I.utilityCloset.interaction.x, me.iy - I.utilityCloset.interaction.y) <= CONSOLE_REACH;
-    setText('vehName', I.utilityCloset && I.utilityCloset.carrier ? 'EXCHANGE' : I.label); setText('vehSub', cab ? (I.utilityCloset.carrier ? (status.campaign && status.campaign.mission === 'splice' ? 'E · OPEN THE SPLICE TRAY' : status.campaign && status.campaign.mission === 'budget' ? 'E · OPEN THE OPTICS' : status.campaign && status.campaign.mission === 'address' ? 'E · OPEN THE TERMINAL' : status.campaign && status.campaign.mission === 'far-splice' && status.campaign.target && me.inside.id === status.campaign.target.buildingId ? 'E · OPEN THE FAR END' : 'THE CARRIER RACK') : status.campaign && status.campaign.done.includes('dark-city') ? 'THE RELAY IS STABLE' : 'E · ACCESS THE MUNICIPAL RELAY') : out ? 'E OR WALK OUT · LEAVE' : 'WASD TO WALK · OUT BY THE DOOR');
-  } else {
-    const n = nearbyVehicle();
-    const hit = !n || Math.hypot(n.x - me.x, n.y - me.y) > 30 ? W.doorAtPoint(me.x, me.y, 16, me.z) : null, door = hit && hit.b, dk = hit && W.doorKind(hit.b, hit.door);
-    if (status.breach) { setText('vehName', status.campaign.fightAt === 'plant' ? 'THE PLANT' : status.campaign.fightAt === 'civic' ? 'CITY HALL PLAZA' : status.campaign.fightAt === 'farx' ? 'THE CLOSED STREET' : 'REGIONAL SUBSTATION'); setText('vehSub', 'E · BREACH THE GATE'); }
-    else if (door) { setText('vehName', (W.INTERIOR_KINDS[dk]?.label || 'BUILDING')); setText('vehSub', 'E · GO INSIDE'); }
-    else if (n) { setText('vehName', n.sale && !n.owned ? 'FOR SALE' : 'VEHICLE NEARBY'); setText('vehSub', n.sale && !n.owned ? `E · TEST DRIVE ${TYPES[n.type].label.toUpperCase()} · $${n.sale}` : `E · ${n.ai || n.occupied ? 'JACK' : 'ENTER'} ${n.police ? 'POLICE ' : ''}${TYPES[n.type].label.toUpperCase()}`); }
-    else { setText('vehName', 'ON FOOT'); setText('vehSub', 'PEDESTRIAN · EXPLORE'); }
-  }
-  setHTML('objective', objectiveHTML());
-  updateTouchHUD();
-  updateScene(dt); updateCableHum(dt); updateCombat(dt);
-  { const G = status.campaign && status.campaign.grid, tgt = G ? clamp(G.light * 3, 0, 1) : 1; gridK += (tgt - gridK) * Math.min(1, dt * 1.5);   // the city's lights come up over a second or two
-   // the grid chip: how dark the city is
-    $('gridChip').classList.toggle('show', !!G); if (G) { setText('gridLabel', G.label); setText('gridLease', leaseText(status.campaign.lease)); $('gridLease').classList.toggle('low', !!status.campaign.lease && status.campaign.lease.left < status.campaign.lease.total / 12); $('gridChip').dataset.level = G.light < .05 ? 'dark' : G.light < 1 ? 'part' : 'full'; $('mPower').dataset.level = $('gridChip').dataset.level; setText('mPower', '⚡ ' + (status.campaign.lease ? leaseText(status.campaign.lease) : G.label)); } }
-  if (toastTimer > 0) { toastTimer -= dt; if (toastTimer <= 0) $('toast').classList.remove('show'); }
-  if (bigTimer > 0) { bigTimer -= dt; if (bigTimer <= 0) $('bigText').classList.remove('show'); }
-  crashToastCool -= dt; blockedCool -= dt; deadCool -= dt;
-  if (menuOpen) renderMenu();
-}
-function nearbyVehicle() {
-  let best = null, bd = 60;
-  for (const v of vehicles) {
-    if (v.hidden || (isAir(v.type) && planeHeight(v) > 10) || Math.abs(vehicleFloorZ(v) - (me.z ?? groundZ(me.x, me.y))) > 25 || v.towed || v.service) continue;
-    if (Math.abs(v.x - me.x) > 160 || Math.abs(v.y - me.y) > 160) continue;
-    const d = Math.hypot(v.x - me.x, v.y - me.y) - TYPES[v.type].length * .5; if (d < bd) { bd = d; best = v; }
-  }
-  return best;
-}
-
-
-
 
 // ===========================================================================
 // GROUND CLUTTER: grass tufts, wildflowers, stones, weeds and
@@ -6530,7 +6157,7 @@ function pollGamepad(dt) {
   const val = i => g.buttons[i] ? g.buttons[i].value : 0, down = i => !!(g.buttons[i] && g.buttons[i].pressed), ax = i => deadZone(g.axes[i] || 0);
   const edges = padEdges(pad.st, down);
   if (edges.size || ax(0) || ax(1) || ax(2) || ax(3) || val(BTN.LT) > .1 || val(BTN.RT) > .1) { if (lastInput !== 'pad') { lastInput = 'pad'; promptsChanged(); } }
-  const panel = !gameStarted || paused || !!menuOpen || mapOpen || !!dlg || !!panels.C;
+  const panel = !gameStarted || paused || !!menuOpen || bigMap.mapOpen || !!dlg || !!panels.C;
   const steps = panel ? padNav(pad.st, edges, ax, dt) : (pad.st.nav = null, []);
   if (panel) padIdle();
   if (!gameStarted) {   // the start screen: Menu starts, X a random city, Y today's; the D-pad walks the buttons
@@ -6563,7 +6190,7 @@ function pollGamepad(dt) {
     if (menuOpen) { menuSel = Math.min(menuSel, Math.max(0, menuItems().filter(it => it.run).length - 1)); textCache.delete('h:actMenuBody'); renderMenu(); }
     return;
   }
-  if (mapOpen) {   // the stick pans under the crosshair, the triggers zoom, A routes there, Y clears, D-pad up/down step the list
+  if (bigMap.mapOpen) {   // the stick pans under the crosshair, the triggers zoom, A routes there, Y clears, D-pad up/down step the list
     const lx = ax(0), ly = ax(1); if (lx || ly) { bm.x += lx * dt * 520 / bm.s; bm.y += ly * dt * 520 / bm.s; }
     const z = val(BTN.RT) - val(BTN.LT); if (Math.abs(z) > .05) bmZoom(Math.exp(z * dt * 2.2));
     if (edges.has('A')) { const { Wd, Hd } = bmView(); const P = poiAtScreen(Wd / 2, Hd / 2) || { kind: 'pin', name: 'Pin · ' + placeName(bm.x, bm.y), x: bm.x, y: bm.y }; bm.sel = P; setGps(P); renderBmSide(); }
@@ -6728,89 +6355,6 @@ function updateScene(dt) {
   if (Wv) { if (!waveSeen) { waveSeen = true; waveKOut = gridK; gridK = 1; } waveU = [Wv.x, Wv.y, Wv.age * Wv.speed * (1 + Wv.age / 6), waveKOut]; }
   else { waveSeen = false; waveU = null; }
 }
-const mmss = t => { t = Math.max(0, Math.round(t)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
-function menuItems() {
-  const s = status, v = currentVehicle, items = [];
-  if (menuOpen === 'rail') {   // the departures board at a station's door
-    const st = s.station, now = sigTime();
-    if (!st) { items.push({ key: '–', label: 'NO MACHINE HERE', sub: 'Ticket machines are in the station hall and on the platforms', run: null }); }
-    else st.to.forEach((o, i) => items.push({ key: String(i + 1), label: `TO ${o.name} · PLATFORM ${o.plat}`, sub: `<i class="sw" style="background:${esc(o.col)}"></i> ${esc(o.line)} · leaves in ${mmss(o.dep - now)} · ${o.km} km, ${mmss(o.ride)} · $${st.fare}`, run: () => { sendAction({ t: 'rail', op: 'go', to: o.key }); closeMenu(); } }));
-    items.push({ key: 'Esc', label: 'CLOSE', run: () => closeMenu() });
-    return items;
-  }
-  if (s.rail) {
-    const R = s.rail;
-    if (R.phase === 'ticket') items.push({ key: '0', label: 'CANCEL TICKET', sub: `Refund $${R.fare}`, run: () => sendAction({ t: 'rail', op: 'cancel' }) });
-    items.push({ key: 'S', label: R.phase === 'ticket' ? 'SKIP THE TRIP' : 'SKIP THE RIDE', sub: `Arrive on the platform at ${esc(R.toName)} now`, run: () => sendAction({ t: 'rail', op: 'skip' }) });
-  }
-  if (menuOpen === 'garage') {
-    const g = s.garage || [];
-    g.forEach((c, i) => items.push({ key: String(i + 1), label: `DELIVER · ${TYPES[c.type]?.label || c.type}`, sub: `<i class="sw" style="background:${esc(c.color)}"></i> ${WHEEL_STYLES[c.wheel | 0]} wheels`, run: () => sendAction({ t: 'garage', op: 'deliver', i }) }));
-    if (!g.length) items.push({ key: '–', label: 'GARAGE EMPTY', sub: 'Buy a car at a dealer or any mechanic’s pad (green wrench)', run: null });
-    if (s.sale) items.push({ key: 'B', label: `BUY THIS ${s.sale.label.toUpperCase()} · $${s.sale.price}`, sub: `From the dealer · ${g.length}/${GARAGE_LIMIT} slots used`, run: () => sendAction({ t: 'garage', op: 'buy' }) });
-    if (s.mech && s.mech.canGarage) {
-      items.push({ key: 'B', label: s.mech.owned ? 'ALREADY YOURS' : `BUY THIS CAR · $${s.mech.price}`, sub: `${g.length}/${GARAGE_LIMIT} slots used`, run: s.mech.owned ? null : () => sendAction({ t: 'garage', op: 'buy' }) });
-      items.push({ key: 'P', label: 'RESPRAY · $120', sub: PAINT_SHOP.map((c, i) => `<i class="sw${i === paintPick ? ' on' : ''}" style="background:${c}"></i>`).join('') + ' ← → to choose', run: () => sendAction({ t: 'garage', op: 'paint', c: paintPick }) });
-      items.push({ key: 'W', label: 'SWAP WHEELS · $80', sub: `Next: ${WHEEL_STYLES[((v?.wheel | 0) + 1) % WHEEL_STYLES.length]}`, run: () => sendAction({ t: 'garage', op: 'wheels' }) });
-    }
-    items.push({ key: 'Esc', label: 'BACK', run: () => { menuOpen = 'main'; } });
-    return items;
-  }
-  if (menuOpen === 'quick') {   // (v21.34) the phone's second page: every one-key action, so the pad reaches them all
-    for (const q of QUICK) items.push({ key: q.key, label: q.label, run: () => { closeMenu(); pressKey(q.code); } });
-    items.push({ key: 'Esc', label: 'BACK', run: () => { menuOpen = 'main'; } });
-    return items;
-  }
-  // the journal: where the story stands (read-only rows), then the garage
-  const C = s.campaign;
-  if (C) {
-    const sv = C.grid.services, st = x => x === 'online' ? 'ON' : x === 'limited' ? 'LIMITED' : 'OFF';
-    if (C.chapterName) items.push({ key: '§', label: `CHAPTER ${C.chapter} · ${esc(C.chapterName)}`, sub: '', run: null });   // (v22.5)
-    items.push({ key: '◆', label: C.title, sub: esc(C.brief), run: null });
-    items.push({ key: '⚡', label: `POWER · ${C.grid.label}`, sub: `RADIO ${st(sv.radio)} · WORKSHOPS ${st(sv.workshop)} · FUEL ${st(sv.fuel)} · TRANSIT ${st(sv.transit)}`, run: null });
-    if (C.rank) items.push({ key: 'e⁻', label: `ELECTRON · ${C.callsign ? esc(C.callsign.toUpperCase()) + ' · ' : ''}RANK ${C.rank}`, sub: `FEEDERS LOCKED IN · ${C.locked.length ? esc(C.locked.join(' · ').toUpperCase()) : 'NONE YET'}`, run: null });   // (v22.3)
-    if (C.lease) items.push({ key: '⏳', label: `BORROWED POWER · ${leaseText(C.lease)} LEFT`, sub: 'THE SOCIETY OF WATT DIVERTED THIS. IT RUNS OUT. LEARN FAST.', run: null });
-    if (C.access.length || C.equipment.length) items.push({ key: '▣', label: 'ACCESS & GEAR', sub: esc([...C.access, ...C.equipment].map(x => x.replace(/-/g, ' ')).join(' · ')), run: null });
-  }
-  items.push({ key: '1', label: 'GARAGE', sub: `${(s.garage || []).length} car${(s.garage || []).length === 1 ? '' : 's'} owned${s.mech ? ' · on a mechanic pad' : s.sale ? ` · buy this car $${s.sale.price}` : ''}`, run: () => { menuOpen = 'garage'; } });
-  items.push({ key: '2', label: 'QUICK', sub: 'Tow · skip the hour · drop a pin · radio presets · mute · settings', run: () => { menuOpen = 'quick'; } });
-  return items;
-}
-let paintPick = 0;
-function renderMenu() {
-  const items = menuItems();
-  let k = 0; const sel = pad.on ? menuSel : -1;
-  setHTML('actMenuBody', items.map(it => `<button class="menuitem${it.run ? '' : ' off'}${it.run && k++ === sel ? ' sel' : ''}" data-k="${esc(it.key)}"><kbd>${esc(it.key)}</kbd><span><b>${esc(it.label)}</b>${it.sub ? `<small>${it.sub}</small>` : ''}</span></button>`).join(''));
-  setText('actMenuTitle', menuOpen === 'garage' ? 'GARAGE' : menuOpen === 'quick' ? 'QUICK' : menuOpen === 'rail' ? `TICKETS · ${status.station ? status.station.name : ''}` : 'JOURNAL');
-}
-function openMenu(which) { menuOpen = which; menuSel = 0; $('actMenu').classList.remove('hidden'); textCache.delete('h:actMenuBody'); renderMenu(); if (document.pointerLockElement) document.exitPointerLock?.(); }
-function closeMenu() { menuOpen = null; $('actMenu').classList.add('hidden'); }
-function menuKey(code) {
-  if (code === 'Escape' || code === 'KeyJ') { if ((menuOpen === 'garage' || menuOpen === 'quick') && code === 'Escape') { menuOpen = 'main'; renderMenu(); } else closeMenu(); return true; }
-  if (menuOpen === 'garage' && (code === 'ArrowLeft' || code === 'ArrowRight' || code === 'KeyA' || code === 'KeyD')) { paintPick = (paintPick + (code === 'ArrowLeft' || code === 'KeyA' ? -1 : 1) + PAINT_SHOP.length) % PAINT_SHOP.length; textCache.delete('h:actMenuBody'); renderMenu(); return true; }
-  const key = code.startsWith('Digit') ? code.slice(5) : code.startsWith('Key') ? code.slice(3) : code;
-  const it = menuItems().find(i => i.key === key);
-  if (it && it.run) runMenuItem(it);
-  return true;
-}
-// after an item: a page of its own (main, garage) is drawn again; a page change shows the new page; the QUICK page closes
-function runMenuItem(it) {
-  const before = menuOpen; it.run(); if (!menuOpen) return;
-  if (menuOpen !== before) menuSel = 0;
-  if (menuOpen === before && before !== 'main' && before !== 'garage') closeMenu(); else { textCache.delete('h:actMenuBody'); renderMenu(); }
-}
-$('actMenuBody').addEventListener('click', e => { const b = e.target.closest('.menuitem'); if (!b) return; const k = b.dataset.k; menuKey(k === 'Esc' ? 'Escape' : /^\d$/.test(k) ? 'Digit' + k : 'Key' + k); });
-$('actMenuClose').addEventListener('click', closeMenu);
-// (v22.9) Q: a pin on the map where the camera is looking (the view ray marched to the ground), or just ahead;
-// the GPS then routes to it like the big map's pin. Q again with a pin set clears it.
-function dropPin() {
-  if (gps && gps.kind === 'pin') { clearGps(); toast('Pin cleared.'); return; }
-  const c = cameraState(), dirx = Math.cos(c.yaw), diry = Math.sin(c.yaw), slope = Math.tan(clamp(c.pitch - .05, -.6, .3)), q = viewVeh() || me;
-  let x = c.x, y = c.y, z = c.z, hit = null;
-  for (let i = 0; i < 160; i++) { x += dirx * 40; y += diry * 40; z += slope * 40; if (z < groundZ(x, y)) { hit = { x, y }; break; } }
-  if (!hit || Math.hypot(hit.x - q.x, hit.y - q.y) < 200) hit = { x: q.x + dirx * 600, y: q.y + diry * 600 };   // (the GPS counts 140 as arrived)
-  setGps({ kind: 'pin', name: 'Pin · ' + placeName(hit.x, hit.y), x: hit.x, y: hit.y });
-}
 // ===========================================================================
 // AUDIO
 // ===========================================================================
@@ -6898,17 +6442,17 @@ function applyLook(mx, my) {
   else { footLookYaw = angleWrap(footLookYaw + mx * .0024); footLookTouched = true; }
   viewPitch = clamp(viewPitch - my * .0017, -1.5, 1.5);   // right up to the sky, right down at your feet
 }
-canvas.addEventListener('mousedown', () => { if (lastInput !== 'keys') { lastInput = 'keys'; promptsChanged(); } if (!gameStarted || paused || menuOpen || mapOpen || panels.C || dlg || cb.on) return; dragging = true; if (!pointerLocked) requestLock(); });
+canvas.addEventListener('mousedown', () => { if (lastInput !== 'keys') { lastInput = 'keys'; promptsChanged(); } if (!gameStarted || paused || menuOpen || bigMap.mapOpen || panels.C || dlg || cb.on) return; dragging = true; if (!pointerLocked) requestLock(); });
 addEventListener('mouseup', () => { dragging = false; });
-document.addEventListener('mousemove', e => { if (!gameStarted || paused || menuOpen || mapOpen || (!pointerLocked && !dragging)) return; applyLook(e.movementX || 0, e.movementY || 0); });
+document.addEventListener('mousemove', e => { if (!gameStarted || paused || menuOpen || bigMap.mapOpen || (!pointerLocked && !dragging)) return; applyLook(e.movementX || 0, e.movementY || 0); });
 document.addEventListener('pointerlockchange', () => {
   const was = pointerLocked; pointerLocked = document.pointerLockElement === canvas;
   if (pointerLocked) toast('Mouse look on · ESC to pause.');
   // (v21.17) losing the lock pauses only when it was Escape: with the window still focused a moment later. Losing focus
   // (the developer console, another window) lets go of the mouse but the game keeps running.
-  else if (was && gameStarted && !paused && !menuOpen && !mapOpen && !panels.C && !dlg && !cb.on) {   // (v22.0: a fight lets go of the mouse itself)
+  else if (was && gameStarted && !paused && !menuOpen && !bigMap.mapOpen && !panels.C && !dlg && !cb.on) {   // (v22.0: a fight lets go of the mouse itself)
     lastUnlock = performance.now();
-    setTimeout(() => { if (document.hasFocus() && performance.now() - lastBlur > 400 && !pointerLocked && gameStarted && !paused && !menuOpen && !mapOpen && !panels.C && !dlg && !cb.on) setPaused(true); }, 150);
+    setTimeout(() => { if (document.hasFocus() && performance.now() - lastBlur > 400 && !pointerLocked && gameStarted && !paused && !menuOpen && !bigMap.mapOpen && !panels.C && !dlg && !cb.on) setPaused(true); }, 150);
   }
 });
 function setPaused(p) {
@@ -6990,7 +6534,7 @@ function pressKey(code, repeat = false, raw = code) {
   if (dlg) { dialogKey(code); return; }
   if (panels.C) { panels.key(code); return; }
   if (menuOpen) { menuKey(raw.startsWith('Arrow') ? raw : code); return; }
-  if (mapOpen) { if (code === 'Escape' || code === 'KeyN' || code === 'Tab') closeBigMap(); else if (code === 'Equal' || code === 'NumpadAdd') bmZoom(1.6); else if (code === 'Minus' || code === 'NumpadSubtract') bmZoom(1 / 1.6); return; }
+  if (bigMap.mapOpen) { if (code === 'Escape' || code === 'KeyN' || code === 'Tab') closeBigMap(); else if (code === 'Equal' || code === 'NumpadAdd') bmZoom(1.6); else if (code === 'Minus' || code === 'NumpadSubtract') bmZoom(1 / 1.6); return; }
   keys[code] = true;
   if (!gameStarted) { if (code === 'Enter') startGame(); return; }
   if (code === 'Escape') { if (performance.now() - lastUnlock < 450) return; setPaused(!paused); return; }
@@ -7021,118 +6565,6 @@ addEventListener('blur', () => { keys = Object.create(null); dragging = false; l
 function saveAll() { saveOfflineProfile(); if (sim && gameStarted) sim.saveCampaign(); }
 addEventListener('beforeunload', saveAll); addEventListener('pagehide', saveAll);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveAll(); });
-
-// ===========================================================================
-// TOUCH (v21.35, touch.js and docs/MOBILE-DESIGN.md): on a phone the picture comes first. A slim status line, the
-// radar, the buttons that apply now, and a drawer from the left edge holding the status card, the radio and the actions.
-// The stick runs at its rim. With a controller in use the stick and buttons hide.
-// ===========================================================================
-let touchRun = false, touchSet = '', drawerOpen = false;
-const isMobile = () => document.body.classList.contains('mobile');
-function setDrawer(open) {
-  drawerOpen = open; $('drawer').classList.toggle('open', open); $('drawer').style.transform = ''; $('drawerVeil').classList.toggle('on', open);
-  if (open) { touchAxis.x = touchAxis.y = 0; }
-}
-// the buttons for what you are doing, rebuilt only when that changes; USE carries what it would do
-function updateTouchHUD() {
-  if (!isMobile()) return;
-  if (cb.on) {   // (v22.0) a fight's buttons: the tools you carry, the actions, the view
-    const P = cbMe(), V = cb.view, B = touchButtons(V && V.opts, P && P.tools), key = 'cb|' + B.map(b => b.act).join() + '|' + cb.tool + '|' + (V && V.mine);
-    if (key !== touchSet) { touchSet = key; $('tbtns').innerHTML = B.map(b => `<button class="tbtn cb${b.tool === cb.tool ? ' live' : ''}" data-cbact="${b.act}">${b.label}</button>`).join(''); }
-    setText('mSpeed', ''); return;
-  }
-  const v = currentVehicle, ctx = touchContext({ vehicleType: v && v.type, air: !!v && isAir(v.type), heli: !!v && v.type === 'heli', riding, inside: !!(me && me.inside) });
-  const cap = useCaption(textCache.get('vehSub'));
-  const key = ctx + '|' + cap;
-  if (key !== touchSet) {
-    touchSet = key;
-    $('tbtns').innerHTML = TOUCH_SETS[ctx].map(b => `<button class="tbtn${b.use ? ' tuse' : ''}${b.use && cap ? ' live' : ''}" data-k="${b.code}">${b.label}${b.use && cap ? `<small>${esc(cap)}</small>` : ''}</button>`).join('');
-  }
-  const kmh = v ? Math.round(Math.abs(v.speed || 0) * KMH_PER_WORLD_SPEED) : null;
-  setText('mSpeed', kmh === null ? '' : `${kmh} KM/H`);
-}
-(function setupTouch() {
-  const touchDevice = ('ontouchstart' in window) || (window.matchMedia && matchMedia('(pointer:coarse)').matches);
-  if (!touchDevice) return;
-  document.body.classList.add('mobile');
-  $('touch').classList.add('on');
-  // the panels move into the drawer: their buttons and fields keep working where they are
-  $('dNow').appendChild(document.querySelector('.brand')); $('dRadio').appendChild(document.querySelector('.bottomright'));
-  // (v22.1) the browser's bars: gone on the PLAY tap where the browser allows it, a drawer button to come back after
-  // leaving the app; on an iPhone in the browser, the start screen's tip to play from the home screen
-  const fsp = fullscreenPlan(deviceFacts(window));
-  const acts = fsp.button ? [FULLSCREEN_ACTION, ...DRAWER_ACTIONS] : DRAWER_ACTIONS;   // first: needed after every app switch, and above the fold in landscape
-  $('dActs').innerHTML = acts.map(a => `<button class="dbtn" data-k="${a.code}">${a.label}</button>`).join('');
-  if (fsp.onStart) $('startButton').addEventListener('click', () => { if (!fsElement()) enterFullscreen(true); });
-  if (fsp.tip && !store.get('pm.hometip.v1', '')) { $('homeTip').classList.remove('hidden'); $('homeTipOk').addEventListener('click', () => { $('homeTip').classList.add('hidden'); store.set('pm.hometip.v1', '1'); }); }
-  const act = code => {
-    if (code === 'map') { setDrawer(false); openBigMap(); return; }
-    if (code === 'fullscreen') { setDrawer(false); toggleFullscreen(); return; }
-    setDrawer(false); pressKey(code); keys[code] = false;
-  };
-  for (const id of ['dActs']) $(id).addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (b) act(b.dataset.k); });
-  // the handle: drag it out (or tap it); a swipe back or a tap on the veil shuts it
-  const dr = $('drawer'), hd = $('drawerHandle'); let drag = null;
-  const width = () => dr.querySelector('.drawerbody').getBoundingClientRect().width || 300;
-  hd.addEventListener('touchstart', e => { e.preventDefault(); const t = e.changedTouches[0]; drag = { id: t.identifier, x0: t.clientX, moved: false, from: drawerOpen, handle: true }; dr.classList.add('drag'); }, { passive: false });
-  dr.addEventListener('touchstart', e => { if (!drawerOpen || drag || e.target.closest('button,input')) return; const t = e.changedTouches[0]; drag = { id: t.identifier, x0: t.clientX, moved: false, from: true }; dr.classList.add('drag'); }, { passive: true });
-  addEventListener('touchmove', e => { if (!drag) return; for (const t of e.changedTouches) if (t.identifier === drag.id) {
-    const dx = t.clientX - drag.x0, w = width(); if (Math.abs(dx) > 6) drag.moved = true;
-    const x = clamp((drag.from ? 0 : -w) + dx, -w, 0); dr.style.transform = `translateX(${x}px)`; drag.x = x; } }, { passive: true });
-  const dragEnd = e => { if (!drag) return; for (const t of e.changedTouches) if (t.identifier === drag.id) {
-    dr.classList.remove('drag'); const w = width();
-    if (!drag.moved) { if (drag.handle) setDrawer(!drag.from); } else setDrawer((drag.x ?? -w) > -w * .6);   // a tap on the handle toggles; a drag opens past 40%
-    drag = null; } };
-  addEventListener('touchend', dragEnd); addEventListener('touchcancel', dragEnd);
-  hd.addEventListener('click', () => { if (!('ontouchstart' in window)) setDrawer(!drawerOpen); });   // a mouse on a touch-screen laptop
-  $('drawerVeil').addEventListener('touchstart', e => { e.preventDefault(); setDrawer(false); }, { passive: false });
-  $('drawerVeil').addEventListener('click', () => setDrawer(false));
-  // the objective: one line; a tap shows it whole for a few seconds
-  let objT = 0; $('objective').addEventListener('click', () => { $('objective').classList.add('full'); clearTimeout(objT); objT = setTimeout(() => $('objective').classList.remove('full'), 5000); });
-  // a touch anywhere: the touch controls come back if a controller had hidden them
-  addEventListener('touchstart', () => { if (lastInput !== 'touch') { lastInput = 'touch'; promptsChanged(); } }, { passive: true, capture: true });
-  // the stick: at its rim you run
-  const stick = $('stick'), knob = $('knob'); let stickId = null, lookId = null, lx = 0, ly = 0, pinch = null;
-  const setStick = t => { const r = stick.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, rad = r.width / 2 - 12; let dx = (t.clientX - cx) / rad, dy = (t.clientY - cy) / rad; const m = Math.hypot(dx, dy); if (m > 1) { dx /= m; dy /= m; }
-    touchRun = m >= RUN_AT; stick.classList.toggle('run', touchRun);
-    touchAxis.x = Math.abs(dx) < .12 ? 0 : dx; touchAxis.y = Math.abs(dy) < .12 ? 0 : dy; knob.style.transform = `translate(${dx * rad * .78}px,${dy * rad * .78}px)`; };
-  stick.addEventListener('touchstart', e => { e.preventDefault(); const t = e.changedTouches[0]; stickId = t.identifier; setStick(t); }, { passive: false });
-  addEventListener('touchmove', e => {
-    if (pinch && me && me.inside) { const [a, b] = [...e.touches].filter(t => t.identifier === pinch.a || t.identifier === pinch.b); if (a && b) { const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); ISO.zoom = clamp(pinch.z * d / pinch.d, .6, 1.8); } return; }
-    for (const t of e.changedTouches) { if (t.identifier === stickId) setStick(t); else if (t.identifier === lookId && gameStarted && !paused) { applyLook((t.clientX - lx) * 1.5, (t.clientY - ly) * 1.5); lx = t.clientX; ly = t.clientY; } } }, { passive: true });
-  const end = e => { for (const t of e.changedTouches) { if (t.identifier === stickId) { stickId = null; touchAxis.x = touchAxis.y = 0; touchRun = false; stick.classList.remove('run'); knob.style.transform = ''; } if (t.identifier === lookId) lookId = null; if (pinch && (t.identifier === pinch.a || t.identifier === pinch.b)) pinch = null; } };
-  addEventListener('touchend', end); addEventListener('touchcancel', end);
-  canvas.addEventListener('touchstart', e => {
-    const t = e.changedTouches[0];
-    if (me && me.inside) { const cv = [...e.touches].filter(x => x.target === canvas); if (cv.length >= 2) { const [a, b] = cv; pinch = { a: a.identifier, b: b.identifier, d: Math.max(20, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)), z: ISO.zoom }; lookId = null; return; } }   // indoors: pinch to zoom
-    if (lookId === null) { lookId = t.identifier; lx = t.clientX; ly = t.clientY; } }, { passive: true });
-  // the buttons: held while touched, whichever set is up (they are rebuilt as you get in and out)
-  const held = new Map();
-  $('tbtns').addEventListener('touchstart', e => { const b = e.target.closest('.tbtn'); if (!b) return; e.preventDefault(); if (b.dataset.cbact) { combatDo(b.dataset.cbact); touchSet = ''; return; } const code = b.dataset.k; b.classList.add('down'); for (const t of e.changedTouches) held.set(t.identifier, { code, b }); pressKey(code); }, { passive: false });
-  const up = e => { for (const t of e.changedTouches) { const h = held.get(t.identifier); if (!h) continue; held.delete(t.identifier); h.b.classList.remove('down'); keys[h.code] = false; } };
-  addEventListener('touchend', up); addEventListener('touchcancel', up);
-  $('tpause').addEventListener('touchstart', e => { e.preventDefault(); pressKey('Escape'); }, { passive: false });
-  // the big map: drag to pan, pinch to zoom, tap a place, hold for a pin
-  let mt = null;
-  bmc.addEventListener('touchstart', e => {
-    e.preventDefault(); const r = bmc.getBoundingClientRect(), T = [...e.touches];
-    if (T.length >= 2) { const [a, b] = T; mt = { pinch: true, d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), s: bm.s, mx: (a.clientX + b.clientX) / 2 - r.left, my: (a.clientY + b.clientY) / 2 - r.top }; return; }
-    const t = T[0]; mt = { x0: t.clientX, y0: t.clientY, bx: bm.x, by: bm.y, moved: false, t0: performance.now() };
-    mt.hold = setTimeout(() => { if (mt && !mt.moved && !mt.pinch) { const p = bmToWorld(t.clientX - r.left, t.clientY - r.top), P = { kind: 'pin', name: 'Pin · ' + placeName(p.x, p.y), x: p.x, y: p.y }; bm.sel = P; setGps(P); renderBmSide(); mt.done = true; } }, 550);
-  }, { passive: false });
-  bmc.addEventListener('touchmove', e => {
-    if (!mt) return; e.preventDefault(); const T = [...e.touches];
-    if (mt.pinch && T.length >= 2) { const [a, b] = T, d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); bmZoom(mt.s * d / Math.max(10, mt.d) / bm.s, mt.mx, mt.my); return; }
-    if (mt.pinch) return;
-    const t = T[0], dx = t.clientX - mt.x0, dy = t.clientY - mt.y0; if (Math.abs(dx) + Math.abs(dy) > 8) mt.moved = true;
-    bm.x = mt.bx - dx / bm.s; bm.y = mt.by - dy / bm.s;
-  }, { passive: false });
-  bmc.addEventListener('touchend', e => {
-    if (!mt) return; clearTimeout(mt.hold);
-    if (!mt.pinch && !mt.moved && !mt.done) { const r = bmc.getBoundingClientRect(), t = e.changedTouches[0]; bm.sel = poiAtScreen(t.clientX - r.left, t.clientY - r.top); renderBmSide(); }
-    if (!e.touches.length) mt = null;
-  });
-})();
 
 // Adaptive resolution keeps either renderer near 60 fps on slower machines.
 let perfEMA = 16, perfTimer = 0, treeLod = 1;
@@ -7293,7 +6725,8 @@ addEventListener('hashchange', () => { const s = seedFromURL(); if (s && normali
 // through a getter; a setter is there only where a module writes it. No module imports this file.
 const game = {
   shadeN, fp, inFrustum, prismW, ellipsoidW, worldBox, nowS, drawPerson, at, canvas, ctx, $, esc, localAvatar, toast, bigText, project, padPrompts,
-  sendAction, sfx, pressKey,
+  sendAction, sfx, pressKey, mini, mctx, viewVeh, worldPolyT, sigTime, objectiveTarget, ISO, isAir, towTruck, railNow, updateCableHum, leaseText,
+  updateScene, BAIL_HOLD, cameraState, pad, store, touchAxis, promptsChanged, applyLook, fsElement, enterFullscreen, toggleFullscreen,
   get me() { return me; },
   get status() { return status; },
   get currentVehicle() { return currentVehicle; },
@@ -7309,13 +6742,49 @@ const game = {
   get frameFocal() { return frameFocal; },
   get sceneCam() { return sceneCam; }, set sceneCam(v) { sceneCam = v; },
   get GLR() { return GLR; },
-  get lastInput() { return lastInput; },
+  get lastInput() { return lastInput; }, set lastInput(v) { lastInput = v; },
   get dragging() { return dragging; }, set dragging(v) { dragging = v; },
-  get touchSet() { return touchSet; }, set touchSet(v) { touchSet = v; },
+  get touchSet() { return touchHud.touchSet; }, set touchSet(v) { touchHud.touchSet = v; },
   get GUARD_LOOK() { return GUARD_LOOK; },
   get drawFlyer() { return drawFlyer; },
   get FLYERS() { return FLYERS; },
-  get drawGuard() { return drawGuard; }
+  get drawGuard() { return drawGuard; },
+  get gameStarted() { return gameStarted; },
+  get elapsed() { return elapsed; },
+  get frameNo() { return frameNo; },
+  get footLookYaw() { return footLookYaw; },
+  get menuOpen() { return menuOpen; }, set menuOpen(v) { menuOpen = v; },
+  get setText() { return setText; },
+  get toastTimer() { return toastTimer; }, set toastTimer(v) { toastTimer = v; },
+  get riding() { return riding; },
+  get bigTimer() { return bigTimer; }, set bigTimer(v) { bigTimer = v; },
+  get crashToastCool() { return crashToastCool; }, set crashToastCool(v) { crashToastCool = v; },
+  get blockedCool() { return blockedCool; }, set blockedCool(v) { blockedCool = v; },
+  get deadCool() { return deadCool; }, set deadCool(v) { deadCool = v; },
+  get gridK() { return gridK; }, set gridK(v) { gridK = v; },
+  get mmss() { return mmss; },
+  get renderMenu() { return renderMenu; },
+  get eHold() { return eHold; },
+  get updateTouchHUD() { return updateTouchHUD; },
+  get cableStrength() { return cableStrength; },
+  get lessonCabinetNear() { return lessonCabinetNear; },
+  get updateCombat() { return updateCombat; },
+  get menuSel() { return menuSel; }, set menuSel(v) { menuSel = v; },
+  get placeName() { return placeName; },
+  get setGps() { return setGps; },
+  get clearGps() { return clearGps; },
+  get textCache() { return textCache; },
+  get setHTML() { return setHTML; },
+  get cbMe() { return cbMe; },
+  get combatDo() { return combatDo; },
+  get bmc() { return bmc; },
+  get bm() { return bm; },
+  get openBigMap() { return openBigMap; },
+  get bmToWorld() { return bmToWorld; },
+  get bmZoom() { return bmZoom; },
+  get poiAtScreen() { return poiAtScreen; },
+  get renderBmSide() { return renderBmSide; },
+  get gps() { return bigMap.gps; }
 };
 const fightSites = createFightSites(game), {
   lessonSitesReady, cableStrength, lessonCabinetNear, drawLessonSites, GUARD_LOOK, drawFlyer, FLYERS, drawGuard
@@ -7323,6 +6792,19 @@ const fightSites = createFightSites(game), {
 const fightView = createFightView(game), {
   cb, CB_CELL, cbMe, cbCentre, updateCombat, combatCamPose, drawCombat, drawCombatLabels, combatDo, combatKey, combatPad
 } = fightView;
+const bigMap = createBigMap(game), {
+  mapTiles, mapTilesDirty, bmc, bm, placeName, gatherPois, openBigMap, closeBigMap, bmView, bmToWorld, bmZoom, drawBigMap, poiAtScreen, renderBmSide,
+  setGps, clearGps, gpsTick, drawGpsRibbon, drawMinimap
+} = bigMap;
+const hud = createHud(game), {
+  textCache, setText, setHTML, updateHUD
+} = hud;
+const journal = createJournal(game), {
+  mmss, menuItems, renderMenu, openMenu, menuKey, runMenuItem, dropPin
+} = journal;
+const touchHud = createTouchHud(game), {
+  isMobile, updateTouchHUD
+} = touchHud;
 // END SHARED
 $('versionTag').textContent = `v${GAME_VERSION}`;
 setupRenderer();
