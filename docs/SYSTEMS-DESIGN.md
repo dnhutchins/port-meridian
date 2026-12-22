@@ -127,3 +127,43 @@ The player gets a deck and goes into the network itself, along the route that 3.
   - Typing reaches it before the game's keys (`termKeyDown` in the keydown handler). The pad goes through `lessonKey`, touch through the canvas.
 - **Protocol 53.** Generator 37 is unchanged: no world changes in this lesson.
 - **Deviation:** the design listed the terminal's pages per lesson. In 3.1 the plan page is always shown above the output, not a separate page.
+
+## Lesson 3.2, *Route* (v22.13): proposal
+
+The Society's network is up, and the second carrier still talks on the pair beside it. Shannon mirrors it onto a spare port. You follow one packet back through the corporation's routers to the building it comes from, then forward to a hop nobody can place.
+
+### Flow
+
+1. `address-done` stops being the stub. Shannon is still at the exchange, so there is no call: you talk to them there (`meet: 'shannon'`, scene `shannon-route`), which also fits a save already waiting at the stub.
+2. `route`: console `route` at the same rack.
+3. `route-done`: a call. Shannon says what you found: the building is a warehouse on paper, the corporation's switching centre. Then ANNEX: a name on a router, with no address the Society can place. Harold: it will be guarded. This is the open stub for lesson 3.3.
+
+### The puzzle
+
+- One captured packet: a source in the corporation's range (172.16 to 172.31), a destination outside every range the Society knows, and its size and rate (steady, once a second: a clue that it is telemetry, not said yet).
+- Four lookups on read-only routers. Three go **back** toward the source (its replies would take this path); the last is **forward**, for the destination.
+- Each table has five or six routes: a default (`0.0.0.0/0`), a broad route that holds the address, a narrower one that also holds it, and near misses: narrow routes beside it that look close and don't hold it.
+- The narrower route's printed numbers never look like the address's, so the broad one looks right at a glance: `172.20.96.0/19` holds `172.20.113.7`, though 96 isn't 113.
+- In the forward lookup nothing matches but the default. Its next hop is ANNEX. That is the default route's lesson: "I don't know, ask them".
+- The answer is the route picked at each of the four hops. `routePuzzle` and `routeCheck` go in `systems.js`. Every seed must have exactly one right answer.
+
+### The terminal's page
+
+- The upper half shows the hop you are on, the path so far, and the chosen route's 32 bits above the address's, with the prefix marked. Whether they agree is for you to see.
+- Commands: `show packet`, `show route`, `follow ROUTE`, `back`, `commit`, and the same `help`, `clear` and `exit`. Routes are picked from the list or typed.
+- `terminal.js` holds lesson 3.1's commands and the line editing together. The line editing becomes common to both, and each lesson brings its own commands. 3.3 will reuse that.
+
+### The switching centre
+
+- `W.switchBuilding()` picks it like the exchange: a large warehouse of the spawn town's industrial district, from the seed, never one a lesson already uses. A warehouse with an open lot beside it comes first, for 3.3's yard.
+- Measured on 24 seeds: every spawn town has 89 to 535 large warehouses with a door by a road, and 3 to 29 of those have an open lot of 20 to 70 m within 40 m. If the lot won't do, 3.3 can close the street in front, as `farxSite` does.
+- Nothing about the building changes until 3.3, so the generator stays 37.
+
+### Tests
+
+400 seeds of the puzzle: one right answer, the narrow route always decides, the broad one always tempts. The panel by keys alone and by taps alone, the lesson run through in the sim, an old save at `address-done`, the building the same however the world was streamed, and `plot` absent from every summary.
+
+### Open questions
+
+1. **A wrong route:** does the trail lead you astray, or does only the commit say so?
+2. **The end:** is the switching centre marked on the map now, or only named?
