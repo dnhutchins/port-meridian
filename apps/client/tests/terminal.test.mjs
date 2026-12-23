@@ -15,6 +15,7 @@ const { createTerminal, termAnswer } = await import('../src/terminal-address.js'
 const { createRouteTerminal, routeAt, routeDone } = await import('../src/terminal-route.js');
 const { routePuzzle, routeCheck, routeText, holds } = await import('../../../packages/shared/src/systems.js');
 const game = readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
+const story = readFileSync(new URL('../src/blackout-client.js', import.meta.url), 'utf8');
 
 const typeLine = (T, s) => { for (const ch of s) termType(T, ch); };
 
@@ -84,8 +85,8 @@ test('route: a shorter match is a loop you can see and step out of; a miss can\'
 });
 
 test('the page gives the terminal the keyboard before the game keys', () => {   // (its screen and input: panels.test.mjs)
-  assert.match(game, /if \(panels\.typing && !paused\) \{ e\.preventDefault\(\); panels\.type\(e\); return; \}/);
-  assert.match(game, /shannon: \{ ri: \d+/);
+  assert.match(game, /if \(cart\.typing\?\.\(e\)\) return;[^\n]*PREVENT/); assert.match(story, /if \(!panels\.typing \|\| game\.paused\) return false; e\.preventDefault\(\); panels\.type\(e\); return true;/);
+  assert.match(story, /shannon: \{ ri: \d+/);
 });
 
 // v22.16: lesson 3.3

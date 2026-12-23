@@ -11,6 +11,7 @@ const { createFightView } = await import('../src/fight-view.js');
 
 // v22.0: the fight's controls and view (docs/COMBAT-DESIGN.md)
 const game = readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
+const story = readFileSync(new URL('../src/blackout-client.js', import.meta.url), 'utf8');
 const glr = readFileSync(new URL('../src/gl-renderer.js', import.meta.url), 'utf8');
 const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
@@ -66,12 +67,12 @@ test('combat: the fog — in sight clear, seen before dim, never black', () => {
 
 test('combat: the game, the renderer and the page are wired for it', () => {
   // keys reach the fight before anything else; Tab stays in the page; the mouse is let go
-  assert.match(game, /\(cb\.on && e\.code === 'Tab'\)\) e\.preventDefault\(\); if \(cb\.on && !paused && !menuOpen && !panels\.C && combatKey\(e\.code\)\) return; pressKey/);
-  assert.match(game, /if \(cb\.on\) \{ pad\.f = pad\.s = 0;[^\n]*combatPad\(dt, edges, ax\); return; \}/);
-  assert.match(game, /case 'combat': sim\.combatAct\(id, msg\.a\); break;/);
+  assert.match(game, /'Tab', 'F3'\]\)/); assert.match(game, /if \(PREVENT\.has\(e\.code\)\) e\.preventDefault\(\); if \(cart\.keyDown\?\.\(e\)\) return; pressKey/); assert.match(story, /keyDown: e => cb\.on && !game\.paused && !game\.menuOpen && !panels\.C && fights\.combatKey\(e\.code\)/);
+  assert.match(game, /if \(cart\.busy\?\.\(\)\) \{ pad\.f = pad\.s = 0;[^\n]*cart\.padPlay\(dt, edges, ax\); return; \}/);
+  assert.match(game, /default: sim\.act\(id, msg\);/); assert.match(story, /busy = \(\) => panelOpen\(\) \|\| cb\.on;/);
   // letting go of the mouse at a fight's start is not Escape: it must not pause
-  assert.match(game, /!panels\.C && !dlg && !cb\.on\) \{/);
-  assert.match(game, /!panels\.C && !dlg && !cb\.on\) setPaused\(true\)/);
+  assert.match(game, /!bigMap\.mapOpen && !cart\.busy\?\.\(\)\) \{/);
+  assert.match(game, /!bigMap\.mapOpen && !cart\.busy\?\.\(\)\) setPaused\(true\)/);
   // the cut and the fog in the shared pixel shader, the fog texture on its own unit
   assert.match(glr, /uniform vec4 uCut; uniform highp sampler2D uFogM; uniform vec4 uFogG;/);
   assert.match(glr, /if\(uCut\.z>0\.5\)\{ if\(vP\.z>uCut\.y\) discard;/);

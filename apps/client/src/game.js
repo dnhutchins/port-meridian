@@ -7,24 +7,16 @@ const isAir = t => W.AIR.has(t);   // plane, jet, helicopter (local `W` widths s
 import {
   vehAxes, vehBaseRaw, CMD_MAX_DT, WORLD_TO_METERS, KMH_PER_WORLD_SPEED, NEUTRAL_CMD, strideRate, setWetness, planeHeight, vehicleFloorZ
 } from '@port-meridian/shared/physics';
-import { createSim, BLACKOUT } from '@port-meridian/shared/blackout';
-import * as places from '@port-meridian/shared/blackout-places';
-import { CLOCK_RATE, createPlayerState, pedLook, CLOCK_START } from '@port-meridian/shared/sim';
+import { CARTRIDGE } from './cartridge.js';
+import { createSim, createPlayerState, pedLook, CLOCK_START } from '@port-meridian/shared/sim';
 import { followYaw, turnPose, LOOK_HOLD } from './foot-camera.js';
-import { skyStep, skyPose, skyBlend } from './scene-camera.js';
 import { ISO_H, IN } from '@port-meridian/shared/interiors';
-import { SPEAKERS } from '@port-meridian/shared/dialogue';
-import { streetName } from '@port-meridian/shared/lessons';
-import { createPanels } from './panels/host.js';
+import { streetName } from '@port-meridian/shared/streets';
 import { createTouchHud } from './touch-hud.js';
-import { createUnderlayView, UNDER_FOG } from './underlay-view.js';
 import { createJournal } from './journal.js';
 import { createHud } from './hud.js';
 import { createBigMap } from './big-map.js';
-import { createFightView } from './fight-view.js';
-import { createFightSites } from './fight-sites.js';
-import { PANELS } from './panels/index.js';
-import { createStore, campaignKey, guardSave, openingSeed, markPlayed, titleChoice, whereLabel, restoreOffer, restoreBackup } from './saves.js';
+import { createStore, createSaves } from './saves.js';
 import { PROP_SPEC, propPose, FENCE_SPEC, fenceFall } from '@port-meridian/shared/props';
 import { weatherAt, fixedWeather, lightningAt, flashLevel, WEATHER_KINDS } from '@port-meridian/shared/weather';
 import { GAME_VERSION, dailySeed, normalizeCitySeed } from '@port-meridian/shared';
@@ -81,6 +73,8 @@ let me = createPlayerState({ id: 'local' });
 let status = { cash: 0, stats: {}, garage: [] };
 let offlineProfileT = 0;
 let currentVehicle = null, riding = false;
+let cart = {};   // (v23.2) what the cartridge draws, says and takes (docs/CARTRIDGE-DESIGN.md): made at SHARED, every part optional
+const elsewhere = () => cart.elsewhere?.() || null;   // your body, when you are in a space of the cartridge's own
 const boardPrev = { v: null, foot: null };   // (v18) what you were in last frame, and where you last stood
 const syncRefs = () => { currentVehicle = me.vehicle; riding = !!me.riding; };
 const towTruck = () => status.tow ? vehicleById.get(status.tow.truck) : null;
@@ -106,14 +100,14 @@ function updateLocalAvatar(dt) {
 // INPUT → COMMANDS
 // ===========================================================================
 let cmdSeq = 0;
-const inputBlocked = () => paused || !!menuOpen || !!panels.C || !!dlg || !gameStarted || bigMap.mapOpen || cb.on || sceneOn();   // (v22.0: a fight takes the keys itself)
+const inputBlocked = () => paused || !!menuOpen || !gameStarted || bigMap.mapOpen || !!cart.holds?.();
 function readInput() {
   const turn = cameraMode === 'third';   // (v22.14) in third person the body turns to where it walks; in first it faces the view
   if (inputBlocked()) return { ...NEUTRAL_CMD, turn, h: currentVehicle ? currentVehicle.a : footLookYaw, hb: !!currentVehicle };
   return {
     f: clamp((keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0) - touchAxis.y + pad.f, -1, 1),
     s: clamp((keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0) + touchAxis.x + pad.s, -1, 1),
-    h: me && me.inside && !me.under ? ISO_H : currentVehicle ? currentVehicle.a : footLookYaw,
+    h: me && me.inside && !elsewhere() ? ISO_H : currentVehicle ? currentVehicle.a : footLookYaw,
     turn, run: !!keys.ShiftLeft || pad.run || touchHud.touchRun, hb: !!keys.Space || pad.hb, dn: !!(keys.KeyX || keys.ControlLeft) || pad.dn
   };
 }
@@ -130,17 +124,19 @@ function offlineEmit(target, msg) {
   if (target === '*' || target === 'local') return onSimMessage(msg);
   if (target && target.near) { const q = viewVeh() || me, n = target.near; if (Math.abs(q.x - n.x) < n.r && Math.abs(q.y - n.y) < n.r) onSimMessage(msg); }
 }
+const SAVES = createSaves(CARTRIDGE.saves);
 let saveGuard = { backedUp: null, blocked: false, info: null };
 function startOfflineSim() {
   const prof = store.get('pm.profile.v9', null);
-  const seed = W.worldSeed(), key = campaignKey(seed);
+  const seed = W.worldSeed(), key = SAVES.saveKey(seed);
   // (v22.10) a save this build can't read is copied aside first (saveGuard.backedUp); if that fails, this city's
-  // campaign isn't saved at all, so the original is never written over
-  saveGuard = guardSave(store, seed);
+  // game isn't saved at all, so the original is never written over
+  saveGuard = SAVES.guardSave(store, seed);
   sim = createSim({
     emit: offlineEmit,
-    campaign: store.get(key, null),   // (a solo game keeps its campaign in this browser, per world seed)
-    onCampaign: state => { if (!saveGuard.blocked) store.set(key, state); }
+    cartridge: CARTRIDGE.sim,
+    saved: store.get(key, null),   // (a solo game is kept in this browser, per world seed)
+    onSave: state => { if (!saveGuard.blocked) store.set(key, state); }
   });
   me = sim.addPlayer({ id: 'local', profile: prof });
   if (wxPref !== 'live') sim.setWeather(wxPref);
@@ -214,8 +210,7 @@ function onFx(m) {
     case 'chime': sfx.chime(m.good !== false); break;
     case 'walkie': sfx.walkie(); break;
     case 'surge': sfx.surge(); break;
-    case 'under': sfx.whoosh(); sfx.surge(); break; case 'surface': if (m.thrown) { panels.close(); sfx.smash(.5); } else sfx.whoosh(); break;   // (v22.18)
-    case 'zap': sfx.smash(.5); shake = Math.max(shake, .35); break;   // (v22.3) the live fence
+    default: cart.fx?.(m); break;
     case 'countdown': countdownT = 3.05; break;
     case 'prop': {
       const p = W.PROPS[m.id]; if (!p) break;
@@ -237,11 +232,9 @@ function onSimMessage(m) {   // (v22.9) what the tab's sim sends
     case 'toast': toast(m.text); break;
     case 'fx': onFx(m); break;
     case 'me': status = m.s || status; me.cash = status.cash; break;
-    case 'console': panels.open(m); break;
-    case 'scene': break;   // (the conversation is drawn from status.scene)
-    case 'console-result': panels.result(m); break;
     case 'spawn': ensureVehicle(m.v); break;
     case 'restyle': { const v = vehicleById.get(m.id); if (v) { v.color = m.color || v.color; v.wheel = m.wheel | 0; if (m.service !== undefined) v.service = m.service; } break; }
+    default: cart.message?.(m);
   }
 }
 
@@ -622,6 +615,7 @@ const crownCol=id=>CROWN_COLS[Math.floor(hash3(id,13,71)*CROWN_COLS.length)];
 // ---- frame buffers ------------------------------------------------------------
 function ensureDepthFrame(){GLR.begin(cw,ch,glScale);GLR.setLights(null);}
 // The finishing pass (night, fog, shape, anti-aliasing) runs on the GPU; this only shows the result.
+let waveU=null;   // the light wave: { x, y, radius, brightness outside it }, set by a cartridge
 function finishDepthFrame(e){e.wave=waveU;const g=GLR.end(e,glFrame);if(!skipPresent)ctx.drawImage(g,0,0,cw,ch);}
 // Polygon pipeline scratch. (v21.3) The GPU projects and clips (bar polygons that cross the near plane,
 // trimmed in viewPoly): a polygon only becomes camera-relative
@@ -3403,6 +3397,7 @@ const STACKS_DRAWN=[],FAR_STACKS=[];
 const STACK_SRC=(b,x,y)=>STACKS_DRAWN.push({x,y,z:b.top+2,mid:b.base+(b.top-b.base)*.55,r:Math.min(b.w,b.h)/2*(b.model==='flare'?.45:.6),id:b.id,k:b.model==='flare'?'flame':b.smoke===false?'none':'smoke'});   // this frame's smokestacks and flares near you (their smoke and flames are drawn after)
 function drawIndustry(b,c,night,near,C){
   const{x,y,w,h,base,top}=b,m=b.model,d=Math.hypot(C.x-c.x,C.y-c.y);
+  {const M=cart.models?.[m];if(M){M.draw(b,C,c,night);return;}}   // one of the cartridge's
   if(m==='factory'){   // walls, then a sawtooth roof: ridges along the street, glazed faces (lit after dark) all one way
     worldBox(C,0,w,h,base,top,b.color,null,T.metal,64/40);
     worldBox(C,0,w+1.2,h+1.2,base,base+16,shade(b.color,.8),null,T.concrete,64/30);
@@ -3538,19 +3533,6 @@ function drawModel(b,c,night,near){
       for(let v=-w/2+30;v<w/2-20;v+=24)worldBox({x:X(-88),y:Y(v)},0,14,3,groundZ(X(-88),Y(v)),groundZ(X(-88),Y(v))+10,'#9aa3a8','#5a6266');   // fare gates, between the machines and the escalators
     }
     return;}
-  if(m==='annex'){   // (v22.20) ANNEX's hall: ribbed steel and no windows, a line of light along its top that is on by day too, one door
-    matLevel=4;worldBox(C,0,w,h,base-2,top,b.color,shade(b.color,.7),T.metal,64/40);matLevel=0;
-    worldBox(C,0,w+4,h+4,top-6,top+4,shade(b.color,.6));worldBox(C,0,w+3,h+3,base-2,base+7,'#3a3f44');
-    const near2=Math.hypot(C.x-c.x,C.y-c.y)<2600;
-    for(const s of[0,1,2,3]){const sd=bSide(b,s);if(!sd.facing(c))continue;
-      emitLevel=night?235:150;sidePanel(sd,24,sd.len-24,top-15,top-12,'#dfe8ff',1.2);emitLevel=0;
-      if(near2)for(let u=60;u<sd.len-20;u+=60)sidePanel(sd,u-2.4,u+2.4,base+7,top-18,shade(b.color,.82),1.1);
-      if(s!==b.front)continue;const u=sd.len/2;
-      sidePanel(sd,u-13,u+13,base-2,base+33,'#2b2f33',2);sidePanel(sd,u-10,u+10,base,base+29,'#8b949b',2.6);sidePanel(sd,u-.4,u+.4,base,base+29,'#3a3f44',3);
-      emitLevel=night?255:170;sidePanel(sd,u-10,u+10,base+30.4,base+32,'#eef3ff',2.8);emitLevel=0;
-    }
-    return;
-  }
   if(m==='shed'||m==='garage'||m==='kennelHouse'){
     worldBox(C,0,w,h,base,top,b.color,null,m==='shed'?T.bark:null,64/30);
     pitchedRoof(b,{ridgeH:Math.min(w,h)*.36,roofCol:m==='shed'?'#4a4f55':ROOF_COLS[Math.floor(hash3(b.id,2,71)*ROOF_COLS.length)]},c);
@@ -4756,9 +4738,7 @@ const BEAM_GREEN = ['rgba(107,227,143,.26)', 'rgba(150,255,180,.35)', 'rgba(107,
 // The single place the HUD, radar and 3D beam agree on "where should I go next".
 function objectiveTarget() {
   const s = status;
-  // the campaign's current objective, until you are inside the building that holds it
-  const T = s.campaign && s.campaign.target;
-  if (T && !(me.inside && me.inside.id === T.buildingId)) return { x: T.x, y: T.y, beam: BEAM_GREEN, color: '#63dfe6', label: s.campaign.title };
+  const T = cart.objective?.(); if (T) return { beam: BEAM_GREEN, ...T };
   if (s.tow && s.tow.mx !== undefined) return { x: s.tow.mx, y: s.tow.my, beam: BEAM_GREEN, color: '#6be38f', label: s.tow.mech, noBeam: true };
   if (bigMap.gps) return { x: bigMap.gps.x, y: bigMap.gps.y, beam: BEAM_GREEN, color: '#46d2ff', label: bigMap.gps.name.toUpperCase() };
   return null;
@@ -5164,7 +5144,7 @@ function drawBuildingAt(b, c, lit, tNow, meshed) {
   }
   // models and then houses become blocks over the last sixth of their range
   if (b.model === 'stack' || b.model === 'flare') STACK_SRC(b, x, y);   // its smoke or flame, whichever way it's drawn
-  const swap = b.model === 'annex' ? 1e9 : INDUSTRY_MODELS.has(b.model) ? 4000 : b.model && b.model !== 'church' && b.model !== 'steeple' ? 1000 : b.house ? 3200 : 0;
+  const swap = cart.models?.[b.model] ? cart.models[b.model].range : INDUSTRY_MODELS.has(b.model) ? 4000 : b.model && b.model !== 'church' && b.model !== 'steeple' ? 1000 : b.house ? 3200 : 0;
   const kd = swap ? near * (1 - smooth01((d - swap * .84) / (swap * .16))) : near, top = town || !bigFar ? near : uf;
   if (doorOpen(0, kd)) draw(b, c, lit, d2 < 1500 * 1500);
   if ((swap || !town) && doorOpen(kd, top)) drawFarBlock(b);
@@ -5200,10 +5180,8 @@ function drawObjects(c) {
     doorClose();
   }
   for (const p of peds) { if (p.hidden) continue; const d2 = dist2(p.x, p.y); if (inFrustum(p.x, p.y, 20) && d2 < 3000 * 3000) drawPerson(p, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
-  for (const q of scenePed ? [scenePed, ...crowdPeds.values()] : []) { const d2 = dist2(q.x, q.y); if (inFrustum(q.x, q.y, 20) && d2 < 3000 * 3000) drawPerson(q, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
-  drawLessonSites(c, night);
+  cart.draw?.(c, night);
   drawWorldEdge(c, night);
-  if (cb.on) drawCombat(c, night);
   for (const p of ambient) { if (p.hidden) continue; const d2 = dist2(p.x, p.y); if (d2 < 1200 * 1200 && inFrustum(p.x, p.y, 20)) drawPerson(p, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
   for (const p of stagePeople) { const d2 = dist2(p.x, p.y); drawPerson(p, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
   // (v18) you getting in or out: watch for the change, and draw that figure in place of the walking one
@@ -5551,30 +5529,6 @@ function railNow(){
   return{R,L,run,t,focus:{x:p.x,y:p.y,z:p.z+30},a:Math.atan2(p.ty*run.dir,p.tx*run.dir)};
 }
 let rideCam=null,sceneCam=null;
-// (v21.32) the scene camera: pulled out past you on the side away from Harold and turned 35 degrees to whichever side is
-// clear of buildings, looking just past you toward him, so he is seen running up; closer once you are talking
-function sceneCamPose(){
-  const H=scenePed,gz=me.z??groundZ(me.x,me.y),dx=H.x-me.x,dy=H.y-me.y,d=Math.hypot(dx,dy)||1,hx=dx/d,hy=dy/d,talk=sceneMode==='talk';
-  const dist=talk?100:170,ht=talk?32:58,lead=Math.min(d*.4,talk?20:60),focus={x:me.x+hx*lead,y:me.y+hy*lead,z:gz+(talk?12:10)};
-  let best=null;
-  for(const side of[1,-1,2,-2]){const t=Math.atan2(-hy,-hx)+side*.61,x=me.x+Math.cos(t)*dist,y=me.y+Math.sin(t)*dist,z=Math.max(gz+ht,groundZ(x,y)+12);
-    if(!cameraBuildingAt(x,y,z)){best={x,y,z};break;}if(!best)best={x,y,z};}
-  return{...best,focus,yaw:Math.atan2(focus.y-best.y,focus.x-best.x),pitch:Math.atan2(focus.z-best.z,Math.hypot(focus.x-best.x,focus.y-best.y)),roll:0};
-}
-// (v22.15) over the city while the power comes back (scene-camera.js): k is how far up it is, low where it left the talk
-const sky={k:0,low:null,high:null};
-function skyCamera(dt,pose){
-  const on=!!sceneCam&&!cb.on&&sceneOn(),up=on&&status.scene?.view==='sky',was=sky.k;
-  sky.k=on?skyStep(sky.k,up,dt):0;
-  if(sky.hud!==up){sky.hud=up;document.body.classList.toggle('skyview',up);}
-  if(!sky.k)return false;
-  const aim=(p,f)=>({x:p.x,y:p.y,z:p.z,yaw:Math.atan2(f.y-p.y,f.x-p.x),pitch:Math.atan2(f.z-p.z,Math.max(1,Math.hypot(f.x-p.x,f.y-p.y)))});
-  if(!was){sky.low=aim(camera,sceneCam.focus);sky.high=skyPose(me,groundZ(me.x,me.y),sky.low.yaw,fn=>{for(const b of buildings)fn(b.x+b.w/2,b.y+b.h/2,b.top||0);});}
-  const q=skyBlend(up?sky.low:aim(pose,pose.focus),sky.high,sky.k),c=Math.cos(q.pitch)*1000;
-  camera.x=q.x;camera.y=q.y;camera.z=Math.max(q.z,groundZ(q.x,q.y)+10);
-  sceneCam.focus={x:camera.x+Math.cos(q.yaw)*c,y:camera.y+Math.sin(q.yaw)*c,z:camera.z+Math.sin(q.pitch)*1000};
-  return true;
-}
 function desiredCameraPose(){
   const v=viewVeh();rideCam=railNow();if(rideCam&&!rideCam.run)rideCam=null;
   if(rideCam){   // riding: a chase view of the train, the mouse swings it round
@@ -5582,8 +5536,7 @@ function desiredCameraPose(){
     const x=f.x-Math.cos(h)*dist,y=f.y-Math.sin(h)*dist;   // (above the land too: in a tunnel the view stays over the hill)
     return{x,y,z:Math.max(f.z+ht,groundZ(x,y)+90,groundZ(f.x,f.y)+120),yaw:h,pitch:viewPitch-.18,roll:0};
   }
-  if(cb.on&&cb.view){sceneCam=combatCamPose();return sceneCam;}   // (v22.0) a fight: raised and tilted over the grid
-  sceneCam=sceneOn()?sceneCamPose():null;
+  sceneCam=cart.camera?.()||null;   // a conversation's or a fight's: { x, y, z, focus, follow }
   if(sceneCam)return sceneCam;
   if(cameraMode==='first'){
     const t=cameraTarget();
@@ -5648,8 +5601,8 @@ function updateCamera(dt){
     if(v&&camCarry.v===v){const w=smooth01((Math.abs(v.speed)-600)/1500);camera.x+=(v.x-camCarry.x)*w;camera.y+=(v.y-camCarry.y)*w;camera.z+=(vz-camCarry.z)*w;}
     camCarry.v=v;if(v){camCarry.x=v.x;camCarry.y=v.y;camCarry.z=vz;}}
   const pose=desiredCameraPose();
-  if(skyCamera(dt,pose))return;
-  const follow=cb.on?6:sceneCam?2.2:rideCam?14:cameraMode==='first'?(currentVehicle?40:18):(currentVehicle?9.5:7.5);
+  if(cart.flight?.(dt,pose))return;   // it moves the camera itself
+  const follow=sceneCam?sceneCam.follow:rideCam?14:cameraMode==='first'?(currentVehicle?40:18):(currentVehicle?9.5:7.5);
   const k=1-Math.exp(-dt*follow);
   camera.x+=(pose.x-camera.x)*k;camera.y+=(pose.y-camera.y)*k;camera.z+=(pose.z-camera.z)*k;
   // If smoothing would leave the camera inside a wall or below a ridge, snap
@@ -5688,18 +5641,19 @@ function cameraState(){
   const pitch=clamp((ch*.60-ch*.405)/focal*Math.cos(orbitE)**2+Math.atan2(targetZ-camera.z,d)-orbitRest,-1.5,1.5);
   return{x:camera.x,y:camera.y,z:camera.z,yaw,pitch,roll:0,cos:Math.cos(yaw),sin:Math.sin(yaw)};
 }
-let wasInside=false,wasUnder=false;
+let wasInside=false,wasElsewhere=false;
 function updateLook(dt){
+  const E=elsewhere();
   if(viewVeh()||rideCam){lookIdle+=dt;if(lookIdle>1.1&&!riding)lookYaw*=Math.exp(-dt*3.2);
     footLookYaw=angleWrap((rideCam?rideCam.a:viewVeh().a)+lookYaw);}   // (v22.14) getting out, the view stays where it was
   else{
     lookYaw=0;lookIdle+=dt;
-    if(sceneOn())footLookYaw=me.a;   // (v22.15) the sim turns you to face them; afterwards the view is behind you
-    if(me.under){if(!wasUnder){footLookYaw=me.under.a;viewPitch=.06;lookIdle=LOOK_HOLD;}else if(cameraMode==='third'&&!inputBlocked())footLookYaw=followYaw(footLookYaw,me.under.vx,me.under.vy,lookIdle,dt);}   // (v22.18)
+    if(cart.faces?.())footLookYaw=me.a;   // (v22.15) the sim turns you to face them; afterwards the view is behind you
+    if(E){if(!wasElsewhere){footLookYaw=E.a;viewPitch=.06;lookIdle=LOOK_HOLD;}else if(cameraMode==='third'&&!inputBlocked())footLookYaw=followYaw(footLookYaw,E.vx,E.vy,lookIdle,dt);}   // (v22.18)
     else if(wasInside&&!me.inside){footLookYaw=me.a;lookIdle=LOOK_HOLD;snapCamera();}   // out of a door: the camera behind you
     else if(cameraMode==='third'&&!me.inside&&!inputBlocked())footLookYaw=followYaw(footLookYaw,me.vx,me.vy,lookIdle,dt);
   }
-  wasInside=!!me.inside;wasUnder=!!me.under;
+  wasInside=!!me.inside;wasElsewhere=!!E;
   const v=viewVeh(),target=(v?1-.17*clamp(Math.abs(v.speed)/TYPES[v.type].max,0,1):1)-fovKick*.12;
   fovScale+=(target-fovScale)*(1-Math.exp(-dt*3));
   shake=Math.max(0,shake-dt*2.2);
@@ -5923,22 +5877,22 @@ function renderInterior(dt) {
 }
 // a quick fade through black going in or out
 function drawFade(dt) {
-  const id = me && me.under ? 'under' : me && me.inside ? me.inside.id : null;
+  const id = elsewhere() ? 'elsewhere' : me && me.inside ? me.inside.id : null;
   if (id !== ISO.fadeId) { if (ISO.fadeId !== undefined) ISO.fade = 1; ISO.fadeId = id; if (!id) ISO.lastIn = null; }
   if (ISO.fade > 0) { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = `rgba(0,0,0,${Math.min(1, ISO.fade * 1.4).toFixed(3)})`; ctx.fillRect(0, 0, cw, ch); ISO.fade = Math.max(0, ISO.fade - dt / .45); }
 }
-// (v22.18) under: the Underlay's own scene (underlay-view.js). No sky, city or map, a flat light, and the dark closing in far off.
-function renderUnder(dt) {
-  const v = cb.on && cb.view ? combatCamPose() : underView.camera(dt), c = { ...v, roll: 0, cos: Math.cos(v.yaw), sin: Math.sin(v.yaw) }, e0 = applyWeather(environment());
+// (v22.18) a space of the cartridge's own (`S` = cart.space): no sky, city or map, a flat light, and the dark closing in far off.
+function renderSpace(dt, S) {
+  const c = { ...S.camera(dt), roll: 0 }, e0 = applyWeather(environment()); c.cos = Math.cos(c.yaw); c.sin = Math.sin(c.yaw);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); activeCamera = c; frameFocal = Math.min(cw, ch) * 1.08; frameCenter = ch * .46; fPC = Math.cos(c.pitch); fPS = Math.sin(c.pitch); frameHorizon = frameCenter + Math.tan(c.pitch) * frameFocal; frameBack = 4000; frustumK = 10;
-  env = { ...e0, sunDir: [.29, .43, .855], shadowK: 1, night: 0, dusk: 0, wet: 0, rain: 0, fogLin: 0, fog: UNDER_FOG, fogStart: 500, fogEnd: 2600, light: [1, 1.1, 1.25], top: UNDER_FOG, hor: UNDER_FOG };
-  ctx.fillStyle = `rgb(${UNDER_FOG})`; ctx.fillRect(0, 0, cw, ch);
+  env = { ...e0, sunDir: [.29, .43, .855], shadowK: 1, night: 0, dusk: 0, wet: 0, rain: 0, fogLin: 0, fog: S.fog, fogStart: 500, fogEnd: 2600, light: [1, 1.1, 1.25], top: S.fog, hor: S.fog };
+  ctx.fillStyle = `rgb(${S.fog})`; ctx.fillRect(0, 0, cw, ch);
   ensureDepthFrame(); setupFrameLighting(); glFrame.combat = null; glFrame.post = { ...glFrame.post, shim: 0, blur: 0, shapeFar: 1e7, near: 1e7, far: 2e7 };
-  GLR.setLayer(1); underView.draw(c, dt); if (cb.on) drawCombat(c, 0); finishDepthFrame(env); if (cb.on) drawCombatLabels(); else underView.labels(); env = e0;
+  GLR.setLayer(1); S.draw(c, dt); finishDepthFrame(env); S.labels(); env = e0;
 }
 function render(dt) {
   if (gfxLost) return;
-  if (me && me.under) { renderUnder(dt); drawFade(dt); return; }
+  if (elsewhere()) { renderSpace(dt, cart.space); drawFade(dt); return; }
   if (me && me.inside && me.inside.I) { renderInterior(dt); drawFade(dt); return; }
   env = applyWeather(environment());
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -5949,10 +5903,10 @@ function render(dt) {
     frameBack = Math.abs(fPS) > .35 ? (Math.abs(fPS) - .35) * 2.2 * (Math.max(0, c.z - terrainHeight(c.x, c.y)) + 300) : 0;
     frustumK = (cw * .5 / frameFocal) * 1.12 / Math.max(.3, fPC) + .08; }
   ensureDepthFrame(); setupFrameLighting(); shadowSetup(c);
-  if (cb.on && cb.view) { const V = cb.view; glFrame.combat = { cut: V.z + 30 - c.z, top: V.z + 60 - c.z, gx: V.ox - c.x, gy: V.oy - c.y, cell: CB_CELL, n: V.n }; } else glFrame.combat = null;
+  const board = glFrame.combat = cart.board?.(c) || null;   // a fight's grid: what stands above it is cut away, and there is no sky
   const rolled = Math.abs(c.roll) > .002;
   if (rolled) { ctx.save(); ctx.translate(cw / 2, ch / 2); ctx.rotate(c.roll * .8); const sc = 1 + Math.abs(c.roll) * .9; ctx.scale(sc, sc); ctx.translate(-cw / 2, -ch / 2); }
-  if (cb.on) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cw, ch); } else drawSky(c);
+  if (board) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cw, ch); } else drawSky(c);
   GLR.setLayer(0);
   let rt = performance.now();
   farGroundFrame(); drawFarTerrain(c); drawTerrain(c); drawFarRoads(c); drawWater(c); propFrame(c); drawSurfaces(c); drawAirportGround(c); drawRoads(c); drawStreetGround(c); drawSkids(c); drawBuildingShadows(c);
@@ -5969,7 +5923,7 @@ function render(dt) {
   rt1 = performance.now(); perfParts.finish = rt1 - rt;
   drawRain(c);
   if (rolled) ctx.restore();
-  if (cb.on) drawCombatLabels(); else { drawMechanicLabels(c); drawTargetMarker(c); } drawFirstPersonOverlay(c); drawSpeedFx(); drawCountdown(dt); gpsTick(); drawMinimap();
+  if (!cart.labels?.()) { drawMechanicLabels(c); drawTargetMarker(c); } drawFirstPersonOverlay(c); drawSpeedFx(); drawCountdown(dt); gpsTick(); drawMinimap();
   if (bigMap.mapOpen) { if (elapsed - bm.poiAt > 2) { const S0 = bm.sel; bm.pois = gatherPois(); bm.poiAt = elapsed; if (S0 && S0.kind !== 'pin') bm.sel = bm.pois.find(q => q.kind === S0.kind && Math.abs(q.x - S0.x) < 1 && Math.abs(q.y - S0.y) < 1) || S0; renderBmSide(); } drawBigMap(); }
   drawFade(dt);
 }
@@ -6195,7 +6149,7 @@ function drawDebris(c){
 // panel moves with the D-pad or the left stick, A picks, B goes back. Nothing needs the keyboard but typed text.
 // ===========================================================================
 const pad = { on: false, f: 0, s: 0, run: false, hb: false, dn: false, back: false, st: {}, announced: false };
-let menuSel = 0, lastInput = 'keys', dlgSel = 0, padFocus = 0;
+let menuSel = 0, lastInput = 'keys', padFocus = 0;
 const padPrompts = () => pad.on && lastInput === 'pad';
 function padIdle() { pad.f = pad.s = 0; pad.run = pad.hb = pad.dn = pad.back = false; }
 // pause and start: the D-pad walks a highlight over the page's buttons, A presses it
@@ -6217,7 +6171,7 @@ function pollGamepad(dt) {
   const val = i => g.buttons[i] ? g.buttons[i].value : 0, down = i => !!(g.buttons[i] && g.buttons[i].pressed), ax = i => deadZone(g.axes[i] || 0);
   const edges = padEdges(pad.st, down);
   if (edges.size || ax(0) || ax(1) || ax(2) || ax(3) || val(BTN.LT) > .1 || val(BTN.RT) > .1) { if (lastInput !== 'pad') { lastInput = 'pad'; promptsChanged(); } }
-  const panel = !gameStarted || paused || !!menuOpen || bigMap.mapOpen || !!dlg || !!panels.C;
+  const panel = !gameStarted || paused || !!menuOpen || bigMap.mapOpen || !!cart.panelOpen?.();
   const steps = panel ? padNav(pad.st, edges, ax, dt) : (pad.st.nav = null, []);
   if (panel) padIdle();
   if (!gameStarted) {   // the start screen: Menu starts, X a random city, Y today's; the D-pad walks the buttons
@@ -6227,17 +6181,7 @@ function pollGamepad(dt) {
     padFocusMove($('startOverlay'), steps, edges); return;
   }
   if (paused) { if (edges.has('B') || edges.has('MENU')) { padFocusClear(); setPaused(false); return; } padFocusMove($('pauseOverlay'), steps, edges); return; }
-  if (dlg) {
-    const n = dlg.node, k = n.choices ? n.choices.length : 0;
-    for (const d of steps) if (k && (d === 'UP' || d === 'DOWN')) { dlgSel = (dlgSel + (d === 'DOWN' ? 1 : k - 1)) % k; dialogHighlight(); }
-    if (edges.has('A') || edges.has('Y')) { if (k && dlg.chars >= n.text.length) dialogPick(dlgSel); else dialogKey('KeyE'); }
-    return;
-  }
-  if (panels.C) {
-    for (const d of steps) panels.key('Arrow' + d[0] + d.slice(1).toLowerCase());
-    if (edges.has('A')) panels.key('Space'); else if (edges.has('B')) panels.key('Escape');
-    return;
-  }
+  if (cart.panelOpen?.()) { cart.padPanel(steps, edges); return; }
   if (menuOpen) {
     const items = menuItems().filter(it => it.run), n = Math.max(1, items.length);
     for (const d of steps) {
@@ -6261,13 +6205,13 @@ function pollGamepad(dt) {
     }
     return;
   }
-  if (cb.on) { pad.f = pad.s = 0; pad.run = pad.hb = pad.dn = pad.back = false; combatPad(dt, edges, ax); return; }   // (v22.0) a fight
+  if (cart.busy?.()) { pad.f = pad.s = 0; pad.run = pad.hb = pad.dn = pad.back = false; cart.padPlay(dt, edges, ax); return; }   // (v22.0) a fight
   // play
   const v = currentVehicle, ctx = v ? (isAir(v.type) ? 'air' : 'car') : 'foot';
   const D = padDrive(ctx, val, ax, !!v && v.type === 'heli');
   pad.f = D.f; pad.s = D.s; pad.run = D.run; pad.hb = D.hb; pad.dn = D.dn; pad.back = D.back;
   const rx = ax(2), ry = ax(3);
-  if (me && me.inside && !me.under) { if (ry) ISO.zoom = clamp(ISO.zoom * Math.exp(-ry * dt * 1.4), .6, 1.8); }   // the view inside: the right stick zooms
+  if (me && me.inside && !elsewhere()) { if (ry) ISO.zoom = clamp(ISO.zoom * Math.exp(-ry * dt * 1.4), .6, 1.8); }   // the view inside: the right stick zooms
   else if (rx || ry) applyLook(rx * dt * 1100, ry * dt * 700);
   if (pad.back && (viewVeh() || rideCam)) { lookYaw = Math.PI; lookIdle = 0; }   // R3 held: look behind
   else if (pad.backWas) lookIdle = 2;   // let go: the view swings back
@@ -6284,9 +6228,9 @@ function sendAction(msg) {
   const id = 'local';
   switch (msg.t) {
     case 'e': sim.interact(id); break; case 'bail': sim.bail(id); break; case 'horn': sim.horn(id); break; case 'tow': sim.callTow(id); break;
-    case 'console': sim.consoleSolve(id, msg.id, msg.rot); break; case 'scene': sim.sceneChoose(id, msg.i | 0); break; case 'garage': sim.garage(id, msg); break; case 'rail': sim.rail(id, msg); break;
+    case 'garage': sim.garage(id, msg); break; case 'rail': sim.rail(id, msg); break;
     case 'skip': sim.skipHour(id); break;   // (v22.9: T, once a vote)
-    case 'combat': sim.combatAct(id, msg.a); break;   // (v22.0)
+    default: sim.act(id, msg);   // the cartridge's own
   }
 }
 // (v22.4) the edge of the world: a tall, faint wall of drifting diagonal stripes along the line, 2 m outside where
@@ -6314,123 +6258,12 @@ function drawWorldEdge(c, night) {
     emitLevel = 0;
   }
 }
-// the commlink's hum over the cable: a tick that comes faster as the signal rises
-let cableTickT = 0;
-function updateCableHum(dt) {
-  const C = status.campaign; if (!C || C.cable === undefined) return;
-  const k = cableStrength(C.cable); if (k <= 0) return;
-  if ((cableTickT -= dt) <= 0) { cableTickT = 1.4 - k * 1.15; sfx.beep(false); }
-}
-// ===========================================================================
-// CONVERSATIONS (v21.2) — the sim owns the script; this draws whichever node it is on (status.scene),
-// types it out, and sends back the choice. Also Harold on the street, and the light wave.
-// ===========================================================================
-let dlg = null;   // { node, chars }
-let scenePed = null, sceneMode = null, waveU = null, waveKOut = 0, waveSeen = false;
-// (v21.32) Harold running up or talking: you stand still and the scene camera frames the two of you
-// (v21.33) how each scene's person looks (`ri` seeds the outfit)
-const ACTOR_LOOK = {
-  harold: { ri: 9171, shirt: '#ff7a1a', pants: '#232a36', skin: '#c9946c', hair: '#b8bcc6' },
-  farad: { ri: 9244, shirt: '#3f9e5a', pants: '#2a2f38', skin: '#8d5a3b', hair: '#1c1612', longHair: true },
-  ohm: { ri: 9310, shirt: '#3d5fa8', pants: '#3a3226', skin: '#d6a47e', hair: '#5a4632', longHair: false },
-  henry: { ri: 9377, shirt: '#b5502e', pants: '#2b2b2b', skin: '#a8714f', hair: '#2a2018', longHair: false },   // (v22.3: Henry had Harold's look)
-  joule: { ri: 9452, shirt: '#d8a21c', pants: '#2e3340', skin: '#e0b48e', hair: '#7a2e1c', longHair: true },
-  baud: { ri: 9533, shirt: '#6b4a9e', pants: '#3b3630', skin: '#b7835e', hair: '#d9d6cf', longHair: false },   // (v22.5) the exchange's old hand
-  hartley: { ri: 9702, shirt: '#8c2f48', pants: '#20242c', skin: '#c08a68', hair: '#c7c2ba', longHair: true },   // (v22.18) went under once
-  shannon: { ri: 9611, shirt: '#2f8f7e', pants: '#1f2430', skin: '#6e4a33', hair: '#141110', longHair: true }   // (v22.8) the city's laid-off network engineer
-};
-// (v22.3) the others in a scene (the Society on City Hall's steps), from status.actors after the first
-const crowdPeds = new Map();
-function updateCrowd(dt) {
-  const list = (status.actors || []).slice(1), seen = new Set();
-  for (const A of list) {
-    seen.add(A.id); let p = crowdPeds.get(A.id);
-    if (!p) { p = { who: A.id, x: A.x, y: A.y, a: A.a, phase: 0, speed: 0, panic: 0, down: 0, ...(ACTOR_LOOK[A.id] || ACTOR_LOOK.harold) }; crowdPeds.set(A.id, p); }
-    p.x = A.x; p.y = A.y; let da = A.a - p.a; da = Math.atan2(Math.sin(da), Math.cos(da)); p.a += da * Math.min(1, dt * 6);
-  }
-  for (const k of [...crowdPeds.keys()]) if (!seen.has(k)) crowdPeds.delete(k);
-}
-function sceneOn() { return !!scenePed && (sceneMode === 'run' || sceneMode === 'talk') && !currentVehicle; }
-function dialogShow(node) {
-  const sp = SPEAKERS[node.who] || SPEAKERS.sys, el = $('dialog');
-  dlg = { node, chars: 0, tick: 0 }; dlgSel = 0; keys = Object.create(null); dragging = false;
-  if (document.pointerLockElement) document.exitPointerLock?.();
-  el.dataset.who = node.who; $('dlgGlyph').textContent = sp.glyph || '·'; $('dlgName').textContent = sp.name; $('dlgTag').textContent = sp.tag;
-  el.classList.remove('hidden');
-  $('dlgText').classList.toggle('action', node.who === 'sys');
-  $('dlgText').textContent = '';
-  const box = $('dlgChoices'); box.innerHTML = '';
-  (node.choices || []).forEach((t, i) => {
-    const b = document.createElement('button'); b.className = 'dlgchoice'; b.type = 'button'; b.innerHTML = `<kbd>${i + 1}</kbd><span></span>`; b.lastChild.textContent = t;
-    b.addEventListener('click', () => dialogPick(i)); box.appendChild(b);
-  });
-  dialogHighlight();
-  box.style.display = 'none';
-  $('dlgFoot').classList.toggle('hide', !!node.wait || !!node.choices);
-  el.classList.toggle('hidden', !!node.wait);   // a beat that plays out (the lights going on): the box gets out of the way
-  $('dlgFoot').innerHTML = `<kbd>${padPrompts() ? 'A' : 'E'}</kbd> ${node.end ? 'CLOSE' : 'CONTINUE'}`;
-}
-// (v21.34) with a pad, the choice the D-pad is on is lit and A picks it
-function dialogHighlight() { [...$('dlgChoices').children].forEach((b, i) => b.classList.toggle('sel', padPrompts() && i === dlgSel)); }
-// the last device used changes the prompts: the dialogue's footer and choices, and the help card's rows
-function promptsChanged() {
-  document.body.classList.toggle('padprompts', padPrompts());
-  if (dlg) { const f = $('dlgFoot'); if (f.firstChild) f.firstChild.textContent = padPrompts() ? 'A' : 'E'; dialogHighlight(); }
-}
-function dialogClose() { dlg = null; $('dialog').classList.add('hidden'); keys = Object.create(null); }
-function dialogPick(i) { if (!dlg) return; const n = dlg.node; if (n.wait || (n.choices && !n.choices[i])) return; if (dlg.chars < n.text.length) return; sendAction({ t: 'scene', i }); sfx.blip(); }
-function dialogKey(code) {
-  if (!dlg) return; const n = dlg.node;
-  if (code === 'KeyE' || code === 'Space' || code === 'Enter') {
-    if (dlg.chars < n.text.length) { dlg.chars = n.text.length; return; }
-    if (!n.choices && !n.wait) dialogPick(0);
-  } else if (/^Digit[1-9]$/.test(code) && n.choices) dialogPick(+code.slice(5) - 1);
-}
-// the lease is counted in sim seconds; the clock runs CLOCK_RATE game minutes per second
-function leaseText(L) {
-  if (!L) return '';
-  const gm = L.left * CLOCK_RATE, d = Math.floor(gm / 1440), h = Math.floor(gm % 1440 / 60), m = Math.floor(gm % 60);
-  return d > 0 ? `${d}d ${h}h` : h > 0 ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`;
-}
-function updateScene(dt) {
-  const S = status.scene;
-  if (S && (!dlg || dlg.node.id !== S.id)) dialogShow(S); else if (!S && dlg) dialogClose();
-  if (dlg) {
-    const n = dlg.node, len = n.text.length, was = dlg.chars;
-    if (was < len) { dlg.chars = Math.min(len, was + dt * 62); const k = Math.floor(dlg.chars); if (k !== Math.floor(was)) { $('dlgText').textContent = n.text.slice(0, k); if (k % 3 === 0 && n.who !== 'sys') sfx.blip(); } }
-    else if (n.choices && $('dlgChoices').style.display === 'none') $('dlgChoices').style.display = 'flex';
-  }
-  // the person in the scene (Harold, or since v21.33 an Electron at their door), from the sim's actor list
-  const A = (status.actors || [])[0];
-  if (A) {
-    if (scenePed && scenePed.who !== A.id) scenePed = null;
-    if (!scenePed) scenePed = { who: A.id, x: A.x, y: A.y, a: A.a, phase: 0, speed: 0, panic: 0, down: 0, ...(ACTOR_LOOK[A.id] || ACTOR_LOOK.harold) };
-    const dx = A.x - scenePed.x, dy = A.y - scenePed.y, d = Math.hypot(dx, dy);
-    if (d > 400) { scenePed.x = A.x; scenePed.y = A.y; } else { const k = Math.min(1, dt * 12); scenePed.x += dx * k; scenePed.y += dy * k; }
-    let da = A.a - scenePed.a; da = Math.atan2(Math.sin(da), Math.cos(da)); scenePed.a += da * Math.min(1, dt * 10);
-    scenePed.speed = A.sp || 0; scenePed.phase += dt * strideRate(scenePed.speed); sceneMode = A.m || null;
-  } else { scenePed = null; sceneMode = null; }
-  updateCrowd(dt);
-  // the light wave: the lights snap to "on" at the source and the shader keeps the rest of the city dark until the front passes
-  const Wv = status.campaign && status.campaign.wave;
-  if (Wv) { if (!waveSeen) { waveSeen = true; waveKOut = gridK; gridK = 1; } waveU = [Wv.x, Wv.y, Wv.age * Wv.speed * (1 + Wv.age / 6), waveKOut]; }
-  else { waveSeen = false; waveU = null; }
-}
+// the last device used changes the prompts: the help card's rows, and what the cartridge shows
+function promptsChanged() { document.body.classList.toggle('padprompts', padPrompts()); cart.prompts?.(); }
 // ===========================================================================
 // AUDIO
 // ===========================================================================
 const sfx = createSfx();
-// CONSOLES (v22.12): the panels are apps/client/src/panels, one module each; this wires their host to the page.
-const panels = createPanels({
-  list: PANELS, overlay: $('consoleOverlay'), title: $('consoleOverlay').querySelector('.consolehead b'), hint: $('consoleSub'), canvas: $('consoleCanvas'), line: $('consoleFeed'),
-  sfx, send: sendAction, pad: () => lastInput === 'pad',
-  opened() { keys = Object.create(null); dragging = false; if (document.pointerLockElement) document.exitPointerLock?.(); }
-});
-$('consoleCanvas').addEventListener('pointerdown', e => {
-  const cv = e.currentTarget, r = cv.getBoundingClientRect();
-  panels.tap((e.clientX - r.left) / r.width * cv.width, (e.clientY - r.top) / r.height * cv.height);
-});
-$('consoleClose').addEventListener('click', () => panels.close());
 const stations = RADIO_STATIONS;
 let stationIndex = 0, muted = false;
 const radioPlayer = createRadioController({
@@ -6469,7 +6302,7 @@ function updateAudio(dt) {
     list.sort((a, b) => a.dist - b.dist);
   }
   sfx.traffic(list.slice(0, 4));
-  sfx.weather(live && !me.under ? wx.rain : 0, live && !me.under ? wx.wind * (1 - wx.fog * .5) : 0, !!(v && !riding));
+  sfx.weather(live && !elsewhere() ? wx.rain : 0, live && !elsewhere() ? wx.wind * (1 - wx.fog * .5) : 0, !!(v && !riding));
   radioPlayer.setMuffle(v && !riding ? 0 : 1);
 }
 function startRadio() {
@@ -6503,7 +6336,7 @@ function applyLook(mx, my) {
   else { footLookYaw = angleWrap(footLookYaw + mx * .0024); footLookTouched = true; lookIdle = 0; }
   viewPitch = clamp(viewPitch - my * .0017, -1.5, 1.5);   // right up to the sky, right down at your feet
 }
-canvas.addEventListener('mousedown', () => { if (lastInput !== 'keys') { lastInput = 'keys'; promptsChanged(); } if (!gameStarted || paused || menuOpen || bigMap.mapOpen || panels.C || dlg || cb.on) return; dragging = true; if (!pointerLocked) requestLock(); });
+canvas.addEventListener('mousedown', () => { if (lastInput !== 'keys') { lastInput = 'keys'; promptsChanged(); } if (!gameStarted || paused || menuOpen || bigMap.mapOpen || cart.busy?.()) return; dragging = true; if (!pointerLocked) requestLock(); });
 addEventListener('mouseup', () => { dragging = false; });
 document.addEventListener('mousemove', e => { if (!gameStarted || paused || menuOpen || bigMap.mapOpen || (!pointerLocked && !dragging)) return; applyLook(e.movementX || 0, e.movementY || 0); });
 document.addEventListener('pointerlockchange', () => {
@@ -6511,9 +6344,9 @@ document.addEventListener('pointerlockchange', () => {
   if (pointerLocked) toast('Mouse look on · ESC to pause.');
   // (v21.17) losing the lock pauses only when it was Escape: with the window still focused a moment later. Losing focus
   // (the developer console, another window) lets go of the mouse but the game keeps running.
-  else if (was && gameStarted && !paused && !menuOpen && !bigMap.mapOpen && !panels.C && !dlg && !cb.on) {   // (v22.0: a fight lets go of the mouse itself)
+  else if (was && gameStarted && !paused && !menuOpen && !bigMap.mapOpen && !cart.busy?.()) {   // (v22.0: a fight lets go of the mouse itself)
     lastUnlock = performance.now();
-    setTimeout(() => { if (document.hasFocus() && performance.now() - lastBlur > 400 && !pointerLocked && gameStarted && !paused && !menuOpen && !bigMap.mapOpen && !panels.C && !dlg && !cb.on) setPaused(true); }, 150);
+    setTimeout(() => { if (document.hasFocus() && performance.now() - lastBlur > 400 && !pointerLocked && gameStarted && !paused && !menuOpen && !bigMap.mapOpen && !cart.busy?.()) setPaused(true); }, 150);
   }
 });
 function setPaused(p) {
@@ -6536,7 +6369,7 @@ function startGame() {
   const s = $('seedInput').value.trim();
   if (s && normalizeCitySeed(s) !== W.worldSeed()) newOfflineSession(s);
   gameStarted = true; paused = false; $('startOverlay').classList.add('hidden');
-  markPlayed(store, W.worldSeed(), Date.now());   // (v22.10) CONTINUE opens this city next time
+  SAVES.markPlayed(store, W.worldSeed(), Date.now());   // (v22.10) CONTINUE opens this city next time
   // the title screen slowly turns you round; start facing your car, which is where the story starts
   const home = !me.vehicle && Math.hypot(me.x - W.SPAWN.x, me.y - W.SPAWN.y) < 40;
   if (home) { me.a = W.SPAWN.a; footLookYaw = me.a; footLookTouched = false; }
@@ -6592,8 +6425,7 @@ function updateEHold() {
 }
 function pressKey(code, repeat = false, raw = code) {
   if (repeat && ONE_SHOT.has(code)) return;
-  if (dlg) { dialogKey(code); return; }
-  if (panels.C) { panels.key(code); return; }
+  if (cart.key?.(code)) return;
   if (menuOpen) { menuKey(raw.startsWith('Arrow') ? raw : code); return; }
   if (bigMap.mapOpen) { if (code === 'Escape' || code === 'KeyN' || code === 'Tab') closeBigMap(); else if (code === 'Equal' || code === 'NumpadAdd') bmZoom(1.6); else if (code === 'Minus' || code === 'NumpadSubtract') bmZoom(1 / 1.6); return; }
   keys[code] = true;
@@ -6617,13 +6449,13 @@ function pressKey(code, repeat = false, raw = code) {
     case 'Digit1': setStation(0); break; case 'Digit2': setStation(1); break; case 'Digit3': setStation(2); break;
   }
 }
-addEventListener('keydown', e => { if (lastInput !== 'keys') { lastInput = 'keys'; promptsChanged(); } if (e.target && e.target.tagName === 'INPUT') return; if (panels.typing && !paused) { e.preventDefault(); panels.type(e); return; }   /* (v22.8) the terminal takes typing */ if (PREVENT.has(e.code) || (cb.on && e.code === 'Tab')) e.preventDefault(); if (cb.on && !paused && !menuOpen && !panels.C && combatKey(e.code)) return; pressKey(KEYMAP[e.code] || e.code, e.repeat, e.code); });
+addEventListener('keydown', e => { if (lastInput !== 'keys') { lastInput = 'keys'; promptsChanged(); } if (e.target && e.target.tagName === 'INPUT') return; if (cart.typing?.(e)) return;   /* (v22.8) the terminal takes typing */ if (PREVENT.has(e.code)) e.preventDefault(); if (cart.keyDown?.(e)) return; pressKey(KEYMAP[e.code] || e.code, e.repeat, e.code); });
 addEventListener('keyup', e => { keys[KEYMAP[e.code] || e.code] = false; });
 // (v21.17) out of focus the game keeps running (a flight left on screen); only the held keys and a drag are let go. ESC pauses.
 addEventListener('blur', () => { keys = Object.create(null); dragging = false; lastBlur = performance.now(); });
-// (v22.10) phones often skip beforeunload: save when the page is hidden or put away too. The campaign only once a
+// (v22.10) phones often skip beforeunload: save when the page is hidden or put away too. The cartridge's save only once a
 // game has started (the title screen's cities are not games yet).
-function saveAll() { saveOfflineProfile(); if (sim && gameStarted) sim.saveCampaign(); }
+function saveAll() { saveOfflineProfile(); if (sim && gameStarted) sim.save(); }
 addEventListener('beforeunload', saveAll); addEventListener('pagehide', saveAll);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveAll(); });
 
@@ -6706,7 +6538,7 @@ function perfFrame(raw, stream, simMs, rend, all) {
 // ===========================================================================
 function buildClientWorld(seed, density = densityPref) {
   const t0 = performance.now();
-  W.usePlaces(BLACKOUT.world);   // (v23.1) what the story adds to the world; far-worker.js does the same
+  W.usePlaces(CARTRIDGE.sim.world);   // (v23.1) what the cartridge adds to the world; far-worker.js does the same
   clearStreetDetail(); mapTiles.clear(); farReset(density);
   const fp = W.buildWorld(seed || randomSeedName(), { fill: density });
   particles.length = 0; skids.length = 0; debris.length = 0;
@@ -6734,22 +6566,22 @@ let titleAlt = null, saveNoteAct = null;
 const notesSeen = new Set();   // cities whose note was closed in this page
 function refreshTitle() {
   if (gameStarted) return;
-  const seed = W.worldSeed(), T = titleChoice(store, seed), sb = $('startButton'), ab = $('altButton');
-  sb.innerHTML = T.main.kind === 'continue' ? `CONTINUE&nbsp; →<small>${esc(whereLabel(T.main.info))}</small>` : 'PLAY&nbsp; →';
+  const seed = W.worldSeed(), T = SAVES.titleChoice(store, seed), sb = $('startButton'), ab = $('altButton');
+  sb.innerHTML = T.main.kind === 'continue' ? `CONTINUE&nbsp; →<small>${esc(SAVES.whereLabel(T.main.info))}</small>` : 'PLAY&nbsp; →';
   titleAlt = T.second;
   ab.classList.toggle('hidden', !T.second);
-  if (T.second) ab.innerHTML = T.second.kind === 'new' ? 'NEW CITY' : `CONTINUE ${esc(T.second.info.seed.toUpperCase())}<small>${esc(whereLabel(T.second.info))}</small>`;
-  const offer = restoreOffer(store, seed), g = saveGuard;
+  if (T.second) ab.innerHTML = T.second.kind === 'new' ? 'NEW CITY' : `CONTINUE ${esc(T.second.info.seed.toUpperCase())}<small>${esc(SAVES.whereLabel(T.second.info))}</small>`;
+  const offer = SAVES.restoreOffer(store, seed), g = saveGuard;
   saveNoteAct = null;
   if (notesSeen.has(seed)) { /* closed already */ } else if (g.backedUp || g.blocked) {
     $('saveNoteHead').textContent = 'SAVED GAME KEPT';
     $('saveNoteText').textContent = g.blocked
-      ? `This city's saved game is from a newer version (mission "${g.info.mission || '?'}"), and there's no room to keep a copy, so this city won't be saved until there is.`
-      : `This city's saved game is from a newer version (mission "${g.info.mission || '?'}"), so this one can't carry it on. It is kept as a backup; a version that knows it will offer it back.`;
+      ? `This city's saved game is from a newer version ${SAVES.namedIn(g.info)}, and there's no room to keep a copy, so this city won't be saved until there is.`
+      : `This city's saved game is from a newer version ${SAVES.namedIn(g.info)}, so this one can't carry it on. It is kept as a backup; a version that knows it will offer it back.`;
     saveNoteAct = 'ok';
   } else if (offer) {
     $('saveNoteHead').textContent = 'BACKUP';
-    $('saveNoteText').textContent = `An older save of this city can be put back: ${whereLabel(offer.info)} (${offer.info.done} done). The game here now is kept as a backup.`;
+    $('saveNoteText').textContent = `An older save of this city can be put back: ${SAVES.whereLabel(offer.info)} (${offer.info.done} done). The game here now is kept as a backup.`;
     saveNoteAct = { restore: offer.key };
   }
   $('saveNote').classList.toggle('hidden', !saveNoteAct);
@@ -6764,7 +6596,7 @@ $('altButton').addEventListener('click', () => {
 $('saveNoteNo').addEventListener('click', () => { notesSeen.add(W.worldSeed()); saveNoteAct = null; $('saveNote').classList.add('hidden'); });
 $('saveNoteYes').addEventListener('click', () => {
   if (!saveNoteAct || !saveNoteAct.restore) return;
-  if (restoreBackup(store, W.worldSeed(), saveNoteAct.restore)) { newOfflineSession(W.worldSeed()); toast('Backup restored.'); }
+  if (SAVES.restoreBackup(store, W.worldSeed(), saveNoteAct.restore)) { newOfflineSession(W.worldSeed()); toast('Backup restored.'); }
   else toast('The backup could not be put back (storage full?). Nothing was changed.');
 });
 function shareLink() { let base = ''; try { base = location.href.split('#')[0]; } catch { /* ignore */ } return base + '#seed=' + encodeURIComponent(W.worldSeed()); }
@@ -6787,13 +6619,12 @@ addEventListener('hashchange', () => { const s = seedFromURL(); if (s && normali
 // through a getter; a setter is there only where a module writes it. No module imports this file.
 const game = {
   shadeN, fp, inFrustum, prismW, ellipsoidW, worldBox, nowS, drawPerson, at, canvas, ctx, $, esc, localAvatar, toast, bigText, project, padPrompts,
-  sendAction, sfx, pressKey, mini, mctx, viewVeh, worldPolyT, sigTime, objectiveTarget, ISO, isAir, towTruck, railNow, updateCableHum, leaseText,
-  updateScene, BAIL_HOLD, cameraState, pad, store, touchAxis, promptsChanged, applyLook, fsElement, enterFullscreen, toggleFullscreen, clockString, weatherTag,
-  get me() { return me; }, get underView() { return underView; }, get cameraMode() { return cameraMode; }, get viewPitch() { return viewPitch; },
+  sendAction, sfx, pressKey, mini, mctx, viewVeh, worldPolyT, sigTime, objectiveTarget, ISO, isAir, towTruck, railNow,
+  shade, bSide, sidePanel, T, camera, cameraBuildingAt, BAIL_HOLD, cameraState, pad, store, touchAxis, promptsChanged, applyLook, fsElement, enterFullscreen, toggleFullscreen, clockString, weatherTag,
+  get me() { return me; }, get cart() { return cart; }, get elsewhere() { return elsewhere(); }, get cameraMode() { return cameraMode; }, get viewPitch() { return viewPitch; },
   get status() { return status; },
   get currentVehicle() { return currentVehicle; },
   get emitLevel() { return emitLevel; }, set emitLevel(v) { emitLevel = v; }, get matLevel() { return matLevel; }, set matLevel(v) { matLevel = v; },
-  get cb() { return cb; },
   get cw() { return cw; },
   get paused() { return paused; },
   get keys() { return keys; }, set keys(v) { keys = v; },
@@ -6807,10 +6638,6 @@ const game = {
   get lastInput() { return lastInput; }, set lastInput(v) { lastInput = v; },
   get dragging() { return dragging; }, set dragging(v) { dragging = v; },
   get touchSet() { return touchHud.touchSet; }, set touchSet(v) { touchHud.touchSet = v; },
-  get GUARD_LOOK() { return GUARD_LOOK; },
-  get drawFlyer() { return drawFlyer; },
-  get FLYERS() { return FLYERS; },
-  get drawGuard() { return drawGuard; },
   get gameStarted() { return gameStarted; },
   get elapsed() { return elapsed; },
   get frameNo() { return frameNo; },
@@ -6823,22 +6650,18 @@ const game = {
   get crashToastCool() { return crashToastCool; }, set crashToastCool(v) { crashToastCool = v; },
   get blockedCool() { return blockedCool; }, set blockedCool(v) { blockedCool = v; },
   get deadCool() { return deadCool; }, set deadCool(v) { deadCool = v; },
+  set waveU(v) { waveU = v; }, get shake() { return shake; }, set shake(v) { shake = v; },
   get gridK() { return gridK; }, set gridK(v) { gridK = v; },
   get mmss() { return mmss; },
   get renderMenu() { return renderMenu; },
   get eHold() { return eHold; },
   get updateTouchHUD() { return updateTouchHUD; },
-  get cableStrength() { return cableStrength; },
-  get lessonCabinetNear() { return lessonCabinetNear; },
-  get updateCombat() { return updateCombat; },
   get menuSel() { return menuSel; }, set menuSel(v) { menuSel = v; },
   get placeName() { return placeName; },
   get setGps() { return setGps; },
   get clearGps() { return clearGps; },
   get textCache() { return textCache; },
   get setHTML() { return setHTML; },
-  get cbMe() { return cbMe; },
-  get combatDo() { return combatDo; },
   get bmc() { return bmc; },
   get bm() { return bm; },
   get openBigMap() { return openBigMap; },
@@ -6848,17 +6671,11 @@ const game = {
   get renderBmSide() { return renderBmSide; },
   get gps() { return bigMap.gps; }
 };
-const fightSites = createFightSites(game), {
-  lessonSitesReady, cableStrength, lessonCabinetNear, drawLessonSites, GUARD_LOOK, drawFlyer, FLYERS, drawGuard
-} = fightSites;
-const fightView = createFightView(game), {
-  cb, CB_CELL, cbMe, cbCentre, updateCombat, combatCamPose, drawCombat, drawCombatLabels, combatDo, combatKey, combatPad
-} = fightView;
+cart = CARTRIDGE.create(game) || {};
 const bigMap = createBigMap(game), {
   mapTiles, mapTilesDirty, bmc, bm, placeName, gatherPois, openBigMap, closeBigMap, bmView, bmToWorld, bmZoom, drawBigMap, poiAtScreen, renderBmSide,
   setGps, clearGps, gpsTick, drawGpsRibbon, drawMinimap
 } = bigMap;
-const underView = createUnderlayView(game);   // (v22.18)
 const hud = createHud(game), {
   textCache, setText, setHTML, updateHUD
 } = hud;
@@ -6869,11 +6686,12 @@ const touchHud = createTouchHud(game), {
   isMobile, updateTouchHUD
 } = touchHud;
 // END SHARED
+for (const [id, html] of Object.entries(CARTRIDGE.title || {})) $(id).innerHTML = html;   // the title screen's words
 $('versionTag').textContent = `v${GAME_VERSION}`;
 setupRenderer();
 loadModels();
 loadPeople();
-newOfflineSession(openingSeed(store, seedFromURL()) || randomSeedName());   // (v22.10) the link's city, else the last one played
+newOfflineSession(SAVES.openingSeed(store, seedFromURL()) || randomSeedName());   // (v22.10) the link's city, else the last one played
 setStation(0);
 requestAnimationFrame(frame);
 // Exposed for automated play-tests and debugging in the console.
@@ -6885,5 +6703,6 @@ window.__pm = { meshCheck: bldMeshCheck, meshAudit: bldMeshAudit, meshRewire: ()
   // v21.22, which draw a triangle with hidden corners as a sheet (since v21.22 such a triangle is dropped)
   get sunShadows() { return sunShadowsOn; }, set sunShadows(v) { sunShadowsOn = !!v; }, get shadowMap() { return GLR ? GLR.shadowDebug : 0; }, set shadowMap(v) { if (GLR) GLR.shadowDebug = v; }, get shadowInfo() { return GLR ? { ...GLR.shadowInfo, centres: SHK.n } : null; },
   get localLights() { return localLightsOn; }, set localLights(v) { localLightsOn = !!v; }, get lightGrid() { return lightGridDbg; }, set lightGrid(v) { lightGridDbg = +v || 0; }, get lights() { return LL_LIST.length; }, get glowColours() { return [...GLOW_COL]; }, get lightData() { return { list: LL_LIST.slice(), out: { n: LL_OUT.n, ox: LL_OUT.ox, oy: LL_OUT.oy, ll: Array.from(LL_OUT.ll), grid: Array.from(LL_OUT.grid) } }; },
-  get objDebug() { return GLR ? GLR.objDebug : 0; }, set objDebug(v) { if (GLR) GLR.objDebug = v; }, get paused() { return paused; }, get lessons() { return lessonSitesReady(); }, get places() { return places; }, get bldTodo() { return bldTodo; }, get deep() { return deepOn; }, set deep(v) { deepOn = !!v; for (const L of BLD_UNITS.values()) for (const C of L) bldDrop(C); }, get groundDetail() { return GLR.groundDetail; }, set groundDetail(v) { GLR.groundDetail = v; }, get wallDetail() { return GLR.wallDetail; }, set wallDetail(v) { GLR.wallDetail = v; }, get wallJoints() { return GLR.wallJoints; }, set wallJoints(v) { GLR.wallJoints = v; }, get consoleUI() { return panels.C; }, get bm() { return { x: bm.x, y: bm.y, s: bm.s, sel: bm.sel && bm.sel.name }; }, get waveU() { return waveU; }, get scenePed() { return scenePed; }, get cb() { return cb.on ? { cursor: { ...cb.cursor }, side: cb.side, tool: cb.tool, mine: !!(cb.view && cb.view.mine), act: a => combatDo(a), screen: (cx, cy) => { const q0 = cbCentre(cx, cy), q = project(q0.x, q0.y, groundZ(q0.x, q0.y), activeCamera); return q && { x: q.x, y: q.y }; } } : null; }, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR.postInfo; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, set meshes(v) { groundMeshes = !!v; }, set farInst(v) { farInst = !!v; }, set treeInst(v) { treeInst = !!v; }, set bldMeshes(v) { bldMeshes = !!v; }, get propMeshes() { return propMeshes; }, set propMeshes(v) { propMeshes = !!v; }, get pixelLight() { return pixelLight; }, set pixelLight(v) { pixelLight = !!v; lightKey = ''; }, get propGPU() { let chunks = 0, done = 0, bytes = 0, tris = 0; for (const L of PROP_UNITS.values()) for (const C of L) { chunks++; for (const B of [C.near, C.far]) if (B && B.done) { done++; for (const M of [B.ground, B.solid]) if (M) { bytes += M.bytes; tris += (M.opaque + M.trans) / 3; } } } return { chunks, done, pending: propTodo, mb: +(bytes / 1048576).toFixed(1), tris, drawn: GLR ? GLR.propInfo.drawn : 0, hidden: GLR ? GLR.propInfo.hidden : 0 }; }, get models() { return modelsOn; }, set models(v) { modelsOn = !!v; }, get peopleModels() { return peopleOn; }, set peopleModels(v) { peopleOn = !!v; }, get stagePeople() { return stagePeople; }, set stagePeople(v) { stagePeople = Array.isArray(v) ? v : []; }, get people() { return { files: Object.keys(PEOPLE), notes: PEOPLE_NOTES.slice(), drawn: GLR ? GLR.personInfo.drawn : 0 }; }, set door(v) { doorHold = +v || 0; }, get farModels() { return farModels; }, set farModels(v) { farModels = !!v; }, get modelInfo() { return { loaded: Object.keys(MODELS).filter(t => MODELS[t].gpu), far: Object.keys(MODELS).filter(t => MODELS[t].far && MODELS[t].far.gpu), notes: MODEL_NOTES, ...GLR.modelInfo }; }, get bldGPU() { let chunks = 0, far = 0, near = 0, bytes = 0; for (const L of BLD_UNITS.values()) for (const C of L) { chunks++; for (const k of ['far', 'near']) { const B = C[k]; if (B && B.done) { if (k === 'far') far++; else near++; if (B.mesh) bytes += B.mesh.bytes; } } } return { chunks, far, near, pending: bldTodo, mb: +(bytes / 1048576).toFixed(1) }; }, get treeGPU() { const I = GLR.treeInfo; let tiles = 0, packed = 0; for (const L of TREE_UNITS.values()) for (const T of L) { tiles++; if (T.pk) packed++; } return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, trees: I.trees, tiles, packed, pending: treeTodo }; }, get ground() { return { ...GROUND.info, buffers: GLR.meshes.n, drawn: GLR.meshes.drawn, mb: +(GLR.meshes.bytes / 1048576).toFixed(1) }; }, clearGroundWorst() { GROUND.clearWorst(); }, get farGPU() { const I = GLR.instances; return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, blocks: I.blocks, records: FAR_GPU.size }; }, loseContext() { GLR.loseContext(); }, get gfxLost() { return gfxLost; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; lookIdle = 0; if (!currentVehicle) me.a = a; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR.triangles; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, W, get renderer() { return 'gpu'; }, sendAction, get vehicles() { return vehicles; }, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
+  get objDebug() { return GLR ? GLR.objDebug : 0; }, set objDebug(v) { if (GLR) GLR.objDebug = v; }, get paused() { return paused; }, get bldTodo() { return bldTodo; }, get deep() { return deepOn; }, set deep(v) { deepOn = !!v; for (const L of BLD_UNITS.values()) for (const C of L) bldDrop(C); }, get groundDetail() { return GLR.groundDetail; }, set groundDetail(v) { GLR.groundDetail = v; }, get wallDetail() { return GLR.wallDetail; }, set wallDetail(v) { GLR.wallDetail = v; }, get wallJoints() { return GLR.wallJoints; }, set wallJoints(v) { GLR.wallJoints = v; }, get bm() { return { x: bm.x, y: bm.y, s: bm.s, sel: bm.sel && bm.sel.name }; }, get waveU() { return waveU; }, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR.postInfo; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, set meshes(v) { groundMeshes = !!v; }, set farInst(v) { farInst = !!v; }, set treeInst(v) { treeInst = !!v; }, set bldMeshes(v) { bldMeshes = !!v; }, get propMeshes() { return propMeshes; }, set propMeshes(v) { propMeshes = !!v; }, get pixelLight() { return pixelLight; }, set pixelLight(v) { pixelLight = !!v; lightKey = ''; }, get propGPU() { let chunks = 0, done = 0, bytes = 0, tris = 0; for (const L of PROP_UNITS.values()) for (const C of L) { chunks++; for (const B of [C.near, C.far]) if (B && B.done) { done++; for (const M of [B.ground, B.solid]) if (M) { bytes += M.bytes; tris += (M.opaque + M.trans) / 3; } } } return { chunks, done, pending: propTodo, mb: +(bytes / 1048576).toFixed(1), tris, drawn: GLR ? GLR.propInfo.drawn : 0, hidden: GLR ? GLR.propInfo.hidden : 0 }; }, get models() { return modelsOn; }, set models(v) { modelsOn = !!v; }, get peopleModels() { return peopleOn; }, set peopleModels(v) { peopleOn = !!v; }, get stagePeople() { return stagePeople; }, set stagePeople(v) { stagePeople = Array.isArray(v) ? v : []; }, get people() { return { files: Object.keys(PEOPLE), notes: PEOPLE_NOTES.slice(), drawn: GLR ? GLR.personInfo.drawn : 0 }; }, set door(v) { doorHold = +v || 0; }, get farModels() { return farModels; }, set farModels(v) { farModels = !!v; }, get modelInfo() { return { loaded: Object.keys(MODELS).filter(t => MODELS[t].gpu), far: Object.keys(MODELS).filter(t => MODELS[t].far && MODELS[t].far.gpu), notes: MODEL_NOTES, ...GLR.modelInfo }; }, get bldGPU() { let chunks = 0, far = 0, near = 0, bytes = 0; for (const L of BLD_UNITS.values()) for (const C of L) { chunks++; for (const k of ['far', 'near']) { const B = C[k]; if (B && B.done) { if (k === 'far') far++; else near++; if (B.mesh) bytes += B.mesh.bytes; } } } return { chunks, far, near, pending: bldTodo, mb: +(bytes / 1048576).toFixed(1) }; }, get treeGPU() { const I = GLR.treeInfo; let tiles = 0, packed = 0; for (const L of TREE_UNITS.values()) for (const T of L) { tiles++; if (T.pk) packed++; } return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, trees: I.trees, tiles, packed, pending: treeTodo }; }, get ground() { return { ...GROUND.info, buffers: GLR.meshes.n, drawn: GLR.meshes.drawn, mb: +(GLR.meshes.bytes / 1048576).toFixed(1) }; }, clearGroundWorst() { GROUND.clearWorst(); }, get farGPU() { const I = GLR.instances; return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, blocks: I.blocks, records: FAR_GPU.size }; }, loseContext() { GLR.loseContext(); }, get gfxLost() { return gfxLost; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; lookIdle = 0; if (!currentVehicle) me.a = a; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR.triangles; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, W, get renderer() { return 'gpu'; }, sendAction, get vehicles() { return vehicles; }, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
+Object.defineProperties(window.__pm, Object.getOwnPropertyDescriptors(cart.debug || {}));
 })();

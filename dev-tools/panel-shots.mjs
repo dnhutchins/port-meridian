@@ -21,7 +21,7 @@ const page = await browser.newPage({ viewport: { width: 480, height: 270 } });
 page.on('pageerror', e => { console.log('PAGEERROR ' + e.message); process.exit(1); });
 await page.route('**/src/game.js', async r => {   // the verdict and the sounds, reached from outside whatever the code's shape
   const res = await r.fetch(), body = await res.text();
-  await r.fulfill({ response: res, body: body.replace('window.__pm = {', 'window.__pm = { __sfx: sfx, __result: m => (typeof consoleResult === "function" ? consoleResult : panels.result)(m),') });
+  await r.fulfill({ response: res, body: body.replace('window.__pm = {', 'window.__pm = { __sfx: sfx, __result: m => typeof cart === "object" ? cart.message(m) : (typeof consoleResult === "function" ? consoleResult : panels.result)(m),') });
 });
 await page.goto(`http://127.0.0.1:${port}/#seed=panel-shots-1`);
 await page.waitForFunction(() => window.__pm && __pm.sim, null, { timeout: 60000 });
@@ -31,6 +31,7 @@ await page.evaluate(() => {
   const L = window.__log = { sfx: [], sent: [] };
   for (const k of Object.keys(__pm.__sfx)) if (typeof __pm.__sfx[k] === 'function') { __pm.__sfx[k] = (...a) => { L.sfx.push([k, ...a]); }; }
   __pm.sim.consoleSolve = (id, which, rot) => { L.sent.push([which, rot]); };
+  if (__pm.sim.act) { const act = __pm.sim.act; __pm.sim.act = (id, m) => m.t === 'console' ? (L.sent.push([m.id, m.rot]), true) : act(id, m); }   // (v23.2: the client's way there)
   window.__snap = () => {
     const cv = document.getElementById('consoleCanvas'), d = new Uint32Array(cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data.buffer);
     let h = 2166136261; for (let i = 0; i < d.length; i++) h = Math.imul(h ^ d[i], 16777619);

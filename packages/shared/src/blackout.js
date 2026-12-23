@@ -589,22 +589,23 @@ function createStory(engine, saved, onSave) {
     service: id => ({ state: serviceState(grid, id), why: NO_POWER[id] || '' }),
     commands, interact, use, doorText, noSkip, clockHeld, holdsWorld, tick, status,
     trafficStops: v => sceneHalts(v) || streetClosed(v), away: P => !!P.under,
+    // (v23.2) what the client's half sends
+    action(P, m) {
+      if (m.t === 'console') consoleSolve(P.id, m.id, m.rot); else if (m.t === 'scene') sceneChoose(P.id, m.i | 0); else if (m.t === 'combat') combatAct(P.id, m.a); else return false;
+      return true;
+    },
+    save: saveCampaign,
     // the story's own calls, by a player's id where one acts
     calls: {
       consoleSolve, sceneChoose, combatAct, saveCampaign,   // (v22.10) the client saves when the page is hidden or closed, too
       openConsole: (id, which) => { const P = players.get(id); if (P) openConsole(P, which); },   // (v22.11) the browser smoke test opens each panel
-      startFight: (id, first = 'player') => { const P = players.get(id); if (P) startFight(P, first); }
-    },
-    get campaign() { return campaign; }, get fight() { return fight; }
+      startFight: (id, first = 'player') => { const P = players.get(id); if (P) startFight(P, first); },
+      get campaign() { return campaign; }, get fight() { return fight; }
+    }
   };
 }
 
 export const BLACKOUT = { id: 'blackout', name: 'The Blackout', api: 1, world: Pl.PLACES, createSim: createStory };
 
 // opts: the engine's, with `campaign` (a saved one, or null) and `onCampaign` (called with each save)
-export function createSim(opts = {}) {
-  const sim = createEngine({ ...opts, cartridge: BLACKOUT, saved: opts.campaign, onSave: opts.onCampaign }), story = sim.cartridge;
-  Object.assign(sim, story.calls);
-  Object.defineProperties(sim, { campaign: { get: () => story.campaign, enumerable: true }, fight: { get: () => story.fight, enumerable: true } });
-  return sim;
-}
+export const createSim = (opts = {}) => createEngine({ ...opts, cartridge: BLACKOUT, saved: opts.campaign, onSave: opts.onCampaign });

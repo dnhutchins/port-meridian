@@ -5,17 +5,19 @@ import { readFileSync } from 'node:fs';
 // v21.32: while Harold runs up and talks you stand still, and a scene camera frames the two of you (from the actor's
 // mode, `m`, in the sim's status); traffic near the scene halts (sim) and the night holds until the power-on (sim).
 const game = readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
+const story = readFileSync(new URL('../src/blackout-client.js', import.meta.url), 'utf8');
+const talk = readFileSync(new URL('../src/conversation.js', import.meta.url), 'utf8');
 // (v23.0) the engine's sim and the story's half of it
 const sim = ['sim.js', 'blackout.js'].map(f => readFileSync(new URL('../../../packages/shared/src/' + f, import.meta.url), 'utf8')).join('\n');
 
 test('scene camera: input is blocked and the camera takes over while Harold runs up or talks, on foot', () => {
-  assert.match(game, /function sceneOn\(\) \{ return !!scenePed && \(sceneMode === 'run' \|\| sceneMode === 'talk'\) && !currentVehicle; \}/);
-  assert.match(game, /const inputBlocked = \(\) => [^\n]*\|\| sceneOn\(\);/);
-  assert.match(game, /sceneMode = A\.m \|\| null;/);
+  assert.match(talk, /function sceneOn\(\) \{ return !!scenePed && \(sceneMode === 'run' \|\| sceneMode === 'talk'\) && !game\.currentVehicle; \}/);
+  assert.match(game, /const inputBlocked = \(\) => [^\n]*\|\| !!cart\.holds\?\.\(\);/); assert.match(story, /holds: \(\) => busy\(\) \|\| talk\.sceneOn\(\)/);
+  assert.match(talk, /sceneMode = A\.m \|\| null;/);
   // the pose: pulled out on the side away from Harold, looking just past you toward him; closer once talking
-  assert.match(game, /const dist=talk\?100:170,ht=talk\?32:58,/);
-  assert.match(game, /for\(const side of\[1,-1,2,-2\]\)\{const t=Math\.atan2\(-hy,-hx\)\+side\*\.61,/);
-  assert.match(game, /sceneCam=sceneOn\(\)\?sceneCamPose\(\):null;\n {2}if\(sceneCam\)return sceneCam;/);
+  assert.match(talk, /const dist=talk\?100:170,ht=talk\?32:58,/);
+  assert.match(talk, /for\(const side of\[1,-1,2,-2\]\)\{const t=Math\.atan2\(-hy,-hx\)\+side\*\.61,/);
+  assert.match(game, /sceneCam=cart\.camera\?\.\(\)\|\|null;[^\n]*\n {2}if\(sceneCam\)return sceneCam;/); assert.match(story, /: talk\.sceneOn\(\) \? talk\.sceneCamPose\(\) : null,/);
   // looked at ahead of first person and the vehicle views
   const cs = game.slice(game.indexOf('function cameraState(){'));
   assert.ok(cs.indexOf('if(sceneCam)') < cs.indexOf("if(cameraMode==='first')"), 'the scene camera comes before first person');

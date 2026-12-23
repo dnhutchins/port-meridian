@@ -3,7 +3,7 @@
 // the shared generator (same seed, same density), builds one town at a time, nearest first, sends
 // back plain data (far-data.js) and lets the town go again.
 import * as W from '@port-meridian/shared/world';
-import { PLACES } from '@port-meridian/shared/blackout-places';
+import { PLACES } from './cartridge-places.js';
 import { farTownData, glowColour } from './far-data.js';
 
 let gen = 0, ready = false, queue = [], busy = false, glowQ = [];

@@ -1,0 +1,135 @@
+// The Blackout, the client's half (v23.2, docs/CARTRIDGE-DESIGN.md): how the story looks, what it says and what it takes from
+// the keys. The other half, its rules, is packages/shared/src/blackout.js. game.js asks for what create() returns at each
+// joint and knows nothing of what is behind it; every part is optional.
+import { BLACKOUT } from '@port-meridian/shared/blackout';
+import * as places from '@port-meridian/shared/blackout-places';
+import { SPEAKERS } from '@port-meridian/shared/dialogue';
+import * as W from '@port-meridian/shared/world';
+import { BLACKOUT_SAVES } from './blackout-saves.js';
+import { createBlackoutHud } from './blackout-hud.js';
+import { createConversation } from './conversation.js';
+import { createPanels } from './panels/host.js';
+import { PANELS } from './panels/index.js';
+import { createFightSites } from './fight-sites.js';
+import { createFightView } from './fight-view.js';
+import { createUnderlayView, UNDER_FOG } from './underlay-view.js';
+import { touchButtons } from './combat-ui.js';
+const { groundZ } = W;
+
+// (v21.33) how each scene's person looks (`ri` seeds the outfit)
+const LOOKS = {
+  harold: { ri: 9171, shirt: '#ff7a1a', pants: '#232a36', skin: '#c9946c', hair: '#b8bcc6' },
+  farad: { ri: 9244, shirt: '#3f9e5a', pants: '#2a2f38', skin: '#8d5a3b', hair: '#1c1612', longHair: true },
+  ohm: { ri: 9310, shirt: '#3d5fa8', pants: '#3a3226', skin: '#d6a47e', hair: '#5a4632', longHair: false },
+  henry: { ri: 9377, shirt: '#b5502e', pants: '#2b2b2b', skin: '#a8714f', hair: '#2a2018', longHair: false },   // (v22.3: Henry had Harold's look)
+  joule: { ri: 9452, shirt: '#d8a21c', pants: '#2e3340', skin: '#e0b48e', hair: '#7a2e1c', longHair: true },
+  baud: { ri: 9533, shirt: '#6b4a9e', pants: '#3b3630', skin: '#b7835e', hair: '#d9d6cf', longHair: false },   // (v22.5) the exchange's old hand
+  hartley: { ri: 9702, shirt: '#8c2f48', pants: '#20242c', skin: '#c08a68', hair: '#c7c2ba', longHair: true },   // (v22.18) went under once
+  shannon: { ri: 9611, shirt: '#2f8f7e', pants: '#1f2430', skin: '#6e4a33', hair: '#141110', longHair: true }   // (v22.8) the city's laid-off network engineer
+};
+
+// the title screen's words, by the element they go in
+const TITLE = {
+  introKicker: 'ZONE 01 // GRID OFFLINE',
+  introText: 'The power is out across Port Meridian, and nobody will say why. Find the municipal relay, bring the city back one circuit at a time, and follow the current to wherever it is going. An endless procedurally generated world of cities, towns and airfields. The same seed always builds the same city: share it and anyone gets yours.',
+  introFeatures: `
+        <div class="feature"><b>⚡ THE BLACKOUT</b>Restore power district by district; each feeder you bring up wakes more of the city.</div>
+        <div class="feature"><b>🏢 WAY INSIDE</b>Walk into almost any building: offices, shops, homes, plants.</div>
+        <div class="feature"><b>🚗 ANY WHEELS</b>Cars, trucks, trains, planes and a helicopter; tow, repair and paint.</div>
+        <div class="feature"><b>🎓 SOCIETY OF WATT</b>A lineman called Harold needs one more Electron. The lease on the lights is short.</div>
+      `
+};
+
+function create(engine) {
+  // what the story's own modules share, on top of the engine's
+  const game = Object.create(engine, Object.getOwnPropertyDescriptors({
+    get cb() { return fights.cb; }, get underView() { return under; }, get cableStrength() { return sites.cableStrength; }, get lessonCabinetNear() { return sites.lessonCabinetNear; },
+    get GUARD_LOOK() { return sites.GUARD_LOOK; }, get FLYERS() { return sites.FLYERS; }, get drawFlyer() { return sites.drawFlyer; }, get drawGuard() { return sites.drawGuard; }
+  }));
+  const { $, sfx, sendAction, worldBox, shade, bSide, sidePanel, T, project } = game;
+  // CONSOLES (v22.12): the panels are apps/client/src/panels, one module each; this wires their host to the page.
+  const panels = createPanels({
+    list: PANELS, overlay: $('consoleOverlay'), title: $('consoleOverlay').querySelector('.consolehead b'), hint: $('consoleSub'), canvas: $('consoleCanvas'), line: $('consoleFeed'),
+    sfx, send: sendAction, pad: () => game.lastInput === 'pad',
+    opened() { game.keys = Object.create(null); game.dragging = false; if (document.pointerLockElement) document.exitPointerLock?.(); }
+  });
+  $('consoleCanvas').addEventListener('pointerdown', e => {
+    const cv = e.currentTarget, r = cv.getBoundingClientRect();
+    panels.tap((e.clientX - r.left) / r.width * cv.width, (e.clientY - r.top) / r.height * cv.height);
+  });
+  $('consoleClose').addEventListener('click', () => panels.close());
+  const sites = createFightSites(game), fights = createFightView(game), under = createUnderlayView(game), hud = createBlackoutHud(game);
+  const talk = createConversation(game, { speakers: SPEAKERS, looks: { ...LOOKS, other: LOOKS.harold } }), { cb } = fights;
+  const panelOpen = () => !!panels.C || !!talk.dlg, busy = () => panelOpen() || cb.on;
+
+  // (v22.20) ANNEX's hall: ribbed steel and no windows, a line of light along its top that is on by day too, one door
+  function drawAnnex(b, C, c, night) {
+    const { w, h, base, top } = b;
+    game.matLevel=4;worldBox(C,0,w,h,base-2,top,b.color,shade(b.color,.7),T.metal,64/40);game.matLevel=0;
+    worldBox(C,0,w+4,h+4,top-6,top+4,shade(b.color,.6));worldBox(C,0,w+3,h+3,base-2,base+7,'#3a3f44');
+    const near2=Math.hypot(C.x-c.x,C.y-c.y)<2600;
+    for(const s of[0,1,2,3]){const sd=bSide(b,s);if(!sd.facing(c))continue;
+      game.emitLevel=night?235:150;sidePanel(sd,24,sd.len-24,top-15,top-12,'#dfe8ff',1.2);game.emitLevel=0;
+      if(near2)for(let u=60;u<sd.len-20;u+=60)sidePanel(sd,u-2.4,u+2.4,base+7,top-18,shade(b.color,.82),1.1);
+      if(s!==b.front)continue;const u=sd.len/2;
+      sidePanel(sd,u-13,u+13,base-2,base+33,'#2b2f33',2);sidePanel(sd,u-10,u+10,base,base+29,'#8b949b',2.6);sidePanel(sd,u-.4,u+.4,base,base+29,'#3a3f44',3);
+      game.emitLevel=night?255:170;sidePanel(sd,u-10,u+10,base+30.4,base+32,'#eef3ff',2.8);game.emitLevel=0;
+    }
+  }
+
+  return {
+    // ---- your body and the keys
+    elsewhere: () => game.me && game.me.under,   // (v22.18) going under
+    panelOpen, busy,                             // a panel or a conversation; those, or a fight: the mouse is let go
+    holds: () => busy() || talk.sceneOn(),       // you don't walk
+    faces: () => talk.sceneOn(),                 // the sim turns you, and the view follows
+    key(code) { if (talk.dlg) talk.dialogKey(code); else if (panels.C) panels.key(code); else return false; return true; },
+    typing(e) { if (!panels.typing || game.paused) return false; e.preventDefault(); panels.type(e); return true; },
+    keyDown: e => cb.on && !game.paused && !game.menuOpen && !panels.C && fights.combatKey(e.code),
+    padPanel(steps, edges) {
+      if (talk.dlg) { talk.dialogPad(steps, edges); return; }
+      for (const d of steps) panels.key('Arrow' + d[0] + d.slice(1).toLowerCase());
+      if (edges.has('A')) panels.key('Space'); else if (edges.has('B')) panels.key('Escape');
+    },
+    padPlay: fights.combatPad,
+    prompts: talk.prompts,
+    buttons() {   // (v22.0) a fight's, on a phone: the tools you carry, the actions, the view
+      if (!cb.on) return null;
+      const P = fights.cbMe(), V = cb.view, B = touchButtons(V && V.opts, P && P.tools);
+      return { key: 'cb|' + B.map(b => b.act).join() + '|' + cb.tool + '|' + (V && V.mine), html: B.map(b => `<button class="tbtn cb${b.tool === cb.tool ? ' live' : ''}" data-cbact="${b.act}">${b.label}</button>`).join('') };
+    },
+    press: fights.combatDo,
+    // ---- from the sim
+    message(m) { if (m.t === 'console') panels.open(m); else if (m.t === 'console-result') panels.result(m); },   // (the conversation is drawn from status.scene)
+    fx(m) {
+      if (m.k === 'under') { sfx.whoosh(); sfx.surge(); }
+      else if (m.k === 'surface') { if (m.thrown) { panels.close(); sfx.smash(.5); } else sfx.whoosh(); }   // (v22.18)
+      else if (m.k === 'zap') { sfx.smash(.5); game.shake = Math.max(game.shake, .35); }   // (v22.3) the live fence
+    },
+    update(dt) { hud.update(dt, () => { talk.updateScene(dt); hud.updateWave(); hud.updateCableHum(dt); fights.updateCombat(dt); }); },
+    // ---- words
+    first: hud.first, line: hud.line, here: hud.here, place: hud.place, closed: hud.closed, journal: hud.journal,
+    objective: hud.objective, marks: hud.marks, markKinds: hud.markKinds,
+    // ---- the picture
+    models: { annex: { draw: drawAnnex, range: 1e9 } },
+    draw(c, night) { talk.drawScenePeople(); sites.drawLessonSites(c, night); if (cb.on) fights.drawCombat(c, night); },
+    camera: () => cb.on && cb.view ? { ...fights.combatCamPose(), follow: 6 } : talk.sceneOn() ? talk.sceneCamPose() : null,   // (v22.0) a fight: raised and tilted over the grid
+    flight: (dt, pose) => talk.flight(dt, pose, !cb.on),
+    board(c) { if (!cb.on || !cb.view) return null; const V = cb.view; return { cut: V.z + 30 - c.z, top: V.z + 60 - c.z, gx: V.ox - c.x, gy: V.oy - c.y, cell: fights.CB_CELL, n: V.n }; },
+    labels() { if (cb.on) fights.drawCombatLabels(); return cb.on; },
+    // (v22.18) the Underlay (underlay-view.js), and a fight in it
+    space: {
+      fog: UNDER_FOG, noMap: 'No map reaches down here.',
+      camera: dt => cb.on && cb.view ? fights.combatCamPose() : under.camera(dt),
+      draw(c, dt) { under.draw(c, dt); if (cb.on) fights.drawCombat(c, 0); },
+      labels() { if (cb.on) fights.drawCombatLabels(); else under.labels(); }
+    },
+    // ---- for window.__pm
+    debug: {
+      get lessons() { return sites.lessonSitesReady(); }, get places() { return places; }, get consoleUI() { return panels.C; }, get scenePed() { return talk.scenePed; },
+      get cb() { return cb.on ? { cursor: { ...cb.cursor }, side: cb.side, tool: cb.tool, mine: !!(cb.view && cb.view.mine), act: a => fights.combatDo(a), screen: (cx, cy) => { const q0 = fights.cbCentre(cx, cy), q = project(q0.x, q0.y, groundZ(q0.x, q0.y), game.activeCamera); return q && { x: q.x, y: q.y }; } } : null; }
+    }
+  };
+}
+
+export default { id: BLACKOUT.id, name: BLACKOUT.name, api: 1, sim: BLACKOUT, saves: BLACKOUT_SAVES, title: TITLE, create };

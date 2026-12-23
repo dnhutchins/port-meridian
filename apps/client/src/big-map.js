@@ -87,11 +87,11 @@ const POI_KIND = {
   dealer: { label: 'CAR DEALERS', icon: '$', col: '#5a9be6' }, diner: { label: 'DINERS', icon: 'D', col: '#e06a52' },
   station: { label: 'STATIONS', icon: 'R', col: '#a77ee0' }, airport: { label: 'AIRPORTS', icon: 'A', col: '#9aa8ae' },
   relay: { label: 'OBJECTIVE', icon: '⚡', col: '#63dfe6' }, pin: { label: 'PIN', icon: '•', col: '#46d2ff' }, interceptor: { label: 'INTERCEPTOR', icon: '✦', col: '#38e8ff' },
-  annex: { label: 'ANNEX', icon: '?', col: '#dfe4ff' }   // (v22.20) once its place is known
+  ...game.cart.markKinds   // the cartridge's own; each may say when it is listed: shown()
 };
 const BM_MIN = .009, BM_MAX = .55;   // (out: the city and its neighbours, ~15 km across; in: a block or two)
 let mapOpen = false, gps = null;
-const bm = { x: 0, y: 0, s: .03, drag: null, sel: null, pois: [], poiAt: -9, cats: { garage: 1, gas: 1, dealer: 1, diner: 1, station: 1, airport: 1, relay: 1, interceptor: 1, annex: 1 }, listAt: -9, lakes: new Map() };
+const bm = { x: 0, y: 0, s: .03, drag: null, sel: null, pois: [], poiAt: -9, cats: { garage: 1, gas: 1, dealer: 1, diner: 1, station: 1, airport: 1, relay: 1, interceptor: 1, ...Object.fromEntries(Object.keys(game.cart.markKinds || {}).map(k => [k, 1])) }, listAt: -9, lakes: new Map() };
 const placeName = (x, y) => W.townAt(x, y) || W.regionName(x, y) || '';
 function gatherPois() {
   const o = viewVeh() || game.me, out = [], seen = new Set(), R = 60000, box = { x: o.x - R, y: o.y - R, w: 2 * R, h: 2 * R };
@@ -101,8 +101,7 @@ function gatherPois() {
   for (const L of W.LOTS) if (L.dealer) add('dealer', 'Car dealer · ' + placeName(L.x, L.y), L.x + L.w / 2, L.y + L.h / 2);
   for (const st of W.stationsNear(box, 0)) add('station', `${st.name} station`, st.x, st.y);
   for (const S of W.settlementsNear(box, 0)) if (S.pads && S.pads.length) { const P = S.pads[0]; add('airport', `${S.name} airport`, P.x + P.w / 2, P.y + P.h / 2); }
-  const X = game.status.campaign && game.status.campaign.annex; if (X) add('annex', 'ANNEX', X.x, X.y);
-  { const T = game.status.campaign && game.status.campaign.target; if (T && !(X && T.x === X.x && T.y === X.y)) add('relay', game.status.campaign.title, T.x, T.y); }   // the current mission's objective
+  for (const m of game.cart.marks?.() || []) add(m.kind, m.name, m.x, m.y);   // the cartridge's: `relay` is the current objective
   for (const v of vehicles) if (v.type === 'interceptor' && !v.hidden) add('interceptor', 'Meridian Interceptor', v.x, v.y);   // (v20.2) the warp-drive test aircraft
   out.sort((a, b) => a.d - b.d);
   return out;
@@ -117,7 +116,7 @@ function lakeCanvas(L) {
 }
 function openBigMap() {
   if (mapOpen || !game.gameStarted) return;
-  if (game.me.under) { game.toast('No map reaches down here.'); return; }   // (v22.18)
+  if (game.elsewhere) { game.toast(game.cart.space.noMap); return; }   // (v22.18)
   mapOpen = true; game.keys = Object.create(null); game.dragging = false;
   const o = viewVeh() || game.me; bm.x = o.x; bm.y = o.y; if (!bm.opened) { bm.s = .016; bm.opened = true; }
   bm.pois = gatherPois(); bm.poiAt = game.elapsed; bigMapEl.classList.remove('hidden');
@@ -200,7 +199,7 @@ function poiAtScreen(sx, sy) { let best = null, bd = 15; for (const P of bm.pois
 const fmtDist = d => d >= 10000 ? `${(d / 10000).toFixed(d >= 100000 ? 0 : 1)} km` : `${Math.round(d / 10 / 10) * 10} m`;
 function renderBmSide(full) {
   const o = viewVeh() || game.me;
-  if (full) $('bmCats').innerHTML = Object.entries(POI_KIND).filter(([k]) => k !== 'pin' && (k !== 'annex' || (game.status.campaign && game.status.campaign.annex))).map(([k, K]) => `<button data-cat="${k}" class="${bm.cats[k] ? 'on' : ''}" style="--c:${K.col}">${K.label}</button>`).join('');
+  if (full) $('bmCats').innerHTML = Object.entries(POI_KIND).filter(([k]) => k !== 'pin' && (!POI_KIND[k].shown || POI_KIND[k].shown())).map(([k, K]) => `<button data-cat="${k}" class="${bm.cats[k] ? 'on' : ''}" style="--c:${K.col}">${K.label}</button>`).join('');
   const P = bm.sel;
   $('bmSel').innerHTML = P ? `<b>${esc(P.name)}</b><small>${POI_KIND[P.kind].label} · ${fmtDist(Math.hypot(P.x - o.x, P.y - o.y))} away</small><div class="row"><button data-act="route">${gps && gps.x === P.x && gps.y === P.y ? 'ROUTE SET' : 'SET GPS ROUTE'}</button><button class="alt" data-act="centre">CENTRE</button>${gps ? '<button class="alt" data-act="clear">CLEAR GPS</button>' : ''}</div>`
     : gps ? `<b>${esc(gps.name)}</b><small>GPS · ${fmtDist(gps.left ?? 0)} to go</small><div class="row"><button class="alt" data-act="clear">CLEAR GPS</button></div>` : '';
