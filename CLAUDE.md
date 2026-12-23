@@ -18,6 +18,7 @@ A browser game in plain JavaScript: a procedurally generated open world (WebGL2)
 | `apps/client/src/game.js` | The client: input, the world's drawing code, and the wiring of the modules below. Still one very large file. |
 | `apps/client/src/panels/`, `packages/shared/src/consoles.js` | The lesson panels, one module each, with their host; and the sim's row for each. How to add one: `docs/NOTES-STORY.md`. |
 | `apps/client/src/fight-sites.js`, `fight-view.js`, `big-map.js`, `hud.js`, `journal.js`, `touch-hud.js` | Split from `game.js` (v22.12): each is made by a function given the shared object `game`. None imports `game.js`. |
+| `packages/shared/src/underlay.js`, `apps/client/src/underlay-view.js` | Chapter 4's space inside the network (v22.18): its shape, walking, watchers and first puzzle; and its picture. |
 | `apps/client/src/gl-renderer.js` | The WebGL2 renderer: shaders, retained meshes, instances, the finishing pass. |
 | `apps/client/src/mesh.js`, `ground-chunks.js`, `far-instances.js`, `tree-instances.js`, `far-worker.js` | Packing recorded polygons into GPU meshes and instance tables. |
 | `apps/client/src/gltf.js`, `vehicle-shapes.js`, `public/models/` | The model reader, the vehicle body profiles, and the generated vehicle models (`dev-tools/make-models.mjs` writes them; never edit a `.glb` by hand without updating `CREDITS.md`). |
@@ -68,11 +69,11 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **No real brands and no copyrighted characters** in names, models or art.
 - **Determinism:** nothing in `packages/shared` may depend on time, random numbers without the seed, or the order chunks are built in. The shared tests enforce this.
 
-## State at v22.17
+## State at v22.18
 
 - Generator 39. No protocol any more (v22.9).
 - The deployed site may run an older version than `main`; it only changes when its images are rebuilt.
-- The story: chapter 1 (*Electricity*) and chapter 2 (*Data & Communications*) are done; chapter 3 (*Systems & Software*, lessons 3.1 v22.8, 3.2 v22.13, 3.3 v22.16) is done. `tapped` (chapter 4, *Hacking & Decking*) is the open stub. See `docs/NOTES-STORY.md`.
+- The story: chapter 1 (*Electricity*) and chapter 2 (*Data & Communications*) are done; chapter 3 (*Systems & Software*, lessons 3.1 v22.8, 3.2 v22.13, 3.3 v22.16) is done. Chapter 4 (*Hacking & Decking*) has lesson 4.1 (v22.18); `key` (lesson 4.2) is the open stub. See `docs/NOTES-STORY.md`.
 - The build is repeatable: `node:22-slim` and `npm ci` from the committed client lockfile; nginx `1.30-alpine` (v22.11).
 - The maintenance cycle (v22.9 to v22.12) is done.
-- **Next: chapter 4's design.** Not discussed yet. Don't start it until v22.17 is merged.
+- **Next: v22.19**, fights under and lesson 4.2, then v22.20, lesson 4.3 and ANNEX (generator 40). Designed and agreed in `docs/DECK-DESIGN.md`. Don't start v22.19 until v22.18 is merged.

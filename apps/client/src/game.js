@@ -15,6 +15,7 @@ import { SPEAKERS } from '@port-meridian/shared/dialogue';
 import { streetName } from '@port-meridian/shared/lessons';
 import { createPanels } from './panels/host.js';
 import { createTouchHud } from './touch-hud.js';
+import { createUnderlayView, UNDER_FOG } from './underlay-view.js';
 import { createJournal } from './journal.js';
 import { createHud } from './hud.js';
 import { createBigMap } from './big-map.js';
@@ -110,7 +111,7 @@ function readInput() {
   return {
     f: clamp((keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0) - touchAxis.y + pad.f, -1, 1),
     s: clamp((keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0) + touchAxis.x + pad.s, -1, 1),
-    h: me && me.inside ? ISO_H : currentVehicle ? currentVehicle.a : footLookYaw,
+    h: me && me.inside && !me.under ? ISO_H : currentVehicle ? currentVehicle.a : footLookYaw,
     turn, run: !!keys.ShiftLeft || pad.run || touchHud.touchRun, hb: !!keys.Space || pad.hb, dn: !!(keys.KeyX || keys.ControlLeft) || pad.dn
   };
 }
@@ -211,6 +212,7 @@ function onFx(m) {
     case 'chime': sfx.chime(m.good !== false); break;
     case 'walkie': sfx.walkie(); break;
     case 'surge': sfx.surge(); break;
+    case 'under': sfx.whoosh(); sfx.surge(); break; case 'surface': if (m.thrown) { panels.close(); sfx.smash(.5); } else sfx.whoosh(); break;   // (v22.18)
     case 'zap': sfx.smash(.5); shake = Math.max(shake, .35); break;   // (v22.3) the live fence
     case 'countdown': countdownT = 3.05; break;
     case 'prop': {
@@ -5671,17 +5673,18 @@ function cameraState(){
   const pitch=clamp((ch*.60-ch*.405)/focal*Math.cos(orbitE)**2+Math.atan2(targetZ-camera.z,d)-orbitRest,-1.5,1.5);
   return{x:camera.x,y:camera.y,z:camera.z,yaw,pitch,roll:0,cos:Math.cos(yaw),sin:Math.sin(yaw)};
 }
-let wasInside=false;
+let wasInside=false,wasUnder=false;
 function updateLook(dt){
   if(viewVeh()||rideCam){lookIdle+=dt;if(lookIdle>1.1&&!riding)lookYaw*=Math.exp(-dt*3.2);
     footLookYaw=angleWrap((rideCam?rideCam.a:viewVeh().a)+lookYaw);}   // (v22.14) getting out, the view stays where it was
   else{
     lookYaw=0;lookIdle+=dt;
     if(sceneOn())footLookYaw=me.a;   // (v22.15) the sim turns you to face them; afterwards the view is behind you
-    if(wasInside&&!me.inside){footLookYaw=me.a;lookIdle=LOOK_HOLD;snapCamera();}   // out of a door: the camera behind you
+    if(me.under){if(!wasUnder){footLookYaw=me.under.a;viewPitch=.06;lookIdle=LOOK_HOLD;}else if(cameraMode==='third'&&!inputBlocked())footLookYaw=followYaw(footLookYaw,me.under.vx,me.under.vy,lookIdle,dt);}   // (v22.18)
+    else if(wasInside&&!me.inside){footLookYaw=me.a;lookIdle=LOOK_HOLD;snapCamera();}   // out of a door: the camera behind you
     else if(cameraMode==='third'&&!me.inside&&!inputBlocked())footLookYaw=followYaw(footLookYaw,me.vx,me.vy,lookIdle,dt);
   }
-  wasInside=!!me.inside;
+  wasInside=!!me.inside;wasUnder=!!me.under;
   const v=viewVeh(),target=(v?1-.17*clamp(Math.abs(v.speed)/TYPES[v.type].max,0,1):1)-fovKick*.12;
   fovScale+=(target-fovScale)*(1-Math.exp(-dt*3));
   shake=Math.max(0,shake-dt*2.2);
@@ -5905,12 +5908,22 @@ function renderInterior(dt) {
 }
 // a quick fade through black going in or out
 function drawFade(dt) {
-  const id = me && me.inside ? me.inside.id : null;
+  const id = me && me.under ? 'under' : me && me.inside ? me.inside.id : null;
   if (id !== ISO.fadeId) { if (ISO.fadeId !== undefined) ISO.fade = 1; ISO.fadeId = id; if (!id) ISO.lastIn = null; }
   if (ISO.fade > 0) { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = `rgba(0,0,0,${Math.min(1, ISO.fade * 1.4).toFixed(3)})`; ctx.fillRect(0, 0, cw, ch); ISO.fade = Math.max(0, ISO.fade - dt / .45); }
 }
+// (v22.18) under: the Underlay's own scene (underlay-view.js). No sky, city or map, a flat light, and the dark closing in far off.
+function renderUnder(dt) {
+  const v = underView.camera(dt), c = { ...v, roll: 0, cos: Math.cos(v.yaw), sin: Math.sin(v.yaw) }, e0 = applyWeather(environment());
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); activeCamera = c; frameFocal = Math.min(cw, ch) * 1.08; frameCenter = ch * .46; fPC = Math.cos(c.pitch); fPS = Math.sin(c.pitch); frameHorizon = frameCenter + Math.tan(c.pitch) * frameFocal; frameBack = 4000; frustumK = 10;
+  env = { ...e0, sunDir: [.29, .43, .855], shadowK: 1, night: 0, dusk: 0, wet: 0, rain: 0, fogLin: 0, fog: UNDER_FOG, fogStart: 500, fogEnd: 2600, light: [1, 1.1, 1.25], top: UNDER_FOG, hor: UNDER_FOG };
+  ctx.fillStyle = `rgb(${UNDER_FOG})`; ctx.fillRect(0, 0, cw, ch);
+  ensureDepthFrame(); setupFrameLighting(); glFrame.combat = null; glFrame.post = { ...glFrame.post, shim: 0, blur: 0, shapeFar: 1e7, near: 1e7, far: 2e7 };
+  GLR.setLayer(1); underView.draw(c, dt); finishDepthFrame(env); underView.labels(); env = e0;
+}
 function render(dt) {
   if (gfxLost) return;
+  if (me && me.under) { renderUnder(dt); drawFade(dt); return; }
   if (me && me.inside && me.inside.I) { renderInterior(dt); drawFade(dt); return; }
   env = applyWeather(environment());
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -6239,7 +6252,7 @@ function pollGamepad(dt) {
   const D = padDrive(ctx, val, ax, !!v && v.type === 'heli');
   pad.f = D.f; pad.s = D.s; pad.run = D.run; pad.hb = D.hb; pad.dn = D.dn; pad.back = D.back;
   const rx = ax(2), ry = ax(3);
-  if (me && me.inside) { if (ry) ISO.zoom = clamp(ISO.zoom * Math.exp(-ry * dt * 1.4), .6, 1.8); }   // the view inside: the right stick zooms
+  if (me && me.inside && !me.under) { if (ry) ISO.zoom = clamp(ISO.zoom * Math.exp(-ry * dt * 1.4), .6, 1.8); }   // the view inside: the right stick zooms
   else if (rx || ry) applyLook(rx * dt * 1100, ry * dt * 700);
   if (pad.back && (viewVeh() || rideCam)) { lookYaw = Math.PI; lookIdle = 0; }   // R3 held: look behind
   else if (pad.backWas) lookIdle = 2;   // let go: the view swings back
@@ -6308,6 +6321,7 @@ const ACTOR_LOOK = {
   henry: { ri: 9377, shirt: '#b5502e', pants: '#2b2b2b', skin: '#a8714f', hair: '#2a2018', longHair: false },   // (v22.3: Henry had Harold's look)
   joule: { ri: 9452, shirt: '#d8a21c', pants: '#2e3340', skin: '#e0b48e', hair: '#7a2e1c', longHair: true },
   baud: { ri: 9533, shirt: '#6b4a9e', pants: '#3b3630', skin: '#b7835e', hair: '#d9d6cf', longHair: false },   // (v22.5) the exchange's old hand
+  hartley: { ri: 9702, shirt: '#8c2f48', pants: '#20242c', skin: '#c08a68', hair: '#c7c2ba', longHair: true },   // (v22.18) went under once
   shannon: { ri: 9611, shirt: '#2f8f7e', pants: '#1f2430', skin: '#6e4a33', hair: '#141110', longHair: true }   // (v22.8) the city's laid-off network engineer
 };
 // (v22.3) the others in a scene (the Society on City Hall's steps), from status.actors after the first
@@ -6440,7 +6454,7 @@ function updateAudio(dt) {
     list.sort((a, b) => a.dist - b.dist);
   }
   sfx.traffic(list.slice(0, 4));
-  sfx.weather(live ? wx.rain : 0, live ? wx.wind * (1 - wx.fog * .5) : 0, !!(v && !riding));
+  sfx.weather(live && !me.under ? wx.rain : 0, live && !me.under ? wx.wind * (1 - wx.fog * .5) : 0, !!(v && !riding));
   radioPlayer.setMuffle(v && !riding ? 0 : 1);
 }
 function startRadio() {
@@ -6759,7 +6773,7 @@ const game = {
   shadeN, fp, inFrustum, prismW, ellipsoidW, worldBox, nowS, drawPerson, at, canvas, ctx, $, esc, localAvatar, toast, bigText, project, padPrompts,
   sendAction, sfx, pressKey, mini, mctx, viewVeh, worldPolyT, sigTime, objectiveTarget, ISO, isAir, towTruck, railNow, updateCableHum, leaseText,
   updateScene, BAIL_HOLD, cameraState, pad, store, touchAxis, promptsChanged, applyLook, fsElement, enterFullscreen, toggleFullscreen, clockString, weatherTag,
-  get me() { return me; },
+  get me() { return me; }, get cameraMode() { return cameraMode; }, get viewPitch() { return viewPitch; },
   get status() { return status; },
   get currentVehicle() { return currentVehicle; },
   get emitLevel() { return emitLevel; }, set emitLevel(v) { emitLevel = v; }, get matLevel() { return matLevel; }, set matLevel(v) { matLevel = v; },
@@ -6828,6 +6842,7 @@ const bigMap = createBigMap(game), {
   mapTiles, mapTilesDirty, bmc, bm, placeName, gatherPois, openBigMap, closeBigMap, bmView, bmToWorld, bmZoom, drawBigMap, poiAtScreen, renderBmSide,
   setGps, clearGps, gpsTick, drawGpsRibbon, drawMinimap
 } = bigMap;
+const underView = createUnderlayView(game);   // (v22.18)
 const hud = createHud(game), {
   textCache, setText, setHTML, updateHUD
 } = hud;

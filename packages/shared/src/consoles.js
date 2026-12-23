@@ -1,12 +1,13 @@
 // Port Meridian — the consoles' answers (v22.12, docs/PANELS-DESIGN.md): one row per panel, pure.
 //
 // near: where you must stand: 'relay' (the municipal relay), 'cabinet' (a lesson's own cabinet), 'rack' (the
-// exchange's carrier rack) 'far-rack' (the next city's) or 'server' (the switching centre's). check(seed, answer, key) → { ok, why }: `why` is what a
+// exchange's carrier rack) 'far-rack' (the next city's), 'server' (the switching centre's) or 'under' (a machine in the Underlay). check(seed, answer, key) → { ok, why }: `why` is what a
 // wrong answer is told. sim.js's consoleSolve does the rest: the place, the mission, the save, the toast and the reply.
 // A row may name the mission it always belongs to (the relay's), and a right answer may carry a `trip` (sim.js's
 // AFTER_TRIP says what follows). A new panel: a row here, a module in apps/client/src/panels, and its mission.
 import { createRelayPuzzle, relayCircuitComplete } from './relayPuzzle.js';
 import { continuityPuzzle, continuityCheck, loadPuzzle, loadCheck, inductionPuzzle, inductionCheck, shortPuzzle, shortCheck, splicePuzzle, spliceCheck, budgetPuzzle, budgetCheck, farSplicePuzzle, farSpliceCheck } from './lessons.js';
+import { handshakePuzzle, handshakeCheck } from './underlay.js';
 import { addressPuzzle, addressCheck, routePuzzle, routeCheck, routeText, ipText, servicePuzzle, serviceCheck } from './systems.js';
 
 const say = (ok, why) => ok ? { ok: true } : { ok: false, why };
@@ -76,9 +77,21 @@ export const CONSOLES = {
         narrow: 'HALF OF IT · One collector is copied and the other isn\'t. Two machines are sending.',
         broad: 'TOO BROAD · Other traffic is copied too. They would see the load.'
       }[r.why]);
+    } },
+  handshake: { near: 'under',   // (v22.18) [machine, port, sequence, acknowledgement]; the sim also asks that you stand at that machine
+    check(seed, a) {
+      const r = handshakeCheck(handshakePuzzle(seed), a);
+      if (!r) return say(false, 'NO CONNECTION · Knock on a port that answers first.');
+      return say(r.ok, {
+        none: 'NO ANSWER · Something drops the knock before the machine hears it. That port is filtered.',
+        rst: 'REFUSED · The machine answers, but nothing listens at that port. It is closed.',
+        seq: 'DROPPED · Your knock used up your number. The next thing you send carries the one after it.',
+        ack: 'DROPPED · You didn\'t say you heard it. Acknowledge the machine\'s own number: the one after it is what you expect next.',
+        city: 'CONNECTED, AND NOWHERE TO GO · It only knows the city\'s old range. Find one that also talks to the corporation.'
+      }[r.why]);
     } }
 };
 // what the carrier rack opens, by the current mission's console
 export const rackLesson = id => !!CONSOLES[id] && CONSOLES[id].near === 'rack';
 // said when you've walked away from it
-export const lostText = id => `CONNECTION LOST · Return to the ${/rack/.test(CONSOLES[id]?.near || '') ? 'carrier rack' : CONSOLES[id]?.near === 'server' ? 'server' : 'cabinet'}.`;
+export const lostText = id => CONSOLES[id]?.near === 'under' ? 'CONNECTION LOST · Stand at the machine you are talking to.' : `CONNECTION LOST · Return to the ${/rack/.test(CONSOLES[id]?.near || '') ? 'carrier rack' : CONSOLES[id]?.near === 'server' ? 'server' : 'cabinet'}.`;

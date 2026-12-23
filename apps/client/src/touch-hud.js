@@ -85,13 +85,13 @@ function updateTouchHUD() {
     touchAxis.x = Math.abs(dx) < .12 ? 0 : dx; touchAxis.y = Math.abs(dy) < .12 ? 0 : dy; knob.style.transform = `translate(${dx * rad * .78}px,${dy * rad * .78}px)`; };
   stick.addEventListener('touchstart', e => { e.preventDefault(); const t = e.changedTouches[0]; stickId = t.identifier; setStick(t); }, { passive: false });
   addEventListener('touchmove', e => {
-    if (pinch && game.me && game.me.inside) { const [a, b] = [...e.touches].filter(t => t.identifier === pinch.a || t.identifier === pinch.b); if (a && b) { const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); ISO.zoom = clamp(pinch.z * d / pinch.d, .6, 1.8); } return; }
+    if (pinch && game.me && game.me.inside && !game.me.under) { const [a, b] = [...e.touches].filter(t => t.identifier === pinch.a || t.identifier === pinch.b); if (a && b) { const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); ISO.zoom = clamp(pinch.z * d / pinch.d, .6, 1.8); } return; }
     for (const t of e.changedTouches) { if (t.identifier === stickId) setStick(t); else if (t.identifier === lookId && game.gameStarted && !game.paused) { applyLook((t.clientX - lx) * 1.5, (t.clientY - ly) * 1.5); lx = t.clientX; ly = t.clientY; } } }, { passive: true });
   const end = e => { for (const t of e.changedTouches) { if (t.identifier === stickId) { stickId = null; touchAxis.x = touchAxis.y = 0; touchRun = false; stick.classList.remove('run'); knob.style.transform = ''; } if (t.identifier === lookId) lookId = null; if (pinch && (t.identifier === pinch.a || t.identifier === pinch.b)) pinch = null; } };
   addEventListener('touchend', end); addEventListener('touchcancel', end);
   canvas.addEventListener('touchstart', e => {
     const t = e.changedTouches[0];
-    if (game.me && game.me.inside) { const cv = [...e.touches].filter(x => x.target === canvas); if (cv.length >= 2) { const [a, b] = cv; pinch = { a: a.identifier, b: b.identifier, d: Math.max(20, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)), z: ISO.zoom }; lookId = null; return; } }   // indoors: pinch to zoom
+    if (game.me && game.me.inside && !game.me.under) { const cv = [...e.touches].filter(x => x.target === canvas); if (cv.length >= 2) { const [a, b] = cv; pinch = { a: a.identifier, b: b.identifier, d: Math.max(20, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)), z: ISO.zoom }; lookId = null; return; } }   // indoors: pinch to zoom
     if (lookId === null) { lookId = t.identifier; lx = t.clientX; ly = t.clientY; } }, { passive: true });
   // the buttons: held while touched, whichever set is up (they are rebuilt as you get in and out)
   const held = new Map();

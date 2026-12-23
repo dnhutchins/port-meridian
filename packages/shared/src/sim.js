@@ -12,6 +12,7 @@ import { serviceState, setFeeder } from './grid.js';
 import { createCampaign, completeMission, campaignSummary, CONSOLE_REACH, MISSIONS, LEASE_DAYS, grantLease, tickLease, expireLease, hasFlag, setFlag, setCallsign, fillText } from './campaign.js';
 import { DIALOGUES, dialogueNode, nodeView } from './dialogue.js';
 import { lessonSites, cableDistance, raidSolid, callsignOptions, nextCity, titleCase, siteOf, farSites } from './lessons.js';
+import { goUnder, stepUnder, tickUnder, underAt, TRACE } from './underlay.js';   // (v22.18)
 import { CONSOLES, rackLesson, lostText } from './consoles.js';   // (v22.12) every panel's place and check
 import { N as FN, CELL as FCELL, HIGH as FHIGH, LOW as FLOW, buildGrid, createFight, current as fightCurrent, playerOf as fightPlayer, act as fightAct, foePlan, canSee as fightSees, cellCentre, cellAt, idx as fIdx, fightView, options as fightOptions, CHARGE_MAX, KINDS as FKINDS } from './combat.js';
 import { PROP_SPEC, PROP_RESPAWN, vehiclePropContacts, vehicleHitProp, footPropContacts, makeKnock, FENCE_SPEC, FENCE_RESPAWN, vehicleFenceContacts, vehicleHitFence, makeFenceBreak } from './props.js';
@@ -266,6 +267,7 @@ export function createSim(opts = {}) {
   function outOfDoor(P) { const I = P.inside?.I; if (!I) return; const k = W.exitOut(I, P.ix, P.iy, 4); if (k >= 0) leaveBuilding(P, k); }
   function processPlayer(P) {
     const hooks = hooksFor(P);
+    if (P.under) { const held = scene && scene.pid === P.id; for (const c of P.cmds) { if (!held) stepUnder(P, c, c.dt); P.ack = c.q; } P.cmds.length = 0; return; }   // (v22.18)
     const led = leads(P);   // (v22.15) in a scene the sim walks and turns you (updateScene), whatever keys arrive
     for (const c of P.cmds) { if (!led) stepPlayer(P, c, c.dt, hooks); P.ack = c.q; }
     P.cmds.length = 0; outOfDoor(P);
@@ -357,6 +359,7 @@ export function createSim(opts = {}) {
   function interact(id) {
     const P = players.get(id); if (!P) return;
     if (fight) return;
+    if (P.under) { underInteract(P); return; }
     if (breachNear(P)) { startFight(P, 'player'); return; }
     if (P.rail) {
       const R = P.rail;
@@ -711,7 +714,7 @@ export function createSim(opts = {}) {
 
   // ---------------------------------------------------------------- tow service
   function callTow(id) {
-    const P = players.get(id); if (!P) return;
+    const P = players.get(id); if (!P || P.under) return;
     if (P.tow) { cancelTow(P, 'Tow cancelled.'); return; }
     const v = P.vehicle || (P.lastVehicle && dist(P, P.lastVehicle) < 150 && !P.lastVehicle.driver ? P.lastVehicle : null);
     if (!v || W.AIR.has(v.type)) { toast(P, 'Stand by — or sit in — the car you want towed, then press C.'); return; }
@@ -857,6 +860,7 @@ export function createSim(opts = {}) {
   }
   function consoleNear(P) {
     if (!P.inside) return null;
+    if (P.under) { const s = underAt(P.under); return s && s.host !== undefined ? 'under' : null; }   // (v22.18)
     const c = relayCabinet();
     if (c && P.inside.id === c.b.id && Math.hypot(P.ix - c.x, P.iy - c.y) <= CONSOLE_REACH) return 'relay';
     const x = exchangeRack();
@@ -874,6 +878,7 @@ export function createSim(opts = {}) {
   function openConsole(P, which = 'relay') {
     if (which === 'rack') {   // (v22.5) the carrier rack: the splice tray, (v22.6) the optics; only while it is the mission's
       const M = MISSIONS[campaign.mission];
+      if (campaign.equipment.includes('deck')) return under(P);   // (v22.18)
       if (!M || !rackLesson(M.console)) return toast(P, M && M.console === 'far-splice' ? `CARRIER RACK · The near end is done. The far end is in ${titleCase(nextCity().name)}.` : campaign.done.includes('route') ? 'CARRIER RACK · The second carrier is traced: from a warehouse in Port Meridian to a name with no address.' : campaign.done.includes('address') ? 'CARRIER RACK · The Society\'s network is addressed. The second carrier blinks away on the pair beside it.' : campaign.done.includes('far-splice') ? 'CARRIER RACK · The link is up. Two carriers on the lit pair, and only one of them is yours.' : campaign.done.includes('budget') ? 'CARRIER RACK · The optic is in and light is going out. Nothing comes back yet.' : campaign.done.includes('splice') ? 'CARRIER RACK · The near end is spliced. Six strands lit to the cut.' : 'CARRIER RACK · Patch panels and a splice tray. Nothing for you here yet.');
       return emit(P.id, { t: 'console', id: M.console, seed: W.worldSeed(), key: M.console });
     }
@@ -891,18 +896,44 @@ export function createSim(opts = {}) {
     if (campaign.done.includes('dark-city')) return toast(P, 'The relay is stable. The emergency circuit is carrying its limited load.');
     emit(P.id, { t: 'console', id: 'relay', seed: W.worldSeed(), key: relayBuilding().id });
   }
+  // (v22.18) the Underlay: you go under at the carrier rack, the world stands still, and you come back up beside it
+  const through = () => hasFlag(campaign, 'handshaken');
+  function under(P) {
+    P.under = goUnder(W.worldSeed(), { through: through() }); P.cmds.length = 0; P.vx = P.vy = P.ivx = P.ivy = 0;
+    emit(P.id, { t: 'fx', k: 'under' });
+    if (!hasFlag(campaign, 'been-under')) { setFlag(campaign, 'been-under'); saveCampaign(); scene = { id: 'hartley-under', pid: P.id, node: null, t: 0, radio: true }; enterNode(DIALOGUES['hartley-under'].start); }
+    else toast(P, 'THE UNDERLAY · The way up is where you came down.');
+  }
+  function surface(P, thrown) {
+    P.under = null; P.cmds.length = 0; emit(P.id, { t: 'fx', k: 'surface', thrown: !!thrown });
+    if (thrown) chime(P, false);
+    toast(P, thrown ? 'TRACED · They had all of you for a moment, and threw it out. You are back at the rack.' : 'You come up beside the rack. The clock on it hasn\'t moved.');
+  }
+  function underInteract(P) {
+    const B = P.under, s = underAt(B);
+    if (s === 'up') return surface(P);
+    if (!s) return toast(P, 'Nothing here but strands. The way up is where you came down.');
+    if (s.host === undefined) return toast(P, s.text);
+    if (MISSIONS[campaign.mission]?.console !== 'handshake') return toast(P, through() ? `${s.name} · The line you opened through the old range is still up.` : `${s.name} · It hums.`);
+    B.busy = true; B.vx = B.vy = 0; emit(P.id, { t: 'console', id: 'handshake', seed: W.worldSeed(), key: s.host });
+  }
   // the one place an answer is judged: the consoles' own checks are the table in consoles.js (v22.12)
   function consoleSolve(id, which, rot) {
     const P = players.get(id); if (!P) return false;
     const R = Object.hasOwn(CONSOLES, which) ? CONSOLES[which] : null, reply = m => { emit(P.id, { t: 'console-result', ...m }); return m.ok; };
-    const here = R && (R.near === 'cabinet' ? lessonConsoleNear(P) === which : consoleNear(P) === R.near);
+    const at = P.under && underAt(P.under), stands = !R || R.near !== 'under' || (at && Array.isArray(rot) && at.host === rot[0]);   // (v22.18) at the machine the answer is for
+    const here = R && stands && (R.near === 'cabinet' ? lessonConsoleNear(P) === which : consoleNear(P) === R.near);
     if (!here || !(R.mission || MISSIONS[campaign.mission]?.console === which)) return reply({ ok: false, text: lostText(which) });
     if (R.mission && campaign.done.includes(R.mission)) return reply({ ok: true });
     const r = R.check(W.worldSeed(), rot, which === 'relay' ? relayBuilding().id : which);
-    if (!r.ok) return reply({ ok: false, text: r.why });
+    if (!r.ok) {
+      if (P.under && (P.under.trace += TRACE.wrong) >= 100) { reply({ ok: false, text: r.why }); surface(P, true); return false; }   // (v22.18) a wrong answer is heard
+      return reply({ ok: false, text: r.why });
+    }
     const text = completeMission(campaign, R.mission || campaign.mission);
     if (r.trip) { AFTER_TRIP[r.trip](P, r, reply); return true; }
     if (text) { saveCampaign(); toast(P, text); chime(P); }
+    if (P.under) for (const L of P.under.U.links) L.open = true;   // (v22.18) the way through
     return reply({ ok: true });
   }
   // (v22.3) the civic breaker went too: City Hall goes dark, the fence with it, and the guards know you're here
@@ -962,7 +993,7 @@ export function createSim(opts = {}) {
     if (M.console === 'relay') return relayTarget();
     if (M.console === 'far-splice') { const F = farSites(); return F ? { x: F.farex.x, y: F.farex.y, buildingId: F.farex.buildingId } : null; }   // (v22.7)
     if (M.console === 'service') { const q = lessonSites().switch; return q ? { x: Math.round(q.x), y: Math.round(q.y), buildingId: q.buildingId } : null; }   // (v22.16)
-    if (rackLesson(M.console)) { const b = W.exchangeSite(); if (!b) return null; const p = W.doorPost(b); return { x: Math.round(p.x), y: Math.round(p.y), buildingId: b.id }; }   // (v22.5)
+    if (rackLesson(M.console) || CONSOLES[M.console]?.near === 'under') { const b = W.exchangeSite(); if (!b) return null; const p = W.doorPost(b); return { x: Math.round(p.x), y: Math.round(p.y), buildingId: b.id }; }   // (v22.5)
     const S = lessonSites(), at = q => q ? { x: Math.round(q.x), y: Math.round(q.y) } : null;
     if (M.meet) return at(M.meetAt ? siteOf(M.meetAt) && siteOf(M.meetAt).meet : S[M.meet]);   // (v22.2) meetAt: somewhere else than their door
     if (M.console === 'continuity') return hasFlag(campaign, 'fence') ? null : at(S.substation && S.substation.gate);   // past the fence, the cable is the guide
@@ -1321,6 +1352,7 @@ export function createSim(opts = {}) {
   // (v22.9) T skips an hour (it was a vote online); the night holds until the power comes back
   function skipHour(id) {
     const P = players.get(id); if (!P) return;
+    if (P.under) return toast(P, 'There is no clock down here.');
     if (clockHeld()) return toast(P, 'The night holds. Nothing moves the clock until the power comes back.');
     clock += 60; toast(P, 'Time skipped one hour.');
   }
@@ -1331,6 +1363,11 @@ export function createSim(opts = {}) {
   let tiltTick = 0;
   function tick(dt) {
     if (fight) { elapsed += dt; updateFight(dt); return; }   // (v22.0) a fight freezes the world: only its turns run
+    for (const P of players.values()) if (P.under) {   // (v22.18) nor does it while you are under
+      elapsed += dt; processPlayer(P); if (!P.under || (scene && scene.pid === P.id)) return;
+      if (tickUnder(P.under, dt)) surface(P, true);
+      return;
+    }
     elapsed += dt; if (!clockHeld()) clock += dt * CLOCK_RATE;
     weather = currentWeather(); setWetness(weather.wet);
     for (const P of players.values()) { processPlayer(P); if (P.rail) updateRail(P); }
@@ -1376,6 +1413,7 @@ export function createSim(opts = {}) {
     { const M = MISSIONS[campaign.mission]; if (M && M.console === 'continuity' && hasFlag(campaign, 'fence')) st.campaign.cable = Math.round(Math.min(9999, cableDistance(P.x, P.y))); }
     if (wave) st.campaign.wave = { x: wave.x, y: wave.y, age: +wave.age.toFixed(2), speed: WAVE_SPEED, time: WAVE_TIME };
     if (actor) st.actors = [{ id: actor.id, x: Math.round(actor.x), y: Math.round(actor.y), a: +actor.a.toFixed(3), sp: Math.round(actor.sp), m: actor.mode }, ...(crowd || []).map(c => ({ id: c.id, x: Math.round(c.x), y: Math.round(c.y), a: +c.a.toFixed(3), sp: 0, m: 'crowd' }))];
+    if (P.under) { const B = P.under, s = underAt(B); st.under = { trace: Math.round(B.trace), seen: B.seen, on: B.U.mats.find(m => m.id === B.on)?.name || 'A BUNDLE', at: s === 'up' ? 'up' : s ? s.name : null, open: !!s && s.host !== undefined && MISSIONS[campaign.mission]?.console === 'handshake' }; }   // (v22.18)
     if (scene && scene.node && scene.pid === id) st.scene = nodeView(scene.id, scene.node, lessonFill());
     if (fight && fight.pid === id) {   // (v22.0) the fight as the player may know it, and whether it is waiting on them
       const F = fight.F, f = fightCurrent(F), me = fightPlayer(F);

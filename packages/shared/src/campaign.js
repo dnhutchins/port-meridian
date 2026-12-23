@@ -361,11 +361,37 @@ export const MISSIONS = {
     done: { toast: 'CHAPTER 3 COMPLETE · The plant never stopped. Almost all of it goes to ANNEX.' },
     next: 'tapped'
   },
-  // Nothing in the world completes it yet: chapter 4 is not designed.
+  // (v22.18) chapter 4 and lesson 4.1, Handshake: Hartley at the exchange with the deck; under at the carrier rack, across
+  // the city's old range; one connection opened by hand at the machine that is a way through; the call about the gate
   'tapped': {
-    chapter: 4, title: 'CHAPTER 4 · HACKING & DECKING',
-    brief: 'The plant is running and nearly all of its power goes to ANNEX, a name with no address and no place on any map. The only way there is along the wire. Harold and Shannon are building something to go in with.',
-    hint: 'The city is yours for now. Harold will be in touch.',
+    chapter: 4, title: 'LESSON 4.1 · HANDSHAKE',
+    brief: 'ANNEX has no address and no place on any map. The only way there is along the wire, and Shannon has built something to go in with. Hartley, who went in once and stopped, is waiting outside the telephone exchange, {exchange}.',
+    hint: 'Go to the telephone exchange at {exchange} and talk to Hartley.',
+    scene: 'hartley-deck', meet: 'hartley', meetAt: 'exchange',
+    done: { grant: { equipment: ['deck'], relationships: ['hartley'] }, toast: 'THE DECK · Plug it in at the carrier rack in the exchange. They call it going under.' },
+    next: 'under'
+  },
+  'under': {
+    chapter: 4, title: 'LESSON 4.1 · HANDSHAKE',
+    brief: 'Go under at the carrier rack and cross to the city\'s old range. One of its six machines still talks to the corporation and still answers. Find it, and open a connection by hand: send your number, take theirs, answer with the next of each. Stay out of the watchers\' light.',
+    hint: 'The carrier rack in the telephone exchange at {exchange}: plug in the deck.',
+    console: 'handshake',
+    done: { flags: ['handshaken'], toast: 'CONNECTED · The bundle to the corporation\'s edge is lit. Look if you like, then come up: Hartley will call.' },
+    next: 'handshake-done'
+  },
+  'handshake-done': {
+    chapter: 4, title: 'LESSON 4.1 · HANDSHAKE',
+    brief: 'There is a way onto the corporation\'s side now, and a gate at the end of it. Hartley knows that gate.',
+    hint: 'Come up from the rack and step outside. Hartley will call.',
+    scene: 'hartley-call-gate', call: 6,
+    done: { toast: 'THE GATE · It wants a name and a password. Hartley is looking for one.' },
+    next: 'key'
+  },
+  // Nothing in the world completes it yet: lesson 4.2 comes next.
+  'key': {
+    chapter: 4, title: 'LESSON 4.2 · KEY',
+    brief: 'The gate at the corporation\'s edge wants a login. Hartley thinks the old machine you came through may still have a list of them.',
+    hint: 'Hartley will be in touch. You can go under at the carrier rack whenever you like.',
     open: true
   }
 };

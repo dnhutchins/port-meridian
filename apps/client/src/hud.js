@@ -22,6 +22,8 @@ function objectiveHTML() {
       : `<b>TICKET · ${esc(R.toName)}</b>&nbsp;&nbsp; Platform ${R.plat} · ${R.standing ? `train in, leaves in ${game.mmss(R.dep - t)}` : `train in ${game.mmss(Math.max(0, R.arrives - t))}, leaves in ${game.mmss(R.dep - t)}`} · J: ticket menu`;
     if (R.phase === 'aboard') return `<b>${esc(R.name)}</b>&nbsp;&nbsp; To ${esc(R.toName)} · doors close in ${game.mmss(R.dep - t)} · J: skip`;
     return `<b>${esc(R.name)}</b>&nbsp;&nbsp; To ${esc(R.toName)} · ${rc && rc.run ? Math.round(rc.run.v * KMH_PER_WORLD_SPEED) : 0} km/h · arrives in ${game.mmss(R.arr - t)} · J: skip`; }
+  if (s.under) { const n = Math.round(s.under.trace / 10);   // (v22.18)
+    return `<b>${esc(s.under.on)}</b>&nbsp;&nbsp; TRACE <span class="cablebar${n > 5 ? ' warn' : ''}">${'▮'.repeat(n)}${'▯'.repeat(10 - n)}</span> · ${s.under.seen ? '<span class="warn">THEY SEE YOU</span> · get behind a machine' : s.campaign.mission === 'under' ? 'find the old machine that also talks to the corporation' : s.campaign.mission === 'handshake-done' ? 'the way up is where you came down' : 'look around'}`; }
   const noTransit = s.campaign && s.campaign.grid.services.transit !== 'online';
   if (s.station && !game.currentVehicle) return noTransit ? `<b>TICKET MACHINE · NO POWER</b>&nbsp;&nbsp; The transit feeder is dead. Trains won’t run until it’s restored.` : `<b>TICKET MACHINE · ${esc(s.station.name)}</b>&nbsp;&nbsp; E: buy a ticket to ${s.station.to.map(o => esc(o.name)).join(', ') || '—'}`;
   if (s.platform && !game.currentVehicle && noTransit) return `<b>PLATFORM ${s.platform.plat} · NO POWER</b>&nbsp;&nbsp; The transit feeder is dead.`;
@@ -56,15 +58,17 @@ function objectiveHTML() {
   return '<b>FREE ROAM</b>&nbsp;&nbsp; <span class="kbonly">Grab a car (E) · J opens the journal · Q drops a map pin</span><span class="padonly">Grab a car (Y) · ▲ opens the journal · RB drops a map pin</span><span class="touchonly">Grab a car (USE) · JOURNAL and PIN are in the drawer</span>';   // (v22.9: the chat panel's welcome line, which told a phone where the journal is, is gone)
 }
 // (v22.5) a new chapter's title card, once, when the story moves into it
-let seenChapter = 0;
+let seenChapter = 0, isUnder = false;
 function updateHUD(dt) {
   { const C = game.status.campaign; if (C && C.chapter) { if (seenChapter && C.chapter > seenChapter) bigText(`CHAPTER ${C.chapter} · ${C.chapterName}`, '', 4); seenChapter = C.chapter; } }
   const t = viewVeh() || game.me, district = districtAt(t.x, t.y);
   setText('districtName', district); setText('mapDistrict', district); { const q = viewVeh() || game.me, e = W.edgeDistance(q.x, q.y); setText('townName', e < W.EDGE_WARN ? `EDGE OF THE REGION · ${Math.max(0, Math.round(e * WORLD_TO_METERS / 1000))} KM` : W.townAt(q.x, q.y)); }
+  if (!!game.status.under !== isUnder) { isUnder = !isUnder; document.body.classList.toggle('under', isUnder); }   // (style.css hides the radar)
+  if (game.status.under) { setText('districtName', 'THE UNDERLAY'); setText('townName', game.status.under.on); }   // (v22.18)
   // (v22.12: from v22.4 to v22.11 these sat behind a comment on the line above, and the page kept its first 14:32, CLEAR and $0)
   const clock = clockString(), cash = `$${(game.status.cash || 0).toLocaleString()}`;
   setText('clock', clock); setText('mClock', clock); setText('weatherTag', weatherTag()); setText('cash', cash); setText('mCash', cash);
-  const v = viewVeh(), rn = !v && game.status.rail && game.status.rail.phase !== 'ticket' ? railNow() : null, speed = v ? Math.round(Math.abs(v.speed) * KMH_PER_WORLD_SPEED) : rn ? Math.round((rn.run ? Math.abs(rn.run.v) : 0) * KMH_PER_WORLD_SPEED) : Math.round(Math.hypot(game.me.vx, game.me.vy) * KMH_PER_WORLD_SPEED);
+  const v = viewVeh(), rn = !v && game.status.rail && game.status.rail.phase !== 'ticket' ? railNow() : null, speed = v ? Math.round(Math.abs(v.speed) * KMH_PER_WORLD_SPEED) : rn ? Math.round((rn.run ? Math.abs(rn.run.v) : 0) * KMH_PER_WORLD_SPEED) : Math.round(Math.hypot((game.me.under || game.me).vx, (game.me.under || game.me).vy) * KMH_PER_WORLD_SPEED);
   setHTML('speedReadout', `${speed}<small>KM/H</small>`);
   const max = v ? TYPES[v.type].max * KMH_PER_WORLD_SPEED : rn ? W.RAIL.vmax * KMH_PER_WORLD_SPEED : 20;
   $('speedMeter').style.width = `${clamp(speed / max * 100, 0, 100).toFixed(1)}%`;
@@ -75,9 +79,11 @@ function updateHUD(dt) {
     setText('vehName', (v.owner === game.me.id || v.owned && game.status.owned === v.id ? '★ ' : '') + W.specOf(v).label.toUpperCase());
     const bar = game.eHold ? '▮'.repeat(Math.ceil(game.eHold.t / BAIL_HOLD * 6)).padEnd(6, '▯') : '';
     setText('vehSub', game.eHold ? `HOLD E · BAILING OUT ${bar}` : v.air ? `AIRBORNE · ${(v.airT || 0).toFixed(1)}s` : (v.type === 'interceptor' ? (planeHeight(v) < W.AIR_SPEC.interceptor.low.h ? 'WARP FIELD FURLED · BELOW 200M' : 'WARP FIELD OPEN') : W.specOf(v).class) + (isAir(v.type) ? ` · ALT ${Math.round(v.alt * WORLD_TO_METERS)}M` + (W.WINGS.has(v.type) ? ` · THR ${Math.round((v.thr || 0) * 100)}%` : '') : ` · ENGINE ${Math.round(clamp(1 - v.damage, 0, 1) * 100)}% · BODY ${Math.round(clamp(1 - (v.body || 0), 0, 1) * 100)}%`));
+  } else if (game.status.under) {   // (v22.18)
+    const u = game.status.under; setText('vehName', u.at === 'up' ? 'THE WAY UP' : u.at || 'THE UNDERLAY'); setText('vehSub', u.at === 'up' ? 'E · COME UP' : u.open ? 'E · LISTEN TO ITS PORTS' : u.at ? 'E · LOOK' : 'WASD TO WALK');
   } else if (game.me.inside && game.me.inside.I) {   // (v20.0) inside: what's here, and what E does
     const I = game.me.inside.I, out = W.atExit(I, game.me.ix, game.me.iy), cab = I.utilityCloset && Math.hypot(game.me.ix - I.utilityCloset.interaction.x, game.me.iy - I.utilityCloset.interaction.y) <= CONSOLE_REACH;
-    setText('vehName', I.utilityCloset && I.utilityCloset.carrier ? 'EXCHANGE' : I.utilityCloset && I.utilityCloset.server ? 'SWITCHING CENTRE' : I.label); setText('vehSub', cab ? (I.utilityCloset.server ? (game.status.campaign && game.status.campaign.mission === 'service' ? 'E · OPEN THE SERVER' : 'THE SERVER') : I.utilityCloset.carrier ? (game.status.campaign && game.status.campaign.mission === 'splice' ? 'E · OPEN THE SPLICE TRAY' : game.status.campaign && game.status.campaign.mission === 'budget' ? 'E · OPEN THE OPTICS' : game.status.campaign && ['address', 'route'].includes(game.status.campaign.mission) ? 'E · OPEN THE TERMINAL' : game.status.campaign && game.status.campaign.mission === 'far-splice' && game.status.campaign.target && game.me.inside.id === game.status.campaign.target.buildingId ? 'E · OPEN THE FAR END' : 'THE CARRIER RACK') : game.status.campaign && game.status.campaign.done.includes('dark-city') ? 'THE RELAY IS STABLE' : 'E · ACCESS THE MUNICIPAL RELAY') : out ? 'E OR WALK OUT · LEAVE' : 'WASD TO WALK · OUT BY THE DOOR');
+    setText('vehName', I.utilityCloset && I.utilityCloset.carrier ? 'EXCHANGE' : I.utilityCloset && I.utilityCloset.server ? 'SWITCHING CENTRE' : I.label); setText('vehSub', cab && I.utilityCloset.carrier && game.status.campaign && game.status.campaign.equipment.includes('deck') && !(game.status.campaign.mission === 'far-splice') ? 'E · GO UNDER' : cab ? (I.utilityCloset.server ? (game.status.campaign && game.status.campaign.mission === 'service' ? 'E · OPEN THE SERVER' : 'THE SERVER') : I.utilityCloset.carrier ? (game.status.campaign && game.status.campaign.mission === 'splice' ? 'E · OPEN THE SPLICE TRAY' : game.status.campaign && game.status.campaign.mission === 'budget' ? 'E · OPEN THE OPTICS' : game.status.campaign && ['address', 'route'].includes(game.status.campaign.mission) ? 'E · OPEN THE TERMINAL' : game.status.campaign && game.status.campaign.mission === 'far-splice' && game.status.campaign.target && game.me.inside.id === game.status.campaign.target.buildingId ? 'E · OPEN THE FAR END' : 'THE CARRIER RACK') : game.status.campaign && game.status.campaign.done.includes('dark-city') ? 'THE RELAY IS STABLE' : 'E · ACCESS THE MUNICIPAL RELAY') : out ? 'E OR WALK OUT · LEAVE' : 'WASD TO WALK · OUT BY THE DOOR');
   } else {
     const n = nearbyVehicle();
     const hit = !n || Math.hypot(n.x - game.me.x, n.y - game.me.y) > 30 ? W.doorAtPoint(game.me.x, game.me.y, 16, game.me.z) : null, door = hit && hit.b, dk = hit && W.doorKind(hit.b, hit.door);

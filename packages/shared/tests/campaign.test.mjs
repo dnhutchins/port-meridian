@@ -46,7 +46,7 @@ test('campaign: finishing the relay mission grants and changes exactly what it s
   assert.deepEqual(c.access, ['municipal-network']); assert.deepEqual(c.equipment, ['commlink']);
   assert.equal(c.mission, 'meet-harold'); assert.deepEqual(c.done, ['dark-city']);
   assert.equal(completeMission(c, 'dark-city'), null, 'and not twice');
-  assert.equal(MISSIONS.tapped.open, true, '(v22.16) the story ends on an open stub after chapter 3'); for (const k of ['route-done', 'lessons-done', 'load-done', 'induction-done', 'short-done', 'splice-done', 'budget-done', 'link-up', 'link-done', 'address-done', 'traced']) assert.ok(!MISSIONS[k].open, k);
+  assert.equal(MISSIONS.key.open, true, '(v22.18) the story ends on an open stub after lesson 4.1'); for (const k of ['tapped', 'under', 'handshake-done', 'route-done', 'lessons-done', 'load-done', 'induction-done', 'short-done', 'splice-done', 'budget-done', 'link-up', 'link-done', 'address-done', 'traced']) assert.ok(!MISSIONS[k].open, k);
   // every mission's next exists, and only the last is open
   for (const [k, M] of Object.entries(MISSIONS)) { if (M.next) assert.ok(MISSIONS[M.next], `${k} → ${M.next}`); else assert.ok(M.open, `${k} ends the chain`); }
 });

@@ -23,6 +23,8 @@ export const SPEAKERS = {
   'baud-radio': { name: 'BAUD', tag: 'ON THE COMMLINK', glyph: '≈', color: '#c58cff' },   // (v22.6)
   shannon: { name: 'SHANNON', tag: 'ELECTRON', glyph: 'S', color: '#5ce0c6' },   // (v22.8) chapter 3's teacher
   'shannon-radio': { name: 'SHANNON', tag: 'ON THE COMMLINK', glyph: '≈', color: '#5ce0c6' },
+  hartley: { name: 'HARTLEY', tag: 'ELECTRON', glyph: 'H', color: '#ff7a9c' },   // (v22.18) chapter 4's guide
+  'hartley-radio': { name: 'HARTLEY', tag: 'ON THE COMMLINK', glyph: '≈', color: '#ff7a9c' },
   sys: { name: '', tag: '', glyph: '', color: '#7f8db8' }
 };
 
@@ -432,6 +434,60 @@ export const DIALOGUES = {
       h2: { who: 'harold-radio', text: 'Then a map won\'t find it. We\'ve followed the current, and we\'ve followed the light. There\'s one road left that goes there, and it\'s the one that copy is running on.', next: 's3' },
       s3: { who: 'shannon-radio', text: 'He means going in. Along the wire. I know how to build something that could do it. I don\'t know what it does to the person using it.', next: 'h3' },
       h3: { who: 'harold-radio', text: 'Nobody has to answer that tonight. You did well, {callsign}. Go and look at some lights.' }
+    }
+  },
+  // (v22.18) chapter 4, lesson 4.1
+  'hartley-deck': {
+    start: 's0',
+    nodes: {
+      s0: { who: 'hartley', text: 'You\'re {callsign}. I\'m Hartley. Harold says you\'re the one who\'s going in. I told him he should have asked me first, so I could say no.', next: 's1' },
+      s1: {
+        who: 'hartley', text: 'This is the deck. Shannon built it. I told them which parts hurt.',
+        choices: [
+          { t: 'You\'ve been in there?', next: 's2' },
+          { t: 'What does it do?', next: 's3' }
+        ]
+      },
+      s2: { who: 'hartley', text: 'Once, for the corporation, before it was the corporation. Four minutes. I came up and handed in my badge. Don\'t ask me what I saw. I\'m still not sure it was there.', next: 's3' },
+      s3: { who: 'hartley', text: 'It plugs into the carrier rack. Your body stays on the chair. The rest of you goes down to the strands themselves, under all the names and pages people see. We call it the Underlay. Going in is going under.', next: 's4' },
+      s4: { who: 'hartley', text: 'You\'ll know some of it. Every site you gave an address to is a place down there. Amber is ours. Blue is the city\'s old range: six machines nobody ever switched off. Red is theirs.', next: 's5' },
+      s5: { who: 'hartley', text: 'One of those six still talks to both sides. Knock on a machine\'s ports and listen. If it answers, the port is open. If it refuses, it\'s closed: nobody home. If you hear nothing at all, something is eating your knock. That\'s a filter.', next: 's6' },
+      s6: {
+        who: 'hartley', text: 'When one answers, you open the connection by hand. Three packets. You send a number. It answers with a number of its own, and yours plus one, to prove it heard you.',
+        choices: [
+          { t: 'And the third?', next: 's7' },
+          { t: 'Why plus one?', next: 's8' }
+        ]
+      },
+      s7: { who: 'hartley', text: 'You prove you heard it. Your next number, and its number plus one. Get that right and the line is yours. Get it wrong and it forgets you, loudly.', next: 's9' },
+      s8: { who: 'hartley', text: 'Because it means "I have everything up to here, send me the next one." So the third packet is your next number, and its number plus one. Get it wrong and it forgets you, loudly.', next: 's9' },
+      s9: { who: 'hartley', text: 'Watchers walk the blue. Keep out of their light: put a machine between you and them. If they get a full trace on you, you\'re thrown out. It\'s like being woken with a bucket. You lose nothing but your place.', next: 's10' },
+      s10: { who: 'hartley', text: 'To come up, go back to where you came down. The rack\'s in the back room. I\'ll be on the line. I\'m not going any nearer than that.' }
+    }
+  },
+  // the first time under: nothing moves while they talk
+  'hartley-under': {
+    start: 's0', radio: true,
+    nodes: {
+      s0: { who: 'hartley-radio', text: 'Breathe. That\'s your idea of breathing, but do it anyway. You\'re standing in the exchange. Same place, other side.', next: 's1' },
+      s1: { who: 'hartley-radio', text: 'The bundles are links. You can walk on them. The blue one goes to the city\'s old range. The column beside you is the way up.', next: 's2' },
+      s2: { who: 'hartley-radio', text: 'A lit plate on a machine is a port that answers. Get close and look at who it talks to.' }
+    }
+  },
+  'hartley-call-gate': {
+    start: 's0', radio: true,
+    nodes: {
+      s0: { who: 'hartley-radio', text: 'You\'re up. Count your fingers. Good. How long do you think you were down there?', next: 's1' },
+      s1: {
+        who: 'hartley-radio', text: 'It was no time at all. The clock on the rack hasn\'t moved. That\'s the part I never got used to.',
+        choices: [
+          { t: 'There\'s a gate at the red edge.', next: 's2' },
+          { t: 'What\'s past the red?', next: 's2' }
+        ]
+      },
+      s2: { who: 'hartley-radio', text: 'The gate. It wants a name and a password, and it only lets you be wrong so many times. I had a name once. They\'ll have burned it.', next: 's3' },
+      s3: { who: 'hartley-radio', text: 'But that old machine you came through is from before all this. Machines like that keep copies of things, and nobody remembers to tell them to stop. Let me think about what it might still have.', next: 'h0' },
+      h0: { who: 'harold-radio', text: 'I\'ve known Hartley eleven years and never heard them talk about it this long. You did that. Get some rest, {callsign}.' }
     }
   }
 };
