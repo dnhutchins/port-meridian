@@ -629,6 +629,47 @@ export const DIALOGUES = {
       s4: { who: 'pascal-radio', text: 'I can hear the pumps through you. That\'s where it comes from, the up and down. It\'s the cooling. Something in there keeps correcting it, and keeps getting it wrong.', next: 's5' },
       s5: { who: 'pascal-radio', text: 'Look round, touch nothing, and come out when you like. I want to think about that sound.' }
     }
+  },
+  // (v23.8) lesson 5.2
+  'pascal-call-loop': {
+    start: 's0', radio: true,
+    nodes: {
+      s0: { who: 'pascal-radio', text: 'I\'ve got it. That sound. It\'s hunting.', next: 's1' },
+      s1: {
+        who: 'pascal-radio', text: 'You\'re under a shower and it\'s cold. You turn it up. Nothing comes, so you turn it up more. Then it all comes at once and you\'re scalded, and you turn it right down. Up and down, all morning.',
+        choices: [
+          { t: 'So it\'s reacting too hard?', next: 's2' },
+          { t: 'So it\'s reacting too late?', next: 's2' }
+        ]
+      },
+      s2: { who: 'pascal-radio', text: 'One or the other. Or both, they look alike. There\'s a box on that floor that reads a gauge, compares it with where it should be, and turns a valve. Then it does it again. Measure, compare, act. That\'s called feedback, and everything that runs by itself has it somewhere.', next: 's3' },
+      s3: { who: 'pascal-radio', text: 'You know whose name the Society has? Watt put two iron balls on a spinning rod. Engine too fast, they fly out and close the steam. Too slow, they drop and open it. It had no brain at all, and it held an engine steady for fifty years.', next: 's4' },
+      s4: {
+        who: 'pascal-radio', text: 'Four things to set. Read a gauge that\'s near the trouble. Turn the valve the way that helps. Don\'t shove. And give it a little memory, or it\'ll stop near the mark and call that good enough.',
+        choices: [
+          { t: 'Why help it at all?', next: 's5' },
+          { t: 'I\'m going in.', next: 's6' }
+        ]
+      },
+      s5: { who: 'pascal-radio', text: 'Because one day we\'ll want to stop it, and you don\'t stop a thing that\'s swinging. You steady it first. Then you can put a hand on it.', next: 's6' },
+      s6: { who: 'pascal-radio', text: 'Wait. There\'s something moving in there now. Not you. Small ones up high, and one on the ground, slow. If the slow one is what I think it is, it mends the others. Stop it first, or you\'ll be there all night.' }
+    }
+  },
+  'pascal-call-steady': {
+    start: 's0', radio: true,
+    nodes: {
+      s0: { who: 'pascal-radio', text: '...Do you hear that?', next: 's1' },
+      s1: {
+        who: 'pascal-radio', text: 'No. That\'s right. You don\'t. Two days and two nights of it, and now it\'s one note. I could sleep.',
+        choices: [
+          { t: 'It was reading the wrong gauge.', next: 's2' },
+          { t: 'It only needed a little memory.', next: 's2' }
+        ]
+      },
+      s2: { who: 'pascal-radio', text: 'It could have had that right on the first day. Somebody only had to stand there and look. So nobody ever stood there.', next: 's3' },
+      s3: { who: 'pascal-radio', text: 'Here\'s what bothers me. The cooling is a small loop. One gauge, one valve. The big ones in there are doing the same thing. Up and down, all together. I can feel it in the van\'s floor. So what are they reading? And what have they got their hand on?', next: 's4' },
+      s4: { who: 'pascal-radio', text: 'Don\'t answer. Give me a night with some paper. And don\'t switch anything off, {callsign}. Not one thing. Not till I\'ve worked out what lets go when you do.' }
+    }
   }
 };
 

@@ -16,9 +16,9 @@ const {
 } = game;
 // ---- the fight on screen
 const cb = { on: false, gridStr: '', grid: null, vis: '', seen: '', cursor: { cx: 0, cy: 0 }, tool: 'arc', side: 0, yaw: camYaw(0), seq: 0, anim: new Map(), fx: [], tapAt: null, result: null, hover: null, lastMine: false, view: null };
-const CB_CELL = 15;
+const CB_CELL = 15, ROOM_SIDE = 2;   // (v23.8) inside, the view is the room's own and doesn't turn: camYaw(2) is ISO_H
 // (v22.19) the ground of the fight: the world's, or the mat you stand on in the Underlay
-const groundZ = (x, y) => cb.view && cb.view.under ? cb.view.z : W.groundZ(x, y);
+const groundZ = (x, y) => cb.view && (cb.view.under || cb.view.room) ? cb.view.z : W.groundZ(x, y);
 const toolName = t => words.tools(cb.view)[t];
 function cbFighter(id) { return cb.view && cb.view.fighters.find(f => f.id === id); }
 function cbMe() { return cb.view && cb.view.fighters.find(f => f.side === 'player'); }
@@ -30,7 +30,7 @@ function cbStart(C) {
   cb.on = true; cb.seq = 0; cb.anim.clear(); cb.fx.length = 0; cb.result = null; cb.gridStr = ''; cb.vis = cb.seen = '';
   for (const e of C.log) cb.seq = Math.max(cb.seq, e.s);
   const P = C.fighters.find(f => f.side === 'player'); cb.cursor = { cx: P.cx, cy: P.cy };
-  cb.side = bestSide(P.cx, P.cy, C.n / 2, C.n / 2); cb.yaw = camYaw(cb.side);
+  cb.side = C.room ? ROOM_SIDE : bestSide(P.cx, P.cy, C.n / 2, C.n / 2); cb.yaw = camYaw(cb.side);
   cb.tool = (P.tools || []).includes('arc') ? 'arc' : 'baton';
   document.body.classList.add('combat'); $('combatHUD').classList.remove('hidden');
   if (document.pointerLockElement) document.exitPointerLock?.();
@@ -60,6 +60,7 @@ function updateCombat(dt) {
     }
     else if (e.k === 'pulse' && f) { cb.fx.push({ k: 'ring', at: cbPos(f), t: 0 }); sfx.surge(); }
     else if (e.k === 'down' && f) { cbFloat(cbPos(f), f.side === 'player' ? 'DOWN' : words.down(f.kind), '#ff9b5c'); sfx.thud(300); }
+    else if (e.k === 'mend' && f) { const t = cbFighter(e.at), at = t && cbPos(t); if (at) { cbFloat(at, e.up ? 'UP AGAIN' : `+${e.n}`, '#7fe0a0'); cb.fx.push({ k: 'ring', at, t: 0, small: true }); } sfx.blip(); }   // (v23.8)
     else if (e.k === 'over' && f) cbFloat(cbPos(f), 'OVERWATCH', '#8ab4ff');
     else if (e.k === 'trap') { cbFloat(cbCentre(e.cx, e.cy), `${toolName('coil')} SET`, '#19f3ff'); sfx.blip(); }   // (v22.2)
     else if (e.k === 'sprung') { cbFloat(cbCentre(e.cx, e.cy), 'CAUGHT', '#19f3ff'); cb.fx.push({ k: 'ring', at: cbCentre(e.cx, e.cy), t: 0, small: true }); sfx.surge(); }
@@ -162,7 +163,7 @@ function drawCombat(c, night) {
     game.emitLevel = 0;
   }
   // a dark lid on every building the cut goes through, so it reads as a block from above
-  if (!V.under) { const cz = z0 + 30, cx = V.ox + n * CB_CELL / 2, cy = V.oy + n * CB_CELL / 2;
+  if (!V.under && !V.room) { const cz = z0 + 30, cx = V.ox + n * CB_CELL / 2, cy = V.oy + n * CB_CELL / 2;
     W.buildingsNear(cx, cy, n * CB_CELL, b => { if (b.top <= cz + 1 || b.hollow) return; if (b.x > V.ox + n * CB_CELL || b.x + b.w < V.ox || b.y > V.oy + n * CB_CELL || b.y + b.h < V.oy) return; fp([{ x: b.x, y: b.y, z: cz }, { x: b.x + b.w, y: b.y, z: cz }, { x: b.x + b.w, y: b.y + b.h, z: cz }, { x: b.x, y: b.y + b.h, z: cz }], '#0b0d10'); }); }
 }
 const CB_MOVE = 6, TOOL_PULSE_R = 3.2;
@@ -197,7 +198,7 @@ function cbCoilOk(P, cx, cy) {
   return Math.hypot(cx - P.cx, cy - P.cy) <= COIL_REACH;
 }
 // the HUD: the round's order along the top, your health, charge and action points, the tools, what to do
-const CB_KIND_GLYPH = { player: '◆', guard: 'G', drone: 'D', jammer: 'J', camera: 'C', watcher: 'W', filter: 'F', warden: '▲' };
+const CB_KIND_GLYPH = { player: '◆', guard: 'G', drone: 'D', jammer: 'J', camera: 'C', watcher: 'W', filter: 'F', warden: '▲', tender: 'T' };
 let cbHudKey = '';
 function updateCombatHUD() {
   const V = cb.view, P = cbMe(); if (!V || !P) return;
@@ -212,16 +213,16 @@ function updateCombatHUD() {
   $('cbTools').innerHTML = tools.map((t, i) => `<button class="cbtool${cb.tool === t ? ' sel' : ''}" data-cbact="tool:${t}"><b><span class="kbonly">${i + 1}</span><span class="padonly">X</span></b>${toolName(t)}<small>${TOOL_COST[t] ? `${TOOL_COST[t]} charge` : 'no charge'}</small></button>`).join('');
   const pad = padPrompts();
   $('cbHint').innerHTML = !V.mine ? (V.turn === '?' ? 'Something moves out of sight…' : V.turn ? 'Their move…' : '…')
-    : pad ? (V.opts && V.opts.marked ? '<b style="color:#ff6a6a">WATCHED</b> · ' : '') + 'Stick: square · <b>A</b> go / strike · <b>X</b> tool · ◀▶ targets · ▲ overwatch · <b>Y</b> end turn · LB/RB turn view' + (V.opts && V.opts.flee ? ' · ▼ slip away' : '')
+    : pad ? (V.opts && V.opts.marked ? '<b style="color:#ff6a6a">WATCHED</b> · ' : '') + 'Stick: square · <b>A</b> go / strike · <b>X</b> tool · ◀▶ targets · ▲ overwatch · <b>Y</b> end turn' + (V.room ? '' : ' · LB/RB turn view') + (V.opts && V.opts.flee ? ' · ▼ slip away' : '')
     : cb.tool === 'coil' ? `Click an open square within 4 to set the ${words.tools(V).coils} (one action) · <b>1</b> back to ${words.tools(V).arcs} · <b>Space</b> end turn`
-    : (V.opts && V.opts.marked ? '<b style="color:#ff6a6a">WATCHED</b> · the camera sees you: they aim better · ' : '') + (V.opts && V.opts.jammed ? '<b style="color:#ff2bd6">JAMMED</b> · ' + words.tools(V).arcs + ' won\'t fire this close to the jammer · ' : '') + 'Click a square to walk, an opponent to strike · <b>1-4</b> tool · <b>Tab</b> next target · <b>O</b> overwatch · <b>Space</b> end turn · <b>Q/E</b> turn view' + (V.opts && V.opts.flee ? ' · <b>X</b> slip away' : '');
+    : (V.opts && V.opts.marked ? '<b style="color:#ff6a6a">WATCHED</b> · the camera sees you: they aim better · ' : '') + (V.opts && V.opts.jammed ? '<b style="color:#ff2bd6">JAMMED</b> · ' + words.tools(V).arcs + ' won\'t fire this close to the jammer · ' : '') + 'Click a square to walk, an opponent to strike · <b>1-4</b> tool · <b>Tab</b> next target · <b>O</b> overwatch · <b>Space</b> end turn' + (V.room ? '' : ' · <b>Q/E</b> turn view') + (V.opts && V.opts.flee ? ' · <b>X</b> slip away' : '');
 }
 const TOOL_COST = { arc: 10, pulse: 35, baton: 0, coil: 20 };
 const COIL_REACH = 4;
 // one action, from whichever device
 function combatDo(act) {
   const V = cb.view, P = cbMe(); if (!V || !P) return false;
-  if (act === 'turn-left' || act === 'turn-right') { cb.side = (cb.side + (act === 'turn-left' ? 3 : 1)) % 4; return true; }
+  if (act === 'turn-left' || act === 'turn-right') { if (V.room) return true; cb.side = (cb.side + (act === 'turn-left' ? 3 : 1)) % 4; return true; }
   if (act === 'recentre') { cb.cursor = { cx: P.cx, cy: P.cy }; cb.keyCursor = false; return true; }
   if (act.startsWith('tool:')) { const t = act.slice(5); if ((P.tools || []).includes(t)) { if (t === 'pulse' && V.mine) { sendAction({ t: 'combat', a: { k: 'pulse' } }); return true; } cb.tool = t; sfx.blip(); } return true; }
   if (act === 'tool-next') { const T = (P.tools || []).filter(t => t !== 'pulse'); cb.tool = T[(T.indexOf(cb.tool) + 1) % T.length] || cb.tool; sfx.blip(); return true; }
@@ -284,6 +285,6 @@ function combatPad(dt, edges, ax) {
   for (const name of edges) { if (name === 'MENU') { pressKey('Escape'); continue; } const a = CB_PAD[name]; if (a) combatDo(a); }
 }
 return {
-  cb, CB_CELL, cbMe, cbCentre, updateCombat, combatCamPose, drawCombat, drawCombatLabels, combatDo, combatKey, combatPad
+  cb, CB_CELL, cbMe, cbPos, cbCentre, updateCombat, combatCamPose, drawCombat, drawCombatLabels, combatDo, combatKey, combatPad
 };
 }

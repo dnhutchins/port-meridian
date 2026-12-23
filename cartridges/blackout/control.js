@@ -50,3 +50,44 @@ export function ladderCheck(P, a) {
   if (k[3]) return { ok: true, coils: k };
   return { ok: false, coils: k, why: a[JUMPER] ? 'jumper' : k[2] ? 'alarm' : !k[1] ? 'guard' : !k[0] ? 'hot' : 'key' };
 }
+
+// ---------------------------------------------------------------------------------------------------------------- lesson 5.2
+// Feedback. The hall's cooling: machines give heat, a valve lets cold water take it away, and a controller turns the valve by
+// what a gauge says. You choose the gauge, which way the valve turns, how hard it reacts to being off the mark, and how much it
+// adds up while it stays off (its memory). It is then run for 90 steps, with more load from step 45 on. Right: never at the
+// trip, and on the mark before the load comes and at the end.
+export const GAUGES = ['AT THE MACHINES', 'IN THE RETURN PIPE', 'OUTDOORS'], WAYS = ['OPENS AS IT HEATS', 'SHUTS AS IT HEATS'];
+export const HARD = [.5, 1, 2, 4, 8], KEEP = [0, .05, .2, .8], HARD_NAME = ['VERY SOFT', 'SOFT', 'MIDDLING', 'HARD', 'VERY HARD'], KEEP_NAME = ['NONE', 'A LITTLE', 'SOME', 'A LOT'];
+export const LOOP_N = 90, LOOP_LOAD = 45;
+const LOOP_SIZE = [3, 2, 5, 4];
+export function loopTrace(P, [g, w, h, k]) {
+  let T = P.start, sum = 0, peak = T; const line = [], valve = [];
+  for (let t = 0; t < LOOP_N; t++) {
+    line.push(T); const m = g === 0 ? line[Math.max(0, t - P.lag)] : g === 1 ? line[Math.max(0, t - P.lag * 6)] : P.out;
+    const off = (m - P.set) / 10 * (w ? -1 : 1), raw = (HARD[h] * off * .25 + KEEP[k] * sum * .25) / P.size + P.bias, u = Math.max(0, Math.min(1, raw));
+    if (raw === u) sum += off; valve.push(u); T += P.heat * (t > LOOP_LOAD ? P.step : 1) - P.cool * u; peak = Math.max(peak, T); if (peak >= P.trip) { line.push(P.trip); break; }
+  }
+  return { line, valve, peak };
+}
+function judge(P, a) {
+  const { line, peak } = loopTrace(P, a), late = line.filter((_, t) => (t > 38 && t <= LOOP_LOAD) || t > 80), off = Math.max(...late.map(T => Math.abs(T - P.set)));
+  if (peak < P.trip && off < 1) return { ok: true };
+  if (a[0] === 2) return { ok: false, why: 'blind' };
+  if (a[1] === 1) return { ok: false, why: 'away' };
+  const swings = peak >= P.trip ? Math.min(...line) < P.set - 2 : Math.max(...late) - Math.min(...late) > 2;
+  return { ok: false, why: a[0] === 1 && swings ? 'late' : swings ? 'swing' : peak >= P.trip ? 'weak' : 'short' };
+}
+export function loopPuzzle(seed) {
+  const r = rngOf(seed, 'feedback|v1');
+  for (;;) {
+    const set = 55 + Math.floor(r() * 10), P = { set, start: set + 14, trip: set + 23, out: 20, bias: .15, lag: 2 + Math.floor(r() * 2), heat: 2 + r(), cool: 5.5 + r() * 1.5, step: 1.25 + r() * .15, size: [.5, 1, 2, 4][Math.floor(r() * 4)] };
+    const right = [], why = new Set();
+    for (let g = 0; g < 3; g++) for (let w = 0; w < 2; w++) for (let h = 0; h < 5; h++) for (let k = 0; k < 4; k++) { const v = judge(P, [g, w, h, k]); if (v.ok) right.push([g, w, h, k]); else why.add(v.why); }
+    if (!right.length || right.length > 3 || right.some(a => a[0] || a[1]) || why.size < 6) continue;
+    P.right = right[0]; P.n = right.length; P.first = [1, 1, 0, 0]; return P;
+  }
+}
+export function loopCheck(P, a) {
+  if (!Array.isArray(a) || a.length !== 4 || a.some((v, i) => !Number.isInteger(v) || v < 0 || v >= LOOP_SIZE[i])) return null;
+  return judge(P, a);
+}

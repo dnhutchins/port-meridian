@@ -47,7 +47,10 @@ export const KINDS = {
   watcher: { hp: 7, init: 7, sight: 12, fly: true, tools: ['gaze'] },
   filter: { hp: 6, init: 0, sight: 4, still: true, tools: [], shield: [4, 25] },
   // (v22.20) at ANNEX: the warden. While one of its `eyes` is up it keeps its post and a hit does half to it (never less than 1); then it comes for you
-  warden: { hp: 8, init: 5, sight: 13, tools: ['order', 'grip'], eyes: 'watcher' }
+  warden: { hp: 8, init: 5, sight: 13, tools: ['order', 'grip'], eyes: 'watcher' },
+  // (v23.8) in ANNEX's hall: a tender, a slow crawler with no attack. Beside a friend it gives back `mend[0]` health, and a machine
+  // that is down it gets going again with `mend[1]`. `pace`: squares an action, in place of MOVE; `machine`: the Pulse hurts it as it does a drone
+  tender: { hp: 8, init: 3, sight: 10, tools: [], mend: [2, 2], pace: 3, machine: true }
 };
 export const CHARGE_MAX = 100;
 
@@ -76,7 +79,7 @@ export function buildGrid(ox, oy, solid) {
 // ---- the fight
 // fighters: [{ id, side: 'player'|'foe', kind, cx, cy, charge?, tools? }]; first: 'player' (you struck first), 'foe' (they saw you)
 export function createFight({ seed, ox, oy, grid, fighters, first = 'foe', z = 0, exits = null }) {
-  const F = { seed: String(seed), rs: seedOf(seed), ox, oy, z, n: N, cell: CELL, grid: grid.slice(), fighters: [], traps: [], round: 0, order: [], turn: -1, seen: new Array(N * N).fill(0), known: null, log: [], seq: 0, result: null, first, exits };   // exits: squares you can slip away from besides the grid's edge
+  const F = { seed: String(seed), rs: seedOf(seed), ox, oy, z, n: N, cell: CELL, grid: grid.slice(), fighters: [], traps: [], round: 0, order: [], turn: -1, seen: new Array(N * N).fill(0), known: null, log: [], seq: 0, result: null, first, exits };   // exits: the squares you can slip away from, in place of the grid's edge
   for (const f of fighters) {
     const K = KINDS[f.kind];
     F.fighters.push({ id: f.id, side: f.side, kind: f.kind, cx: f.cx, cy: f.cy, hp: f.hp ?? K.hp, max: K.hp, ap: 0, over: false, down: false, init: 0, face: f.face ?? 0, charge: f.charge ?? 0, tools: (f.tools || K.tools || []).slice() });
@@ -203,7 +206,8 @@ export function hitChance(F, a, t, tool, fx = a.cx, fy = a.cy) {
 // a corner), up to `budget` squares
 const STEPS = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.5], [1, -1, 1.5], [-1, 1, 1.5], [-1, -1, 1.5]];
 const passable = (F, f, cx, cy) => inGrid(cx, cy) && (KINDS[f.kind].fly ? F.grid[idx(cx, cy)] !== HIGH : F.grid[idx(cx, cy)] === 0);
-export function reach(F, f, budget = f.ap * MOVE) {
+const paceOf = f => KINDS[f.kind].pace || MOVE;
+export function reach(F, f, budget = f.ap * paceOf(f)) {
   const cost = new Map(), prev = new Map(), open = [[0, f.cx, f.cy]];
   cost.set(idx(f.cx, f.cy), 0);
   while (open.length) {
@@ -225,7 +229,7 @@ export function pathTo(R, f, cx, cy) {
   const out = []; while (k !== idx(f.cx, f.cy)) { out.push([k % N, Math.floor(k / N)]); k = R.prev.get(k); }
   return out.reverse();
 }
-export const apFor = c => Math.max(1, Math.ceil((c - 1e-9) / MOVE));
+export const apFor = (c, pace = MOVE) => Math.max(1, Math.ceil((c - 1e-9) / pace));
 
 // ---- what a fighter may do now (for the client's buttons and the checks in act)
 export function options(F, f) {
@@ -236,7 +240,7 @@ export function options(F, f) {
     overwatch: f.ap >= AP && f.tools.some(t => TOOLS[t].range),
     jammed: jammedAt(F, f),
     marked: markOn(F, f) > 0,
-    flee: f.side === 'player' && (f.cx === 0 || f.cy === 0 || f.cx === N - 1 || f.cy === N - 1 || !!(F.exits && F.exits.includes(idx(f.cx, f.cy))))
+    flee: f.side === 'player' && (F.exits ? F.exits.includes(idx(f.cx, f.cy)) : f.cx === 0 || f.cy === 0 || f.cx === N - 1 || f.cy === N - 1)
   };
 }
 
@@ -253,7 +257,7 @@ function doAct(F, f, a) {
   if (a.k === 'move') {
     const cx = a.cx | 0, cy = a.cy | 0, R = reach(F, f), p = pathTo(R, f, cx, cy);
     if (!p || !p.length) return { ok: false, why: 'Can\'t get there.' };
-    const c = R.cost.get(idx(cx, cy)), cost = apFor(c); if (cost > f.ap) return { ok: false, why: 'Too far.' };
+    const c = R.cost.get(idx(cx, cy)), cost = apFor(c, paceOf(f)); if (cost > f.ap) return { ok: false, why: 'Too far.' };
     f.ap -= cost;
     const walked = [];
     for (const [sx, sy] of p) {
@@ -291,7 +295,7 @@ function doAct(F, f, a) {
     f.charge -= T.charge; f.ap = 0;
     const hits = [];
     for (const t of living(F)) if (t.side !== f.side && dist(f.cx, f.cy, t.cx, t.cy) <= T.radius) {
-      const dmg = KINDS[t.kind].fly || KINDS[t.kind].still ? T.dmgDrone : taken(F, t, T.dmgGuard); t.hp = Math.max(0, t.hp - dmg); hits.push({ id: t.id, dmg });
+      const dmg = KINDS[t.kind].fly || KINDS[t.kind].still || KINDS[t.kind].machine ? T.dmgDrone : taken(F, t, T.dmgGuard); t.hp = Math.max(0, t.hp - dmg); hits.push({ id: t.id, dmg });
     }
     say(F, { k: 'pulse', id: f.id, hits });
     for (const h of hits) { const t = fighter(F, h.id); if (t.hp <= 0 && !t.down) { t.down = true; say(F, { k: 'down', id: t.id }); } }
@@ -308,6 +312,13 @@ function doAct(F, f, a) {
     say(F, { k: 'trap', id: f.id, cx, cy });
     return { ok: true };
   }
+  if (a.k === 'mend') {   // (v23.8) a tender's: a friend beside it, hurt or down
+    const t = fighter(F, a.target), M = KINDS[f.kind].mend;
+    if (!M || !t || !mendable(F, f, t) || Math.max(Math.abs(t.cx - f.cx), Math.abs(t.cy - f.cy)) > 1) return { ok: false, why: 'Nothing to mend.' };
+    const up = t.down, was = t.hp; if (up) { t.down = false; t.stun = 0; t.ap = 0; t.hp = Math.min(t.max, M[1]); } else t.hp = Math.min(t.max, t.hp + M[0]);
+    f.face = Math.atan2(t.cy - f.cy, t.cx - f.cx); f.ap = 0; say(F, { k: 'mend', id: f.id, at: t.id, n: t.hp - was, up });
+    return { ok: true };
+  }
   if (a.k === 'over') {
     const o = options(F, f); if (!o.overwatch) return { ok: false, why: 'Overwatch takes both action points.' };
     f.ap = 0; f.over = true; say(F, { k: 'over', id: f.id }); return { ok: true };
@@ -319,6 +330,8 @@ function doAct(F, f, a) {
   }
   return { ok: false, why: 'Unknown action.' };
 }
+// can this tender do something for that friend? (one that is down needs its square free to get up in)
+const mendable = (F, f, t) => t !== f && t.side === f.side && !KINDS[t.kind].mend && (t.down ? !occupied(F, t.cx, t.cy, t) : t.hp < t.max);
 function shoot(F, f, t, tool, ch, over) {
   const T = TOOLS[tool], hit = roll(F) * 100 < ch, dmg = hit ? taken(F, t, die(F, T.dmg[0], T.dmg[1])) : 0;
   if (hit) t.hp = Math.max(0, t.hp - dmg);
@@ -348,6 +361,7 @@ function noteSighting(F) {
 export function foePlan(F) {
   const f = current(F); if (!f || f.side !== 'foe') return null;
   const P = playerOf(F), K = KINDS[f.kind];
+  if (K.mend) return tenderPlan(F, f);
   const sees = canSee(F, f, P.cx, P.cy);
   if (sees) F.known = { cx: P.cx, cy: P.cy };
   const tgt = sees ? P : null, known = F.known;
@@ -377,6 +391,18 @@ export function foePlan(F) {
     return chNow ? { k: 'attack', target: P.id, tool: gun } : { k: 'end' };
   }
   return { k: 'move', cx: best.cx, cy: best.cy };
+}
+
+// (v23.8) a tender goes to the nearest friend it can do something for, one that is down first; with none, it keeps by the nearest one up
+function tenderPlan(F, f) {
+  const near = L => L.map(t => ({ t, d: dist(f.cx, f.cy, t.cx, t.cy) })).sort((a, b) => a.d - b.d)[0]?.t, all = F.fighters.filter(t => mendable(F, f, t));
+  const t = near(all.filter(q => q.down)) || near(all); if (t && Math.max(Math.abs(t.cx - f.cx), Math.abs(t.cy - f.cy)) <= 1) return { k: 'mend', target: t.id };
+  const to = t || near(living(F, f.side).filter(q => q !== f)); if (!to || (!t && dist(f.cx, f.cy, to.cx, to.cy) < 3)) return { k: 'end' };
+  // the way there, over any distance; as far along it as this action goes, and never onto the friend's own square
+  const R = reach(F, f, 80), now = reach(F, f, paceOf(f)); let best = null;
+  for (const [k, c] of R.cost) { const x = k % N, y = Math.floor(k / N), d = Math.max(Math.abs(x - to.cx), Math.abs(y - to.cy)); if (d === 1 && (!best || c < best.c)) best = { c, x, y }; }
+  if (!best) return { k: 'end' };
+  const step = [...(pathTo(R, f, best.x, best.y) || [])].reverse().find(([x, y]) => now.cost.has(idx(x, y))); return step ? { k: 'move', cx: step[0], cy: step[1] } : { k: 'end' };
 }
 
 // ---- what the client is sent: the grid once (by fight id), the order, and only the opponents the player can see now

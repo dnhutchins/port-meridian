@@ -140,6 +140,21 @@ function drawCamera(x, y, down) {
   if (!down) { game.emitLevel = 255; worldBox(at(c, a, 4.4, 1.2), a, 1, .9, h + 4.2, h + 5.1, (nowS() % 1) < .6 ? '#ff3b3b' : '#7a1010'); game.emitLevel = 0; }
 }
 const drawFlyer = (kind, x, y, z, a, down) => kind === 'camera' ? drawCamera(x, y, down) : kind === 'jammer' ? drawJammer(x, y, z, a, down) : drawDrone(x, y, z, a, down);
+// (v23.8) a tender: a low tracked body, an arm with a lamp at its end, a tray of parts; stopped, the arm lies down
+function drawTender(x, y, z, a, down) {
+  const q = { x, y }, t = nowS(), lift = down ? 0 : Math.sin(t * 1.7 + x) * 1.2;
+  for (const s of [-1, 1]) worldBox(at(q, a, 0, s * 4.6), a, 13, 2.6, z, z + 3.6, '#1b1e22', '#25292e');
+  worldBox(q, a, 11, 7, z + 2, z + 6.4, '#b98a2e', '#caa044'); worldBox(at(q, a, -3), a, 4.4, 6, z + 6.4, z + 8, '#5b6268', '#6b7278');
+  if (down) { worldBox(at(q, a, 7), a, 9, 1.4, z + 5, z + 6.4, '#8b949b'); return; }
+  worldBox(at(q, a, 2.6), a, 1.8, 1.8, z + 6.4, z + 13 + lift, '#8b949b'); worldBox(at(q, a, 6), a, 8, 1.4, z + 12 + lift, z + 13.4 + lift, '#8b949b');
+  game.emitLevel = 240; worldBox(at(q, a, 10), a, 1.6, 2.2, z + 10.6 + lift, z + 12.4 + lift, (t % 1.4) < .7 ? '#7fe0a0' : '#2f8a4c'); game.emitLevel = 0;
+}
+// the hall's machines at their posts, or lying where they fell
+function drawHallPosts(H) {
+  const t = nowS();
+  for (const q of H.list) if (q.kind === 'tender') drawTender(q.x, q.y, 0, H.up ? Math.sin(t * .3) : .4, !H.up);
+    else drawFlyer(q.kind, q.x + (H.up ? Math.cos(t * .5 + q.y) * 5 : 0), q.y + (H.up ? Math.sin(t * .5 + q.x) * 5 : 0), H.up ? 18 + Math.sin(t * 2 + q.x) * 1.2 : 1, t * .3, !H.up);
+}
 const FLYERS = new Set(['drone', 'jammer', 'camera']);   // the machines: drawn here, SHORTED rather than stunned
 // (v22.3) the operator's fence round City Hall's plaza: mesh panels on posts; live, it hums and sparks at the joints
 function drawCivicSite(R, C, night) {
@@ -233,6 +248,6 @@ function drawFightSite(R, key, night) {
   }
 }
 return {
-  lessonSitesReady, cableStrength, lessonCabinetNear, drawLessonSites, GUARD_LOOK, drawFlyer, FLYERS, drawGuard
+  lessonSitesReady, cableStrength, lessonCabinetNear, drawLessonSites, GUARD_LOOK, drawFlyer, FLYERS, drawGuard, drawTender, drawHallPosts
 };
 }

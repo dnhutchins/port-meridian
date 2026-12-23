@@ -4,13 +4,13 @@
 //
 //   const fights = createFights(engine, { seed, over(P, end), body?, put?, why? })
 //     over(P, { F, me, key, result })   it is finished: 'won', 'lost' or 'fled'
-//     body(P)      what fights: you, or your body in a space of the cartridge's own
+//     body(P)      what fights: you, or your body in a space of the cartridge's own; with `room` set, on the floor inside a building
 //     put(P, at)   stands it at { x, y, z, a }, with the fight's `tag`       why(P, text)  the words for a refused move
 //   fights.begin(P, { key, ground, fighters, first, exits, tag })
 //   fights.tick(dt)  each tick while fights.on: nothing else in the world should move;   fights.act(id, a);   fights.view(P)
 import * as W from '#engine/world';
 import { N, CELL, HIGH, LOW, buildGrid, createFight, current, playerOf, act as turn, foePlan, canSee, cellCentre, cellAt, idx, fightView, options, KINDS } from './combat.js';
-const { TYPES, vehicles } = W, PACE = { move: .25, step: .11, shot: .85, pulse: 1.1, over: .45, wait: .25, round: .7, turn: .35, down: .5, end: 1.2 };
+const { TYPES, vehicles } = W, PACE = { move: .25, step: .11, shot: .85, pulse: 1.1, over: .45, wait: .25, mend: .9, round: .7, turn: .35, down: .5, end: 1.2 };
 
 // the squares round (cx, cy) in the world: what `solid` says (0, LOW or HIGH), walls and water, and with `cars` those parked about
 export function groundAt(cx, cy, solid = () => 0, cars = true) {
@@ -83,7 +83,7 @@ export function createFights({ players, emit, toast, hop }, { seed, over, body =
     view(P) {
       if (!now || now.pid !== P.id) return null;
       const F = now.F, f = current(F), mine = !!f && f.side === 'player';
-      return { ...fightView(F), under: body(P) !== P, grid: F.grid.join(''), busy: wait > 0, mine: mine && wait <= 0, opts: mine ? options(F, playerOf(F)) : null };
+      return { ...fightView(F), under: body(P) !== P && !body(P).room, room: !!body(P).room, grid: F.grid.join(''), busy: wait > 0, mine: mine && wait <= 0, opts: mine ? options(F, playerOf(F)) : null };
     }
   };
 }

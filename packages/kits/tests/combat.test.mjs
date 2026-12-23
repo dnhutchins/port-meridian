@@ -215,3 +215,15 @@ test('the watch camera: the others know where it sees you; the Pulse shorts it; 
   const H = fight(open(), [me(10, 10), guard('g', 11, 10), camera('c', 20, 20)], 'player', 'cam-3'); fighter(H, 'g').hp = 1; for (let i = 0; i < 40 && !H.result; i++) { const f = current(H); if (f.side === 'foe') act(H, f.id, { k: 'end' }); else act(H, 'P', { k: 'attack', target: 'g', tool: 'baton' }); }
   assert.equal(H.result, 'won'); assert.equal(fighter(H, 'c').down, false);
 });
+
+test('the tender: no attack; it mends a friend beside it, gets one that is down going again, and walks slowly; the Pulse hurts it', () => {
+  const at = (id, kind, cx, cy, o = {}) => ({ id, side: 'foe', kind, cx, cy, ...o });
+  const turnOf = (F, id) => { for (let i = 0; i < 40 && current(F)?.id !== id; i++) act(F, current(F).id, { k: 'end' }); assert.equal(current(F)?.id, id); };
+  const F = fight(open(), [me(1, 1), at('d1', 'drone', 20, 20), at('t1', 'tender', 21, 20)], 'player', 'tend'), d = fighter(F, 'd1'), t = fighter(F, 't1');
+  turnOf(F, 't1'); assert.equal(act(F, 't1', { k: 'mend', target: 'd1' }).ok, false, 'nothing to mend'); assert.equal(foePlan(F).k, 'end', 'it keeps by its friend');
+  d.hp = d.max - 1; assert.deepEqual(foePlan(F), { k: 'mend', target: 'd1' }); assert.equal(act(F, 't1', foePlan(F)).ok, true); assert.equal(d.hp, d.max, 'never over the top'); assert.notEqual(current(F)?.id, 't1', 'and that is its turn');
+  turnOf(F, 't1'); d.hp = 0; d.down = true; const p = foePlan(F); assert.equal(p.k, 'mend'); assert.equal(act(F, 't1', p).ok, true); assert.equal(d.down, false); assert.equal(d.hp, KINDS.tender.mend[1]);
+  turnOf(F, 't1'); d.hp = 1; t.cx = 28; const q = foePlan(F); assert.equal(q.k, 'move'); assert.ok(Math.hypot(q.cx - 28, q.cy - 20) <= KINDS.tender.pace, 'slow'); assert.equal(act(F, 't1', { k: 'mend', target: 'd1' }).ok, false, 'not from there');
+  assert.equal(act(F, 't1', { k: 'mend', target: 'P' }).ok, false, 'not you'); assert.equal(act(F, 't1', { k: 'mend', target: 't1' }).ok, false, 'nor itself');
+  const Q = fight(open(), [me(10, 10, { tools: ['pulse'], charge: 100 }), at('t1', 'tender', 11, 10), at('d1', 'drone', 25, 25)], 'player', 'tend2'); turnOf(Q, 'P'); const h = fighter(Q, 't1').hp; assert.equal(act(Q, 'P', { k: 'pulse' }).ok, true); assert.equal(fighter(Q, 't1').hp, Math.max(0, h - TOOLS.pulse.dmgDrone));
+});

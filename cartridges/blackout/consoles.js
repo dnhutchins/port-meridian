@@ -8,7 +8,7 @@
 import { createRelayPuzzle, relayCircuitComplete } from './relay-puzzle.js';
 import { continuityPuzzle, continuityCheck, loadPuzzle, loadCheck, inductionPuzzle, inductionCheck, shortPuzzle, shortCheck, splicePuzzle, spliceCheck, budgetPuzzle, budgetCheck, farSplicePuzzle, farSpliceCheck } from './lessons.js';
 import { handshakePuzzle, handshakeCheck, keyPuzzle, keyCheck, rootPuzzle, rootCheck, HOST_ANNEX } from './underlay.js';
-import { ladderPuzzle, ladderCheck } from './control.js';
+import { ladderPuzzle, ladderCheck, loopPuzzle, loopCheck } from './control.js';
 import { addressPuzzle, addressCheck, routePuzzle, routeCheck, routeText, ipText, servicePuzzle, serviceCheck } from './systems.js';
 
 const say = (ok, why) => ok ? { ok: true } : { ok: false, why };
@@ -91,6 +91,19 @@ export const CONSOLES = {
         key: 'NO DOOR · Cooled, guarded and no alarm. One contact is left on the DOOR rung.'
       }[r.why]);
     } },
+  feedback: { near: 'hall',   // (v23.8) [gauge, way, how hard, memory]
+    check(seed, a) {
+      const r = loopCheck(loopPuzzle(seed), a);
+      if (!r) return say(false, 'NO SETTING · Four rows, one choice in each.');
+      return say(r.ok, {
+        blind: 'IT CAN\'T SEE · That gauge hangs outdoors. Nothing the valve does ever reaches it, so it never learns.',
+        away: 'THE WRONG WAY · The hotter it gets, the less water it lets in. Each correction makes the next one worse.',
+        late: 'OLD NEWS · The pipe warms long after the machines do. It answers a heat that has gone by, and swings.',
+        swing: 'IT SWINGS · It overdoes it, then overdoes the cure. It reacts too hard, or remembers too much.',
+        weak: 'TOO LITTLE · It leans the right way, and the heat gets to the trip before it has done enough.',
+        short: 'NEAR IT, NOT ON IT · It settles, and stays off the mark. How hard it reacts can\'t cure that alone: something has to add up what is left over.'
+      }[r.why]);
+    } },
   root: { near: 'under', at: () => HOST_ANNEX,   // (v22.20) [the three jobs to change, in order]
     check(seed, a) {
       const r = rootCheck(rootPuzzle(seed), a);
@@ -125,4 +138,4 @@ export const CONSOLES = {
 // what the carrier rack opens, by the current mission's console
 export const rackLesson = id => !!CONSOLES[id] && CONSOLES[id].near === 'rack';
 // said when you've walked away from it
-export const lostText = id => CONSOLES[id]?.near === 'under' ? 'CONNECTION LOST · Stand at the machine you are talking to.' : `CONNECTION LOST · Return to the ${/rack/.test(CONSOLES[id]?.near || '') ? 'carrier rack' : CONSOLES[id]?.near === 'server' ? 'server' : 'cabinet'}.`;
+export const lostText = id => CONSOLES[id]?.near === 'under' ? 'CONNECTION LOST · Stand at the machine you are talking to.' : `CONNECTION LOST · Return to the ${/rack/.test(CONSOLES[id]?.near || '') ? 'carrier rack' : CONSOLES[id]?.near === 'server' ? 'server' : CONSOLES[id]?.near === 'hall' ? 'controller' : 'cabinet'}.`;

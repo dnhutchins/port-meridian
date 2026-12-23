@@ -42,8 +42,8 @@ function createStory(engine, saved, onSave) {
     picked(c) { if (c.set) setFlag(campaign, c.set); if (c.callsign !== undefined) setCallsign(campaign, callsignOptions(W.worldSeed())[c.callsign]); saveCampaign(); }   // (v22.3) the callsigns
   });
   const fights = createFights(engine, {
-    seed: W.worldSeed, over: endFight, body: P => P.under || P,
-    put(P, at, mat) { if (P.under) Object.assign(P.under, { ...at, on: mat }); else { P.x = at.x; P.y = at.y; P.a = at.a; P.z = undefined; } },
+    seed: W.worldSeed, over: endFight, body: P => P.under || (P.inside ? P.indoors ||= { room: true } : P),   // (v23.8) or on a floor inside
+    put(P, at, mat) { if (P.under) Object.assign(P.under, { ...at, on: mat }); else if (P.inside) { P.ix = at.x; P.iy = at.y; P.ia = at.a; P.ivx = P.ivy = 0; } else { P.x = at.x; P.y = at.y; P.a = at.a; P.z = undefined; } },
     why: (P, t) => P.under ? t.replace('a baton', 'CUT').replace('the Pulse', 'FLOOD').replace(/the coil|The coil/g, 'the DECOY').replace(/^the/, 'The') : t   // (v22.19) the deck's programs
   });
   const panels = createPanelRules(engine, {
@@ -83,7 +83,7 @@ function createStory(engine, saved, onSave) {
     const x = exchangeRack();
     if (x && P.inside.id === x.b.id && Math.hypot(P.ix - x.x, P.iy - x.y) <= CONSOLE_REACH) return 'rack';
     const F = farRack();   // (v22.7) the next city's exchange
-    return F && P.inside.id === F.b.id && Math.hypot(P.ix - F.x, P.iy - F.y) <= CONSOLE_REACH ? 'far-rack' : serverNear(P) ? 'server' : null;
+    return F && P.inside.id === F.b.id && Math.hypot(P.ix - F.x, P.iy - F.y) <= CONSOLE_REACH ? 'far-rack' : serverNear(P) ? 'server' : inHall(P) && Math.hypot(P.ix - Pl.HALL.loop.x, P.iy - Pl.HALL.loop.y) <= CONSOLE_REACH ? 'hall' : null;
   }
   // (v22.16) the switching centre's console
   const inSwitch = P => !!P.inside && P.inside.id === lessonSites().switch?.buildingId;
@@ -108,6 +108,11 @@ function createStory(engine, saved, onSave) {
       const M = MISSIONS[campaign.mission];
       if (!M || M.console !== 'service') return toast(P, campaign.done.includes('service') ? 'SERVER · Your rule is in the list. The copy is still running, and nobody has noticed.' : 'SERVER · Locked. Rows of green lights, and one amber.');
       return panels.open(P, 'service');
+    }
+    if (which === 'hall') {   // (v23.8) the cooling's controller
+      const M = MISSIONS[campaign.mission];
+      if (!M || M.console !== 'feedback') return toast(P, campaign.done.includes('feedback') ? 'CONTROLLER · The needle is on the mark. The valve moves a hair, and moves back.' : 'CONTROLLER · A needle that swings past its mark, and back past it, and never stops there.');
+      return panels.open(P, 'feedback');
     }
     if (which !== 'relay') return panels.open(P, which);
     if (campaign.done.includes('dark-city')) return toast(P, 'The relay is stable. The emergency circuit is carrying its limited load.');
@@ -195,7 +200,8 @@ function createStory(engine, saved, onSave) {
   // the current objective's world position: the relay office's door, an Electron's door, the substation's gate, a cabinet
   function missionTarget(P) {
     const M = MISSIONS[campaign.mission]; if (!M) return null;
-    if (M.markAt === 'annexdoor' && inHall(P)) return null;   // (v23.7) you are through it
+    if ((M.markAt === 'annexdoor' || M.console === 'feedback' || M.fight === 'hall') && inHall(P)) return null;   // (v23.7) you are through it
+    if (M.console === 'feedback' || M.fight === 'hall') { const q = siteOf('annexdoor'); return q ? { x: Math.round(q.x), y: Math.round(q.y) } : null; }   // (v23.8)
     if (M.markAt) { const q = siteOf(M.markAt); return q ? { x: Math.round(q.x), y: Math.round(q.y), buildingId: q.buildingId } : null; }   // (v22.13) a place to look at
     if (M.console === 'relay') return relayTarget();
     if (M.console === 'far-splice') { const F = farSites(); return F ? { x: F.farex.x, y: F.farex.y, buildingId: F.farex.buildingId } : null; }   // (v22.7)
@@ -293,18 +299,21 @@ function createStory(engine, saved, onSave) {
     farx: { wake: 'fargate', who: 'Baud', where: 'beside Baud at the edge of town', won: 'THE STREET IS QUIET.' },   // (v22.7)
     switchyard: { wake: 'switchmeet', who: 'Shannon', where: 'beside Shannon, down the street', won: 'THE FORECOURT IS QUIET.' },   // (v22.16)
     edge: { under: 'edge', won: 'THE GATE IS QUIET.' },   // (v22.19) in the Underlay, before the corporation's gate
+    hall: { room: true, wake: 'annexvan', who: 'Pascal', where: 'beside Pascal\'s van', won: 'THE FLOOR IS QUIET.' },   // (v23.8) in ANNEX's hall
     warden: { under: 'annex', won: 'THE WARDEN IS DOWN.' }   // (v22.20) and at the end of the last route
   };
-  const TOPPED = { Henry: 'He\'s', Farad: 'She\'s', Joule: 'Joule has', Baud: 'Baud has', Shannon: 'Shannon has' };
+  const TOPPED = { Henry: 'He\'s', Farad: 'She\'s', Joule: 'Joule has', Baud: 'Baud has', Pascal: 'Pascal has', Shannon: 'Shannon has' };
   let raidCool = false, raidDown = null, chargeT = 0;   // raidDown: { key, list }
   const siteWon = key => hasFlag(campaign, key + '-won');
   const fightKey = () => { const M = MISSIONS[campaign.mission]; return M && M.fight && FIGHT_SITES[M.fight] ? M.fight : null; };
-  const fightSite = () => { const k = fightKey(); return k && !siteWon(k) && !FIGHT_SITES[k].under ? siteOf(k) : null; };
+  const fightSite = () => { const k = fightKey(); return k && !siteWon(k) && !FIGHT_SITES[k].under && !FIGHT_SITES[k].room ? siteOf(k) : null; };
+  const hallFight = P => fightKey() === 'hall' && !siteWon('hall') && inHall(P) ? Pl.hallSite(P.inside.I) : null;   // (v23.8)
   const underFight = P => { const k = fightKey(); return P.under && k && FIGHT_SITES[k].under && !siteWon(k) ? matSite(P.under.U, FIGHT_SITES[k].under) : null; };   // (v22.19)
   let raidGrid = null;   // the yard's static grid (posts and parts only), for spotting before a fight starts
   const fightGrid = (R, cars) => groundAt(R.cx, R.cy, (x, y) => raidSolid(R, x, y), cars);
   function startFight(P, first, why = null) {
     if (P.under) return startUnder(P, first);
+    if (P.inside) return startHall(P, first);
     const R = fightSite(); if (!R || fights.on) return;
     const ground = fightGrid(R, true);
     fights.begin(P, { key: fightKey(), ground, first, fighters: lineUp(ground, P, { charge: campaign.kit.charge, tools: campaign.kit.tools.slice() }, R.posts) });
@@ -321,6 +330,18 @@ function createStory(engine, saved, onSave) {
     fights.begin(P, { key: fightKey(), name: R.id, ground: G, first, exits, tag: R.id, fighters: lineUp(G, B, you, R.posts, { exact: true }) });
     toast(P, first === 'player' ? 'YOU GO IN FIRST · Everything else holds still.' : 'THEY SEE YOU · Everything else holds still.');
   }
+  // (v23.8) a fight on the floor of ANNEX's hall: its machines and pumps are the cover, and the door is the way out
+  let hallGrid = null, hallDown = [];
+  const hallGround = R => (hallGrid ||= { ox: R.ox, oy: R.oy, z: 0, grid: buildGrid(R.ox, R.oy, R.solid) });   // (the same in every world)
+  function startHall(P, first) {
+    const R = hallFight(P); if (!R || fights.on) return;
+    const G = hallGround(R), exits = []; for (let y = 0; y < FN; y++) for (let x = 0; x < FN; x++) { const c = cellCentre(G, x, y); if (G.grid[fIdx(x, y)] === 0 && Math.hypot(c.x - R.door.x, c.y - R.door.y) < 26) exits.push(fIdx(x, y)); }
+    fights.begin(P, { key: 'hall', ground: G, first, exits, fighters: lineUp(G, { x: P.ix, y: P.iy, a: P.ia || 0 }, { charge: campaign.kit.charge, tools: campaign.kit.tools.slice() }, R.posts) });
+    toast(P, first === 'player' ? 'YOU GO IN FIRST · Everything else holds still.' : 'THEY HAVE SEEN YOU · Everything else holds still.');
+  }
+  function updateHall() {
+    for (const P of players.values()) { const R = !fights.on && !talk.scene && hallFight(P); if (R && spotted(hallGround(R), R.posts, P.ix, P.iy, POST_SIGHT)) return startHall(P, 'foe'); }
+  }
   function endUnder(P, F, me, key) {
     const B = P.under, res = F.result; broadcast({ t: 'fx', k: 'fight-end', result: res });
     if (res === 'lost') return surface(P, true);
@@ -331,22 +352,24 @@ function createStory(engine, saved, onSave) {
   }
   function endFight(P, { F, me, key }) {
     if (P.under) return endUnder(P, F, me, key);   // (v22.19)
-    const R = siteOf(key), X = FIGHT_SITES[key];
+    const X = FIGHT_SITES[key], R = X?.room || siteOf(key);
     campaign.kit.charge = Math.max(0, Math.min(CHARGE_MAX, me ? me.charge : campaign.kit.charge));
     const res = F.result;
     if (!R || !X) return;
     if (res === 'won') {
       setFlag(campaign, key + '-won');
-      raidDown = { key, list: F.fighters.filter(f => f.side === 'foe').map(f => { const c = cellCentre(F, f.cx, f.cy); return { id: f.id, kind: f.kind, x: Math.round(c.x), y: Math.round(c.y) }; }) };
+      if (X.room) hallDown = F.fighters.filter(f => f.side === 'foe').map(f => { const c = cellCentre(F, f.cx, f.cy); return { id: f.id, kind: f.kind, x: c.x, y: c.y }; }); else raidDown = { key, list: F.fighters.filter(f => f.side === 'foe').map(f => { const c = cellCentre(F, f.cx, f.cy); return { id: f.id, kind: f.kind, x: Math.round(c.x), y: Math.round(c.y) }; }) };
       const M = MISSIONS[campaign.mission], text = M && M.fight === key && !M.console ? completeMission(campaign, campaign.mission) : null;   // (v22.3) a fight that is the whole job
       saveCampaign(); chime(P);
       toast(P, text || X.won);
     } else if (res === 'lost') {
       const H = siteOf(X.wake), loss = Math.min(P.cash, Math.max(0, Math.round(P.cash * .1)));
       P.cash -= loss; P.dirty = true; campaign.kit.charge = CHARGE_MAX; saveCampaign();
-      if (H) { P.x = H.x + Math.cos(H.a) * 26; P.y = H.y + Math.sin(H.a) * 26; P.a = H.a; } hop(P);
+      P.inside = null; if (H) { P.x = H.x + Math.cos(H.a) * 26; P.y = H.y + Math.sin(H.a) * 26; P.a = H.a; } hop(P);
       chime(P, false);
       toast(P, `KNOCKED OUT · You wake up ${X.where || `at ${X.who}'s door`} with a headache${loss ? ` and $${loss} lighter` : ''}. ${TOPPED[X.who] || 'They\'ve'} topped up your charge. Try again.`);
+    } else if (X.room) {
+      saveCampaign(); engine.leaveBuilding(P); toast(P, 'You are out of the door, and nothing comes after you. They stay where they are. Come back when you\'re ready.');
     } else {
       raidCool = true; saveCampaign();
       toast(P, 'You slip away. The guards go back to their posts. Come back when you\'re ready.');
@@ -373,6 +396,7 @@ function createStory(engine, saved, onSave) {
   // at the gate on foot, E breaches it: the fight starts with you
   function breachNear(P) {
     if (P.under) { const R = underFight(P); return !!R && !fights.on && Math.hypot(P.under.x - R.gate.x, P.under.y - R.gate.y) < 50; }   // (v22.19) at the end of the red bundle
+    if (P.inside) { const R = hallFight(P); return !!R && !fights.on && !talk.scene && Math.hypot(P.ix - R.gate.x, P.iy - R.gate.y) < 36; }   // (v23.8) a few steps in from the door
     const R = fightSite(); if (!R || P.vehicle || P.inside || P.riding || fights.on) return false;
     return Math.hypot(P.x - R.door.x, P.y - R.door.y) < 120;
   }
@@ -455,7 +479,7 @@ function createStory(engine, saved, onSave) {
       for (const P of players.values()) if (free(P)) { startScene(P); break; }
     }
     if (!talk.scene && M && M.call) {   // (v21.33) a commlink call, a little while after the last job: on foot, or stopped
-      if ((callT += dt) >= M.call) for (const P of players.values()) if (!P.dead && !P.rail && !P.inside && (!P.vehicle || Math.abs(P.vehicle.speed) < 10)) { callT = 0; talk.begin(M.scene, P, { radio: true }); break; }
+      if ((callT += dt) >= M.call) for (const P of players.values()) if (!P.dead && !P.rail && (!P.inside || inHall(P)) && (!P.vehicle || Math.abs(P.vehicle.speed) < 10)) { callT = 0; talk.begin(M.scene, P, { radio: true }); break; }
     } else callT = 0;
     if (!talk.scene && M && M.meet && !campaign.done.includes(campaign.mission)) meetElectron(M, free);
     if (!actor) crowd = null;
@@ -518,13 +542,14 @@ function createStory(engine, saved, onSave) {
     }
     return false;
   }
-  function tick(dt) { for (const P of players.values()) vanSolid(P); updateScene(dt); updateRaid(dt); updateCharge(dt); updateFenceZap(dt); }
+  function tick(dt) { for (const P of players.values()) vanSolid(P); updateScene(dt); updateRaid(dt); updateHall(); updateCharge(dt); updateFenceZap(dt); }
   function status(P, st) {
     const id = P.id;
     st.campaign = campaignSummary(campaign, missionTarget(P), lessonFill());
     if (campaign.plot.found) { const A = annexPlace(); if (A) st.campaign.annex = { x: A.x, y: A.y }; }   // (v22.20) for the map; the rest of the plot stays here
     if (atAnnexDoor(P)) { if (!annexOpen()) st.steelDoor = 'shut'; else if (W.doorAtPoint(P.x, P.y, 16, P.z)?.b.annexHall) st.steelDoor = 'open'; }
-    if (atHeart(P)) st.heart = true;
+    if (atHeart(P)) st.heart = true; else if (inHall(P) && consoleNear(P) === 'hall') st.loop = MISSIONS[campaign.mission]?.console === 'feedback' ? 'open' : 'look';   // (v23.8)
+    if (inHall(P)) { const R = hallFight(P), list = R ? R.posts : hallDown; if (list.length && !fights.on) st.hall = { up: !!R, list: list.map(q => ({ id: q.id, kind: q.kind, x: q.x, y: q.y })) }; }
     if (vanHere()) st.lift = { to: liftTo(P), at: atVan(P) };   // (v23.7)
     { const M = MISSIONS[campaign.mission]; if (M && M.console === 'continuity' && hasFlag(campaign, 'fence')) st.campaign.cable = Math.round(Math.min(9999, cableDistance(P.x, P.y))); }
     if (wave) st.campaign.wave = { x: wave.x, y: wave.y, age: +wave.age.toFixed(2), speed: WAVE_SPEED, time: WAVE_TIME };
