@@ -122,6 +122,78 @@ export function applyCrash(v, power, hooks) {
   hooks?.crash?.(v, power);
 }
 
+// ---- walls (v23.6) ----------------------------------------------------------------------------
+// A vehicle against buildings is a row of circles along its body (vehCircles), so its paint meets the wall. Parking decks,
+// stations and a vehicle in the air keep the one circle round its middle that their gates and lanes were measured for.
+function bodyBlocked(v, s, x, y, a, touching = null) {
+  const c = solidAt(x, y, s.length * .42, s.width * .45, v.z, 2, v.type === 'bus' || v.type === 'truck');
+  if (c && (v.air || c.deck || c.st)) return true;
+  let hit = false;
+  if (!v.air) for (const q of vehCircles({ type: v.type, x, y, a })) {
+    if (solidAt(q.x, q.y, q.r / .78, 0, v.z, 2, false, true)) { hit = true; if (!touching) break; touching.push(q); }
+  }
+  return hit || playerGround(x, y, v.z).g - v.z > 7;   // side or back of a ramp
+}
+// Which way the wall faces: the free side of a ring of places round the body (null: free or solid all round)
+const RING = 32;
+function wallNormal(v, s, x, y, a) {
+  for (const h of [1.5, 4, 9]) {
+    let nx = 0, ny = 0;
+    for (let i = 0; i < RING; i++) { const c = Math.cos(i / RING * 2 * Math.PI), q = Math.sin(i / RING * 2 * Math.PI); if (bodyBlocked(v, s, x + c * h, y + q * h, a)) { nx -= c; ny -= q; } }
+    const l = Math.hypot(nx, ny); if (l > .5) return { x: nx / l, y: ny / l };
+  }
+  return null;
+}
+const addSpin = (v, w) => { v.spin = clamp((v.spin || 0) + w, -3, 3); };
+const spinInertia = s => (s.length * s.length + s.width * s.width) / 12;   // (over the mass)
+// The wall pushes back at the place that touches it: the speed into it comes back (softer the harder the hit: the bodywork
+// folds), the speed along it is kept but for the scraping, and a push off the middle turns the vehicle. Returns the speed into the wall.
+function pushBack(v, s, n, at) {
+  const vn = v.vx * n.x + v.vy * n.y; if (vn >= 0) return 0;
+  const fx = Math.cos(v.a), fy = Math.sin(v.a), soft = k => clamp(k / .15, -1, 1);
+  let px, py;
+  if (at.length) { px = at.reduce((t, q) => t + q.x - v.x, 0) / at.length; py = at.reduce((t, q) => t + q.y - v.y, 0) / at.length; }
+  else { const f = -soft(fx * n.x + fy * n.y) * s.length / 2, r = -soft(-fy * n.x + fx * n.y) * s.width / 2; px = fx * f - fy * r; py = fy * f + fx * r; }
+  const l = px * n.y - py * n.x, k2 = spinInertia(s), into = -vn, e = into < 15 ? 0 : .12 + .28 * Math.exp(-into / 110);
+  const J = Math.max(0, into - (v.spin || 0) * l) * (1 + e) / (1 + l * l / k2), out = Math.max(vn + J, into * e * .5);
+  const tx = -n.y, ty = n.x, vt = v.vx * tx + v.vy * ty, along = vt - Math.sign(vt) * Math.min(Math.abs(vt), .25 * (out - vn));
+  v.vx = n.x * out + tx * along; v.vy = n.y * out + ty * along; v.speed = v.vx * fx + v.vy * fy;
+  addSpin(v, l * J / k2);
+  return into;
+}
+// Moves a car or lorry by its velocity and turns it by its spin, against walls. a0: its heading before this step's steering.
+// Returns the hardest speed into a wall (0: touched nothing).
+export function moveAgainstWalls(v, dt, a0 = v.a) {
+  const s = TYPES[v.type]; let worst = 0, left = dt;
+  if (v.z === undefined) initVehicleZ(v);
+  if (v.spin) { v.a = angleWrap(v.a + v.spin * dt); v.spin *= Math.exp(-dt * 7); if (Math.abs(v.spin) < .01) v.spin = 0; }
+  let free = (x, y, a) => !bodyBlocked(v, s, x, y, a);
+  if (!free(v.x, v.y, v.a)) {   // turned into the wall beside it: pushed off it, or if there is no room, not turned
+    const at = []; bodyBlocked(v, s, v.x, v.y, v.a, at);
+    const n = wallNormal(v, s, v.x, v.y, v.a); let k = 0;
+    if (n) { worst = pushBack(v, s, n, at); while (k < 8 && !free(v.x + n.x * k, v.y + n.y * k, v.a)) k += .5; }
+    if (n && k < 8) { v.x += n.x * k; v.y += n.y * k; }
+    else if (free(v.x, v.y, a0)) { v.a = a0; v.spin = 0; }
+    else {   // its nose or tail is deep in one (it was put there, or saved there before v23.6): it can drive out, held only at its middle; and that too, if it must
+      const mid = (x, y) => !solidAt(x, y, s.length * .42, s.width * .45, v.z, 2, v.type === 'bus' || v.type === 'truck') && playerGround(x, y, v.z).g - v.z <= 7;
+      free = mid(v.x, v.y) ? mid : () => true;
+    }
+  }
+  for (let i = 0; i < 4 && left > 1e-5; i++) {
+    const dx = v.vx * left, dy = v.vy * left;
+    if (free(v.x + dx, v.y + dy, v.a)) { v.x += dx; v.y += dy; break; }
+    let lo = 0, hi = 1; for (let j = 0; j < 7; j++) { const m = (lo + hi) / 2; if (free(v.x + dx * m, v.y + dy * m, v.a)) lo = m; else hi = m; }
+    const at = [], hx = v.x + dx * hi, hy = v.y + dy * hi; bodyBlocked(v, s, hx, hy, v.a, at);
+    for (const q of at) { q.x -= dx * (hi - lo); q.y -= dy * (hi - lo); }
+    v.x += dx * lo; v.y += dy * lo; left *= 1 - lo;
+    const sp = Math.hypot(dx, dy) || 1, n = wallNormal(v, s, hx, hy, v.a) || { x: -dx / sp, y: -dy / sp };
+    worst = Math.max(worst, pushBack(v, s, n, at));
+    for (const k of [.25, .05]) if (free(v.x + n.x * k, v.y + n.y * k, v.a)) { v.x += n.x * k; v.y += n.y * k; break; }   // a hair off it, or it hangs on a corner it is sliding round
+  }
+  v.x = clamp(v.x, -LIM, LIM); v.y = clamp(v.y, -LIM, LIM);
+  return worst;
+}
+
 // One input command for a player driving a vehicle.
 // weather: wet roads (0..1) cost traction and braking. Set every tick from the shared
 // weather (weatherAt) by the server sim and by client prediction alike.
@@ -132,7 +204,7 @@ export function stepVehicle(v, cmd, dt, hooks) {
   const s = specOf(v);
   const ease = (value, target, response) => value + (target - value) * (1 - Math.exp(-dt * response));
   if (v.z === undefined) initVehicleZ(v);
-  const forward = clamp(+cmd.f || 0, -1, 1), steerInput = clamp(+cmd.s || 0, -1, 1);
+  const a0 = v.a, forward = clamp(+cmd.f || 0, -1, 1), steerInput = clamp(+cmd.s || 0, -1, 1);
   const cond = clamp(1 - v.damage, 0, 1), maxSp = s.max * (.45 + .55 * cond);
   v.throttle = ease(v.throttle, forward, forward === 0 ? 14 : 5.5);
   v.steer = ease(v.steer, steerInput, 8.5);
@@ -194,25 +266,26 @@ export function stepVehicle(v, cmd, dt, hooks) {
     v.a = angleWrap(v.a + v.steer * s.turn * steerFactor * dt * (v.speed < 0 ? -1 : 1));
   } else v.speed *= Math.exp(-dt * .05);                             // airborne: momentum only
   if (!v.air) {
-    const traction = (air ? (v.type === 'heli' ? 3 : 7.5) : (v.type === 'bus' || v.type === 'truck' ? 4.1 : (cmd.hb ? 2.2 : 6.2))) * (air ? 1 : 1 - .32 * WET), blend = 1 - Math.exp(-dt * traction);
+    const traction = (air ? (v.type === 'heli' ? 3 : 7.5) : (v.type === 'bus' || v.type === 'truck' ? 4.1 : (cmd.hb ? 2.2 : 6.2))) * (air ? 1 : 1 - .32 * WET), blend = 1 - Math.exp(-dt * traction * (1 - .75 * clamp(Math.abs(v.spin || 0), 0, 1)));   // (v23.6: knocked round, the tyres slide)
     v.vx += (Math.cos(v.a) * v.speed - v.vx) * blend; v.vy += (Math.sin(v.a) * v.speed - v.vy) * blend;
   }
   if (air) edgeTurn(v, dt);   // (v22.4)
-  const nx = v.x + v.vx * dt, ny = v.y + v.vy * dt;
-  let blocked = false;
-  if (air) { const b = hitBuilding(nx, ny, A.r + 2, 25); blocked = !!b && groundZ(nx, ny) + v.alt < b.top - 2; }   // a wall only below the roofline
-  else {
-    // below a roofline a building is a wall; a parking deck has its own walls and a gate (too low for buses and trucks)
-    blocked = !!solidAt(nx, ny, s.length * .42, s.width * .45, v.z, 2, v.type === 'bus' || v.type === 'truck');
-    if (!blocked && playerGround(nx, ny, v.z).g - v.z > 7) blocked = true; // side or back of a ramp
-  }
-  if (blocked) {
-    const impact = Math.hypot(v.vx, v.vy);
-    v.speed *= -.16; v.vx *= .08; v.vy *= .08;
-    if (impact > 90) applyCrash(v, impact * .75, hooks);
-    else if (v.bumpCooldown <= 0) { hooks?.blocked?.(v); v.bumpCooldown = .8; }
+  if (air) {
+    const nx = v.x + v.vx * dt, ny = v.y + v.vy * dt, b = hitBuilding(nx, ny, A.r + 2, 25), blocked = !!b && groundZ(nx, ny) + v.alt < b.top - 2;   // a wall only below the roofline
+    if (blocked) {
+      const impact = Math.hypot(v.vx, v.vy);
+      v.speed *= -.16; v.vx *= .08; v.vy *= .08;
+      if (impact > 90) applyCrash(v, impact * .75, hooks);
+      else if (v.bumpCooldown <= 0) { hooks?.blocked?.(v); v.bumpCooldown = .8; }
+    } else { v.y = clamp(ny, -LIM, LIM); v.x = clamp(nx, -LIM, LIM); }
   } else {
-    v.y = clamp(ny, -LIM, LIM); v.x = clamp(nx, -LIM, LIM);
+    // (v23.6) what counts is the speed into the wall, not along it: a crash, a scrape, or just in the way
+    const into = moveAgainstWalls(v, dt, a0);
+    if (into > 90) { applyCrash(v, into * .75, hooks); v.bumpCooldown = .3; }
+    else if (into > 0 && v.bumpCooldown <= 0) {
+      if (into > 20) { crashDamage(v, into * .75); hooks?.scrape?.(v, into * .75); v.bumpCooldown = .3; }
+      else if (Math.hypot(v.vx, v.vy) < 20 && forward !== 0) { hooks?.blocked?.(v); v.bumpCooldown = .8; }
+    }
   }
   if (air) {
     // in the air it keeps its height above sea level, so hills rise to meet it; fly into one
@@ -315,7 +388,7 @@ export function collidePair(a, o, oneSided = false) {
   let best = null;
   for (const ca of vehCircles(a)) for (const cb of vehCircles(o)) {
     const dx = cb.x - ca.x, dy = cb.y - ca.y, d = Math.hypot(dx, dy), ov = ca.r + cb.r - d;
-    if (ov > 0 && (!best || ov > best.ov)) best = { ov, nx: d > 1e-3 ? dx / d : 1, ny: d > 1e-3 ? dy / d : 0 };
+    if (ov > 0 && (!best || ov > best.ov)) best = { ov, ca, cb, nx: d > 1e-3 ? dx / d : 1, ny: d > 1e-3 ? dy / d : 0 };
   }
   if (!best) return 0;
   const mA = TYPES[a.type].mass, mB = TYPES[o.type].mass, { nx, ny, ov } = best;
@@ -327,6 +400,9 @@ export function collidePair(a, o, oneSided = false) {
   a.vx -= j / mA * nx; a.vy -= j / mA * ny;
   if (!oneSided) { o.vx += j / mB * nx; o.vy += j / mB * ny; o.speed = o.vx * Math.cos(o.a) + o.vy * Math.sin(o.a); }
   a.speed = a.vx * Math.cos(a.a) + a.vy * Math.sin(a.a);
+  // (v23.6) a push off the middle turns them
+  const turn = (v, c, sgn) => { const s = TYPES[v.type]; if (!AIR.has(v.type)) addSpin(v, sgn * .6 * ((c.x - v.x) * ny - (c.y - v.y) * nx) * j / s.mass / spinInertia(s)); };
+  turn(a, best.ca, -1); if (!oneSided) turn(o, best.cb, 1);
   return rel;
 }
 // Keep a walker out of vehicle bodies.
@@ -338,7 +414,7 @@ export function pushFootOutOfVehicles(P, list) {
 }
 
 // Fields that define a driven vehicle's physical state (sent to its driver for reconciliation).
-export const VEHICLE_STATE_FIELDS = ['x', 'y', 'a', 'vx', 'vy', 'speed', 'steer', 'throttle', 'thr', 'z', 'vz', 'surf', 'pitch', 'roll', 'alt', 'damage', 'body', 'airT', 'airX', 'airY', 'airMax', 'bumpCooldown'];
+export const VEHICLE_STATE_FIELDS = ['x', 'y', 'a', 'vx', 'vy', 'speed', 'steer', 'throttle', 'thr', 'z', 'vz', 'surf', 'pitch', 'roll', 'alt', 'damage', 'body', 'airT', 'airX', 'airY', 'airMax', 'bumpCooldown', 'spin'];
 export function captureVehicleState(v) {
   const o = {}; for (const k of VEHICLE_STATE_FIELDS) o[k] = v[k] ?? 0;
   o.air = !!v.air; o.onRoof = !!v.onRoof; o.airRamp = v.airRamp ?? -1; return o;

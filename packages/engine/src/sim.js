@@ -6,7 +6,7 @@
 // story module: engine-alone.test.mjs fails if it does. The story's own half is the Blackout's index.js.
 import * as W from './world.js';
 import {
-  stepPlayer, collidePair, pushFootOutOfVehicles, applyCrash, crashDamage, initVehicleZ, updateAttitude,
+  stepPlayer, collidePair, moveAgainstWalls, pushFootOutOfVehicles, applyCrash, crashDamage, initVehicleZ, updateAttitude,
   WORLD_TO_METERS, CMD_MAX_DT, NEUTRAL_CMD, KMH_PER_WORLD_SPEED, FOOT_RUN
 , strideRate, setWetness, planeHeight, planeFloor, footZ, vehicleFloorZ } from './physics.js';
 import { weatherAt, fixedWeather, WEATHER_KINDS } from './weather.js';
@@ -194,6 +194,7 @@ export function createSim(opts = {}) {
         if (power > 90) scarePeds(v, 160);
         emit(P.id, { t: 'fx', k: 'crash', p: power, id: v.id });
       },
+      scrape: (v, power) => emit(P.id, { t: 'fx', k: 'scrape', p: power, id: v.id }),
       blocked: v => emit(P.id, { t: 'fx', k: 'blocked', plane: W.AIR.has(v.type) }),
       dead: () => { if (elapsed - P.deadT > 4) { P.deadT = elapsed; emit(P.id, { t: 'fx', k: 'dead' }); } },
       land: (v, info) => emit(P.id, { t: 'fx', k: 'land', ...info, id: v.id }),
@@ -449,9 +450,8 @@ export function createSim(opts = {}) {
       const ai = v.ai; if (!ai) continue;
       if (ai.exit) { driveOut(v, ai, dt); continue; }
       if (ai.stun > 0) {
-        ai.stun -= dt; v.x += v.vx * dt; v.y += v.vy * dt; const f = Math.exp(-dt * 3); v.vx *= f; v.vy *= f;
-        if (hitBuilding(v.x, v.y, TYPES[v.type].length * .4, TYPES[v.type].width * .45)) { v.x -= v.vx * dt; v.y -= v.vy * dt; v.vx = v.vy = 0; }
-        if (ai.stun <= 0) { const ns = nearestRoadSample(v.x, v.y, 220, ai.ri) || nearestRoadSample(v.x, v.y, 320); if (ns) { ai.ri = ns.ri; ai.s = ns.s; ai.speed = 0; } else v.ai = null; }
+        ai.stun -= dt; moveAgainstWalls(v, dt); const f = Math.exp(-dt * 3); v.vx *= f; v.vy *= f;
+        if (ai.stun <= 0) { v.spin = 0; const ns = nearestRoadSample(v.x, v.y, 220, ai.ri) || nearestRoadSample(v.x, v.y, 320); if (ns) { ai.ri = ns.ri; ai.s = ns.s; ai.speed = 0; } else v.ai = null; }
         continue;
       }
       const road = roadPaths[ai.ri]; if (!road) { v.ai = null; continue; }
@@ -607,10 +607,12 @@ export function createSim(opts = {}) {
       if (v.pilotless) { if (v.driver) v.pilotless = null; else { flyPilotless(v, dt); continue; } }
       if (v.driver || v.ai || v.towed || v.service) continue;
       v.idleT = (v.idleT || 0) + dt;
-      if (Math.abs(v.vx) + Math.abs(v.vy) < .5) { v.vx = v.vy = 0; v.speed = 0; continue; }
-      const s = TYPES[v.type], nx = v.x + v.vx * dt, ny = v.y + v.vy * dt;
-      if (W.solidAt(nx, ny, s.length * .42, s.width * .45, v.z ?? 0, 2)) { v.vx *= -.2; v.vy *= -.2; }
-      else { v.y = clamp(ny, -LIM, LIM); v.x = clamp(nx, -LIM, LIM); }
+      if (Math.abs(v.vx) + Math.abs(v.vy) < .5 && !v.spin) { v.vx = v.vy = 0; v.speed = 0; continue; }
+      if (W.AIR.has(v.type)) {
+        const s = TYPES[v.type], nx = v.x + v.vx * dt, ny = v.y + v.vy * dt;
+        if (W.solidAt(nx, ny, s.length * .42, s.width * .45, v.z ?? 0, 2)) { v.vx *= -.2; v.vy *= -.2; }
+        else { v.y = clamp(ny, -LIM, LIM); v.x = clamp(nx, -LIM, LIM); }
+      } else moveAgainstWalls(v, dt);
       const f = Math.exp(-dt * 2.6); v.vx *= f; v.vy *= f;
     }
   }

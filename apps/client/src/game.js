@@ -191,6 +191,11 @@ function onFx(m) {
       if (crashToastCool <= 0) { toast(v && v.damage >= 1 ? 'Your ride is wrecked — press C for a tow.' : 'Crash!'); crashToastCool = 1; }
       break;
     }
+    case 'scrape': {   // (v23.6) along a wall
+      const v = vehicleById.get(m.id) || currentVehicle; shake = Math.max(shake, Math.min(.3, m.p / 260)); sfx.crash(m.p, .5);
+      if (v) dustBurst(v.x, v.y, vehBaseRaw(v) + 4, 3, m.p / 200);
+      break;
+    }
     case 'impact': { const q = viewVeh() || me, d = Math.hypot(m.x - q.x, m.y - q.y); if (d < 1200 && d > 60) sfx.crash(m.p, clamp(1 - d / 1200, .1, .8)); dustBurst(m.x, m.y, groundZ(m.x, m.y) + 4, 4, m.p / 260); break; }
     case 'bail': sfx.crash(60, .5); shake = Math.max(shake, .25); break;
     case 'aircrash': {

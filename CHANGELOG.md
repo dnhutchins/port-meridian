@@ -1,5 +1,24 @@
 # Changelog
 
+## v23.6 — Glancing Blows
+
+- **A sideswipe is no longer a dead stop.** The speed along the wall is kept, less some for the scraping; only the speed into it is lost or thrown back. At 90 km/h and 15 degrees a car keeps about four fifths of its speed. Before, any touch took nine tenths, whatever the angle.
+- **The car turns with the blow.** A knock on a front corner swings the nose off the wall, and the tyres slide for a moment.
+- **Head on, it bounces back,** more for its speed when slow; in a fast crash the bodywork takes most of it.
+- **Damage goes by how hard you hit the wall,** not how fast you were going. A scrape marks the paint and makes a quieter sound, without the "Crash!" message.
+- **Cars meet walls with their bodywork.** They were a circle round the middle: a car's side stopped half a metre short of a wall and a bus's over two, and their noses went in.
+- **Car against car:** a hit off the middle spins both. How hard they push each other is as before.
+- Parked cars and traffic knocked into a building deflect the same way. Aircraft are as they were.
+- Generator 40 is unchanged.
+- **Checked:**
+  - Seven new tests (`walls.test.mjs`): sideswipes, head on, corners, backing out, and never into a wall for five kinds of vehicle at any angle and speed tried.
+  - 480 cars driven at random through two towns, old physics and new: none stuck at the end (one was before), none with its nose or tail in a wall (28% of looks before), and 80% further driven.
+  - The way into every parking deck there and every stunt ramp still work.
+  - In the game itself, the player's coupe at 90 km/h: at 15 degrees it goes on at four fifths of its speed with a scratch and no crash counted; head on it rolls back with one crash counted and the engine hurt.
+  - All 275 engine, kit and story tests, all 155 client tests, lint, the build and the browser smoke test pass.
+  - The recorded story run (chapter 1) is the same up to the moment its car scrapes a wall, and differs after it, as it should; every mission in it still ends at the same moment.
+  - Not checked: how it feels to drive, which needs a person at the wheel; the RTX 3080 Ti; the Docker images. The 56 camera shots weren't taken again, as nothing that is drawn has changed.
+
 ## v23.5 — Kerbs
 
 - **Fixed: kerbs and pavements that changed brightness.** The band of dirt along each kerb was a different darkness each time the page loaded, so patches of the same street were lighter or darker. The dirt took its darkness from one run of random numbers for a whole town, and a junction with a neighbouring road that loaded a moment earlier or later moved every number after it. Each stretch of kerb now has its own, from its place and the seed.
@@ -11,7 +30,7 @@
   - The dirt and litter in view at four places, with the background work slowed ten times, normal and fifty times faster: before, up to 153 of 154 stretches of kerb had a different darkness; now none do, and no piece of litter laid is in a different place.
   - 56 camera shots taken twice, once alone and once with another heavy job running: 55 the same within 0.1%. The other is the fog shot, 0.12%, nearly all of it on and around one lamp post; that shot was over once in v23.4's checks too.
   - Against v23.4, 15 of 56 shots differ by more than 0.1% (1.49% at most): the dirt and litter lie differently.
-  - The recorded story run (chapter 1, seed harbor-falcon-42) is line for line the same. Three new tests in `litter.test.mjs`; lint, the client tests, the build and the browser smoke test pass. The full engine and story tests were still running when this was committed.
+  - The recorded story run (chapter 1, seed harbor-falcon-42) is line for line the same. Three new tests in `litter.test.mjs`; lint, the client tests, the build and the browser smoke test pass. The full engine and story tests finished after it was pushed: 267 of 268 passed, and the other, the known one that needs the world to load in a set time, passed when its file was run again.
   - Not checked: how it looks and runs on the owner's own machine; the Docker images weren't built.
 
 ## v23.4 — Headlights
