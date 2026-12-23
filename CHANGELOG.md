@@ -1,5 +1,24 @@
 # Changelog
 
+## v23.2 — Client
+
+The third of four releases that separate the engine from the story (`docs/CARTRIDGE-DESIGN.md`). Nothing changes in play. Generator 40 is unchanged.
+
+- **The page's engine knows no story.** What the story draws, says and takes from the keys moved out of `game.js`, `hud.js`, `journal.js`, `big-map.js`, `touch-hud.js` and `saves.js`. It is in `blackout-client.js` (the joints, ANNEX's hall, the characters' looks, the title's words), `blackout-hud.js` (the objective line, the journal's rows, the map's marks, the grid chip), `blackout-saves.js` and `conversation.js`.
+- **One file names the cartridge:** `apps/client/src/cartridge.js`, with `cartridge-places.js` for the background worker. A test fails if anything else of the engine's imports the story or speaks of it.
+- **Without a cartridge** the lights are on, the objective line says FREE ROAM, and the journal, the map and the phone's buttons are the engine's own.
+- **Saves** keep their keys and format. The rules about what is in one are the cartridge's; another one keeps its own.
+- **`dev-tools/page-record.mjs`** (new) plays the whole story in the real page by its own keys and writes down everything it shows: words, journal, map, camera, sounds, and a picture of each new situation.
+- **Checked:**
+  - The whole story in the real page, on one seed (`page-record.mjs`): of 8,175 recorded lines only the title screen's version number differs from v23.1's, and all 135 pictures are the same. Two runs of v23.1 on chapter 1 gave the same file, so the record repeats.
+  - A gamepad, the mouse and a phone's screen (simulated), in a panel, a conversation and a fight: the same on both builds.
+  - All 15 console panels, played by keys, by taps and at random: the same.
+  - The whole story in the sim on three seeds: all 216,316 recorded lines are identical to v23.1's.
+  - All 56 camera shots are within 0.1% of v23.1's. `world-sig` is unchanged.
+  - Lint clean; 195 shared and 209 client tests pass, and the smoke test passes on the built client.
+  - Not tried: a person playing it, a real phone or gamepad, the RTX 3080 Ti, and the Docker build.
+- **Found, not changed:** the journal shows `DATA &amp; COMMUNICATIONS` and `SYSTEMS &amp; SOFTWARE` for chapters 2 and 3. It has since v22.5; this release was to change nothing.
+
 ## v23.1 — Places
 
 The second of four releases that separate the engine from the story (`docs/CARTRIDGE-DESIGN.md`). Nothing changes in play. Generator 40 is unchanged.

@@ -960,7 +960,7 @@ export function createSim(opts = {}) {
     get elapsed() { return elapsed; }
   }, opts.saved ?? null, opts.onSave) || {};
 
-  return {
+  const sim = {
     players, knocked, woken, pedById, pkMap,
     dispose() { unsubscribe(); },
     get streamStats() { return streamStats; },
@@ -974,6 +974,9 @@ export function createSim(opts = {}) {
     garage: (id, a) => { const P = players.get(id); if (P) garageAction(P, a || {}); },
     rail: (id, a) => railAction(id, a || {}),
     skipHour, statusFor, vehicleInfo, repairCost, mechanicFor,
+    act: (id, msg) => { const P = players.get(id); return !!P && !!cart.action?.(P, msg); },   // (v23.2) what the client sends that isn't the engine's
+    save: () => cart.save?.(),
     get cartridge() { return cart; }
   };
+  return Object.defineProperties(sim, Object.getOwnPropertyDescriptors(cart.calls || {}));   // the cartridge's own calls, for its tests and tools
 }

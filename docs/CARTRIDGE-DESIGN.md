@@ -125,4 +125,34 @@ Each release plays exactly as the one before and can be merged alone.
 
 - A building with `sealed: true` has no way in.
 - **Changed from the plan:** `places` and `rooms` were to be lists; they are functions, because every place is worked out from where it is.
-- **Still tied:** how ANNEX's hall is drawn (`drawModel` in `game.js`) moves with the rest of the drawing in v23.2.
+- How ANNEX's hall is drawn moved in v23.2.
+
+## As built: v23.2
+
+- **The client's half** is a plain object: `{ id, name, api, sim, saves, title, create(game) }`. `sim` is the pure half. `title` is the title screen's words, by the element they go in (`introKicker`, `introText`, `introFeatures`). `game` is what the engine shares with its own modules.
+- **`apps/client/src/cartridge.js`** is the only file that says which one. The far worker has no page, so it takes only the places, from `cartridge-places.js`.
+- **What `create(game)` returns**, all optional:
+
+| Part | What it is |
+| --- | --- |
+| `elsewhere()`, `space` | your body when you are in a space of the cartridge's own, and that space: `fog`, `noMap`, `camera(dt)`, `draw(c, dt)`, `labels()`. The Underlay |
+| `panelOpen()`, `busy()`, `holds()` | a panel or conversation is open; that or a fight, so the mouse is let go; that or a scene, so you don't walk |
+| `faces()` | the sim turns you, and the view follows |
+| `typing(e)`, `keyDown(e)`, `key(code)` | true: it took the key. The first before anything, the second before the game's keys, the third when a panel is open |
+| `padPanel(steps, edges)`, `padPlay(dt, edges, ax)`, `prompts()` | the gamepad with a panel open, and in a fight; the last device used changed |
+| `buttons()`, `press(act)` | a phone's buttons in place of the engine's: `{ key, html }` |
+| `message(m)`, `fx(m)` | what the sim sends that isn't the engine's |
+| `update(dt)` | each tick of the HUD. With one, the city's lights (`game.gridK`) are its business |
+| `first(status)`, `line(status)` | the objective line: before the engine's own, and after them in place of FREE ROAM |
+| `here()`, `place()`, `closed(what)` | what is at your feet (`name`, `sub`, `whole`); where you are when the map can't say; why trains or workshops are shut |
+| `objective()`, `marks()`, `markKinds`, `journal()` | the arrow and beam; places on the map and their kinds; the journal's first rows |
+| `models` | building models, by `b.model`: `{ draw(b, C, c, night), range }` |
+| `draw(c, night)`, `board(c)`, `labels()` | things in the world; a fight's grid, above which the picture is cut away; labels in place of the world's |
+| `camera()`, `flight(dt, pose)` | a pose with a `focus` and a `follow` speed; true when it moved the camera itself |
+| `debug` | what it adds to `window.__pm` |
+
+- **The sim's side:** `sim.act(id, msg)` hands the cartridge's `action(P, msg)` what the client sends that the engine doesn't know, and `sim.save()` calls its `save()`. Its `calls` go on the sim for tests and tools.
+- **`saves.js`** is made with a cartridge's rules (`createSaves({ prefix, backup, read, where, named })`).
+- **Street names** are the engine's and moved from `lessons.js` to `streets.js`.
+- **The record of the page** (`dev-tools/page-record.mjs`) came first, as the sim's did. It plays the same script, now `story-play.mjs`.
+- **Still tied:** the markup and styles of the conversation, the console panel and the fight's HUD are in `index.html` and `style.css`. They move with their kits in v23.3.

@@ -7,7 +7,7 @@ const { clamp, TYPES, groundZ } = W;
 
 export function createJournal(game) {
 const {
-  $, esc, viewVeh, toast, sigTime, cameraState, pad, sendAction, leaseText, pressKey
+  $, esc, viewVeh, toast, sigTime, cameraState, pad, sendAction, pressKey
 } = game;
 const mmss = t => { t = Math.max(0, Math.round(t)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
 function menuItems() {
@@ -42,17 +42,7 @@ function menuItems() {
     items.push({ key: 'Esc', label: 'BACK', run: () => { game.menuOpen = 'main'; } });
     return items;
   }
-  // the journal: where the story stands (read-only rows), then the garage
-  const C = s.campaign;
-  if (C) {
-    const sv = C.grid.services, st = x => x === 'online' ? 'ON' : x === 'limited' ? 'LIMITED' : 'OFF';
-    if (C.chapterName) items.push({ key: '§', label: `CHAPTER ${C.chapter} · ${esc(C.chapterName)}`, sub: '', run: null });   // (v22.5)
-    items.push({ key: '◆', label: C.title, sub: esc(C.brief), run: null });
-    items.push({ key: '⚡', label: `POWER · ${C.grid.label}`, sub: `RADIO ${st(sv.radio)} · WORKSHOPS ${st(sv.workshop)} · FUEL ${st(sv.fuel)} · TRANSIT ${st(sv.transit)}`, run: null });
-    if (C.rank) items.push({ key: 'e⁻', label: `ELECTRON · ${C.callsign ? esc(C.callsign.toUpperCase()) + ' · ' : ''}RANK ${C.rank}`, sub: `FEEDERS LOCKED IN · ${C.locked.length ? esc(C.locked.join(' · ').toUpperCase()) : 'NONE YET'}`, run: null });   // (v22.3)
-    if (C.lease) items.push({ key: '⏳', label: `BORROWED POWER · ${leaseText(C.lease)} LEFT`, sub: 'THE SOCIETY OF WATT DIVERTED THIS. IT RUNS OUT. LEARN FAST.', run: null });
-    if (C.access.length || C.equipment.length) items.push({ key: '▣', label: 'ACCESS & GEAR', sub: esc([...C.access, ...C.equipment].map(x => x.replace(/-/g, ' ')).join(' · ')), run: null });
-  }
+  items.push(...(game.cart.journal?.() || []));   // where the story stands (rows to read), then the garage
   items.push({ key: '1', label: 'GARAGE', sub: `${(s.garage || []).length} car${(s.garage || []).length === 1 ? '' : 's'} owned${s.mech ? ' · on a mechanic pad' : s.sale ? ` · buy this car $${s.sale.price}` : ''}`, run: () => { game.menuOpen = 'garage'; } });
   items.push({ key: '2', label: 'QUICK', sub: 'Tow · skip the hour · drop a pin · radio presets · mute · settings', run: () => { game.menuOpen = 'quick'; } });
   return items;

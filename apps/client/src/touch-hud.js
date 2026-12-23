@@ -1,7 +1,6 @@
 // Port Meridian — a phone's controls on the page (split from game.js in v22.12, docs/PANELS-DESIGN.md); what they are is touch.js.
 import { KMH_PER_WORLD_SPEED } from '@port-meridian/shared/physics';
 import { TOUCH_SETS, DRAWER_ACTIONS, touchContext, useCaption, RUN_AT, fullscreenPlan, deviceFacts, FULLSCREEN_ACTION } from './touch.js';
-import { touchButtons } from './combat-ui.js';
 import * as W from '@port-meridian/shared/world';
 const { clamp } = W;
 
@@ -23,9 +22,9 @@ function setDrawer(open) {
 // the buttons for what you are doing, rebuilt only when that changes; USE carries what it would do
 function updateTouchHUD() {
   if (!isMobile()) return;
-  if (game.cb.on) {   // (v22.0) a fight's buttons: the tools you carry, the actions, the view
-    const P = game.cbMe(), V = game.cb.view, B = touchButtons(V && V.opts, P && P.tools), key = 'cb|' + B.map(b => b.act).join() + '|' + game.cb.tool + '|' + (V && V.mine);
-    if (key !== touchSet) { touchSet = key; $('tbtns').innerHTML = B.map(b => `<button class="tbtn cb${b.tool === game.cb.tool ? ' live' : ''}" data-cbact="${b.act}">${b.label}</button>`).join(''); }
+  const B = game.cart.buttons?.();   // (v22.0) a fight's own: { key: what they are, html }
+  if (B) {
+    if (B.key !== touchSet) { touchSet = B.key; $('tbtns').innerHTML = B.html; }
     game.setText('mSpeed', ''); return;
   }
   const v = game.currentVehicle, ctx = touchContext({ vehicleType: v && v.type, air: !!v && isAir(v.type), heli: !!v && v.type === 'heli', riding: game.riding, inside: !!(game.me && game.me.inside) });
@@ -85,17 +84,17 @@ function updateTouchHUD() {
     touchAxis.x = Math.abs(dx) < .12 ? 0 : dx; touchAxis.y = Math.abs(dy) < .12 ? 0 : dy; knob.style.transform = `translate(${dx * rad * .78}px,${dy * rad * .78}px)`; };
   stick.addEventListener('touchstart', e => { e.preventDefault(); const t = e.changedTouches[0]; stickId = t.identifier; setStick(t); }, { passive: false });
   addEventListener('touchmove', e => {
-    if (pinch && game.me && game.me.inside && !game.me.under) { const [a, b] = [...e.touches].filter(t => t.identifier === pinch.a || t.identifier === pinch.b); if (a && b) { const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); ISO.zoom = clamp(pinch.z * d / pinch.d, .6, 1.8); } return; }
+    if (pinch && game.me && game.me.inside && !game.elsewhere) { const [a, b] = [...e.touches].filter(t => t.identifier === pinch.a || t.identifier === pinch.b); if (a && b) { const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); ISO.zoom = clamp(pinch.z * d / pinch.d, .6, 1.8); } return; }
     for (const t of e.changedTouches) { if (t.identifier === stickId) setStick(t); else if (t.identifier === lookId && game.gameStarted && !game.paused) { applyLook((t.clientX - lx) * 1.5, (t.clientY - ly) * 1.5); lx = t.clientX; ly = t.clientY; } } }, { passive: true });
   const end = e => { for (const t of e.changedTouches) { if (t.identifier === stickId) { stickId = null; touchAxis.x = touchAxis.y = 0; touchRun = false; stick.classList.remove('run'); knob.style.transform = ''; } if (t.identifier === lookId) lookId = null; if (pinch && (t.identifier === pinch.a || t.identifier === pinch.b)) pinch = null; } };
   addEventListener('touchend', end); addEventListener('touchcancel', end);
   canvas.addEventListener('touchstart', e => {
     const t = e.changedTouches[0];
-    if (game.me && game.me.inside && !game.me.under) { const cv = [...e.touches].filter(x => x.target === canvas); if (cv.length >= 2) { const [a, b] = cv; pinch = { a: a.identifier, b: b.identifier, d: Math.max(20, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)), z: ISO.zoom }; lookId = null; return; } }   // indoors: pinch to zoom
+    if (game.me && game.me.inside && !game.elsewhere) { const cv = [...e.touches].filter(x => x.target === canvas); if (cv.length >= 2) { const [a, b] = cv; pinch = { a: a.identifier, b: b.identifier, d: Math.max(20, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)), z: ISO.zoom }; lookId = null; return; } }   // indoors: pinch to zoom
     if (lookId === null) { lookId = t.identifier; lx = t.clientX; ly = t.clientY; } }, { passive: true });
   // the buttons: held while touched, whichever set is up (they are rebuilt as you get in and out)
   const held = new Map();
-  $('tbtns').addEventListener('touchstart', e => { const b = e.target.closest('.tbtn'); if (!b) return; e.preventDefault(); if (b.dataset.cbact) { game.combatDo(b.dataset.cbact); touchSet = ''; return; } const code = b.dataset.k; b.classList.add('down'); for (const t of e.changedTouches) held.set(t.identifier, { code, b }); pressKey(code); }, { passive: false });
+  $('tbtns').addEventListener('touchstart', e => { const b = e.target.closest('.tbtn'); if (!b) return; e.preventDefault(); if (b.dataset.cbact) { game.cart.press(b.dataset.cbact); touchSet = ''; return; } const code = b.dataset.k; b.classList.add('down'); for (const t of e.changedTouches) held.set(t.identifier, { code, b }); pressKey(code); }, { passive: false });
   const up = e => { for (const t of e.changedTouches) { const h = held.get(t.identifier); if (!h) continue; held.delete(t.identifier); h.b.classList.remove('down'); game.keys[h.code] = false; } };
   addEventListener('touchend', up); addEventListener('touchcancel', up);
   $('tpause').addEventListener('touchstart', e => { e.preventDefault(); pressKey('Escape'); }, { passive: false });

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as W from '../../../packages/shared/src/world.js';
 import { FONT5x7 } from '../src/textures.js';
-import { streetName, ST_WORDS, DT_AVES, ORD } from '../../../packages/shared/src/lessons.js';   // (v21.33) street names moved to shared: lessons name addresses
+import { streetName, ST_WORDS, DT_AVES, ORD } from '../../../packages/shared/src/streets.js';   // (v21.33) street names moved to shared: lessons name addresses
 
 // v18.1: signs. Every word a sign can show is in the sign font; each city has its own way with
 // signs (one style across a metro); street names are generated from the road, the same everywhere.

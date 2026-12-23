@@ -5,6 +5,8 @@ import { BTN, PLAY, QUICK, REACH, padDrive, padEdges, padNav, padText, deadZone,
 
 // v21.34: the pad reaches every function, in GTA V's layout where the game has the function (docs/GAMEPAD-DESIGN.md).
 const game = readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
+const story = readFileSync(new URL('../src/blackout-client.js', import.meta.url), 'utf8');
+const talk = readFileSync(new URL('../src/conversation.js', import.meta.url), 'utf8');
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const pad = (press = {}, axes = []) => ({ val: i => press[i] ?? 0, ax: i => deadZone(axes[i] ?? 0) });
 
@@ -69,9 +71,9 @@ test('gamepad: new presses and the stick repeating in panels', () => {
 
 test('gamepad: panels take the D-pad and A, B', () => {
   // the consoles get arrows and Space from the pad, not E (which closed them)
-  assert.match(game, /for \(const d of steps\) panels\.key\('Arrow' \+ d\[0\] \+ d\.slice\(1\)\.toLowerCase\(\)\);\n {4}if \(edges\.has\('A'\)\) panels\.key\('Space'\); else if \(edges\.has\('B'\)\) panels\.key\('Escape'\);/);
+  assert.match(story, /for \(const d of steps\) panels\.key\('Arrow' \+ d\[0\] \+ d\.slice\(1\)\.toLowerCase\(\)\);\n {6}if \(edges\.has\('A'\)\) panels\.key\('Space'\); else if \(edges\.has\('B'\)\) panels\.key\('Escape'\);/);
   // a dialogue choice can be picked
-  assert.match(game, /if \(k && dlg\.chars >= n\.text\.length\) dialogPick\(dlgSel\); else dialogKey\('KeyE'\);/);
+  assert.match(game, /if \(cart\.panelOpen\?\.\(\)\) \{ cart\.padPanel\(steps, edges\); return; \}/); assert.match(talk, /if \(k && dlg\.chars >= n\.text\.length\) dialogPick\(dlgSel\); else dialogKey\('KeyE'\);/);
   // the big map: crosshair routing
   assert.match(game, /const P = poiAtScreen\(Wd \/ 2, Hd \/ 2\) \|\| \{ kind: 'pin'/);
 });

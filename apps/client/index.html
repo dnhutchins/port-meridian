@@ -127,15 +127,10 @@
 
   <div class="overlay" id="startOverlay">
     <div class="intro">
-      <div class="intro-kicker">ZONE 01 // GRID OFFLINE <span class="version" id="versionTag"></span></div>
+      <div class="intro-kicker"><span id="introKicker"></span> <span class="version" id="versionTag"></span></div>
       <h1 class="glitch" data-t="PORT MERIDIAN">PORT MERIDIAN</h1>
-      <p>The power is out across Port Meridian, and nobody will say why. Find the municipal relay, bring the city back one circuit at a time, and follow the current to wherever it is going. An endless procedurally generated world of cities, towns and airfields. The same seed always builds the same city: share it and anyone gets yours.</p>
-      <div class="featuregrid">
-        <div class="feature"><b>⚡ THE BLACKOUT</b>Restore power district by district; each feeder you bring up wakes more of the city.</div>
-        <div class="feature"><b>🏢 WAY INSIDE</b>Walk into almost any building: offices, shops, homes, plants.</div>
-        <div class="feature"><b>🚗 ANY WHEELS</b>Cars, trucks, trains, planes and a helicopter; tow, repair and paint.</div>
-        <div class="feature"><b>🎓 SOCIETY OF WATT</b>A lineman called Harold needs one more Electron. The lease on the lights is short.</div>
-      </div>
+      <p id="introText"></p>
+      <div class="featuregrid" id="introFeatures"></div>
       <div class="seedrow"><label for="seedInput">CITY SEED</label><input id="seedInput" spellcheck="false" autocomplete="off" maxlength="40" aria-label="City seed"><button class="smallbtn" id="seedRandom" title="Roll a new city">🎲</button><button class="smallbtn" id="seedDaily" title="Today's city — the same for everyone">📅 DAILY<span class="dailybadge" id="dailyBadge">●</span></button></div>
       <div class="hometip hidden" id="homeTip"><b>NO BROWSER BAR</b>An iPhone won't let a page hide Safari's bars: tap <b>Share</b>, then <b>Add to Home Screen</b>, and play from the icon. That copy keeps its own saves. <button class="smallbtn" id="homeTipOk" type="button">GOT IT</button></div>
       <div class="hometip savenote hidden" id="saveNote"><b id="saveNoteHead">SAVED GAME</b><span id="saveNoteText"></span> <button class="smallbtn" id="saveNoteYes" type="button">RESTORE</button><button class="smallbtn" id="saveNoteNo" type="button">OK</button></div>

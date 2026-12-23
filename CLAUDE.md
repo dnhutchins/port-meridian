@@ -15,9 +15,11 @@ A browser game in plain JavaScript: a procedurally generated open world (WebGL2)
 | Path | What it holds |
 | --- | --- |
 | `packages/shared/src/` | World generator (`world.js`), the engine's simulation (`sim.js`), the story's half of it (`blackout.js`, the cartridge) and its places in the world (`blackout-places.js`), campaign and dialogue, the lessons' puzzles. The client runs them; they must stay deterministic. |
-| `apps/client/src/game.js` | The client: input, the world's drawing code, and the wiring of the modules below. Still one very large file. |
+| `apps/client/src/game.js` | The engine's client: input, the world's drawing code, and the wiring of the modules below. Still one very large file. It asks its `cart` at each joint and names no story. |
+| `apps/client/src/cartridge.js`, `cartridge-places.js` | Which cartridge is in: the only files of the engine that name one (v23.2). |
+| `apps/client/src/blackout-client.js`, `blackout-hud.js`, `blackout-saves.js`, `conversation.js` | The story's half of the client: its joints and looks, its words, its saves, and conversations (a kit from v23.3). |
 | `apps/client/src/panels/`, `packages/shared/src/consoles.js` | The lesson panels, one module each, with their host; and the sim's row for each. How to add one: `docs/NOTES-STORY.md`. |
-| `apps/client/src/fight-sites.js`, `fight-view.js`, `big-map.js`, `hud.js`, `journal.js`, `touch-hud.js` | Split from `game.js` (v22.12): each is made by a function given the shared object `game`. None imports `game.js`. |
+| `apps/client/src/big-map.js`, `hud.js`, `journal.js`, `touch-hud.js`; the story's `fight-sites.js`, `fight-view.js` | Split from `game.js` (v22.12): each is made by a function given the shared object `game`. None imports `game.js`. |
 | `packages/shared/src/underlay.js`, `apps/client/src/underlay-view.js` | Chapter 4's space inside the network (v22.18): its shape, walking, watchers and the chapter's three puzzles; and its picture. |
 | `apps/client/src/gl-renderer.js` | The WebGL2 renderer: shaders, retained meshes, instances, the finishing pass. |
 | `apps/client/src/mesh.js`, `ground-chunks.js`, `far-instances.js`, `tree-instances.js`, `far-worker.js` | Packing recorded polygons into GPU meshes and instance tables. |
@@ -69,12 +71,12 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **No real brands and no copyrighted characters** in names, models or art.
 - **Determinism:** nothing in `packages/shared` may depend on time, random numbers without the seed, or the order chunks are built in. The shared tests enforce this.
 
-## State at v23.1
+## State at v23.2
 
 - Generator 40. No protocol any more (v22.9).
 - The deployed site may run an older version than `main`; it only changes when its images are rebuilt.
 - The story: chapter 1 (*Electricity*) and chapter 2 (*Data & Communications*) are done; chapter 3 (*Systems & Software*, lessons 3.1 v22.8, 3.2 v22.13, 3.3 v22.16) is done. Chapter 4 (*Hacking & Decking*, lessons 4.1 v22.18, 4.2 v22.19, 4.3 v22.20) is done; `out-there` (ANNEX on the map, its door shut) is the open stub. See `docs/NOTES-STORY.md`.
 - The build is repeatable: `node:22-slim` and `npm ci` from the committed client lockfile; nginx `1.30-alpine` (v22.11).
 - The maintenance cycle (v22.9 to v22.12) is done.
-- **The engine and the story are being separated** (`docs/CARTRIDGE-DESIGN.md`, agreed 2026-12-22): v23.0 the simulation (done), v23.1 the world (done), v23.2 the client (next), v23.3 the swap, the kits and free roam. Each release must play exactly like the one before: `dev-tools/story-record.mjs`, `places-sig.mjs`.
+- **The engine and the story are being separated** (`docs/CARTRIDGE-DESIGN.md`, agreed 2026-12-22): v23.0 the simulation (done), v23.1 the world (done), v23.2 the client (done), v23.3 the swap (next), the kits and free roam. Each release must play exactly like the one before: `dev-tools/story-record.mjs`, `places-sig.mjs`, `page-record.mjs`.
 - **After that:** chapter 5 isn't designed. It needs a design document and the owner's agreement first.

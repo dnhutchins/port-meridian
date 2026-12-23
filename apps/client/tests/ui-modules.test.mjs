@@ -16,18 +16,18 @@ function page(opts) {
   const P = fakePage(opts), said = [], sent = [], pressed = [];
   const game = {
     $: P.$, canvas: fakeElement('canvas'), mini: fakeElement('mini'), mctx: {}, ctx: {}, esc: x => String(x), viewVeh: () => null, toast: m => said.push(m), bigText: m => said.push(m), shadeN: () => 0, worldPolyT() {}, sigTime: () => 0,
-    objectiveTarget: () => null, ISO: { zoom: 1 }, padPrompts: () => false, sendAction: m => sent.push(m), pressKey: c => pressed.push(c), leaseText: () => '', pad: { on: false }, cameraState: () => ({ x: 600, y: 600, z: 200, yaw: 0, pitch: -.4 }),
-    isAir: t => t === 'jet' || t === 'heli', towTruck: () => null, railNow: () => null, updateCableHum() {}, updateScene() {}, BAIL_HOLD: 1, store: { get: (k, d) => d, set() {} }, touchAxis: { x: 0, y: 0 }, promptsChanged() {}, applyLook() {},
+    objectiveTarget: () => null, ISO: { zoom: 1 }, padPrompts: () => false, sendAction: m => sent.push(m), pressKey: c => pressed.push(c), pad: { on: false }, cameraState: () => ({ x: 600, y: 600, z: 200, yaw: 0, pitch: -.4 }),
+    cart: {}, elsewhere: null, isAir: t => t === 'jet' || t === 'heli', towTruck: () => null, railNow: () => null, BAIL_HOLD: 1, store: { get: (k, d) => d, set() {} }, touchAxis: { x: 0, y: 0 }, promptsChanged() {}, applyLook() {},
     fsElement: () => null, enterFullscreen: () => said.push('FULL'), toggleFullscreen: () => said.push('TOGGLE'), clockString: () => '21:47', weatherTag: () => '☂ RAIN',
     me: { id: 'P', x: 600, y: 600, z: W.groundZ(600, 600), vx: 0, vy: 0 }, status: { cash: 1250 }, currentVehicle: null, gameStarted: true, paused: false, menuOpen: null, menuSel: 0, elapsed: 0, frameNo: 0, keys: {}, dragging: true,
-    footLookYaw: 0, riding: false, toastTimer: 0, bigTimer: 0, crashToastCool: 0, blockedCool: 0, deadCool: 0, gridK: 1, eHold: null, lastInput: 'keys', cb: { on: false }, cbMe: () => null, combatDo() {}, updateCombat() {}, updateTouchHUD() {},
-    renderMenu() {}, lessonCabinetNear: () => null, cableStrength: () => 0
+    footLookYaw: 0, riding: false, toastTimer: 0, bigTimer: 0, crashToastCool: 0, blockedCool: 0, deadCool: 0, gridK: 1, eHold: null, lastInput: 'keys', updateTouchHUD() {},
+    renderMenu() {}
   };
   return { ...P, game, said, sent, pressed };
 }
 // everything together, as game.js puts it together
-function all(opts) {
-  const P = page(opts), g = P.game, map = createBigMap(g), take = (o, ...n) => { for (const k of n) g[k] = o[k]; };
+function all(opts, cart = {}) {
+  const P = page(opts), g = Object.assign(P.game, { cart }), map = createBigMap(g), take = (o, ...n) => { for (const k of n) g[k] = o[k]; };
   Object.defineProperty(g, 'gps', { get: () => map.gps }); take(map, 'bm', 'bmc', 'placeName', 'openBigMap', 'bmToWorld', 'bmZoom', 'poiAtScreen', 'renderBmSide', 'setGps', 'clearGps');
   const hud = createHud(g); take(hud, 'textCache', 'setText', 'setHTML');
   const journal = createJournal(g); take(journal, 'mmss', 'renderMenu');
@@ -106,4 +106,24 @@ test('touch: the big map drags, pinches, and a held finger drops a pin', t => {
 });
 test('touch: on an iPhone, the home-screen tip and no fullscreen button', () => {
   const { $ } = all({ touch: true, fullscreen: false, ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) Safari/604.1' }); assert.ok(!$('dActs').innerHTML.includes('fullscreen')); assert.ok($('homeTipOk').on.click, 'GOT IT is wired');
+});
+
+// v23.2 (docs/CARTRIDGE-DESIGN.md): the same modules with no cartridge at all (every test above), and with a small one
+test('with no cartridge the lights are on, there is nothing to do, and the map has no marks of a story', () => {
+  const { hud, map, journal, game, $ } = all(); game.gridK = 0; for (let i = 0; i < 300; i++) hud.updateHUD(1 / 30); assert.ok(game.gridK > .99);
+  assert.match($('objective').innerHTML, /FREE ROAM/); assert.deepEqual(journal.menuItems().map(i => i.label), ['GARAGE', 'QUICK']); map.openBigMap(); assert.doesNotMatch($('bmCats').innerHTML, /ANNEX/); assert.ok(!map.bm.pois.some(p => p.kind === 'relay'));
+});
+test('a cartridge: its words, marks, journal rows and buttons, each where the design says', () => {
+  let ticks = 0, shown = false, pressed = null, E = null;
+  const { hud, map, journal, game, said, $ } = all({ touch: true }, {
+    update() { ticks++; }, first: s => s.odd ? 'FIRST' : null, line: () => 'LINE', here: () => ({ name: 'A BOX', sub: 'E · OPEN', whole: true }), place: () => E && { district: 'NOWHERE', town: 'AT ALL' }, closed: k => k === 'transit' ? 'No trains today.' : null,
+    journal: () => [{ key: '!', label: 'A ROW', run: null }], markKinds: { box: { label: 'BOXES', icon: 'b', col: '#fff', shown: () => shown } }, marks: () => [{ kind: 'box', name: 'The box', x: 900, y: 900 }, { kind: 'relay', name: 'Go', x: 1500, y: 900 }],
+    buttons: () => ({ key: 'x', html: '<i data-cbact="go">GO</i>' }), press: a => { pressed = a; }, space: { noMap: 'No.' }
+  });
+  hud.updateHUD(1 / 30); assert.equal(ticks, 1); assert.equal($('objective').innerHTML, 'LINE'); assert.equal($('vehName').textContent, 'A BOX'); assert.equal($('vehSub').textContent, 'E · OPEN'); assert.match($('tbtns').innerHTML, /GO/);
+  fire($('tbtns'), 'touchstart', { target: { closest: () => ({ dataset: { cbact: 'go' } }) } }); assert.equal(pressed, 'go');
+  game.status.odd = true; hud.updateHUD(1 / 30); assert.equal($('objective').innerHTML, 'FIRST'); game.status = { cash: 0, station: { name: 'X', to: [] } }; hud.updateHUD(1 / 30); assert.match($('objective').innerHTML, /NO POWER.*No trains today\./);
+  assert.equal(journal.menuItems()[0].label, 'A ROW');
+  map.openBigMap(); assert.doesNotMatch($('bmCats').innerHTML, /BOXES/); assert.ok(map.bm.pois.some(p => p.name === 'The box') && map.bm.pois.some(p => p.kind === 'relay')); map.closeBigMap(); shown = true; map.openBigMap(); assert.match($('bmCats').innerHTML, /BOXES/); map.closeBigMap();
+  E = game.elsewhere = { vx: 0, vy: 0 }; hud.updateHUD(1 / 30); assert.equal($('townName').textContent, 'AT ALL'); map.openBigMap(); assert.equal(map.mapOpen, false); assert.equal(said.at(-1), 'No.');
 });
