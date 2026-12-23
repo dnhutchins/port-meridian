@@ -4,8 +4,9 @@
 // only the lines marked with a star may differ from the full ones.
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
+import { where } from './where.mjs';
 const args = process.argv.slice(2), bi = args.indexOf('--bare'), bare = bi >= 0; if (bare) args.splice(bi, 1);
-const root = resolve(args.shift()), at = f => import(`${root}/packages/shared/src/${f}.js`), W = await at('world'), L = await at('lessons'), Pl = await at('blackout-places').catch(() => W);
+const root = resolve(args.shift()), at = f => import(`${root}/${where(root, f)}`), W = await at('world'), L = await at('lessons'), Pl = await at('places');
 const plain = (k, v) => k[0] === '_' || k === 'grid' ? undefined : v instanceof Map ? [...v] : typeof v === 'number' ? Math.round(v * 1e4) / 1e4 : v;
 const H = o => createHash('sha1').update(JSON.stringify(o, plain) || '').digest('hex').slice(0, 12);
 for (const seed of args) {

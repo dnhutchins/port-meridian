@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import * as W from '../../../packages/shared/src/world.js';
+import * as W from '../../../packages/engine/src/world.js';
 import { PROFILES, doorSpan } from '../src/vehicle-shapes.js';   // (v21.8: the profiles moved out of game.js, shared with the model generator)
 import { readModel, MODEL_STRIDE } from '../src/gltf.js';
 

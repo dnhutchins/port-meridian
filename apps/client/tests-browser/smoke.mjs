@@ -1,6 +1,7 @@
 // The browser smoke test (v22.11, docs/MAINTENANCE-PLAN.md "A browser test in CI"): the BUILT client, served from
 // apps/client/dist, booted in headless Chrome and played a little. Unlike the client tests (which read game.js as
 // text) this fails when the game doesn't start.
+// (v23.3) And last, the other cartridge: free roam starts from its link, walks, and has nothing of the story.
 //   npm run build && npm run smoke
 // CI runs it with Playwright's own Chromium (`npx playwright install --with-deps chromium`); set CHROME to use another
 // (here: CHROME=/usr/bin/google-chrome). No GPU needed: SwiftShader draws a small window at a tenth of its size.
@@ -12,8 +13,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { relayPuzzleSolution } from '../../../packages/shared/src/relayPuzzle.js';
-import { MISSIONS } from '../../../packages/shared/src/campaign.js';
+import { relayPuzzleSolution } from '../../../cartridges/blackout/relay-puzzle.js';
+import { MISSIONS } from '../../../cartridges/blackout/campaign.js';
 const { chromium } = await import('playwright');
 
 const DIST = fileURLToPath(new URL('../dist/', import.meta.url));
@@ -105,6 +106,15 @@ try {
   ok('opening / again offers CONTINUE on that mission', title.seed === T.seed && /^CONTINUE/.test(title.main) && title.main.includes(MISSIONS[after.mission].title), JSON.stringify(title));
   await click(page, 'startButton'); await steps(page, 5);
   ok('CONTINUE plays on from there', await ev(page, () => __pm.sim.campaign.mission) === after.mission);
+
+  // 6. (v23.3) the other cartridge, from its link: no story in it, and it doesn't touch the story's save
+  await page.goto('about:blank'); page = await open(ctx, '#seed=smoke-test-city&game=free-roam');
+  await click(page, 'startButton'); await steps(page, 10);
+  const free = await ev(page, () => ({ story: !!__pm.status.campaign || !!document.getElementById('gridChip') || !!document.getElementById('dialog'), games: [...document.querySelectorAll('.gamepick')].map(b => b.textContent), on: document.querySelector('.gamepick.on').textContent, cash: __pm.me.cash, saved: !!localStorage.getItem('pm.campaign.v21.smoke-test-city') }));
+  ok('free roam starts, with no story in it', !free.story && /FREE ROAM/i.test(free.on) && free.games.length > 1 && free.cash > 0 && free.saved, JSON.stringify(free));
+  await ev(page, () => __pm.setLook(__pm.me.a + Math.PI)); await steps(page, 2); const f0 = await ev(page, () => ({ x: __pm.me.x, y: __pm.me.y }));
+  await page.keyboard.down('KeyW'); await steps(page, 60); await page.keyboard.up('KeyW'); const f1 = await ev(page, () => ({ x: __pm.me.x, y: __pm.me.y }));
+  ok('and you can walk in it', Math.hypot(f1.x - f0.x, f1.y - f0.y) > 10);
   ok('no page errors anywhere', pageErrors === 0, String(pageErrors));
   await ctx.close();
 } catch (e) {

@@ -1,25 +1,25 @@
 // Port Meridian — browser client.
 // The city generator, vehicle physics and the whole game simulation live in
-// packages/shared; this tab hosts that simulation itself (v22.9: solo only, the multiplayer server is gone).
+// packages/engine; this tab hosts that simulation itself (v22.9: solo only, the multiplayer server is gone).
 // Input goes to the sim as commands and actions (sendAction); what it says comes back through onSimMessage.
-import * as W from '@port-meridian/shared/world';
+import * as W from '#engine/world';
 const isAir = t => W.AIR.has(t);   // plane, jet, helicopter (local `W` widths shadow the module in places)
 import {
   vehAxes, vehBaseRaw, CMD_MAX_DT, WORLD_TO_METERS, KMH_PER_WORLD_SPEED, NEUTRAL_CMD, strideRate, setWetness, planeHeight, vehicleFloorZ
-} from '@port-meridian/shared/physics';
-import { CARTRIDGE } from './cartridge.js';
-import { createSim, createPlayerState, pedLook, CLOCK_START } from '@port-meridian/shared/sim';
-import { followYaw, turnPose, LOOK_HOLD } from './foot-camera.js';
-import { ISO_H, IN } from '@port-meridian/shared/interiors';
-import { streetName } from '@port-meridian/shared/streets';
+} from '#engine/physics';
+import { linkHash, seedOf, gameOf } from './choose-game.js';
+import { createSim, createPlayerState, pedLook, CLOCK_START } from '#engine/sim';
+import { followYaw, turnPose, LOOK_HOLD } from '#engine/foot-camera';
+import { ISO_H, IN } from '#engine/interiors';
+import { streetName } from '#engine/streets';
 import { createTouchHud } from './touch-hud.js';
 import { createJournal } from './journal.js';
 import { createHud } from './hud.js';
 import { createBigMap } from './big-map.js';
 import { createStore, createSaves } from './saves.js';
-import { PROP_SPEC, propPose, FENCE_SPEC, fenceFall } from '@port-meridian/shared/props';
-import { weatherAt, fixedWeather, lightningAt, flashLevel, WEATHER_KINDS } from '@port-meridian/shared/weather';
-import { GAME_VERSION, dailySeed, normalizeCitySeed } from '@port-meridian/shared';
+import { PROP_SPEC, propPose, FENCE_SPEC, fenceFall } from '#engine/props';
+import { weatherAt, fixedWeather, lightningAt, flashLevel, WEATHER_KINDS } from '#engine/weather';
+import { GAME_VERSION, dailySeed, normalizeCitySeed } from '#engine';
 import { createRadioController, RADIO_STATIONS } from './audio/radio.js';
 import { createSfx } from './audio/sfx.js';
 import { createGLBackend } from './gl-renderer.js';
@@ -36,8 +36,9 @@ import { farTownData } from './far-data.js';
 import { packFarItems, countAtLeast } from './far-instances.js';
 import { TREE_SHAPES, TREE_SHADOW_PTS, TREE_SHADOW_RGBA, packTrees } from './tree-instances.js';
 
-(() => {
-'use strict';
+// CARTRIDGE: the client half of the one being played; games: { games, normal }, all of them for the title, and the default's id
+export function start(CARTRIDGE, { games = [], normal = CARTRIDGE.id } = {}) {
+
 const {
   clamp, smooth01, angleWrap, hash3, inRect, rgbaColor, shade, rngFactory,
   buildings, trees, vehicles, peds, lamps, roadPaths, roadPieces,
@@ -124,17 +125,17 @@ function offlineEmit(target, msg) {
   if (target === '*' || target === 'local') return onSimMessage(msg);
   if (target && target.near) { const q = viewVeh() || me, n = target.near; if (Math.abs(q.x - n.x) < n.r && Math.abs(q.y - n.y) < n.r) onSimMessage(msg); }
 }
-const SAVES = createSaves(CARTRIDGE.saves);
+const SAVES = createSaves(CARTRIDGE.saves, CARTRIDGE.id);
 let saveGuard = { backedUp: null, blocked: false, info: null };
 function startOfflineSim() {
-  const prof = store.get('pm.profile.v9', null);
+  const prof = store.get(SAVES.profileKey, null) || CARTRIDGE.start || null;
   const seed = W.worldSeed(), key = SAVES.saveKey(seed);
   // (v22.10) a save this build can't read is copied aside first (saveGuard.backedUp); if that fails, this city's
   // game isn't saved at all, so the original is never written over
   saveGuard = SAVES.guardSave(store, seed);
   sim = createSim({
     emit: offlineEmit,
-    cartridge: CARTRIDGE.sim,
+    cartridge: CARTRIDGE.sim?.createSim ? CARTRIDGE.sim : undefined,
     saved: store.get(key, null),   // (a solo game is kept in this browser, per world seed)
     onSave: state => { if (!saveGuard.blocked) store.set(key, state); }
   });
@@ -144,7 +145,7 @@ function startOfflineSim() {
 }
 function saveOfflineProfile() {
   if (!sim) return;
-  store.set('pm.profile.v9', { cash: me.cash, garage: me.garage, stats: me.stats });
+  store.set(SAVES.profileKey, { cash: me.cash, garage: me.garage, stats: me.stats });
 }
 function stepOffline(dt) {
   const sdt = dt * timeScale;
@@ -1393,7 +1394,7 @@ function farWorkerUp(){
       farWorker.onerror=e=>{console.warn('[far] worker unavailable; distant towns use stand-ins.',e.message||'');farWorker=false;};
     }catch(e){console.warn('[far] worker unavailable; distant towns use stand-ins.',e);farWorker=false;}
   }
-  if(farWorker&&farSeeded!==farGen){farWorker.postMessage({t:'seed',gen:farGen,seed:W.worldSeed(),density:farDensity});farSeeded=farGen;}
+  if(farWorker&&farSeeded!==farGen){farWorker.postMessage({t:'seed',gen:farGen,seed:W.worldSeed(),density:farDensity,game:CARTRIDGE.id});farSeeded=farGen;}
   return farWorker;
 }
 function farWant(list){
@@ -6538,7 +6539,7 @@ function perfFrame(raw, stream, simMs, rend, all) {
 // ===========================================================================
 function buildClientWorld(seed, density = densityPref) {
   const t0 = performance.now();
-  W.usePlaces(CARTRIDGE.sim.world);   // (v23.1) what the cartridge adds to the world; far-worker.js does the same
+  W.usePlaces(CARTRIDGE.sim?.world);   // (v23.1) what the cartridge adds to the world; far-worker.js does the same
   clearStreetDetail(); mapTiles.clear(); farReset(density);
   const fp = W.buildWorld(seed || randomSeedName(), { fill: density });
   particles.length = 0; skids.length = 0; debris.length = 0;
@@ -6546,7 +6547,7 @@ function buildClientWorld(seed, density = densityPref) {
   const s = W.worldSeed();
   $('seedInput').value = s; $('pauseSeed').textContent = s; $('mapSeed').textContent = s.toUpperCase(); $('shareLink').value = shareLink();
   $('dailyBadge').classList.toggle('on', s === dailySeed());
-  try { history.replaceState(null, '', location.pathname + location.search + '#seed=' + encodeURIComponent(s)); } catch { /* ignore */ }
+  try { history.replaceState(null, '', location.pathname + location.search + linkHash(s, CARTRIDGE.id, normal)); } catch { /* ignore */ }
   console.info(`Port Meridian v${GAME_VERSION}: built "${s}" (${fp.town}) in ${Math.round(performance.now() - t0)} ms — ${roadPaths.filter(Boolean).length} roads, ${buildings.length} buildings, ${MECHANICS.length} garages, ${RAMPS.length} ramps · fp ${fp.hash}`);
   return fp;
 }
@@ -6599,8 +6600,17 @@ $('saveNoteYes').addEventListener('click', () => {
   if (SAVES.restoreBackup(store, W.worldSeed(), saveNoteAct.restore)) { newOfflineSession(W.worldSeed()); toast('Backup restored.'); }
   else toast('The backup could not be put back (storage full?). Nothing was changed.');
 });
-function shareLink() { let base = ''; try { base = location.href.split('#')[0]; } catch { /* ignore */ } return base + '#seed=' + encodeURIComponent(W.worldSeed()); }
-function seedFromURL() { try { const m = /[#&]seed=([^&]+)/.exec(location.hash || ''); return m ? decodeURIComponent(m[1]) : null; } catch { return null; } }
+function shareLink() { let base = ''; try { base = location.href.split('#')[0]; } catch { /* ignore */ } return base + linkHash(W.worldSeed(), CARTRIDGE.id, normal); }
+// (v23.3) the title's choice of cartridge. Another one starts in a fresh page: nothing of this one is left running
+if (games.length > 1) {
+  $('gameRow').classList.remove('hidden');
+  for (const G of games) {
+    const b = document.createElement('button'), on = G.id === CARTRIDGE.id; b.type = 'button'; b.className = 'smallbtn gamepick' + (on ? ' on' : ''); b.textContent = G.name; b.disabled = !G.ok;
+    b.title = G.ok ? G.about : 'Made for another version of the game.'; b.setAttribute('aria-pressed', on);
+    b.addEventListener('click', () => { if (on) return; location.hash = `#seed=${encodeURIComponent(W.worldSeed())}&game=${encodeURIComponent(G.id)}`; });   // (the hashchange below reloads)
+    $('gameRow').appendChild(b);
+  }
+}
 $('seedRandom').addEventListener('click', () => { newOfflineSession(randomSeedName()); toast(`New city: ${W.worldSeed()}`); });
 $('seedDaily').addEventListener('click', () => { newOfflineSession(dailySeed()); toast(`Today's city: ${W.worldSeed()} — same for everyone, all day.`); });
 $('seedInput').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); startGame(); } });
@@ -6614,7 +6624,7 @@ $('newCity').addEventListener('click', () => {
   paused = false; gameStarted = false; $('pauseOverlay').classList.add('hidden'); $('startOverlay').classList.remove('hidden');
   newOfflineSession(randomSeedName());
 });
-addEventListener('hashchange', () => { const s = seedFromURL(); if (s && normalizeCitySeed(s) !== W.worldSeed() && !gameStarted) newOfflineSession(s); });
+addEventListener('hashchange', () => { if (gameStarted) return; const s = seedOf(location.hash), g = gameOf(location.hash); if (g && g !== CARTRIDGE.id && games.some(G => G.id === g && G.ok)) { location.reload(); return; } if (s && normalizeCitySeed(s) !== W.worldSeed() && !gameStarted) newOfflineSession(s); });
 // SHARED (v22.12): the one object the modules below are given (docs/PANELS-DESIGN.md, 3). What changes or is made later is read
 // through a getter; a setter is there only where a module writes it. No module imports this file.
 const game = {
@@ -6691,7 +6701,7 @@ $('versionTag').textContent = `v${GAME_VERSION}`;
 setupRenderer();
 loadModels();
 loadPeople();
-newOfflineSession(SAVES.openingSeed(store, seedFromURL()) || randomSeedName());   // (v22.10) the link's city, else the last one played
+newOfflineSession(SAVES.openingSeed(store, seedOf(location.hash)) || randomSeedName());   // (v22.10) the link's city, else the last one played
 setStation(0);
 requestAnimationFrame(frame);
 // Exposed for automated play-tests and debugging in the console.
@@ -6705,4 +6715,4 @@ window.__pm = { meshCheck: bldMeshCheck, meshAudit: bldMeshAudit, meshRewire: ()
   get localLights() { return localLightsOn; }, set localLights(v) { localLightsOn = !!v; }, get lightGrid() { return lightGridDbg; }, set lightGrid(v) { lightGridDbg = +v || 0; }, get lights() { return LL_LIST.length; }, get glowColours() { return [...GLOW_COL]; }, get lightData() { return { list: LL_LIST.slice(), out: { n: LL_OUT.n, ox: LL_OUT.ox, oy: LL_OUT.oy, ll: Array.from(LL_OUT.ll), grid: Array.from(LL_OUT.grid) } }; },
   get objDebug() { return GLR ? GLR.objDebug : 0; }, set objDebug(v) { if (GLR) GLR.objDebug = v; }, get paused() { return paused; }, get bldTodo() { return bldTodo; }, get deep() { return deepOn; }, set deep(v) { deepOn = !!v; for (const L of BLD_UNITS.values()) for (const C of L) bldDrop(C); }, get groundDetail() { return GLR.groundDetail; }, set groundDetail(v) { GLR.groundDetail = v; }, get wallDetail() { return GLR.wallDetail; }, set wallDetail(v) { GLR.wallDetail = v; }, get wallJoints() { return GLR.wallJoints; }, set wallJoints(v) { GLR.wallJoints = v; }, get bm() { return { x: bm.x, y: bm.y, s: bm.s, sel: bm.sel && bm.sel.name }; }, get waveU() { return waveU; }, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR.postInfo; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, set meshes(v) { groundMeshes = !!v; }, set farInst(v) { farInst = !!v; }, set treeInst(v) { treeInst = !!v; }, set bldMeshes(v) { bldMeshes = !!v; }, get propMeshes() { return propMeshes; }, set propMeshes(v) { propMeshes = !!v; }, get pixelLight() { return pixelLight; }, set pixelLight(v) { pixelLight = !!v; lightKey = ''; }, get propGPU() { let chunks = 0, done = 0, bytes = 0, tris = 0; for (const L of PROP_UNITS.values()) for (const C of L) { chunks++; for (const B of [C.near, C.far]) if (B && B.done) { done++; for (const M of [B.ground, B.solid]) if (M) { bytes += M.bytes; tris += (M.opaque + M.trans) / 3; } } } return { chunks, done, pending: propTodo, mb: +(bytes / 1048576).toFixed(1), tris, drawn: GLR ? GLR.propInfo.drawn : 0, hidden: GLR ? GLR.propInfo.hidden : 0 }; }, get models() { return modelsOn; }, set models(v) { modelsOn = !!v; }, get peopleModels() { return peopleOn; }, set peopleModels(v) { peopleOn = !!v; }, get stagePeople() { return stagePeople; }, set stagePeople(v) { stagePeople = Array.isArray(v) ? v : []; }, get people() { return { files: Object.keys(PEOPLE), notes: PEOPLE_NOTES.slice(), drawn: GLR ? GLR.personInfo.drawn : 0 }; }, set door(v) { doorHold = +v || 0; }, get farModels() { return farModels; }, set farModels(v) { farModels = !!v; }, get modelInfo() { return { loaded: Object.keys(MODELS).filter(t => MODELS[t].gpu), far: Object.keys(MODELS).filter(t => MODELS[t].far && MODELS[t].far.gpu), notes: MODEL_NOTES, ...GLR.modelInfo }; }, get bldGPU() { let chunks = 0, far = 0, near = 0, bytes = 0; for (const L of BLD_UNITS.values()) for (const C of L) { chunks++; for (const k of ['far', 'near']) { const B = C[k]; if (B && B.done) { if (k === 'far') far++; else near++; if (B.mesh) bytes += B.mesh.bytes; } } } return { chunks, far, near, pending: bldTodo, mb: +(bytes / 1048576).toFixed(1) }; }, get treeGPU() { const I = GLR.treeInfo; let tiles = 0, packed = 0; for (const L of TREE_UNITS.values()) for (const T of L) { tiles++; if (T.pk) packed++; } return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, trees: I.trees, tiles, packed, pending: treeTodo }; }, get ground() { return { ...GROUND.info, buffers: GLR.meshes.n, drawn: GLR.meshes.drawn, mb: +(GLR.meshes.bytes / 1048576).toFixed(1) }; }, clearGroundWorst() { GROUND.clearWorst(); }, get farGPU() { const I = GLR.instances; return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, blocks: I.blocks, records: FAR_GPU.size }; }, loseContext() { GLR.loseContext(); }, get gfxLost() { return gfxLost; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; lookIdle = 0; if (!currentVehicle) me.a = a; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR.triangles; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, W, get renderer() { return 'gpu'; }, sendAction, get vehicles() { return vehicles; }, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
 Object.defineProperties(window.__pm, Object.getOwnPropertyDescriptors(cart.debug || {}));
-})();
+}

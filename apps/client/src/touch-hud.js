@@ -1,7 +1,7 @@
 // Port Meridian — a phone's controls on the page (split from game.js in v22.12, docs/PANELS-DESIGN.md); what they are is touch.js.
-import { KMH_PER_WORLD_SPEED } from '@port-meridian/shared/physics';
+import { KMH_PER_WORLD_SPEED } from '#engine/physics';
 import { TOUCH_SETS, DRAWER_ACTIONS, touchContext, useCaption, RUN_AT, fullscreenPlan, deviceFacts, FULLSCREEN_ACTION } from './touch.js';
-import * as W from '@port-meridian/shared/world';
+import * as W from '#engine/world';
 const { clamp } = W;
 
 export function createTouchHud(game) {

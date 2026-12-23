@@ -1,24 +1,23 @@
-// Serves the client straight from source without Vite or node_modules (for screenshot
-// checks where installs aren't possible): apps/client as-is, @port-meridian/shared/* rewritten
-// to packages/shared/src/*.js (also inside the far worker, where import maps don't reach) and
-// import.meta.env neutralised. Usage: node dev-tools/serve-src.mjs . [port=5199]
+// Serves the client straight from source without Vite or node_modules (for screenshot checks where installs aren't
+// possible): apps/client as-is, and packages/ and cartridges/ at their own paths. `#engine/x`, `#kits/x` and `#cartridges` are
+// rewritten to those paths (also inside the far worker, where import maps don't reach) and import.meta.env is neutralised.
+// (v23.3: a tree older than that needs its own copy of this script.)  Usage: node dev-tools/serve-src.mjs . [port=5199]
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 const root = path.resolve(process.argv[2]), port = +(process.argv[3] || 5199);
-const client = path.join(root, 'apps/client'), shared = path.join(root, 'packages/shared/src');
+const client = path.join(root, 'apps/client');
 const types = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.html': 'text/html', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 function rewrite(src) {
   return src
-    .replace(/(['"])@port-meridian\/shared\/([\w-]+)\1/g, (m, q, n) => `${q}/shared/${n}.js${q}`)
-    .replace(/(['"])@port-meridian\/shared\1/g, (m, q) => `${q}/shared/index.js${q}`)
+    .replace(/(['"])#(engine|kits)\/([\w/-]+)\1/g, (m, q, p, n) => `${q}/packages/${p}/src/${n}.js${q}`)
+    .replace(/(['"])#engine\1/g, (m, q) => `${q}/packages/engine/src/index.js${q}`)
+    .replace(/(['"])#cartridges\1/g, (m, q) => `${q}/cartridges/index.js${q}`)
     .replace(/import\.meta\.env/g, '({})');
 }
 http.createServer((req, res) => {
   let u = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-  let file;
-  if (u.startsWith('/shared/')) file = path.join(shared, u.slice(8));
-  else file = path.join(client, u === '/' ? 'index.html' : u);
+  let file = /^\/(packages|cartridges)\//.test(u) ? path.join(root, u) : path.join(client, u === '/' ? 'index.html' : u);
   if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
     const pub = path.join(client, 'public', u);
     if (pub.startsWith(client) && fs.existsSync(pub) && !fs.statSync(pub).isDirectory()) file = pub; else { res.writeHead(404); res.end('nf'); return; }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { fakePage, fakeElement, fire, press } from './fake-page.mjs';
 
 // v22.12 (docs/PANELS-DESIGN.md, 3): the map, the HUD, the journal and the phone's controls, each made on a page that only remembers
-const W = await import('../../../packages/shared/src/world.js');
+const W = await import('#engine/world');
 const { createBigMap } = await import('../src/big-map.js');
 const { createHud } = await import('../src/hud.js');
 const { createJournal } = await import('../src/journal.js');

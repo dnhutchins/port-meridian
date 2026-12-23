@@ -1,7 +1,7 @@
 // Port Meridian — the HUD (split from game.js in v22.12, docs/PANELS-DESIGN.md): the objective line, the status card and the
 // text writers that touch the page only when a value changes.
-import * as W from '@port-meridian/shared/world';
-import { WORLD_TO_METERS, KMH_PER_WORLD_SPEED, planeHeight, vehicleFloorZ } from '@port-meridian/shared/physics';
+import * as W from '#engine/world';
+import { WORLD_TO_METERS, KMH_PER_WORLD_SPEED, planeHeight, vehicleFloorZ } from '#engine/physics';
 const { clamp, dist, vehicles, TYPES, groundZ, districtAt, vehicleById } = W;
 
 export function createHud(game) {
@@ -70,7 +70,8 @@ function updateHUD(dt) {
   }
   setHTML('objective', objectiveHTML());
   game.updateTouchHUD();
-  if (game.cart.update) game.cart.update(dt); else game.gridK += (1 - game.gridK) * Math.min(1, dt * 1.5);
+  if (!game.cart.lights) game.gridK += (1 - game.gridK) * Math.min(1, dt * 1.5);   // the city's lights are on, unless they are the cartridge's
+  game.cart.update?.(dt);
   if (game.toastTimer > 0) { game.toastTimer -= dt; if (game.toastTimer <= 0) $('toast').classList.remove('show'); }
   if (game.bigTimer > 0) { game.bigTimer -= dt; if (game.bigTimer <= 0) $('bigText').classList.remove('show'); }
   game.crashToastCool -= dt; game.blockedCool -= dt; game.deadCool -= dt;

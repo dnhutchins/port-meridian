@@ -1,10 +1,10 @@
-# Port Meridian v23.2
+# Port Meridian v23.3
 
 A procedurally generated open world in the browser with a cyberpunk blackout story: the grid is down, and you bring the power back plant by plant. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world. It is a solo game: your browser tab runs the whole world, and there is no game server.
 
-**v23.2 — Client.** Nothing changes in play. What the story draws, says and takes from the keys is out of the engine's half of the page and in files of its own, behind one line that says which cartridge is in. It is the third of four releases toward game types you can swap on the title screen; the next one adds the choice and a free-roam game.
+**v23.3 — The Swap.** The engine and the game played in it are now two things. The title screen has a GAME row: **The Blackout**, the story, as it was, and **Free Roam**, the same world with the power on and nothing you have to do. Each keeps its own save, money and garage. Making a third is described in [`docs/MAKING-A-CARTRIDGE.md`](docs/MAKING-A-CARTRIDGE.md).
 
-Earlier releases, from v23.1 back, are in [`CHANGELOG.md`](CHANGELOG.md).
+Earlier releases, from v23.2 back, are in [`CHANGELOG.md`](CHANGELOG.md).
 
 ```bash
 # in a fresh folder with this package extracted
@@ -139,11 +139,12 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_CLIENT_IMAGE` | `port-meridian-client:v23.2` | Local image tag |
+| `PM_CLIENT_IMAGE` | `port-meridian-client:v23.3` | Local image tag |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | The container is `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` | `8080` | The client's port (host mode listens on it directly) |
 | `PM_BIND_ADDRESS` | `0.0.0.0` | Address the port is published on (bridge mode) |
+| `PM_DEFAULT_CARTRIDGE` | `blackout` | The game the title screen opens with: `blackout` (the story) or `free-roam`. Built into the image: build again after changing it |
 | `PM_FETCH_SOUNDTRACK` | `1` | Download the CC0 radio tracks before building |
 
 An `.env.docker` from an older release still works: the old server's settings (`PM_SERVER_IMAGE`, `PM_SERVER_PORT`, `ALLOWED_ORIGINS`, `VITE_GAME_SERVER_URL`, `PM_MAX_*`, `PM_ROOM_IDLE_SECONDS`, `PM_WEATHER`, `PM_FILL_DENSITY`) are ignored.
@@ -169,6 +170,7 @@ An `.env.docker` from an older release still works: the old server's settings (`
 - **From 20.1 to 20.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `42` (a new aircraft, and vehicle speeds in snapshots are now whole units/s): client and server must both be 20.2. Nothing to clear.
 - **From 20.2 to 20.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only (smooth camera in flight); protocol still `42`. Nothing to clear.
 - **From 21.34 to 21.35:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged.
+- **From 23.2 to 23.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: the story's saves load as before, in both directions. To open the site with free roam, add `PM_DEFAULT_CARTRIDGE=free-roam` to `.env.docker` and build again. Generator `40` is unchanged.
 - **From 23.1 to 23.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before, in both directions. Generator `40` is unchanged.
 - **From 23.0 to 23.1:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before, in both directions. Generator `40` is unchanged.
 - **From 22.20 to 23.0:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before, in both directions. Generator `40` is unchanged.
@@ -282,32 +284,30 @@ An `.env.docker` from an older release still works: the old server's settings (`
 ## Architecture
 
 ```
-packages/shared/src/
+packages/engine/src/          the open world, with no game in it
   index.js     versions, constants, seed helpers
   world.js     the generator: seeded skeleton (places, highways, terrain), per-piece generation
                in small steps, streaming, and the world queries everything else uses
   parcels.js   the parcel recipes (homes, gas stations, container yards …) laid out facing a street
   interiors.js building interiors: rooms, furniture and people, generated per door from the seed
   physics.js   vehicle and on-foot physics: one input command = one deterministic step
-  sim.js       the engine's simulation: traffic, pedestrians, tow, mechanics, trains, insides
-  blackout.js  the story's half of it: the grid, consoles, conversations, fights, the Underlay
-  blackout-places.js  what the story adds to the world: the relay, the exchanges, ANNEX
-  grid.js      the power grid: feeders, levels, what each service needs
-  campaign.js  the Blackout: missions as data, progress, the hidden plot
-  underlay.js  chapter 4's space inside the network
-  relayPuzzle.js the relay console's wiring puzzle
+  sim.js       the simulation: traffic, pedestrians, tow, mechanics, trains, insides
   props.js     street furniture knocks; weather.js the seeded weather timeline
+packages/kits/src/            what a game can use: fights in turns, conversations, consoles, a list of missions
+cartridges/                   the games
+  index.js     the list the title screen shows
+  blackout/    the story: missions, dialogue, puzzles, its places in the world, its panels and pictures
+  free-roam/   the world with nothing added
 apps/client/src/
   game.js         renderer, camera, input, and the host of the tab's simulation
-  panels/         the lesson panels, one module each, and their host
-  fight-*.js, big-map.js, hud.js, journal.js, touch-hud.js   the fights, the map, the HUD, the journal, a phone's controls
-  underlay-view.js  the picture of the space inside the network
+  main.js, choose-game.js   the start: which cartridge
+  big-map.js, hud.js, journal.js, touch-hud.js   the map, the HUD, the journal, a phone's controls
   gl-renderer.js  WebGL2 backend for the triangle pipeline; textures.js procedural materials
   far-worker.js   builds far-off towns in the background for the far layer (far-data.js: what it keeps)
   audio/          procedural sound effects and the radio
 ```
 
-- **One world, from the seed.** The browser runs the generator, physics and simulation code in `packages/shared`, which depends on nothing but the seed (no clock, no unseeded random numbers, no build order), so the same seed always builds the same world. It builds the starting city, then streams pieces in around the camera.
+- **One world, from the seed.** The browser runs the generator, physics and simulation code in `packages/engine`, which depends on nothing but the seed (no clock, no unseeded random numbers, no build order), so the same seed always builds the same world. It builds the starting city, then streams pieces in around the camera.
 - **Input.** The client turns input into commands (`{seq, dt ≤ 50 ms, throttle, steer, heading, brake, handbrake, descend}`) and hands them to the tab's simulation, which runs the same deterministic step per command; one-off actions (tow, skip the hour, consoles) go through `sendAction`.
 - **Renderer.** Scene code culls polygons on the CPU and writes camera-relative world vertices; the WebGL2 vertex shader does the camera rotation and perspective projection (WebGL2 is required; there is no software fallback). Textures are procedural; night, windows, wet roads and fog are done in the shader, and so is the far facade (the facade textures' window grid drawn without a texture, filtered for distance). Levels of detail cross-fade with a screen door: each triangle carries a slice of an 8×8 Bayer pattern, and two versions of a building with complementary slices share the pixels between them.
 
@@ -316,7 +316,7 @@ apps/client/src/
 ```bash
 npm --prefix apps/client install
 npm run dev                 # Vite client on :5173
-npm run check               # shared and client test suites
+npm run check               # lint and every test suite
 ```
 
 `dev-tools/` has the rest (each file's header says how to run it): lint config, a story run-through (`story.mjs <port> <outDir>`), the record of the whole story for comparing two builds (`story-record.mjs`), the vehicle model generator and its review shots (`make-models.mjs`, `model-shots.mjs`), fixed-camera shots and their comparison between two builds (`camera-shots.mjs`, `shots-diff.py`), frame times (`perf.mjs`, `frames.py`) and the world-identity check (`world-sig.mjs`). The browser ones need Playwright and Chrome. `docs/RENDERER-DESIGN.md` is the plan the renderer work followed, and `docs/DETAIL-PLAN.md` is the plan for more detailed models. `CLAUDE.md` holds the project notes and working rules. Every pull request runs `npm run check` through `.github/workflows/check.yml`.

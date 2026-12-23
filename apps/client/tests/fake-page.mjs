@@ -1,9 +1,6 @@
 // A page for the UI modules' tests (v22.12): elements that keep their text, classes and listeners, and nothing drawn. Import it
 // before a module of src/ that needs @port-meridian/shared: it also points that name at the working tree.
-import { register } from 'node:module';
-const shared = new URL('../../../packages/shared/src/', import.meta.url).href;
-register('data:text/javascript,' + encodeURIComponent(`export async function resolve(s, c, next) {
-  const m = /^@port-meridian\\/shared\\/(.+)$/.exec(s); return next(m ? ${JSON.stringify(shared)} + m[1] + '.js' : s, c); }`));
+import './resolve.mjs';
 
 export function fakeElement(id = '') {
   const on = {}, set = new Set();

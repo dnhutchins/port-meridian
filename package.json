@@ -1,14 +1,20 @@
 {
   "name": "port-meridian",
-  "version": "0.23.2",
+  "version": "0.23.3",
   "private": true,
   "type": "module",
+  "imports": {
+    "#engine": "./packages/engine/src/index.js",
+    "#engine/*": "./packages/engine/src/*.js",
+    "#kits/*": "./packages/kits/src/*.js",
+    "#cartridges": "./cartridges/index.js"
+  },
   "scripts": {
     "dev": "npm --prefix apps/client run dev",
     "build": "npm --prefix apps/client run build",
-    "lint": "eslint -c dev-tools/eslint.config.mjs packages/shared apps/client/src apps/client/tests apps/client/tests-browser scripts",
+    "lint": "eslint -c dev-tools/eslint.config.mjs packages cartridges docs/example-cartridge apps/client/src apps/client/tests apps/client/tests-browser scripts",
     "check:client": "node --test apps/client/tests/*.test.mjs",
-    "check:shared": "node --test packages/shared/tests/*.test.mjs",
+    "check:shared": "node --test packages/*/tests/*.test.mjs cartridges/*/tests/*.test.mjs docs/example-cartridge/*.test.mjs",
     "check": "npm run lint && npm run check:shared && npm run check:client",
     "smoke": "node apps/client/tests-browser/smoke.mjs",
     "bump": "node scripts/bump-version.mjs"

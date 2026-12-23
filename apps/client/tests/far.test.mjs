@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import * as W from '../../../packages/shared/src/world.js';
+import * as W from '../../../packages/engine/src/world.js';
 import { farTownData, lightToneOf, hash3 as fdHash, TONES } from '../src/far-data.js';
 
 const game = readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
@@ -89,7 +89,7 @@ test('the far facade matches the facade textures window for window', () => {
 });
 
 test('the far worker builds one town at a time with the shared generator and lets it go', () => {
-  assert.match(worker, /import \* as W from '@port-meridian\/shared\/world'/);
+  assert.match(worker, /import \* as W from '#engine\/world'/);
   assert.match(worker, /W\.streamWorld\(\[\{ x: S\.cx, y: S\.cy \}\], \{ load: 10, keep: 20, budget: Infinity \}\)/);
   assert.match(worker, /W\.buildWorld\(m\.seed, \{ render: false, fill: m\.density \}\)/);
   assert.match(game, /new Worker\(new URL\('\.\/far-worker\.js',import\.meta\.url\),\{type:'module'\}\)/, 'the form Vite bundles');

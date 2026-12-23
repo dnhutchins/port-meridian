@@ -1,5 +1,27 @@
 # Changelog
 
+## v23.3 — The Swap
+
+The last of the four releases that separate the engine from the game played in it (`docs/CARTRIDGE-DESIGN.md`). The story plays as before. Generator 40 is unchanged.
+
+- **Two games on the title screen.** A GAME row offers The Blackout, the story, and **Free Roam**: the same endless world with the power on, everything open for business, and nothing you have to do. You start it with $25,000. It works by mouse, touch and gamepad.
+- **Each game keeps its own** save, money and garage. The story's are where they were. Opening the site without a link goes back to the game and city you played last. A link to a free-roam city carries `&game=free-roam`; links to the story are as before.
+- **A site can open with either:** `PM_DEFAULT_CARTRIDGE` in `.env.docker` (`blackout` if it isn't there). The build stops with a clear message if there is no such game.
+- **The code is in three parts:** `packages/engine` (the world and its simulation), `packages/kits` (fights in turns, conversations, consoles to solve, a list of missions, each with its own markup and styles and no content) and `cartridges` (the games). `packages/shared` is gone. Lint fails if the engine imports a kit or a game, or a kit a game.
+- **[`docs/MAKING-A-CARTRIDGE.md`](docs/MAKING-A-CARTRIDGE.md)** says how to make another, with a small one to copy in `docs/example-cartridge`. Its test plays it, and fails if the engine asks a cartridge for something the guide leaves out.
+- **Fixed:** the journal showed `DATA &amp; COMMUNICATIONS`, and the same for chapters 3 and 4. It now shows `&`.
+- **Checked:**
+  - The whole story in the sim on three seeds: every recorded line is identical to v23.2's.
+  - The whole story in the real page, on one seed: all 135 pictures are the same. The words differ only on the title screen, in the journal's `&`, and in four labels of boxes not yet opened, which are now empty until they are used.
+  - A gamepad, the mouse and a phone's screen (simulated), in a panel, a conversation and a fight: the same but for the GAME row. All 15 console panels: the same.
+  - The computed style of every element, old page against new, on four screens: 7,264 compared, none differ.
+  - The example, installed by the guide's own steps and played in the page: talk, delivery, pay and save.
+  - Both games chosen by click, tap and gamepad. Free roam doesn't download the story.
+  - All 56 camera shots are within 0.1% of v23.2's. `world-sig` and `places-sig` are unchanged.
+  - Lint clean, and it does fail on a planted import in each of the four places. 268 engine, kit and cartridge tests and 151 client tests pass. The smoke test passes on the built client, now with free roam in it.
+  - A build with free roam as the default opens with free roam, and a link's `#game=blackout` still opens the story.
+  - Not tried: a person playing it, a real phone or gamepad, the RTX 3080 Ti, and the Docker build with its new setting (there is no Docker here; the script's check of the name was run by itself).
+
 ## v23.2 — Client
 
 The third of four releases that separate the engine from the story (`docs/CARTRIDGE-DESIGN.md`). Nothing changes in play. Generator 40 is unchanged.

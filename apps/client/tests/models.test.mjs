@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { parseGlb, readModel, MODEL_STRIDE } from '../src/gltf.js';
 import { buildModel, MODEL_TYPES, FAR_FROM } from '../../../dev-tools/make-models.mjs';
 import { PROFILES, doorSpan } from '../src/vehicle-shapes.js';
-import { specOf } from '../../../packages/shared/src/world.js';
+import { specOf } from '../../../packages/engine/src/world.js';
 
 const dir = new URL('../public/models/', import.meta.url);
 const ab = b => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
