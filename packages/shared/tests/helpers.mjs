@@ -2,7 +2,7 @@
 // one per process), so files run side by side; keep tests independent of each other and of file order.
 import * as W from '../src/world.js';
 import { initVehicleZ } from '../src/physics.js';
-import { createSim } from '../src/sim.js';
+import { createSim } from '../src/blackout.js';
 import { createCampaign } from '../src/campaign.js';
 import { FEEDERS } from '../src/grid.js';
 

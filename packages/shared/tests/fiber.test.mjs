@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../src/world.js';
-import { createSim } from '../src/sim.js';
+import { createSim } from '../src/blackout.js';
 import { createCampaign, completeMission, grantLease, campaignSummary, MISSIONS, CHAPTERS, chapterOf } from '../src/campaign.js';
 import { lessonSites, resetLessonSites, splicePuzzle, spliceCheck, spliceLoss, FIBER_COLOURS, SPLICE_N, SPLICE_REACH } from '../src/lessons.js';
 

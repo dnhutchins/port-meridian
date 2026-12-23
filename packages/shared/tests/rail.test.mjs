@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../src/world.js';
-import { createSim } from '../src/sim.js';
+import { createSim } from '../src/blackout.js';
 import { createCampaign } from '../src/campaign.js';
 import { FEEDERS } from '../src/grid.js';
 const litCity = () => { const c = createCampaign(W.worldSeed()); for (const f of FEEDERS) c.grid.feeders[f.id] = 'live'; return c; };

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../src/world.js';
-import { createSim } from '../src/sim.js';
+import { createSim } from '../src/blackout.js';
 import { stepVehicle, KMH_PER_WORLD_SPEED } from '../src/physics.js';
 
 // v20.2: the Meridian Interceptor, the experimental warp-drive test aircraft: 2,000 m/s, one of

@@ -1,6 +1,6 @@
 # Engine and cartridges: design
 
-Written against v22.20 (2026-12-22). Status: **proposed, nothing built**. The request: the Port Meridian engine stands alone as an open-world generator and simulation; the missions, story and minigames become a cartridge that can be swapped; the current story ships as the included demo.
+Written against v22.20 (2026-12-22). Status: **agreed 2026-12-22** (the title screen chooses; shared kits; free roam ships beside the story); v23.0 is being built. The request: the Port Meridian engine stands alone as an open-world generator and simulation; the missions, story and minigames become a cartridge that can be swapped; the current story ships as the included demo.
 
 ## 1. What is there now
 
@@ -40,7 +40,7 @@ export default { id: 'blackout', create(game) { return { ... } } };
 
 **The world.** `places` are asked for by the chunk or town being built, from its own place and the seed, as wind farms are: a cartridge may claim free country (ANNEX) and build there with the parcel tools. `rooms` mark an existing building and add a feature to its inside (relay, exchange, server room). The same seed and cartridge always give the same world. Without the cartridge those places are ordinary country and ordinary offices.
 
-**The simulation.** Every hook is optional:
+**The simulation.** Every hook is optional (this is the plan; the hooks as they are built are in "As built: v23.0"):
 
 | Hook | Used by the story for |
 | --- | --- |
@@ -81,9 +81,33 @@ Each release plays exactly as the one before and can be merged alone.
 
 **Not in this plan:** splitting the engine's own `game.js` further, new story, changes to how anything looks.
 
-## 7. To decide
+## 7. Decided (2026-12-22)
 
-1. **Swapping:** chosen on the title screen from those built in (recommended); one chosen when the image is built; or loaded from an address at run time.
-2. **The kits:** fights, conversations, panels and the terminal as shared kits (recommended); or all of it inside the Blackout, leaving the engine smaller and each new game to write its own.
-3. **The engine alone:** a free-roam cartridge with power on, a moving clock and no objectives (recommended); or that plus a small second game type to prove the swap, such as a delivery or race career.
-4. **Start:** build v23.0 as above.
+1. **Swapping:** on the title screen, from the cartridges built in.
+2. **The kits:** fights, conversations, panels and the terminal are shared kits.
+3. **The engine alone:** a free-roam cartridge, with the power on, a moving clock and no objectives.
+4. **Start:** v23.0 as above.
+
+## As built: v23.0
+
+- **`sim.js` is the engine** (979 lines, from 1,512) and imports no story module, directly or through another. **`blackout.js`** is the story's half. Its own `createSim` puts the two together, so the client and the tests changed only an import.
+- **The hooks**, all optional, in the order the engine meets them. The cartridge's `createSim(engine, saved, onSave)` returns them:
+
+| Hook | What it answers |
+| --- | --- |
+| `holdsWorld(dt)` | true: the world stands still this tick, and the cartridge ran its own part |
+| `clockHeld()` | true: the clock doesn't move |
+| `commands(P)` | true: it dealt with the player's movement itself |
+| `tick(dt)` | after the players, before the traffic |
+| `trafficStops(v)` | true: this car pulls up and waits |
+| `interact(P)` | true: it took the key, before anything of the engine's |
+| `use(P)` | true: something of its own is at the player's feet (after the ways out, before doors and cars) |
+| `doorText(P, b, I)` | what is said on entering a building, or null |
+| `service(id)` | `{ state, why }` for `transit`, `workshop` and `fuel` |
+| `noSkip(P)` | why the hour can't be skipped, or null |
+| `away(P)` | true: the player isn't in the world just now (no tow) |
+| `status(P, st)` | adds to what the client is sent |
+
+- **Changed from the plan:** `drives` became `commands`, `save()` became the `onSave` it is handed, `clock()` became `clockHeld` and `noSkip`. `action` waits for v23.2, when the client's calls go through the cartridge; until then `blackout.js` puts the story's calls on the sim as before.
+- **The record** (`dev-tools/story-record.mjs`) came first, as planned. Two mistakes were planted to test it. It caught one and missed the other, so its reach was measured line by line and widened until both were caught.
+- **Still tied:** the fights and the conversation player are inside `blackout.js`. They become kits with the folders in v23.3.

@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../src/world.js';
 import { stepPlayer, vehAxes, planeHeight } from '../src/physics.js';
-import { createSim, createPlayerState } from '../src/sim.js';
+import { createSim } from '../src/blackout.js';
+import { createPlayerState } from '../src/sim.js';
 import { alone, townSim } from './helpers.mjs';
 
 test('you start back in town: by your coupe in the airport car park, with a drive into town', () => {

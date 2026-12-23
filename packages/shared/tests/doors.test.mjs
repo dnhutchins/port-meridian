@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../src/world.js';
-import { createSim } from '../src/sim.js';
+import { createSim } from '../src/blackout.js';
 import { interiorBlocked, genInterior, ISO_H, exitOut, exitAt } from '../src/interiors.js';
 import { litCity } from './helpers.mjs';
 

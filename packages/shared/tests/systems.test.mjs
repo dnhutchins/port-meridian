@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../src/world.js';
-import { createSim } from '../src/sim.js';
+import { createSim } from '../src/blackout.js';
 import { createCampaign, completeMission, grantLease, campaignSummary, MISSIONS, chapterOf } from '../src/campaign.js';
 import { lessonSites, resetLessonSites } from '../src/lessons.js';
 import { addressPuzzle, addressCheck, addressSolve, ADDR_SITES, subnetSize, usableOf, prefixFor, routePuzzle, routeCheck, routeText, holds, bestRoute, netOf, ip, ipText } from '../src/systems.js';

@@ -1,5 +1,19 @@
 # Changelog
 
+## v23.0 — Engine
+
+The first of four releases that separate the engine from the story (`docs/CARTRIDGE-DESIGN.md`). Nothing changes in play. Generator 40 is unchanged.
+
+- **The simulation is two parts.** `sim.js` is the engine: traffic, people, vehicles, trains, garages, towing, building insides, the clock and the weather. It knows no story. `blackout.js` is the story: the campaign and its power grid, consoles, conversations, fights, the lease and the Underlay.
+- **The story plugs in as a cartridge.** The engine asks it at twelve named places, each optional. With no cartridge the simulation runs as an open world with the power on and the clock moving. The page can't start it that way yet: that is v23.3.
+- **A recorder for the whole story,** `dev-tools/story-record.mjs`: it plays every mission through the simulation and records everything that comes out, so two builds can be compared tick by tick.
+- **Checked:**
+  - The whole story on three seeds, recorded on v22.20 and on this build: all 216,316 recorded lines are identical. They hold every message, save and status, and the place of every car and person at each tick. Two mistakes planted on purpose were both caught.
+  - Lint clean; 193 shared and 203 client tests pass (new: `engine-alone.test.mjs`, which also fails if the engine reaches a story module). The smoke test passes on the built client.
+  - `world-sig` is unchanged, and all 56 camera shots are within 0.1% of v22.20's.
+  - Not covered by the recording: flying, some of the train ride, and knocked-down fences. That code was not changed, and has its own tests.
+  - Not tried: a person playing it, a real phone or gamepad, the RTX 3080 Ti, and the Docker build.
+
 ## v22.20 — Root
 
 The end of chapter 4 (`docs/DECK-DESIGN.md`): lesson 4.3, ANNEX, and its place in the world. **Generator 40**: one place in the country is new. Everything else is where it was.

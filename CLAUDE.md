@@ -14,7 +14,7 @@ A browser game in plain JavaScript: a procedurally generated open world (WebGL2)
 
 | Path | What it holds |
 | --- | --- |
-| `packages/shared/src/` | World generator (`world.js`), simulation (`sim.js`), campaign and dialogue, the lessons' puzzles. The client runs them; they must stay deterministic. |
+| `packages/shared/src/` | World generator (`world.js`), the engine's simulation (`sim.js`), the story's half of it (`blackout.js`, the cartridge), campaign and dialogue, the lessons' puzzles. The client runs them; they must stay deterministic. |
 | `apps/client/src/game.js` | The client: input, the world's drawing code, and the wiring of the modules below. Still one very large file. |
 | `apps/client/src/panels/`, `packages/shared/src/consoles.js` | The lesson panels, one module each, with their host; and the sim's row for each. How to add one: `docs/NOTES-STORY.md`. |
 | `apps/client/src/fight-sites.js`, `fight-view.js`, `big-map.js`, `hud.js`, `journal.js`, `touch-hud.js` | Split from `game.js` (v22.12): each is made by a function given the shared object `game`. None imports `game.js`. |
@@ -39,7 +39,7 @@ The details and warnings that used to fill this file, release by release. Each i
 | --- | --- |
 | Drawing anywhere: `game.js`'s drawers, `gl-renderer.js`, meshes, instances, `textures.js`, lights, shadows, models, people | `docs/NOTES-RENDERER.md` (how drawing works, the `__pm` debug switches, and every renderer warning) |
 | `world.js`, `interiors.js`, `physics.js`, `sim.js`, doors, the world's edge, the client/sim boundary | `docs/NOTES-WORLD.md` |
-| The story: `campaign.js`, `dialogue.js`, `lessons.js`, `combat.js`, `systems.js`, lesson panels, the terminal, saves | `docs/NOTES-STORY.md` |
+| The story: `blackout.js`, `campaign.js`, `dialogue.js`, `lessons.js`, `combat.js`, `systems.js`, lesson panels, the terminal, saves | `docs/NOTES-STORY.md` |
 | Keys, the gamepad, touch, the phone HUD, fullscreen | `docs/NOTES-CONTROLS.md` |
 
 ## Checking a change
@@ -69,11 +69,12 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **No real brands and no copyrighted characters** in names, models or art.
 - **Determinism:** nothing in `packages/shared` may depend on time, random numbers without the seed, or the order chunks are built in. The shared tests enforce this.
 
-## State at v22.20
+## State at v23.0
 
 - Generator 40. No protocol any more (v22.9).
 - The deployed site may run an older version than `main`; it only changes when its images are rebuilt.
 - The story: chapter 1 (*Electricity*) and chapter 2 (*Data & Communications*) are done; chapter 3 (*Systems & Software*, lessons 3.1 v22.8, 3.2 v22.13, 3.3 v22.16) is done. Chapter 4 (*Hacking & Decking*, lessons 4.1 v22.18, 4.2 v22.19, 4.3 v22.20) is done; `out-there` (ANNEX on the map, its door shut) is the open stub. See `docs/NOTES-STORY.md`.
 - The build is repeatable: `node:22-slim` and `npm ci` from the committed client lockfile; nginx `1.30-alpine` (v22.11).
 - The maintenance cycle (v22.9 to v22.12) is done.
-- **Next:** chapter 5 isn't designed. It needs a design document and the owner's agreement first.
+- **The engine and the story are being separated** (`docs/CARTRIDGE-DESIGN.md`, agreed 2026-12-22): v23.0 the simulation (done), v23.1 the world, v23.2 the client, v23.3 the swap, the kits and free roam. Each release must play exactly like the one before: `dev-tools/story-record.mjs`.
+- **After that:** chapter 5 isn't designed. It needs a design document and the owner's agreement first.

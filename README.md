@@ -1,10 +1,10 @@
-# Port Meridian v22.20
+# Port Meridian v23.0
 
 A procedurally generated open world in the browser with a cyberpunk blackout story: the grid is down, and you bring the power back plant by plant. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world. It is a solo game: your browser tab runs the whole world, and there is no game server.
 
-**v22.20 — Root.** The end of chapter 4. Follow the last route past the gate, get by the warden and its watchers, and turn a login that can do almost nothing into one that can do everything, three jobs at a time. What you find at the top is a place no map has: ANNEX, a real building out in the country, now marked on yours.
+**v23.0 — Engine.** Nothing changes in play. The simulation is now two parts: an engine that knows no story, and the story as a cartridge that plugs into it. It is the first of four releases toward game types you can swap on the title screen.
 
-Earlier releases, from v22.19 back, are in [`CHANGELOG.md`](CHANGELOG.md).
+Earlier releases, from v22.20 back, are in [`CHANGELOG.md`](CHANGELOG.md).
 
 ```bash
 # in a fresh folder with this package extracted
@@ -139,7 +139,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_CLIENT_IMAGE` | `port-meridian-client:v22.20` | Local image tag |
+| `PM_CLIENT_IMAGE` | `port-meridian-client:v23.0` | Local image tag |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | The container is `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` | `8080` | The client's port (host mode listens on it directly) |
@@ -169,6 +169,7 @@ An `.env.docker` from an older release still works: the old server's settings (`
 - **From 20.1 to 20.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `42` (a new aircraft, and vehicle speeds in snapshots are now whole units/s): client and server must both be 20.2. Nothing to clear.
 - **From 20.2 to 20.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only (smooth camera in flight); protocol still `42`. Nothing to clear.
 - **From 21.34 to 21.35:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged.
+- **From 22.20 to 23.0:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before, in both directions. Generator `40` is unchanged.
 - **From 22.19 to 22.20:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: a save that finished lesson 4.2 gets a call from Shannon and Hartley. A save made in 22.20 past that point can't be read by 22.19. Generator `40`: ANNEX stands in one empty square of country, 3.5 to 7.5 km from Port Meridian; the rest of the world is the same.
 - **From 22.18 to 22.19:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: a save that finished lesson 4.1 gets Hartley's call. A save made in 22.19 past that point can't be read by 22.18. Generator `39` is unchanged.
 - **From 22.17 to 22.18:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: a save that finished chapter 3 finds Hartley waiting outside the telephone exchange. A save made in 22.18 past that point can't be read by 22.17. Generator `39` is unchanged.
@@ -286,7 +287,8 @@ packages/shared/src/
   parcels.js   the parcel recipes (homes, gas stations, container yards …) laid out facing a street
   interiors.js building interiors: rooms, furniture and people, generated per door from the seed
   physics.js   vehicle and on-foot physics: one input command = one deterministic step
-  sim.js       traffic, pedestrians, tow, mechanics, the grid and consoles
+  sim.js       the engine's simulation: traffic, pedestrians, tow, mechanics, trains, insides
+  blackout.js  the story's half of it: the grid, consoles, conversations, fights, the Underlay
   grid.js      the power grid: feeders, levels, what each service needs
   campaign.js  the Blackout: missions as data, progress, the hidden plot
   underlay.js  chapter 4's space inside the network
@@ -314,7 +316,7 @@ npm run dev                 # Vite client on :5173
 npm run check               # shared and client test suites
 ```
 
-`dev-tools/` has the rest (each file's header says how to run it): lint config, a story run-through (`story.mjs <port> <outDir>`), the vehicle model generator and its review shots (`make-models.mjs`, `model-shots.mjs`), fixed-camera shots and their comparison between two builds (`camera-shots.mjs`, `shots-diff.py`), frame times (`perf.mjs`, `frames.py`) and the world-identity check (`world-sig.mjs`). The browser ones need Playwright and Chrome. `docs/RENDERER-DESIGN.md` is the plan the renderer work followed, and `docs/DETAIL-PLAN.md` is the plan for more detailed models. `CLAUDE.md` holds the project notes and working rules. Every pull request runs `npm run check` through `.github/workflows/check.yml`.
+`dev-tools/` has the rest (each file's header says how to run it): lint config, a story run-through (`story.mjs <port> <outDir>`), the record of the whole story for comparing two builds (`story-record.mjs`), the vehicle model generator and its review shots (`make-models.mjs`, `model-shots.mjs`), fixed-camera shots and their comparison between two builds (`camera-shots.mjs`, `shots-diff.py`), frame times (`perf.mjs`, `frames.py`) and the world-identity check (`world-sig.mjs`). The browser ones need Playwright and Chrome. `docs/RENDERER-DESIGN.md` is the plan the renderer work followed, and `docs/DETAIL-PLAN.md` is the plan for more detailed models. `CLAUDE.md` holds the project notes and working rules. Every pull request runs `npm run check` through `.github/workflows/check.yml`.
 
 The tests cover generator determinism (the starting city, and every piece whatever order it's built in), the endless world (places, routes between towns, unloading, terrain, countryside, tracks), physics replay, the grid and campaign (missions, persistence, the hidden plot kept out of the client's summary), the lessons' puzzles, the relay puzzle, street props, pedestrians, weather, roofs, real scale, and the controls (every key reachable from a pad and a phone).
 

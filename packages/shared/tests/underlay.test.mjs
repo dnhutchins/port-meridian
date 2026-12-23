@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../src/world.js';
-import { createSim } from '../src/sim.js';
+import { createSim } from '../src/blackout.js';
 import { createCampaign, completeMission, grantLease, campaignSummary } from '../src/campaign.js';
 import { hitChance, shieldOn, wardedBy, foePlan, fightView, coverAgainst, reach, createFight, act, current, playerOf, buildGrid, cellAt, idx, N, DROP } from '../src/combat.js';
 import { dotted, addressPuzzle } from '../src/systems.js';

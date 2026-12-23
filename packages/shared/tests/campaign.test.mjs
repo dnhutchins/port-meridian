@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../src/world.js';
-import { createSim } from '../src/sim.js';
+import { createSim } from '../src/blackout.js';
 import { createGrid, setFeeder, serviceState, cityLight, gridSummary, FEEDERS } from '../src/grid.js';
 import { createCampaign, completeMission, campaignSummary, MISSIONS, CAMPAIGN_VERSION, savedCampaignState, setFlag, LIST_MAX } from '../src/campaign.js';
 import { createRelayPuzzle, relayPuzzleSolution } from '../src/relayPuzzle.js';
