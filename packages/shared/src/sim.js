@@ -11,8 +11,8 @@ import { weatherAt, fixedWeather, WEATHER_KINDS } from './weather.js';
 import { serviceState, setFeeder } from './grid.js';
 import { createCampaign, completeMission, campaignSummary, CONSOLE_REACH, MISSIONS, LEASE_DAYS, grantLease, tickLease, expireLease, hasFlag, setFlag, setCallsign, fillText } from './campaign.js';
 import { DIALOGUES, dialogueNode, nodeView } from './dialogue.js';
-import { lessonSites, cableDistance, raidSolid, callsignOptions, nextCity, titleCase, siteOf, farSites } from './lessons.js';
-import { goUnder, stepUnder, tickUnder, underAt, edgeSite, TRACE } from './underlay.js';   // (v22.18)
+import { lessonSites, cableDistance, raidSolid, callsignOptions, nextCity, titleCase, siteOf, farSites, annexPlace } from './lessons.js';
+import { goUnder, stepUnder, tickUnder, underAt, matSite, TRACE } from './underlay.js';   // (v22.18)
 import { CONSOLES, rackLesson, lostText } from './consoles.js';   // (v22.12) every panel's place and check
 import { N as FN, CELL as FCELL, HIGH as FHIGH, LOW as FLOW, buildGrid, createFight, current as fightCurrent, playerOf as fightPlayer, act as fightAct, foePlan, canSee as fightSees, cellCentre, cellAt, idx as fIdx, fightView, options as fightOptions, CHARGE_MAX, KINDS as FKINDS } from './combat.js';
 import { PROP_SPEC, PROP_RESPAWN, vehiclePropContacts, vehicleHitProp, footPropContacts, makeKnock, FENCE_SPEC, FENCE_RESPAWN, vehicleFenceContacts, vehicleHitFence, makeFenceBreak } from './props.js';
@@ -53,6 +53,7 @@ export function createSim(opts = {}) {
   const players = new Map();
   // (v21.0) the Blackout: the grid and the mission, one object, saved by whoever hosts this sim
   const campaign = createCampaign(W.worldSeed(), opts.campaign);
+  if (hasFlag(campaign, 'edge-won')) W.annexSite();   // (v22.20) finding it can take most of a second: while the game loads, or on going under (below), not when its place is read
   const grid = campaign.grid;
   const saveCampaign = () => opts.onCampaign?.(JSON.parse(JSON.stringify(campaign)));
   let crowd = null;   // (v22.3) the others in a scene (the ceremony): [{ id, x, y, a }]
@@ -361,6 +362,7 @@ export function createSim(opts = {}) {
     if (fight) return;
     if (P.under) { underInteract(P); return; }
     if (breachNear(P)) { startFight(P, 'player'); return; }
+    if (atAnnexDoor(P)) return toast(P, 'A steel door with no handle on this side, and no bell. Something behind it hums, and it doesn\'t stop.');   // (v22.20)
     if (P.rail) {
       const R = P.rail;
       if (R.phase === 'ticket') {
@@ -898,8 +900,10 @@ export function createSim(opts = {}) {
   }
   // (v22.18) the Underlay: you go under at the carrier rack, the world stands still, and you come back up beside it
   const through = () => hasFlag(campaign, 'handshaken');
+  const past = () => hasFlag(campaign, 'edge-won');   // (v22.20) the gate is open, and so is the last route
   function under(P) {
-    P.under = goUnder(W.worldSeed(), { through: through() }); P.cmds.length = 0; P.vx = P.vy = P.ivx = P.ivy = 0;
+    if (past()) W.annexSite();
+    P.under = goUnder(W.worldSeed(), { through: through(), past: past() }); P.cmds.length = 0; P.vx = P.vy = P.ivx = P.ivy = 0;
     emit(P.id, { t: 'fx', k: 'under' });
     if (!hasFlag(campaign, 'been-under')) { setFlag(campaign, 'been-under'); saveCampaign(); scene = { id: 'hartley-under', pid: P.id, node: null, t: 0, radio: true }; enterNode(DIALOGUES['hartley-under'].start); }
     else toast(P, 'THE UNDERLAY · The way up is where you came down.');
@@ -914,9 +918,11 @@ export function createSim(opts = {}) {
     if (breachNear(P)) return startFight(P, 'player');   // (v22.19)
     if (s === 'up') return surface(P);
     if (!s) return toast(P, 'Nothing here but strands. The way up is where you came down.');
-    if (s.host === undefined) return toast(P, s.name === 'THE GATE' && siteWon('edge') ? 'THE GATE · It stands open. Past it the last route goes on into the dark, and you can hear something running.' : s.text);
+    if (s.host === undefined) return toast(P, s.name === 'THE GATE' && siteWon('edge') ? 'THE GATE · It stands open. The last route starts behind it, and you can hear something running at the other end.' : s.text);
     const con = MISSIONS[campaign.mission]?.console, near = CONSOLES[con]?.near === 'under' ? con : null;
     if (near === 'key' && s.host !== CONSOLES.key.at(W.worldSeed())) return toast(P, `${s.name} · No login file here. It is on the machine you connected to.`);
+    if (s.name === 'ANNEX' && near !== 'root') return toast(P, hasFlag(campaign, 'rooted') ? 'ANNEX · Its records are open to you. The newest line is from this hour: STATE, NOT FINISHED.' : 'ANNEX · It hums, and it doesn\'t stop.');   // (v22.20)
+    if (near === 'root' && s.name !== 'ANNEX') return toast(P, `${s.name} · The machine that runs the jobs is at the end of the last route.`);
     if (!near) return toast(P, through() ? `${s.name} · The line you opened through the old range is still up.` : `${s.name} · It hums.`);
     B.busy = true; B.vx = B.vy = 0; emit(P.id, { t: 'console', id: near, seed: W.worldSeed(), key: s.host });
   }
@@ -936,7 +942,7 @@ export function createSim(opts = {}) {
     const text = completeMission(campaign, R.mission || campaign.mission);
     if (r.trip) { AFTER_TRIP[r.trip](P, r, reply); return true; }
     if (text) { saveCampaign(); toast(P, text); chime(P); }
-    if (P.under) for (const L of P.under.U.links) L.open = true;   // (v22.18) the way through
+    if (P.under) for (const L of P.under.U.links) if (L.b !== 'annex') L.open = true;   // (v22.18) the way through
     return reply({ ok: true });
   }
   // (v22.3) the civic breaker went too: City Hall goes dark, the fence with it, and the guards know you're here
@@ -987,7 +993,8 @@ export function createSim(opts = {}) {
   // (v21.33) the lesson addresses, for {farad} and {ohm} in briefs and lines
   function lessonFill() {
     const S = lessonSites(), a = q => q ? q.address : 'the address Harold gave you', cs = callsignOptions(W.worldSeed());
-    return { farad: a(S.farad), ohm: a(S.ohm), henry: a(S.henry), plant: a(S.plant), civic: a(S.civic), joule: a(S.joule), exchange: a(S.exchange), switch: a(S.switch), farexchange: a(farSites() && farSites().farex), nextcity: titleCase(nextCity().name) || 'the next city', cablekm: (nextCity().km || 0).toFixed(1), callsign: campaign.callsign || 'Electron', cs0: cs[0], cs1: cs[1], cs2: cs[2] };
+    const A = campaign.plot.found ? annexPlace() : null;   // (v22.20)
+    return { annexkm: A ? A.km.toFixed(1) : '?', annexdir: A ? A.dir.toLowerCase() : 'out', annexland: A ? A.land : 'the country', farad: a(S.farad), ohm: a(S.ohm), henry: a(S.henry), plant: a(S.plant), civic: a(S.civic), joule: a(S.joule), exchange: a(S.exchange), switch: a(S.switch), farexchange: a(farSites() && farSites().farex), nextcity: titleCase(nextCity().name) || 'the next city', cablekm: (nextCity().km || 0).toFixed(1), callsign: campaign.callsign || 'Electron', cs0: cs[0], cs1: cs[1], cs2: cs[2] };
   }
   // the current objective's world position: the relay office's door, an Electron's door, the substation's gate, a cabinet
   function missionTarget(P) {
@@ -1038,6 +1045,14 @@ export function createSim(opts = {}) {
     const g = lessonSites().substation?.gate;
     if (g && !P.inside && Math.hypot(P.x - g.x, P.y - g.y) < FENCE_REACH) { setFlag(campaign, 'fence'); saveCampaign(); toast(P, 'SUBSTATION · The residential feeder goes underground here. Follow the orange cable markers; the commlink hums louder over the cable.'); }
   }
+  // (v22.20) ANNEX, once its place is known: on foot before its fence for the first time, Hartley calls
+  const onFoot = P => !P.vehicle && !P.inside && !P.riding && !P.rail && !P.under;
+  const atAnnexDoor = P => { const d = Math.hypot(P.x, P.y); if (!onFoot(P) || d < 30000 || d > 80000) return false; const A = W.annexSite(); return !!A && Math.hypot(P.x - A.door.x, P.y - A.door.y) < 40; };
+  function checkAnnex(P) {
+    if (scene || !onFoot(P) || hasFlag(campaign, 'annex-seen')) return;
+    const A = annexPlace(); if (!A || Math.hypot(P.x - A.x, P.y - A.y) > 500) return;
+    setFlag(campaign, 'annex-seen'); saveCampaign(); scene = { id: 'hartley-call-there', pid: P.id, node: null, t: 0, radio: true }; enterNode(DIALOGUES['hartley-call-there'].start);
+  }
   // ---------------------------------------------------------------- fights (v22.0, combat.js)
   // The regional substation (lesson 3): its guards stand at their posts until one sees you (they move first) or you
   // breach the gate with E (you do). Then the world freezes: only the fight's turns run, paced so the client can show
@@ -1050,7 +1065,8 @@ export function createSim(opts = {}) {
     civic: { wake: 'joule', who: 'Joule', won: 'THE PLAZA IS QUIET.' },   // (v22.3: the win is the mission; its toast says the rest)
     farx: { wake: 'fargate', who: 'Baud', where: 'beside Baud at the edge of town', won: 'THE STREET IS QUIET.' },   // (v22.7)
     switchyard: { wake: 'switchmeet', who: 'Shannon', where: 'beside Shannon, down the street', won: 'THE FORECOURT IS QUIET.' },   // (v22.16)
-    edge: { under: true, won: 'THE GATE IS QUIET.' }   // (v22.19) in the Underlay, before the corporation's gate
+    edge: { under: 'edge', won: 'THE GATE IS QUIET.' },   // (v22.19) in the Underlay, before the corporation's gate
+    warden: { under: 'annex', won: 'THE WARDEN IS DOWN.' }   // (v22.20) and at the end of the last route
   };
   const TOPPED = { Henry: 'He\'s', Farad: 'She\'s', Joule: 'Joule has', Baud: 'Baud has', Shannon: 'Shannon has' };
   let fight = null, fightWait = 0, fightTries = 0, raidCool = false, raidDown = null, chargeT = 0;   // raidDown: { key, list }
@@ -1058,7 +1074,7 @@ export function createSim(opts = {}) {
   const siteWon = key => hasFlag(campaign, key + '-won');
   const fightKey = () => { const M = MISSIONS[campaign.mission]; return M && M.fight && FIGHT_SITES[M.fight] ? M.fight : null; };
   const fightSite = () => { const k = fightKey(); return k && !siteWon(k) && !FIGHT_SITES[k].under ? siteOf(k) : null; };
-  const underFight = P => { const k = fightKey(); return P.under && k && FIGHT_SITES[k].under && !siteWon(k) ? edgeSite(P.under.U) : null; };   // (v22.19)
+  const underFight = P => { const k = fightKey(); return P.under && k && FIGHT_SITES[k].under && !siteWon(k) ? matSite(P.under.U, FIGHT_SITES[k].under) : null; };   // (v22.19)
   let raidGrid = null;   // the yard's static grid (posts and parts only), for spotting before a fight starts
   function fightGrid(R, withCars) {
     const ox = Math.round(R.cx - FN * FCELL / 2), oy = Math.round(R.cy - FN * FCELL / 2), z = W.terrainHeight(R.cx, R.cy);
@@ -1109,7 +1125,7 @@ export function createSim(opts = {}) {
     for (const q of R.posts) { const c = at(q.x, q.y); taken.add(fIdx(c.cx, c.cy)); fighters.push({ id: q.id, side: 'foe', kind: q.kind, cx: c.cx, cy: c.cy, face: Math.atan2(py - c.cy, px - c.cx) }); }
     const exits = []; for (let y = 0; y < FN; y++) for (let x = 0; x < FN; x++) { const c = cellCentre(G, x, y); if (G.grid[fIdx(x, y)] === 0 && Math.hypot(c.x - R.gate.x, c.y - R.gate.y) < 26) exits.push(fIdx(x, y)); }
     fightTries++;
-    fight = { F: createFight({ seed: `${W.worldSeed()}|edge|${fightTries}`, ox: G.ox, oy: G.oy, z: R.z, grid: G.grid, fighters, first, exits }), pid: P.id, kind: fightKey() }; fightWait = FIGHT_PACE.round + .6;
+    fight = { F: createFight({ seed: `${W.worldSeed()}|${R.id}|${fightTries}`, ox: G.ox, oy: G.oy, z: R.z, grid: G.grid, fighters, first, exits }), pid: P.id, kind: fightKey(), mat: R.id }; fightWait = FIGHT_PACE.round + .6;
     B.vx = B.vy = 0; P.cmds.length = 0; placeFighter(P); emit(P.id, { t: 'fx', k: 'fight', first });
     toast(P, first === 'player' ? 'YOU GO IN FIRST · Everything else holds still.' : 'THEY SEE YOU · Everything else holds still.');
   }
@@ -1117,14 +1133,14 @@ export function createSim(opts = {}) {
     const B = P.under, res = F.result; fight = null; fightWait = 0; broadcast({ t: 'fx', k: 'fight-end', result: res });
     if (res === 'lost') return surface(P, true);
     B.trace = Math.min(75, 100 * (1 - me.hp / me.max)); B.calm = 0;   // what they got of you, falling again
-    if (res === 'won') { setFlag(campaign, key + '-won'); const text = completeMission(campaign, campaign.mission); saveCampaign(); chime(P); return toast(P, text || FIGHT_SITES[key].won); }
-    const R = edgeSite(B.U); B.x = R.back.x; B.y = R.back.y; stepUnder(P, { f: 0, s: 0 }, 0);
+    if (res === 'won') { setFlag(campaign, key + '-won'); for (const L of B.U.links) if (L.b === 'annex' && past()) L.open = true; const text = completeMission(campaign, campaign.mission); saveCampaign(); chime(P); return toast(P, text || FIGHT_SITES[key].won); }
+    const R = matSite(B.U, FIGHT_SITES[key].under); B.x = R.back.x; B.y = R.back.y; stepUnder(P, { f: 0, s: 0 }, 0);
     toast(P, 'You slip back onto the bundle. They stay where they are. Come back when you\'re ready.');
   }
   function placeFighter(P) {
     const f = fightPlayer(fight.F); if (!f) return;
     const c = cellCentre(fight.F, f.cx, f.cy);
-    if (P.under) { Object.assign(P.under, { x: c.x, y: c.y, z: fight.F.z, a: f.face, on: 'edge' }); return; }
+    if (P.under) { Object.assign(P.under, { x: c.x, y: c.y, z: fight.F.z, a: f.face, on: fight.mat }); return; }
     P.x = c.x; P.y = c.y; P.a = f.face; P.z = undefined;
   }
   // how long the client needs to show what just happened, before the next fighter acts
@@ -1310,6 +1326,7 @@ export function createSim(opts = {}) {
     if (!actor) crowd = null;
     else if (crowd) { const Q = players.get(actor.pid); if (Q) for (const c of crowd) c.a = Math.atan2(Q.y - c.y, Q.x - c.x); }
     if (M && M.console === 'continuity') for (const P of players.values()) checkFence(P);
+    if (campaign.mission === 'out-there') for (const P of players.values()) checkAnnex(P);   // (v22.20)
     if (scene && scene.radio) {   // nobody walks up; a 'wait' node still plays out
       const n = dialogueNode(scene.id, scene.node);
       if (!players.get(scene.pid)) scene = null;
@@ -1400,7 +1417,7 @@ export function createSim(opts = {}) {
     for (const P of players.values()) if (P.under) {   // (v22.18) nor does it while you are under
       elapsed += dt; processPlayer(P); if (!P.under || (scene && scene.pid === P.id)) return;
       if (tickUnder(P.under, dt)) surface(P, true);
-      else if (P.under.on === 'edge') { const R = underFight(P); if (R && Math.hypot(P.under.x - R.gate.x, P.under.y - R.gate.y) > 34) startFight(P, 'foe'); }   // (v22.19) onto their mat
+      else if (P.under.on !== 'exchange') { const R = underFight(P); if (R && P.under.on === R.id && Math.hypot(P.under.x - R.gate.x, P.under.y - R.gate.y) > 34) startFight(P, 'foe'); }   // (v22.19) onto their mat
       return;
     }
     elapsed += dt; if (!clockHeld()) clock += dt * CLOCK_RATE;
@@ -1445,10 +1462,12 @@ export function createSim(opts = {}) {
     const v = P.vehicle, m = v && !W.AIR.has(v.type) ? mechanicFor(v) : null, tow = P.tow;
     const st = { cash: P.cash, stats: P.stats, riding: P.riding, garage: P.garage, owned: P.ownedCarId, vid: v ? v.id : null };
     st.campaign = campaignSummary(campaign, missionTarget(P), lessonFill());
+    if (campaign.plot.found) { const A = annexPlace(); if (A) st.campaign.annex = { x: A.x, y: A.y }; }   // (v22.20) for the map; the rest of the plot stays here
+    if (atAnnexDoor(P)) st.steelDoor = true;
     { const M = MISSIONS[campaign.mission]; if (M && M.console === 'continuity' && hasFlag(campaign, 'fence')) st.campaign.cable = Math.round(Math.min(9999, cableDistance(P.x, P.y))); }
     if (wave) st.campaign.wave = { x: wave.x, y: wave.y, age: +wave.age.toFixed(2), speed: WAVE_SPEED, time: WAVE_TIME };
     if (actor) st.actors = [{ id: actor.id, x: Math.round(actor.x), y: Math.round(actor.y), a: +actor.a.toFixed(3), sp: Math.round(actor.sp), m: actor.mode }, ...(crowd || []).map(c => ({ id: c.id, x: Math.round(c.x), y: Math.round(c.y), a: +c.a.toFixed(3), sp: 0, m: 'crowd' }))];
-    if (P.under) { const B = P.under, s = underAt(B); st.under = { trace: Math.round(B.trace), seen: B.seen, on: B.U.mats.find(m => m.id === B.on)?.name || 'A BUNDLE', at: s === 'up' ? 'up' : s ? s.name : null, open: !!s && s.host !== undefined && (con => con === 'handshake' || (con === 'key' && s.host === CONSOLES.key.at(W.worldSeed())))(MISSIONS[campaign.mission]?.console), guards: !!underFight(P) }; }   // (v22.18)
+    if (P.under) { const B = P.under, s = underAt(B); st.under = { trace: Math.round(B.trace), seen: B.seen, on: B.U.mats.find(m => m.id === B.on)?.name || 'A BUNDLE', at: s === 'up' ? 'up' : s ? s.name : null, open: !!s && s.host !== undefined && (con => con === 'handshake' || ((con === 'key' || con === 'root') && s.host === CONSOLES[con].at(W.worldSeed())))(MISSIONS[campaign.mission]?.console), guards: (underFight(P) || {}).id || null }; }   // (v22.18)
     if (scene && scene.node && scene.pid === id) st.scene = nodeView(scene.id, scene.node, lessonFill());
     if (fight && fight.pid === id) {   // (v22.0) the fight as the player may know it, and whether it is waiting on them
       const F = fight.F, f = fightCurrent(F), me = fightPlayer(F);

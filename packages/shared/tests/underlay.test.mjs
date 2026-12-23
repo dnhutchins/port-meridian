@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import * as W from '../src/world.js';
 import { createSim } from '../src/sim.js';
 import { createCampaign, completeMission, grantLease, campaignSummary } from '../src/campaign.js';
-import { hitChance, shieldOn, coverAgainst, reach, createFight, act, current, playerOf, buildGrid, cellAt, idx, N, DROP } from '../src/combat.js';
+import { hitChance, shieldOn, wardedBy, foePlan, fightView, coverAgainst, reach, createFight, act, current, playerOf, buildGrid, cellAt, idx, N, DROP } from '../src/combat.js';
 import { dotted, addressPuzzle } from '../src/systems.js';
-import { underlay, underFloor, underClear, stepUnder, tickUnder, underAt, goUnder, watcherAt, watcherSees, handshakePuzzle, handshakeCheck, keyPuzzle, keyCheck, scramble, edgeSite, HAND_PORTS, SEQ_RIGHT, ACK_RIGHT, TRACE, UNDER_R } from '../src/underlay.js';
+import { underlay, underFloor, underClear, stepUnder, tickUnder, underAt, goUnder, watcherAt, watcherSees, handshakePuzzle, handshakeCheck, keyPuzzle, keyCheck, scramble, edgeSite, matSite, rootPuzzle, rootCheck, mayChange, HOST_ANNEX, TOP, HAND_PORTS, SEQ_RIGHT, ACK_RIGHT, TRACE, UNDER_R } from '../src/underlay.js';
 
 // v22.18: chapter 4, lesson 4.1, Handshake, and the space it is played in (docs/DECK-DESIGN.md).
 const SEED = 'harbor-falcon-42';
@@ -127,7 +127,7 @@ test('lesson 4.2 through the sim: the call, the file at the right machine, seen 
   at(Z.right); sim.interact(1); assert.equal(last(out, 'console').id, 'key'); assert.equal(sim.consoleSolve(1, 'key', [K.twin, K.right[1]]), false); assert.match(last(out, 'console-result').text, /CLOSED/); assert.equal(sim.consoleSolve(1, 'key', K.right), true); assert.equal(sim.campaign.mission, 'gate-fight');
   const L = P.under.U.links.find(q => q.b === 'edge'), step = (x, y) => { Object.assign(P.under, { x, y, on: 'edge', trace: 50, busy: false }); }, ux = (L.bx - L.ax) / L.len, uy = (L.by - L.ay) / L.len;
   // far along the bundle nothing happens; at its end you may strike first; on the mat they see you
-  step(L.bx - ux * 70, L.by - uy * 70); P.under.on = L.id; run(sim, .2); assert.ok(!sim.fight && !sim.statusFor(1).breach); assert.equal(sim.statusFor(1).under.guards, true);
+  step(L.bx - ux * 70, L.by - uy * 70); P.under.on = L.id; run(sim, .2); assert.ok(!sim.fight && !sim.statusFor(1).breach); assert.equal(sim.statusFor(1).under.guards, 'edge');
   step(L.bx + 40, L.by); run(sim, .1); assert.ok(sim.fight, 'seen'); let st = sim.statusFor(1); assert.equal(st.combat.under, true); assert.equal(sim.fight.F.fighters[0].hp, 7, 'half traced, half as strong'); assert.equal(st.combat.fighters.find(f => f.side === 'player').tools.length, 4);
   // slip away from where the bundle comes in
   const me = playerOf(sim.fight.F), ex = sim.fight.F.exits[0]; me.cx = ex % N; me.cy = Math.floor(ex / N); for (let i = 0; i < 900 && !sim.statusFor(1).combat.mine; i++) { me.hp = 9; sim.tick(1 / 30); } assert.equal(sim.statusFor(1).combat.opts.flee, true); sim.combatAct(1, { k: 'flee' }); run(sim, 2); assert.ok(!sim.fight && P.under); run(sim, 1); assert.ok(!sim.fight, 'and they leave you alone there');
@@ -138,6 +138,59 @@ test('lesson 4.2 through the sim: the call, the file at the right machine, seen 
   rack(); step(L.bx, L.by); sim.interact(1); for (const f of sim.fight.F.fighters) if (f.side === 'foe') f.hp = 0, f.down = f.id !== 'w1'; const w = sim.fight.F.fighters.find(f => f.id === 'w1'), p = playerOf(sim.fight.F); w.hp = 1; w.cx = p.cx + 1; w.cy = p.cy;
   for (let i = 0; i < 3000 && sim.fight; i++) { p.hp = 9; w.cx = p.cx + 1; w.cy = p.cy; if (sim.statusFor(1).combat?.mine) sim.combatAct(1, { k: 'attack', target: 'w1', tool: 'baton' }); sim.tick(1 / 30); }
   assert.equal(sim.campaign.mission, 'gate-open'); assert.ok(P.under && sim.campaign.flags.includes('edge-won')); run(sim, 1); assert.ok(!sim.fight, 'and it stays quiet'); assert.equal(sim.campaign.kit.charge, 40);
-  P.under.x = P.under.U.up.x; P.under.y = P.under.U.up.y; sim.interact(1); out2(); run(sim, 8); assert.equal(sim.statusFor(1).scene?.who, 'hartley-radio'); talk(sim); st = sim.statusFor(1); assert.equal(st.campaign.mission, 'root'); assert.equal(st.campaign.open, true);
+  P.under.x = P.under.U.up.x; P.under.y = P.under.U.up.y; sim.interact(1); out2(); run(sim, 8); assert.equal(sim.statusFor(1).scene?.who, 'hartley-radio'); talk(sim); st = sim.statusFor(1); assert.equal(st.campaign.mission, 'root'); assert.ok(!st.campaign.open);
   assert.equal(sim.campaign.plot.found, false); const sum = JSON.stringify([campaignSummary(sim.campaign), st]); for (const w of ['plot', 'meridian-research-annex', 'divertedMw']) assert.equal(sum.includes(w), false, w);
+});
+
+test('root: on 400 seeds one chain of three jobs leads from your login to the top, no shorter one does, and each step has a wrong turn', () => {
+  for (let i = 0; i < 400; i++) {
+    const P = rootPuzzle('rt-' + i), K = keyPuzzle('rt-' + i), n = P.jobs.length, ok = []; assert.equal(P.you, K.rows[K.right[0]].name, 'the login of lesson 4.2');
+    for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) for (let c = 0; c < n; c++) if (rootCheck(P, [a, b, c]).ok) ok.push([a, b, c]);
+    assert.deepEqual(ok, [P.right]); assert.equal(new Set(P.jobs.map(j => j.name)).size, n); assert.equal(new Set(P.jobs.map(j => j.file)).size, n);
+    let who = P.you; for (const [k, j] of P.right.entries()) { const may = P.jobs.map((_, q) => q).filter(q => mayChange(P, who, q)); assert.ok(may.length >= 2, 'a wrong turn'); assert.ok(k === 2 || may.every(q => P.jobs[q].as !== TOP), 'no shortcut'); who = P.jobs[j].as; } assert.equal(who, TOP);
+    const no = P.jobs.findIndex(j => j.by === TOP); assert.deepEqual([rootCheck(P, [no, 0, 0]).why, rootCheck(P, [no, 0, 0]).step, rootCheck(P, [no, 0, 0]).who], ['may', 1, P.you]);
+    const any = P.jobs.findIndex(j => j.by === 'anyone'); assert.equal(rootCheck(P, [any, any, any]).why, 'low');
+  }
+  for (const a of [null, 'x', [], [0, 0], [0, 0, 99], [0, 0, NaN], [0, 0, 0, 0]]) assert.equal(rootCheck(rootPuzzle('a'), a), null);
+});
+test('ANNEX under: on 60 seeds the way there is shut until the gate is open, then walked; its ground fits, and nothing before it moved', () => {
+  for (let i = 0; i < 60; i++) {
+    const seed = 'an-' + i, shut = underlay(seed, { through: true }), U = underlay(seed, { through: true, past: true }), L = U.links.find(l => l.b === 'annex'), m = U.mats.find(q => q.id === 'annex'); assert.equal(shut.links.find(l => l.b === 'annex').open, false); assert.equal(L.open, true);
+    for (const q of U.mats) assert.ok(q === m || Math.abs(q.x - m.x) > (q.w + m.w) / 2 || Math.abs(q.y - m.y) > (q.h + m.h) / 2);
+    const B = goUnder(seed, { through: true, past: true }), gate = B.U.stacks.find(s => s.name === 'THE GATE'), e = B.U.mats.find(q => q.id === 'edge'), side = Math.sign(L.ay - e.y); B.x = e.x + 75; B.y = e.y + side * 45; assert.ok(underClear(B.U, B.x, B.y).x === B.x);
+    assert.ok(walk(B, gate.x - 20, L.ay) && walk(B, L.ax, L.ay) && walk(B, L.bx, L.by), `${seed}: past the gate`); assert.equal(B.on, 'annex');
+    const S = matSite(U, 'annex'), g = { ox: S.ox, oy: S.oy }, grid = buildGrid(S.ox, S.oy, S.solid); assert.equal(grid.filter(v => v !== DROP).length, 22 * 16); assert.deepEqual(S.posts.map(q => q.kind).sort(), ['warden', 'watcher', 'watcher']); assert.equal(edgeSite(U).posts.length, 3);
+    const c = cellAt(g, S.gate.x, S.gate.y); assert.equal(grid[idx(c.cx, c.cy)], 0); const R = reach({ grid, fighters: [{ id: 'P', side: 'player', kind: 'player', cx: c.cx, cy: c.cy }] }, { id: 'P', side: 'player', kind: 'player', cx: c.cx, cy: c.cy }, 200);
+    for (const q of S.posts) { const p = cellAt(g, q.x, q.y); assert.ok(R.cost.has(idx(p.cx, p.cy)), `${seed}: ${q.id}`); }
+    const A = U.stacks.find(s => s.host === HOST_ANNEX); assert.equal(underAt({ U, x: A.x - A.w / 2 - 8, y: A.y }), A); assert.ok(underFloor(U, S.back.x, S.back.y).d < .01 && Math.hypot(S.back.x - S.gate.x, S.back.y - S.gate.y) > 34);
+  }
+});
+test('the warden keeps its post and takes half while a watcher sees; blind them and it comes', () => {
+  const grid = new Array(N * N).fill(0), F = createFight({ seed: 'w', ox: 0, oy: 0, grid, first: 'player', fighters: [{ id: 'P', side: 'player', kind: 'player', cx: 4, cy: 10, charge: 100, tools: ['arc', 'pulse'] }, { id: 'k', side: 'foe', kind: 'warden', cx: 15, cy: 10 }, { id: 'w', side: 'foe', kind: 'watcher', cx: 15, cy: 14 }] });
+  const P = playerOf(F), k = F.fighters.find(f => f.id === 'k'), w = F.fighters.find(f => f.id === 'w'), turn = id => { for (let i = 0; i < 20 && current(F).id !== id; i++) act(F, current(F).id, { k: 'end' }); };
+  assert.equal(wardedBy(F, k), true); assert.equal(wardedBy(F, w), false); assert.equal(fightView(F).fighters.find(f => f.id === 'k').ward, 1); F.known = { cx: 4, cy: 10 }; turn('k'); assert.equal(foePlan(F).k, 'end', 'it waits');
+  turn('P'); P.cx = 9; let hp = k.hp; for (let i = 0; i < 40 && k.hp === hp; i++) { turn('P'); P.charge = 100; P.hp = 14; act(F, 'P', { k: 'attack', target: 'k', tool: 'arc' }); } assert.equal(hp - k.hp, 2, 'half of 4 or 5');
+  w.down = true; assert.equal(wardedBy(F, k), false); assert.equal(fightView(F).fighters.find(f => f.id === 'k').ward, undefined); P.cx = 4; F.known = { cx: 4, cy: 10 }; turn('k'); assert.equal(foePlan(F).k, 'move', 'now it comes');
+  hp = k.hp = 8; P.cx = 9; for (let i = 0; i < 40 && k.hp === hp; i++) { turn('P'); P.charge = 100; P.hp = 14; act(F, 'P', { k: 'attack', target: 'k', tool: 'arc' }); } assert.ok(hp - k.hp >= 4);
+});
+test('lesson 4.3 through the sim: the call, the last route, the warden, a wrong chain, the right one, ANNEX on the map, and its fence', () => {
+  const { sim, P, out } = game('root'); sim.campaign.flags.push('handshaken', 'been-under', 'edge-won', 'gate-open'); sim.campaign.equipment.push('deck');   // (a 22.19 save stands exactly here)
+  const b = W.exchangeSite(), I = W.interiorFor(b), d = W.doorPost(b), out2 = () => { P.inside = null; Object.assign(P, { x: d.x + Math.cos(d.a) * 30, y: d.y + Math.sin(d.a) * 30, vx: 0, vy: 0 }); }, rack = () => { P.inside = { id: b.id, I }; P.ix = I.utilityCloset.interaction.x; P.iy = I.utilityCloset.interaction.y; if (!P.under) sim.interact(1); assert.ok(P.under); };
+  const hidden = () => { const j = JSON.stringify([campaignSummary(sim.campaign), sim.statusFor(1)]); for (const w of ['plot', 'meridian-research-annex', 'divertedMw']) assert.equal(j.includes(w), false, w); return j; };
+  out2(); run(sim, 14); assert.equal(sim.statusFor(1).scene?.who, 'shannon-radio'); talk(sim); assert.equal(sim.campaign.mission, 'warden'); assert.equal(sim.statusFor(1).campaign.annex, undefined, 'its place is not told before it is found'); hidden();
+  rack(); const L = P.under.U.links.find(q => q.b === 'annex'), step = (x, y) => Object.assign(P.under, { x, y, on: 'annex', trace: 0, busy: false }); assert.equal(L.open, true); assert.equal(sim.statusFor(1).under.guards, 'annex');
+  const Z = rootPuzzle(W.worldSeed()), A = P.under.U.stacks.find(s => s.host === HOST_ANNEX); step(L.bx, L.by); assert.equal(sim.statusFor(1).breach, true); sim.interact(1); assert.ok(sim.fight); assert.equal(P.under.on, 'annex');
+  for (const f of sim.fight.F.fighters) if (f.side === 'foe') f.down = f.id !== 'k1'; const k = sim.fight.F.fighters.find(f => f.id === 'k1'), p = playerOf(sim.fight.F);
+  for (let i = 0; i < 3000 && sim.fight; i++) { p.hp = 9; k.hp = Math.min(k.hp, 1); k.cx = p.cx + 1; k.cy = p.cy; if (sim.statusFor(1).combat?.mine) sim.combatAct(1, { k: 'attack', target: 'k1', tool: 'baton' }); sim.tick(1 / 30); }
+  assert.equal(sim.campaign.mission, 'climb'); assert.ok(P.under && sim.campaign.flags.includes('warden-won')); assert.equal(sim.statusFor(1).under.guards, null);
+  assert.equal(sim.consoleSolve(1, 'root', Z.right), false, 'not from where the bundle comes in'); step(A.x - A.w / 2 - 8, A.y); assert.equal(sim.statusFor(1).under.open, true); sim.interact(1); assert.equal(last(out, 'console').id, 'root');
+  assert.equal(sim.consoleSolve(1, 'root', [Z.right[1], Z.right[0], Z.right[2]]), false); assert.match(last(out, 'console-result').text, /DENIED AT STEP 1/); assert.equal(P.under.trace, TRACE.wrong); assert.equal(sim.campaign.plot.found, false); hidden();
+  assert.equal(sim.consoleSolve(1, 'root', Z.right), true); assert.equal(sim.campaign.mission, 'found'); assert.equal(sim.campaign.plot.found, true, 'found, for the first time'); const site = W.annexSite(); hidden();
+  let st = sim.statusFor(1); assert.deepEqual(st.campaign.annex, { x: Math.round(site.gate.x), y: Math.round(site.gate.y) }); assert.match(st.campaign.brief, /\d\.\d km [a-z-]+ of the city, in [A-Z]/);
+  P.under.x = P.under.U.up.x; P.under.y = P.under.U.up.y; sim.interact(1); out2(); run(sim, 8); assert.equal(sim.statusFor(1).scene?.who, 'shannon-radio'); talk(sim); st = sim.statusFor(1); assert.equal(st.campaign.mission, 'out-there'); assert.equal(st.campaign.open, true); assert.equal(st.campaign.target.x, st.campaign.annex.x);
+  // a save keeps it, and a new game doesn't know it
+  assert.equal(createCampaign(W.worldSeed(), JSON.parse(JSON.stringify(sim.campaign))).plot.found, true); assert.equal(createCampaign(W.worldSeed()).plot.found, false);
+  // there in person: a call at the fence, once; a door that doesn't open
+  W.ensureAround([{ x: site.gate.x, y: site.gate.y }], 2500); Object.assign(P, { x: site.gate.x, y: site.gate.y, z: undefined }); run(sim, 1); assert.equal(sim.statusFor(1).scene?.who, 'hartley-radio'); talk(sim); run(sim, 1); assert.ok(!sim.statusFor(1).scene);
+  const n = site.front, o = [[0, -14], [0, 14], [-14, 0], [14, 0]][n]; Object.assign(P, { x: site.door.x + o[0], y: site.door.y + o[1] }); assert.equal(sim.statusFor(1).steelDoor, true); sim.interact(1); assert.match(last(out, 'toast').text, /no handle/); assert.ok(!P.inside); hidden();
 });

@@ -421,12 +421,46 @@ export const MISSIONS = {
     done: { toast: 'PAST THE GATE · ANNEX is at the end of the last route.' },
     next: 'root'
   },
-  // Nothing in the world completes it yet: lesson 4.3 comes next.
+  // (v22.20) lesson 4.3, Root: a call about who may change what; the warden and its watchers at ANNEX; the table of jobs, and
+  // ANNEX's own records at the top of it; the call that ends the chapter; and ANNEX on the map
   'root': {
     chapter: 4, title: 'LESSON 4.3 · ROOT',
     brief: 'The gate is open, and the last route behind it ends at ANNEX. The login you hold can read almost nothing there.',
-    hint: 'Hartley and Shannon are working out what waits there. You can go under at the carrier rack whenever you like.',
-    open: true
+    hint: 'Hartley and Shannon are working out what waits there. They will call.',
+    scene: 'hartley-call-root', call: 12,
+    done: { toast: 'THE LAST ROUTE · Go under and follow it past the gate. Something keeps watch at the end.' },
+    next: 'warden'
+  },
+  'warden': {
+    chapter: 4, title: 'LESSON 4.3 · ROOT',
+    brief: 'A warden keeps the machine at the end of the last route, and two watchers see for it. While they see, it stays at its post and a hit does it half the harm. Blind them first. Then it will come for you.',
+    hint: 'Go under at the carrier rack (the exchange, {exchange}), past the gate, and along the pale bundle.',
+    fight: 'warden',
+    done: { flags: ['warden-down'], toast: 'THE WARDEN IS DOWN · Nothing stands between you and the machine now.' },
+    next: 'climb'
+  },
+  'climb': {
+    chapter: 4, title: 'LESSON 4.3 · ROOT',
+    brief: 'The machine runs jobs by itself. Each one runs as somebody, and runs a file, and somebody may change that file. If you may change what a job runs, it does what you say, as whoever it runs as. Find the three jobs that lead from your login to the top.',
+    hint: 'Go under at the carrier rack (the exchange, {exchange}) and follow the last route to its end.',
+    console: 'root',
+    done: { flags: ['rooted'], found: true, toast: 'ROOT · Its records are yours, and one line in them is a place. Come up: they will call.' },
+    next: 'found'
+  },
+  'found': {
+    chapter: 4, title: 'LESSON 4.3 · ROOT',
+    brief: 'ANNEX\'s own records say where it stands: {annexkm} km {annexdir} of the city, in {annexland}. Nothing on any map says so.',
+    hint: 'Come up from the rack and step outside. They will call.',
+    scene: 'hartley-call-found', call: 6,
+    done: { toast: 'CHAPTER 4 COMPLETE · ANNEX is on your map.' },
+    next: 'out-there'
+  },
+  // Nothing in the world completes it yet: going in through the door is a later chapter.
+  'out-there': {
+    chapter: 4, title: 'ANNEX',
+    brief: 'ANNEX stands {annexkm} km {annexdir} of the city, in {annexland}. It runs day and night, it was switched on the evening of the surge, and its own records say it isn\'t finished. Nobody knows what it is for.',
+    hint: 'It is marked on your map. Go and look, if you like. The Society has no way in yet.',
+    markAt: 'annex', open: true
   }
 };
 // (v22.5) the story's chapters; a mission without `chapter` is in chapter 1
@@ -473,7 +507,8 @@ function kitOf(k) {
 }
 
 // The campaign's hidden truth: the regional plant is running; its output is being diverted to a
-// facility the player hasn't found. Never part of a summary a client receives.
+// facility the player hasn't found (`found`: lesson 4.3 sets it, and the sim then tells the client the place, from the world and
+// not from here). Never part of a summary a client receives.
 function newPlot() {
   return { plant: 'running', outputMw: 640, divertedMw: 586, destination: 'meridian-research-annex', found: false };
 }
@@ -489,6 +524,7 @@ export function completeMission(c, id) {
   for (const f of M.done.lock || []) if (!c.locked.includes(f)) c.locked.push(f);
   for (const f of M.done.flags || []) setFlag(c, f);
   if (M.done.kit) { for (const t of M.done.kit.tools || []) if (!c.kit.tools.includes(t)) c.kit.tools.push(t); if (M.done.kit.charge !== undefined) c.kit.charge = M.done.kit.charge; }
+  if (M.done.found) c.plot.found = true;   // (v22.20) the one hidden fact the player learns: where the power goes
   if (M.done.endLease) c.lease = null;   // (v22.3) every feeder locked: nothing is borrowed any more
   if (M.next && MISSIONS[M.next]) c.mission = M.next;
   return M.done.toast;

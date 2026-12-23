@@ -100,3 +100,13 @@ v22.18 is the largest: a new space, on every kind of control.
 - **The rules:** a fourth kind of square, a drop. The programs are the tools under other names, with the same numbers. The watcher has 7 health and hits for 2 to 4 within 10 squares. The filter is the watch camera turned round: it covers its friends instead of marking you.
 - **How hard:** a simple bot wins 64% over 60 spaces, 12 fights each. Lesson 3.3's figure was 0 to 45% with its own bot.
 - **Changed from the design:** in a fight the trace and your health are the same thing, so a hit doesn't also raise a second number.
+
+## As built: v22.20
+
+- **The order:** a call (`root`), the fight at the end of the last route (`warden`), the table of jobs (`climb`), a call outside (`found`), and the open stub `out-there`, which marks ANNEX. The fight comes before the puzzle, so that the chapter ends on what the records say.
+- **ANNEX's mat** is pale, 22 by 16 squares, and all its lights move in step. Its bundle starts beside the gate and is shut until the gate's fight is won. It has its own stream of numbers, so the rest of the space stands where it did.
+- **The puzzle:** eight jobs. Three are the way up. Two lead to an account that may change nothing, one can be changed by anyone and runs as somebody with no rights, and two run as root but can't be reached. At each of the three steps there is at least one wrong turn. Your login is the one lesson 4.2 gave you.
+- **The warden:** 8 health, 1 to 3 harm within 9 squares, 4 close by. The first version walked from the start and a simple bot won 15%. Keeping it at its post until its watchers are down made it a fight in two halves and brought that to 54%, a little harder than the gate's 64%.
+- **The place** is worked out from the seed alone (`annexSite` in `world.js`): of the squares of country 3.5 to 7.5 km out, the flattest with no town, road, railway, water or wind farm near. The ground isn't changed for it. It faces the city.
+- **What the player learns** comes from the world and the missions' own words. `plot.found` becomes true when the climb is solved; the rest of `plot` still never leaves the sim.
+- **Not done:** the endless night stays unexplained, as agreed. Nothing happens at ANNEX beyond a call at the fence and a door with no handle.

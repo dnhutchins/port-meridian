@@ -46,7 +46,7 @@ for (const id of IDS) for (const way of ['keys', 'taps']) test(`${id}: solved by
 });
 
 test('a wrong answer is refused in the panel\'s own words, and the panel goes on', () => {
-  const wrong = { relay: [], continuity: [99], resistance: [0, 0, 0, 0, 0, 0], load: [2, 2, 2, 2, 2, 2], induction: [0, 0, 0, 0], short: [99], splice: [], budget: [9, 9], 'far-splice': [], address: 'x', route: [0, 0, 0, 0], service: [0, 0, 0, 0], handshake: [0, 0, 0, 0], key: [0, 99] };
+  const wrong = { relay: [], continuity: [99], resistance: [0, 0, 0, 0, 0, 0], load: [2, 2, 2, 2, 2, 2], induction: [0, 0, 0, 0], short: [99], splice: [], budget: [9, 9], 'far-splice': [], address: 'x', route: [0, 0, 0, 0], service: [0, 0, 0, 0], handshake: [0, 0, 0, 0], key: [0, 99], root: [0, 0, 0] };
   for (const id of IDS) {
     for (const a of [wrong[id], undefined, null, 'x', [], [NaN]]) { const r = judge(id, 'a', a); assert.equal(r.ok, false, id); assert.equal(typeof r.why, 'string', id); }
     const { H, E } = rig(); H.open({ id, seed: 'a', key: KEY }); H.result({ ok: false, text: judge(id, 'a', wrong[id]).why });

@@ -13,5 +13,6 @@ import route from './route.js';
 import service from './service.js';
 import handshake from './handshake.js';
 import keyPanel from './key.js';
+import root from './root.js';
 
-export const PANELS = Object.fromEntries([relay, continuity, resistance, load, induction, short, splice, budget, farSplice, address, route, service, handshake, keyPanel].map(p => [p.id, p]));
+export const PANELS = Object.fromEntries([relay, continuity, resistance, load, induction, short, splice, budget, farSplice, address, route, service, handshake, keyPanel, root].map(p => [p.id, p]));

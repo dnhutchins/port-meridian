@@ -521,6 +521,50 @@ export const DIALOGUES = {
       s2: { who: 'hartley-radio', text: 'It didn\'t have a name then. I stood there and I could hear it. It was already running. I handed in my badge the same day.', next: 's3' },
       s3: { who: 'shannon-radio', text: 'The login you have is nobody\'s in particular. It can open the door and read the notices. If we want ANNEX to tell us anything, you\'ll need to be somebody. Give us some time.' }
     }
+  },
+  // (v22.20) lesson 4.3
+  'hartley-call-root': {
+    start: 's0', radio: true,
+    nodes: {
+      s0: { who: 'shannon-radio', text: 'I\'ve been looking at what your login can do past that gate. It can say its own name. That\'s about all.', next: 's1' },
+      s1: {
+        who: 'hartley-radio', text: 'That\'s how you\'re meant to build it. Give everyone just enough for their work and nothing more. Least privilege. Whoever has everything is called root, and nobody should need to be root for long.',
+        choices: [
+          { t: 'So we find root\'s password?', next: 's2' },
+          { t: 'So we\'re stuck?', next: 's2' }
+        ]
+      },
+      s2: { who: 'hartley-radio', text: 'No. We let the machine do it. It runs jobs by itself all night. Turn the fans, copy the files. Every job runs as somebody. And every job runs a file, and somebody\'s allowed to change that file.', next: 's3' },
+      s3: { who: 'hartley-radio', text: 'If I can change the file and the job runs as you, then I\'m you, next time it runs. Do that three times and you can be anyone. People check who may read things. They forget to check that.', next: 's4' },
+      s4: { who: 'shannon-radio', text: 'There\'s something at the end of that route, {callsign}. It isn\'t like the others. The others look. This one waits, and they look for it.', next: 's5' },
+      s5: { who: 'hartley-radio', text: 'The warden. Put its eyes out before you go near it. I mean the watchers. You know what I mean.' }
+    }
+  },
+  'hartley-call-found': {
+    start: 's0', radio: true,
+    nodes: {
+      s0: { who: 'shannon-radio', text: 'I have it. I have all of it. It writes a line every hour, and it has never missed one. It runs day and night.', next: 's1' },
+      s1: { who: 'shannon-radio', text: 'The first line is from the evening of the surge. That\'s when they switched it on.', next: 's2' },
+      s2: {
+        who: 'harold-radio', text: 'Switched what on?',
+        choices: [
+          { t: 'It doesn\'t say.', next: 's3' },
+          { t: 'It says it isn\'t finished.', next: 's3' }
+        ]
+      },
+      s3: { who: 'shannon-radio', text: 'There\'s a field for what it\'s for. Somebody left it empty. And under that: state, not finished. Every hour since. Not finished.', next: 's4' },
+      s4: { who: 'hartley-radio', text: 'It has a place. A real one. {annexkm} kilometres out, in {annexland}. No road goes there. I must have looked across those fields a hundred times and thought it was a farm.', next: 'h0' },
+      h0: { who: 'harold-radio', text: 'Then it\'s a place, and a place has a door. Not tonight. Look at it from a long way off, {callsign}, if you have to look at it at all.', next: 'h1' },
+      h1: { who: 'harold-radio', text: 'You went in where Hartley stopped, and you came back. That\'s the part I\'ll be writing down.' }
+    }
+  },
+  // the first time you stand before its fence
+  'hartley-call-there': {
+    start: 's0', radio: true,
+    nodes: {
+      s0: { who: 'hartley-radio', text: 'You\'re there, aren\'t you? I can hear it down your line. It\'s the same sound. It was coming out of the wire, and now it\'s coming out of the ground.', next: 's1' },
+      s1: { who: 'hartley-radio', text: 'No sign on the fence. No cars. Nobody going home. Don\'t knock.' }
+    }
   }
 };
 

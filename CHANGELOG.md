@@ -1,5 +1,24 @@
 # Changelog
 
+## v22.20 — Root
+
+The end of chapter 4 (`docs/DECK-DESIGN.md`): lesson 4.3, ANNEX, and its place in the world. **Generator 40**: one place in the country is new. Everything else is where it was.
+
+- **Lesson 4.3, Root.** Past the gate the last route is open, a pale bundle to ANNEX. The machine there runs jobs by itself. Each job runs as somebody and runs a file, and somebody may change that file. Find the three jobs that lead from your login, which can do almost nothing, to the top. `who` looks up what an account may change, as often as you like; a wrong climb is explained, and heard.
+- **The warden** keeps that machine, and two watchers see for it. While one of them is up, the warden stays at its post and a hit does it half the harm. Blind them, and it comes for you.
+- **ANNEX's own records** are what you find at the top. It runs day and night. It was switched on the evening of the surge. Its purpose is left empty, its state is *not finished*, and it has a place.
+- **ANNEX is on your map,** with a mark of its own that stays. It is a real place 3.5 to 7.5 km out: a long steel hall without windows, cooling stacks, tanks and switchgear behind a fence. No road goes there. It was always there; you just had no reason to look. The door doesn't open yet.
+- **Chapter 4 is complete.** The new open end of the story is ANNEX itself.
+- **Checked:**
+  - Lint clean; 190 shared and 203 client tests (new: `annex.test.mjs`). In the full run one shared test failed, the one in `lessons.test.mjs` that is known to miss its time limit on a busy machine; it passed three times out of three alone. The smoke test passes on the built client and opens the new panel.
+  - The table of jobs on 400 seeds: exactly one right answer, no shortcut, and a wrong turn at every step. The way to ANNEX and its floor in the Underlay on 60 seeds.
+  - ANNEX's place on 15 seeds: always found, nothing else inside its fence, and built the same whichever side you come from.
+  - The lesson played in the page in two halves: the call and the fight, then the last route, a wrong climb, the right one, the records and the last call. In the fight you were kept healthy and the opponents were weakened after ten actions. Losing is covered by the gate's fight in the simulation's tests. The panel is solved by keys alone and by taps alone.
+  - A simple bot wins 54% of 720 fights at full strength.
+  - In real time on the built client on an Intel HD 4600 at 1280 by 720: 50 ms a frame at ANNEX's gate, the same as the street in the same run, and 33 ms in the Underlay.
+  - `world-sig` is unchanged round Port Meridian, and all 56 camera shots are within 0.1% of v22.19's.
+  - Not tried: a person playing the fight at full strength, the trip out to ANNEX by car or air (the player was put there), a real phone or gamepad, the RTX 3080 Ti, and the Docker build.
+
 ## v22.19 — Key
 
 Chapter 4's second lesson, and the first fight in the Underlay (`docs/DECK-DESIGN.md`). Generator 39 is unchanged.

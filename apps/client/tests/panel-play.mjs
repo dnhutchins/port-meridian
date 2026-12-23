@@ -7,6 +7,7 @@ import { loadCheck, SPLICE_N } from '../../../packages/shared/src/lessons.js';
 import { addressSolve, ADDR_SITES, dotted, routeText, rangeText, serviceCheck } from '../../../packages/shared/src/systems.js';
 import { SEQ_RIGHT, ACK_RIGHT } from '../../../packages/shared/src/underlay.js';
 const { createKeyTerminal, opens } = await import('../src/terminal-key.js');
+const { createRootTerminal } = await import('../src/terminal-root.js');
 const { termSuggest, termAccept, termRun } = await import('../src/terminal.js');
 const { createTerminal } = await import('../src/terminal-address.js'), { createRouteTerminal } = await import('../src/terminal-route.js'), { createServiceTerminal } = await import('../src/terminal-service.js');
 
@@ -31,13 +32,14 @@ function loadMoves(P) {
   return out;
 }
 // the terminal's picks: each step is an index into the suggestions, or 'run'
-const TERM = { address: createTerminal, route: createRouteTerminal, service: createServiceTerminal, key: createKeyTerminal };
+const TERM = { address: createTerminal, route: createRouteTerminal, service: createServiceTerminal, key: createKeyTerminal, root: createRootTerminal };
 // the rule a careful player makes: both collectors' subnet, ANNEX, the relay's port, as low in the list as still works
 export const serviceAnswer = P => [5, 4, 3, 2, 1, 0].map(k => [2, 1, 1, k]).find(a => serviceCheck(P, a).ok);
 function termPicks(id, P) {
   const T = TERM[id](P), out = [];
   const pick = tok => { const i = termSuggest(T).findIndex(s => s.tok === tok); out.push({ i, n: termSuggest(T).length }); termAccept(T, i); }, run = () => { out.push('run'); termRun(T); };
   if (id === 'route') for (const h of P.hops) { pick('follow'); pick(routeText(h.routes[h.right])); run(); }
+  if (id === 'root') { pick('climb'); for (const j of P.right) pick(P.jobs[j].name); run(); }
   if (id === 'service') { const [s, d, p, k] = serviceAnswer(P); pick('rule'); pick(rangeText(P.src[s])); pick(rangeText(P.dst[d])); pick(String(P.ports[p])); run(); pick('move'); pick(String(k + 1)); run(); }
   // every word in turn, until one opens two; then the open one of them
   if (id === 'key') { let w = 0; for (; w < P.words.length; w++) { pick('scramble'); pick(P.words[w]); run(); if (opens(P, w).length > 1) break; } pick('login'); pick(P.rows[opens(P, w).find(i => P.rows[i].open)].name); pick(P.words[w]); run(); return out; }

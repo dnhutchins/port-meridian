@@ -85,14 +85,38 @@ export function keyCheck(P, a) {
   return R.open ? { ok: true } : { ok: false, why: 'closed' };
 }
 
+// ---- lesson 4.3, Root: the jobs a machine runs by itself (v22.20). Each runs as somebody and runs a file, and somebody may
+// change that file. Whoever may change what a job runs can do whatever the job's owner can: that is how a login that can do
+// nothing gets to one that can do everything. Three such steps lead from yours to the top; the rest go nowhere.
+const JOBS = [['fans', 'spin.sh'], ['copy', 'save.sh'], ['doors', 'badges.sh'], ['meters', 'read.sh'], ['sweep', 'logs.sh'], ['clock', 'time.sh'], ['notices', 'post.sh'], ['lamps', 'yard.sh'], ['mail', 'send.sh'], ['stock', 'parts.sh']];
+const OWNERS = ['cooling', 'backup', 'porter', 'reader', 'keeper', 'stores', 'postbox'];
+export const TOP = 'root', ANYONE = 'anyone', ROOT_STEPS = 3;
+export function rootPuzzle(seed) {
+  const r = rngOf(seed, 'root|v1'), mix = L => { const o = L.slice(); for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; } return o; };
+  const K = keyPuzzle(seed), you = K.rows[K.right[0]].name, [a, b, dead, apart, guest] = mix(OWNERS), names = mix(JOBS);
+  // the way up; two that lead to somebody who may change nothing; one anyone may change, run by somebody with no rights at
+  // all; one at the top that only the top may change, and one at the top whose owner's helper you can't become
+  const jobs = mix([[a, you, 0], [b, a, 1], [TOP, b, 2], [dead, you], [dead, a], [guest, ANYONE], [TOP, TOP], [TOP, apart]]).map(([as, by, step], i) => ({ name: names[i][0], file: names[i][1], as, by, step }));
+  return { you, jobs: jobs.map(({ name, file, as, by }) => ({ name, file, as, by })), right: [0, 1, 2].map(k => jobs.findIndex(j => j.step === k)) };
+}
+export const mayChange = (P, who, job) => who === TOP || P.jobs[job].by === who || P.jobs[job].by === ANYONE;
+// the answer: the jobs to change, in order. { ok } or { ok: false, why, step, who }: 'may' who you are at that step may not
+// change that file · 'low' every step works, and whoever you end as is not the top
+export function rootCheck(P, a) {
+  if (!Array.isArray(a) || a.length !== ROOT_STEPS || !a.every(j => Number.isInteger(j) && P.jobs[j])) return null;
+  let who = P.you; for (let i = 0; i < a.length; i++) { if (!mayChange(P, who, a[i])) return { ok: false, why: 'may', step: i + 1, who, file: P.jobs[a[i]].file }; who = P.jobs[a[i]].as; }
+  return who === TOP ? { ok: true } : { ok: false, why: 'low', step: a.length, who };
+}
+
 // ---- the space
+export const HOST_ANNEX = 9;         // (v22.20) the machine at the end of the last route (the old range's are 0 to 5)
 export const UNDER_R = 5;            // how wide you are
 export const LINK_HALF = 9;          // how far from a bundle's middle you can walk
 export const UNDER_REACH = 30;       // from a stack's middle: E opens it
 export const TRACE = { rate: 48, fall: 7, wait: 1, wrong: 25 };   // per second in sight, per second after `wait` seconds out of it, for a wrong answer
 export const WATCH = { sp: 40, range: 115, half: .62, turn: 1.4 };   // a watcher: its pace, how far it sees, half its beam (radians), seconds to turn round
 
-export function underlay(seed, { through = false } = {}) {
+export function underlay(seed, { through = false, past = false } = {}) {   // past: the gate is open (v22.20)
   const r = rngOf(seed, 'underlay|v1'), jit = n => Math.round((r() * 2 - 1) * n), f = r() < .5 ? -1 : 1, P = handshakePuzzle(seed);
   const mat = (id, x, y, w, h, z, own, name) => ({ id, x, y: y * f, w, h, z, own, name });
   const mats = [
@@ -103,13 +127,15 @@ export function underlay(seed, { through = false } = {}) {
     mat('old-b', 690 + jit(20), -30 + jit(20), 230, 170, 34, 'city', 'THE CITY\'S OLD RANGE'),
     mat('edge', 1130 + jit(20), -130 + jit(20), 300, 240, 62, 'corp', 'THE CORPORATION\'S EDGE')
   ];
+  // (v22.20) past the gate, the last route: its own stream of numbers, so everything before it stands where it did
+  const r2 = rngOf(seed, 'annex|v1'), E = mats[5]; mats.push({ id: 'annex', x: E.x + 490 + Math.round(r2() * 24 - 12), y: E.y + (118 + Math.round(r2() * 16 - 8)) * f, w: 330, h: 240, z: 104, own: 'annex', name: 'ANNEX' });
   const M = Object.fromEntries(mats.map(m => [m.id, m]));
   const link = (a, b, own, open = true) => {   // from edge to edge along the line between the middles, a little way onto each mat
     const A = M[a], B = M[b], d = Math.hypot(B.x - A.x, B.y - A.y), ux = (B.x - A.x) / d, uy = (B.y - A.y) / d;
     const out = m => Math.min(m.w / 2 / Math.max(1e-6, Math.abs(ux)), m.h / 2 / Math.max(1e-6, Math.abs(uy))) - 12, s = out(A), t = out(B), len = d - s - t;
     return { id: `${a}|${b}`, a, b, ax: A.x + ux * s, ay: A.y + uy * s, az: A.z, bx: B.x - ux * t, by: B.y - uy * t, bz: B.z, len, sag: Math.min(24, len * .07), own, open };
   };
-  const links = [link('exchange', 'harold', 'society'), link('exchange', 'farcell', 'society'), link('exchange', 'old-a', 'city'), link('old-a', 'old-b', 'city'), link('old-b', 'edge', 'corp', through)];
+  const links = [link('exchange', 'harold', 'society'), link('exchange', 'farcell', 'society'), link('exchange', 'old-a', 'city'), link('old-a', 'old-b', 'city'), link('old-b', 'edge', 'corp', through), link('edge', 'annex', 'annex', past)];
   const stacks = [], stack = (m, dx, dy, w, n, o) => stacks.push({ id: stacks.length, mat: m.id, x: m.x + dx, y: m.y + dy, z: m.z, w, d: Math.round(w * .62), n, lit: null, own: m.own, ...o });
   stack(M.exchange, -48, 36 * -f, 20, 8, { name: 'THE RACK', text: 'THE RACK · The carrier rack in the exchange, seen from the other side.' });
   stack(M.exchange, 40, 38 * f, 16, 5, { name: 'SHANNON\'S TERMINAL', text: 'SHANNON\'S TERMINAL · Every address you gave out in here is a place now.' });
@@ -118,12 +144,13 @@ export function underlay(seed, { through = false } = {}) {
   P.hosts.forEach((h, i) => stack(i < 3 ? M['old-a'] : M['old-b'], [-70, 0, 70][i % 3] + jit(7), (i % 2 ? 1 : -1) * (46 + jit(4)), 20 + jit(3), HAND_PORTS.length, { name: h.name, host: i, lit: h.ports.map(p => p === 'ack') }));
   // (v22.19) the corporation's mat is a place to fight: plates to stand behind, low and tall, on squares of 15 from its corner
   // (column, row, how many of each); a tall wall across the middle with two ways through, one of them the filter's
-  const cell = (c, q) => ({ dx: (c - 9.5) * 15, dy: (q - 7.5) * 15 * f });
-  for (const [c, q, nc, nq, tall] of [[3, 4, 1, 2], [3, 10, 1, 2], [6, 7, 1, 2], [7, 2, 1, 1], [7, 13, 1, 1], [10, 0, 1, 3, 1], [10, 5, 1, 7, 1], [10, 13, 1, 3, 1], [13, 4, 1, 1], [13, 11, 1, 1], [15, 7, 1, 2]]) {
-    const { dx, dy } = cell(c + (nc - 1) / 2, q + (nq - 1) / 2); stacks.push({ id: stacks.length, mat: 'edge', x: M.edge.x + dx, y: M.edge.y + dy, z: M.edge.z, w: nc * 15 - 2, d: nq * 15 - 2, n: tall ? 8 : 3, lit: null, own: 'corp', name: '', block: tall ? 2 : 1 });
-  }
-  const posts = [['w1', 'watcher', 13, 6], ['w2', 'watcher', 13, 9], ['f1', 'filter', 10, 12]].map(([id, kind, c, q]) => { const { dx, dy } = cell(c, q); return { id, kind, x: M.edge.x + dx, y: M.edge.y + dy }; });
+  const place = (id, c, q) => { const m = M[id]; return { x: m.x + (c - (m.w / 15 - 1) / 2) * 15, y: m.y + (q - 7.5) * 15 * f }; };
+  const plates = (id, list) => { for (const [c, q, nc, nq, tall] of list) stacks.push({ id: stacks.length, mat: id, ...place(id, c + (nc - 1) / 2, q + (nq - 1) / 2), z: M[id].z, w: nc * 15 - 2, d: nq * 15 - 2, n: tall ? 8 : 3, lit: null, own: M[id].own, name: '', block: tall ? 2 : 1 }); };
+  plates('edge', [[3, 4, 1, 2], [3, 10, 1, 2], [6, 7, 1, 2], [7, 2, 1, 1], [7, 13, 1, 1], [10, 0, 1, 3, 1], [10, 5, 1, 7, 1], [10, 13, 1, 3, 1], [13, 4, 1, 1], [13, 11, 1, 1], [15, 7, 1, 2]]);
+  const posts = [['edge', 'w1', 'watcher', 13, 6], ['edge', 'w2', 'watcher', 13, 9], ['edge', 'f1', 'filter', 10, 12], ['annex', 'k1', 'warden', 15, 7], ['annex', 'w3', 'watcher', 14, 2], ['annex', 'w4', 'watcher', 14, 13]].map(([mat, id, kind, c, q]) => ({ mat, id, kind, ...place(mat, c, q) }));
   stack(M.edge, 120, 0, 30, 12, { name: 'THE GATE', text: 'THE GATE · LOGIN: It waits. You have no name to give it yet.' });
+  plates('annex', [[2, 3, 1, 2], [2, 6, 1, 2], [4, 9, 1, 2], [6, 0, 1, 3, 1], [6, 6, 1, 3], [6, 12, 1, 3, 1], [9, 2, 2, 1], [9, 13, 2, 1], [10, 6, 1, 1, 1], [10, 9, 1, 1, 1], [14, 4, 1, 1], [14, 11, 1, 1]]);
+  stacks.push({ id: stacks.length, mat: 'annex', ...place('annex', 18.5, 7.5), z: M.annex.z, w: 56, d: 56, n: 34, lit: null, own: 'annex', name: 'ANNEX', host: HOST_ANNEX });
   const watchers = ['old-a', 'old-b'].map((id, i) => ({ mat: id, x0: M[id].x - 92, x1: M[id].x + 92, y0: M[id].y, y1: M[id].y, z: M[id].z, t0: r() * 8 + i * 3 }));
   return { spawn: { x: -24, y: 0, z: 0, a: 0 }, up: { x: -52, y: 36 * f, z: 0 }, mats, links, stacks, watchers, posts };
 }
@@ -203,13 +230,14 @@ export function underAt(B) {
   let b = null, bd = UNDER_REACH; for (const s of B.U.stacks) { if (s.block) continue; const d = Math.max(0, Math.abs(B.x - s.x) - s.w / 2) + Math.max(0, Math.abs(B.y - s.y) - s.d / 2); if (d < 16 && d < bd) { bd = d; b = s; } }
   return b;
 }
-// (v22.19) the corporation's mat as a fight wants it: what stands at a point (combat.js: 0 open, 1 low, 2 tall, 3 a drop),
+// (v22.19) a mat as a fight wants it: what stands at a point (combat.js: 0 open, 1 low, 2 tall, 3 a drop),
 // where the bundle comes in, and the grid's corner (its squares line up with the mat's)
-export function edgeSite(U) {
-  const m = U.mats.find(q => q.id === 'edge'), L = U.links.find(q => q.b === 'edge');
-  const solid = (x, y) => { if (Math.abs(x - m.x) > m.w / 2 || Math.abs(y - m.y) > m.h / 2) return 3; const s = U.stacks.find(q => q.mat === 'edge' && Math.abs(x - q.x) < q.w / 2 && Math.abs(y - q.y) < q.d / 2); return s ? s.block || 2 : 0; };
-  return { ox: m.x - 240, oy: m.y - 240, z: m.z, solid, gate: { x: L.bx, y: L.by }, back: { x: L.bx - (L.bx - L.ax) / L.len * 45, y: L.by - (L.by - L.ay) / L.len * 45 }, posts: U.posts };
+export function matSite(U, id) {
+  const m = U.mats.find(q => q.id === id), L = U.links.find(q => q.b === id);
+  const solid = (x, y) => { if (Math.abs(x - m.x) > m.w / 2 || Math.abs(y - m.y) > m.h / 2) return 3; const s = U.stacks.find(q => q.mat === id && Math.abs(x - q.x) < q.w / 2 && Math.abs(y - q.y) < q.d / 2); return s ? s.block || 2 : 0; };
+  return { id, ox: m.x - 240, oy: m.y - 240, z: m.z, solid, gate: { x: L.bx, y: L.by }, back: { x: L.bx - (L.bx - L.ax) / L.len * 45, y: L.by - (L.by - L.ay) / L.len * 45 }, posts: U.posts.filter(q => q.mat === id) };
 }
+export const edgeSite = U => matSite(U, 'edge');
 export function goUnder(seed, opts) {
   const U = underlay(seed, opts), s = U.spawn;
   return { U, x: s.x, y: s.y, z: s.z, a: s.a, vx: 0, vy: 0, on: 'exchange', t: 0, trace: 0, calm: 0, seen: false, busy: false };

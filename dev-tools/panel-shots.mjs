@@ -51,12 +51,12 @@ const openPanel = async id => {
 };
 const all = {}, CODES = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'Enter', 'Backspace', 'Digit1', 'Digit2', 'Digit3', 'Tab'];
 const NOT_OK = { t: 'console-result', ok: false, text: 'REFUSED · a test\'s own words.' };
-for (const id of ['relay', 'continuity', 'resistance', 'load', 'induction', 'short', 'splice', 'budget', 'far-splice', 'address', 'route', 'service', 'handshake', 'key']) {
+for (const id of ['relay', 'continuity', 'resistance', 'load', 'induction', 'short', 'splice', 'budget', 'far-splice', 'address', 'route', 'service', 'handshake', 'key', 'root']) {
   for (const way of ['keys', 'taps']) {
     const o = await openPanel(id), log = all[`${id}/${way}`] = [{ head: o.head, sub: o.sub, ...(await ev(() => __snap())) }];
     if (way === 'keys') await png(`${id}-1-open`);
     let list = (way === 'keys' ? keysFor : tapsFor)(id, o.P, o.seed, o.key);
-    if ((id === 'address' || id === 'route' || id === 'service' || id === 'key') && way === 'keys') list = list.map(k => k === 'Space' ? 'Enter' : k);   // (a keyboard's Space types)
+    if ((id === 'address' || id === 'route' || id === 'service' || id === 'key' || id === 'root') && way === 'keys') list = list.map(k => k === 'Space' ? 'Enter' : k);   // (a keyboard's Space types)
     const half = (list.length >> 1) + 1, run = L => ev(L => L.map(v => { __input(v); return { in: v, ...__snap() }; }), L);
     log.push(...await run(list.slice(0, half))); if (way === 'keys') await png(`${id}-2-half`);
     log.push(...await run(list.slice(half)));

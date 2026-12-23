@@ -8,7 +8,7 @@ import { strideRate } from '@port-meridian/shared/physics';
 import { hash3, clamp } from '@port-meridian/shared/world';
 import { turnPose } from './foot-camera.js';
 
-export const UNDER_COL = { society: [[240, 166, 60], [255, 240, 207]], city: [[88, 214, 232], [233, 253, 255]], corp: [[224, 72, 106], [255, 217, 224]] };
+export const UNDER_COL = { society: [[240, 166, 60], [255, 240, 207]], city: [[88, 214, 232], [233, 253, 255]], corp: [[224, 72, 106], [255, 217, 224]], annex: [[176, 184, 214], [255, 255, 255]] };   // (v22.20) ANNEX: pale, and every light in it moves in step
 export const UNDER_FOG = [9, 15, 25];
 export const STRAND_FLOATS = 16;   // two ends (xyz, how far along 0..1), colour and width, pulse colour, its speed, start, length
 const H = (a, b, c) => hash3(a, b, c), mul = (c, k) => c.map(v => v / 255 * k);
@@ -26,7 +26,7 @@ export function strandData(U) {
       const y = m.y - m.h / 2 + (k + .5 + .5 * (H(k, i, 31) - .5)) * (m.h / n), o0 = 8 + 16 * H(k, i, 32), o1 = 8 + 16 * H(k, i, 33), wave = 3 * Math.sin(k * .7 + i), pts = [[x0 - o0, y, z - o0 * 1.3], [x0 - o0 * .4, y, z - o0 * .25]];
       for (let q = 0; q <= 10; q++) pts.push([x0 + (x1 - x0) * q / 10, y + wave * Math.sin(q * .9 + k * .15), z]);
       pts.push([x1 + o1 * .4, y, z - o1 * .25], [x1 + o1, y, z - o1 * 1.3]);
-      strand(pts, .34, mul(c, .26 + .34 * H(k, i, 34)), mul(h, 1), k % 2 ? .07 + .06 * H(k, i, 36) : 0, H(k, i, 35), .035);
+      strand(pts, .34, mul(c, .26 + .34 * H(k, i, 34)), mul(h, 1), m.own === 'annex' ? .16 : k % 2 ? .07 + .06 * H(k, i, 36) : 0, m.own === 'annex' ? 0 : H(k, i, 35), .035);
     }
   });
   U.links.forEach((L, i) => {   // a bundle: a little loose, gathered in the middle. One that is shut hangs dark.
@@ -35,7 +35,7 @@ export function strandData(U) {
     for (let k = 0; k < n; k++) {
       const a0 = H(k, i, 1) * 6.283, r0 = 10 * Math.sqrt(H(k, i, 2)), tw = (H(k, i, 3) - .5) * 3, pts = [], seg = 16;
       for (let q = 0; q <= seg; q++) { const t = q / seg, a = a0 + tw * t, r = r0 * (.62 + .38 * Math.abs(2 * t - 1)), s = L.ax + (L.bx - L.ax) * t, u = L.ay + (L.by - L.ay) * t; pts.push([s + nx * Math.cos(a) * r, u + ny * Math.cos(a) * r, linkZ(L, t) - .8 - (1 + Math.sin(a)) * r * .22]); }
-      strand(pts, .42, mul(c, L.open ? .42 + .5 * H(k, i, 4) : .16), mul(h, 1), L.open ? .05 + .08 * H(k, i, 9) : 0, H(k, i, 5), .03);
+      strand(pts, .42, mul(c, L.open ? .42 + .5 * H(k, i, 4) : .16), mul(h, 1), L.open ? L.own === 'annex' ? .12 : .05 + .08 * H(k, i, 9) : 0, L.own === 'annex' ? 0 : H(k, i, 5), .03);
     }
   });
   const [c, h] = UNDER_COL.society;   // the way up: a column of strands into the dark
@@ -72,7 +72,7 @@ export function createUnderlayView(game) {
     }
     U.watchers.forEach((w, i) => watcher(watcherAt(w, B.t), B.seen, i));
     // (v22.19) who waits at the gate; in a fight they are drawn by fight-view.js, only as far as you can see them
-    if (!fight && game.status.under && game.status.under.guards) { const L = U.links.find(l => l.b === 'edge'), gate = { x: L.bx, y: L.by }, edge = U.mats.find(m => m.id === 'edge'); for (const q of U.posts) foe(q.kind, { ...q, a: Math.atan2(gate.y - q.y, gate.x - q.x) }, edge.z, false, false); }
+    if (!fight && game.status.under && game.status.under.guards) { const at = game.status.under.guards, L = U.links.find(l => l.b === at), gate = { x: L.bx, y: L.by }, edge = U.mats.find(m => m.id === at); for (const q of U.posts) if (q.mat === at) foe(q.kind, { ...q, a: Math.atan2(gate.y - q.y, gate.x - q.x) }, edge.z, false, false); }
     if (!c.first) {
       const sp = Math.hypot(B.vx, B.vy), pace = turnPose(pose, B.a, sp, dt); av.phase += dt * strideRate(pace);
       const pts = []; for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2, o = fight ? localAvatar : B; pts.push({ x: o.x + Math.cos(a) * 5, y: o.y + Math.sin(a) * 4, z: B.z + .7 }); } worldPolyT(pts, 'rgba(2,4,8,.5)', shadeN(0, 0, 1), null, 2);
@@ -97,6 +97,11 @@ export function createUnderlayView(game) {
     if (kind === 'watcher') {
       const z = down ? g + 5 : g + 19 + Math.sin(game.elapsed * 1.7 + q.x) * 1.2; ellipsoidW({ x: q.x, y: q.y, z }, [1, 0, 0], [0, 1, 0], 5, 5, 5, 12, 8, '#2a1820'); if (down) return;
       glow(255, () => { ellipsoidW({ x: q.x + e[0] * 3.6, y: q.y + e[1] * 3.6, z: z - .5 }, [1, 0, 0], [0, 1, 0], 2.3, 2.3, 2.3, 10, 6, aim ? '#ffd0d6' : '#ff5a64'); for (let k = 0; k < 3; k++) { const a = game.elapsed * 1.3 + k * 2.094, p = { x: q.x + Math.cos(a) * 7.5, y: q.y + Math.sin(a) * 7.5, z: z - 1.5 }; prismW(p, { x: p.x, y: p.y, z: z + 2.5 }, .4, .4, 4, [1, 0, 0], '#e0486a', null, 0, true); } });
+      return;
+    }
+    if (kind === 'warden') {   // (v22.20) a stack that walks: plates turning against each other, one slit of light where it looks
+      const n = down ? 2 : 9; for (let k = 0; k < n; k++) { const w = 11 - k * .75, z = g + 1.5 + k * 3.3; worldBox(q, q.a + Math.sin(game.elapsed * .9 + k * .8) * .22, w, w * 1.15, z, z + 2, k === 6 ? '#59627c' : '#232a3a'); }
+      if (!down) glow(255, () => { for (const [z, h] of [[21.8, 1.3], [8, .5], [14.6, .5]]) worldBox({ x: q.x + e[0] * 4.6, y: q.y + e[1] * 4.6 }, q.a, 1.2, 8, g + z, g + z + h, aim ? '#ffffff' : '#c9d2f2'); });
       return;
     }
     const at = (u, z) => ({ x: q.x + s[0] * u, y: q.y + s[1] * u, z: g + z }), H = down ? 3 : 22;
