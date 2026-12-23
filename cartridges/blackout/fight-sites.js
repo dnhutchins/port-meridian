@@ -2,7 +2,7 @@
 // substation, the street cabinets, the cable's markers, and the yards with their guards, drones and fences.
 import * as W from '#engine/world';
 import * as Pl from './places.js';
-import { lessonSites, farSites } from './lessons.js';
+import { lessonSites, farSites, siteOf } from './lessons.js';
 const { clamp, groundZ } = W;
 
 export function createFightSites(game) {
@@ -20,7 +20,7 @@ const cableStrength = d => clamp(1 - (d - 25) / 375, 0, 1);   // full within 2.5
 function lessonCabinetNear() {
   const C = game.status.campaign, S = lessonSitesReady(); if (!C || !S || game.me.inside || game.currentVehicle) return null;
   const site = C.fightAt && C.fightAt !== 'farx' && C.fightAt !== 'switchyard' && S[C.fightAt];
-  const c = C.mission === 'continuity-trace' ? S.cabinets.residential : C.mission === 'resistance-load' ? S.cabinets.commerce : C.mission === 'short-fence' && S.civic ? S.civic.panel : site && C.raid === 'won' ? site.panel : null;
+  const c = C.mission === 'continuity-trace' ? S.cabinets.residential : C.mission === 'resistance-load' ? S.cabinets.commerce : C.mission === 'short-fence' && S.civic ? S.civic.panel : C.mission === 'interlock' ? siteOf('annexpanel') : site && C.raid === 'won' ? site.panel : null;
   return c && Math.hypot(game.me.x - c.x, game.me.y - c.y) <= 30 ? c : null;
 }
 function drawCabinet(q, live, night) {
@@ -30,6 +30,29 @@ function drawCabinet(q, live, night) {
   worldBox(at(q, q.a, 3.4, -4), q.a, .5, 1, g + 7, g + 9, '#c8ccd0');       // the handle
   worldBox(at(q, q.a, 3.2, 3), q.a, .3, 4, g + 10.5, g + 12.5, '#e6d24a');  // the warning label
   if (live) { game.emitLevel = 200; worldBox(at(q, q.a, 3.4, 5), q.a, .4, 1.2, g + 13, g + 14, (nowS() % 1.2) < .6 ? '#ffb23e' : '#5a3a10'); game.emitLevel = 0; }
+}
+// a van: a box body and a lower cab at one end (`stripe`: a line along its sides)
+function drawVan(q, ang, L, Wd, H, g, body, top, cab, stripe) {
+  const ca = Math.cos(ang), sa = Math.sin(ang), at2 = (u, v) => ({ x: q.x + ca * u - sa * v, y: q.y + sa * u + ca * v });
+  worldBox(at2(-L * .12, 0), ang, L * .76, Wd, g + 3, g + H, body, top);
+  worldBox(at2(L * .38, 0), ang, L * .24, Wd, g + 3, g + H * .7, body, cab);
+  worldBox(at2(L * .5, 0), ang, .4, Wd * .8, g + H * .4, g + H * .66, '#111418');
+  for (const f of [-.32, .32]) for (const s2 of [-1, 1]) worldBox(at2(L * f, s2 * Wd * .5), ang, 6, 1.2, g, g + 6, '#141414');
+  for (const s2 of stripe[1]) worldBox(at2(-L * .12, s2 * Wd * .505), ang, L * .5, .2, g + H * .45, g + H * .62, stripe[0]);
+}
+// (v23.7) at ANNEX: the door's panel behind the hall, and Pascal's van in the field before the fence, once Harold has said so
+function drawAnnexYard(c, night) {
+  const C = game.status.campaign; if (!C || !C.annex || Math.abs(C.annex.x - c.x) > 5000 || Math.abs(C.annex.y - c.y) > 5000) return;
+  const A = Pl.annexSite(), near = q => Math.abs(q.x - c.x) < 2200 && Math.abs(q.y - c.y) < 2200 && inFrustum(q.x, q.y, 60); if (!A) return;
+  if (near(A.panel)) {
+    const q = A.panel, g = groundZ(q.x, q.y); drawCabinet(q, C.mission === 'interlock', night);
+    game.emitLevel = 190; for (let i = 0; i < 6; i++) worldBox(at(q, q.a, 3.4, -4.5 + i * 1.8), q.a, .4, .9, g + 5, g + 5.9, i % 3 ? '#ffb23e' : '#39ff9c'); game.emitLevel = 0;
+  }
+  if (C.done.includes('out-there') && near(A.van.at)) {
+    const V = A.van.at, g = groundZ(V.x, V.y), VN = Pl.VAN; drawVan(V, V.a, VN.L, VN.W, VN.H, g, '#6f7f5a', '#7c8c66', '#7c8c66', ['#d9d2b8', [-1, 1]]);
+    game.emitLevel = night ? 220 : 60; worldBox(at(V, V.a, -8, VN.W * .51), V.a, 9, .3, g + 17, g + 21, '#ffd9a0'); worldBox(at(V, V.a, -8, -VN.W * .51), V.a, 9, .3, g + 17, g + 21, '#ffd9a0'); game.emitLevel = 0;   // someone is at home
+    worldBox(at(V, V.a, -20, 5), V.a, 1.4, 1.4, g + VN.H, g + VN.H + 7, '#3a3f44');   // the stove's pipe
+  }
 }
 function drawSubstation(S, night) {
   const B = S.substation, g = groundZ(B.cx, B.cy), x0 = B.x + 4, y0 = B.y + 4, x1 = B.x + B.w - 4, y1 = B.y + B.h - 4;
@@ -69,6 +92,7 @@ function drawSubstation(S, night) {
 }
 function drawLessonSites(c, night) {
   const S = lessonSitesReady(); if (!S) return;
+  drawAnnexYard(c, night);   // (v23.7)
   const near = (x, y, r) => Math.abs(x - c.x) < r && Math.abs(y - c.y) < r && inFrustum(x, y, 60);
   if (S.substation && near(S.substation.cx, S.substation.cy, 2600)) drawSubstation(S, night);
   for (const key of ['raid', 'plant', 'civic']) if (S[key] && near(S[key].cx, S[key].cy, 2600)) drawFightSite(S[key], key, night);   // (v22.2: lesson 4's plant too)
@@ -179,12 +203,7 @@ function drawFightSite(R, key, night) {
       if (lit) { game.emitLevel = 255; worldBox(at(q, a, 6.4), a, .6, 7, hz - 2.4, hz + 1.4, '#fff6d8'); game.emitLevel = 0; const c0 = at(q, a, 90), pts = []; for (let i = 0; i < 16; i++) { const b = i / 16 * Math.PI * 2; pts.push({ x: c0.x + Math.cos(b) * 80, y: c0.y + Math.sin(b) * 80, z: groundZ(c0.x, c0.y) + 1.2 }); } fp(pts, 'rgba(255,246,210,.14)'); }
     }
     else if (p.kind === 'van') {   // (v22.7) the operator's vans across the lanes: a box body, a lower cab at one end
-      const along = p.w > p.h, L = along ? p.w : p.h, Wd = along ? p.h : p.w, ang = along ? 0 : Math.PI / 2, ca = Math.cos(ang), sa = Math.sin(ang);
-      worldBox({ x: q.x - ca * L * .12, y: q.y - sa * L * .12 }, ang, L * .76, Wd, g + 3, g + p.z, '#2b2f36', '#33383f');
-      worldBox({ x: q.x + ca * L * .38, y: q.y + sa * L * .38 }, ang, L * .24, Wd, g + 3, g + p.z * .7, '#2b2f36', '#3a3f47');
-      worldBox({ x: q.x + ca * L * .5, y: q.y + sa * L * .5 }, ang, .4, Wd * .8, g + p.z * .4, g + p.z * .66, '#111418');
-      for (const f of [-.32, .32]) for (const s2 of [-1, 1]) worldBox({ x: q.x + ca * L * f - sa * s2 * Wd * .5, y: q.y + sa * L * f + ca * s2 * Wd * .5 }, ang, 6, 1.2, g, g + 6, '#141414');
-      worldBox({ x: q.x - ca * L * .12 - sa * Wd * .505, y: q.y - sa * L * .12 + ca * Wd * .505 }, ang, L * .5, .2, g + p.z * .45, g + p.z * .62, '#e6d24a');
+      const along = p.w > p.h; drawVan(q, along ? 0 : Math.PI / 2, along ? p.w : p.h, along ? p.h : p.w, p.z, g, '#2b2f36', '#33383f', '#3a3f47', ['#e6d24a', [1]]);
     }
     else if (p.kind === 'container') {   // (v22.16) a shipping container: ribbed sides, doors at one end, no markings
       const along = p.w > p.h, L = along ? p.w : p.h, Wd = along ? p.h : p.w, ang = along ? 0 : Math.PI / 2, col = ['#3f5f73', '#7a4a34', '#4d6650', '#6b6f75'][Math.abs(Math.round(p.x * 3 + p.y)) % 4];

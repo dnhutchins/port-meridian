@@ -27,6 +27,7 @@ const LOOKS = {
   joule: { ri: 9452, shirt: '#d8a21c', pants: '#2e3340', skin: '#e0b48e', hair: '#7a2e1c', longHair: true },
   baud: { ri: 9533, shirt: '#6b4a9e', pants: '#3b3630', skin: '#b7835e', hair: '#d9d6cf', longHair: false },   // (v22.5) the exchange's old hand
   hartley: { ri: 9702, shirt: '#8c2f48', pants: '#20242c', skin: '#c08a68', hair: '#c7c2ba', longHair: true },   // (v22.18) went under once
+  pascal: { ri: 9788, shirt: '#6d7a3c', pants: '#34302a', skin: '#9c6b4a', hair: '#8a8580', longHair: false },   // (v23.7) thirty years on pumps and boilers
   shannon: { ri: 9611, shirt: '#2f8f7e', pants: '#1f2430', skin: '#6e4a33', hair: '#141110', longHair: true }   // (v22.8) the city's laid-off network engineer
 };
 

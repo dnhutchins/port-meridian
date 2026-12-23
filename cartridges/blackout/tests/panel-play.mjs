@@ -60,6 +60,7 @@ export function keysFor(id, P, seed, key) {
   if (id === 'resistance' || id === 'load') { let L = 0, b = 0; const out = []; for (const [i, w] of loadMoves(P)) { out.push(...ud(i - L), ...lr(w - b), 'Space'); L = i; b = w; } return out; }
   if (id === 'induction') return [...P.answer.flatMap((t, i) => [...(i ? ud(1) : []), ...lr(t - P.start[i])]), ...ud(-3), 'Space'];
   if (id === 'short') return [...ud(P.answer), 'Space'];
+  if (id === 'interlock') return [...P.start.flatMap((v, i) => [...(v !== P.right[i] ? ['Space'] : []), 'ArrowDown']), 'Space'];
   if (id === 'budget') return [...lr(P.right), ...ud(1), ...lr(P.rxColour), ...ud(1), 'Space'];
   if (id === 'splice' || id === 'far-splice') {
     const tray = Array.from({ length: SPLICE_N }, (_, k) => [...lr(P.far.indexOf(k) + 1), 'Space', ...lr(-P.off[k][0]), ...ud(-P.off[k][1]), 'Space']).flat();
@@ -75,6 +76,7 @@ export function tapsFor(id, P, seed, key) {
   if (id === 'resistance' || id === 'load') return loadMoves(P).map(([i, b]) => [190 + b * 90, 160 + i * 46]);
   if (id === 'induction') return [...P.answer.flatMap((t, i) => rep(Math.abs(t - P.start[i]), [t < P.start[i] ? 188 : 308, 168 + i * 86])), [224, 109]];
   if (id === 'handshake') return [[100, 112 + P.port * 26], [361, 414], ...rep(SEQ_RIGHT, [260, 345]), ...rep(4 - ACK_RIGHT, [320, 345]), [361, 414]];
+  if (id === 'interlock') return [...P.start.flatMap((v, i) => v !== P.right[i] ? [[i < 3 ? 100 : 320, 304 + (i % 3) * 33]] : []), [224, 416]];
   if (id === 'short') return [[200, 128 + P.answer * 44], [361, 416]];
   if (id === 'budget') return [...rep(P.right, [400, 232]), ...rep(P.rxColour, [400, 344]), [224, 408]];
   if (id === 'splice' || id === 'far-splice') {

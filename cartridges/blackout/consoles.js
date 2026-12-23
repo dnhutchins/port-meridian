@@ -8,6 +8,7 @@
 import { createRelayPuzzle, relayCircuitComplete } from './relay-puzzle.js';
 import { continuityPuzzle, continuityCheck, loadPuzzle, loadCheck, inductionPuzzle, inductionCheck, shortPuzzle, shortCheck, splicePuzzle, spliceCheck, budgetPuzzle, budgetCheck, farSplicePuzzle, farSpliceCheck } from './lessons.js';
 import { handshakePuzzle, handshakeCheck, keyPuzzle, keyCheck, rootPuzzle, rootCheck, HOST_ANNEX } from './underlay.js';
+import { ladderPuzzle, ladderCheck } from './control.js';
 import { addressPuzzle, addressCheck, routePuzzle, routeCheck, routeText, ipText, servicePuzzle, serviceCheck } from './systems.js';
 
 const say = (ok, why) => ok ? { ok: true } : { ok: false, why };
@@ -76,6 +77,18 @@ export const CONSOLES = {
         miss: 'NO MATCH · Nothing on its way to ANNEX\'s relay fits that rule.',
         narrow: 'HALF OF IT · One collector is copied and the other isn\'t. Two machines are sending.',
         broad: 'TOO BROAD · Other traffic is copied too. They would see the load.'
+      }[r.why]);
+    } },
+  interlock: { near: 'cabinet',   // (v23.7) the six things in ANNEX's yard, each 0 or 1
+    check(seed, a) {
+      const r = ladderCheck(ladderPuzzle(seed), a);
+      if (!r) return say(false, 'NO SETTING · Six things, each on or off.');
+      return say(r.ok, {
+        jumper: 'ALARM · The jumper makes the guard look shut, and the ALARM rung reads the jumper itself. Whoever drew this had met people like us. Take it out and shut the guard.',
+        alarm: 'ALARM · One of the lines beside the ALARM coil passes from end to end. Find it, and break one contact in it.',
+        guard: 'NO DOOR · Nothing on the GUARDED rung passes. It wants the guard over the intake shut.',
+        hot: 'NO DOOR · The COOLING rung is open. One line of it must pass from end to end: a pump, with the bypass the way that pump needs it.',
+        key: 'NO DOOR · Cooled, guarded and no alarm. One contact is left on the DOOR rung.'
       }[r.why]);
     } },
   root: { near: 'under', at: () => HOST_ANNEX,   // (v22.20) [the three jobs to change, in order]

@@ -33,7 +33,7 @@ function line(s) {
       return c ? `<b>${esc(C.title)}</b>&nbsp;&nbsp; ${c.carrier ? 'The carrier rack is in the back room' : c.server ? 'The server room is in the back corner' : 'The relay cabinet is in a back room'} · ${Math.round(Math.hypot(game.me.ix - c.interaction.x, game.me.iy - c.interaction.y) * WORLD_TO_METERS)} m` : `<b>${esc(C.title)}</b>&nbsp;&nbsp; ${esc(C.hint)}`;
     }
     const cab = game.lessonCabinetNear();
-    if (cab) return `<b>${esc(C.title)}</b>&nbsp;&nbsp; <b>E: open ${C.mission === 'short-fence' ? 'the fence\'s cabinet' : C.fightAt === 'plant' ? 'the tap changer' : C.fightAt === 'raid' ? 'the switchgear' : 'the street cabinet'}</b>`;
+    if (cab) return `<b>${esc(C.title)}</b>&nbsp;&nbsp; <b>E: open ${C.mission === 'short-fence' ? 'the fence\'s cabinet' : C.mission === 'interlock' ? 'the door\'s panel' : C.fightAt === 'plant' ? 'the tap changer' : C.fightAt === 'raid' ? 'the switchgear' : 'the street cabinet'}</b>`;
     if (C.cable !== undefined) {   // (v21.33) past the substation fence: the commlink's meter over the buried cable
       const k = game.cableStrength(C.cable), n = Math.round(k * 10);
       return `<b>${esc(C.title)}</b>&nbsp;&nbsp; CABLE <span class="cablebar">${'▮'.repeat(n)}${'▯'.repeat(10 - n)}</span> · ${k > .85 ? 'right over it' : k > .4 ? 'close' : k > 0 ? 'faint' : 'no signal: back to the last marker'} · follow the orange markers`;
@@ -48,13 +48,15 @@ function here() {
   if (u) return s.breach ? { whole: true, name: C.fightAt === 'warden' ? 'THE WARDEN' : 'GUARDED GATE', sub: 'E · STRIKE FIRST' }
     : { whole: true, name: u.at === 'up' ? 'THE WAY UP' : u.at || 'THE UNDERLAY', sub: u.at === 'up' ? 'E · COME UP' : u.open ? C.mission === 'crack' ? 'E · OPEN THE LOGIN FILE' : C.mission === 'climb' ? 'E · SEE WHAT IT RUNS' : 'E · LISTEN TO ITS PORTS' : u.at ? 'E · LOOK' : 'WASD TO WALK' };
   if (game.me.inside && game.me.inside.I) {
+    if (s.heart) return { name: 'THE LAST ONE', sub: 'E · READ ITS SCREEN' };   // (v23.7)
     const K = game.me.inside.I.utilityCloset; if (!K) return null;
     const cab = Math.hypot(game.me.ix - K.interaction.x, game.me.iy - K.interaction.y) <= CONSOLE_REACH;
     return { name: K.carrier ? 'EXCHANGE' : K.server ? 'SWITCHING CENTRE' : null,
       sub: cab && K.carrier && C && C.equipment.includes('deck') && !(C.mission === 'far-splice') ? 'E · GO UNDER' : cab ? (K.server ? (C && C.mission === 'service' ? 'E · OPEN THE SERVER' : 'THE SERVER') : K.carrier ? (C && C.mission === 'splice' ? 'E · OPEN THE SPLICE TRAY' : C && C.mission === 'budget' ? 'E · OPEN THE OPTICS' : C && ['address', 'route'].includes(C.mission) ? 'E · OPEN THE TERMINAL' : C && C.mission === 'far-splice' && C.target && game.me.inside.id === C.target.buildingId ? 'E · OPEN THE FAR END' : 'THE CARRIER RACK') : C && C.done.includes('dark-city') ? 'THE RELAY IS STABLE' : 'E · ACCESS THE MUNICIPAL RELAY') : null };
   }
   if (s.breach) return { whole: true, name: C.fightAt === 'plant' ? 'THE PLANT' : C.fightAt === 'civic' ? 'CITY HALL PLAZA' : C.fightAt === 'farx' ? 'THE CLOSED STREET' : C.fightAt === 'switchyard' ? 'THE FORECOURT' : 'REGIONAL SUBSTATION', sub: 'E · BREACH THE GATE' };
-  if (s.steelDoor) return { whole: true, name: 'A STEEL DOOR', sub: 'E · TRY IT' };   // (v22.20)
+  if (s.steelDoor) return { whole: true, name: s.steelDoor === 'open' ? 'ANNEX' : 'A STEEL DOOR', sub: s.steelDoor === 'open' ? 'E · GO INSIDE' : 'E · TRY IT' };   // (v22.20)
+  if (s.lift && s.lift.at) return { whole: true, name: 'PASCAL\'S VAN', sub: 'E · RIDE TO THE CITY' };   // (v23.7)
   return null;
 }
 const place = () => game.status.under ? { district: 'THE UNDERLAY', town: game.status.under.on } : null;   // (v22.18)
@@ -71,6 +73,7 @@ function journal() {
     if (C.chapterName) items.push({ key: '§', label: `CHAPTER ${C.chapter} · ${C.chapterName}`, sub: '', run: null });   // (v22.5)
     items.push({ key: '◆', label: C.title, sub: esc(C.brief), run: null });
     items.push({ key: '⚡', label: `POWER · ${C.grid.label}`, sub: `RADIO ${st(sv.radio)} · WORKSHOPS ${st(sv.workshop)} · FUEL ${st(sv.fuel)} · TRANSIT ${st(sv.transit)}`, run: null });
+    const L = game.status.lift; if (L) items.push({ key: 'V', label: 'PASCAL\'S VAN', sub: L.to ? `Get a lift ${L.to === 'city' ? 'to the exchange, in the city' : 'out to ANNEX'}` : 'A lift from the city to ANNEX, or from the van back to the city, when you are on foot', run: L.to ? () => { game.sendAction({ t: 'lift' }); game.pressKey('KeyJ'); } : null });   // (v23.7)
     if (C.rank) items.push({ key: 'e⁻', label: `ELECTRON · ${C.callsign ? esc(C.callsign.toUpperCase()) + ' · ' : ''}RANK ${C.rank}`, sub: `FEEDERS LOCKED IN · ${C.locked.length ? esc(C.locked.join(' · ').toUpperCase()) : 'NONE YET'}`, run: null });   // (v22.3)
     if (C.lease) items.push({ key: '⏳', label: `BORROWED POWER · ${leaseText(C.lease)} LEFT`, sub: 'THE SOCIETY OF WATT DIVERTED THIS. IT RUNS OUT. LEARN FAST.', run: null });
     if (C.access.length || C.equipment.length) items.push({ key: '▣', label: 'ACCESS & GEAR', sub: esc([...C.access, ...C.equipment].map(x => x.replace(/-/g, ' ')).join(' · ')), run: null });

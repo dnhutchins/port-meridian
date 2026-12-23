@@ -557,7 +557,8 @@ function settleExits(B, exits, doorExit, L, D) {
 // ---- the whole interior --------------------------------------------------------------------------
 // spec: { kind, L (front wall length), D (depth), seed, exit (0..1 along the front) }
 export function genInterior(spec) {
-  const K = INTERIOR_KINDS[spec.kind] || INTERIOR_KINDS.house, r = rngOf(spec.seed);
+  const own = spec.room?.own;   // (v23.7) an inside that is all the cartridge's: { label, L, D (its largest), build(B) }
+  const K = own ? { label: own.label, maxL: own.L, maxD: own.D } : INTERIOR_KINDS[spec.kind] || INTERIOR_KINDS.house, r = rngOf(spec.seed);
   const L = Math.round(Math.max(56, Math.min(K.maxL, spec.L))), D = Math.round(Math.max(48, Math.min(K.maxD, spec.D)));
   const B = builder(L, D, r);
   B.unit = !!spec.unit;   // (v21.25) a shop unit, 6 to 8 m wide: its shelves laid out for that
@@ -588,7 +589,7 @@ export function genInterior(spec) {
   }
   B.exits = exits;
   const R0 = { x: 0, y: 0, w: L, h: D };
-  switch (spec.kind) {
+  if (own) own.build(B); else switch (spec.kind) {
     case 'house': case 'apartment': homeRooms(B, R0, spec.kind); break;
     case 'office': officeProgram(B, R0, false, spec.room || null); break;
     case 'civic': officeProgram(B, R0, true); break;

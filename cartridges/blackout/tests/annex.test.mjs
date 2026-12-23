@@ -10,7 +10,7 @@ test('ANNEX: one place in the country, clear of everything, the same whichever s
     W.buildWorld(seed, { render: false }); const A = Pl.annexSite(), d = Math.hypot(A.x, A.y); assert.ok(A, seed); assert.equal(Pl.annexSite(), A); assert.ok(d >= 35000 && d <= 75000);
     W.ensureAround([{ x: A.x - 4500, y: A.y }], 6000); const one = mine(), B = A.box, hall = W.buildings.find(b => b.annexHall); assert.equal(W.buildings.filter(b => b.annex).length, 27); assert.ok(hall);
     for (const b of W.buildings) if (!b.annex) assert.ok(b.x > B.x + B.w || b.x + b.w < B.x || b.y > B.y + B.h || b.y + b.h < B.y, 'nothing else inside its fence');
-    for (const b of W.buildings) if (b.annex) { assert.ok(b.x >= B.x && b.y >= B.y && b.x + b.w <= B.x + B.w && b.y + b.h <= B.y + B.h); assert.equal(W.interiorKindOf(b), null, 'no way in'); }
+    for (const b of W.buildings) if (b.annex) { assert.ok(b.x >= B.x && b.y >= B.y && b.x + b.w <= B.x + B.w && b.y + b.h <= B.y + B.h); assert.equal(W.interiorKindOf(b), b.annexHall ? 'warehouse' : null, 'only the hall has an inside'); }
     assert.ok(!W.trees.some(t => W.inRect(t.x, t.y, B))); assert.ok(!W.roadPaths.some(r => r && r.pts.some(p => W.inRect(p.x, p.y, B, 600)))); assert.ok(!W.waterAt(A.x, A.y, 900));
     assert.ok(Math.max(hall.g00, hall.g01, hall.g10, hall.g11) - Math.min(hall.g00, hall.g01, hall.g10, hall.g11) < 15, 'the ground under the hall is near level');
     // its front faces the city, the door is in the hall's front wall, and you can walk from the gate to it

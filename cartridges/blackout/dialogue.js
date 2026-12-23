@@ -27,6 +27,8 @@ export const SPEAKERS = {
   'shannon-radio': { name: 'SHANNON', tag: 'ON THE COMMLINK', glyph: '≈', color: '#5ce0c6' },
   hartley: { name: 'HARTLEY', tag: 'ELECTRON', glyph: 'H', color: '#ff7a9c' },   // (v22.18) chapter 4's guide
   'hartley-radio': { name: 'HARTLEY', tag: 'ON THE COMMLINK', glyph: '≈', color: '#ff7a9c' },
+  pascal: { name: 'PASCAL', tag: 'ELECTRON', glyph: 'P', color: '#a9d65c' },   // (v23.7) chapter 5's teacher
+  'pascal-radio': { name: 'PASCAL', tag: 'ON THE COMMLINK', glyph: '≈', color: '#a9d65c' },
   sys: { name: '', tag: '', glyph: '', color: '#7f8db8' }
 };
 
@@ -566,6 +568,66 @@ export const DIALOGUES = {
     nodes: {
       s0: { who: 'hartley-radio', text: 'You\'re there, aren\'t you? I can hear it down your line. It\'s the same sound. It was coming out of the wire, and now it\'s coming out of the ground.', next: 's1' },
       s1: { who: 'hartley-radio', text: 'No sign on the fence. No cars. Nobody going home. Don\'t knock.' }
+    }
+  },
+  // (v23.7) chapter 5, lesson 5.1
+  'harold-call-pascal': {
+    start: 's0', radio: true,
+    nodes: {
+      s0: { who: 'harold-radio', text: 'I said not tonight. Well, it isn\'t that night any more. We\'ve talked it over, {callsign}, and somebody has to go and look at that place properly.', next: 's1' },
+      s1: {
+        who: 'harold-radio', text: 'Not you by yourself. There\'s an Electron called Pascal. Pumps and boilers, thirty years. They know more about machines that run themselves than all of us together.',
+        choices: [
+          { t: 'Where do I find them?', next: 's2' },
+          { t: 'Do they know what it is?', next: 's3' }
+        ]
+      },
+      s2: { who: 'harold-radio', text: 'They\'re there already. They took the van out over the fields and parked before the fence. They say you can\'t learn anything about a machine from a map.', next: 's4' },
+      s3: { who: 'harold-radio', text: 'No. They parked the van before its fence two days ago, and all they\'ll tell me is that it\'s breathing wrong.', next: 's4' },
+      s4: { who: 'harold-radio', text: 'It\'s {annexkm} kilometres {annexdir}. No road, so take something that doesn\'t mind a field. Or fly. After that Pascal will drive you.' }
+    }
+  },
+  'pascal-hello': {
+    start: 'n0',
+    nodes: {
+      n0: { who: 'pascal', text: 'Don\'t say anything yet. Listen. ...There. Up, and then down, and then up. Hear it?', next: 'n1' },
+      n1: {
+        who: 'pascal', text: 'It\'s been doing that for two days and it never settles. I\'m Pascal. You\'ll be {callsign}.',
+        choices: [
+          { t: 'How do we get in?', next: 'n2' },
+          { t: 'What is it?', next: 'n1b' }
+        ]
+      },
+      n1b: { who: 'pascal', text: 'I don\'t guess. I read gauges. The gauges are inside.', next: 'n2' },
+      n2: { who: 'pascal', text: 'There\'s no handle and no lock on that door, because nobody opens it. It opens by itself, when it believes it\'s safe to. That\'s called an interlock. Your washing machine has one.', next: 'n3' },
+      n3: { who: 'pascal', text: 'What it believes is a drawing. Rungs, like a ladder. Power comes in on the left and wants to get to the right, and everything on the way has to let it through. Two switches in a line: this AND that. Two side by side: this OR that. One with a stroke through it passes when the thing is off: NOT.', next: 'n4' },
+      n4: {
+        who: 'pascal', text: 'Six things in that yard feed it. Pumps, a valve, a key, a guard. Set them so the door\'s rung is whole and the alarm\'s isn\'t. The panel is round the back, by the stacks.',
+        choices: [
+          { t: 'And if a wire is cut?', next: 'n5' },
+          { t: 'Couldn\'t we just bridge the switches?', next: 'n6' }
+        ]
+      },
+      n5: { who: 'pascal', text: 'Then the rung goes dead and the door stays shut. That\'s on purpose. You build it so that anything broken looks like danger. It\'s when a broken thing looks fine that people get hurt.', next: 'n7' },
+      n6: { who: 'pascal', text: 'There\'s a wire on that panel somebody has cut to length for just that. I\'ve pulled a man out from behind a guard that was bridged. He was in a hurry. You leave the guard alone, and you shut it.', next: 'n7' },
+      n7: { who: 'pascal', text: 'I\'ll be in the van. When you want a lift to the city, or back out here, say so. It\'s slow and it\'s dry.' }
+    }
+  },
+  'pascal-inside': {
+    start: 's0', radio: true,
+    nodes: {
+      s0: { who: 'pascal-radio', text: 'You\'re in. It shut nothing behind you? Good. Tell me what you see. Not what you think. What you see.', next: 's1' },
+      s1: {
+        who: 'pascal-radio', text: 'How many of them?',
+        choices: [
+          { t: 'Eight blocks of machines. All of them running.', next: 's2' },
+          { t: 'No chairs. No desks. No light switch.', next: 's3' }
+        ]
+      },
+      s2: { who: 'pascal-radio', text: 'Eight. I can feel eight of them in the ground out here. That\'s more than a town uses, going in at one end and coming out as heat. And nobody at any of them?', next: 's4' },
+      s3: { who: 'pascal-radio', text: 'Nobody was ever meant to be in there, then. You don\'t build that by accident.', next: 's4' },
+      s4: { who: 'pascal-radio', text: 'I can hear the pumps through you. That\'s where it comes from, the up and down. It\'s the cooling. Something in there keeps correcting it, and keeps getting it wrong.', next: 's5' },
+      s5: { who: 'pascal-radio', text: 'Look round, touch nothing, and come out when you like. I want to think about that sound.' }
     }
   }
 };
