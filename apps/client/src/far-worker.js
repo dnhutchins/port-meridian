@@ -3,6 +3,7 @@
 // the shared generator (same seed, same density), builds one town at a time, nearest first, sends
 // back plain data (far-data.js) and lets the town go again.
 import * as W from '@port-meridian/shared/world';
+import { PLACES } from '@port-meridian/shared/blackout-places';
 import { farTownData, glowColour } from './far-data.js';
 
 let gen = 0, ready = false, queue = [], busy = false, glowQ = [];
@@ -38,6 +39,7 @@ self.onmessage = e => {
   const m = e.data;
   if (m.t === 'seed') {
     gen = m.gen; ready = false; queue = []; glowQ = []; done.clear(); glowDone.clear();
+    W.usePlaces(PLACES);   // (v23.1) the same world as the page's
     W.buildWorld(m.seed, { render: false, fill: m.density });
     ready = true;
     // the spawn town is built as part of the world; hand it over straight away

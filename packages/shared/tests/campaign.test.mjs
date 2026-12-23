@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../src/world.js';
+import { Pl } from './story.mjs';
 import { createSim } from '../src/blackout.js';
 import { createGrid, setFeeder, serviceState, cityLight, gridSummary, FEEDERS } from '../src/grid.js';
 import { createCampaign, completeMission, campaignSummary, MISSIONS, CAMPAIGN_VERSION, savedCampaignState, setFlag, LIST_MAX } from '../src/campaign.js';
@@ -59,10 +60,10 @@ test('campaign: a client summary never carries the hidden plot', () => {
 });
 
 test('relay site: one downtown office, with a walkable closet, the same however it is asked', () => {
-  const b = W.relaySite();
+  const b = Pl.relaySite();
   assert.ok(b, 'a relay office exists'); assert.equal(W.interiorKindOf(b), 'office');
   assert.ok(b._u.spawn, 'in the spawn settlement');
-  assert.equal(W.relaySite(), b, 'stable');
+  assert.equal(Pl.relaySite(), b, 'stable');
   const I = W.interiorFor(b), C = I.utilityCloset;
   assert.ok(C, 'its interior has the cabinet'); assert.equal(I.rooms.some(r => r.kind === 'utility'), true);
   // reachable: the cabinet's standing spot is open floor, inside the room, clear of every solid
@@ -70,7 +71,7 @@ test('relay site: one downtown office, with a walkable closet, the same however 
   assert.ok(q.x > 0 && q.x < I.L && q.y > 0 && q.y < I.D);
   assert.equal(I.solids.some(s => q.x > s.x0 - 3 && q.x < s.x1 + 3 && q.y > s.y0 - 3 && q.y < s.y1 + 3), false, 'a person fits at the cabinet');
   // no other office carries one (v22.5: but the telephone exchange's carrier rack)
-  let others = 0; const X = W.exchangeSite();
+  let others = 0; const X = Pl.exchangeSite();
   for (const o of W.buildings) if (o !== b && o !== X && W.interiorKindOf(o) === 'office') { if (W.interiorFor(o).utilityCloset) others++; if (others > 40) break; }
   assert.equal(others, 0);
 });
@@ -80,7 +81,7 @@ function relayGame() {
   const out = [], saves = [];
   const sim = createSim({ emit: (to, m) => out.push([to, m]), campaign: null, onCampaign: s => saves.push(s) });
   const P = sim.addPlayer({ id: 1, name: 'T' });
-  const b = W.relaySite(), I = W.interiorFor(b), post = W.doorPost(b);
+  const b = Pl.relaySite(), I = W.interiorFor(b), post = W.doorPost(b);
   P.inside = { id: b.id, b, I }; P.x = post.inX; P.y = post.inY;
   return { sim, P, b, I, out, saves };
 }

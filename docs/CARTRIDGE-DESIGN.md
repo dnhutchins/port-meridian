@@ -111,3 +111,18 @@ Each release plays exactly as the one before and can be merged alone.
 - **Changed from the plan:** `drives` became `commands`, `save()` became the `onSave` it is handed, `clock()` became `clockHeld` and `noSkip`. `action` waits for v23.2, when the client's calls go through the cartridge; until then `blackout.js` puts the story's calls on the sim as before.
 - **The record** (`dev-tools/story-record.mjs`) came first, as planned. Two mistakes were planted to test it. It caught one and missed the other, so its reach was measured line by line and widened until both were caught.
 - **Still tied:** the fights and the conversation player are inside `blackout.js`. They become kits with the folders in v23.3.
+
+## As built: v23.1
+
+- **`W.usePlaces(places)`**, called before `buildWorld`, says what a cartridge adds. The Blackout's is `PLACES` in `blackout-places.js`, also `BLACKOUT.world`. The page and `far-worker.js` both call it. It is a call and not an effect of importing the file, so that a page can hold two cartridges and swap them.
+- **The hooks**, all optional:
+
+| Hook | What it does |
+| --- | --- |
+| `reset()` | a new world is being built: forget the last one's places |
+| `chunk(B, T)` | a generator, asked by each countryside chunk before anything stands in it. `T.api(salt)` gives the parcel tools with a stream of numbers of their own, `T.lamp` a lamp |
+| `room(b, kind)` | for an office or a warehouse: `{ first, last }`, or null. `first(B)` runs before a warehouse's racks and returns the corner it took; `last(B)` runs after an office is furnished |
+
+- A building with `sealed: true` has no way in.
+- **Changed from the plan:** `places` and `rooms` were to be lists; they are functions, because every place is worked out from where it is.
+- **Still tied:** how ANNEX's hall is drawn (`drawModel` in `game.js`) moves with the rest of the drawing in v23.2.

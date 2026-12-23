@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../src/world.js';
+import { Pl } from './story.mjs';
 import { createSim } from '../src/blackout.js';
 import { createCampaign, completeMission, grantLease, campaignSummary, MISSIONS } from '../src/campaign.js';
 import { lessonSites, resetLessonSites, nextCity, farSites, farGate, siteOf, farSplicePuzzle, farSpliceCheck, budgetPuzzle, splicePuzzle, raidSolid } from '../src/lessons.js';
@@ -19,7 +20,7 @@ test('the far exchange: unknown until the next city is built, then the same howe
     const home = strip(lessonSites()), N = nextCity();
     assert.equal(farSites(), null, 'not before the next city is built'); assert.ok(farGate(), 'the gate is known from the roads alone');
     const A = strip(farSites(true)); assert.ok(A.farex && A.farx, seed);
-    assert.ok(W.isExchange(W.buildings.find(b => b.id === A.farex.buildingId)));
+    assert.ok(Pl.isExchange(W.buildings.find(b => b.id === A.farex.buildingId)));
     assert.equal(W.interiorFor(W.buildings.find(b => b.id === A.farex.buildingId)).utilityCloset.carrier, true, 'its rack');
     assert.deepEqual(strip(lessonSites()), home, 'the spawn town is untouched');
     // again from scratch, with the world streamed somewhere else first and the city built by streaming
@@ -108,7 +109,7 @@ test('lesson 2.3: Baud calls, the drive, Baud at the edge of town, the closed st
   assert.equal(sim.fight, null); assert.equal(st.campaign.mission, 'far-splice'); assert.match(last(out, 'toast').text, /STREET IS QUIET/);
   assert.equal(st.campaign.target.buildingId, F.farex.buildingId, 'the marker on the far exchange');
   // the near rack doesn't open the far end
-  const nb = W.exchangeSite(), NR = W.interiorFor(nb).utilityCloset.interaction;
+  const nb = Pl.exchangeSite(), NR = W.interiorFor(nb).utilityCloset.interaction;
   put(P, W.doorPost(nb)); sim.interact(1); P.ix = NR.x; P.iy = NR.y; sim.interact(1); assert.match(last(out, 'toast').text, /far end is in Beacon Bay/i);
   // the far rack
   const b = W.buildings.find(q => q.id === F.farex.buildingId), FR = W.interiorFor(b).utilityCloset.interaction;

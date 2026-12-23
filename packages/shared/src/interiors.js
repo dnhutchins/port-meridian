@@ -42,8 +42,8 @@ function rngOf(seed) {
   let s = (seed >>> 0) || 1;
   return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
-const overlap = (a, b, pad = 0) => a.x < b.x + b.w + pad && b.x < a.x + a.w + pad && a.y < b.y + b.h + pad && b.y < a.y + a.h + pad;
-const inside = (R, x, y) => x >= R.x && x <= R.x + R.w && y >= R.y && y <= R.y + R.h;
+export const overlap = (a, b, pad = 0) => a.x < b.x + b.w + pad && b.x < a.x + a.w + pad && a.y < b.y + b.h + pad && b.y < a.y + a.h + pad;
+export const inside = (R, x, y) => x >= R.x && x <= R.x + R.w && y >= R.y && y <= R.y + R.h;
 
 // colours
 const WALLS = {
@@ -336,7 +336,7 @@ function furnishHome(B, R) {
     place(B, R, 24, 6, FURN.shelf(r));
   }
 }
-function officeProgram(B, R0, civic, feature = null) {
+function officeProgram(B, R0, civic, room = null) {
   const r = B.r, L = B.L, D = B.D;
   const strip = D >= 120 ? Math.min(74, Math.round(D * .32)) : 0;
   const open = { x: 0, y: strip, w: L, h: D - strip };
@@ -369,70 +369,7 @@ function officeProgram(B, R0, civic, feature = null) {
   for (const f of [FURN.plant(), FURN.plant(), FURN.cooler(), FURN.printer(), FURN.filing(), FURN.plant()]) place(B, O, f[0][1] - f[0][0], f[0][3] - f[0][2], f, [0, 2, 3]);
   decorate(B, O, 3);
   for (let x = 40; x < L - 20; x += 90) B.lights.push({ x, y: strip + (D - strip) / 2, r: 80 });
-  if (feature === 'relay') installUtilityCloset(B);
-  else if (feature === 'exchange') installUtilityCloset(B, true);   // (v22.5) the telephone exchange's carrier room
-}
-function installUtilityCloset(B, carrier = false) {
-  // Use one of the small, enclosed private rooms along the back of the office.
-  // The room already has walls and a doorway, so converting it creates a real
-  // walk-in service closet without inventing a second interior layout.
-  const rooms = B.rooms
-    .filter(R => (R.kind === 'office' || R.kind === 'meeting') && R.w >= 42 && R.h >= 30)
-    .sort((a, b) => a.w * a.h - b.w * b.h || a.x - b.x);
-  let R = rooms[0] || null;
-  if (R) {
-    B.items = B.items.filter(it => !overlap(it, R));
-    B.people = B.people.filter(p => !inside(R, p.x, p.y));
-    R.kind = 'utility';
-    R.floor = '#737d80';
-    R.pattern = 'concrete';
-  } else {
-    // Smaller office shells may have no private rooms. Carve a compact closet
-    // into a back corner of the open floor and give it a proper doorway.
-    const O = B.rooms.find(q => q.kind === 'open');
-    if (!O || O.w < 42 || O.h < 42) return null;
-    R = { x: O.x + 5, y: O.y + 5, w: 32, h: 34, kind: 'utility', floor: '#737d80', pattern: 'concrete' };
-    B.items = B.items.filter(it => !overlap(it, R));
-    B.people = B.people.filter(p => !inside(R, p.x, p.y));
-    const mid = R.x + R.w / 2;
-    B.wall(R.x, R.y, R.x + R.w, R.y, 'in');
-    B.wall(R.x, R.y, R.x, R.y + R.h, 'in');
-    B.wall(R.x + R.w, R.y, R.x + R.w, R.y + R.h, 'in');
-    B.wall(R.x, R.y + R.h, R.x + R.w, R.y + R.h, 'in',
-      [[mid - IN.DOOR / 2, mid + IN.DOOR / 2]]);
-    B.door(mid, R.y + R.h, false);
-    B.rooms.push(R);
-  }
-
-  const cabW = Math.min(22, R.w - 14), cabH = 11;
-  if (cabW < 14 || R.h < 28) return null;
-  const cabX = R.x + (R.w - cabW) / 2, cabY = R.y + 4;
-  if (carrier) {
-    // (v22.5) a carrier rack: a tall open frame of patch panels with green link lights, the cut cable coming in through
-    // the floor beside it in a yellow duct, and the splice tray's shelf at waist height
-    B.add(cabX, cabY, cabW, cabH, 0, 42, '#2b2f36');
-    for (let z = 6; z < 38; z += 6) B.add(cabX + 1.5, cabY + cabH - .7, cabW - 3, .7, z, z + 3.6, '#171a1f', { solid: false });
-    for (let z = 8; z < 38; z += 12) B.add(cabX + 3, cabY + cabH - .4, cabW - 6, .4, z, z + .8, '#2f8a4c', { solid: false, glow: '#46e27a' });
-    B.add(cabX + 2, cabY + cabH - .3, cabW - 4, 3.5, 14, 15.2, '#8d969c', { solid: false });   // the splice tray's shelf
-    B.add(cabX - 4, cabY + 1, 3, 3, 0, 42, '#d8b43a', { solid: false });                       // the duct the cut cable comes up
-    const interaction = { x: cabX + cabW / 2, y: cabY + cabH + 8 };
-    B.lights.push({ x: interaction.x, y: interaction.y, r: 58 });
-    B.utilityCloset = { x: R.x, y: R.y, w: R.w, h: R.h, cabinet: { x: cabX, y: cabY, w: cabW, h: cabH, z0: 0, z1: 42 }, interaction, carrier: true };
-    return B.utilityCloset;
-  }
-  B.add(cabX, cabY, cabW, cabH, 0, 34, '#29383e');
-  B.add(cabX + 1.5, cabY + cabH - .8, cabW - 3, .8, 8, 30, '#101c21', { solid: false });
-  B.add(cabX + 4, cabY + cabH - .45, cabW - 8, .5, 23, 27, '#b84c45', { solid: false, glow: '#f05a52' });
-  B.add(cabX + 4, cabY + cabH - .4, cabW - 8, .5, 15, 18, '#567c83', { solid: false });
-  B.add(cabX + 3, cabY + 2, cabW - 6, .6, 3, 5, '#899497', { solid: false });
-  const interaction = { x: cabX + cabW / 2, y: cabY + cabH + 8 };
-  B.lights.push({ x: interaction.x, y: interaction.y, r: 58 });
-  B.utilityCloset = {
-    x: R.x, y: R.y, w: R.w, h: R.h,
-    cabinet: { x: cabX, y: cabY, w: cabW, h: cabH, z0: 0, z1: 34 },
-    interaction
-  };
-  return B.utilityCloset;
+  room?.last?.(B);
 }
 function storeProgram(B, R0, kind) {
   const r = B.r, L = B.L, D = B.D;
@@ -527,31 +464,7 @@ function bankProgram(B) {
   for (let k = 0; k < 2; k++) { const x = 40 + r() * (L - 80), y = ty + 30 + r() * (D - ty - 70); if (B.free({ x: x - 4, y: y - 4, w: 8, h: 8 }, 3)) B.person(x, y, -Math.PI / 2, 'customer'); }
   for (let x = 40; x < L - 20; x += 80) B.lights.push({ x, y: (ty + D) / 2, r: 80 });
 }
-// (v22.16) the switching centre's server room, in the back corner with no doorway in it: racks along the back wall and in
-// a second row, the cooling unit, and the console, with its aisle from the room's own door
-const SRV = { W: 84, H: 64 };
-function installServerRoom(B) {
-  const near = right => B.exits.filter(e => (e.side === 'back' && (right ? e.at > B.L - SRV.W - 16 : e.at < SRV.W + 16)) || (e.side === (right ? 'right' : 'left') && e.at < SRV.H + 16)).length;
-  const right = near(false) > near(true), X = (x, w = 0) => right ? B.L - x - w : x, door = X(70);
-  const R = { x: X(0, SRV.W), y: 0, w: SRV.W, h: SRV.H, kind: 'utility', floor: '#5d676d', pattern: 'concrete' };
-  B.rooms.push(R);
-  B.wall(X(SRV.W), 0, X(SRV.W), SRV.H, 'in');
-  B.wall(R.x, SRV.H, R.x + R.w, SRV.H, 'in', [[door - IN.DOOR / 2, door + IN.DOOR / 2]]); B.door(door, SRV.H, false);
-  const rack = (x, y) => {
-    const w = 11, d = 9, x0 = X(x, w); B.add(x0, y, w, d, 0, 44, '#23272e');
-    for (let k = 0; k < 6; k++) { const z = 5 + k * 6.4; B.add(x0 + 1, y + d - .5, w - 2, .6, z, z + 4.6, '#12151a', { solid: false }); B.add(x0 + 2 + (k * 3 + x) % 6, y + d, 1.6, .3, z + 1.6, z + 2.8, k % 3 ? '#2f8a4c' : '#8a5a1e', { solid: false, glow: k % 3 ? '#46e27a' : '#ffb23e' }); }
-  };
-  for (let k = 0; k < 4; k++) rack(6 + k * 12, 4);
-  for (let k = 0; k < 4; k++) rack(6 + k * 12, 32);
-  const cw = 16, cx = X(63, cw); B.add(cx, 4, cw, 9, 0, 26, '#39424b'); B.add(cx + 2, 12.6, cw - 4, .6, 16, 24, '#0a1712', { solid: false, glow: '#39ff9c' }); B.add(cx + 1, 12.6, cw - 2, 3, 12, 13, '#8d969c', { solid: false });   // the console: a screen and its shelf
-  B.add(X(5, 24), SRV.H - 13, 24, 9, 0, 30, '#c3cacf'); B.add(X(8, 18), SRV.H - 4.2, 18, .5, 6, 24, '#8f989e', { solid: false });   // the cooling unit
-  const interaction = { x: cx + cw / 2, y: 22 };
-  B.lights.push({ x: interaction.x, y: 30, r: 64 }); B.lights.push({ x: X(30), y: 22, r: 60 });
-  B.zones.push({ x: R.x - 6, y: 0, w: R.w + 12, h: SRV.H + 24 });
-  B.utilityCloset = { x: R.x, y: 0, w: R.w, h: R.h, cabinet: { x: cx, y: 4, w: cw, h: 9, z0: 0, z1: 26 }, interaction, server: true };
-  return { right };
-}
-function workProgram(B, kind, feature = null) {
+function workProgram(B, kind, room = null) {
   const r = B.r, L = B.L, D = B.D;
   const floor = kind === 'barn' ? FLOORS.dirt[0] : kind === 'greenhouse' ? '#7a6a4e' : pick(r, FLOORS.concrete);
   const H = { x: 0, y: 0, w: L, h: D, kind: 'hall', floor, pattern: kind === 'barn' || kind === 'greenhouse' ? 'dirt' : 'concrete' }; B.rooms.push(H);
@@ -566,8 +479,8 @@ function workProgram(B, kind, feature = null) {
     B.zones.push({ x: ox - 4, y: oy - 4, w: ow + 8, h: oh + 8 });
   }
   if (kind === 'warehouse') {
-    const S = feature === 'switch' ? installServerRoom(B) : null;
-    for (let y = 16; y + 14 < D - 70; y += 44) { const cut = S && y < SRV.H + 24 ? SRV.W : 0, n = L - 60 - cut; if (n > 40) addRack(B, S && !S.right ? 30 + cut : 30, y, n); }
+    const S = room?.first?.(B) || null;   // the back corner it took: { right, W, H }
+    for (let y = 16; y + 14 < D - 70; y += 44) { const cut = S && y < S.H + 24 ? S.W : 0, n = L - 60 - cut; if (n > 40) addRack(B, S && !S.right ? 30 + cut : 30, y, n); }
     for (let k = 0; k < 10; k++) { const x = 20 + r() * (L - 40), y = 20 + r() * (D - 60); if (B.free({ x, y, w: 12, h: 12 }, 4)) for (const [a0, a1, d0, d1, z0, z1, c, o] of FURN.crate(r)) B.add(x + a0, y + d0, a1 - a0, d1 - d0, z0, z1, c, o || {}); }
     for (let k = 0; k < 8; k++) { const x = 20 + r() * (L - 50), y = 40 + r() * (D - 100); if (B.free({ x, y: y - 10, w: 12, h: 30 }, 4)) { for (const [a0, a1, d0, d1, z0, z1, c, o] of FURN.forklift()) B.add(x + a0, y + d0, a1 - a0, d1 - d0, z0, z1, c, o || {}); break; } }
     for (let k = 0; k < 8; k++) { const x = 30 + r() * (L - 60), y = 30 + r() * (D - 80); if (B.free({ x: x - 4, y: y - 4, w: 8, h: 8 }, 3)) { B.person(x, y, r() * 6.28, 'worker', { shirt: '#e0b230' }); break; } }
@@ -677,12 +590,12 @@ export function genInterior(spec) {
   const R0 = { x: 0, y: 0, w: L, h: D };
   switch (spec.kind) {
     case 'house': case 'apartment': homeRooms(B, R0, spec.kind); break;
-    case 'office': officeProgram(B, R0, false, spec.feature || null); break;
+    case 'office': officeProgram(B, R0, false, spec.room || null); break;
     case 'civic': officeProgram(B, R0, true); break;
     case 'store': case 'mart': case 'boutique': case 'showroom': storeProgram(B, R0, spec.kind); break;
     case 'diner': dinerProgram(B); break;
     case 'bank': bankProgram(B); break;
-    case 'warehouse': case 'factory': case 'barn': case 'greenhouse': workProgram(B, spec.kind, spec.feature || null); break;
+    case 'warehouse': case 'factory': case 'barn': case 'greenhouse': workProgram(B, spec.kind, spec.room || null); break;
     case 'church': churchProgram(B); break;
     default: smallProgram(B, spec.kind);
   }

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../src/world.js';
+import { Pl } from './story.mjs';
 import { createSim } from '../src/blackout.js';
 import { createCampaign, completeMission, grantLease, campaignSummary, MISSIONS, CHAPTERS, chapterOf } from '../src/campaign.js';
 import { lessonSites, resetLessonSites, splicePuzzle, spliceCheck, spliceLoss, FIBER_COLOURS, SPLICE_N, SPLICE_REACH } from '../src/lessons.js';
@@ -16,14 +17,14 @@ const right = P => { const a = []; for (let i = 0; i < SPLICE_N; i++) a.push(P.f
 test('the telephone exchange: an office of its own in every spawn town, with the carrier rack in its back room', () => {
   for (const seed of ['amber-north-7', 'misty-comet-81', 'foggy-falcon-44', SEED]) {
     W.buildWorld(seed, { render: false }); resetLessonSites();
-    const b = W.exchangeSite(), r = W.relaySite();
+    const b = Pl.exchangeSite(), r = Pl.relaySite();
     assert.ok(b, seed); assert.notEqual(b, r, 'not the relay'); assert.ok(b._u.spawn, 'in the spawn town');
     const I = W.interiorFor(b); assert.ok(I.utilityCloset && I.utilityCloset.carrier, 'the carrier rack');
     const q = I.utilityCloset.interaction; assert.ok(q.x > 0 && q.x < I.L && q.y > 0 && q.y < I.D);
     assert.equal(I.solids.some(z => q.x > z.x0 - 3 && q.x < z.x1 + 3 && q.y > z.y0 - 3 && q.y < z.y1 + 3), false, 'a person fits at the rack');
     assert.ok(!W.interiorFor(r).utilityCloset.carrier, 'the relay keeps its cabinet');
     const S = lessonSites(); assert.equal(S.exchange.buildingId, b.id); assert.ok(S.exchange.address, 'an address');
-    const id = b.id; W.buildWorld(seed, { render: false }); assert.equal(W.exchangeSite().id, id, 'the same each time');
+    const id = b.id; W.buildWorld(seed, { render: false }); assert.equal(Pl.exchangeSite().id, id, 'the same each time');
   }
 });
 
@@ -68,7 +69,7 @@ test('chapter 2, lesson 2.1: Harold calls, Baud at the exchange, into the back r
   talkThrough(sim); st = sim.statusFor(1); assert.equal(st.campaign.mission, 'splice');
   assert.equal(st.campaign.target.buildingId, X.buildingId, 'the marker on the exchange');
   // in through the door, to the rack
-  const b = W.exchangeSite(), I = W.interiorFor(b), R = I.utilityCloset.interaction;
+  const b = Pl.exchangeSite(), I = W.interiorFor(b), R = I.utilityCloset.interaction;
   put(P, W.doorPost(b)); sim.interact(1); assert.equal(P.inside && P.inside.id, b.id, 'inside the exchange'); assert.match(last(out, 'toast').text, /carrier rack/);
   P.ix = R.x; P.iy = R.y; sim.interact(1);
   const m = last(out, 'console'); assert.equal(m.id, 'splice');
@@ -88,7 +89,7 @@ test('chapter 2, lesson 2.1: Harold calls, Baud at the exchange, into the back r
 });
 
 test('the relay still works the same: its cabinet opens the relay, not the splice', () => {
-  const { sim, P, out } = game('splice'), b = W.relaySite(), I = W.interiorFor(b), R = I.utilityCloset.interaction;
+  const { sim, P, out } = game('splice'), b = Pl.relaySite(), I = W.interiorFor(b), R = I.utilityCloset.interaction;
   put(P, W.doorPost(b)); sim.interact(1); assert.equal(P.inside.id, b.id);
   P.ix = R.x; P.iy = R.y; sim.interact(1); assert.match(last(out, 'toast').text, /relay is stable/i);
 });

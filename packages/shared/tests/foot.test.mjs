@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../src/world.js';
+import { Pl } from './story.mjs';
 import { stepFoot, stepInside, turnToward, FOOT_WALK } from '../src/physics.js';
 
 // v22.14: in third person the body turns toward where it walks (cmd.turn); in first it faces the view and steps sideways
@@ -26,7 +27,7 @@ test('first person: the body faces the view and A and D step sideways, as before
 });
 test('a half-pushed stick walks slowly; inside, the figure turns too', () => {
   const P = run(at(0), { f: .5, turn: true }, 60); assert.ok(Math.abs(Math.hypot(P.vx, P.vy) - FOOT_WALK / 2) < 3);
-  const b = W.relaySite(), I = W.interiorFor(b), e = I.exits[0], Q = { inside: { I }, ix: e.x - e.nx * 30, iy: e.y - e.ny * 30, ia: 0 };
+  const b = Pl.relaySite(), I = W.interiorFor(b), e = I.exits[0], Q = { inside: { I }, ix: e.x - e.nx * 30, iy: e.y - e.ny * 30, ia: 0 };
   Q.ia = wrap(Math.atan2(-e.ny, -e.nx) + Math.PI); const a0 = Q.ia; stepInside(Q, { f: 1, s: 0, h: Math.atan2(-e.ny, -e.nx) }, 1 / 30); stepInside(Q, { f: 1, s: 0, h: Math.atan2(-e.ny, -e.nx) }, 1 / 30);
   assert.ok(Math.abs(wrap(Q.ia - a0)) < .7, 'not at once'); assert.ok(Math.abs(turnToward(0, 1, .01)) <= .0901);
 });

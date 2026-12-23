@@ -4,6 +4,7 @@
 //
 // `createSim` here is the engine's with this cartridge in it and the story's calls on it: the game and the tests use that one.
 import * as W from './world.js';
+import * as Pl from './blackout-places.js';
 import { createSim as createEngine, CLOCK_RATE } from './sim.js';
 import { stepPlayer, NEUTRAL_CMD, FOOT_RUN } from './physics.js';
 import { serviceState, setFeeder } from './grid.js';
@@ -26,7 +27,7 @@ function createStory(engine, saved, onSave) {
   const { players, emit, toast, chime, broadcast, notice, hop, hooksFor, processPlayer } = engine;
   // (v21.0) the grid and the mission, one object, saved by whoever hosts this sim
   const campaign = createCampaign(W.worldSeed(), saved);
-  if (hasFlag(campaign, 'edge-won')) W.annexSite();   // (v22.20) finding it can take most of a second: while the game loads, or on going under (below), not when its place is read
+  if (hasFlag(campaign, 'edge-won')) Pl.annexSite();   // (v22.20) finding it can take most of a second: while the game loads, or on going under (below), not when its place is read
   const grid = campaign.grid;
   const saveCampaign = () => onSave?.(JSON.parse(JSON.stringify(campaign)));
   let crowd = null;   // (v22.3) the others in a scene (the ceremony): [{ id, x, y, a }]
@@ -34,7 +35,7 @@ function createStory(engine, saved, onSave) {
 
   // ---- consoles: a terminal in a building that opens a challenge on the player's screen. The client
   // draws the challenge; the answer comes back here, and only this checks it.
-  const relayBuilding = () => W.relaySite();
+  const relayBuilding = () => Pl.relaySite();
   const relayTarget = () => { const b = relayBuilding(); if (!b) return null; const p = W.doorPost(b); return { x: Math.round(p.x), y: Math.round(p.y), buildingId: b.id }; };
   function relayCabinet() {
     const b = relayBuilding(), I = b && W.interiorFor(b);
@@ -42,7 +43,7 @@ function createStory(engine, saved, onSave) {
   }
   // (v22.5) the telephone exchange's carrier rack, where chapter 2's near end is spliced
   function exchangeRack() {
-    const b = W.exchangeSite(), I = b && W.interiorFor(b);
+    const b = Pl.exchangeSite(), I = b && W.interiorFor(b);
     return I && I.utilityCloset ? { b, x: I.utilityCloset.interaction.x, y: I.utilityCloset.interaction.y } : null;
   }
   function consoleNear(P) {
@@ -59,7 +60,7 @@ function createStory(engine, saved, onSave) {
   const inSwitch = P => !!P.inside && P.inside.id === lessonSites().switch?.buildingId;
   function serverNear(P) { const q = inSwitch(P) && P.inside.I.utilityCloset?.interaction; return !!q && Math.hypot(P.ix - q.x, P.iy - q.y) <= CONSOLE_REACH; }
   function farRack() {
-    const N = nextCity(), b = N.key && W.farExchangeSite(N.key), I = b && W.interiorFor(b);
+    const N = nextCity(), b = N.key && Pl.farExchangeSite(N.key), I = b && W.interiorFor(b);
     return I && I.utilityCloset ? { b, x: I.utilityCloset.interaction.x, y: I.utilityCloset.interaction.y } : null;
   }
   function openConsole(P, which = 'relay') {
@@ -87,7 +88,7 @@ function createStory(engine, saved, onSave) {
   const through = () => hasFlag(campaign, 'handshaken');
   const past = () => hasFlag(campaign, 'edge-won');   // (v22.20) the gate is open, and so is the last route
   function under(P) {
-    if (past()) W.annexSite();
+    if (past()) Pl.annexSite();
     P.under = goUnder(W.worldSeed(), { through: through(), past: past() }); P.cmds.length = 0; P.vx = P.vy = P.ivx = P.ivy = 0;
     emit(P.id, { t: 'fx', k: 'under' });
     if (!hasFlag(campaign, 'been-under')) { setFlag(campaign, 'been-under'); saveCampaign(); scene = { id: 'hartley-under', pid: P.id, node: null, t: 0, radio: true }; enterNode(DIALOGUES['hartley-under'].start); }
@@ -188,7 +189,7 @@ function createStory(engine, saved, onSave) {
     if (M.console === 'relay') return relayTarget();
     if (M.console === 'far-splice') { const F = farSites(); return F ? { x: F.farex.x, y: F.farex.y, buildingId: F.farex.buildingId } : null; }   // (v22.7)
     if (M.console === 'service') { const q = lessonSites().switch; return q ? { x: Math.round(q.x), y: Math.round(q.y), buildingId: q.buildingId } : null; }   // (v22.16)
-    if (rackLesson(M.console) || CONSOLES[M.console]?.near === 'under') { const b = W.exchangeSite(); if (!b) return null; const p = W.doorPost(b); return { x: Math.round(p.x), y: Math.round(p.y), buildingId: b.id }; }   // (v22.5)
+    if (rackLesson(M.console) || CONSOLES[M.console]?.near === 'under') { const b = Pl.exchangeSite(); if (!b) return null; const p = W.doorPost(b); return { x: Math.round(p.x), y: Math.round(p.y), buildingId: b.id }; }   // (v22.5)
     const S = lessonSites(), at = q => q ? { x: Math.round(q.x), y: Math.round(q.y) } : null;
     if (M.meet) return at(M.meetAt ? siteOf(M.meetAt) && siteOf(M.meetAt).meet : S[M.meet]);   // (v22.2) meetAt: somewhere else than their door
     if (M.console === 'continuity') return hasFlag(campaign, 'fence') ? null : at(S.substation && S.substation.gate);   // past the fence, the cable is the guide
@@ -232,7 +233,7 @@ function createStory(engine, saved, onSave) {
   }
   // (v22.20) ANNEX, once its place is known: on foot before its fence for the first time, Hartley calls
   const onFoot = P => !P.vehicle && !P.inside && !P.riding && !P.rail && !P.under;
-  const atAnnexDoor = P => { const d = Math.hypot(P.x, P.y); if (!onFoot(P) || d < 30000 || d > 80000) return false; const A = W.annexSite(); return !!A && Math.hypot(P.x - A.door.x, P.y - A.door.y) < 40; };
+  const atAnnexDoor = P => { const d = Math.hypot(P.x, P.y); if (!onFoot(P) || d < 30000 || d > 80000) return false; const A = Pl.annexSite(); return !!A && Math.hypot(P.x - A.door.x, P.y - A.door.y) < 40; };
   function checkAnnex(P) {
     if (scene || !onFoot(P) || hasFlag(campaign, 'annex-seen')) return;
     const A = annexPlace(); if (!A || Math.hypot(P.x - A.x, P.y - A.y) > 500) return;
@@ -554,7 +555,7 @@ function createStory(engine, saved, onSave) {
     return false;
   }
   function use(P) { const c = P.inside ? consoleNear(P) : lessonConsoleNear(P); if (!c) return false; openConsole(P, c); return true; }
-  const doorText = (P, b, I) => b === relayBuilding() ? `${I.label} · The municipal relay is somewhere in the back rooms.` : W.isExchange(b) ? 'TELEPHONE EXCHANGE · The carrier rack is in the back room.' : inSwitch(P) ? 'SWITCHING CENTRE · The server room is in the back corner.' : null;
+  const doorText = (P, b, I) => b === relayBuilding() ? `${I.label} · The municipal relay is somewhere in the back rooms.` : Pl.isExchange(b) ? 'TELEPHONE EXCHANGE · The carrier rack is in the back room.' : inSwitch(P) ? 'SWITCHING CENTRE · The server room is in the back corner.' : null;
   const noSkip = P => P.under ? 'There is no clock down here.' : clockHeld() ? 'The night holds. Nothing moves the clock until the power comes back.' : null;
   function holdsWorld(dt) {
     if (fight) { updateFight(dt); return true; }   // (v22.0) a fight freezes the world: only its turns run
@@ -598,7 +599,7 @@ function createStory(engine, saved, onSave) {
   };
 }
 
-export const BLACKOUT = { id: 'blackout', name: 'The Blackout', api: 1, createSim: createStory };
+export const BLACKOUT = { id: 'blackout', name: 'The Blackout', api: 1, world: Pl.PLACES, createSim: createStory };
 
 // opts: the engine's, with `campaign` (a saved one, or null) and `onCampaign` (called with each save)
 export function createSim(opts = {}) {

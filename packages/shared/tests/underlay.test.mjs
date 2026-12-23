@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../src/world.js';
+import { Pl } from './story.mjs';
 import { createSim } from '../src/blackout.js';
 import { createCampaign, completeMission, grantLease, campaignSummary } from '../src/campaign.js';
 import { hitChance, shieldOn, wardedBy, foePlan, fightView, coverAgainst, reach, createFight, act, current, playerOf, buildGrid, cellAt, idx, N, DROP } from '../src/combat.js';
@@ -75,7 +76,7 @@ function talk(sim) { for (let i = 0; i < 40 && sim.statusFor(1).scene; i++) sim.
 test('lesson 4.1 through the sim: Hartley, the deck, under, traced, a wrong machine, the right one, up, the call', () => {
   const { sim, P, out } = game('tapped');   // (an old save that finished chapter 3 stands exactly here)
   let st = sim.statusFor(1); assert.equal(st.campaign.chapter, 4); assert.ok(!st.campaign.open); const T = st.campaign.target; assert.ok(T);
-  const b = W.exchangeSite(), I = W.interiorFor(b), rack = () => { P.inside = { id: b.id, I }; P.ix = I.utilityCloset.interaction.x; P.iy = I.utilityCloset.interaction.y; };
+  const b = Pl.exchangeSite(), I = W.interiorFor(b), rack = () => { P.inside = { id: b.id, I }; P.ix = I.utilityCloset.interaction.x; P.iy = I.utilityCloset.interaction.y; };
   rack(); sim.interact(1); assert.equal(P.under, undefined, 'no deck, no going under'); P.inside = null;
   Object.assign(P, { x: T.x, y: T.y }); run(sim, 1); assert.equal(sim.statusFor(1).scene.who, 'hartley'); talk(sim); assert.equal(sim.campaign.mission, 'under'); assert.ok(sim.campaign.equipment.includes('deck'));
   rack(); sim.interact(1); assert.ok(P.under); assert.equal(sim.statusFor(1).scene.who, 'hartley-radio'); const clock = JSON.stringify(sim.campaign.grid); talk(sim);
@@ -120,7 +121,7 @@ test('a drop holds a walker and not a shot or a watcher; a filter covers its fri
 });
 test('lesson 4.2 through the sim: the call, the file at the right machine, seen at the gate, slipping away, traced, won, the last call', () => {
   const { sim, P, out } = game('key'); sim.campaign.flags.push('handshaken', 'been-under'); sim.campaign.equipment.push('deck'); sim.campaign.kit.charge = 40; P.cash = 500;   // (a 22.18 save stands exactly here)
-  const b = W.exchangeSite(), I = W.interiorFor(b), d = W.doorPost(b), out2 = () => { P.inside = null; Object.assign(P, { x: d.x + Math.cos(d.a) * 30, y: d.y + Math.sin(d.a) * 30, vx: 0, vy: 0 }); }, rack = () => { P.inside = { id: b.id, I }; P.ix = I.utilityCloset.interaction.x; P.iy = I.utilityCloset.interaction.y; sim.interact(1); assert.ok(P.under); };
+  const b = Pl.exchangeSite(), I = W.interiorFor(b), d = W.doorPost(b), out2 = () => { P.inside = null; Object.assign(P, { x: d.x + Math.cos(d.a) * 30, y: d.y + Math.sin(d.a) * 30, vx: 0, vy: 0 }); }, rack = () => { P.inside = { id: b.id, I }; P.ix = I.utilityCloset.interaction.x; P.iy = I.utilityCloset.interaction.y; sim.interact(1); assert.ok(P.under); };
   out2(); run(sim, 14); assert.equal(sim.statusFor(1).scene?.who, 'hartley-radio'); talk(sim); assert.equal(sim.campaign.mission, 'crack'); assert.ok(sim.statusFor(1).campaign.target);
   const Z = handshakePuzzle(W.worldSeed()), K = keyPuzzle(W.worldSeed()), at = h => { const s = P.under.U.stacks.find(q => q.host === h), m = P.under.U.mats.find(q => q.id === s.mat); P.under.x = s.x; P.under.y = s.y + Math.sign(s.y - m.y) * (s.d / 2 + 8); P.under.trace = 0; };
   rack(); at((Z.right + 1) % 6); out.length = 0; sim.interact(1); assert.ok(!last(out, 'console')); assert.match(last(out, 'toast').text, /No login file/); assert.equal(sim.consoleSolve(1, 'key', K.right), false);
@@ -175,7 +176,7 @@ test('the warden keeps its post and takes half while a watcher sees; blind them 
 });
 test('lesson 4.3 through the sim: the call, the last route, the warden, a wrong chain, the right one, ANNEX on the map, and its fence', () => {
   const { sim, P, out } = game('root'); sim.campaign.flags.push('handshaken', 'been-under', 'edge-won', 'gate-open'); sim.campaign.equipment.push('deck');   // (a 22.19 save stands exactly here)
-  const b = W.exchangeSite(), I = W.interiorFor(b), d = W.doorPost(b), out2 = () => { P.inside = null; Object.assign(P, { x: d.x + Math.cos(d.a) * 30, y: d.y + Math.sin(d.a) * 30, vx: 0, vy: 0 }); }, rack = () => { P.inside = { id: b.id, I }; P.ix = I.utilityCloset.interaction.x; P.iy = I.utilityCloset.interaction.y; if (!P.under) sim.interact(1); assert.ok(P.under); };
+  const b = Pl.exchangeSite(), I = W.interiorFor(b), d = W.doorPost(b), out2 = () => { P.inside = null; Object.assign(P, { x: d.x + Math.cos(d.a) * 30, y: d.y + Math.sin(d.a) * 30, vx: 0, vy: 0 }); }, rack = () => { P.inside = { id: b.id, I }; P.ix = I.utilityCloset.interaction.x; P.iy = I.utilityCloset.interaction.y; if (!P.under) sim.interact(1); assert.ok(P.under); };
   const hidden = () => { const j = JSON.stringify([campaignSummary(sim.campaign), sim.statusFor(1)]); for (const w of ['plot', 'meridian-research-annex', 'divertedMw']) assert.equal(j.includes(w), false, w); return j; };
   out2(); run(sim, 14); assert.equal(sim.statusFor(1).scene?.who, 'shannon-radio'); talk(sim); assert.equal(sim.campaign.mission, 'warden'); assert.equal(sim.statusFor(1).campaign.annex, undefined, 'its place is not told before it is found'); hidden();
   rack(); const L = P.under.U.links.find(q => q.b === 'annex'), step = (x, y) => Object.assign(P.under, { x, y, on: 'annex', trace: 0, busy: false }); assert.equal(L.open, true); assert.equal(sim.statusFor(1).under.guards, 'annex');
@@ -185,7 +186,7 @@ test('lesson 4.3 through the sim: the call, the last route, the warden, a wrong 
   assert.equal(sim.campaign.mission, 'climb'); assert.ok(P.under && sim.campaign.flags.includes('warden-won')); assert.equal(sim.statusFor(1).under.guards, null);
   assert.equal(sim.consoleSolve(1, 'root', Z.right), false, 'not from where the bundle comes in'); step(A.x - A.w / 2 - 8, A.y); assert.equal(sim.statusFor(1).under.open, true); sim.interact(1); assert.equal(last(out, 'console').id, 'root');
   assert.equal(sim.consoleSolve(1, 'root', [Z.right[1], Z.right[0], Z.right[2]]), false); assert.match(last(out, 'console-result').text, /DENIED AT STEP 1/); assert.equal(P.under.trace, TRACE.wrong); assert.equal(sim.campaign.plot.found, false); hidden();
-  assert.equal(sim.consoleSolve(1, 'root', Z.right), true); assert.equal(sim.campaign.mission, 'found'); assert.equal(sim.campaign.plot.found, true, 'found, for the first time'); const site = W.annexSite(); hidden();
+  assert.equal(sim.consoleSolve(1, 'root', Z.right), true); assert.equal(sim.campaign.mission, 'found'); assert.equal(sim.campaign.plot.found, true, 'found, for the first time'); const site = Pl.annexSite(); hidden();
   let st = sim.statusFor(1); assert.deepEqual(st.campaign.annex, { x: Math.round(site.gate.x), y: Math.round(site.gate.y) }); assert.match(st.campaign.brief, /\d\.\d km [a-z-]+ of the city, in [A-Z]/);
   P.under.x = P.under.U.up.x; P.under.y = P.under.U.up.y; sim.interact(1); out2(); run(sim, 8); assert.equal(sim.statusFor(1).scene?.who, 'shannon-radio'); talk(sim); st = sim.statusFor(1); assert.equal(st.campaign.mission, 'out-there'); assert.equal(st.campaign.open, true); assert.equal(st.campaign.target.x, st.campaign.annex.x);
   // a save keeps it, and a new game doesn't know it

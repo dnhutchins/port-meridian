@@ -15,7 +15,9 @@ function game(cartridge, extra = {}) {
 test('the engine imports no story: nothing sim.js reaches is a story module', () => {
   const seen = new Set(), walk = f => { if (seen.has(f)) return; seen.add(f); for (const m of readFileSync(new URL('../src/' + f, import.meta.url), 'utf8').matchAll(/from '\.\/([\w-]+\.js)'/g)) walk(m[1]); };
   walk('sim.js'); assert.ok(seen.has('world.js') && seen.has('physics.js'));
-  for (const f of ['blackout', 'campaign', 'dialogue', 'lessons', 'consoles', 'systems', 'relayPuzzle', 'combat', 'underlay', 'grid']) assert.ok(!seen.has(f + '.js'), `${f}.js is reached from sim.js`);
+  for (const f of ['blackout', 'blackout-places', 'campaign', 'dialogue', 'lessons', 'consoles', 'systems', 'relayPuzzle', 'combat', 'underlay', 'grid']) assert.ok(!seen.has(f + '.js'), `${f}.js is reached from sim.js`);
+  // (v23.1) nor does the generator know the story's places by name
+  for (const f of ['world.js', 'interiors.js', 'parcels.js']) assert.doesNotMatch(readFileSync(new URL('../src/' + f, import.meta.url), 'utf8'), /annex|relaySite|exchangeSite|isExchange|switchPick|blackout/i, f);
 });
 
 test('alone: the power is on, the clock moves, the streets are busy, and nothing speaks of a campaign', () => {
