@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import * as W from '../src/world.js';
 import { createSim } from '../src/sim.js';
 import { createCampaign, completeMission, grantLease, campaignSummary } from '../src/campaign.js';
+import { hitChance, shieldOn, coverAgainst, reach, createFight, act, current, playerOf, buildGrid, cellAt, idx, N, DROP } from '../src/combat.js';
 import { dotted, addressPuzzle } from '../src/systems.js';
-import { underlay, underFloor, underClear, stepUnder, tickUnder, underAt, goUnder, watcherAt, watcherSees, handshakePuzzle, handshakeCheck, HAND_PORTS, SEQ_RIGHT, ACK_RIGHT, TRACE, UNDER_R } from '../src/underlay.js';
+import { underlay, underFloor, underClear, stepUnder, tickUnder, underAt, goUnder, watcherAt, watcherSees, handshakePuzzle, handshakeCheck, keyPuzzle, keyCheck, scramble, edgeSite, HAND_PORTS, SEQ_RIGHT, ACK_RIGHT, TRACE, UNDER_R } from '../src/underlay.js';
 
 // v22.18: chapter 4, lesson 4.1, Handshake, and the space it is played in (docs/DECK-DESIGN.md).
 const SEED = 'harbor-falcon-42';
@@ -38,7 +39,7 @@ test('the space: on 60 seeds every place is walked to over its bundles, and noth
       const L = U.links.find(l => l.b === id), from = by[L.a]; B.x = from.x; B.y = from.y; B.vx = B.vy = 0;
       assert.ok(walk(B, L.ax, L.ay), `${seed}: to the bundle for ${id}`); assert.ok(walk(B, L.bx, L.by), `${seed}: over it`); assert.equal(B.on, id);
     }
-    for (const s of U.stacks) { const m = by[s.mat], y = s.y + (s.y >= m.y ? -1 : 1) * (s.d / 2 + 12); assert.ok(underFloor(U, s.x, y).d < .01, s.name); assert.equal(underAt({ U, x: s.x, y }), s, `${seed}: E at ${s.name}`); }
+    for (const s of U.stacks) { if (s.block) continue; const m = by[s.mat], y = s.y + (s.y >= m.y ? -1 : 1) * (s.d / 2 + 12); assert.ok(underFloor(U, s.x, y).d < .01, s.name); assert.equal(underAt({ U, x: s.x, y }), s, `${seed}: E at ${s.name}`); }
     assert.equal(underAt({ U, x: U.up.x, y: U.up.y }), 'up'); assert.notEqual(underAt({ U, ...U.spawn }), 'up', 'you don\'t come up by pressing E twice');
   }
 });
@@ -89,7 +90,54 @@ test('lesson 4.1 through the sim: Hartley, the deck, under, traced, a wrong mach
   sim.interact(1); assert.ok(P.under && !sim.statusFor(1).scene, 'the second time nobody talks'); assert.equal(P.under.U.links.find(l => l.b === 'edge').open, false);
   at(Z.right); sim.interact(1); assert.equal(sim.consoleSolve(1, 'handshake', right), true); assert.equal(sim.campaign.mission, 'handshake-done'); assert.ok(sim.campaign.flags.includes('handshaken')); assert.equal(P.under.U.links.find(l => l.b === 'edge').open, true, 'the red bundle is lit');
   P.under.x = P.under.U.up.x; P.under.y = P.under.U.up.y; sim.interact(1); assert.equal(P.under, null); const d = W.doorPost(b); P.inside = null; Object.assign(P, { x: d.x + Math.cos(d.a) * 30, y: d.y + Math.sin(d.a) * 30, vx: 0, vy: 0 }); run(sim, 8);
-  assert.equal(sim.statusFor(1).scene.who, 'hartley-radio'); talk(sim); st = sim.statusFor(1); assert.equal(st.campaign.mission, 'key'); assert.equal(st.campaign.open, true);
+  assert.equal(sim.statusFor(1).scene.who, 'hartley-radio'); talk(sim); st = sim.statusFor(1); assert.equal(st.campaign.mission, 'key'); assert.ok(!st.campaign.open);
   rack(); sim.interact(1); assert.ok(P.under, 'you can go back any time'); assert.equal(P.under.U.links.find(l => l.b === 'edge').open, true);
   assert.equal(sim.campaign.plot.found, false); const sum = JSON.stringify([campaignSummary(sim.campaign), sim.statusFor(1)]); for (const w of ['plot', 'meridian-research-annex', 'divertedMw']) assert.equal(sum.includes(w), false, w);
+});
+
+test('key: on 400 seeds two logins share a scramble, one word opens both, and only one of them still works', () => {
+  for (let i = 0; i < 400; i++) {
+    const P = keyPuzzle('ky-' + i), ok = [], why = new Set(); for (let n = 0; n < P.rows.length; n++) for (let w = 0; w < P.words.length; w++) { const r = keyCheck(P, [n, w]); if (r.ok) ok.push([n, w]); else why.add(r.why); }
+    assert.deepEqual(ok, [P.right]); assert.deepEqual([...why].sort(), ['closed', 'word']); assert.equal(P.rows[P.twin].hash, P.rows[P.right[0]].hash); assert.equal(P.rows[P.twin].open, false);
+    assert.equal(new Set(P.rows.map(r => r.hash)).size, P.rows.length - 1, 'and no other two are alike'); assert.equal(new Set(P.words.map(w => scramble(w))).size, P.words.length); assert.equal(P.rows.filter(r => r.salt).length, 2);
+  }
+  assert.notEqual(scramble('winter', 'abcd'), scramble('winter', 'abce'), 'a salt hides that two are the same'); for (const a of [null, 'x', [], [0], [0, 99], [99, 0], [0, NaN]]) assert.equal(keyCheck(keyPuzzle('a'), a), null);
+});
+test('the gate\'s ground: on 60 seeds its squares fit the mat, its posts stand free, and you can walk to every one of them', () => {
+  for (let i = 0; i < 60; i++) {
+    const U = underlay('gt-' + i, { through: true }), E = edgeSite(U), g = { ox: E.ox, oy: E.oy }, grid = buildGrid(E.ox, E.oy, E.solid), open = grid.filter(v => v !== DROP).length; assert.equal(open, 20 * 16);
+    const c = cellAt(g, E.gate.x, E.gate.y); assert.equal(grid[idx(c.cx, c.cy)], 0); const F = { grid, fighters: [{ id: 'P', side: 'player', kind: 'player', cx: c.cx, cy: c.cy }] }, R = reach(F, F.fighters[0], 200);
+    for (const q of E.posts) { const p = cellAt(g, q.x, q.y); assert.ok(R.cost.has(idx(p.cx, p.cy)), `${i}: ${q.id}`); } for (const k of R.cost.keys()) assert.notEqual(grid[k], DROP);
+    assert.ok(grid.includes(1) && grid.includes(2)); assert.ok(underFloor(U, E.back.x, E.back.y).d < .01 && Math.hypot(E.back.x - E.gate.x, E.back.y - E.gate.y) > 34, 'slipping away puts you off the mat');
+  }
+});
+test('a drop holds a walker and not a shot or a watcher; a filter covers its friends until it is down', () => {
+  const grid = new Array(N * N).fill(0); for (let y = 0; y < N; y++) for (const x of [10, 11]) grid[idx(x, y)] = DROP;
+  const F = createFight({ seed: 'd', ox: 0, oy: 0, grid, first: 'player', fighters: [{ id: 'P', side: 'player', kind: 'player', cx: 8, cy: 10, charge: 100, tools: ['arc'], hp: 9 }, { id: 'w', side: 'foe', kind: 'watcher', cx: 14, cy: 10 }, { id: 'f', side: 'foe', kind: 'filter', cx: 15, cy: 12 }] }), P = playerOf(F), w = F.fighters[1], f = F.fighters[2];
+  assert.equal(P.hp, 9); assert.ok([...reach(F, P, 60).cost.keys()].every(k => k % N < 10)); assert.ok([...reach(F, w, 12).cost.keys()].some(k => k % N < 10)); assert.equal(coverAgainst(F, { ...P, cx: 9 }, 14, 10), 0);
+  const a = hitChance(F, P, w, 'arc'); assert.ok(a > 0); assert.equal(shieldOn(F, w), 25); assert.equal(shieldOn(F, f), 0); f.down = true; assert.equal(hitChance(F, P, w, 'arc'), a + 25); f.down = false;
+  w.down = true; assert.ok(!F.result); while (current(F)?.side === 'foe') act(F, current(F).id, { k: 'end' }); act(F, 'P', { k: 'end' }); assert.equal(F.result, 'won', 'a filter alone doesn\'t hold the gate');
+});
+test('lesson 4.2 through the sim: the call, the file at the right machine, seen at the gate, slipping away, traced, won, the last call', () => {
+  const { sim, P, out } = game('key'); sim.campaign.flags.push('handshaken', 'been-under'); sim.campaign.equipment.push('deck'); sim.campaign.kit.charge = 40; P.cash = 500;   // (a 22.18 save stands exactly here)
+  const b = W.exchangeSite(), I = W.interiorFor(b), d = W.doorPost(b), out2 = () => { P.inside = null; Object.assign(P, { x: d.x + Math.cos(d.a) * 30, y: d.y + Math.sin(d.a) * 30, vx: 0, vy: 0 }); }, rack = () => { P.inside = { id: b.id, I }; P.ix = I.utilityCloset.interaction.x; P.iy = I.utilityCloset.interaction.y; sim.interact(1); assert.ok(P.under); };
+  out2(); run(sim, 14); assert.equal(sim.statusFor(1).scene?.who, 'hartley-radio'); talk(sim); assert.equal(sim.campaign.mission, 'crack'); assert.ok(sim.statusFor(1).campaign.target);
+  const Z = handshakePuzzle(W.worldSeed()), K = keyPuzzle(W.worldSeed()), at = h => { const s = P.under.U.stacks.find(q => q.host === h), m = P.under.U.mats.find(q => q.id === s.mat); P.under.x = s.x; P.under.y = s.y + Math.sign(s.y - m.y) * (s.d / 2 + 8); P.under.trace = 0; };
+  rack(); at((Z.right + 1) % 6); out.length = 0; sim.interact(1); assert.ok(!last(out, 'console')); assert.match(last(out, 'toast').text, /No login file/); assert.equal(sim.consoleSolve(1, 'key', K.right), false);
+  at(Z.right); sim.interact(1); assert.equal(last(out, 'console').id, 'key'); assert.equal(sim.consoleSolve(1, 'key', [K.twin, K.right[1]]), false); assert.match(last(out, 'console-result').text, /CLOSED/); assert.equal(sim.consoleSolve(1, 'key', K.right), true); assert.equal(sim.campaign.mission, 'gate-fight');
+  const L = P.under.U.links.find(q => q.b === 'edge'), step = (x, y) => { Object.assign(P.under, { x, y, on: 'edge', trace: 50, busy: false }); }, ux = (L.bx - L.ax) / L.len, uy = (L.by - L.ay) / L.len;
+  // far along the bundle nothing happens; at its end you may strike first; on the mat they see you
+  step(L.bx - ux * 70, L.by - uy * 70); P.under.on = L.id; run(sim, .2); assert.ok(!sim.fight && !sim.statusFor(1).breach); assert.equal(sim.statusFor(1).under.guards, true);
+  step(L.bx + 40, L.by); run(sim, .1); assert.ok(sim.fight, 'seen'); let st = sim.statusFor(1); assert.equal(st.combat.under, true); assert.equal(sim.fight.F.fighters[0].hp, 7, 'half traced, half as strong'); assert.equal(st.combat.fighters.find(f => f.side === 'player').tools.length, 4);
+  // slip away from where the bundle comes in
+  const me = playerOf(sim.fight.F), ex = sim.fight.F.exits[0]; me.cx = ex % N; me.cy = Math.floor(ex / N); for (let i = 0; i < 900 && !sim.statusFor(1).combat.mine; i++) { me.hp = 9; sim.tick(1 / 30); } assert.equal(sim.statusFor(1).combat.opts.flee, true); sim.combatAct(1, { k: 'flee' }); run(sim, 2); assert.ok(!sim.fight && P.under); run(sim, 1); assert.ok(!sim.fight, 'and they leave you alone there');
+  // lost: thrown out, nothing taken
+  step(L.bx, L.by); assert.equal(sim.statusFor(1).breach, true); sim.interact(1); assert.ok(sim.fight); playerOf(sim.fight.F).hp = 1; for (let i = 0; i < 30 * 200 && sim.fight; i++) { if (sim.statusFor(1).combat?.mine) sim.combatAct(1, { k: 'end' }); sim.tick(1 / 30); }
+  assert.equal(P.under, null); assert.ok(P.inside); assert.equal(P.cash, 500); assert.equal(sim.campaign.kit.charge, 40, 'the deck\'s charge is its own'); assert.equal(sim.campaign.mission, 'gate-fight');
+  // won
+  rack(); step(L.bx, L.by); sim.interact(1); for (const f of sim.fight.F.fighters) if (f.side === 'foe') f.hp = 0, f.down = f.id !== 'w1'; const w = sim.fight.F.fighters.find(f => f.id === 'w1'), p = playerOf(sim.fight.F); w.hp = 1; w.cx = p.cx + 1; w.cy = p.cy;
+  for (let i = 0; i < 3000 && sim.fight; i++) { p.hp = 9; w.cx = p.cx + 1; w.cy = p.cy; if (sim.statusFor(1).combat?.mine) sim.combatAct(1, { k: 'attack', target: 'w1', tool: 'baton' }); sim.tick(1 / 30); }
+  assert.equal(sim.campaign.mission, 'gate-open'); assert.ok(P.under && sim.campaign.flags.includes('edge-won')); run(sim, 1); assert.ok(!sim.fight, 'and it stays quiet'); assert.equal(sim.campaign.kit.charge, 40);
+  P.under.x = P.under.U.up.x; P.under.y = P.under.U.up.y; sim.interact(1); out2(); run(sim, 8); assert.equal(sim.statusFor(1).scene?.who, 'hartley-radio'); talk(sim); st = sim.statusFor(1); assert.equal(st.campaign.mission, 'root'); assert.equal(st.campaign.open, true);
+  assert.equal(sim.campaign.plot.found, false); const sum = JSON.stringify([campaignSummary(sim.campaign), st]); for (const w of ['plot', 'meridian-research-annex', 'divertedMw']) assert.equal(sum.includes(w), false, w);
 });

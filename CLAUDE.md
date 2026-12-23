@@ -69,11 +69,11 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **No real brands and no copyrighted characters** in names, models or art.
 - **Determinism:** nothing in `packages/shared` may depend on time, random numbers without the seed, or the order chunks are built in. The shared tests enforce this.
 
-## State at v22.18
+## State at v22.19
 
 - Generator 39. No protocol any more (v22.9).
 - The deployed site may run an older version than `main`; it only changes when its images are rebuilt.
-- The story: chapter 1 (*Electricity*) and chapter 2 (*Data & Communications*) are done; chapter 3 (*Systems & Software*, lessons 3.1 v22.8, 3.2 v22.13, 3.3 v22.16) is done. Chapter 4 (*Hacking & Decking*) has lesson 4.1 (v22.18); `key` (lesson 4.2) is the open stub. See `docs/NOTES-STORY.md`.
+- The story: chapter 1 (*Electricity*) and chapter 2 (*Data & Communications*) are done; chapter 3 (*Systems & Software*, lessons 3.1 v22.8, 3.2 v22.13, 3.3 v22.16) is done. Chapter 4 (*Hacking & Decking*) has lessons 4.1 (v22.18) and 4.2 (v22.19); `root` (lesson 4.3) is the open stub. See `docs/NOTES-STORY.md`.
 - The build is repeatable: `node:22-slim` and `npm ci` from the committed client lockfile; nginx `1.30-alpine` (v22.11).
 - The maintenance cycle (v22.9 to v22.12) is done.
-- **Next: v22.19**, fights under and lesson 4.2, then v22.20, lesson 4.3 and ANNEX (generator 40). Designed and agreed in `docs/DECK-DESIGN.md`. Don't start v22.19 until v22.18 is merged.
+- **Next: v22.20**, lesson 4.3, ANNEX and its place on the map (generator 40), the end of chapter 4. Designed and agreed in `docs/DECK-DESIGN.md`. Don't start it until v22.19 is merged.

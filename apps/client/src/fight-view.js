@@ -2,8 +2,8 @@
 // (status.combat); this is the raised camera, the grid, the fighters, the bolts, the HUD and the controls.
 import * as W from '@port-meridian/shared/world';
 import { CB_KEYS, CB_CURSOR_KEYS, CB_PAD, camYaw, bestSide, cursorStep, screenToGround, fogBytes } from './combat-ui.js';
-import { reach, pathTo, hitChance, coverAgainst, sightOf } from '@port-meridian/shared/combat';
-const { clamp, groundZ } = W;
+import { reach, pathTo, hitChance, coverAgainst, sightOf, shieldOn, KINDS, DROP } from '@port-meridian/shared/combat';
+const { clamp } = W;
 
 export function createFightView(game) {
 const {
@@ -12,6 +12,9 @@ const {
 // ---- the fight on screen
 const cb = { on: false, gridStr: '', grid: null, vis: '', seen: '', cursor: { cx: 0, cy: 0 }, tool: 'arc', side: 0, yaw: camYaw(0), seq: 0, anim: new Map(), fx: [], tapAt: null, result: null, hover: null, lastMine: false, view: null };
 const CB_CELL = 15;
+// (v22.19) the ground of the fight: the world's, or the mat you stand on in the Underlay
+const groundZ = (x, y) => cb.view && cb.view.under ? cb.view.z : W.groundZ(x, y);
+const toolName = t => (cb.view && cb.view.under ? PROGRAM_NAME : CB_TOOL_NAME)[t];
 function cbFighter(id) { return cb.view && cb.view.fighters.find(f => f.id === id); }
 function cbMe() { return cb.view && cb.view.fighters.find(f => f.side === 'player'); }
 // the fight as combat.js wants it, from what the client is told (only the opponents in sight; the sim checks the rest)
@@ -51,13 +54,13 @@ function updateCombat(dt) {
       sfx.walkie(); if (e.hit) sfx.thud(140);
     }
     else if (e.k === 'pulse' && f) { cb.fx.push({ k: 'ring', at: cbPos(f), t: 0 }); sfx.surge(); }
-    else if (e.k === 'down' && f) { cbFloat(cbPos(f), game.FLYERS.has(f.kind) ? 'SHORTED' : f.side === 'player' ? 'DOWN' : 'STUNNED', '#ff9b5c'); sfx.thud(300); }
+    else if (e.k === 'down' && f) { cbFloat(cbPos(f), V_DEAD[f.kind] || (game.FLYERS.has(f.kind)) ? V_DEAD[f.kind] || 'SHORTED' : f.side === 'player' ? 'DOWN' : 'STUNNED', '#ff9b5c'); sfx.thud(300); }
     else if (e.k === 'over' && f) cbFloat(cbPos(f), 'OVERWATCH', '#8ab4ff');
-    else if (e.k === 'trap') { cbFloat(cbCentre(e.cx, e.cy), 'COIL SET', '#19f3ff'); sfx.blip(); }   // (v22.2)
+    else if (e.k === 'trap') { cbFloat(cbCentre(e.cx, e.cy), `${toolName('coil')} SET`, '#19f3ff'); sfx.blip(); }   // (v22.2)
     else if (e.k === 'sprung') { cbFloat(cbCentre(e.cx, e.cy), 'CAUGHT', '#19f3ff'); cb.fx.push({ k: 'ring', at: cbCentre(e.cx, e.cy), t: 0, small: true }); sfx.surge(); }
     else if (e.k === 'stunned' && f) cbFloat(cbPos(f), 'LOSES A TURN', '#19f3ff');
     else if (e.k === 'round') bigText(`ROUND ${e.round}`, 'cb', 1);
-    else if (e.k === 'end') { cb.result = e.result; bigText(e.result === 'won' ? 'YARD CLEARED' : e.result === 'lost' ? 'KNOCKED OUT' : 'SLIPPED AWAY', 'cb', 2); }
+    else if (e.k === 'end') { cb.result = e.result; bigText(e.result === 'won' ? (C.under ? 'THE WAY IS CLEAR' : 'YARD CLEARED') : e.result === 'lost' ? (C.under ? 'TRACED' : 'KNOCKED OUT') : 'SLIPPED AWAY', 'cb', 2); }
   }
   // walks: a square every 0.11 s, as the sim paces them
   for (const [id, A] of cb.anim) {
@@ -108,10 +111,12 @@ function drawCombat(c, night) {
     R = reach(S, P, P.ap * CB_MOVE);
     for (const [k, cost] of R.cost) { const cx = k % n, cy = Math.floor(k / n); if (cx === P.cx && cy === P.cy) continue; quad(cx, cy, 1.2, cost <= CB_MOVE ? 'rgba(40,170,255,.46)' : 'rgba(255,178,62,.40)'); }
   }
+  // (v22.19) a filter's field: who stands in it is harder to hit
+  for (const j of V.fighters) { const F = KINDS[j.kind].shield; if (F && !j.down) for (let cy = Math.max(0, j.cy - F[0]); cy <= Math.min(n - 1, j.cy + F[0]); cy++) for (let cx = Math.max(0, j.cx - F[0]); cx <= Math.min(n - 1, j.cx + F[0]); cx++) if (Math.hypot(cx - j.cx, cy - j.cy) <= F[0] && cb.grid[cy * n + cx] !== DROP) quad(cx, cy, 5.2, 'rgba(255,190,205,.55)', .3); }
   // the faint grid over the squares you have seen, and full cover marked dark
   for (let cy = 0; cy < n; cy++) for (let cx = 0; cx < n; cx++) {
     const i = cy * n + cx; if (V.seen[i] !== '1') continue;
-    const v = cb.grid[i]; if (v === 1) quad(cx, cy, 5.5, 'rgba(255,214,107,.35)', .2);
+    const v = cb.grid[i]; if (v === DROP) continue; if (v === 1) quad(cx, cy, 5.5, 'rgba(255,214,107,.35)', .2);
     else if (!R || !R.cost.has(i)) quad(cx, cy, 6.8, 'rgba(160,200,230,.16)');
   }
   // (v22.16) what the watch camera sees from where it stands (it never moves, nor does the ground: worked out once): a red
@@ -127,14 +132,15 @@ function drawCombat(c, night) {
     const col = foe ? '#ff4a5a' : '#e6fdff', q = cbCentre(cur.cx, cur.cy), h = CB_CELL / 2 - .6, z = gz(cur.cx, cur.cy) + .4, w = 1;
     for (const [ax, ay, bx, by] of [[-h, -h, h, -h + w], [-h, h - w, h, h], [-h, -h, -h + w, h], [h - w, -h, h, h]]) fp([{ x: q.x + ax, y: q.y + ay, z }, { x: q.x + bx, y: q.y + ay, z }, { x: q.x + bx, y: q.y + by, z }, { x: q.x + ax, y: q.y + by, z }], col);
     // cover beside the cursor: a short post for half, a tall one for full, on each side that has some
-    if (!foe) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const x = cur.cx + dx, y = cur.cy + dy; if (x < 0 || y < 0 || x >= n || y >= n) continue; const v = cb.grid[y * n + x]; if (!v) continue; worldBox({ x: q.x + dx * (h - 1), y: q.y + dy * (h - 1) }, Math.atan2(dy, dx), 1.2, 7, z, z + (v === 2 ? 14 : 7), v === 2 ? '#39c6ff' : '#ffd36b'); }
+    if (!foe) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const x = cur.cx + dx, y = cur.cy + dy; if (x < 0 || y < 0 || x >= n || y >= n) continue; const v = cb.grid[y * n + x]; if (!v || v === DROP) continue; worldBox({ x: q.x + dx * (h - 1), y: q.y + dy * (h - 1) }, Math.atan2(dy, dx), 1.2, 7, z, z + (v === 2 ? 14 : 7), v === 2 ? '#39c6ff' : '#ffd36b'); }
   }
   game.emitLevel = 0;
   // the fighters (you are drawn as always, from localAvatar); opponents only as the sim sends them (in sight)
   for (const f of V.fighters) {
     if (f.side === 'player') continue;
     const q = cbPos(f), g = groundZ(q.x, q.y), aim = V.turn === f.id;
-    if (game.FLYERS.has(f.kind)) game.drawFlyer(f.kind, q.x, q.y, f.down ? g + 1 : g + 18 + Math.sin(nowS() * 2 + f.cx) * 1.2, q.a, f.down);
+    if (V.under) game.underView.foe(f.kind, q, g, f.down, aim);
+    else if (game.FLYERS.has(f.kind)) game.drawFlyer(f.kind, q.x, q.y, f.down ? g + 1 : g + 18 + Math.sin(nowS() * 2 + f.cx) * 1.2, q.a, f.down);
     else game.drawGuard(f.id, q.x, q.y, q.a, f.down, game.GUARD_LOOK[f.id === 'g1' ? 0 : 1], aim);
     if (!f.down) { game.emitLevel = 220; for (let i = 0; i < f.max; i++) worldBox({ x: q.x + (i - (f.max - 1) / 2) * 2.2 * Math.cos(cb.yaw + Math.PI / 2), y: q.y + (i - (f.max - 1) / 2) * 2.2 * Math.sin(cb.yaw + Math.PI / 2) }, cb.yaw, 1.6, 1.6, g + 24, g + 25.4, i < f.hp ? '#ff4a5a' : '#3a1418'); game.emitLevel = 0; }
     if (f.over && !f.down) { game.emitLevel = 200; worldBox({ x: q.x, y: q.y }, nowS(), 2, 2, g + 27, g + 29, '#8ab4ff'); game.emitLevel = 0; }
@@ -144,7 +150,7 @@ function drawCombat(c, night) {
   for (const F of cb.fx) {
     if (F.k === 'ring') { const r = F.small ? 4 + F.t / .8 * 14 : 8 + F.t / .8 * TOOL_PULSE_R * CB_CELL, g = groundZ(F.at.x, F.at.y) + 8, pts = []; for (let i = 0; i < 24; i++) { const b = i / 24 * Math.PI * 2; pts.push({ x: F.at.x + Math.cos(b) * r, y: F.at.y + Math.sin(b) * r, z: g }); } game.emitLevel = 255; fp(pts, `rgba(120,240,255,${(.45 * (1 - F.t / .8)).toFixed(3)})`); game.emitLevel = 0; continue; }
     if (F.k !== 'bolt') continue;
-    const melee = F.tool === 'baton' || F.tool === 'stick', a = F.from, b = F.to, ga = groundZ(a.x, a.y) + (game.FLYERS.has(F.kind) ? 19 : 12), gb = groundZ(b.x, b.y) + 11;
+    const melee = F.tool === 'baton' || F.tool === 'stick', a = F.from, b = F.to, ga = groundZ(a.x, a.y) + (game.FLYERS.has(F.kind) || F.kind === 'watcher' ? 19 : 12), gb = groundZ(b.x, b.y) + 11;
     const mx = F.hit ? 0 : (hash2(F.seed, 1) - .5) * 30, my = F.hit ? 0 : (hash2(F.seed, 2) - .5) * 30;
     const col = F.side === 'player' ? '#7ff6ff' : '#ffb35a', N2 = melee ? 2 : 9, pts = [];
     for (let i = 0; i <= N2; i++) { const t = i / N2, j = i && i < N2 ? (hash2(F.seed + Math.floor(F.t * 30), i) - .5) * 3.5 : 0; pts.push({ x: a.x + (b.x + mx - a.x) * t + j, y: a.y + (b.y + my - a.y) * t - j, z: ga + (gb - ga) * t + j * .6 }); }
@@ -153,9 +159,10 @@ function drawCombat(c, night) {
     game.emitLevel = 0;
   }
   // a dark lid on every building the cut goes through, so it reads as a block from above
-  { const cz = z0 + 30, cx = V.ox + n * CB_CELL / 2, cy = V.oy + n * CB_CELL / 2;
+  if (!V.under) { const cz = z0 + 30, cx = V.ox + n * CB_CELL / 2, cy = V.oy + n * CB_CELL / 2;
     W.buildingsNear(cx, cy, n * CB_CELL, b => { if (b.top <= cz + 1 || b.hollow) return; if (b.x > V.ox + n * CB_CELL || b.x + b.w < V.ox || b.y > V.oy + n * CB_CELL || b.y + b.h < V.oy) return; fp([{ x: b.x, y: b.y, z: cz }, { x: b.x + b.w, y: b.y, z: cz }, { x: b.x + b.w, y: b.y + b.h, z: cz }, { x: b.x, y: b.y + b.h, z: cz }], '#0b0d10'); }); }
 }
+const V_DEAD = { watcher: 'BLIND', filter: 'OPEN' };
 const CB_MOVE = 6, TOOL_PULSE_R = 3.2;
 const hash2 = (a, b) => { let h = Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 // floating words and your chance, on the 2D layer over the picture
@@ -168,13 +175,13 @@ function drawCombatLabels() {
   if (P && foe) {
     const S = cbPseudo(), ch = hitChance(S, P, foe, cb.tool), cov = coverAgainst(S, foe, P.cx, P.cy), q0 = cbCentre(foe.cx, foe.cy), q = project(q0.x, q0.y, groundZ(q0.x, q0.y) + 34, game.activeCamera);
     const jam = cb.tool === 'arc' && V.opts && V.opts.jammed;
-    if (q) { const txt = ch ? `${ch}% · ${CB_TOOL_NAME[cb.tool]}${cov ? cov === 2 ? ' · FULL COVER' : ' · HALF COVER' : ''}` : jam ? 'JAMMED · ARC CASTER (get out of its field, or use the baton)' : `NO SHOT · ${CB_TOOL_NAME[cb.tool]}${cb.tool === 'baton' ? ' (get next to it)' : cb.tool === 'coil' ? ' (the coil goes on the ground)' : ''}`;
+    if (q) { const txt = ch ? `${ch}% · ${toolName(cb.tool)}${cb.tool === 'arc' && shieldOn(S, foe) ? ' · BEHIND THE FILTER' : ''}${cov ? cov === 2 ? ' · FULL COVER' : ' · HALF COVER' : ''}` : jam ? 'JAMMED · ARC CASTER (get out of its field, or use the baton)' : `NO SHOT · ${toolName(cb.tool)}${cb.tool === 'baton' ? ' (get next to it)' : cb.tool === 'coil' ? ' (it goes on the ground)' : ''}`;
       const w = ctx.measureText(txt).width + 16; ctx.fillStyle = 'rgba(8,10,16,.82)'; ctx.fillRect(q.x - w / 2, q.y - 14, w, 22); ctx.fillStyle = ch ? '#ffd36b' : '#9fb2c8'; ctx.fillText(txt, q.x, q.y + 2); }
   }
   // (v22.2) the coil's tip on the square it would go on
   if (P && V.mine && cb.tool === 'coil' && !foe) {
     const okSq = cbCoilOk(P, cb.cursor.cx, cb.cursor.cy), q0 = cbCentre(cb.cursor.cx, cb.cursor.cy), q = project(q0.x, q0.y, groundZ(q0.x, q0.y) + 20, game.activeCamera);
-    if (q) { const txt = okSq ? `SET THE COIL · ${TOOL_COST.coil} CHARGE` : 'TOO FAR, OR NOT OPEN GROUND'; const w = ctx.measureText(txt).width + 16; ctx.fillStyle = 'rgba(8,10,16,.82)'; ctx.fillRect(q.x - w / 2, q.y - 14, w, 22); ctx.fillStyle = okSq ? '#19f3ff' : '#9fb2c8'; ctx.fillText(txt, q.x, q.y + 2); }
+    if (q) { const txt = okSq ? `SET THE ${toolName('coil')} · ${TOOL_COST.coil} CHARGE` : 'TOO FAR, OR NOT OPEN GROUND'; const w = ctx.measureText(txt).width + 16; ctx.fillStyle = 'rgba(8,10,16,.82)'; ctx.fillRect(q.x - w / 2, q.y - 14, w, 22); ctx.fillStyle = okSq ? '#19f3ff' : '#9fb2c8'; ctx.fillText(txt, q.x, q.y + 2); }
   }
   // a fighter caught in a coil
   for (const f of V.fighters) if (f.stun && !f.down) { const q0 = cbPos(f), q = project(q0.x, q0.y, groundZ(q0.x, q0.y) + 30, game.activeCamera); if (q) { ctx.fillStyle = '#19f3ff'; ctx.fillText('⚡ CAUGHT', q.x, q.y); } }
@@ -187,9 +194,10 @@ function cbCoilOk(P, cx, cy) {
   if (V.fighters.some(f => !f.down && f.cx === cx && f.cy === cy)) return false;
   return Math.hypot(cx - P.cx, cy - P.cy) <= COIL_REACH;
 }
+const PROGRAM_NAME = { arc: 'SPIKE', baton: 'CUT', pulse: 'FLOOD', coil: 'DECOY' };   // (v22.19) the deck's
 const CB_TOOL_NAME = { arc: 'ARC CASTER', baton: 'BATON', pulse: 'PULSE', coil: 'COIL' };
 // the HUD: the round's order along the top, your health, charge and action points, the tools, what to do
-const CB_KIND_GLYPH = { player: '◆', guard: 'G', drone: 'D', jammer: 'J', camera: 'C' };
+const CB_KIND_GLYPH = { player: '◆', guard: 'G', drone: 'D', jammer: 'J', camera: 'C', watcher: 'W', filter: 'F' };
 let cbHudKey = '';
 function updateCombatHUD() {
   const V = cb.view, P = cbMe(); if (!V || !P) return;
@@ -201,11 +209,11 @@ function updateCombatHUD() {
   $('cbCharge').style.width = `${Math.round(P.charge)}%`; $('cbChargeT').textContent = `${Math.round(P.charge)}`;
   $('cbAp').innerHTML = [0, 1].map(i => `<i class="${i < (V.mine ? P.ap : 0) ? 'on' : ''}"></i>`).join('');
   const tools = (P.tools || []).filter(t => CB_TOOL_NAME[t]);
-  $('cbTools').innerHTML = tools.map((t, i) => `<button class="cbtool${cb.tool === t ? ' sel' : ''}" data-cbact="tool:${t}"><b><span class="kbonly">${i + 1}</span><span class="padonly">X</span></b>${CB_TOOL_NAME[t]}<small>${TOOL_COST[t] ? `${TOOL_COST[t]} charge` : 'no charge'}</small></button>`).join('');
+  $('cbTools').innerHTML = tools.map((t, i) => `<button class="cbtool${cb.tool === t ? ' sel' : ''}" data-cbact="tool:${t}"><b><span class="kbonly">${i + 1}</span><span class="padonly">X</span></b>${toolName(t)}<small>${TOOL_COST[t] ? `${TOOL_COST[t]} charge` : 'no charge'}</small></button>`).join('');
   const pad = padPrompts();
   $('cbHint').innerHTML = !V.mine ? (V.turn === '?' ? 'Something moves out of sight…' : V.turn ? 'Their move…' : '…')
     : pad ? (V.opts && V.opts.marked ? '<b style="color:#ff6a6a">WATCHED</b> · ' : '') + 'Stick: square · <b>A</b> go / strike · <b>X</b> tool · ◀▶ targets · ▲ overwatch · <b>Y</b> end turn · LB/RB turn view' + (V.opts && V.opts.flee ? ' · ▼ slip away' : '')
-    : cb.tool === 'coil' ? 'Click an open square within 4 to set the coil (one action) · <b>1</b> back to the arc caster · <b>Space</b> end turn'
+    : cb.tool === 'coil' ? `Click an open square within 4 to set the ${V.under ? 'decoy' : 'coil'} (one action) · <b>1</b> back to ${V.under ? 'SPIKE' : 'the arc caster'} · <b>Space</b> end turn`
     : (V.opts && V.opts.marked ? '<b style="color:#ff6a6a">WATCHED</b> · the camera sees you: they aim better · ' : '') + (V.opts && V.opts.jammed ? '<b style="color:#ff2bd6">JAMMED</b> · the arc caster won\'t fire this close to the jammer · ' : '') + 'Click a square to walk, an opponent to strike · <b>1-4</b> tool · <b>Tab</b> next target · <b>O</b> overwatch · <b>Space</b> end turn · <b>Q/E</b> turn view' + (V.opts && V.opts.flee ? ' · <b>X</b> slip away' : '');
 }
 const TOOL_COST = { arc: 10, pulse: 35, baton: 0, coil: 20 };
@@ -229,7 +237,7 @@ function combatDo(act) {
   if (act === 'confirm') {
     const foe = V.fighters.find(f => f.side === 'foe' && !f.down && f.cx === cb.cursor.cx && f.cy === cb.cursor.cy);
     if (cb.tool === 'coil') {   // (v22.2) the coil goes on an open square; then back to a strike tool
-      if (foe || (cb.cursor.cx === P.cx && cb.cursor.cy === P.cy)) { toast('The coil goes on open ground.'); return true; }
+      if (foe || (cb.cursor.cx === P.cx && cb.cursor.cy === P.cy)) { toast(`${V.under ? 'The decoy' : 'The coil'} goes on open ground.`); return true; }
       sendAction({ t: 'combat', a: { k: 'trap', cx: cb.cursor.cx, cy: cb.cursor.cy } }); cb.tool = (P.tools || []).includes('arc') ? 'arc' : 'baton'; return true;
     }
     if (foe) sendAction({ t: 'combat', a: { k: 'attack', target: foe.id, tool: cb.tool } });

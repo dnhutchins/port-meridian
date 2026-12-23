@@ -1,5 +1,25 @@
 # Changelog
 
+## v22.19 — Key
+
+Chapter 4's second lesson, and the first fight in the Underlay (`docs/DECK-DESIGN.md`). Generator 39 is unchanged.
+
+- **Lesson 4.2, Key.** Hartley calls: the old machine you connected to still has a copy of the corporation's login file. The passwords in it are scrambled and can't be turned back, but the same word always scrambles the same way. Try words at its terminal, find the one that two people used, and log in with the name that is still open. Guessing on your copy is unheard; a wrong login at the gate adds to the trace.
+- **The gate is guarded:** two watchers, and a filter across one of the two ways through. Strike first from the end of the red bundle, or walk on and be seen.
+- **Fights under** follow the rules you know, on the corporation's floor. Its edge is a drop: you can't cross it, watchers can, and shots pass over it.
+- **The deck's programs** stand in for your tools, all four from the start: SPIKE at a distance, CUT close by, FLOOD all round you, and a DECOY that costs whoever steps on it a turn. They have their own charge, so your kit's is untouched.
+- **A filter** takes 25 points off your shots at anyone within four squares of it; those squares are marked. It takes no turns, and you don't have to bring it down to win.
+- **The trace is your health there.** Go in half traced and you have half of it. Lose and you are thrown out beside the rack, with nothing taken. You can slip away where the bundle comes in.
+- **The gate opens,** and Hartley and Shannon call about what is past it. Lesson 4.3 is the new open end of the story.
+- **Checked:**
+  - Lint clean; 185 shared and 201 client tests pass. The smoke test passes on the built client and opens the new panel.
+  - The login file on 400 seeds: exactly one right answer. The gate's floor on 60 seeds: its squares fit, and every post can be reached.
+  - The lesson played in the page from Hartley's call to lesson 4.3's title, in two halves, with a closed login tried first. To save time the opponents were weakened after a few turns and you were kept healthy. Losing, slipping away and being seen are covered in the simulation's tests. The panel is solved by keys alone and by taps alone.
+  - A simple bot wins 64% of 720 fights at full strength. That says the fight can be won and lost, not how it feels.
+  - In real time on the built client on an Intel HD 4600 at 1280 by 720: 33 ms a frame in the fight, and a mouse click walks you to the square under it.
+  - A fight on the street looks the same as in v22.18. `world-sig` is unchanged, and all 56 camera shots are within 0.1% of v22.18's.
+  - Not tried: a person playing the fight at full strength, a real phone or gamepad, the RTX 3080 Ti, and the Docker build.
+
 ## v22.18 — Handshake
 
 Chapter 4, *Hacking & Decking*, begins with lesson 4.1 (`docs/DECK-DESIGN.md`). Generator 39 is unchanged.

@@ -57,6 +57,34 @@ export function handshakeCheck(P, a) {
   return h.both ? { ok: true } : { ok: false, why: 'city' };
 }
 
+// ---- lesson 4.2, Key: an old copy of the login file (v22.19). Names with scrambled passwords, made up for this panel: the
+// scramble is a toy and matches no real one. The same password scrambles the same way every time, so two alike share a
+// password; a salt, a few letters mixed in first, hides that. One guess opens both of the pair, and one of the two still works.
+export function scramble(word, salt = '') {
+  let a = 2166136261, b = 5381; for (const c of `${salt}:${word}:underlay`) { a = Math.imul(a ^ c.charCodeAt(0), 16777619); b = Math.imul(b, 33) ^ c.charCodeAt(0); }
+  a ^= b >>> 7; a = Math.imul(a ^ (a >>> 15), 2246822507); return ((a ^ (a >>> 13)) >>> 0).toString(16).padStart(8, '0');
+}
+const LOGINS = ['brandt', 'okoro', 'silva', 'mercer', 'ishii', 'novak', 'dale', 'farah', 'quill', 'renner'];
+const WORDS = ['harbor', 'winter', 'coffee', 'falcon', 'meridian', 'sunday', 'copper', 'letmein', 'orchard', 'thunder'];
+export function keyPuzzle(seed) {
+  const r = rngOf(seed, 'key|v1'), int = (a, b) => a + Math.floor(r() * (b - a + 1)), mix = L => { const o = L.slice(); for (let i = o.length - 1; i > 0; i--) { const j = int(0, i); [o[i], o[j]] = [o[j], o[i]]; } return o; };
+  const names = mix(LOGINS), words = mix(WORDS).slice(0, 8), salt = () => Array.from({ length: 4 }, () => 'abcdefghjkmnpqrstuvwxyz'[int(0, 22)]).join('');
+  const [w1, w2] = mix([0, 1, 2, 3, 4, 5, 6, 7]);
+  // the pair (one closed, one open); one more that a word opens, closed; two open ones no word opens; two salted
+  const kinds = mix(['open', 'twin', 'old', 'strong', 'strong', 'salted', 'salted']);
+  const rows = kinds.map((k, i) => {
+    const s = k === 'salted' ? salt() : '', word = k === 'open' || k === 'twin' ? words[w1] : k === 'old' ? words[w2] : `${names[i]}-${int(1e6, 9e6)}`;
+    return { name: names[i], salt: s, hash: scramble(word, s), open: k !== 'twin' && k !== 'old' };
+  });
+  return { rows, words, right: [kinds.indexOf('open'), w1], twin: kinds.indexOf('twin') };
+}
+// the answer: [login, word]. 'word': it doesn't open that one · 'closed': it does, and the account is shut
+export function keyCheck(P, a) {
+  if (!Array.isArray(a) || a.length !== 2 || !a.every(Number.isInteger) || !P.rows[a[0]] || !P.words[a[1]]) return null;
+  const R = P.rows[a[0]]; if (scramble(P.words[a[1]], R.salt) !== R.hash) return { ok: false, why: 'word' };
+  return R.open ? { ok: true } : { ok: false, why: 'closed' };
+}
+
 // ---- the space
 export const UNDER_R = 5;            // how wide you are
 export const LINK_HALF = 9;          // how far from a bundle's middle you can walk
@@ -73,7 +101,7 @@ export function underlay(seed, { through = false } = {}) {
     mat('farcell', 560 + jit(30), 330 + jit(20), 130, 110, -26, 'society', 'THE FAR CELL'),
     mat('old-a', 340 + jit(15), -90 + jit(20), 230, 170, 18, 'city', 'THE CITY\'S OLD RANGE'),
     mat('old-b', 690 + jit(20), -30 + jit(20), 230, 170, 34, 'city', 'THE CITY\'S OLD RANGE'),
-    mat('edge', 1060 + jit(20), -130 + jit(20), 180, 150, 62, 'corp', 'THE CORPORATION\'S EDGE')
+    mat('edge', 1130 + jit(20), -130 + jit(20), 300, 240, 62, 'corp', 'THE CORPORATION\'S EDGE')
   ];
   const M = Object.fromEntries(mats.map(m => [m.id, m]));
   const link = (a, b, own, open = true) => {   // from edge to edge along the line between the middles, a little way onto each mat
@@ -88,9 +116,16 @@ export function underlay(seed, { through = false } = {}) {
   stack(M.harold, 0, 22 * f, 18, 6, { name: 'HAROLD\'S RADIO', text: 'HAROLD\'S RADIO · A list of names, going back nine years. Most of them have a line through them.' });
   stack(M.farcell, 18, 20 * f, 18, 7, { name: 'THE FAR CELL', text: 'THE FAR CELL · Three machines and a kettle. Someone in the next city is awake too.' });
   P.hosts.forEach((h, i) => stack(i < 3 ? M['old-a'] : M['old-b'], [-70, 0, 70][i % 3] + jit(7), (i % 2 ? 1 : -1) * (46 + jit(4)), 20 + jit(3), HAND_PORTS.length, { name: h.name, host: i, lit: h.ports.map(p => p === 'ack') }));
-  stack(M.edge, 30, 0, 30, 12, { name: 'THE GATE', text: 'THE GATE · LOGIN: It waits. You have no name to give it yet.' });
+  // (v22.19) the corporation's mat is a place to fight: plates to stand behind, low and tall, on squares of 15 from its corner
+  // (column, row, how many of each); a tall wall across the middle with two ways through, one of them the filter's
+  const cell = (c, q) => ({ dx: (c - 9.5) * 15, dy: (q - 7.5) * 15 * f });
+  for (const [c, q, nc, nq, tall] of [[3, 4, 1, 2], [3, 10, 1, 2], [6, 7, 1, 2], [7, 2, 1, 1], [7, 13, 1, 1], [10, 0, 1, 3, 1], [10, 5, 1, 7, 1], [10, 13, 1, 3, 1], [13, 4, 1, 1], [13, 11, 1, 1], [15, 7, 1, 2]]) {
+    const { dx, dy } = cell(c + (nc - 1) / 2, q + (nq - 1) / 2); stacks.push({ id: stacks.length, mat: 'edge', x: M.edge.x + dx, y: M.edge.y + dy, z: M.edge.z, w: nc * 15 - 2, d: nq * 15 - 2, n: tall ? 8 : 3, lit: null, own: 'corp', name: '', block: tall ? 2 : 1 });
+  }
+  const posts = [['w1', 'watcher', 13, 6], ['w2', 'watcher', 13, 9], ['f1', 'filter', 10, 12]].map(([id, kind, c, q]) => { const { dx, dy } = cell(c, q); return { id, kind, x: M.edge.x + dx, y: M.edge.y + dy }; });
+  stack(M.edge, 120, 0, 30, 12, { name: 'THE GATE', text: 'THE GATE · LOGIN: It waits. You have no name to give it yet.' });
   const watchers = ['old-a', 'old-b'].map((id, i) => ({ mat: id, x0: M[id].x - 92, x1: M[id].x + 92, y0: M[id].y, y1: M[id].y, z: M[id].z, t0: r() * 8 + i * 3 }));
-  return { spawn: { x: -24, y: 0, z: 0, a: 0 }, up: { x: -52, y: 36 * f, z: 0 }, mats, links, stacks, watchers };
+  return { spawn: { x: -24, y: 0, z: 0, a: 0 }, up: { x: -52, y: 36 * f, z: 0 }, mats, links, stacks, watchers, posts };
 }
 // the bundle's height a share t of the way along
 export const linkZ = (L, t) => L.az + (L.bz - L.az) * t - L.sag * Math.sin(Math.PI * t);
@@ -165,8 +200,15 @@ export function tickUnder(B, dt) {
 // what E does where you stand: 'up' at the way out, a stack, or null
 export function underAt(B) {
   if (Math.hypot(B.x - B.U.up.x, B.y - B.U.up.y) < 22) return 'up';
-  let b = null, bd = UNDER_REACH; for (const s of B.U.stacks) { const d = Math.max(0, Math.abs(B.x - s.x) - s.w / 2) + Math.max(0, Math.abs(B.y - s.y) - s.d / 2); if (d < 16 && d < bd) { bd = d; b = s; } }
+  let b = null, bd = UNDER_REACH; for (const s of B.U.stacks) { if (s.block) continue; const d = Math.max(0, Math.abs(B.x - s.x) - s.w / 2) + Math.max(0, Math.abs(B.y - s.y) - s.d / 2); if (d < 16 && d < bd) { bd = d; b = s; } }
   return b;
+}
+// (v22.19) the corporation's mat as a fight wants it: what stands at a point (combat.js: 0 open, 1 low, 2 tall, 3 a drop),
+// where the bundle comes in, and the grid's corner (its squares line up with the mat's)
+export function edgeSite(U) {
+  const m = U.mats.find(q => q.id === 'edge'), L = U.links.find(q => q.b === 'edge');
+  const solid = (x, y) => { if (Math.abs(x - m.x) > m.w / 2 || Math.abs(y - m.y) > m.h / 2) return 3; const s = U.stacks.find(q => q.mat === 'edge' && Math.abs(x - q.x) < q.w / 2 && Math.abs(y - q.y) < q.d / 2); return s ? s.block || 2 : 0; };
+  return { ox: m.x - 240, oy: m.y - 240, z: m.z, solid, gate: { x: L.bx, y: L.by }, back: { x: L.bx - (L.bx - L.ax) / L.len * 45, y: L.by - (L.by - L.ay) / L.len * 45 }, posts: U.posts };
 }
 export function goUnder(seed, opts) {
   const U = underlay(seed, opts), s = U.spawn;

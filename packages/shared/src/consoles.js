@@ -7,7 +7,7 @@
 // AFTER_TRIP says what follows). A new panel: a row here, a module in apps/client/src/panels, and its mission.
 import { createRelayPuzzle, relayCircuitComplete } from './relayPuzzle.js';
 import { continuityPuzzle, continuityCheck, loadPuzzle, loadCheck, inductionPuzzle, inductionCheck, shortPuzzle, shortCheck, splicePuzzle, spliceCheck, budgetPuzzle, budgetCheck, farSplicePuzzle, farSpliceCheck } from './lessons.js';
-import { handshakePuzzle, handshakeCheck } from './underlay.js';
+import { handshakePuzzle, handshakeCheck, keyPuzzle, keyCheck } from './underlay.js';
 import { addressPuzzle, addressCheck, routePuzzle, routeCheck, routeText, ipText, servicePuzzle, serviceCheck } from './systems.js';
 
 const say = (ok, why) => ok ? { ok: true } : { ok: false, why };
@@ -78,7 +78,16 @@ export const CONSOLES = {
         broad: 'TOO BROAD · Other traffic is copied too. They would see the load.'
       }[r.why]);
     } },
-  handshake: { near: 'under',   // (v22.18) [machine, port, sequence, acknowledgement]; the sim also asks that you stand at that machine
+  key: { near: 'under', at: seed => handshakePuzzle(seed).right,   // (v22.19) [login, word], at the machine the handshake opened
+    check(seed, a) {
+      const r = keyCheck(keyPuzzle(seed), a);
+      if (!r) return say(false, 'NO LOGIN · A name and a word: login NAME WORD.');
+      return say(r.ok, {
+        word: 'REFUSED · That word doesn\'t scramble to what the file has for that name. Try words here first: nobody hears that.',
+        closed: 'ACCOUNT CLOSED · The word is right, and nobody has used that name in years. Who else has the same scramble?'
+      }[r.why]);
+    } },
+  handshake: { near: 'under', at: (seed, a) => Array.isArray(a) ? a[0] : null,   // (v22.18) [machine, port, sequence, acknowledgement]; the sim also asks that you stand at that machine
     check(seed, a) {
       const r = handshakeCheck(handshakePuzzle(seed), a);
       if (!r) return say(false, 'NO CONNECTION · Knock on a port that answers first.');

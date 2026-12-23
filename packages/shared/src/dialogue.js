@@ -489,6 +489,38 @@ export const DIALOGUES = {
       s3: { who: 'hartley-radio', text: 'But that old machine you came through is from before all this. Machines like that keep copies of things, and nobody remembers to tell them to stop. Let me think about what it might still have.', next: 'h0' },
       h0: { who: 'harold-radio', text: 'I\'ve known Hartley eleven years and never heard them talk about it this long. You did that. Get some rest, {callsign}.' }
     }
+  },
+  // (v22.19) lesson 4.2
+  'hartley-call-copy': {
+    start: 's0', radio: true,
+    nodes: {
+      s0: { who: 'hartley-radio', text: 'I have it. That machine you opened used to check people in at the door, before there was a gate. To do that it kept a copy of the login file. Nobody ever told it to stop.', next: 's1' },
+      s1: {
+        who: 'hartley-radio', text: 'Names, and passwords. The passwords are scrambled, and you can\'t turn a scramble back into the word. That\'s the point of it.',
+        choices: [
+          { t: 'Then what use is it?', next: 's2' },
+          { t: 'Can we guess?', next: 's2' }
+        ]
+      },
+      s2: { who: 'hartley-radio', text: 'You can go forwards. Take a word, scramble it, and see if the file has the same thing. On your own copy nobody hears you guess. At the gate they hear every one.', next: 's3' },
+      s3: { who: 'hartley-radio', text: 'And the same word always comes out the same. So if two people picked the same one, you\'ll see it. Unless somebody put salt in: a few odd letters mixed in first, different for everyone. Then nothing matches anything.', next: 's4' },
+      s4: { who: 'hartley-radio', text: 'They started salting after I left. Look for the ones from before. And mind which accounts are still open.' }
+    }
+  },
+  'hartley-call-past': {
+    start: 's0', radio: true,
+    nodes: {
+      s0: { who: 'hartley-radio', text: 'It let you in. On a name somebody forgot, with a word somebody used twice. It\'s always something like that.', next: 's1' },
+      s1: {
+        who: 'hartley-radio', text: 'I got as far as that gate, once. From the inside. I was meant to go the other way, down the last route, and look at what they were building there.',
+        choices: [
+          { t: 'And you didn\'t?', next: 's2' },
+          { t: 'ANNEX.', next: 's2' }
+        ]
+      },
+      s2: { who: 'hartley-radio', text: 'It didn\'t have a name then. I stood there and I could hear it. It was already running. I handed in my badge the same day.', next: 's3' },
+      s3: { who: 'shannon-radio', text: 'The login you have is nobody\'s in particular. It can open the door and read the notices. If we want ANNEX to tell us anything, you\'ll need to be somebody. Give us some time.' }
+    }
   }
 };
 

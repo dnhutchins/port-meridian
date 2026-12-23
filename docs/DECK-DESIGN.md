@@ -91,3 +91,12 @@ v22.18 is the largest: a new space, on every kind of control.
 - **Going under again** is free at any time once you own the deck.
 - **The strands** are one buffer on the GPU, and the shader moves the pulses too, so nothing about them is made per frame. The mats' plates, the machines, the watchers and you are ordinary shapes.
 - **Not done:** Hartley doesn't stand in the exchange's back room while you are under; they wait outside and then speak on the commlink.
+
+## As built: v22.19
+
+- **The order:** a call (`key`), the login file at the machine the handshake opened (`crack`), the fight at the gate (`gate-fight`), a call outside (`gate-open`), and lesson 4.3's open stub (`root`).
+- **The puzzle:** seven logins and eight words. Two logins share a scramble, one of them closed. A third, closed, opens to another word. Two are salted and two more open to no word on the list. The words are tried on the player's own copy, which is the lesson's point: guessing there is free, at the gate it is heard. The scramble is a toy, made for the panel.
+- **The corporation's mat** grew to 20 by 16 squares and holds low and tall plates. A tall wall crosses the middle with two ways through, and the filter stands in the narrow one. The watchers wait behind the wall.
+- **The rules:** a fourth kind of square, a drop. The programs are the tools under other names, with the same numbers. The watcher has 7 health and hits for 2 to 4 within 10 squares. The filter is the watch camera turned round: it covers its friends instead of marking you.
+- **How hard:** a simple bot wins 64% over 60 spaces, 12 fights each. Lesson 3.3's figure was 0 to 45% with its own bot.
+- **Changed from the design:** in a fight the trace and your health are the same thing, so a hit doesn't also raise a second number.
