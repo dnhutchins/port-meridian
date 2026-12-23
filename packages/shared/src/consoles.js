@@ -7,7 +7,7 @@
 // AFTER_TRIP says what follows). A new panel: a row here, a module in apps/client/src/panels, and its mission.
 import { createRelayPuzzle, relayCircuitComplete } from './relayPuzzle.js';
 import { continuityPuzzle, continuityCheck, loadPuzzle, loadCheck, inductionPuzzle, inductionCheck, shortPuzzle, shortCheck, splicePuzzle, spliceCheck, budgetPuzzle, budgetCheck, farSplicePuzzle, farSpliceCheck } from './lessons.js';
-import { handshakePuzzle, handshakeCheck, keyPuzzle, keyCheck } from './underlay.js';
+import { handshakePuzzle, handshakeCheck, keyPuzzle, keyCheck, rootPuzzle, rootCheck, HOST_ANNEX } from './underlay.js';
 import { addressPuzzle, addressCheck, routePuzzle, routeCheck, routeText, ipText, servicePuzzle, serviceCheck } from './systems.js';
 
 const say = (ok, why) => ok ? { ok: true } : { ok: false, why };
@@ -76,6 +76,15 @@ export const CONSOLES = {
         miss: 'NO MATCH · Nothing on its way to ANNEX\'s relay fits that rule.',
         narrow: 'HALF OF IT · One collector is copied and the other isn\'t. Two machines are sending.',
         broad: 'TOO BROAD · Other traffic is copied too. They would see the load.'
+      }[r.why]);
+    } },
+  root: { near: 'under', at: () => HOST_ANNEX,   // (v22.20) [the three jobs to change, in order]
+    check(seed, a) {
+      const r = rootCheck(rootPuzzle(seed), a);
+      if (!r) return say(false, 'NOTHING CHANGED · Three jobs, in order: climb JOB JOB JOB.');
+      return say(r.ok, {
+        may: `DENIED AT STEP ${r.step} · You are ${r.who} there, and ${r.who} may not change ${r.file}. Look at who may.`,
+        low: `NOT THE TOP · All three worked, and you end up as ${r.who}. Work back from a job that runs as root.`
       }[r.why]);
     } },
   key: { near: 'under', at: seed => handshakePuzzle(seed).right,   // (v22.19) [login, word], at the machine the handshake opened

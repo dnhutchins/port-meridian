@@ -3536,6 +3536,19 @@ function drawModel(b,c,night,near){
       for(let v=-w/2+30;v<w/2-20;v+=24)worldBox({x:X(-88),y:Y(v)},0,14,3,groundZ(X(-88),Y(v)),groundZ(X(-88),Y(v))+10,'#9aa3a8','#5a6266');   // fare gates, between the machines and the escalators
     }
     return;}
+  if(m==='annex'){   // (v22.20) ANNEX's hall: ribbed steel and no windows, a line of light along its top that is on by day too, one door
+    matLevel=4;worldBox(C,0,w,h,base-2,top,b.color,shade(b.color,.7),T.metal,64/40);matLevel=0;
+    worldBox(C,0,w+4,h+4,top-6,top+4,shade(b.color,.6));worldBox(C,0,w+3,h+3,base-2,base+7,'#3a3f44');
+    const near2=Math.hypot(C.x-c.x,C.y-c.y)<2600;
+    for(const s of[0,1,2,3]){const sd=bSide(b,s);if(!sd.facing(c))continue;
+      emitLevel=night?235:150;sidePanel(sd,24,sd.len-24,top-15,top-12,'#dfe8ff',1.2);emitLevel=0;
+      if(near2)for(let u=60;u<sd.len-20;u+=60)sidePanel(sd,u-2.4,u+2.4,base+7,top-18,shade(b.color,.82),1.1);
+      if(s!==b.front)continue;const u=sd.len/2;
+      sidePanel(sd,u-13,u+13,base-2,base+33,'#2b2f33',2);sidePanel(sd,u-10,u+10,base,base+29,'#8b949b',2.6);sidePanel(sd,u-.4,u+.4,base,base+29,'#3a3f44',3);
+      emitLevel=night?255:170;sidePanel(sd,u-10,u+10,base+30.4,base+32,'#eef3ff',2.8);emitLevel=0;
+    }
+    return;
+  }
   if(m==='shed'||m==='garage'||m==='kennelHouse'){
     worldBox(C,0,w,h,base,top,b.color,null,m==='shed'?T.bark:null,64/30);
     pitchedRoof(b,{ridgeH:Math.min(w,h)*.36,roofCol:m==='shed'?'#4a4f55':ROOF_COLS[Math.floor(hash3(b.id,2,71)*ROOF_COLS.length)]},c);
@@ -5149,7 +5162,7 @@ function drawBuildingAt(b, c, lit, tNow, meshed) {
   }
   // models and then houses become blocks over the last sixth of their range
   if (b.model === 'stack' || b.model === 'flare') STACK_SRC(b, x, y);   // its smoke or flame, whichever way it's drawn
-  const swap = INDUSTRY_MODELS.has(b.model) ? 4000 : b.model && b.model !== 'church' && b.model !== 'steeple' ? 1000 : b.house ? 3200 : 0;
+  const swap = b.model === 'annex' ? 1e9 : INDUSTRY_MODELS.has(b.model) ? 4000 : b.model && b.model !== 'church' && b.model !== 'steeple' ? 1000 : b.house ? 3200 : 0;
   const kd = swap ? near * (1 - smooth01((d - swap * .84) / (swap * .16))) : near, top = town || !bigFar ? near : uf;
   if (doorOpen(0, kd)) draw(b, c, lit, d2 < 1500 * 1500);
   if ((swap || !town) && doorOpen(kd, top)) drawFarBlock(b);

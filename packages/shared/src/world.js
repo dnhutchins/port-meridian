@@ -1029,6 +1029,34 @@ export function windFarmsNear(box,pad=0){
   return out;
 }
 export {TURBINE};
+// (v22.20, generator 40) ANNEX: one place in each world, 3.5 to 7.5 km from Port Meridian, in a countryside chunk with no road,
+// town, water, rail or turbine near it. The chunks of that ring are taken flattest first (the bare land, before any road), and
+// the first that is clear is it, so the ground is left as it is. Worked out from the seed alone; the chunk builds it (placeAnnex).
+let ANNEX=undefined;
+export const ANNEX_F=2200,ANNEX_D=1600;   // its fence: along the front, and deep
+export function annexSite(){return ANNEX!==undefined?ANNEX:runGen(annexGen());}
+function* annexGen(){   // (its slow part, the rail plan of each place it looks at, in steps: a chunk of the ring asks while you play)
+  if(ANNEX!==undefined)return ANNEX;
+  const seed=WORLD_SEED;
+  const C=[],R=ANNEX_F/2+100;
+  for(let i=-20;i<20;i++)for(let j=-20;j<20;j++){
+    const x=(i+.5)*CHUNK,y=(j+.5)*CHUNK,d=Math.hypot(x,y);if(d<35000||d>75000)continue;
+    let lo=Infinity,hi=-Infinity;for(let u=-R;u<=R;u+=R/3)for(let v=-R;v<=R;v+=R/3){const z=rawTerrain(x+u,y+v);if(z<lo)lo=z;if(z>hi)hi=z;}
+    C.push({x,y,i,j,relief:hi-lo});
+  }
+  C.sort((a,b)=>a.relief-b.relief||a.i-b.i||a.j-b.j);
+  for(const c of C){
+    const B={x:c.x-R,y:c.y-R,w:2*R,h:2*R},near=pts=>pts.some(p=>inRect(p.x,p.y,B,1000));
+    if(settlementsNear(B,1500).length)continue;
+    yield;yield* waterPrefetch(B);if(seed!==WORLD_SEED)return null;
+    if(windFarmsNear(B,600).length)continue;
+    let wet=false;for(let u=-R;u<=R&&!wet;u+=R/2)for(let v=-R;v<=R&&!wet;v+=R/2)wet=!!waterAt(c.x+u,c.y+v,200);
+    if(wet||highwaysNear(B,1000).some(H=>near(H.pts))||railLinesNear(B,600).some(L=>near(L.pts)))continue;
+    const front=frontFrom(c.x,c.y),S=site(siteRect(c.x,c.y,front,ANNEX_F,ANNEX_D),front),g=S.pt(ANNEX_F/2,-60),d=S.pt(ANNEX_F/2,500);   // it faces the city
+    return ANNEX={x:c.x,y:c.y,i:c.i,j:c.j,front,box:siteRect(c.x,c.y,front,ANNEX_F,ANNEX_D),gate:{x:g.x,y:g.y},door:{x:d.x,y:d.y},relief:c.relief};
+  }
+  return ANNEX=null;
+}
 // ===========================================================================
 // RAIL: high-speed lines between the metros.
 // Every metro has a station: an elevated platform in the strip between its downtown grid and its
@@ -3463,6 +3491,20 @@ function placeTurbines(B){
     const R0=TURBINE.base;fillBuilding({x:t.x-R0/2,y:t.y-R0/2,w:R0,h:R0},{model:'turbine',H:TURBINE.hub+16,color:'#e9ebe8',levels:1,shop:false,noProps:true,yaw:F.wind,ph:t.ph,turbine:true});
   }
 }
+// ANNEX in its chunk: a long hall without windows, cooling stacks behind it, tanks and switchgear at its sides, a fence round it
+// all. Nobody parks there and nobody has put up a sign. Its own stream of numbers, so the rest of the chunk draws as before.
+function* placeAnnex(B){
+  if(Math.hypot(B.x+CHUNK/2,B.y+CHUNK/2)>75000||Math.hypot(B.x+CHUNK/2,B.y+CHUNK/2)<35000)return;
+  const A=yield* annexGen();if(!A||A.i*CHUNK!==B.x||A.j*CHUNK!==B.y)return;
+  const S=site(A.box,A.front),api=parcelApi(rngFactory(seedOf(UNIT.num,0xa22e)),'country'),put=(u,v,w,h,o)=>{const b=api.building(S.rect(u,v,w,h),{front:A.front,shop:false,noProps:true,levels:1,annex:true,...o});b.litRatio=0;return b;};
+  api.lot(A.box,'depot',{fence:'chain',gate:S.side.front,access:true,annex:true});
+  put(500,500,1200,600,{model:'annex',kind:'warehouse',H:190,color:'#6d757c',annexHall:true});
+  for(let i=0;i<4;i++)put(590+i*280,1230,180,180,{model:'stack',H:330,color:'#8d9296',smoke:true});
+  for(let i=0;i<2;i++)for(let k=0;k<3;k++)put(110+i*170,520+k*190,140,140,{model:'tank',H:96,color:'#aab0b2'});
+  for(let i=0;i<2;i++)for(let k=0;k<8;k++)put(1840+i*140,520+k*74,96,42,{model:'container',H:44,color:'#59646b',cols:['#59646b'],alongU:true});
+  for(const[u,v,dx,dv]of[[120,60,0,1],[700,60,0,1],[1500,60,0,1],[2080,60,0,1],[560,440,0,-1],[780,440,0,-1],[1000,440,0,-1],[1200,440,0,-1],[1420,440,0,-1],[1640,440,0,-1],[60,800,1,0],[2140,800,-1,0],[450,1150,0,1],[800,1165,0,1],[1100,1165,0,1],[1400,1165,0,1],[1750,1150,0,1],[60,300,1,0],[2140,300,-1,0],[60,1300,1,0],[2140,1300,-1,0],[300,1540,0,-1],[1100,1540,0,-1],[1900,1540,0,-1]]){
+    const p=S.pt(u,v),q=S.pt(u+dx,v+dv);addLotLamp(p.x,p.y,q.x-p.x,q.y-p.y);}
+}
 // utility poles along the lanes and country routes (and some highways) standing in a chunk, wires
 // strung pole to pole (see polesOf)
 function placePoles(B){
@@ -3494,6 +3536,7 @@ function* genChunk(u){
   // keep 11 m off (their verges are mown); a farm on another road may back onto one
   const ists=interstatesNear(B,800),istFree=(x,y,pad)=>!ists.length||!nearRoadLine(ists,x,y,IST.half+pad);
   const farmFree=R=>istFree(R.x+R.w/2,R.y+R.h/2,260+Math.max(R.w,R.h)/2)&&!railBlocked(R.x,R.y,R.w,R.h)&&!xOutside(R.x,R.y,R.w,R.h)&&!inTown(R.x+R.w/2,R.y+R.h/2,Math.max(R.w,R.h)/2+40)&&!wetR(R,30)&&!overlapsBuilding(R.x,R.y,R.w,R.h,16)&&rectClearOfRoads(R.x,R.y,R.w,R.h,22)&&!LOTS.some(l=>rectsOverlap(l,R,14));
+  yield* placeAnnex(B);   // (v22.20) before anything else takes the ground
   // hamlets where a country lane tees into a highway (a little under half of them): a few houses
   // along both roads near the corner, and perhaps a chapel, a gas station or a diner on it
   for(const L of lanesNear(B,0))L.ends.forEach((T,e)=>{
@@ -3863,7 +3906,7 @@ export function buildWorld(seed,options={}){
   for(const m of[SETTLE,HWAYS,terrainHeightCache,hwCells,LAKES,RIVERS,RIVER_CELLS,TOWN_FP,METROS,REGION_HUB,LANE_SK,WINDS,STATIONS,RAILNB,RAILLINES,RAILPATHS,railCells,STNGEOM,STNCELLS,ISTN,ISTS,ISTD])m.clear();
   for(const a of[buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,PROPS,SIGNALS,parks,RUNWAYS,LANES,vehicles,peds])a.length=0;
   for(const m of[roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,FGRID,fenceByKey,surfCache,vehicleById,propById,rampById,raceById,signalById])m.clear();
-  roadGraph=null;nextVehicleId=1;Object.assign(SPAWN,{x:0,y:0,a:0,pk:-1});INTERIORS.clear();RELAY=undefined;EXCHANGE=undefined;FAREX=null;
+  roadGraph=null;nextVehicleId=1;Object.assign(SPAWN,{x:0,y:0,a:0,pk:-1});INTERIORS.clear();RELAY=undefined;EXCHANGE=undefined;FAREX=null;ANNEX=undefined;
   const S0=settlement(0,0),u={key:S0.key,num:S0.num,box:S0.box,S:S0,spawn:true,spawnPin:!!options.pinSpawn,kind:'settlement',state:'pending'};
   units.set(u.key,u);
   while(u.state!=='ready')stepUnit(u);
@@ -3960,7 +4003,7 @@ function entranceBlocked(b,x,y,r,z,margin){
 // half-built frames, parking decks and the mechanics' workshops, which have their own doors).
 const NO_INSIDE=new Set(['tank','silo','gsilo','stack','flare','turbine','headhouse','steeple','column','sphere','island','container','frame','pier','stationHall']);
 export function interiorKindOf(b){
-  if(!b||b.deck||b.station||b.mech||b.kind==='garage'||b.kind==='pier'||NO_INSIDE.has(b.model)||b.w<24||b.h<24)return null;
+  if(!b||b.annex||b.deck||b.station||b.mech||b.kind==='garage'||b.kind==='pier'||NO_INSIDE.has(b.model)||b.w<24||b.h<24)return null;
   if(b._ik!==undefined)return b._ik;
   const m=b.model,k=b.kind;let ik;
   if(b.house||m==='mobile')ik='house';

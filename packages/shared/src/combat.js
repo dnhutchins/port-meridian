@@ -30,6 +30,8 @@ export const TOOLS = {
   rifle: { label: 'SHOCK RIFLE', range: 12, base: 70, dmg: [2, 3], charge: 0 },
   stick: { label: 'STUN BATON', melee: true, base: 85, dmg: [3, 3], charge: 0 },
   gaze: { label: 'GAZE', range: 10, base: 75, dmg: [2, 4], charge: 0 },   // (v22.19) a watcher's, in the Underlay
+  order: { label: 'ORDER', range: 9, base: 65, dmg: [1, 3], charge: 0 },   // (v22.20) the warden's
+  grip: { label: 'GRIP', melee: true, base: 85, dmg: [4, 4], charge: 0 },
   zap: { label: 'ZAPPER', range: 7, base: 70, dmg: [2, 2], charge: 0 }
 };
 export const KINDS = {
@@ -43,7 +45,9 @@ export const KINDS = {
   // (v22.19) in the Underlay: a watcher hovers and looks; a filter stands in a way and drops part of what comes at its
   // friends within `shield[0]` squares (shield[1] percent off a shot)
   watcher: { hp: 7, init: 7, sight: 12, fly: true, tools: ['gaze'] },
-  filter: { hp: 6, init: 0, sight: 4, still: true, tools: [], shield: [4, 25] }
+  filter: { hp: 6, init: 0, sight: 4, still: true, tools: [], shield: [4, 25] },
+  // (v22.20) at ANNEX: the warden. While one of its `eyes` is up it keeps its post and a hit does half to it (never less than 1); then it comes for you
+  warden: { hp: 8, init: 5, sight: 13, tools: ['order', 'grip'], eyes: 'watcher' }
 };
 export const CHARGE_MAX = 100;
 
@@ -177,6 +181,9 @@ export function markOn(F, t) {
   let m = 0; for (const o of F.fighters) { const k = KINDS[o.kind].mark; if (k && !o.down && o.side !== t.side && canSee(F, o, t.cx, t.cy)) m = Math.max(m, k); }
   return m;
 }
+// (v22.20) what a hit does to this fighter: half while its eyes are open
+export const wardedBy = (F, t) => !!KINDS[t.kind].eyes && F.fighters.some(o => o !== t && !o.down && o.side === t.side && o.kind === KINDS[t.kind].eyes);
+const taken = (F, t, dmg) => wardedBy(F, t) ? Math.max(1, dmg >> 1) : dmg;
 // (v22.19) is this fighter behind a friend's filter? What it takes off a shot, or 0
 export function shieldOn(F, t) {
   let m = 0; for (const o of F.fighters) { const S = KINDS[o.kind].shield; if (S && o !== t && !o.down && o.side === t.side && dist(o.cx, o.cy, t.cx, t.cy) <= S[0]) m = Math.max(m, S[1]); }
@@ -284,7 +291,7 @@ function doAct(F, f, a) {
     f.charge -= T.charge; f.ap = 0;
     const hits = [];
     for (const t of living(F)) if (t.side !== f.side && dist(f.cx, f.cy, t.cx, t.cy) <= T.radius) {
-      const dmg = KINDS[t.kind].fly || KINDS[t.kind].still ? T.dmgDrone : T.dmgGuard; t.hp = Math.max(0, t.hp - dmg); hits.push({ id: t.id, dmg });
+      const dmg = KINDS[t.kind].fly || KINDS[t.kind].still ? T.dmgDrone : taken(F, t, T.dmgGuard); t.hp = Math.max(0, t.hp - dmg); hits.push({ id: t.id, dmg });
     }
     say(F, { k: 'pulse', id: f.id, hits });
     for (const h of hits) { const t = fighter(F, h.id); if (t.hp <= 0 && !t.down) { t.down = true; say(F, { k: 'down', id: t.id }); } }
@@ -313,7 +320,7 @@ function doAct(F, f, a) {
   return { ok: false, why: 'Unknown action.' };
 }
 function shoot(F, f, t, tool, ch, over) {
-  const T = TOOLS[tool], hit = roll(F) * 100 < ch, dmg = hit ? die(F, T.dmg[0], T.dmg[1]) : 0;
+  const T = TOOLS[tool], hit = roll(F) * 100 < ch, dmg = hit ? taken(F, t, die(F, T.dmg[0], T.dmg[1])) : 0;
   if (hit) t.hp = Math.max(0, t.hp - dmg);
   say(F, { k: 'shot', id: f.id, at: t.id, tool, hit, dmg, chance: Math.round(ch), over });
   if (t.hp <= 0 && !t.down) { t.down = true; t.over = false; say(F, { k: 'down', id: t.id }); }
@@ -351,7 +358,7 @@ export function foePlan(F) {
   // a jammer outside its field spends its first action closing in (its field is worth more than a zap)
   const closing = K.jam && known && f.ap >= AP && dist(f.cx, f.cy, known.cx, known.cy) > K.jam;
   if (!closing && chNow >= (f.ap >= AP ? (K.fly || coverNow ? 45 : 70) : 20)) return { k: 'attack', target: P.id, tool: gun };
-  if (!known) return { k: 'end' };
+  if (!known || wardedBy(F, f)) return { k: 'end' };   // (v22.20) a warden stays where it is while its eyes are open
   // a square to move to, this action point's reach: cover from where you are (or were), a shot at you, not too far off
   const R = reach(F, f, MOVE), best = { s: -Infinity, cx: f.cx, cy: f.cy };
   const kp = { ...P, cx: known.cx, cy: known.cy };
@@ -380,7 +387,7 @@ export function fightView(F) {
     ox: F.ox, oy: F.oy, z: F.z, n: N, cell: CELL, round: F.round, result: F.result,
     order: F.order.filter(id => { const f = fighter(F, id); return f && !f.down && show(f); }),
     turn: cur && show(cur) ? cur.id : (cur ? '?' : null),
-    fighters: F.fighters.filter(show).map(f => ({ id: f.id, side: f.side, kind: f.kind, cx: f.cx, cy: f.cy, hp: f.hp, max: f.max, ap: f.ap, over: f.over, down: f.down, face: +f.face.toFixed(2), charge: f.side === 'player' ? f.charge : undefined, tools: f.side === 'player' ? f.tools.slice() : undefined, stun: f.stun ? 1 : 0 })),
+    fighters: F.fighters.filter(show).map(f => ({ id: f.id, side: f.side, kind: f.kind, cx: f.cx, cy: f.cy, hp: f.hp, max: f.max, ap: f.ap, over: f.over, down: f.down, face: +f.face.toFixed(2), charge: f.side === 'player' ? f.charge : undefined, tools: f.side === 'player' ? f.tools.slice() : undefined, stun: f.stun ? 1 : 0, ...(wardedBy(F, f) ? { ward: 1 } : {}) })),
     vis: vis.join(''), seen: F.seen.join(''), traps: F.traps.map(q => ({ cx: q.cx, cy: q.cy })),
     log: F.log.filter(e => logShown(F, e, vis)).slice(-12)
   };

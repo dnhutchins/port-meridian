@@ -502,7 +502,16 @@ export function farSites(build = false) {
   const p = personAt(b), farex = { ...p, address: addressOf(p.x, p.y), meet: p };
   return (FAR = { seed, farex, farx: farxSite(b, N.gate) });
 }
-export function siteOf(key) { return key === 'fargate' ? farGate() : FAR_KEYS.has(key) ? (farSites() || {})[key] || null : lessonSites()[key] || null; }
+// (v22.20) ANNEX as its own records place it: how far from the city and which way, and the name of the land it stands on.
+// The sim asks only once it is found.
+let ANX = null;
+const COMPASS = ['EAST', 'SOUTH-EAST', 'SOUTH', 'SOUTH-WEST', 'WEST', 'NORTH-WEST', 'NORTH', 'NORTH-EAST'];   // (up the map is north, and y runs down it)
+export function annexPlace() {
+  const seed = W.worldSeed(); if (ANX && ANX.seed === seed) return ANX;
+  const A = W.annexSite(); if (!A) return null;
+  return (ANX = { seed, x: Math.round(A.gate.x), y: Math.round(A.gate.y), door: A.door, km: Math.round(Math.hypot(A.x, A.y) / 1000) / 10, dir: COMPASS[(Math.round(Math.atan2(A.y, A.x) / (Math.PI / 4)) + 8) % 8], land: titleCase(W.regionName(A.x, A.y)) });
+}
+export function siteOf(key) { return key === 'annex' ? annexPlace() : key === 'fargate' ? farGate() : FAR_KEYS.has(key) ? (farSites() || {})[key] || null : lessonSites()[key] || null; }
 // The operator has closed the street in front of the exchange: barriers across the road at both ends of a 38 m block
 // and along the far pavement, the exchange's own front for the fourth side; the gate is in the barrier nearer the
 // road from Port Meridian. Its vans and barriers are the cover. (A door is 1.5 to 2 m from the kerb downtown: a

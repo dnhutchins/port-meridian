@@ -150,7 +150,7 @@ function drawCombat(c, night) {
   for (const F of cb.fx) {
     if (F.k === 'ring') { const r = F.small ? 4 + F.t / .8 * 14 : 8 + F.t / .8 * TOOL_PULSE_R * CB_CELL, g = groundZ(F.at.x, F.at.y) + 8, pts = []; for (let i = 0; i < 24; i++) { const b = i / 24 * Math.PI * 2; pts.push({ x: F.at.x + Math.cos(b) * r, y: F.at.y + Math.sin(b) * r, z: g }); } game.emitLevel = 255; fp(pts, `rgba(120,240,255,${(.45 * (1 - F.t / .8)).toFixed(3)})`); game.emitLevel = 0; continue; }
     if (F.k !== 'bolt') continue;
-    const melee = F.tool === 'baton' || F.tool === 'stick', a = F.from, b = F.to, ga = groundZ(a.x, a.y) + (game.FLYERS.has(F.kind) || F.kind === 'watcher' ? 19 : 12), gb = groundZ(b.x, b.y) + 11;
+    const melee = F.tool === 'baton' || F.tool === 'stick' || F.tool === 'grip', a = F.from, b = F.to, ga = groundZ(a.x, a.y) + (game.FLYERS.has(F.kind) || F.kind === 'watcher' ? 19 : 12), gb = groundZ(b.x, b.y) + 11;
     const mx = F.hit ? 0 : (hash2(F.seed, 1) - .5) * 30, my = F.hit ? 0 : (hash2(F.seed, 2) - .5) * 30;
     const col = F.side === 'player' ? '#7ff6ff' : '#ffb35a', N2 = melee ? 2 : 9, pts = [];
     for (let i = 0; i <= N2; i++) { const t = i / N2, j = i && i < N2 ? (hash2(F.seed + Math.floor(F.t * 30), i) - .5) * 3.5 : 0; pts.push({ x: a.x + (b.x + mx - a.x) * t + j, y: a.y + (b.y + my - a.y) * t - j, z: ga + (gb - ga) * t + j * .6 }); }
@@ -162,7 +162,7 @@ function drawCombat(c, night) {
   if (!V.under) { const cz = z0 + 30, cx = V.ox + n * CB_CELL / 2, cy = V.oy + n * CB_CELL / 2;
     W.buildingsNear(cx, cy, n * CB_CELL, b => { if (b.top <= cz + 1 || b.hollow) return; if (b.x > V.ox + n * CB_CELL || b.x + b.w < V.ox || b.y > V.oy + n * CB_CELL || b.y + b.h < V.oy) return; fp([{ x: b.x, y: b.y, z: cz }, { x: b.x + b.w, y: b.y, z: cz }, { x: b.x + b.w, y: b.y + b.h, z: cz }, { x: b.x, y: b.y + b.h, z: cz }], '#0b0d10'); }); }
 }
-const V_DEAD = { watcher: 'BLIND', filter: 'OPEN' };
+const V_DEAD = { watcher: 'BLIND', filter: 'OPEN', warden: 'DOWN' };
 const CB_MOVE = 6, TOOL_PULSE_R = 3.2;
 const hash2 = (a, b) => { let h = Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 // floating words and your chance, on the 2D layer over the picture
@@ -175,7 +175,7 @@ function drawCombatLabels() {
   if (P && foe) {
     const S = cbPseudo(), ch = hitChance(S, P, foe, cb.tool), cov = coverAgainst(S, foe, P.cx, P.cy), q0 = cbCentre(foe.cx, foe.cy), q = project(q0.x, q0.y, groundZ(q0.x, q0.y) + 34, game.activeCamera);
     const jam = cb.tool === 'arc' && V.opts && V.opts.jammed;
-    if (q) { const txt = ch ? `${ch}% · ${toolName(cb.tool)}${cb.tool === 'arc' && shieldOn(S, foe) ? ' · BEHIND THE FILTER' : ''}${cov ? cov === 2 ? ' · FULL COVER' : ' · HALF COVER' : ''}` : jam ? 'JAMMED · ARC CASTER (get out of its field, or use the baton)' : `NO SHOT · ${toolName(cb.tool)}${cb.tool === 'baton' ? ' (get next to it)' : cb.tool === 'coil' ? ' (it goes on the ground)' : ''}`;
+    if (q) { const txt = ch ? `${ch}% · ${toolName(cb.tool)}${cb.tool === 'arc' && shieldOn(S, foe) ? ' · BEHIND THE FILTER' : ''}${foe.ward ? ' · HALF HARM WHILE ITS WATCHERS SEE' : ''}${cov ? cov === 2 ? ' · FULL COVER' : ' · HALF COVER' : ''}` : jam ? 'JAMMED · ARC CASTER (get out of its field, or use the baton)' : `NO SHOT · ${toolName(cb.tool)}${cb.tool === 'baton' ? ' (get next to it)' : cb.tool === 'coil' ? ' (it goes on the ground)' : ''}`;
       const w = ctx.measureText(txt).width + 16; ctx.fillStyle = 'rgba(8,10,16,.82)'; ctx.fillRect(q.x - w / 2, q.y - 14, w, 22); ctx.fillStyle = ch ? '#ffd36b' : '#9fb2c8'; ctx.fillText(txt, q.x, q.y + 2); }
   }
   // (v22.2) the coil's tip on the square it would go on
@@ -197,7 +197,7 @@ function cbCoilOk(P, cx, cy) {
 const PROGRAM_NAME = { arc: 'SPIKE', baton: 'CUT', pulse: 'FLOOD', coil: 'DECOY' };   // (v22.19) the deck's
 const CB_TOOL_NAME = { arc: 'ARC CASTER', baton: 'BATON', pulse: 'PULSE', coil: 'COIL' };
 // the HUD: the round's order along the top, your health, charge and action points, the tools, what to do
-const CB_KIND_GLYPH = { player: '◆', guard: 'G', drone: 'D', jammer: 'J', camera: 'C', watcher: 'W', filter: 'F' };
+const CB_KIND_GLYPH = { player: '◆', guard: 'G', drone: 'D', jammer: 'J', camera: 'C', watcher: 'W', filter: 'F', warden: '▲' };
 let cbHudKey = '';
 function updateCombatHUD() {
   const V = cb.view, P = cbMe(); if (!V || !P) return;
