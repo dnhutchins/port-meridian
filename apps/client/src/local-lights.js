@@ -8,7 +8,9 @@ export const LL_MAX = 64, LG_N = 30, LG_CELL = 80, LL_PER = 4;
 
 // A light: {x, y, z} in the world, reach (where it ends), r, g, b (colour times strength), fall (the
 // distance over which it falls to a fifth, roughly), and for a cone {dx, dy, dz} its direction and cos
-// its edge's cosine. cam: {x, y, z}. Returns what gl-renderer's setLights takes, or null for none.
+// its edge's cosine. (v23.4) A cone with `pair` is two lamps, that far to each side of x, y: a vehicle's headlights. They are one
+// light here, so that traffic doesn't take the street lamps' places in a cell; the shader shines it from both. The distance is
+// sent as the direction's length less one. cam: {x, y, z}. Returns what gl-renderer's setLights takes, or null for none.
 export function buildLights(list, cam, out, at = cam) {   // at: where the grid is centred (inside a building, the room, not the far-off camera)
   const half = LG_N * LG_CELL / 2, ox = Math.floor((at.x - half) / LG_CELL) * LG_CELL, oy = Math.floor((at.y - half) / LG_CELL) * LG_CELL;
   const X1 = ox + LG_N * LG_CELL, Y1 = oy + LG_N * LG_CELL;
@@ -26,8 +28,8 @@ export function buildLights(list, cam, out, at = cam) {   // at: where the grid 
   const o = out || { ll: new Float32Array(LL_MAX * 12), grid: new Uint8Array(LG_N * LG_N * 4) };
   o.ll.fill(0); o.grid.fill(0);
   near.forEach(({ L }, i) => {
-    const c = L.cone, q = i * 12;
-    o.ll.set([L.x - cam.x, L.y - cam.y, L.z - cam.z, L.reach, L.r, L.g, L.b, L.fall, c ? c.dx : 0, c ? c.dy : 0, c ? c.dz : 0, c ? c.cos : -2], q);
+    const c = L.cone, q = i * 12, m = c ? 1 + (c.pair || 0) : 0;
+    o.ll.set([L.x - cam.x, L.y - cam.y, L.z - cam.z, L.reach, L.r, L.g, L.b, L.fall, c ? c.dx * m : 0, c ? c.dy * m : 0, c ? c.dz * m : 0, c ? c.cos : -2], q);
   });
   // each cell: the lights whose reach meets it, the strongest there first (nearest against reach)
   const pick = [];

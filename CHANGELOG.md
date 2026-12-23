@@ -1,5 +1,20 @@
 # Changelog
 
+## v23.4 — Headlights
+
+- **Two beams a vehicle.** Each headlamp lights the road, walls and cars in front of it. Before, there was one beam from the middle of the bumper. Near the car you see two pools of light; further out they run together.
+- **From where the lamps are:** each kind's beams start at its own lamps, so a bus's and a truck's are wider apart and higher than a car's. They were all at one height before.
+- **The glow on the road under far-off cars** is two as well.
+- **Street lamps keep their light in traffic:** a vehicle still counts as one of the four lights a patch of ground can have.
+- Generator 40 is unchanged.
+- **Checked:**
+  - Before-and-after pictures at night: a car, a bus and a truck on a road, against a wall, from above and in traffic.
+  - Frame time with eight cars close by on the Intel HD 4600: 80 ms against 79 ms, within the noise.
+  - The 56 camera shots, which keep cars out of the way: all the night shots are within 0.1% of v23.3's. Three daytime ones of kerbs were over (0.45% at most) in two full runs, and one in fog in the first; run again beside another browser, the daytime set matched v23.3 exactly.
+  - Lint clean. 152 client tests pass, one of them new: it measures the lamps in the models. The smoke test passes. Of 268 engine, kit and story tests one failed in the full run, the known one that needs the world to load in a set time ("more than the spawn town is loaded"); it passed when its file was run again.
+  - Not tried: the RTX 3080 Ti, and a person driving it.
+- **Found, not changed:** by day, patches of kerb and pavement come out some 15 to 20% lighter or darker from one page load to the next. v23.3 does it too. The cause isn't known yet.
+
 ## v23.3 — The Swap
 
 The last of the four releases that separate the engine from the game played in it (`docs/CARTRIDGE-DESIGN.md`). The story plays as before. Generator 40 is unchanged.

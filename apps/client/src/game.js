@@ -26,7 +26,7 @@ import { createGLBackend } from './gl-renderer.js';
 import { packMesh, uvShift, propSteps, stepRuns, MESH_OBJ_STRIDE, REC_SLOTS, OBJ_NEAR, OBJ_FAR, OBJ_DAY, OBJ_NIGHT, OBJ_HOUSE, OBJ_PART, OBJ_SMALL, OBJ_DEEP, DEEP_R } from './mesh.js';
 import { createGroundChunks, CHUNK } from './ground-chunks.js';
 import { buildMaterials, windowLine } from './textures.js';
-import { PROFILES, doorSpan } from './vehicle-shapes.js';
+import { HEADLAMPS, PROFILES, doorSpan } from './vehicle-shapes.js';
 import { BTN, PLAY, deadZone, padDrive, padEdges, padNav, padText } from './gamepad.js';
 import { readModel, readPerson } from './gltf.js';
 import { pedPose, heroPose, VS, WS, BONES, SLOTS, restJoints, boneJoints, boneMatrices } from './people.js';
@@ -4017,9 +4017,10 @@ function lightPool(x,y,r,level){
 }
 function headlightPool(v,night){
   const sp=TYPES[v.type],L=sp.length,W=sp.width,ca=Math.cos(v.a),sa=Math.sin(v.a),at=(lx,ly)=>({x:v.x+ca*lx-sa*ly,y:v.y+sa*lx+ca*ly});
-  for(const[spread,lev]of[[1,34],[.55,40]]){
-    const sl=[[L/2,W*.42*spread],[L/2+30,W*.95*spread],[L/2+70,W*1.6*spread],[L/2+115,W*2.1*spread],[L/2+165,W*2.5*spread]];
-    for(let i=0;i<4;i++){const[l0,w0]=sl[i],[l1,w1]=sl[i+1];emitLevel=Math.round(lev*(1-i*.22)*night);groundPoly([at(l0,-w0),at(l1,-w1),at(l1,w1),at(l0,w0)],.5,'rgba(255,240,200,.04)',1.5);}
+  const y0=(HEADLAMPS[v.type]||[W*.3])[0];
+  for(const s of[-1,1])for(const[spread,lev]of[[1,24],[.5,32]]){   // (v23.4) one from each lamp
+    const sl=[[0,W*.14],[30,W*.5],[70,W*.95],[115,W*1.35],[165,W*1.7]].map(([d,w])=>[L/2+d,s*(y0+d*.08),w*spread]);
+    for(let i=0;i<4;i++){const[l0,c0,w0]=sl[i],[l1,c1,w1]=sl[i+1];emitLevel=Math.round(lev*(1-i*.22)*night);groundPoly([at(l0,c0-w0),at(l1,c1-w1),at(l1,c1+w1),at(l0,c0+w0)],.5,'rgba(255,240,200,.04)',1.5);}
   }
   emitLevel=0;
 }
@@ -4038,8 +4039,8 @@ function gatherLights(c,night){
   for(const v of vehicles){
     if(v.hidden||isAir(v.type)||d2(v.x,v.y)>R2)continue;
     const sp=TYPES[v.type],ca=Math.cos(v.a),sa=Math.sin(v.a),z=vehicleFloorZ(v);
-    if(lampsOn(v)){const S=LL.head,k=S.k*night,f=sp.length/2+1;
-      out.push({x:v.x+ca*f,y:v.y+sa*f,z:z+7,reach:S.reach,fall:S.fall,r:HEAD_LIGHT[0]*k,g:HEAD_LIGHT[1]*k,b:HEAD_LIGHT[2]*k,cone:{dx:ca*.985,dy:sa*.985,dz:-.17,cos:S.cos}});}
+    if(lampsOn(v)){const S=LL.head,k=S.k*night,f=sp.length/2+1,[pair,up]=HEADLAMPS[v.type]||[sp.width*.3,7];   // (v23.4) one light with two lamps
+      out.push({x:v.x+ca*f,y:v.y+sa*f,z:z+up,reach:S.reach,fall:S.fall,r:HEAD_LIGHT[0]*k,g:HEAD_LIGHT[1]*k,b:HEAD_LIGHT[2]*k,cone:{dx:ca*.985,dy:sa*.985,dz:-.17,cos:S.cos,pair}});}
     if(v.service&&flash){const S=LL.bar,k=S.k*night,f=sp.length*.16;
       out.push({x:v.x+ca*f,y:v.y+sa*f,z:z+30,reach:S.reach,fall:S.fall,r:BAR_LIGHT[0]*k,g:BAR_LIGHT[1]*k,b:BAR_LIGHT[2]*k});}
   }
