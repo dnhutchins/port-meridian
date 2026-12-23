@@ -9,6 +9,9 @@
 //   axles: axle positions along the length · wheel: wheel radius
 //   seat (v21.12): {drop: lower than roof less 10.6, cushion: its depth (default 1.4), recline: seat back and
 //   driver tilted back, radians}: the lofted models' roofs are rounded and lower over the driver than the profile's
+// (v23.4) where each one's headlamps are in its model: how far either side of the middle, and how high (local-lights.test.mjs
+// measures the models)
+export const HEADLAMPS={compact:[5.3,7.5],sport:[5.4,6.4],pickup:[6.4,8.7],van:[6.6,10.3],bus:[9.1,16.3],truck:[7.9,16.5],tow:[8.1,13.8]};
 export const PROFILES={
   compact:{belt:11,pts:[[-.5,8.5],[-.48,10.2],[-.42,10.8],[-.30,11],[-.18,15],[.08,15.5],[.24,11],[.46,10],[.5,8.5]],glass:[3,5],side:[4],lz:[5.5,7.8,5.6,7.6],mirror:.2,axles:[-.31,.31],wheel:3.4,seat:{drop:1}},
   sport:{belt:9.4,gb:.3,gt:.8,pts:[[-.5,7.5],[-.48,9],[-.38,9.4],[-.16,13.5],[.02,13.5],[.22,9.4],[.46,8.6],[.5,7.2]],glass:[2,4],side:[3],lz:[4.8,6.6,5,6.8],mirror:.18,axles:[-.32,.32],wheel:3.4,taper:.78,seat:{cushion:.9,recline:.42}},

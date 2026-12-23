@@ -350,7 +350,7 @@ uniform vec3 uSun; uniform vec2 uAmbDif; uniform vec3 uSky; uniform vec3 uHor; u
 uniform int uGrassL; uniform int uDirtL; uniform int uAnti; uniform float uGDet; uniform int uDetL[32]; uniform vec2 uWet; uniform float uFogLin; uniform ivec4 uFacL;
 uniform float uWDet, uWJnt; uniform ivec4 uWDetL, uFacP;
 // (v21.26) local lights: up to LL_MAX (uLT, a row each of 3 texels: position from the camera and reach; colour times strength and
-// the distance its light halves over twice; a cone's direction and the cosine of its edge, -2 none), found per pixel through a
+// the distance its light halves over twice; a cone's direction and the cosine of its edge, -2 none; the direction longer than 1 by h: two lamps, h to each side), found per pixel through a
 // grid over the ground round the camera (uLGo: its corner from the camera and the cell's size; LG_N by LG_N
 // cells, each the numbers + 1 of up to 4 lights that reach it). uLN 0: none (by day, or __pm.localLights off).
 uniform int uLN; uniform highp sampler2D uLG; uniform highp sampler2D uLT; uniform vec3 uLGo; uniform int uLDbg;
@@ -654,11 +654,19 @@ void main(){
       for(int k=0;k<4;k++){
         int id=int(ids[k])-1; if(id<0) break; cnt++;
         vec4 A=texelFetch(uLT,ivec2(0,id),0), B=texelFetch(uLT,ivec2(1,id),0), C=texelFetch(uLT,ivec2(2,id),0);
-        vec3 d=A.xyz-vP; float r=length(d); if(r>=A.w) continue;
-        vec3 l=d/max(r,0.001); float q=r/A.w, att=(1.0-q*q)*(1.0-q*q)/(1.0+r*r/(B.w*B.w));
-        if(C.w>-1.5) att*=smoothstep(C.w,mix(C.w,1.0,0.45),dot(-l,C.xyz));
-        float nl=max(dot(N,l),0.0);
-        loc+=B.rgb*att*(nl+pow(max(dot(N,normalize(l+Vl)),0.0),mix(8.0,120.0,gloss))*gloss*1.5);
+        if(C.w>-1.5 && dot(vP-A.xyz,C.xyz)<=0.0) continue;   // behind it
+        float hp=length(C.xyz)-1.0; bool two=hp>0.5; vec3 cd=C.xyz/max(hp+1.0,0.001), sd=two?normalize(vec3(-cd.y,cd.x,0.0)):vec3(0.0);
+        for(int j=0;j<2;j++){   // (v23.4) a vehicle's two headlamps, a little toed out, each with a bright middle; any other light once
+          if(j==1 && !two) break;
+          float sg=j==0?-1.0:1.0;
+          vec3 d=A.xyz-vP+sd*(sg*hp*float(two)); float r=length(d); if(r>=A.w) continue;
+          vec3 l=d/max(r,0.001); float q=r/A.w, att=(1.0-q*q)*(1.0-q*q)/(1.0+r*r/(B.w*B.w));
+          if(two){ float ca=dot(-l,normalize(cd+sd*(sg*0.10))); att*=0.16*smoothstep(C.w,1.0,ca)+0.95*smoothstep(0.972,0.9985,ca); }
+          else if(C.w>-1.5) att*=smoothstep(C.w,mix(C.w,1.0,0.45),dot(-l,cd));
+          if(att<=0.0) continue;
+          float nl=max(dot(N,l),0.0);
+          loc+=B.rgb*att*(nl+pow(max(dot(N,normalize(l+Vl)),0.0),mix(8.0,120.0,gloss))*gloss*1.5);
+        }
       }
       loc*=1.15/(1.0+0.25*max(loc.r,max(loc.g,loc.b)));   // rolls off toward white instead of clipping (a white car under a lamp)
       if(uLDbg==1) loc+=vec3(float(cnt)*0.25,0.0,float(4-cnt)*0.02);

@@ -1,4 +1,4 @@
-export const GAME_VERSION = '23.3';
+export const GAME_VERSION = '23.4';
 export const GENERATOR_VERSION = 40;
 export const CARTRIDGE_API = 1;   // (v23.3) the joints a cartridge is written for (docs/MAKING-A-CARTRIDGE.md); up when one changes so that an old cartridge breaks
 export const CITY_LAYOUT_SCALE = 2.2; // town layouts are drawn up in 1/2.2 units and scaled by this
