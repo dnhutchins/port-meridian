@@ -1,5 +1,19 @@
 # Changelog
 
+## v23.5 — Kerbs
+
+- **Fixed: kerbs and pavements that changed brightness.** The band of dirt along each kerb was a different darkness each time the page loaded, so patches of the same street were lighter or darker. The dirt took its darkness from one run of random numbers for a whole town, and a junction with a neighbouring road that loaded a moment earlier or later moved every number after it. Each stretch of kerb now has its own, from its place and the seed.
+- **The same for litter:** the same pieces lie in the same places every time.
+- **Dirt and litter near you are laid first.** Towns were done in the order they loaded, wherever you were.
+- **Dirt no longer waits for litter:** a kerb with no litter near it had none.
+- Streets look a little different from v23.4 in where the dirt and litter lie; there is as much of it as before. Generator 40 is unchanged.
+- **Checked:**
+  - The dirt and litter in view at four places, with the background work slowed ten times, normal and fifty times faster: before, up to 153 of 154 stretches of kerb had a different darkness; now none do, and no piece of litter laid is in a different place.
+  - 56 camera shots taken twice, once alone and once with another heavy job running: 55 the same within 0.1%. The other is the fog shot, 0.12%, nearly all of it on and around one lamp post; that shot was over once in v23.4's checks too.
+  - Against v23.4, 15 of 56 shots differ by more than 0.1% (1.49% at most): the dirt and litter lie differently.
+  - The recorded story run (chapter 1, seed harbor-falcon-42) is line for line the same. Three new tests in `litter.test.mjs`; lint, the client tests, the build and the browser smoke test pass. The full engine and story tests were still running when this was committed.
+  - Not checked: how it looks and runs on the owner's own machine; the Docker images weren't built.
+
 ## v23.4 — Headlights
 
 - **Two beams a vehicle.** Each headlamp lights the road, walls and cars in front of it. Before, there was one beam from the middle of the bumper. Near the car you see two pools of light; further out they run together.

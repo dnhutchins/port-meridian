@@ -1,10 +1,10 @@
-# Port Meridian v23.4
+# Port Meridian v23.5
 
 A procedurally generated open world in the browser with a cyberpunk blackout story: the grid is down, and you bring the power back plant by plant. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world. It is a solo game: your browser tab runs the whole world, and there is no game server.
 
-**v23.4 — Headlights.** Every car, truck and bus lights the road with two beams, one from each headlamp, where there was one from the middle of the bumper.
+**v23.5 — Kerbs.** A street's kerbs and pavements are as clean or as dirty every time you load it. Before, patches of them came out lighter or darker from one page load to the next.
 
-Earlier releases, from v23.3 back, are in [`CHANGELOG.md`](CHANGELOG.md).
+Earlier releases, from v23.4 back, are in [`CHANGELOG.md`](CHANGELOG.md).
 
 ```bash
 # in a fresh folder with this package extracted
@@ -139,7 +139,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_CLIENT_IMAGE` | `port-meridian-client:v23.4` | Local image tag |
+| `PM_CLIENT_IMAGE` | `port-meridian-client:v23.5` | Local image tag |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | The container is `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` | `8080` | The client's port (host mode listens on it directly) |
@@ -170,6 +170,7 @@ An `.env.docker` from an older release still works: the old server's settings (`
 - **From 20.1 to 20.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `42` (a new aircraft, and vehicle speeds in snapshots are now whole units/s): client and server must both be 20.2. Nothing to clear.
 - **From 20.2 to 20.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only (smooth camera in flight); protocol still `42`. Nothing to clear.
 - **From 21.34 to 21.35:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged.
+- **From 23.4 to 23.5:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before, in both directions. Generator `40` is unchanged.
 - **From 23.3 to 23.4:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before, in both directions. Generator `40` is unchanged.
 - **From 23.2 to 23.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: the story's saves load as before, in both directions. To open the site with free roam, add `PM_DEFAULT_CARTRIDGE=free-roam` to `.env.docker` and build again. Generator `40` is unchanged.
 - **From 23.1 to 23.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before, in both directions. Generator `40` is unchanged.
