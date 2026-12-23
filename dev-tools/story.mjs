@@ -17,7 +17,7 @@ await page.waitForFunction(() => window.__pm && document.getElementById('startBu
 await shot('0-title');
 await page.click('#startButton'); await page.waitForTimeout(1500);
 console.log(await page.evaluate(() => {
-  const pm = __pm, c = pm.sim.campaign, p = pm.W.doorPost(pm.W.relaySite());
+  const pm = __pm, c = pm.sim.campaign, p = pm.W.doorPost((pm.places || pm.W).relaySite());
   pm.step(1 / 30); pm.sim.clock = 22 * 60; pm.weather('clear');
   pm.W.ensureAround([{ x: p.x, y: p.y }], 4000);
   c.mission = 'meet-harold'; if (!c.done.includes('dark-city')) c.done.push('dark-city');
@@ -32,7 +32,7 @@ const cam = kind => page.evaluate(kind => {
   const pm = __pm, P = pm.me, h = pm.sim.statusFor('local').actors?.[0];
   if (kind === 'wave') pm.cam(P.x, P.y - 900, 450, Math.PI / 2, -.38);
   else if (h) { const mx = (h.x + P.x) / 2, my = (h.y + P.y) / 2;
-    const d = pm.W.doorPost(pm.W.relaySite()), yaw = d.a + Math.PI; pm.cam(mx + Math.cos(d.a) * 70, my + Math.sin(d.a) * 70, undefined, yaw, -.3); }
+    const d = pm.W.doorPost((pm.places || pm.W).relaySite()), yaw = d.a + Math.PI; pm.cam(mx + Math.cos(d.a) * 70, my + Math.sin(d.a) * 70, undefined, yaw, -.3); }
   for (let i = 0; i < 3; i++) pm.step(1 / 60);
 }, kind);
 const advance = (secs, until) => page.evaluate(([secs, until]) => {

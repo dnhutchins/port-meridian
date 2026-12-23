@@ -1,5 +1,21 @@
 # Changelog
 
+## v23.1 — Places
+
+The second of four releases that separate the engine from the story (`docs/CARTRIDGE-DESIGN.md`). Nothing changes in play. Generator 40 is unchanged.
+
+- **The world generator knows no story.** The municipal relay, the two telephone exchanges, the switching centre's server room and ANNEX moved out of `world.js` and `interiors.js` to `blackout-places.js`.
+- **A cartridge can add to the world** in two ways: build in an empty square of country, and furnish a room in a building the town has anyway. The page and the background worker that draws distant towns are both given the story's places before they build.
+- **Without the story** those buildings are ordinary offices and a warehouse, and ANNEX's square is fields. Everything round them is the same.
+- **`dev-tools/places-sig.mjs`** prints a fingerprint of what a cartridge adds, for comparing two builds.
+- **Checked:**
+  - The whole story on three seeds: all 216,316 recorded lines are identical to v22.20's and v23.0's.
+  - The story's places on four seeds: every inside in the spawn town, the far exchange, and ANNEX's square with its eight neighbours have the same fingerprint as in v23.0.
+  - Without the story, on one seed: of the spawn town's offices and warehouses exactly three insides differ, and in the country round ANNEX only its own square (`places.test.mjs`, new).
+  - Lint clean; 195 shared and 203 client tests pass. The smoke test passes on the built client. In the built page ANNEX stands with its 27 parts. The worker for distant towns sends the same as in v23.0.
+  - `world-sig` is unchanged, and all 56 camera shots are within 0.1% of v23.0's.
+  - Not tried: a person playing it, a real phone or gamepad, the RTX 3080 Ti, and the Docker build.
+
 ## v23.0 — Engine
 
 The first of four releases that separate the engine from the story (`docs/CARTRIDGE-DESIGN.md`). Nothing changes in play. Generator 40 is unchanged.

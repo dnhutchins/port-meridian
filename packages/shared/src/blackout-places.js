@@ -1,0 +1,198 @@
+// The Blackout's places (v23.1; before that they were in world.js and interiors.js): what the story adds to the generated
+// world. The municipal relay, the two telephone exchanges and the switching centre are buildings the town has anyway, each
+// given a room; ANNEX is built in an empty piece of country. `PLACES`, at the end, is what the engine asks (world.js
+// usePlaces). Whoever builds a world for the story sets it first: the page, the far worker, the tests (tests/story.mjs).
+// Without it these are an office like any other, a plain warehouse, and fields.
+import * as W from './world.js';
+import { IN, overlap, inside } from './interiors.js';
+import { site, siteRect, frontFrom } from './parcels.js';
+
+// ---------------------------------------------------------------- the rooms
+function installUtilityCloset(B, carrier = false) {
+  // Use one of the small, enclosed private rooms along the back of the office.
+  // The room already has walls and a doorway, so converting it creates a real
+  // walk-in service closet without inventing a second interior layout.
+  const rooms = B.rooms
+    .filter(R => (R.kind === 'office' || R.kind === 'meeting') && R.w >= 42 && R.h >= 30)
+    .sort((a, b) => a.w * a.h - b.w * b.h || a.x - b.x);
+  let R = rooms[0] || null;
+  if (R) {
+    B.items = B.items.filter(it => !overlap(it, R));
+    B.people = B.people.filter(p => !inside(R, p.x, p.y));
+    R.kind = 'utility';
+    R.floor = '#737d80';
+    R.pattern = 'concrete';
+  } else {
+    // Smaller office shells may have no private rooms. Carve a compact closet
+    // into a back corner of the open floor and give it a proper doorway.
+    const O = B.rooms.find(q => q.kind === 'open');
+    if (!O || O.w < 42 || O.h < 42) return null;
+    R = { x: O.x + 5, y: O.y + 5, w: 32, h: 34, kind: 'utility', floor: '#737d80', pattern: 'concrete' };
+    B.items = B.items.filter(it => !overlap(it, R));
+    B.people = B.people.filter(p => !inside(R, p.x, p.y));
+    const mid = R.x + R.w / 2;
+    B.wall(R.x, R.y, R.x + R.w, R.y, 'in');
+    B.wall(R.x, R.y, R.x, R.y + R.h, 'in');
+    B.wall(R.x + R.w, R.y, R.x + R.w, R.y + R.h, 'in');
+    B.wall(R.x, R.y + R.h, R.x + R.w, R.y + R.h, 'in',
+      [[mid - IN.DOOR / 2, mid + IN.DOOR / 2]]);
+    B.door(mid, R.y + R.h, false);
+    B.rooms.push(R);
+  }
+
+  const cabW = Math.min(22, R.w - 14), cabH = 11;
+  if (cabW < 14 || R.h < 28) return null;
+  const cabX = R.x + (R.w - cabW) / 2, cabY = R.y + 4;
+  if (carrier) {
+    // (v22.5) a carrier rack: a tall open frame of patch panels with green link lights, the cut cable coming in through
+    // the floor beside it in a yellow duct, and the splice tray's shelf at waist height
+    B.add(cabX, cabY, cabW, cabH, 0, 42, '#2b2f36');
+    for (let z = 6; z < 38; z += 6) B.add(cabX + 1.5, cabY + cabH - .7, cabW - 3, .7, z, z + 3.6, '#171a1f', { solid: false });
+    for (let z = 8; z < 38; z += 12) B.add(cabX + 3, cabY + cabH - .4, cabW - 6, .4, z, z + .8, '#2f8a4c', { solid: false, glow: '#46e27a' });
+    B.add(cabX + 2, cabY + cabH - .3, cabW - 4, 3.5, 14, 15.2, '#8d969c', { solid: false });   // the splice tray's shelf
+    B.add(cabX - 4, cabY + 1, 3, 3, 0, 42, '#d8b43a', { solid: false });                       // the duct the cut cable comes up
+    const interaction = { x: cabX + cabW / 2, y: cabY + cabH + 8 };
+    B.lights.push({ x: interaction.x, y: interaction.y, r: 58 });
+    B.utilityCloset = { x: R.x, y: R.y, w: R.w, h: R.h, cabinet: { x: cabX, y: cabY, w: cabW, h: cabH, z0: 0, z1: 42 }, interaction, carrier: true };
+    return B.utilityCloset;
+  }
+  B.add(cabX, cabY, cabW, cabH, 0, 34, '#29383e');
+  B.add(cabX + 1.5, cabY + cabH - .8, cabW - 3, .8, 8, 30, '#101c21', { solid: false });
+  B.add(cabX + 4, cabY + cabH - .45, cabW - 8, .5, 23, 27, '#b84c45', { solid: false, glow: '#f05a52' });
+  B.add(cabX + 4, cabY + cabH - .4, cabW - 8, .5, 15, 18, '#567c83', { solid: false });
+  B.add(cabX + 3, cabY + 2, cabW - 6, .6, 3, 5, '#899497', { solid: false });
+  const interaction = { x: cabX + cabW / 2, y: cabY + cabH + 8 };
+  B.lights.push({ x: interaction.x, y: interaction.y, r: 58 });
+  B.utilityCloset = {
+    x: R.x, y: R.y, w: R.w, h: R.h,
+    cabinet: { x: cabX, y: cabY, w: cabW, h: cabH, z0: 0, z1: 34 },
+    interaction
+  };
+  return B.utilityCloset;
+}
+// (v22.16) the switching centre's server room, in the back corner with no doorway in it: racks along the back wall and in
+// a second row, the cooling unit, and the console, with its aisle from the room's own door
+const SRV = { W: 84, H: 64 };
+function installServerRoom(B) {
+  const near = right => B.exits.filter(e => (e.side === 'back' && (right ? e.at > B.L - SRV.W - 16 : e.at < SRV.W + 16)) || (e.side === (right ? 'right' : 'left') && e.at < SRV.H + 16)).length;
+  const right = near(false) > near(true), X = (x, w = 0) => right ? B.L - x - w : x, door = X(70);
+  const R = { x: X(0, SRV.W), y: 0, w: SRV.W, h: SRV.H, kind: 'utility', floor: '#5d676d', pattern: 'concrete' };
+  B.rooms.push(R);
+  B.wall(X(SRV.W), 0, X(SRV.W), SRV.H, 'in');
+  B.wall(R.x, SRV.H, R.x + R.w, SRV.H, 'in', [[door - IN.DOOR / 2, door + IN.DOOR / 2]]); B.door(door, SRV.H, false);
+  const rack = (x, y) => {
+    const w = 11, d = 9, x0 = X(x, w); B.add(x0, y, w, d, 0, 44, '#23272e');
+    for (let k = 0; k < 6; k++) { const z = 5 + k * 6.4; B.add(x0 + 1, y + d - .5, w - 2, .6, z, z + 4.6, '#12151a', { solid: false }); B.add(x0 + 2 + (k * 3 + x) % 6, y + d, 1.6, .3, z + 1.6, z + 2.8, k % 3 ? '#2f8a4c' : '#8a5a1e', { solid: false, glow: k % 3 ? '#46e27a' : '#ffb23e' }); }
+  };
+  for (let k = 0; k < 4; k++) rack(6 + k * 12, 4);
+  for (let k = 0; k < 4; k++) rack(6 + k * 12, 32);
+  const cw = 16, cx = X(63, cw); B.add(cx, 4, cw, 9, 0, 26, '#39424b'); B.add(cx + 2, 12.6, cw - 4, .6, 16, 24, '#0a1712', { solid: false, glow: '#39ff9c' }); B.add(cx + 1, 12.6, cw - 2, 3, 12, 13, '#8d969c', { solid: false });   // the console: a screen and its shelf
+  B.add(X(5, 24), SRV.H - 13, 24, 9, 0, 30, '#c3cacf'); B.add(X(8, 18), SRV.H - 4.2, 18, .5, 6, 24, '#8f989e', { solid: false });   // the cooling unit
+  const interaction = { x: cx + cw / 2, y: 22 };
+  B.lights.push({ x: interaction.x, y: 30, r: 64 }); B.lights.push({ x: X(30), y: 22, r: 60 });
+  B.zones.push({ x: R.x - 6, y: 0, w: R.w + 12, h: SRV.H + 24 });
+  B.utilityCloset = { x: R.x, y: 0, w: R.w, h: R.h, cabinet: { x: cx, y: 4, w: cw, h: 9, z0: 0, z1: 26 }, interaction, server: true };
+  return { right, W: SRV.W, H: SRV.H };
+}
+const CABINET = { last: B => { installUtilityCloset(B); } }, CARRIER = { last: B => { installUtilityCloset(B, true); } }, SERVERS = { first: installServerRoom };
+
+// ---------------------------------------------------------------- the buildings
+// (v21.0) The Blackout's municipal relay: one downtown office near the spawn, picked by the seed,
+// whose back rooms hold a network cabinet. It is a fixed fact of the world, not an option of the
+// call, so the client, the server and a test all see the same interior whoever asks first.
+let RELAY=undefined;
+export function relaySite(){
+  if(RELAY!==undefined)return RELAY;
+  // only the spawn settlement's own buildings: it is always loaded, so the pick can't depend on
+  // what else has streamed in around it
+  const pool=W.buildings.filter(b=>b._u&&b._u.spawn&&W.interiorKindOf(b)==='office'&&!b.store&&!b.mall&&!b.bank&&!b.hall&&!b.shop&&!b.gasShop).sort((p,q)=>p.id-q.id);
+  const down=pool.filter(b=>W.areaKind(b.x+b.w/2,b.y+b.h/2)==='downtown'),rest=pool.filter(b=>!down.includes(b));
+  const k=down.length?Math.floor(W.hash3(W.seedNumber(),77,21)*down.length):0;
+  RELAY=null;
+  for(const b of [...down.slice(k),...down.slice(0,k),...rest])if(W.insideOf(b,CABINET).utilityCloset){RELAY=b;break;}
+  return RELAY;
+}
+// (v22.5) chapter 2: the town's telephone exchange, another office of the spawn town (never the relay's), picked
+// the same way; its back room holds the carrier rack where the fiber to the next city was cut
+let EXCHANGE=undefined;
+export function exchangeSite(){
+  if(EXCHANGE!==undefined)return EXCHANGE;
+  const relay=relaySite();
+  const pool=W.buildings.filter(b=>b!==relay&&b._u&&b._u.spawn&&W.interiorKindOf(b)==='office'&&!b.store&&!b.mall&&!b.bank&&!b.hall&&!b.shop&&!b.gasShop).sort((p,q)=>p.id-q.id);
+  const down=pool.filter(b=>W.areaKind(b.x+b.w/2,b.y+b.h/2)==='downtown'),rest=pool.filter(b=>!down.includes(b));
+  const k=down.length?Math.floor(W.hash3(W.seedNumber(),91,53)*down.length):0;
+  EXCHANGE=null;
+  for(const b of [...down.slice(k),...down.slice(0,k),...rest])if(W.insideOf(b,CARRIER).utilityCloset){EXCHANGE=b;break;}
+  return EXCHANGE;
+}
+// (v22.7) lesson 2.3: the next city's telephone exchange. Its settlement is not always built; until it is (by
+// streaming, or with build) this gives null. Once found, its unit is pinned like the spawn town's. The pick depends
+// only on the settlement's own buildings, which are the same whenever it is built.
+let FAREX=null;
+export function farExchangeSite(key,build=false){
+  if(FAREX&&FAREX.key===key)return FAREX.b;
+  if(!W.settlementReady(key)){if(!build)return null;}
+  const u=W.pinSettlement(key);if(!u)return null;
+  const pool=W.buildings.filter(b=>b._u&&b._u.key===key&&W.interiorKindOf(b)==='office'&&!b.store&&!b.mall&&!b.bank&&!b.hall&&!b.shop&&!b.gasShop).sort((p,q)=>p.id-q.id);
+  const down=pool.filter(b=>W.areaKind(b.x+b.w/2,b.y+b.h/2)==='downtown'),rest=pool.filter(b=>!down.includes(b));
+  const k=down.length?Math.floor(W.hash3(W.seedNumber()^u.num,93,59)*down.length):0;
+  let b=null;for(const q of [...down.slice(k),...down.slice(0,k),...rest])if(W.insideOf(q,CARRIER).utilityCloset){b=q;break;}
+  FAREX={key,b};if(b)W.forgetInside(b);return b;
+}
+export const isExchange=b=>!!b&&(exchangeSite()===b||(!!FAREX&&FAREX.b===b));
+// (v22.16) the corporation's switching centre: lessons.js picks the warehouse and says so here (it reads this file, not
+// the other way), so its inside gets the server room whoever builds it first
+let switchPick=null;
+export function setSwitchPick(fn){switchPick=fn;}
+const isSwitch=b=>!!(switchPick&&b._u&&b._u.spawn&&switchPick()===b.id);
+
+// ---------------------------------------------------------------- ANNEX
+// (v22.20, generator 40) ANNEX: one place in each world, 3.5 to 7.5 km from Port Meridian, in a countryside chunk with no road,
+// town, water, rail or turbine near it. The chunks of that ring are taken flattest first (the bare land, before any road), and
+// the first that is clear is it, so the ground is left as it is. Worked out from the seed alone; the chunk builds it (placeAnnex).
+let ANNEX=undefined;
+export const ANNEX_F=2200,ANNEX_D=1600;   // its fence: along the front, and deep
+export function annexSite(){return ANNEX!==undefined?ANNEX:W.runGen(annexGen());}
+function* annexGen(){   // (its slow part, the rail plan of each place it looks at, in steps: a chunk of the ring asks while you play)
+  if(ANNEX!==undefined)return ANNEX;
+  const seed=W.worldSeed();
+  const C=[],R=ANNEX_F/2+100;
+  for(let i=-20;i<20;i++)for(let j=-20;j<20;j++){
+    const x=(i+.5)*W.CHUNK,y=(j+.5)*W.CHUNK,d=Math.hypot(x,y);if(d<35000||d>75000)continue;
+    let lo=Infinity,hi=-Infinity;for(let u=-R;u<=R;u+=R/3)for(let v=-R;v<=R;v+=R/3){const z=W.rawTerrain(x+u,y+v);if(z<lo)lo=z;if(z>hi)hi=z;}
+    C.push({x,y,i,j,relief:hi-lo});
+  }
+  C.sort((a,b)=>a.relief-b.relief||a.i-b.i||a.j-b.j);
+  for(const c of C){
+    const B={x:c.x-R,y:c.y-R,w:2*R,h:2*R},near=pts=>pts.some(p=>W.inRect(p.x,p.y,B,1000));
+    if(W.settlementsNear(B,1500).length)continue;
+    yield;yield* W.waterPrefetch(B);if(seed!==W.worldSeed())return null;
+    if(W.windFarmsNear(B,600).length)continue;
+    let wet=false;for(let u=-R;u<=R&&!wet;u+=R/2)for(let v=-R;v<=R&&!wet;v+=R/2)wet=!!W.waterAt(c.x+u,c.y+v,200);
+    if(wet||W.highwaysNear(B,1000).some(H=>near(H.pts))||W.railLinesNear(B,600).some(L=>near(L.pts)))continue;
+    const front=frontFrom(c.x,c.y),S=site(siteRect(c.x,c.y,front,ANNEX_F,ANNEX_D),front),g=S.pt(ANNEX_F/2,-60),d=S.pt(ANNEX_F/2,500);   // it faces the city
+    return ANNEX={x:c.x,y:c.y,i:c.i,j:c.j,front,box:siteRect(c.x,c.y,front,ANNEX_F,ANNEX_D),gate:{x:g.x,y:g.y},door:{x:d.x,y:d.y},relief:c.relief};
+  }
+  return ANNEX=null;
+}
+// ANNEX in its chunk: a long hall without windows, cooling stacks behind it, tanks and switchgear at its sides, a fence round it
+// all. Nobody parks there and nobody has put up a sign. Its own stream of numbers, so the rest of the chunk draws as before.
+function* placeAnnex(B,T){
+  if(Math.hypot(B.x+W.CHUNK/2,B.y+W.CHUNK/2)>75000||Math.hypot(B.x+W.CHUNK/2,B.y+W.CHUNK/2)<35000)return;
+  const A=yield* annexGen();if(!A||A.i*W.CHUNK!==B.x||A.j*W.CHUNK!==B.y)return;
+  const S=site(A.box,A.front),api=T.api(0xa22e),put=(u,v,w,h,o)=>{const b=api.building(S.rect(u,v,w,h),{front:A.front,shop:false,noProps:true,levels:1,annex:true,sealed:true,...o});b.litRatio=0;return b;};
+  api.lot(A.box,'depot',{fence:'chain',gate:S.side.front,access:true,annex:true});
+  put(500,500,1200,600,{model:'annex',kind:'warehouse',H:190,color:'#6d757c',annexHall:true});
+  for(let i=0;i<4;i++)put(590+i*280,1230,180,180,{model:'stack',H:330,color:'#8d9296',smoke:true});
+  for(let i=0;i<2;i++)for(let k=0;k<3;k++)put(110+i*170,520+k*190,140,140,{model:'tank',H:96,color:'#aab0b2'});
+  for(let i=0;i<2;i++)for(let k=0;k<8;k++)put(1840+i*140,520+k*74,96,42,{model:'container',H:44,color:'#59646b',cols:['#59646b'],alongU:true});
+  for(const[u,v,dx,dv]of[[120,60,0,1],[700,60,0,1],[1500,60,0,1],[2080,60,0,1],[560,440,0,-1],[780,440,0,-1],[1000,440,0,-1],[1200,440,0,-1],[1420,440,0,-1],[1640,440,0,-1],[60,800,1,0],[2140,800,-1,0],[450,1150,0,1],[800,1165,0,1],[1100,1165,0,1],[1400,1165,0,1],[1750,1150,0,1],[60,300,1,0],[2140,300,-1,0],[60,1300,1,0],[2140,1300,-1,0],[300,1540,0,-1],[1100,1540,0,-1],[1900,1540,0,-1]]){
+    const p=S.pt(u,v),q=S.pt(u+dx,v+dv);T.lamp(p.x,p.y,q.x-p.x,q.y-p.y);}
+}
+
+// ---------------------------------------------------------------- what the engine asks
+export const PLACES = {
+  reset() { RELAY = undefined; EXCHANGE = undefined; FAREX = null; ANNEX = undefined; },
+  chunk: placeAnnex,
+  room: (b, kind) => kind === 'office' ? relaySite() === b ? CABINET : isExchange(b) ? CARRIER : null : kind === 'warehouse' && isSwitch(b) ? SERVERS : null
+};

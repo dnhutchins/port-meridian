@@ -4,6 +4,7 @@
 // (world.js relaySite): no list of sites, the same places for the same seed. The sim checks the
 // answers; the client draws the sites, the panels and the cable markers from the same functions.
 import * as W from './world.js';
+import * as Pl from './blackout-places.js';
 import { hash3 } from './world.js';
 
 // ---- street names (moved from the client: the dialogue names addresses, and client and server must agree)
@@ -87,7 +88,7 @@ let SITES = null;
 const spawnLots = () => W.LOTS.filter(L => L._u && L._u.spawn);
 const spawnBuildings = () => W.buildings.filter(b => b._u && b._u.spawn);
 const byPos = (p, q) => p.x - q.x || p.y - q.y;
-function relayDoor() { const b = W.relaySite(); return b ? W.doorPost(b) : { x: 0, y: 0 }; }
+function relayDoor() { const b = Pl.relaySite(); return b ? W.doorPost(b) : { x: 0, y: 0 }; }
 // a spot on the pavement beside the road nearest (x, y), on (x, y)'s side
 function pavementBy(x, y) {
   const s = W.nearestRoadSample(x, y, 900); if (!s) return null;
@@ -159,7 +160,7 @@ export function lessonSites() {
   const steps = hall ? personAt(hall) : null;
   const joule = civic && pickFrom(houses, b => b !== farad && b !== henry && far(b, civic.cx, civic.cy, 1000, 9000)) || houses.find(b => b !== farad && b !== henry) || null;
   // (v22.5) chapter 2: the telephone exchange (world.js exchangeSite); Baud waits a step out from its door
-  const XB = W.exchangeSite(), exchange = XB ? { ...personAt(XB), address: addressOf(XB.x + XB.w / 2, XB.y + XB.h / 2) } : null;
+  const XB = Pl.exchangeSite(), exchange = XB ? { ...personAt(XB), address: addressOf(XB.x + XB.w / 2, XB.y + XB.h / 2) } : null;
   if (exchange) exchange.meet = { x: exchange.x, y: exchange.y, a: exchange.a, step: exchange.step };
   // (v22.13) chapter 3: the corporation's switching centre, a large warehouse in the industrial district; one with an open
   // lot beside it first (lesson 3.3's yard), never a lot a fight already uses, nor a building inside the plant's fence
@@ -184,7 +185,7 @@ export function lessonSites() {
   return SITES;
 }
 export function resetLessonSites() { SITES = null; FAR = null; }
-W.setSwitchPick(() => lessonSites().switch?.buildingId);   // (v22.16) world.js furnishes it (interiorFor)
+Pl.setSwitchPick(() => lessonSites().switch?.buildingId);   // (v22.16) world.js furnishes it (interiorFor)
 
 // ---- (v22.0) the regional substation: what stands in its yard, where its guards wait, and how solid each thing is
 // for a fight's grid (combat.js: 1 half cover, 2 full). The client draws it from the same parts.
@@ -438,7 +439,7 @@ const townAt = (i, j) => W.settlementsNear({ x: i * W.SET_CELL - 1, y: j * W.SET
 function trunk(i, j, dir) { const k = `H:${i}:${j}:${dir}`; return W.highwaysNear({ x: i * W.SET_CELL, y: j * W.SET_CELL, w: W.SET_CELL, h: W.SET_CELL }).find(h => h.key === k) || null; }
 export function nextCity() {
   const seed = W.worldSeed(); if (NEXT && NEXT.seed === seed) return NEXT;
-  const home = townAt(0, 0), mk = home && home.metro && home.metro.key, X = W.exchangeSite(), start = X ? W.doorPost(X) : { x: 0, y: 0 };
+  const home = townAt(0, 0), mk = home && home.metro && home.metro.key, X = Pl.exchangeSite(), start = X ? W.doorPost(X) : { x: 0, y: 0 };
   const best = new Map([['0:0', { d: 0, at: start, prev: null }]]), open = ['0:0'], LIM = 6;
   let found = null;
   while (open.length) {
@@ -491,14 +492,14 @@ export function budgetCheck(P, a) {
 }
 
 // ---- (v22.7) lesson 2.3, *Far end*: the next city's exchange, its closed street, and Baud at the town's gate.
-// The exchange is only known once the next city is built (W.farExchangeSite): null until then, unless build.
+// The exchange is only known once the next city is built (Pl.farExchangeSite): null until then, unless build.
 let FAR = null;
 export const FAR_KEYS = new Set(['fargate', 'farex', 'farx']);
 export function farGate() { const N = nextCity(); return N.gate ? { x: N.gate.meet.x, y: N.gate.meet.y, a: N.gate.meet.a, meet: N.gate.meet, gate: N.gate } : null; }
 export function farSites(build = false) {
   const seed = W.worldSeed(); if (FAR && FAR.seed === seed) return FAR;
   const N = nextCity(); if (!N.key) return null;
-  const b = W.farExchangeSite(N.key, build); if (!b) return null;
+  const b = Pl.farExchangeSite(N.key, build); if (!b) return null;
   const p = personAt(b), farex = { ...p, address: addressOf(p.x, p.y), meet: p };
   return (FAR = { seed, farex, farx: farxSite(b, N.gate) });
 }
@@ -508,7 +509,7 @@ let ANX = null;
 const COMPASS = ['EAST', 'SOUTH-EAST', 'SOUTH', 'SOUTH-WEST', 'WEST', 'NORTH-WEST', 'NORTH', 'NORTH-EAST'];   // (up the map is north, and y runs down it)
 export function annexPlace() {
   const seed = W.worldSeed(); if (ANX && ANX.seed === seed) return ANX;
-  const A = W.annexSite(); if (!A) return null;
+  const A = Pl.annexSite(); if (!A) return null;
   return (ANX = { seed, x: Math.round(A.gate.x), y: Math.round(A.gate.y), door: A.door, km: Math.round(Math.hypot(A.x, A.y) / 1000) / 10, dir: COMPASS[(Math.round(Math.atan2(A.y, A.x) / (Math.PI / 4)) + 8) % 8], land: titleCase(W.regionName(A.x, A.y)) });
 }
 export function siteOf(key) { return key === 'annex' ? annexPlace() : key === 'fargate' ? farGate() : FAR_KEYS.has(key) ? (farSites() || {})[key] || null : lessonSites()[key] || null; }

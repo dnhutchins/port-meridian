@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../src/world.js';
+import './story.mjs';
 import { stepPlayer, captureVehicleState, restoreVehicleState, initVehicleZ, CMD_MAX_DT } from '../src/physics.js';
 import { createSim } from '../src/blackout.js';
 import { createPlayerState } from '../src/sim.js';

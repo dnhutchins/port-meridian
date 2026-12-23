@@ -39,6 +39,6 @@ for (const [n, hour, wx, c] of more) {
   await p.evaluate(async ([hour, wx, c]) => { const pm = __pm; pm.weather(wx); pm.sim.clock = hour * 60; pm.W.ensureAround([{ x: c[0], y: c[1] }], 9000); pm.cam(c[0], c[1], c[2] ?? undefined, c[3], c[4]); for (let i = 0; i < 4; i++) pm.step(1 / 30); for (let k = 0; k < 400 && pm.farInfo.pending > 0; k++) await new Promise(r => setTimeout(r, 100)); await new Promise(r => setTimeout(r, 2000)); pm.step(1e-4); pm.step(1e-4); pm.settle(); }, [hour, wx, c]);
   await p.screenshot({ path: `${out}/x-${n}.png` });
 }
-console.log(port, 'inside:', await p.evaluate(() => { const pm = __pm, d = pm.W.doorPost(pm.W.relaySite()); pm.cam(); pm.weather('clear'); Object.assign(pm.me, { x: d.x, y: d.y, vx: 0, vy: 0, z: undefined }); pm.sim.tick(1 / 30); pm.sim.interact('local'); for (let i = 0; i < 60; i++) pm.sim.tick(1 / 30); for (let i = 0; i < 30; i++) pm.step(1 / 30); return !!pm.me.inside; }));
+console.log(port, 'inside:', await p.evaluate(() => { const pm = __pm, d = pm.W.doorPost((pm.places || pm.W).relaySite()); pm.cam(); pm.weather('clear'); Object.assign(pm.me, { x: d.x, y: d.y, vx: 0, vy: 0, z: undefined }); pm.sim.tick(1 / 30); pm.sim.interact('local'); for (let i = 0; i < 60; i++) pm.sim.tick(1 / 30); for (let i = 0; i < 30; i++) pm.step(1 / 30); return !!pm.me.inside; }));
 await p.screenshot({ path: `${out}/x-inside.png` });
 await b.close(); console.log(port, 'done');

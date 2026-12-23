@@ -47,7 +47,7 @@ const png = async name => fs.writeFileSync(path.join(out, name + '.png'), Buffer
 const openPanel = async id => {
   await ev(() => document.getElementById('consoleClose').click());
   await ev(id => { const C = __pm.sim.campaign; if (id === 'relay') C.done = C.done.filter(x => x !== 'dark-city'); __pm.sim.openConsole('local', id); }, id);
-  return ev(() => ({ P: __pm.consoleUI.puzzle, head: document.querySelector('#consoleOverlay .consolehead b').textContent, sub: document.getElementById('consoleSub').textContent, seed: __pm.W.worldSeed(), key: __pm.W.relaySite().id }));
+  return ev(() => ({ P: __pm.consoleUI.puzzle, head: document.querySelector('#consoleOverlay .consolehead b').textContent, sub: document.getElementById('consoleSub').textContent, seed: __pm.W.worldSeed(), key: (__pm.places || __pm.W).relaySite().id }));
 };
 const all = {}, CODES = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'Enter', 'Backspace', 'Digit1', 'Digit2', 'Digit3', 'Tab'];
 const NOT_OK = { t: 'console-result', ok: false, text: 'REFUSED · a test\'s own words.' };

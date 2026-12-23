@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../src/world.js';
+import { Pl } from './story.mjs';
 import { createSim } from '../src/blackout.js';
 import { createCampaign, completeMission, grantLease, campaignSummary, MISSIONS } from '../src/campaign.js';
 import { lessonSites, resetLessonSites, nextCity, budgetPuzzle, budgetCheck, linkLoss, splicePuzzle } from '../src/lessons.js';
@@ -67,7 +68,7 @@ test('lesson 2.2: Baud calls, back to the rack, a weak optic, a blinding one, th
   talkThrough(sim); st = sim.statusFor(1);
   assert.equal(st.campaign.mission, 'budget'); assert.match(st.campaign.brief, new RegExp(N.km.toFixed(1)));
   assert.equal(st.campaign.target.buildingId, X.buildingId, 'the marker on the exchange');
-  const b = W.exchangeSite(), R = W.interiorFor(b).utilityCloset.interaction;
+  const b = Pl.exchangeSite(), R = W.interiorFor(b).utilityCloset.interaction;
   put(P, W.doorPost(b)); sim.interact(1); P.ix = R.x; P.iy = R.y; sim.interact(1);
   const m = last(out, 'console'); assert.equal(m.id, 'budget');
   const Z = budgetPuzzle(m.seed);

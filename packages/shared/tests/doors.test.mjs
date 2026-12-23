@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../src/world.js';
+import { Pl } from './story.mjs';
 import { createSim } from '../src/blackout.js';
 import { interiorBlocked, genInterior, ISO_H, exitOut, exitAt } from '../src/interiors.js';
 import { litCity } from './helpers.mjs';
@@ -37,7 +38,7 @@ test('doors: who has more than one, and how they are split', () => {
 test('doors: one door, the same inside as before (v21.24)', () => {
   for (const b of single.slice(0, 300)) {
     const E = W.entranceOf(b), I = W.interiorFor(b);
-    const old = genInterior({ kind: W.interiorKindOf(b), L: E.along, D: E.si < 2 ? b.h : b.w, seed: W.hash3(Math.round(b.x), Math.round(b.y), W.seedNumber()) * 4294967296, exit: .5 + E.shift / E.along, feature: W.relaySite() === b ? 'relay' : null });
+    const old = genInterior({ kind: W.interiorKindOf(b), L: E.along, D: E.si < 2 ? b.h : b.w, seed: W.hash3(Math.round(b.x), Math.round(b.y), W.seedNumber()) * 4294967296, exit: .5 + E.shift / E.along, feature: Pl.relaySite() === b ? 'relay' : null });
     const pick = J => JSON.stringify({ r: J.rooms, i: J.items, w: J.walls, p: J.people, s: J.spawn, d: J.doors, l: J.lights, wi: J.windows, t: J.till, x: J.exit, L: J.L, D: J.D, c: J.utilityCloset });
     assert.equal(pick(I), pick(old));
     assert.equal(I.exits.length, 1);

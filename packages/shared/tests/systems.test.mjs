@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../src/world.js';
+import { Pl } from './story.mjs';
 import { createSim } from '../src/blackout.js';
 import { createCampaign, completeMission, grantLease, campaignSummary, MISSIONS, chapterOf } from '../src/campaign.js';
 import { lessonSites, resetLessonSites } from '../src/lessons.js';
@@ -61,7 +62,7 @@ test('lesson 3.1: Harold calls, Shannon at the exchange, wrong plans explained, 
   put(P, X.meet, 4); run(sim, 3); st = sim.statusFor(1);
   assert.equal(st.scene?.who, 'shannon', 'Shannon talks'); talkThrough(sim); st = sim.statusFor(1);
   assert.equal(st.campaign.mission, 'address'); assert.equal(st.campaign.target.buildingId, X.buildingId, 'the marker on the exchange');
-  const b = W.exchangeSite(), R = W.interiorFor(b).utilityCloset.interaction;
+  const b = Pl.exchangeSite(), R = W.interiorFor(b).utilityCloset.interaction;
   put(P, W.doorPost(b)); sim.interact(1); P.ix = R.x; P.iy = R.y; sim.interact(1);
   const m = last(out, 'console'); assert.equal(m.id, 'address');
   const Z = addressPuzzle(m.seed), A = addressSolve(Z);
@@ -110,7 +111,7 @@ test('lesson 3.2: Shannon at the exchange, a wrong trail explained, the call, an
   run(sim, .1); let st = sim.statusFor(1); assert.equal(st.campaign.open, false); assert.ok(st.campaign.brief.includes(X.address));
   put(P, X.meet, 4); run(sim, 3); st = sim.statusFor(1); assert.equal(st.scene?.who, 'shannon'); talkThrough(sim); st = sim.statusFor(1);
   assert.equal(st.campaign.mission, 'route'); assert.equal(st.campaign.target.buildingId, X.buildingId);
-  const e = W.exchangeSite(), R = W.interiorFor(e).utilityCloset.interaction; put(P, W.doorPost(e)); sim.interact(1); P.ix = R.x; P.iy = R.y; sim.interact(1);
+  const e = Pl.exchangeSite(), R = W.interiorFor(e).utilityCloset.interaction; put(P, W.doorPost(e)); sim.interact(1); P.ix = R.x; P.iy = R.y; sim.interact(1);
   const m = last(out, 'console'); assert.equal(m.id, 'route'); const Z = routePuzzle(m.seed), A = Z.hops.map(h => h.right), why = () => last(out, 'console-result').text;
   const B = A.slice(); B[1] = Z.hops[1].routes.findIndex(r => r.p === 16 && holds(r, Z.src)); assert.equal(sim.consoleSolve(1, 'route', B), false); assert.match(why(), /SHORTER MATCH/); assert.ok(why().includes(Z.hops[1].name));
   const C = A.slice(); C[3] = 1; assert.equal(sim.consoleSolve(1, 'route', C), false); assert.match(why(), /NO MATCH · At far-1/);

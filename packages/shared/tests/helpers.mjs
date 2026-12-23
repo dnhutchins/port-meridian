@@ -1,6 +1,7 @@
 // Set-up shared by the test files. Each file runs in its own process with its own world (world.js keeps
 // one per process), so files run side by side; keep tests independent of each other and of file order.
 import * as W from '../src/world.js';
+import './story.mjs';
 import { initVehicleZ } from '../src/physics.js';
 import { createSim } from '../src/blackout.js';
 import { createCampaign } from '../src/campaign.js';

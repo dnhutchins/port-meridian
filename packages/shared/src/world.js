@@ -1029,34 +1029,19 @@ export function windFarmsNear(box,pad=0){
   return out;
 }
 export {TURBINE};
-// (v22.20, generator 40) ANNEX: one place in each world, 3.5 to 7.5 km from Port Meridian, in a countryside chunk with no road,
-// town, water, rail or turbine near it. The chunks of that ring are taken flattest first (the bare land, before any road), and
-// the first that is clear is it, so the ground is left as it is. Worked out from the seed alone; the chunk builds it (placeAnnex).
-let ANNEX=undefined;
-export const ANNEX_F=2200,ANNEX_D=1600;   // its fence: along the front, and deep
-export function annexSite(){return ANNEX!==undefined?ANNEX:runGen(annexGen());}
-function* annexGen(){   // (its slow part, the rail plan of each place it looks at, in steps: a chunk of the ring asks while you play)
-  if(ANNEX!==undefined)return ANNEX;
-  const seed=WORLD_SEED;
-  const C=[],R=ANNEX_F/2+100;
-  for(let i=-20;i<20;i++)for(let j=-20;j<20;j++){
-    const x=(i+.5)*CHUNK,y=(j+.5)*CHUNK,d=Math.hypot(x,y);if(d<35000||d>75000)continue;
-    let lo=Infinity,hi=-Infinity;for(let u=-R;u<=R;u+=R/3)for(let v=-R;v<=R;v+=R/3){const z=rawTerrain(x+u,y+v);if(z<lo)lo=z;if(z>hi)hi=z;}
-    C.push({x,y,i,j,relief:hi-lo});
-  }
-  C.sort((a,b)=>a.relief-b.relief||a.i-b.i||a.j-b.j);
-  for(const c of C){
-    const B={x:c.x-R,y:c.y-R,w:2*R,h:2*R},near=pts=>pts.some(p=>inRect(p.x,p.y,B,1000));
-    if(settlementsNear(B,1500).length)continue;
-    yield;yield* waterPrefetch(B);if(seed!==WORLD_SEED)return null;
-    if(windFarmsNear(B,600).length)continue;
-    let wet=false;for(let u=-R;u<=R&&!wet;u+=R/2)for(let v=-R;v<=R&&!wet;v+=R/2)wet=!!waterAt(c.x+u,c.y+v,200);
-    if(wet||highwaysNear(B,1000).some(H=>near(H.pts))||railLinesNear(B,600).some(L=>near(L.pts)))continue;
-    const front=frontFrom(c.x,c.y),S=site(siteRect(c.x,c.y,front,ANNEX_F,ANNEX_D),front),g=S.pt(ANNEX_F/2,-60),d=S.pt(ANNEX_F/2,500);   // it faces the city
-    return ANNEX={x:c.x,y:c.y,i:c.i,j:c.j,front,box:siteRect(c.x,c.y,front,ANNEX_F,ANNEX_D),gate:{x:g.x,y:g.y},door:{x:d.x,y:d.y},relief:c.relief};
-  }
-  return ANNEX=null;
-}
+// ===========================================================================
+// PLACES (v23.1, docs/CARTRIDGE-DESIGN.md): what a cartridge adds to the generated world, every part optional.
+//   reset()        a new world is being built: forget what was worked out for the last one
+//   chunk(B,T)     a generator: a countryside chunk is being built, and nothing stands in it yet. Build there with T
+//   room(b,kind)   the room a building's inside gets (interiors.js genInterior, `room`), or null
+// A place is worked out from the seed and its own surroundings, never from the order things load in, and draws from its own
+// stream of numbers (T.api's salt): the rest of the chunk must come out as it would without it. Set before buildWorld.
+// ===========================================================================
+let PLACES={};
+export function usePlaces(places){PLACES=places||{};}
+const PLACE_TOOLS={api:salt=>parcelApi(rngFactory(seedOf(UNIT.num,salt)),'country'),lamp:(x,y,dx,dy)=>addLotLamp(x,y,dx,dy)};
+export function forgetInside(b){INTERIORS.delete(String(b.id));}   // its room changed: made again when next asked for
+export {CHUNK,rawTerrain,waterPrefetch,runGen};
 // ===========================================================================
 // RAIL: high-speed lines between the metros.
 // Every metro has a station: an elevated platform in the strip between its downtown grid and its
@@ -3491,20 +3476,6 @@ function placeTurbines(B){
     const R0=TURBINE.base;fillBuilding({x:t.x-R0/2,y:t.y-R0/2,w:R0,h:R0},{model:'turbine',H:TURBINE.hub+16,color:'#e9ebe8',levels:1,shop:false,noProps:true,yaw:F.wind,ph:t.ph,turbine:true});
   }
 }
-// ANNEX in its chunk: a long hall without windows, cooling stacks behind it, tanks and switchgear at its sides, a fence round it
-// all. Nobody parks there and nobody has put up a sign. Its own stream of numbers, so the rest of the chunk draws as before.
-function* placeAnnex(B){
-  if(Math.hypot(B.x+CHUNK/2,B.y+CHUNK/2)>75000||Math.hypot(B.x+CHUNK/2,B.y+CHUNK/2)<35000)return;
-  const A=yield* annexGen();if(!A||A.i*CHUNK!==B.x||A.j*CHUNK!==B.y)return;
-  const S=site(A.box,A.front),api=parcelApi(rngFactory(seedOf(UNIT.num,0xa22e)),'country'),put=(u,v,w,h,o)=>{const b=api.building(S.rect(u,v,w,h),{front:A.front,shop:false,noProps:true,levels:1,annex:true,...o});b.litRatio=0;return b;};
-  api.lot(A.box,'depot',{fence:'chain',gate:S.side.front,access:true,annex:true});
-  put(500,500,1200,600,{model:'annex',kind:'warehouse',H:190,color:'#6d757c',annexHall:true});
-  for(let i=0;i<4;i++)put(590+i*280,1230,180,180,{model:'stack',H:330,color:'#8d9296',smoke:true});
-  for(let i=0;i<2;i++)for(let k=0;k<3;k++)put(110+i*170,520+k*190,140,140,{model:'tank',H:96,color:'#aab0b2'});
-  for(let i=0;i<2;i++)for(let k=0;k<8;k++)put(1840+i*140,520+k*74,96,42,{model:'container',H:44,color:'#59646b',cols:['#59646b'],alongU:true});
-  for(const[u,v,dx,dv]of[[120,60,0,1],[700,60,0,1],[1500,60,0,1],[2080,60,0,1],[560,440,0,-1],[780,440,0,-1],[1000,440,0,-1],[1200,440,0,-1],[1420,440,0,-1],[1640,440,0,-1],[60,800,1,0],[2140,800,-1,0],[450,1150,0,1],[800,1165,0,1],[1100,1165,0,1],[1400,1165,0,1],[1750,1150,0,1],[60,300,1,0],[2140,300,-1,0],[60,1300,1,0],[2140,1300,-1,0],[300,1540,0,-1],[1100,1540,0,-1],[1900,1540,0,-1]]){
-    const p=S.pt(u,v),q=S.pt(u+dx,v+dv);addLotLamp(p.x,p.y,q.x-p.x,q.y-p.y);}
-}
 // utility poles along the lanes and country routes (and some highways) standing in a chunk, wires
 // strung pole to pole (see polesOf)
 function placePoles(B){
@@ -3536,7 +3507,7 @@ function* genChunk(u){
   // keep 11 m off (their verges are mown); a farm on another road may back onto one
   const ists=interstatesNear(B,800),istFree=(x,y,pad)=>!ists.length||!nearRoadLine(ists,x,y,IST.half+pad);
   const farmFree=R=>istFree(R.x+R.w/2,R.y+R.h/2,260+Math.max(R.w,R.h)/2)&&!railBlocked(R.x,R.y,R.w,R.h)&&!xOutside(R.x,R.y,R.w,R.h)&&!inTown(R.x+R.w/2,R.y+R.h/2,Math.max(R.w,R.h)/2+40)&&!wetR(R,30)&&!overlapsBuilding(R.x,R.y,R.w,R.h,16)&&rectClearOfRoads(R.x,R.y,R.w,R.h,22)&&!LOTS.some(l=>rectsOverlap(l,R,14));
-  yield* placeAnnex(B);   // (v22.20) before anything else takes the ground
+  if(PLACES.chunk)yield* PLACES.chunk(B,PLACE_TOOLS);   // (v23.1) a cartridge's own place, before anything else takes the ground
   // hamlets where a country lane tees into a highway (a little under half of them): a few houses
   // along both roads near the corner, and perhaps a chapel, a gas station or a diner on it
   for(const L of lanesNear(B,0))L.ends.forEach((T,e)=>{
@@ -3906,7 +3877,7 @@ export function buildWorld(seed,options={}){
   for(const m of[SETTLE,HWAYS,terrainHeightCache,hwCells,LAKES,RIVERS,RIVER_CELLS,TOWN_FP,METROS,REGION_HUB,LANE_SK,WINDS,STATIONS,RAILNB,RAILLINES,RAILPATHS,railCells,STNGEOM,STNCELLS,ISTN,ISTS,ISTD])m.clear();
   for(const a of[buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,PROPS,SIGNALS,parks,RUNWAYS,LANES,vehicles,peds])a.length=0;
   for(const m of[roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,FGRID,fenceByKey,surfCache,vehicleById,propById,rampById,raceById,signalById])m.clear();
-  roadGraph=null;nextVehicleId=1;Object.assign(SPAWN,{x:0,y:0,a:0,pk:-1});INTERIORS.clear();RELAY=undefined;EXCHANGE=undefined;FAREX=null;ANNEX=undefined;
+  roadGraph=null;nextVehicleId=1;Object.assign(SPAWN,{x:0,y:0,a:0,pk:-1});INTERIORS.clear();PLACES.reset?.();
   const S0=settlement(0,0),u={key:S0.key,num:S0.num,box:S0.box,S:S0,spawn:true,spawnPin:!!options.pinSpawn,kind:'settlement',state:'pending'};
   units.set(u.key,u);
   while(u.state!=='ready')stepUnit(u);
@@ -4003,7 +3974,7 @@ function entranceBlocked(b,x,y,r,z,margin){
 // half-built frames, parking decks and the mechanics' workshops, which have their own doors).
 const NO_INSIDE=new Set(['tank','silo','gsilo','stack','flare','turbine','headhouse','steeple','column','sphere','island','container','frame','pier','stationHall']);
 export function interiorKindOf(b){
-  if(!b||b.annex||b.deck||b.station||b.mech||b.kind==='garage'||b.kind==='pier'||NO_INSIDE.has(b.model)||b.w<24||b.h<24)return null;
+  if(!b||b.sealed||b.deck||b.station||b.mech||b.kind==='garage'||b.kind==='pier'||NO_INSIDE.has(b.model)||b.w<24||b.h<24)return null;
   if(b._ik!==undefined)return b._ik;
   const m=b.model,k=b.kind;let ik;
   if(b.house||m==='mobile')ik='house';
@@ -4072,38 +4043,7 @@ export function doorAt(x,y,reach=16,z){const h=doorAtPoint(x,y,reach,z);return h
 // A building's inside, built once and kept (keyed by building, and by door for a shop unit) for as
 // long as this world stands.
 const INTERIORS=new Map();
-// (v21.0) The Blackout's municipal relay: one downtown office near the spawn, picked by the seed,
-// whose back rooms hold a network cabinet. It is a fixed fact of the world, not an option of the
-// call, so the client, the server and a test all see the same interior whoever asks first.
-let RELAY=undefined;
-export function relaySite(){
-  if(RELAY!==undefined)return RELAY;
-  // only the spawn settlement's own buildings: it is always loaded, so the pick can't depend on
-  // what else has streamed in around it
-  const pool=buildings.filter(b=>b._u&&b._u.spawn&&interiorKindOf(b)==='office'&&!b.store&&!b.mall&&!b.bank&&!b.hall&&!b.shop&&!b.gasShop).sort((p,q)=>p.id-q.id);
-  const down=pool.filter(b=>areaKind(b.x+b.w/2,b.y+b.h/2)==='downtown'),rest=pool.filter(b=>!down.includes(b));
-  const k=down.length?Math.floor(hash3(SEED_NUM,77,21)*down.length):0;
-  RELAY=null;
-  for(const b of [...down.slice(k),...down.slice(0,k),...rest])if(genOf(b,'relay').utilityCloset){RELAY=b;break;}
-  return RELAY;
-}
-// (v22.5) chapter 2: the town's telephone exchange, another office of the spawn town (never the relay's), picked
-// the same way; its back room holds the carrier rack where the fiber to the next city was cut
-let EXCHANGE=undefined;
-export function exchangeSite(){
-  if(EXCHANGE!==undefined)return EXCHANGE;
-  const relay=relaySite();
-  const pool=buildings.filter(b=>b!==relay&&b._u&&b._u.spawn&&interiorKindOf(b)==='office'&&!b.store&&!b.mall&&!b.bank&&!b.hall&&!b.shop&&!b.gasShop).sort((p,q)=>p.id-q.id);
-  const down=pool.filter(b=>areaKind(b.x+b.w/2,b.y+b.h/2)==='downtown'),rest=pool.filter(b=>!down.includes(b));
-  const k=down.length?Math.floor(hash3(SEED_NUM,91,53)*down.length):0;
-  EXCHANGE=null;
-  for(const b of [...down.slice(k),...down.slice(0,k),...rest])if(genOf(b,'exchange').utilityCloset){EXCHANGE=b;break;}
-  return EXCHANGE;
-}
-// (v22.7) lesson 2.3: the next city's telephone exchange. Its settlement is not always built; until it is (by
-// streaming, or with build) this gives null. Once found, its unit is pinned like the spawn town's. The pick depends
-// only on the settlement's own buildings, which are the same whenever it is built.
-let FAREX=null;
+// A town built on demand and kept, however far the player goes: a cartridge may need one before you get there.
 export function settlementReady(key){const u=units.get(key);return !!u&&u.state==='ready';}
 export function pinSettlement(key){
   const m=/^S:(-?\d+):(-?\d+)$/.exec(key);if(!m)return null;
@@ -4115,17 +4055,6 @@ export function pinSettlement(key){
   while(u.state!=='ready')stepUnit(u);
   return u;
 }
-export function farExchangeSite(key,build=false){
-  if(FAREX&&FAREX.key===key)return FAREX.b;
-  if(!settlementReady(key)){if(!build)return null;}
-  const u=pinSettlement(key);if(!u)return null;
-  const pool=buildings.filter(b=>b._u&&b._u.key===key&&interiorKindOf(b)==='office'&&!b.store&&!b.mall&&!b.bank&&!b.hall&&!b.shop&&!b.gasShop).sort((p,q)=>p.id-q.id);
-  const down=pool.filter(b=>areaKind(b.x+b.w/2,b.y+b.h/2)==='downtown'),rest=pool.filter(b=>!down.includes(b));
-  const k=down.length?Math.floor(hash3(SEED_NUM^u.num,93,59)*down.length):0;
-  let b=null;for(const q of [...down.slice(k),...down.slice(0,k),...rest])if(genOf(q,'exchange').utilityCloset){b=q;break;}
-  FAREX={key,b};if(b)INTERIORS.delete(String(b.id));return b;
-}
-export const isExchange=b=>!!b&&(exchangeSite()===b||(!!FAREX&&FAREX.b===b));
 // Where a door of b is on the inside's walls: the wall ('front', 'back', 'left', 'right') and how
 // far along it (0..1). The inside's x runs along the front wall the way the world's x (or y) does,
 // its y from the back wall (0) to the front (D), as v20.0 laid it out.
@@ -4137,9 +4066,10 @@ function exitOfDoor(b,d,frontSi){
   const lowSide=fx?2:0;   // the wall at the low end of the front's axis is the inside's left
   return{side:d.si===lowSide?'left':'right',t:1-dist/depth};
 }
-function genOf(b,feature){
+// an inside made afresh, with a cartridge's room in it or none (interiorFor keeps the one players see)
+export function insideOf(b,room=null){
   const kind=interiorKindOf(b),E=entranceOf(b),along=E.along,depth=E.si<2?b.h:b.w;
-  const D=doorsOf(b),spec={kind,L:along,D:depth,seed:hash3(Math.round(b.x),Math.round(b.y),SEED_NUM)*4294967296,exit:.5+E.shift/along,feature};
+  const D=doorsOf(b),spec={kind,L:along,D:depth,seed:hash3(Math.round(b.x),Math.round(b.y),SEED_NUM)*4294967296,exit:.5+E.shift/along,room};
   // one business with several doors: a doorway inside for each, where it is outside
   if(D.length>1)spec.exits=D.map(d=>d.i<0?{side:'front',t:spec.exit}:exitOfDoor(b,d,E.si));
   const I=genInterior(spec);
@@ -4159,17 +4089,12 @@ function unitGen(b,d){
 export function doorKind(b,d){return splitsIntoUnits(b)&&d&&d.unit?(b.store||hash3(Math.round(d.x),Math.round(d.y),SEED_NUM^0x5a5a)<.2?'store':'boutique'):interiorKindOf(b);}
 export function interiorKey(b,d){return splitsIntoUnits(b)&&d&&d.unit?b.id+':'+d.id:String(b.id);}
 // The inside behind door d of b (d left out: its first door, the main one where it has one).
-// (v22.16) the corporation's switching centre: lessons.js picks the warehouse and says so here (it reads this file, not
-// the other way), so its inside gets the server room whoever builds it first
-let switchPick=null;
-export function setSwitchPick(fn){switchPick=fn;}
-const isSwitch=b=>!!(switchPick&&b._u&&b._u.spawn&&switchPick()===b.id);
 export function interiorFor(b,d){
   const kind=interiorKindOf(b);if(!kind)return null;
   if(!d)d=doorsOf(b)[0];
   const unit=splitsIntoUnits(b)&&d&&d.unit,key=unit?b.id+':'+d.id:String(b.id);
   let I=INTERIORS.get(key);if(I)return I;
-  I=unit?unitGen(b,d):genOf(b,kind==='office'&&relaySite()===b?'relay':kind==='office'&&isExchange(b)?'exchange':kind==='warehouse'&&isSwitch(b)?'switch':null);
+  I=unit?unitGen(b,d):insideOf(b,PLACES.room?.(b,kind)||null);
   if(INTERIORS.size>400)INTERIORS.delete(INTERIORS.keys().next().value);
   INTERIORS.set(key,I);return I;
 }

@@ -10,7 +10,7 @@ import { openSync, writeSync, closeSync } from 'node:fs';
 import { resolve } from 'node:path';
 const args = process.argv.slice(2), li = args.indexOf('--log'), logFile = li >= 0 ? args.splice(li, 2)[1] : null;
 const root = resolve(args[0] || '.'), SEED = args[1] || 'harbor-falcon-42', HALF = args[2] === '2' ? 2 : 1, SPLIT = 'exchange', at = f => import(`${root}/packages/shared/src/${f}.js`);
-const W = await at('world'), { createSim } = await at('blackout').catch(() => at('sim')), { MISSIONS, createCampaign, completeMission } = await at('campaign');
+const W = await at('world'), Pl = await at('blackout-places').catch(() => W), { createSim } = await at('blackout').catch(() => at('sim')), { MISSIONS, createCampaign, completeMission } = await at('campaign');
 const L = await at('lessons'), S = await at('systems'), U = await at('underlay'), C = await at('combat'), R = await at('relayPuzzle');
 const DT = 1 / 30, ID = 'local';
 
@@ -24,6 +24,7 @@ function rec(tag, v) {
 }
 const mark = name => console.log(`${name.padEnd(18)} t${String(ticks).padStart(6)} lines ${String(lines).padStart(6)} draws ${String(draws).padStart(7)} ${h.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`);
 
+W.usePlaces?.(Pl.PLACES);
 W.buildWorld(SEED, { render: false });
 const base = W.rngFactory(4711), random = () => { draws++; return base(); };
 let sim = null, P = null, q = 0; const last = {};
@@ -81,7 +82,7 @@ function fight(how) {   // 'lose', 'flee' or 'win'
 const splice = Z => { const a = []; for (let i = 0; i < 6; i++) a.push(Z.far.indexOf(i), -Z.off[i][0], -Z.off[i][1]); return a; };
 const loads = key => { const Z = L.loadPuzzle(SEED, key), a = Z.loads.map(() => 0), n = 3 ** a.length; for (let k = 0; k < n; k++) { let v = k; for (let i = 0; i < a.length; i++) { a[i] = v % 3; v = Math.floor(v / 3); } if (L.loadCheck(Z, a)) break; } return [[Z.start, null], a]; };
 const ANSWERS = {
-  relay: () => { const id = W.relaySite().id; return [[R.createRelayPuzzle(SEED, id).tiles.map(t => t.rotation), [1]], R.relayPuzzleSolution(SEED, id)]; },
+  relay: () => { const id = Pl.relaySite().id; return [[R.createRelayPuzzle(SEED, id).tiles.map(t => t.rotation), [1]], R.relayPuzzleSolution(SEED, id)]; },
   continuity: () => { const Z = L.continuityPuzzle(SEED); return [[[(Z.broken + 1) % 7], null], [Z.broken]]; },
   resistance: () => loads('resistance'), load: () => loads('load'),
   induction: () => { const Z = L.inductionPuzzle(SEED); return [[[...Z.answer, 0]], [...Z.answer, 1]]; },
@@ -131,8 +132,8 @@ function train() {
   put(st.x + m.u, st.y + m.v - Math.sign(m.v) * 12); const S0 = sim.statusFor(ID).station; if (S0) { call('rail', { op: 'go', to: S0.to[0].key }); run(.5); call('interact'); call('rail', { op: 'cancel' }); call('rail', { op: 'go', to: S0.to[0].key }); call('rail', { op: 'skip' }); run(1); }
 }
 function again() {   // every console out of its turn
-  const X = L.lessonSites(), F = L.farSites(); enter(W.relaySite()); call('interact'); call('consoleSolve', 'relay', []); outside();
-  if (!sim.campaign.equipment.includes('deck')) { enter(W.exchangeSite()); call('interact'); outside(); }
+  const X = L.lessonSites(), F = L.farSites(); enter(Pl.relaySite()); call('interact'); call('consoleSolve', 'relay', []); outside();
+  if (!sim.campaign.equipment.includes('deck')) { enter(Pl.exchangeSite()); call('interact'); outside(); }
   if (X.switch) { near(X.switch); run(.5); enter(building(X.switch.buildingId)); call('interact'); outside(); } if (F) near(L.siteOf('fargate')); run(.5); const far = F && building(F.farex.buildingId); if (far) { enter(far); call('interact'); outside(); }
 }
 function looks() {   // under: bare strands, every machine, the gate, no clock, and a watcher that has you
@@ -140,7 +141,7 @@ function looks() {   // under: bare strands, every machine, the gate, no clock, 
   Object.assign(B, { x: B.U.spawn.x, y: B.U.spawn.y + 40, trace: 0, busy: false }); call('interact');
 }
 const TRIES = { raid: ['lose', 'flee', 'win'], plant: ['win'], civic: ['lose', 'win'], farx: ['lose', 'win'], switchyard: ['flee', 'win'], edge: ['lose', 'flee', 'win'], warden: ['lose', 'win'] };
-function under() { if (P.under) return; enter(W.exchangeSite()); call('interact'); need(P.under, 'going under'); talk(); run(1, { f: 1, s: 0, h: 0 }); }
+function under() { if (P.under) return; enter(Pl.exchangeSite()); call('interact'); need(P.under, 'going under'); talk(); run(1, { f: 1, s: 0, h: 0 }); }
 function stand(host) { const B = P.under, s = B.U.stacks.find(k => k.host === host), m = B.U.mats.find(k => k.id === s.mat), dy = Math.sign(s.y - m.y) || 1; Object.assign(B, { x: s.x, y: s.y + dy * (s.d / 2 + 8), on: s.mat, trace: 0, busy: false }); run(.1); B.trace = 0; }
 
 function play(id) {
@@ -158,10 +159,10 @@ function play(id) {
   }
   if (M.console) {
     const c = M.console; if (c === 'address' || c === 'far-splice' || c === 'service') again();
-    if (c === 'relay') { enter(W.relaySite()); call('interact'); answer(c); outside(); return; }
-    if (c === 'far-splice') { outside(); near(W.doorPost(W.exchangeSite())); enter(W.exchangeSite()); call('interact'); outside(); near(L.siteOf('fargate')); run(.5); enter(building(L.farSites().farex.buildingId)); call('interact'); answer(c); return; }
+    if (c === 'relay') { enter(Pl.relaySite()); call('interact'); answer(c); outside(); return; }
+    if (c === 'far-splice') { outside(); near(W.doorPost(Pl.exchangeSite())); enter(Pl.exchangeSite()); call('interact'); outside(); near(L.siteOf('fargate')); run(.5); enter(building(L.farSites().farex.buildingId)); call('interact'); answer(c); return; }
     if (c === 'service') { outside(); near(L.lessonSites().switch); run(.5); enter(building(L.lessonSites().switch.buildingId)); call('interact'); answer(c); return; }
-    if (['splice', 'budget', 'address', 'route'].includes(c)) { outside(); enter(W.exchangeSite()); call('interact'); answer(c); return; }
+    if (['splice', 'budget', 'address', 'route'].includes(c)) { outside(); enter(Pl.exchangeSite()); call('interact'); answer(c); return; }
     if (['handshake', 'key', 'root'].includes(c)) {
       under(); const host = c === 'root' ? U.HOST_ANNEX : U.handshakePuzzle(SEED).right; stand((U.handshakePuzzle(SEED).right + 1) % 6); call('interact'); call('consoleSolve', c, null);
       stand(host); call('interact'); answer(c); P.under.trace = 0; looks(); return;
@@ -184,7 +185,7 @@ while (!MISSIONS[sim.campaign.mission].open && !(HALF === 1 && sim.campaign.miss
   if (m === 'load-raid' && sim.campaign.mission !== m) { errands('lit'); const s = JSON.parse(JSON.stringify(sim.campaign)); open(s); run(1); mark('loaded again'); }
 }
 if (HALF === 2) {
-  const A = W.annexSite(); outside(); put(A.gate.x, A.gate.y); run(1); talk(); const o = [[0, -14], [0, 14], [-14, 0], [14, 0]][A.front]; put(A.door.x + o[0], A.door.y + o[1]); call('interact'); run(1); mark('ANNEX'); again();
+  const A = Pl.annexSite(); outside(); put(A.gate.x, A.gate.y); run(1); talk(); const o = [[0, -14], [0, 14], [-14, 0], [14, 0]][A.front]; put(A.door.x + o[0], A.door.y + o[1]); call('interact'); run(1); mark('ANNEX'); again();
   under(); stand(U.HOST_ANNEX); call('interact'); outside(); under(); { const w = P.under.U.stacks.find(k => k.host === 0); for (let i = 0; i < 1800 && P.under; i++) { if (i % 90 === 0) { const m = P.under.U.mats.find(k => k.id === w.mat); Object.assign(P.under, { x: m.x, y: m.y, on: m.id }); } run(DT); } }
   outside(); errands('after');
 }

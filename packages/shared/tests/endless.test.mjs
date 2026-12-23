@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../src/world.js';
+import './story.mjs';
 import { createSim } from '../src/blackout.js';
 import { unitHashes } from './helpers.mjs';
 

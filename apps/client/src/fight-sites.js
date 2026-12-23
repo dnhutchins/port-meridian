@@ -1,6 +1,7 @@
 // Port Meridian — the lessons' and the fights' places, drawn (split from game.js in v22.12, docs/PANELS-DESIGN.md): the
 // substation, the street cabinets, the cable's markers, and the yards with their guards, drones and fences.
 import * as W from '@port-meridian/shared/world';
+import * as Pl from '@port-meridian/shared/blackout-places';
 import { lessonSites, farSites } from '@port-meridian/shared/lessons';
 const { clamp, groundZ } = W;
 
@@ -14,7 +15,7 @@ const {
 // camera: a few dozen boxes.
 // ===========================================================================
 let lessonS = null;
-function lessonSitesReady() { if (!lessonS && W.relaySite()) lessonS = lessonSites(); return lessonS; }
+function lessonSitesReady() { if (!lessonS && Pl.relaySite()) lessonS = lessonSites(); return lessonS; }
 const cableStrength = d => clamp(1 - (d - 25) / 375, 0, 1);   // full within 2.5 m of the cable, nothing past 40 m
 function lessonCabinetNear() {
   const C = game.status.campaign, S = lessonSitesReady(); if (!C || !S || game.me.inside || game.currentVehicle) return null;

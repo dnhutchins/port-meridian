@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../src/world.js';
+import { Pl } from './story.mjs';
 import { createSim } from '../src/blackout.js';
 import { CLOCK_RATE } from '../src/sim.js';
 import { createCampaign, completeMission, grantLease, tickLease, expireLease, MISSIONS, LEASE_DAYS } from '../src/campaign.js';
@@ -18,7 +19,7 @@ function streetGame(extra = null) {
   const out = [], saves = [];
   const sim = createSim({ emit: (to, m) => out.push([to, m]), campaign: c, onCampaign: s => saves.push(s) });
   const P = sim.addPlayer({ id: 1, name: 'T' });
-  const post = W.doorPost(W.relaySite()); Object.assign(P, { x: post.x, y: post.y, a: post.a, inside: null });
+  const post = W.doorPost(Pl.relaySite()); Object.assign(P, { x: post.x, y: post.y, a: post.a, inside: null });
   return { sim, P, out, saves };
 }
 const run = (sim, secs) => { for (let i = 0; i < secs * 30; i++) sim.tick(1 / 30); };
@@ -121,7 +122,7 @@ test('scene: a v21.0 save that was waiting on the old stub picks up at the Harol
 });
 
 test('scene (v22.15): you are walked out from the building and turned to face Harold, whatever keys are held', () => {
-  const { sim, P } = streetGame(), post = W.doorPost(W.relaySite()), x0 = P.x, y0 = P.y; let q = 0, slid = 0, seen = 0;
+  const { sim, P } = streetGame(), post = W.doorPost(Pl.relaySite()), x0 = P.x, y0 = P.y; let q = 0, slid = 0, seen = 0;
   sim.tick(1 / 30);   // the scene begins
   for (let i = 0; i < 12 * 30; i++) {
     sim.queueCmds(1, [{ q: ++q, dt: 1 / 30, f: -1, s: 1, h: 2, run: true, face: true }]); sim.tick(1 / 30);
