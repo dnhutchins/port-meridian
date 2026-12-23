@@ -7,7 +7,8 @@ const isAir = t => W.AIR.has(t);   // plane, jet, helicopter (local `W` widths s
 import {
   vehAxes, vehBaseRaw, CMD_MAX_DT, WORLD_TO_METERS, KMH_PER_WORLD_SPEED, NEUTRAL_CMD, strideRate, setWetness, planeHeight, vehicleFloorZ
 } from '@port-meridian/shared/physics';
-import { createSim, CLOCK_RATE, createPlayerState, pedLook, CLOCK_START } from '@port-meridian/shared/sim';
+import { createSim } from '@port-meridian/shared/blackout';
+import { CLOCK_RATE, createPlayerState, pedLook, CLOCK_START } from '@port-meridian/shared/sim';
 import { followYaw, turnPose, LOOK_HOLD } from './foot-camera.js';
 import { skyStep, skyPose, skyBlend } from './scene-camera.js';
 import { ISO_H, IN } from '@port-meridian/shared/interiors';

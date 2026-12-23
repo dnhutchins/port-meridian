@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../src/world.js';
-import { createSim } from '../src/sim.js';
+import { createSim } from '../src/blackout.js';
 
 // v19.0: interstates. Divided freeways along every fourth line of cell edges, routed round the towns,
 // over every highway they cross on a bridge, with a diamond interchange per stretch.

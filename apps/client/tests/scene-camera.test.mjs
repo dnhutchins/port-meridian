@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs';
 // v21.32: while Harold runs up and talks you stand still, and a scene camera frames the two of you (from the actor's
 // mode, `m`, in the sim's status); traffic near the scene halts (sim) and the night holds until the power-on (sim).
 const game = readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
-const sim = readFileSync(new URL('../../../packages/shared/src/sim.js', import.meta.url), 'utf8');
+// (v23.0) the engine's sim and the story's half of it
+const sim = ['sim.js', 'blackout.js'].map(f => readFileSync(new URL('../../../packages/shared/src/' + f, import.meta.url), 'utf8')).join('\n');
 
 test('scene camera: input is blocked and the camera takes over while Harold runs up or talks, on foot', () => {
   assert.match(game, /function sceneOn\(\) \{ return !!scenePed && \(sceneMode === 'run' \|\| sceneMode === 'talk'\) && !currentVehicle; \}/);
@@ -22,9 +23,9 @@ test('scene camera: input is blocked and the camera takes over while Harold runs
 });
 
 test('scene: traffic near the conversation halts and waits, and the night holds until the power-on', () => {
-  assert.match(sim, /const halted = sceneHalts\(v\)( \|\| streetClosed\(v\))?; if \(halted\) target = 0;/);
+  assert.match(sim, /const halted = !!cart\.trafficStops\?\.\(v\); if \(halted\) target = 0;/); assert.match(sim, /trafficStops: v => sceneHalts\(v\) \|\| streetClosed\(v\)/);
   assert.match(sim, /if \(halted\) ai\.wait = 0;/);
   assert.match(sim, /function clockHeld\(\) \{ return !hasFlag\(campaign, 'powered'\); \}/);
-  assert.match(sim, /elapsed \+= dt; if \(!clockHeld\(\)\) clock \+= dt \* CLOCK_RATE;/);
+  assert.match(sim, /if \(!cart\.clockHeld\?\.\(\)\) clock \+= dt \* CLOCK_RATE;/);
   assert.match(sim, /export const CLOCK_START = 21 \* 60 \+ 30;/);
 });

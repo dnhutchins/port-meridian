@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../src/world.js';
-import { createSim, CLOCK_RATE } from '../src/sim.js';
+import { createSim } from '../src/blackout.js';
+import { CLOCK_RATE } from '../src/sim.js';
 import { createCampaign, completeMission, grantLease, tickLease, expireLease, MISSIONS, LEASE_DAYS } from '../src/campaign.js';
 import { DIALOGUES, nodeView, dialogueNode, SPEAKERS } from '../src/dialogue.js';
 import { cityLight, FEEDERS } from '../src/grid.js';
