@@ -2598,15 +2598,16 @@ function deckBlocked(b,x,y,z,r,big=false){
 }
 // Something solid at (x,y) for a body of half-size hl×hw whose floor is at z: a building
 // below its roofline, or a deck's walls. `margin` is how far below the roof still counts.
-function solidAt(x,y,hl,hw,z,margin=2,big=false){
+// plain: only ordinary buildings, so that a deck or a station beside one doesn't hide it (v23.6).
+function solidAt(x,y,hl,hw,z,margin=2,big=false,plain=false){
   const r=Math.max(hl,hw)*.78,a0=Math.floor((x-r-25)/BGRID),a1=Math.floor((x+r+25)/BGRID),c0=Math.floor((y-r-25)/BGRID),c1=Math.floor((y+r+25)/BGRID);
   for(let gx=a0;gx<=a1;gx++)for(let gy=c0;gy<=c1;gy++){const l=bgrid.get(hkey(gx,gy));if(!l)continue;
     for(const b of l){if(x<b.x-r-25||x>b.x+b.w+r+25||y<b.y-r-25||y>b.y+b.h+r+25)continue;
       if(entranceBlocked(b,x,y,r,z,margin))return b;   // (v21.25) a porch's glass, columns, posts
       const cx=clamp(x,b.x,b.x+b.w),cy=clamp(y,b.y,b.y+b.h);if(Math.hypot(x-cx,y-cy)>=r)continue;
-      if(b.hollow)continue;   // (a station hall: its walls are the station's)
+      if(b.hollow||(plain&&b.deck))continue;   // (a station hall: its walls are the station's)
       if(b.deck?deckBlocked(b,x,y,z,r,big):z<b.top-margin)return b;}}
-  return stationBlocked(x,y,z,r);
+  return plain?null:stationBlocked(x,y,z,r);
 }
 
 const TYPES={
