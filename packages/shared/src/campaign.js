@@ -387,11 +387,45 @@ export const MISSIONS = {
     done: { toast: 'THE GATE · It wants a name and a password. Hartley is looking for one.' },
     next: 'key'
   },
-  // Nothing in the world completes it yet: lesson 4.2 comes next.
+  // (v22.19) lesson 4.2, Key: a call about the old login file; the file, at the machine the handshake opened; the watchers
+  // and the filter at the gate; the call about what is past it
   'key': {
     chapter: 4, title: 'LESSON 4.2 · KEY',
     brief: 'The gate at the corporation\'s edge wants a login. Hartley thinks the old machine you came through may still have a list of them.',
-    hint: 'Hartley will be in touch. You can go under at the carrier rack whenever you like.',
+    hint: 'Hartley will call.',
+    scene: 'hartley-call-copy', call: 12,
+    done: { toast: 'THE OLD FILE · Go under. The machine you connected to has a copy of the login file.' },
+    next: 'crack'
+  },
+  'crack': {
+    chapter: 4, title: 'LESSON 4.2 · KEY',
+    brief: 'The old machine kept a copy of the login file. The passwords in it are scrambled and can\'t be turned back, but the same word always scrambles the same way. Find two that are alike, find their word, and choose the login that still works.',
+    hint: 'Go under at the carrier rack (the exchange, {exchange}), to the machine you connected to in the old range.',
+    console: 'key',
+    done: { flags: ['keyed'], toast: 'A LOGIN THAT WORKS · Take it to the gate at the corporation\'s edge. It is guarded now.' },
+    next: 'gate-fight'
+  },
+  'gate-fight': {
+    chapter: 4, title: 'LESSON 4.2 · KEY',
+    brief: 'You hold a login the gate will take. Two watchers and a filter stand before it. Your deck\'s programs work as your tools do: SPIKE from a distance, CUT close by, FLOOD all round you, and a DECOY that costs whoever steps on it a turn.',
+    hint: 'Go under at the carrier rack (the exchange, {exchange}), and cross the red bundle to the gate.',
+    fight: 'edge',
+    done: { flags: ['gate-open'], toast: 'THE GATE IS OPEN · It took the name without a word. Past it the last route goes on into the dark. Come up: Hartley will call.' },
+    next: 'gate-open'
+  },
+  'gate-open': {
+    chapter: 4, title: 'LESSON 4.2 · KEY',
+    brief: 'The gate is open. What is past it has no name on any list but one.',
+    hint: 'Come up from the rack and step outside. Hartley will call.',
+    scene: 'hartley-call-past', call: 6,
+    done: { toast: 'PAST THE GATE · ANNEX is at the end of the last route.' },
+    next: 'root'
+  },
+  // Nothing in the world completes it yet: lesson 4.3 comes next.
+  'root': {
+    chapter: 4, title: 'LESSON 4.3 · ROOT',
+    brief: 'The gate is open, and the last route behind it ends at ANNEX. The login you hold can read almost nothing there.',
+    hint: 'Hartley and Shannon are working out what waits there. You can go under at the carrier rack whenever you like.',
     open: true
   }
 };

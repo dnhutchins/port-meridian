@@ -1,10 +1,10 @@
-# Port Meridian v22.18
+# Port Meridian v22.19
 
 A procedurally generated open world in the browser with a cyberpunk blackout story: the grid is down, and you bring the power back plant by plant. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world. It is a solo game: your browser tab runs the whole world, and there is no game server.
 
-**v22.18 — Handshake.** Chapter 4 begins. Hartley brings you a deck, and at the exchange's carrier rack you go under: into the network itself, a dark place of woven strands where every site is somewhere you can stand. Keep out of the watchers' light, find the old machine that still talks to the corporation, and open a connection to it by hand.
+**v22.19 — Key.** The gate inside the network wants a login. The old machine you connected to still has a copy of the login file: work out a word two people both used, and find the one whose account still works. Then take it to the gate, past two watchers and a filter, in the first fight under, with your deck's own programs.
 
-Earlier releases, from v22.17 back, are in [`CHANGELOG.md`](CHANGELOG.md).
+Earlier releases, from v22.18 back, are in [`CHANGELOG.md`](CHANGELOG.md).
 
 ```bash
 # in a fresh folder with this package extracted
@@ -139,7 +139,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_CLIENT_IMAGE` | `port-meridian-client:v22.18` | Local image tag |
+| `PM_CLIENT_IMAGE` | `port-meridian-client:v22.19` | Local image tag |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | The container is `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` | `8080` | The client's port (host mode listens on it directly) |
@@ -169,6 +169,7 @@ An `.env.docker` from an older release still works: the old server's settings (`
 - **From 20.1 to 20.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `42` (a new aircraft, and vehicle speeds in snapshots are now whole units/s): client and server must both be 20.2. Nothing to clear.
 - **From 20.2 to 20.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only (smooth camera in flight); protocol still `42`. Nothing to clear.
 - **From 21.34 to 21.35:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged.
+- **From 22.18 to 22.19:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: a save that finished lesson 4.1 gets Hartley's call. A save made in 22.19 past that point can't be read by 22.18. Generator `39` is unchanged.
 - **From 22.17 to 22.18:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: a save that finished chapter 3 finds Hartley waiting outside the telephone exchange. A save made in 22.18 past that point can't be read by 22.17. Generator `39` is unchanged.
 - **From 22.16 to 22.17:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before. Generator `39`: towers are entered at the front of their porch; the world looks the same.
 - **From 22.15 to 22.16:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: a save that finished lesson 3.2 finds Shannon waiting down the street from the switching centre. A save made in 22.16 past that point can't be read by 22.15. Generator `38`: the inside of one warehouse changes; the world outside is the same.

@@ -5914,12 +5914,12 @@ function drawFade(dt) {
 }
 // (v22.18) under: the Underlay's own scene (underlay-view.js). No sky, city or map, a flat light, and the dark closing in far off.
 function renderUnder(dt) {
-  const v = underView.camera(dt), c = { ...v, roll: 0, cos: Math.cos(v.yaw), sin: Math.sin(v.yaw) }, e0 = applyWeather(environment());
+  const v = cb.on && cb.view ? combatCamPose() : underView.camera(dt), c = { ...v, roll: 0, cos: Math.cos(v.yaw), sin: Math.sin(v.yaw) }, e0 = applyWeather(environment());
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); activeCamera = c; frameFocal = Math.min(cw, ch) * 1.08; frameCenter = ch * .46; fPC = Math.cos(c.pitch); fPS = Math.sin(c.pitch); frameHorizon = frameCenter + Math.tan(c.pitch) * frameFocal; frameBack = 4000; frustumK = 10;
   env = { ...e0, sunDir: [.29, .43, .855], shadowK: 1, night: 0, dusk: 0, wet: 0, rain: 0, fogLin: 0, fog: UNDER_FOG, fogStart: 500, fogEnd: 2600, light: [1, 1.1, 1.25], top: UNDER_FOG, hor: UNDER_FOG };
   ctx.fillStyle = `rgb(${UNDER_FOG})`; ctx.fillRect(0, 0, cw, ch);
   ensureDepthFrame(); setupFrameLighting(); glFrame.combat = null; glFrame.post = { ...glFrame.post, shim: 0, blur: 0, shapeFar: 1e7, near: 1e7, far: 2e7 };
-  GLR.setLayer(1); underView.draw(c, dt); finishDepthFrame(env); underView.labels(); env = e0;
+  GLR.setLayer(1); underView.draw(c, dt); if (cb.on) drawCombat(c, 0); finishDepthFrame(env); if (cb.on) drawCombatLabels(); else underView.labels(); env = e0;
 }
 function render(dt) {
   if (gfxLost) return;
@@ -6773,7 +6773,7 @@ const game = {
   shadeN, fp, inFrustum, prismW, ellipsoidW, worldBox, nowS, drawPerson, at, canvas, ctx, $, esc, localAvatar, toast, bigText, project, padPrompts,
   sendAction, sfx, pressKey, mini, mctx, viewVeh, worldPolyT, sigTime, objectiveTarget, ISO, isAir, towTruck, railNow, updateCableHum, leaseText,
   updateScene, BAIL_HOLD, cameraState, pad, store, touchAxis, promptsChanged, applyLook, fsElement, enterFullscreen, toggleFullscreen, clockString, weatherTag,
-  get me() { return me; }, get cameraMode() { return cameraMode; }, get viewPitch() { return viewPitch; },
+  get me() { return me; }, get underView() { return underView; }, get cameraMode() { return cameraMode; }, get viewPitch() { return viewPitch; },
   get status() { return status; },
   get currentVehicle() { return currentVehicle; },
   get emitLevel() { return emitLevel; }, set emitLevel(v) { emitLevel = v; }, get matLevel() { return matLevel; }, set matLevel(v) { matLevel = v; },

@@ -16,6 +16,7 @@ export const CELL = 15;          // world units per square (1.5 m)
 export const N = 32;             // squares along each side of the grid (48 m)
 export const MOVE = 6;           // squares per action point (a diagonal step counts 1.5)
 export const AP = 2;             // action points per turn
+export const DROP = 3;           // (v22.19) nothing there: no walking, no cover, nothing in the way of a shot; what flies crosses it
 export const LOW = 1, HIGH = 2;  // what a square holds: half cover (blocks walking), full cover (blocks walking and sight)
 export const COVER_PCT = [0, 20, 40];   // taken off the chance to hit for none, half and full cover
 export const OVERWATCH_PCT = 15;        // taken off a reaction shot
@@ -28,6 +29,7 @@ export const TOOLS = {
   coil: { label: 'INDUCTION COIL', trap: true, reach: 4, charge: 20 },   // (v22.2) set on a square in sight within 4; the first opponent onto it loses its next turn
   rifle: { label: 'SHOCK RIFLE', range: 12, base: 70, dmg: [2, 3], charge: 0 },
   stick: { label: 'STUN BATON', melee: true, base: 85, dmg: [3, 3], charge: 0 },
+  gaze: { label: 'GAZE', range: 10, base: 75, dmg: [2, 4], charge: 0 },   // (v22.19) a watcher's, in the Underlay
   zap: { label: 'ZAPPER', range: 7, base: 70, dmg: [2, 2], charge: 0 }
 };
 export const KINDS = {
@@ -37,7 +39,11 @@ export const KINDS = {
   jammer: { hp: 5, init: 7, sight: 10, fly: true, tools: ['zap'], jam: 3 },   // (v22.2) jams the arc caster within 3 squares of it
   // (v22.16) the watch camera on its mast: it takes no turns and can't attack, but while it sees you its side shoots
   // `mark` percent better. It stands above cover, and it doesn't hold the ground: with everyone else down the fight is won
-  camera: { hp: 4, init: 0, sight: 13, still: true, tools: [], mark: 15 }
+  camera: { hp: 4, init: 0, sight: 13, still: true, tools: [], mark: 15 },
+  // (v22.19) in the Underlay: a watcher hovers and looks; a filter stands in a way and drops part of what comes at its
+  // friends within `shield[0]` squares (shield[1] percent off a shot)
+  watcher: { hp: 7, init: 7, sight: 12, fly: true, tools: ['gaze'] },
+  filter: { hp: 6, init: 0, sight: 4, still: true, tools: [], shield: [4, 25] }
 };
 export const CHARGE_MAX = 100;
 
@@ -65,11 +71,11 @@ export function buildGrid(ox, oy, solid) {
 
 // ---- the fight
 // fighters: [{ id, side: 'player'|'foe', kind, cx, cy, charge?, tools? }]; first: 'player' (you struck first), 'foe' (they saw you)
-export function createFight({ seed, ox, oy, grid, fighters, first = 'foe', z = 0 }) {
-  const F = { seed: String(seed), rs: seedOf(seed), ox, oy, z, n: N, cell: CELL, grid: grid.slice(), fighters: [], traps: [], round: 0, order: [], turn: -1, seen: new Array(N * N).fill(0), known: null, log: [], seq: 0, result: null, first };
+export function createFight({ seed, ox, oy, grid, fighters, first = 'foe', z = 0, exits = null }) {
+  const F = { seed: String(seed), rs: seedOf(seed), ox, oy, z, n: N, cell: CELL, grid: grid.slice(), fighters: [], traps: [], round: 0, order: [], turn: -1, seen: new Array(N * N).fill(0), known: null, log: [], seq: 0, result: null, first, exits };   // exits: squares you can slip away from besides the grid's edge
   for (const f of fighters) {
     const K = KINDS[f.kind];
-    F.fighters.push({ id: f.id, side: f.side, kind: f.kind, cx: f.cx, cy: f.cy, hp: K.hp, max: K.hp, ap: 0, over: false, down: false, init: 0, face: f.face ?? 0, charge: f.charge ?? 0, tools: (f.tools || K.tools || []).slice() });
+    F.fighters.push({ id: f.id, side: f.side, kind: f.kind, cx: f.cx, cy: f.cy, hp: f.hp ?? K.hp, max: K.hp, ap: 0, over: false, down: false, init: 0, face: f.face ?? 0, charge: f.charge ?? 0, tools: (f.tools || K.tools || []).slice() });
   }
   const P = playerOf(F); if (P) { F.known = { cx: P.cx, cy: P.cy }; updateSeen(F); }
   nextRound(F);
@@ -157,7 +163,7 @@ export function coverAgainst(F, t, ax, ay) {
   let c = 0;
   for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
     const nx = t.cx + dx, ny = t.cy + dy; if (!inGrid(nx, ny)) continue;
-    const v = F.grid[idx(nx, ny)]; if (!v) continue;
+    const v = F.grid[idx(nx, ny)]; if (!v || v === DROP) continue;
     if ((dx * vx + dy * vy) / (Math.hypot(dx, dy) * L) > .6) c = Math.max(c, v);
   }
   return c;
@@ -171,6 +177,11 @@ export function markOn(F, t) {
   let m = 0; for (const o of F.fighters) { const k = KINDS[o.kind].mark; if (k && !o.down && o.side !== t.side && canSee(F, o, t.cx, t.cy)) m = Math.max(m, k); }
   return m;
 }
+// (v22.19) is this fighter behind a friend's filter? What it takes off a shot, or 0
+export function shieldOn(F, t) {
+  let m = 0; for (const o of F.fighters) { const S = KINDS[o.kind].shield; if (S && o !== t && !o.down && o.side === t.side && dist(o.cx, o.cy, t.cx, t.cy) <= S[0]) m = Math.max(m, S[1]); }
+  return m;
+}
 // the chance (percent) that `a` hits `t` with a tool from a's own square (or from (fx, fy))
 export function hitChance(F, a, t, tool, fx = a.cx, fy = a.cy) {
   const T = TOOLS[tool]; if (!T || T.radius || T.trap) return 0;
@@ -178,7 +189,7 @@ export function hitChance(F, a, t, tool, fx = a.cx, fy = a.cy) {
   const d = dist(fx, fy, t.cx, t.cy);
   if (T.melee) return Math.max(Math.abs(fx - t.cx), Math.abs(fy - t.cy)) <= 1 ? T.base : 0;
   if (d > T.range || !canSee(F, { ...a, cx: fx, cy: fy }, t.cx, t.cy, T.range)) return 0;
-  return Math.max(5, Math.min(95, Math.round(T.base - Math.max(0, d - 4) * 3 - COVER_PCT[coverAgainst(F, t, fx, fy)] + markOn(F, t))));
+  return Math.max(5, Math.min(95, Math.round(T.base - Math.max(0, d - 4) * 3 - COVER_PCT[coverAgainst(F, t, fx, fy)] + markOn(F, t) - shieldOn(F, t))));
 }
 
 // ---- moving: every square a fighter can reach this turn and what it costs (a step 1, a diagonal 1.5, never across
@@ -218,7 +229,7 @@ export function options(F, f) {
     overwatch: f.ap >= AP && f.tools.some(t => TOOLS[t].range),
     jammed: jammedAt(F, f),
     marked: markOn(F, f) > 0,
-    flee: f.side === 'player' && (f.cx === 0 || f.cy === 0 || f.cx === N - 1 || f.cy === N - 1)
+    flee: f.side === 'player' && (f.cx === 0 || f.cy === 0 || f.cx === N - 1 || f.cy === N - 1 || !!(F.exits && F.exits.includes(idx(f.cx, f.cy))))
   };
 }
 

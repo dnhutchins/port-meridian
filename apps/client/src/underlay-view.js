@@ -60,21 +60,24 @@ export function createUnderlayView(game) {
   function draw(c, dt) {
     const B = game.me.under, U = B.U, GLR = game.GLR, key = U.links.map(L => +L.open).join('');
     if (!mesh || mesh.U !== U || mesh.key !== key || mesh.on !== GLR) { if (mesh && mesh.on === GLR) GLR.strandsFree(mesh.h); mesh = { U, key, on: GLR, h: GLR.strandsCreate(strandData(U)) }; }
-    GLR.strands(mesh.h);
+    GLR.strands(mesh.h); const fight = game.status.combat && game.status.combat.under;
     for (const m of U.mats) worldBox(m, 0, m.w, m.h, m.z - 5, m.z, '#141d29', '#141d29');
     for (const s of U.stacks) {
       const [col, hot] = UNDER_COL[s.own], see = !c.first && inWay(c, B, s);
       for (let i = 0; i < s.n; i++) {
-        const on = s.lit ? s.lit[i] : hash3(i, s.id, 3) > .4, z = s.z + 2 + i * (s.lit ? 5.2 : 3.2), top = z + (s.lit ? 2 : 1.1), k = .62, a = see ? .09 : 1, C = on ? col.map(v => v * k) : [28, 40, 56];
+        const on = s.block ? i === s.n - 1 : s.lit ? s.lit[i] : hash3(i, s.id, 3) > .4, z = s.z + 2 + i * (s.lit ? 5.2 : 3.2), top = z + (s.lit ? 2 : 1.1), k = .62, a = see && !fight ? .09 : 1, C = on ? col.map(v => v * k) : [28, 40, 56];
         game.emitLevel = on && !see ? 170 : 0; worldBox(s, 0, s.w, s.d, z, top, `rgba(${C.map(Math.round).join(',')},${a})`); game.emitLevel = 0;
-        if (on && !see) glow(255, () => worldBox({ x: s.x - s.w / 2 - .2, y: s.y + (hash3(i, s.id, 8) - .5) * s.d * .7 }, 0, .6, 2.2, z, top, rgb(hot)));
+        if (on && !see && !s.block) glow(255, () => worldBox({ x: s.x - s.w / 2 - .2, y: s.y + (hash3(i, s.id, 8) - .5) * s.d * .7 }, 0, .6, 2.2, z, top, rgb(hot)));
       }
     }
     U.watchers.forEach((w, i) => watcher(watcherAt(w, B.t), B.seen, i));
+    // (v22.19) who waits at the gate; in a fight they are drawn by fight-view.js, only as far as you can see them
+    if (!fight && game.status.under && game.status.under.guards) { const L = U.links.find(l => l.b === 'edge'), gate = { x: L.bx, y: L.by }, edge = U.mats.find(m => m.id === 'edge'); for (const q of U.posts) foe(q.kind, { ...q, a: Math.atan2(gate.y - q.y, gate.x - q.x) }, edge.z, false, false); }
     if (!c.first) {
       const sp = Math.hypot(B.vx, B.vy), pace = turnPose(pose, B.a, sp, dt); av.phase += dt * strideRate(pace);
-      const pts = []; for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; pts.push({ x: B.x + Math.cos(a) * 5, y: B.y + Math.sin(a) * 4, z: B.z + .7 }); } worldPolyT(pts, 'rgba(2,4,8,.5)', shadeN(0, 0, 1), null, 2);
-      Object.assign(av, localAvatar, { x: B.x, y: B.y, z: B.z, a: B.a, speed: pace, bank: pose.bank || 0, phase: av.phase, sit: 0 }); drawPerson(av, 2);
+      const pts = []; for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2, o = fight ? localAvatar : B; pts.push({ x: o.x + Math.cos(a) * 5, y: o.y + Math.sin(a) * 4, z: B.z + .7 }); } worldPolyT(pts, 'rgba(2,4,8,.5)', shadeN(0, 0, 1), null, 2);
+      const f = fight && localAvatar; if (f) av.phase += dt * strideRate(f.speed);
+      Object.assign(av, localAvatar, { x: f ? f.x : B.x, y: f ? f.y : B.y, z: B.z, a: f ? f.a : B.a, speed: f ? f.speed : pace, bank: f ? 0 : pose.bank || 0, phase: av.phase, sit: 0 }); drawPerson(av, 2);
     }
     seenK += ((B.seen ? 1 : 0) - seenK) * (1 - Math.exp(-dt * 9)); was = B;
   }
@@ -88,17 +91,30 @@ export function createUnderlayView(game) {
     ellipsoidW({ x: q.x, y: q.y, z }, [1, 0, 0], [0, 1, 0], 6, 6, 6, 12, 8, '#1b1016');
     glow(255, () => { ellipsoidW({ x: q.x + e[0] * 4.4, y: q.y + e[1] * 4.4, z: z - .6 }, [1, 0, 0], [0, 1, 0], 2.6, 2.6, 2.6, 10, 6, rgb([255, 90, 100])); for (let k = 0; k < 3; k++) { const a = game.elapsed * 1.3 + k * 2.094, p = { x: q.x + Math.cos(a) * 9, y: q.y + Math.sin(a) * 9, z: z - 1 }; prismW(p, { x: p.x, y: p.y, z: z + 4 }, .4, .4, 4, [1, 0, 0], rgb([224, 72, 106]), null, 0, true); } });
   }
+  // (v22.19) those at the gate: a watcher without its light, and a filter, a frame of red strands across a way
+  function foe(kind, q, g, down, aim) {
+    const s = [-Math.sin(q.a), Math.cos(q.a)], e = [Math.cos(q.a), Math.sin(q.a)];
+    if (kind === 'watcher') {
+      const z = down ? g + 5 : g + 19 + Math.sin(game.elapsed * 1.7 + q.x) * 1.2; ellipsoidW({ x: q.x, y: q.y, z }, [1, 0, 0], [0, 1, 0], 5, 5, 5, 12, 8, '#2a1820'); if (down) return;
+      glow(255, () => { ellipsoidW({ x: q.x + e[0] * 3.6, y: q.y + e[1] * 3.6, z: z - .5 }, [1, 0, 0], [0, 1, 0], 2.3, 2.3, 2.3, 10, 6, aim ? '#ffd0d6' : '#ff5a64'); for (let k = 0; k < 3; k++) { const a = game.elapsed * 1.3 + k * 2.094, p = { x: q.x + Math.cos(a) * 7.5, y: q.y + Math.sin(a) * 7.5, z: z - 1.5 }; prismW(p, { x: p.x, y: p.y, z: z + 2.5 }, .4, .4, 4, [1, 0, 0], '#e0486a', null, 0, true); } });
+      return;
+    }
+    const at = (u, z) => ({ x: q.x + s[0] * u, y: q.y + s[1] * u, z: g + z }), H = down ? 3 : 22;
+    for (const u of [-6.4, 6.4]) prismW(at(u, 0), at(u, H), 1.1, 1.1, 6, [1, 0, 0], '#2a1820', null, 0, true);
+    if (!down) glow(210, () => { for (let k = 0; k < 7; k++) { const z = 3 + k * 2.9 + .5 * Math.sin(game.elapsed * 2.2 + k); prismW(at(-6, z), at(6, z), .3, .3, 4, [0, 0, 1], k % 3 ? '#e0486a' : '#ffd9e0', null, 0, true); } });
+  }
   // over the picture: the machines' names near you, the edge of the screen red while you are seen
   function labels() {
+    if (game.status.combat) return;
     const B = game.me.under, c = game.activeCamera, at = underAt(B), cw = game.cw, ch = game.canvas.clientHeight || innerHeight;
     ctx.save(); ctx.textAlign = 'center';
     const tag = (x, y, z, name, on, own) => { const d = Math.hypot(x - B.x, y - B.y); if (d > 190) return; const q = project(x, y, z, c); if (!q) return; ctx.globalAlpha = on ? 1 : clamp((190 - d) / 70, 0, .8); ctx.font = `800 ${on ? 12 : 10}px ui-monospace,monospace`; const w = ctx.measureText(name).width + 12; ctx.fillStyle = 'rgba(4,8,14,.72)'; ctx.fillRect(q.x - w / 2, q.y - 9, w, 17); ctx.fillStyle = on ? '#fff' : rgb(UNDER_COL[own][0]); ctx.fillText(name, q.x, q.y + 4); };
-    for (const s of B.U.stacks) tag(s.x, s.y, s.z + 6 + s.n * (s.lit ? 5.2 : 3.2), s.name, at === s, s.own);
+    for (const s of B.U.stacks) if (!s.block) tag(s.x, s.y, s.z + 6 + s.n * (s.lit ? 5.2 : 3.2), s.name, at === s, s.own);
     tag(B.U.up.x, B.U.up.y, B.U.up.z + 30, 'THE WAY UP', at === 'up', 'society');
     ctx.globalAlpha = 1;
     const k = Math.max(seenK, B.trace / 100 * .45);
     if (k > .01) { const g = ctx.createRadialGradient(cw / 2, ch / 2, Math.min(cw, ch) * .42, cw / 2, ch / 2, Math.max(cw, ch) * .72); g.addColorStop(0, 'rgba(255,40,60,0)'); g.addColorStop(1, `rgba(255,40,60,${(k * .5).toFixed(3)})`); ctx.fillStyle = g; ctx.fillRect(0, 0, cw, ch); }
     ctx.restore();
   }
-  return { camera, draw, labels };
+  return { camera, draw, labels, foe };
 }
