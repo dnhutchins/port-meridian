@@ -71,12 +71,12 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **Who imports whom** (v23.3, lint and `cartridge.test.mjs`): the engine imports no kit and no cartridge; a kit no cartridge; a cartridge nothing of `apps/client`. A new thing the engine asks of a cartridge goes in `docs/MAKING-A-CARTRIDGE.md` (its test fails otherwise).
 - **Determinism:** nothing in `packages/engine`, or in the rules' half of a kit or cartridge, may depend on time, random numbers without the seed, or the order chunks are built in. The tests enforce this.
 
-## State at v23.7
+## State at v23.8
 
-- Generator 41. No protocol any more (v22.9).
+- Generator 42. No protocol any more (v22.9).
 - The deployed site may run an older version than `main`; it only changes when its images are rebuilt.
-- The story: chapter 1 (*Electricity*) and chapter 2 (*Data & Communications*) are done; chapter 3 (*Systems & Software*, lessons 3.1 v22.8, 3.2 v22.13, 3.3 v22.16) is done. Chapter 4 (*Hacking & Decking*, lessons 4.1 v22.18, 4.2 v22.19, 4.3 v22.20) is done. Chapter 5 (*Machines & Control*, `docs/CONTROL-DESIGN.md`, agreed) has lesson 5.1 (v23.7); `inside` (you are in ANNEX's hall) is the open stub. See `docs/NOTES-STORY.md`.
+- The story: chapter 1 (*Electricity*) and chapter 2 (*Data & Communications*) are done; chapter 3 (*Systems & Software*, lessons 3.1 v22.8, 3.2 v22.13, 3.3 v22.16) is done. Chapter 4 (*Hacking & Decking*, lessons 4.1 v22.18, 4.2 v22.19, 4.3 v22.20) is done. Chapter 5 (*Machines & Control*, `docs/CONTROL-DESIGN.md`, agreed) has lessons 5.1 (v23.7) and 5.2 (v23.8); `steady` (the cooling holds, Pascal is thinking) is the open stub. See `docs/NOTES-STORY.md`.
 - The build is repeatable: `node:22-slim` and `npm ci` from the committed client lockfile; nginx `1.30-alpine` (v22.11).
 - The maintenance cycle (v22.9 to v22.12) is done.
 - **The engine and the story are separate** (`docs/CARTRIDGE-DESIGN.md`, v23.0 to v23.3, done). A change that should alter nothing in play is checked with `dev-tools/story-record.mjs`, `places-sig.mjs` and `page-record.mjs`.
-- **Next:** lesson 5.2 as v23.8 (the cooling's control loop, and the first fight indoors), then lesson 5.3 as v23.9 (ANNEX is let down and goes dark). Chapter 6 isn't designed.
+- **Next:** lesson 5.3 as v23.9 (ANNEX is let down and goes dark). Chapter 6 isn't designed.

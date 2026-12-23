@@ -5790,10 +5790,12 @@ function renderInterior(dt) {
   const I = me.inside.I, e0 = applyWeather(environment()), night = 1 - e0.day;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   // the camera: far off on the diagonal behind you, looking down; its long lens keeps the scale
-  const px = me.ix, py = me.iy;
-  ISO.k = Math.max(2.8, Math.min(8, ch / 160)) * ISO.zoom;
-  if (ISO.lastIn !== I) { ISO.tx = px; ISO.ty = py; }
-  const kk = 1 - Math.exp(-dt * 8); ISO.tx += (px - ISO.tx) * kk; ISO.ty += (py - ISO.ty) * kk;
+  // (v23.8) a cartridge may show the room another way, for a fight on its floor: { x, y, what it looks at; zoom; cut, the height
+  // everything standing is cut down to (twice that for what is taller than you); me: { x, y, a, speed }, where you are drawn }
+  const V = cart.inside?.view?.() || null, px = V && V.me ? V.me.x : me.ix, py = V && V.me ? V.me.y : me.iy, lx = V ? V.x : px, ly = V ? V.y : py;
+  ISO.k = Math.max(2.8, Math.min(8, ch / 160)) * (V ? V.zoom : ISO.zoom);
+  if (ISO.lastIn !== I) { ISO.tx = lx; ISO.ty = ly; }
+  const kk = 1 - Math.exp(-dt * 8); ISO.tx += (lx - ISO.tx) * kk; ISO.ty += (ly - ISO.ty) * kk;
   const yaw = ISO_H, P = ISO_PITCH, cp = Math.cos(P), sp = Math.sin(P), cyw = Math.cos(yaw), syw = Math.sin(yaw);
   const c = { x: ISO.tx - cyw * cp * ISO_DIST, y: ISO.ty - syw * cp * ISO_DIST, z: 10 - sp * ISO_DIST, yaw, pitch: P, roll: 0, cos: cyw, sin: syw };
   activeCamera = c; frameFocal = ISO.k * ISO_DIST; frameCenter = ch * .54; fPC = cp; fPS = sp; frameHorizon = frameCenter + Math.tan(P) * frameFocal; frameBack = ISO_DIST * 2; frustumK = 10;
@@ -5802,7 +5804,7 @@ function renderInterior(dt) {
   const inK = localLightsOn ? LL.room.base : 1;   // (v21.26) the room is lit by its lamps, from a dimmer base
   env = { ...e0, sunDir: sl.map(v => v / sn), shadowK: 1, night: 0, dusk: 0, wet: 0, rain: 0, fogLin: 0, fog: [11, 13, 16], fogStart: 1e6, fogEnd: 2e6, light: [(1 - .05 * night) * inK, (1 - .09 * night) * inK, (1 - .15 * night) * inK] };
   ctx.fillStyle = '#0b0d10'; ctx.fillRect(0, 0, cw, ch);
-  ensureDepthFrame(); setupFrameLighting();
+  ensureDepthFrame(); setupFrameLighting(); glFrame.combat = null;
   glFrame.post = { ...glFrame.post, shim: 0, blur: 0, shapeFar: 1e7, near: 1e7, far: 2e7 };
   GLR.setLayer(0);
   // floors, then the pools of light from the ceiling lamps
@@ -5857,22 +5859,23 @@ function renderInterior(dt) {
   }
   // furniture: see-through when it stands tall in front of you; things on a cut-down wall are gone with it
   for (const it of I.items) {
-    if (it.flat) continue;
+    if (it.flat || (V && it.z0 >= V.cut)) continue;
     const cx = it.x + it.w / 2, cy = it.y + it.h / 2;
     if (it.onWall && isoCut(cx, cy, px, py)) continue;
-    const front = it.z1 > 17 && !it.onWall && (cx + cy) - (px + py) > 2 && (cx + cy) - (px + py) < 70 && Math.abs((cx - cy) - (px - py)) < 34;
+    const front = !V && it.z1 > 17 && !it.onWall && (cx + cy) - (px + py) > 2 && (cx + cy) - (px + py) < 70 && Math.abs((cx - cy) - (px - py)) < 34;
     const col = it.glow || it.c, c2 = front ? hexA(col, .3) : col;
     if (it.glow) emitLevel = 210;
     if (it.shape === 'pot') prismW({ x: cx, y: cy, z: it.z0 }, { x: cx, y: cy, z: it.z1 }, Math.min(it.w, it.h) / 2, Math.min(it.w, it.h) / 2 * .9, 10, [1, 0, 0], c2, null, 0, true);
     else if (it.shape === 'leaf') ellipsoidW({ x: cx, y: cy, z: (it.z0 + it.z1) / 2 }, [1, 0, 0], [0, 1, 0], it.w / 2, it.h / 2, (it.z1 - it.z0) / 2, 8, 5, c2);
-    else inBox(it.x, it.y, it.w, it.h, it.z0, it.z1, c2);
+    else inBox(it.x, it.y, it.w, it.h, it.z0, V ? Math.min(it.z1, it.z1 >= 20 ? V.cut * 2 : V.cut) : it.z1, c2, V && it.z1 > V.cut ? it.z1 >= 20 ? '#6b747b' : '#454c52' : null);
     emitLevel = 0;
   }
   // the people: the street's figures
   for (const p of peds) { p.a = p.a0 + (p.sit ? 0 : Math.sin(elapsed * .5 + p.ri) * .3); drawPerson(p, 2); }
-  { const sp2 = Math.hypot(me.ivx || 0, me.ivy || 0); isoAvatar.phase = (isoAvatar.phase || 0) + dt * strideRate(sp2);
-    Object.assign(isoAvatar, localAvatar, { x: px, y: py, z: 0, a: me.ia ?? -Math.PI / 2, speed: sp2, phase: isoAvatar.phase, sit: 0 }); drawPerson(isoAvatar, 2); }
-  finishDepthFrame(env);
+  { const sp2 = V && V.me ? V.me.speed : Math.hypot(me.ivx || 0, me.ivy || 0); isoAvatar.phase = (isoAvatar.phase || 0) + dt * strideRate(sp2);
+    Object.assign(isoAvatar, localAvatar, { x: px, y: py, z: 0, a: V && V.me ? V.me.a : me.ia ?? -Math.PI / 2, speed: V && V.me ? V.me.speed : sp2, phase: isoAvatar.phase, sit: 0 }); drawPerson(isoAvatar, 2); }
+  cart.inside?.draw?.(c, night);
+  finishDepthFrame(env); cart.labels?.();
   // over the picture: the till marker and the edges darkened
   if (I.till) { const q = proj3(I.till.x, I.till.y - 16, 30 + Math.sin(elapsed * 4) * 1.2), s = ISO.k; ctx.globalAlpha = W.atTill(I, px, py) ? 1 : .55; ctx.fillStyle = '#ffd24a';
     ctx.beginPath(); ctx.moveTo(q.x, q.y - 3 * s); ctx.lineTo(q.x + 2 * s, q.y); ctx.lineTo(q.x, q.y + 3 * s); ctx.lineTo(q.x - 2 * s, q.y); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1; }

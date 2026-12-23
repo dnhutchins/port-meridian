@@ -24,7 +24,7 @@ function line(s) {
   const q = viewVeh() || game.me, m = (x, y) => Math.round(Math.hypot(x - q.x, y - q.y) * WORLD_TO_METERS);
   if (s.combat) { const V = s.combat, P = V.fighters.find(f => f.side === 'player'), foes = V.fighters.filter(f => f.side === 'foe' && !f.down).length;
     return `<b>FIGHT · ROUND ${V.round}</b>&nbsp;&nbsp; ${V.mine ? `Your move · ${P ? P.ap : 0} action point${P && P.ap === 1 ? '' : 's'}` : 'Their move'} · ${foes} in sight`; }
-  if (s.breach && !game.currentVehicle) return `<b>${esc(s.campaign.title)}</b>&nbsp;&nbsp; <b>E: breach the gate</b> · you move first`;
+  if (s.breach && !game.currentVehicle) return `<b>${esc(s.campaign.title)}</b>&nbsp;&nbsp; <b>${s.campaign.fightAt === 'hall' ? 'E: go in first' : 'E: breach the gate'}</b> · you move first`;
   const C = s.campaign;
   if (C) {
     const T = C.target;
@@ -48,6 +48,8 @@ function here() {
   if (u) return s.breach ? { whole: true, name: C.fightAt === 'warden' ? 'THE WARDEN' : 'GUARDED GATE', sub: 'E · STRIKE FIRST' }
     : { whole: true, name: u.at === 'up' ? 'THE WAY UP' : u.at || 'THE UNDERLAY', sub: u.at === 'up' ? 'E · COME UP' : u.open ? C.mission === 'crack' ? 'E · OPEN THE LOGIN FILE' : C.mission === 'climb' ? 'E · SEE WHAT IT RUNS' : 'E · LISTEN TO ITS PORTS' : u.at ? 'E · LOOK' : 'WASD TO WALK' };
   if (game.me.inside && game.me.inside.I) {
+    if (s.breach) return { whole: true, name: 'THE COOLING FLOOR', sub: 'E · GO IN FIRST' };   // (v23.8)
+    if (s.loop) return { name: 'THE CONTROLLER', sub: s.loop === 'open' ? 'E · OPEN IT' : 'E · LOOK' };
     if (s.heart) return { name: 'THE LAST ONE', sub: 'E · READ ITS SCREEN' };   // (v23.7)
     const K = game.me.inside.I.utilityCloset; if (!K) return null;
     const cab = Math.hypot(game.me.ix - K.interaction.x, game.me.iy - K.interaction.y) <= CONSOLE_REACH;

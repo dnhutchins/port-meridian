@@ -1,5 +1,23 @@
 # Changelog
 
+## v23.8 — Feedback
+
+- **Lesson 5.2, Feedback.** ANNEX's cooling swings: too hot, too cold, too hot. Pascal calls, and knows the sound. A controller on the cooling floor reads a gauge, compares it with a mark and turns a valve. Choose which gauge, which way the valve turns, how hard it reacts and how much it remembers, then run it and watch the line. The run before stays on the chart to compare with. By mouse, keys, gamepad or touch.
+- **The first fight indoors,** on the floor of ANNEX's hall. The machines and pumps are your cover and are cut down low so that you can see over them. The door is the way out. Lose, and you wake up beside Pascal's van.
+- **The tender,** a new opponent: a slow crawler with no attack. It mends a drone beside it, and gets one that is down going again. Stop it first.
+- A story that had ended in the hall gets Pascal's call and goes on, in the hall or outside.
+- For cartridges: `inside` draws things of yours in a room and may show it another way (`docs/MAKING-A-CARTRIDGE.md`). In the fight's kit, `exits` now replace the grid's edge as the way to slip away.
+- **Generator 42:** the controller stands on the hall's floor. Nothing else in the world has moved.
+- **Checked:**
+  - The loop on 400 seeds: one to three of the 120 settings are right, and every kind of wrong one is told apart.
+  - A bot played the fight 200 times each way: going for the tender first it wins 69% when you go in first and 89% when they see you first; leaving the tender for last, 12% and 1%. Chapter 4's fights are 54% and 64%.
+  - Four new tests (`feedback.test.mjs`, `combat.test.mjs`): the puzzle; the fighting ground in three worlds; the whole lesson through the sim, with the fight lost, left and won; and the tender's rules. The panel is solved by keys alone and by taps alone.
+  - The lesson played in the real page with a GPU, both calls, the fight, the panel. It found an error in the objective line that no test had seen, now fixed. In the fight, the pointer picks the right square everywhere in view.
+  - All 287 engine, kit and story tests, all 155 client tests, lint, the build and the browser smoke test pass. The recorded story run plays chapters 2 to 5 to the end; its player had to be taught to stop the tender first.
+  - The world of seed harbor-falcon-42 against v23.7: the same. 56 camera shots against v23.7: none differs by more than 0.1%. (A first set, taken while other checks ran, had one at 0.12%, in fog; taken again alone it was gone.)
+  - A frame in the hall takes 16 to 24 ms on an Intel HD 4600, and 21 to 31 ms in the fight.
+  - Not checked: how hard the fight feels to a person; the RTX 3080 Ti; a real gamepad or phone; the Docker images.
+
 ## v23.7 — Interlock
 
 - **Chapter 5 begins,** *Machines & Control* (`docs/CONTROL-DESIGN.md`). A story that had ended at ANNEX gets a call from Harold and goes on.

@@ -91,6 +91,7 @@ Every one is optional too. `game` is what the engine's own modules share: `$`, `
 | `models` | building models of yours, by `b.model`: `{ draw(b, C, c, night), range }` |
 | `camera()`, `flight(dt, pose)` | a camera of yours: `{ x, y, z, focus, follow }`, or null; true when you moved it yourself |
 | `board(c)`, `labels()` | a fight's grid, above which the picture is cut away; true when you drew the labels |
+| `inside` | inside a building: `draw(c, night)`, things of yours in the room's own measures; `view()`, null or another way to show it, for a fight on its floor: `{ x, y, zoom, cut, me }` |
 | `elsewhere()`, `space` | your body when you are in a space of your own, and that space: `fog`, `noMap`, `camera(dt)`, `draw(c, dt)`, `labels()` |
 | `debug` | what you add to `window.__pm` |
 

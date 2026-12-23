@@ -490,11 +490,45 @@ export const MISSIONS = {
     done: { toast: 'LESSON 5.1 DONE · You are inside ANNEX, and it hasn\'t noticed. Or it has.' },
     next: 'inside'
   },
-  // Nothing in the world completes it yet: lesson 5.2 is the next release.
+  // (v23.8) lesson 5.2, Feedback: Pascal has thought about the sound; what looks after the hall; the controller; and a call. A
+  // call reaches you in the hall as well as outside.
   'inside': {
     chapter: 5, title: 'ANNEX, INSIDE',
     brief: 'Eight blocks of machines, all of them running, and nobody. Its cooling runs up and down and never settles, and Pascal wants to think about that sound.',
-    hint: 'The door stays open to you. Look round, if you like. Pascal\'s van runs to the city and back (J).',
+    hint: 'The door stays open to you. Look round, if you like. Pascal will call.',
+    markAt: 'annexdoor', scene: 'pascal-call-loop', call: 20,
+    done: { toast: 'SOMETHING HAS WOKEN · Two drones have come down from the roof beams, and something slow with them.' },
+    next: 'cooling'
+  },
+  'cooling': {
+    chapter: 5, title: 'LESSON 5.2 · FEEDBACK',
+    brief: 'The cooling\'s controller stands on the cooling floor, and the hall has sent its machines to look after it: two drones, and a tender that gets the others going again. Stop the tender first, or the fight never ends.',
+    hint: 'Go into ANNEX\'s hall. The controller is on the left of the middle aisle.',
+    fight: 'hall',
+    done: { flags: ['hall-quiet'], toast: 'THE FLOOR IS QUIET · The controller is on the left of the middle aisle.' },
+    next: 'feedback'
+  },
+  'feedback': {
+    chapter: 5, title: 'LESSON 5.2 · FEEDBACK',
+    brief: 'The controller reads a gauge, compares it with a mark, and turns the valve: measure, compare, act, over and over. It is set up wrong, so it swings. Choose what it reads, which way it turns the valve, how hard it reacts, and how much it remembers.',
+    hint: 'The controller is in ANNEX\'s hall, on the left of the middle aisle.',
+    console: 'feedback',
+    done: { flags: ['cooling-steady'], toast: 'THE COOLING HOLDS · You can hear it: one note, and it stays there.' },
+    next: 'steady-call'
+  },
+  'steady-call': {
+    chapter: 5, title: 'LESSON 5.2 · FEEDBACK',
+    brief: 'The cooling holds its mark by itself. Pascal must have heard it stop swinging from out in the field.',
+    hint: 'Pascal will call.',
+    scene: 'pascal-call-steady', call: 5,
+    done: { toast: 'LESSON 5.2 DONE · The cooling is steady. The rest of ANNEX isn\'t.' },
+    next: 'steady'
+  },
+  // Nothing in the world completes it yet: lesson 5.3 is the next release.
+  'steady': {
+    chapter: 5, title: 'ANNEX, STEADY',
+    brief: 'The hall is cool and quiet enough to work in. The eight blocks still run, and the last machine still says NOT FINISHED. Pascal is working out how something this big can be let down without taking the region with it.',
+    hint: 'The door stays open to you. Pascal\'s van runs to the city and back (J).',
     markAt: 'annexdoor', open: true
   }
 };

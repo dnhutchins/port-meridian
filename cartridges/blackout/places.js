@@ -96,7 +96,7 @@ function installServerRoom(B) {
 }
 // (v23.7) ANNEX's hall, 90 by 50 m: the cooling floor inside the door, then eight blocks of machines in two rows either side of
 // the middle aisle, and at the end of it the one that runs the rest. Nothing is by chance, and nobody is there.
-export const HALL = { L: 900, D: 500, heart: { x: 450, y: 58 }, blocks: [] };
+export const HALL = { L: 900, D: 500, heart: { x: 450, y: 58 }, loop: { x: 366, y: 346 }, blocks: [] };
 for (const y of [60, 176]) for (const x of [44, 236, 510, 702]) HALL.blocks.push({ x, y, w: 154, h: 58 });
 function installHall(B) {
   const T = z => z / .56, box = (x, y, w, h, z0, z1, c, o = {}) => B.add(x, y, w, h, T(z0), T(z1), c, o), deco = { solid: false };   // (heights in life size: genInterior scales them)
@@ -114,8 +114,18 @@ function installHall(B) {
   for (const x of [70, 170, 270, 590, 690, 790]) { box(x, 372, 44, 24, 0, 4, '#8b8f8c'); box(x + 4, 376, 22, 16, 4, 14, '#3f6f8a'); box(x + 28, 379, 12, 10, 4, 12, '#6b7378'); box(x + 10, 392.2, 8, .5, 8, 10, '#0a1712', { ...deco, glow: '#46e27a' }); box(x + 12, 300, 5, 76, 24, 28, '#7c878e', deco); }
   for (const x of [50, 220, 560, 730]) { box(x, 316, 120, 22, 0, 16, '#9aa3a6'); for (let i = 0; i < 5; i++) box(x + 10 + i * 24, 315.2, 4, 23.6, 0, 17, '#7f888b', deco); }
   box(24, 296, 852, 7, 23, 29, '#69757c', deco);
+  // (v23.8) the cooling's controller: a cabinet on its own by the middle aisle, a gauge and a screen on its front
+  const Q = HALL.loop; box(Q.x - 12, Q.y - 26, 24, 14, 0, 24, '#39424b'); box(Q.x - 8, Q.y - 12, 10, .6, 13, 20, '#0a1712', { ...deco, glow: '#39ff9c' }); box(Q.x + 4, Q.y - 12, 5, .6, 14, 19, '#e8e4da', deco);
   for (const x of [120, 330, 570, 780]) for (const y of [90, 210, 350, 450]) B.lights.push({ x, y, r: 96 });
   B.lights.push({ x: H.x, y: 70, r: 90 }, { x: H.x, y: 440, r: 100 });
+}
+// (v23.8) the fight on the cooling floor, in the hall's own measures: 48 m of it from the door to the back wall
+const TALL = 20;
+export function hallSite(I) {
+  const O = { x: HALL.L / 2 - 240, y: HALL.D - 480 }, hit = (s, x, y) => x >= s.x && x <= s.x + s.w && y >= s.y && y <= s.y + s.h;
+  const solid = (x, y) => { if (y > HALL.D - 4) return 2; let v = 0; for (const s of I.solids) if (hit(s, x, y)) { if (s.side || s.z1 >= TALL) return 2; v = 1; } return v; };
+  return { id: 'hall', ox: O.x, oy: O.y, z: 0, solid, gate: { x: 450, y: 446 }, door: { x: 450, y: 488 },
+    posts: [{ id: 'd1', kind: 'drone', x: 398, y: 318 }, { id: 'd2', kind: 'drone', x: 503, y: 318 }, { id: 't1', kind: 'tender', x: 398, y: 288 }] };
 }
 export const VAN = { L: 58, W: 23, H: 27 };
 const MACHINES = { own: { label: 'ANNEX', L: HALL.L, D: HALL.D, build: installHall } };

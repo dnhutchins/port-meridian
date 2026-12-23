@@ -135,6 +135,7 @@ Each release plays exactly as the one before and can be merged alone.
 
 | Part | What it is |
 | --- | --- |
+| `inside` (v23.8) | inside a building: `draw(c, night)`, and `view()` for a fight on its floor. ANNEX's hall |
 | `elsewhere()`, `space` | your body when you are in a space of the cartridge's own, and that space: `fog`, `noMap`, `camera(dt)`, `draw(c, dt)`, `labels()`. The Underlay |
 | `panelOpen()`, `busy()`, `holds()` | a panel or conversation is open; that or a fight, so the mouse is let go; that or a scene, so you don't walk |
 | `faces()` | the sim turns you, and the view follows |

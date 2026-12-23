@@ -1,6 +1,6 @@
 # Chapter 5, Machines & Control
 
-Written against the code at v23.6 (2026-12-23). Status: **agreed 2026-12-23** ("Decisions" below); lesson 5.1 built as v23.7 ("As built" at the end). Chapter 4 ends at `out-there`: ANNEX is on the map, a hall without windows in a field, with a steel door that has no handle. It takes 586 MW day and night, it was switched on the evening of the surge, the field for its purpose is empty, and its records say NOT FINISHED every hour. Hartley, at the fence: "No cars. Nobody going home." This chapter goes in.
+Written against the code at v23.6 (2026-12-23). Status: **agreed 2026-12-23** ("Decisions" below); lesson 5.1 built as v23.7 and lesson 5.2 as v23.8 ("As built" at the end). Chapter 4 ends at `out-there`: ANNEX is on the map, a hall without windows in a field, with a steel door that has no handle. It takes 586 MW day and night, it was switched on the evening of the surge, the field for its purpose is empty, and its records say NOT FINISHED every hour. Hartley, at the fence: "No cars. Nobody going home." This chapter goes in.
 
 ## The subject
 
@@ -94,3 +94,12 @@ In a throwaway script, on 400 seeds each:
 - **The hall** is 90 by 50 m: the cooling floor with six pumps and four exchangers, eight blocks of machines in two rows, and the last machine at the end of the middle aisle, which has a screen you can read.
 - **Different from the proposal:** the van's lift from the city is asked for in the journal, from anywhere well away from ANNEX, and not at a parked van by the exchange: there is no spot there that is clear on every seed. It still sets you down at the exchange. The 586 MW is not said yet; it stays for lesson 5.3.
 - **Two lamps** more stand at ANNEX, one where Pascal parks and one at the panel: it was too dark to see either.
+
+## As built: v23.8, lesson 5.2
+
+- **The loop** (`control.js`): 90 steps, more load from step 45. The seed sets the mark, the machines' heat, the delay and how big the valve is for the room, so the right "how hard" is not the same everywhere. On 400 seeds, one setting of 120 is right on 210, two on 188 and three on 2, always with the gauge at the machines, and never without memory. Every wrong setting is told apart: blind, the wrong way, old news, swinging, too weak, and near the mark but not on it.
+- **The panel** draws the run, and keeps the one before it, dim, to compare with.
+- **The fight** is on 48 m of the hall's own floor, from the door to the back wall. Its pumps, exchangers and machines are the cover. Everything standing is cut down low while it lasts, what is taller than you to twice the height of the rest. The view keeps the room's direction and doesn't turn. The door is the only way out. You can go in first (E, a few steps in), or walk on and be seen.
+- **The tender** gives back 2 health to a friend beside it, and also gets one that is down going again with 2. It moves 3 squares an action where the others move 6, has 8 health, and the Pulse hurts it as it hurts a drone. The proposal had only the mending of hurt friends.
+- **A bot's win rate**, 200 fights each: going for the tender first, 69% when you go in first and 89% when they see you first (they then come to you); leaving it for last, 12% and 1%. Chapter 4's are 54% and 64%. A third drone brought the first of these down to 16%, so there are two.
+- **Different from the proposal:** the sim judges four whole numbers, but the loop itself is run with ordinary arithmetic (add, subtract, multiply, divide and compare, which give the same on every machine).

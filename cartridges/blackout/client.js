@@ -48,13 +48,14 @@ const TOOLS = { arc: 'ARC CASTER', baton: 'BATON', pulse: 'PULSE', coil: 'COIL',
 const fightWords = (game, sites, under) => ({
   foe(f, q, g, aim, V) {
     if (V.under) under.foe(f.kind, q, g, f.down, aim);
+    else if (f.kind === 'tender') sites.drawTender(q.x, q.y, g, q.a, f.down);
     else if (sites.FLYERS.has(f.kind)) sites.drawFlyer(f.kind, q.x, q.y, f.down ? g + 1 : g + 18 + Math.sin(game.nowS() * 2 + f.cx) * 1.2, q.a, f.down);
     else sites.drawGuard(f.id, q.x, q.y, q.a, f.down, sites.GUARD_LOOK[f.id === 'g1' ? 0 : 1], aim);
   },
   high: kind => sites.FLYERS.has(kind) || kind === 'watcher',
-  down: kind => ({ watcher: 'BLIND', filter: 'OPEN', warden: 'DOWN' })[kind] || (sites.FLYERS.has(kind) ? 'SHORTED' : 'STUNNED'),
+  down: kind => ({ watcher: 'BLIND', filter: 'OPEN', warden: 'DOWN', tender: 'STOPPED' })[kind] || (sites.FLYERS.has(kind) ? 'SHORTED' : 'STUNNED'),
   tools: V => V && V.under ? PROGRAMS : TOOLS,
-  ends: V => V.under ? { won: 'THE WAY IS CLEAR', lost: 'TRACED' } : { won: 'YARD CLEARED', lost: 'KNOCKED OUT' }
+  ends: V => V.under ? { won: 'THE WAY IS CLEAR', lost: 'TRACED' } : V.room ? { won: 'THE FLOOR IS QUIET', lost: 'KNOCKED OUT' } : { won: 'YARD CLEARED', lost: 'KNOCKED OUT' }
 });
 
 function create(engine) {
@@ -102,7 +103,7 @@ function create(engine) {
     prompts: talk.prompts,
     buttons() {   // (v22.0) a fight's, on a phone: the tools you carry, the actions, the view
       if (!cb.on) return null;
-      const P = fights.cbMe(), V = cb.view, B = touchButtons(V && V.opts, P && P.tools);
+      const P = fights.cbMe(), V = cb.view, B = touchButtons(V && V.opts, P && P.tools).filter(b => !(V && V.room && /^turn-/.test(b.act)));
       return { key: 'cb|' + B.map(b => b.act).join() + '|' + cb.tool + '|' + (V && V.mine), html: B.map(b => `<button class="tbtn cb${b.tool === cb.tool ? ' live' : ''}" data-cbact="${b.act}">${b.label}</button>`).join('') };
     },
     press: fights.combatDo,
@@ -125,6 +126,15 @@ function create(engine) {
     flight: (dt, pose) => talk.flight(dt, pose, !cb.on),
     board(c) { if (!cb.on || !cb.view) return null; const V = cb.view; return { cut: V.z + 30 - c.z, top: V.z + 60 - c.z, gx: V.ox - c.x, gy: V.oy - c.y, cell: fights.CB_CELL, n: V.n }; },
     labels() { if (cb.on) fights.drawCombatLabels(); return cb.on; },
+    // (v23.8) on the floor of ANNEX's hall: its machines, and a fight there
+    inside: {
+      draw(c, night) { if (cb.on) fights.drawCombat(c, night); else if (game.status.hall) sites.drawHallPosts(game.status.hall); },
+      view() {
+        const V = cb.on && cb.view; if (!V || !V.room) return null;
+        const p = fights.combatCamPose().focus, f = fights.cbMe(), q = f && fights.cbPos(f);
+        return { x: p.x, y: p.y, zoom: .74, cut: 6, me: q && { x: q.x, y: q.y, a: q.a, speed: q.moving ? 60 : 0 } };
+      }
+    },
     // (v22.18) the Underlay (underlay-view.js), and a fight in it
     space: {
       fog: UNDER_FOG, noMap: 'No map reaches down here.',
@@ -135,7 +145,7 @@ function create(engine) {
     // ---- for window.__pm
     debug: {
       get lessons() { return sites.lessonSitesReady(); }, get places() { return places; }, get consoleUI() { return panels.C; }, get scenePed() { return talk.scenePed; },
-      get cb() { return cb.on ? { cursor: { ...cb.cursor }, side: cb.side, tool: cb.tool, mine: !!(cb.view && cb.view.mine), act: a => fights.combatDo(a), screen: (cx, cy) => { const q0 = fights.cbCentre(cx, cy), q = project(q0.x, q0.y, groundZ(q0.x, q0.y), game.activeCamera); return q && { x: q.x, y: q.y }; } } : null; }
+      get cb() { return cb.on ? { cursor: { ...cb.cursor }, side: cb.side, tool: cb.tool, mine: !!(cb.view && cb.view.mine), act: a => fights.combatDo(a), screen: (cx, cy) => { const q0 = fights.cbCentre(cx, cy), q = project(q0.x, q0.y, cb.view.room ? cb.view.z : groundZ(q0.x, q0.y), game.activeCamera); return q && { x: q.x, y: q.y }; } } : null; }
     }
   };
 }
