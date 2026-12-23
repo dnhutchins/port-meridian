@@ -1,10 +1,10 @@
 // The whole story, played (v23.0; a file of its own since v23.2): what to press and where to stand, for a host that says how.
 // story-record.mjs plays it through the sim alone, page-record.mjs in the real page. It plays in one go, with no waiting.
-//   X.mods   the shared modules: { W, Pl, MISSIONS, createCampaign, completeMission, L, S, U, C, R }
+//   X.mods   the shared modules: { W, Pl, MISSIONS, createCampaign, completeMission, L, S, U, C, R, K }
 //   X.open(saved) → { sim, P }     X.tick(cmd) one thirtieth of a second     X.call(name, args) → the sim's answer
 //   X.snap()   X.last  the last message of each kind   X.mark(name)   X.stop(text)
 export function playStory(X, SEED, HALF) {
-const { W, Pl, MISSIONS, createCampaign, completeMission, L, S, U, C, R } = X.mods, { last, mark } = X;
+const { W, Pl, MISSIONS, createCampaign, completeMission, L, S, U, C, R, K } = X.mods, { last, mark } = X;
 const DT = 1 / 30, ID = 'local', SPLIT = 'exchange';
 let sim = null, P = null, ticks = 0;
 function open(saved) { ({ sim, P } = X.open(saved)); }
@@ -64,6 +64,7 @@ const ANSWERS = {
   service: () => { const Z = S.servicePuzzle(SEED); let r = null; for (let s = 0; s < Z.src.length; s++) for (let d = 0; d < Z.dst.length; d++) for (let p = 0; p < Z.ports.length; p++) for (let k = 0; k <= Z.rules.length; k++) if (!r && S.serviceCheck(Z, [s, d, p, k])?.ok) r = [s, d, p, k]; return [[[0, 0, 0, 0], null], r]; },
   handshake: () => { const Z = U.handshakePuzzle(SEED), a = [Z.right, Z.port, U.SEQ_RIGHT, U.ACK_RIGHT]; return [[[Z.right, Z.port, 0, 0]], a]; },
   key: () => { const Z = U.keyPuzzle(SEED); return [[[Z.twin, Z.right[1]], null], Z.right]; },
+  interlock: () => { const Z = K.ladderPuzzle(SEED), j = Z.right.slice(); j[5] = 1; return [[Z.start, j, null], Z.right]; },
   root: () => { const r = U.rootPuzzle(SEED).right; return [[[r[1], r[0], r[2]]], r]; }
 };
 function answer(id) {
@@ -132,6 +133,7 @@ function play(id) {
     if (c === 'far-splice') { outside(); near(W.doorPost(Pl.exchangeSite())); enter(Pl.exchangeSite()); call('interact'); outside(); near(L.siteOf('fargate')); run(.5); enter(building(L.farSites().farex.buildingId)); call('interact'); answer(c); return; }
     if (c === 'service') { outside(); near(L.lessonSites().switch); run(.5); enter(building(L.lessonSites().switch.buildingId)); call('interact'); answer(c); return; }
     if (['splice', 'budget', 'address', 'route'].includes(c)) { outside(); enter(Pl.exchangeSite()); call('interact'); answer(c); return; }
+    if (c === 'interlock') { const A = Pl.annexSite(); doorOf(A); call('interact'); near(A.panel); run(.2); call('interact'); answer(c); return; }
     if (['handshake', 'key', 'root'].includes(c)) {
       under(); const host = c === 'root' ? U.HOST_ANNEX : U.handshakePuzzle(SEED).right; stand((U.handshakePuzzle(SEED).right + 1) % 6); call('interact'); call('consoleSolve', c, null);
       stand(host); call('interact'); answer(c); P.under.trace = 0; looks(); return;
@@ -142,10 +144,12 @@ function play(id) {
     near(k); call('interact'); answer(c); return;
   }
   if (M.meet) { outside(); const T = sim.statusFor(ID).campaign.target; need(T, 'nobody to meet'); if (id === 'far-road') near(L.siteOf('fargate')); put(T.x + 700, T.y); run(1); const T2 = sim.statusFor(ID).campaign.target; put(T2.x + 25, T2.y); run(.5); talk(id.length); return; }
+  if (M.enter) { doorOf(Pl.annexSite()); call('interact'); need(P.inside, 'the door is shut'); run(.5); talk(id.length); return; }
   outside(); run((M.call || 8) + 1, { f: .4, s: 0, h: ticks % 6 });   // a call, or Harold running up
   for (let i = 0; i < 40 && !sim.statusFor(ID).scene; i++) run(.5); need(sim.statusFor(ID).scene, 'nobody spoke'); talk(id.length);
 }
 
+function doorOf(A) { const o = [[0, -14], [0, 14], [-14, 0], [14, 0]][A.front]; put(A.door.x + o[0], A.door.y + o[1]); run(.2); }
 function secondHalf() { const c = createCampaign(SEED); while (c.mission !== SPLIT) completeMission(c, c.mission); c.lease = null; c.callsign = 'Tesla'; c.flags.push('powered', 'raid-won', 'plant-won', 'civic-won'); return JSON.parse(JSON.stringify(c)); }
 open(HALF === 2 ? secondHalf() : null); run(1); if (HALF === 1) errands('dark'); let turns = 0;
 while (!MISSIONS[sim.campaign.mission].open && !(HALF === 1 && sim.campaign.mission === SPLIT)) {
@@ -154,7 +158,7 @@ while (!MISSIONS[sim.campaign.mission].open && !(HALF === 1 && sim.campaign.miss
   if (m === 'load-raid' && sim.campaign.mission !== m) { errands('lit'); const s = JSON.parse(JSON.stringify(sim.campaign)); open(s); run(1); mark('loaded again'); }
 }
 if (HALF === 2) {
-  const A = Pl.annexSite(); outside(); put(A.gate.x, A.gate.y); run(1); talk(); const o = [[0, -14], [0, 14], [-14, 0], [14, 0]][A.front]; put(A.door.x + o[0], A.door.y + o[1]); call('interact'); run(1); mark('ANNEX'); again();
+  const A = Pl.annexSite(); outside(); put(A.gate.x, A.gate.y); run(1); talk(); doorOf(A); call('interact'); run(1); Object.assign(P, { ix: Pl.HALL.heart.x, iy: Pl.HALL.heart.y }); call('interact'); outside(); put(A.van.meet.x, A.van.meet.y); call('interact'); run(1); call('act', { t: 'lift' }); run(1); mark('ANNEX'); again();
   under(); stand(U.HOST_ANNEX); call('interact'); outside(); under(); { const w = P.under.U.stacks.find(k => k.host === 0); for (let i = 0; i < 1800 && P.under; i++) { if (i % 90 === 0) { const m = P.under.U.mats.find(k => k.id === w.mat); Object.assign(P.under, { x: m.x, y: m.y, on: m.id }); } run(DT); } }
   outside(); errands('after');
 }

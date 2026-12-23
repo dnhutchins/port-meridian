@@ -496,7 +496,9 @@ export function annexPlace() {
   const A = Pl.annexSite(); if (!A) return null;
   return (ANX = { seed, x: Math.round(A.gate.x), y: Math.round(A.gate.y), door: A.door, km: Math.round(Math.hypot(A.x, A.y) / 1000) / 10, dir: COMPASS[(Math.round(Math.atan2(A.y, A.x) / (Math.PI / 4)) + 8) % 8], land: titleCase(W.regionName(A.x, A.y)) });
 }
-export function siteOf(key) { return key === 'annex' ? annexPlace() : key === 'fargate' ? farGate() : FAR_KEYS.has(key) ? (farSites() || {})[key] || null : lessonSites()[key] || null; }
+// (v23.7) ANNEX's own spots: where Pascal stands by the van, the panel behind the hall, the door
+const ANX_SPOT = { annexvan: A => A.van, annexpanel: A => A.panel, annexdoor: A => A.door };
+export function siteOf(key) { if (ANX_SPOT[key]) { const A = Pl.annexSite(); return A && ANX_SPOT[key](A); } return key === 'annex' ? annexPlace() : key === 'fargate' ? farGate() : FAR_KEYS.has(key) ? (farSites() || {})[key] || null : lessonSites()[key] || null; }
 // The operator has closed the street in front of the exchange: barriers across the road at both ends of a 38 m block
 // and along the far pavement, the exchange's own front for the fourth side; the gate is in the barrier nearer the
 // road from Port Meridian. Its vans and barriers are the cover. (A door is 1.5 to 2 m from the kerb downtown: a

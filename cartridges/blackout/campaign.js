@@ -456,16 +456,50 @@ export const MISSIONS = {
     done: { toast: 'CHAPTER 4 COMPLETE · ANNEX is on your map.' },
     next: 'out-there'
   },
-  // Nothing in the world completes it yet: going in through the door is a later chapter.
   'out-there': {
     chapter: 4, title: 'ANNEX',
     brief: 'ANNEX stands {annexkm} km {annexdir} of the city, in {annexland}. It runs day and night, it was switched on the evening of the surge, and its own records say it isn\'t finished. Nobody knows what it is for.',
-    hint: 'It is marked on your map. Go and look, if you like. The Society has no way in yet.',
-    markAt: 'annex', open: true
+    hint: 'It is marked on your map. The Society is deciding what to do about it. Harold will call.',
+    markAt: 'annex', scene: 'harold-call-pascal', call: 20,
+    done: { toast: 'PASCAL · Out in the field before ANNEX\'s fence, in a van.' },
+    next: 'meet-pascal'
+  },
+  // (v23.7) chapter 5, Machines & Control. Lesson 5.1, Interlock: Pascal in the field, the panel at the stacks, the door, and the
+  // hall behind it. `enter`: its call comes once you are inside that building.
+  'meet-pascal': {
+    chapter: 5, title: 'THE VAN IN THE FIELD',
+    brief: 'An Electron called Pascal has parked before ANNEX\'s fence, {annexkm} km {annexdir} of the city. They kept pumps and boilers running for thirty years, and they have been listening to it.',
+    hint: 'Meet Pascal at the van outside the fence. No road goes there: drive over the fields, or fly.',
+    meet: 'pascal', meetAt: 'annexvan', scene: 'pascal-hello',
+    done: { grant: { relationships: ['pascal'] }, toast: 'PASCAL · The panel is behind the hall, by the cooling stacks. The van will give you a lift: press E at it, or ask in the journal (J).' },
+    next: 'interlock'
+  },
+  'interlock': {
+    chapter: 5, title: 'LESSON 5.1 · INTERLOCK',
+    brief: 'ANNEX\'s door has no lock. It opens when a rule made of switches says it is safe: contacts in a line must all pass, of lines side by side one is enough, and a struck contact passes when its thing is off. Set the six things in the yard so that the DOOR coil pulls in and the ALARM coil doesn\'t.',
+    hint: 'The panel is behind the hall, facing the cooling stacks.',
+    console: 'interlock',
+    done: { flags: ['annex-open'], toast: 'THE DOOR IS OPEN · It decided that by itself. Go round to the front.' },
+    next: 'go-in'
+  },
+  'go-in': {
+    chapter: 5, title: 'LESSON 5.1 · INTERLOCK',
+    brief: 'The bolts have drawn back. Nobody has been through that door since the evening of the surge.',
+    hint: 'Go in by the steel door, at the front of the hall.',
+    markAt: 'annexdoor', scene: 'pascal-inside', enter: 'annex',
+    done: { toast: 'LESSON 5.1 DONE · You are inside ANNEX, and it hasn\'t noticed. Or it has.' },
+    next: 'inside'
+  },
+  // Nothing in the world completes it yet: lesson 5.2 is the next release.
+  'inside': {
+    chapter: 5, title: 'ANNEX, INSIDE',
+    brief: 'Eight blocks of machines, all of them running, and nobody. Its cooling runs up and down and never settles, and Pascal wants to think about that sound.',
+    hint: 'The door stays open to you. Look round, if you like. Pascal\'s van runs to the city and back (J).',
+    markAt: 'annexdoor', open: true
   }
 };
 // (v22.5) the story's chapters; a mission without `chapter` is in chapter 1
-export const CHAPTERS = { 1: 'ELECTRICITY', 2: 'DATA & COMMUNICATIONS', 3: 'SYSTEMS & SOFTWARE', 4: 'HACKING & DECKING' };
+export const CHAPTERS = { 1: 'ELECTRICITY', 2: 'DATA & COMMUNICATIONS', 3: 'SYSTEMS & SOFTWARE', 4: 'HACKING & DECKING', 5: 'MACHINES & CONTROL' };
 export const chapterOf = id => (MISSIONS[id] && MISSIONS[id].chapter) || 1;
 // (v22.3) the callsign Harold gives you at the ceremony (lessons.js CALLSIGNS); older saves have none
 const CALLSIGN_RE = /^[A-Z][a-z]{2,9}$/;

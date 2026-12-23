@@ -94,6 +94,31 @@ function installServerRoom(B) {
   B.utilityCloset = { x: R.x, y: 0, w: R.w, h: R.h, cabinet: { x: cx, y: 4, w: cw, h: 9, z0: 0, z1: 26 }, interaction, server: true };
   return { right, W: SRV.W, H: SRV.H };
 }
+// (v23.7) ANNEX's hall, 90 by 50 m: the cooling floor inside the door, then eight blocks of machines in two rows either side of
+// the middle aisle, and at the end of it the one that runs the rest. Nothing is by chance, and nobody is there.
+export const HALL = { L: 900, D: 500, heart: { x: 450, y: 58 }, blocks: [] };
+for (const y of [60, 176]) for (const x of [44, 236, 510, 702]) HALL.blocks.push({ x, y, w: 154, h: 58 });
+function installHall(B) {
+  const T = z => z / .56, box = (x, y, w, h, z0, z1, c, o = {}) => B.add(x, y, w, h, T(z0), T(z1), c, o), deco = { solid: false };   // (heights in life size: genInterior scales them)
+  B.rooms.push({ x: 0, y: 0, w: B.L, h: B.D, kind: 'hall', floor: '#565c61', pattern: 'concrete' });
+  const line = (x, y, w, h) => B.items.push({ x, y, w, h, z0: 0, z1: 0, c: '#b8963a', solid: false, flat: true });
+  line(386, 40, 3, 260); line(511 - 14, 40, 3, 260); line(30, 262, 356, 3); line(500, 262, 370, 3);
+  // the blocks: two rows of cabinets, a line of light along each, the pipes that cool them overhead
+  for (const [k, Q] of HALL.blocks.entries()) for (const [j, y] of [Q.y, Q.y + 44].entries()) {
+    for (let i = 0; i < 7; i++) { box(Q.x + i * 22, y, 21.4, 14, 0, 22, i % 2 ? '#23272e' : '#282d35'); box(Q.x + i * 22 + 3, y + 14, 15, .5, 16.5, 17.6, '#8fa4d8', { ...deco, glow: (i * 3 + k + j) % 5 ? '#b9c8ff' : '#ffb23e' }); }
+    box(Q.x, y + 5, Q.w, 3, 25.5, 28, '#7c878e', deco);
+  }
+  // the one at the end: taller, a screen, and nothing to sit on
+  const H = HALL.heart; box(H.x - 40, 8, 80, 22, 0, 27, '#1b1e24'); box(H.x - 22, 30, 44, .6, 11, 21, '#0a1712', { ...deco, glow: '#dfe8ff' }); for (const s of [-1, 1]) box(H.x + s * 60 - 8, 10, 16, 16, 0, 24, '#2b3038');
+  // the cooling floor: six pumps on their beds, four exchangers along the sides, and the headers over them
+  for (const x of [70, 170, 270, 590, 690, 790]) { box(x, 372, 44, 24, 0, 4, '#8b8f8c'); box(x + 4, 376, 22, 16, 4, 14, '#3f6f8a'); box(x + 28, 379, 12, 10, 4, 12, '#6b7378'); box(x + 10, 392.2, 8, .5, 8, 10, '#0a1712', { ...deco, glow: '#46e27a' }); box(x + 12, 300, 5, 76, 24, 28, '#7c878e', deco); }
+  for (const x of [50, 220, 560, 730]) { box(x, 316, 120, 22, 0, 16, '#9aa3a6'); for (let i = 0; i < 5; i++) box(x + 10 + i * 24, 315.2, 4, 23.6, 0, 17, '#7f888b', deco); }
+  box(24, 296, 852, 7, 23, 29, '#69757c', deco);
+  for (const x of [120, 330, 570, 780]) for (const y of [90, 210, 350, 450]) B.lights.push({ x, y, r: 96 });
+  B.lights.push({ x: H.x, y: 70, r: 90 }, { x: H.x, y: 440, r: 100 });
+}
+export const VAN = { L: 58, W: 23, H: 27 };
+const MACHINES = { own: { label: 'ANNEX', L: HALL.L, D: HALL.D, build: installHall } };
 const CABINET = { last: B => { installUtilityCloset(B); } }, CARRIER = { last: B => { installUtilityCloset(B, true); } }, SERVERS = { first: installServerRoom };
 
 // ---------------------------------------------------------------- the buildings
@@ -147,7 +172,7 @@ export function setSwitchPick(fn){switchPick=fn;}
 const isSwitch=b=>!!(switchPick&&b._u&&b._u.spawn&&switchPick()===b.id);
 
 // ---------------------------------------------------------------- ANNEX
-// (v22.20, generator 40) ANNEX: one place in each world, 3.5 to 7.5 km from Port Meridian, in a countryside chunk with no road,
+// (v22.20, generator 40; its hall can be gone into since generator 41) ANNEX: one place in each world, 3.5 to 7.5 km from Port Meridian, in a countryside chunk with no road,
 // town, water, rail or turbine near it. The chunks of that ring are taken flattest first (the bare land, before any road), and
 // the first that is clear is it, so the ground is left as it is. Worked out from the seed alone; the chunk builds it (placeAnnex).
 let ANNEX=undefined;
@@ -171,7 +196,9 @@ function* annexGen(){   // (its slow part, the rail plan of each place it looks 
     let wet=false;for(let u=-R;u<=R&&!wet;u+=R/2)for(let v=-R;v<=R&&!wet;v+=R/2)wet=!!W.waterAt(c.x+u,c.y+v,200);
     if(wet||W.highwaysNear(B,1000).some(H=>near(H.pts))||W.railLinesNear(B,600).some(L=>near(L.pts)))continue;
     const front=frontFrom(c.x,c.y),S=site(siteRect(c.x,c.y,front,ANNEX_F,ANNEX_D),front),g=S.pt(ANNEX_F/2,-60),d=S.pt(ANNEX_F/2,500);   // it faces the city
-    return ANNEX={x:c.x,y:c.y,i:c.i,j:c.j,front,box:siteRect(c.x,c.y,front,ANNEX_F,ANNEX_D),gate:{x:g.x,y:g.y},door:{x:d.x,y:d.y},relief:c.relief};
+    const face=(u,v,du,dv)=>{const p=S.pt(u,v),q=S.pt(u+du,v+dv);return{x:p.x,y:p.y,a:Math.atan2(q.y-p.y,q.x-p.x)};},side=face(1250,-164,0,-1);
+    const van={...side,meet:{...side,step:20},at:face(1250,-150,1,0)},panel=face(1000,1112,0,1);   // (v23.7) Pascal's van before the fence, and the door's panel behind the hall
+    return ANNEX={van,panel,x:c.x,y:c.y,i:c.i,j:c.j,front,box:siteRect(c.x,c.y,front,ANNEX_F,ANNEX_D),gate:{x:g.x,y:g.y},door:{x:d.x,y:d.y},relief:c.relief};
   }
   return ANNEX=null;
 }
@@ -182,11 +209,11 @@ function* placeAnnex(B,T){
   const A=yield* annexGen();if(!A||A.i*W.CHUNK!==B.x||A.j*W.CHUNK!==B.y)return;
   const S=site(A.box,A.front),api=T.api(0xa22e),put=(u,v,w,h,o)=>{const b=api.building(S.rect(u,v,w,h),{front:A.front,shop:false,noProps:true,levels:1,annex:true,sealed:true,...o});b.litRatio=0;return b;};
   api.lot(A.box,'depot',{fence:'chain',gate:S.side.front,access:true,annex:true});
-  put(500,500,1200,600,{model:'annex',kind:'warehouse',H:190,color:'#6d757c',annexHall:true});
+  put(500,500,1200,600,{model:'annex',kind:'warehouse',H:190,color:'#6d757c',annexHall:true,sealed:false});
   for(let i=0;i<4;i++)put(590+i*280,1230,180,180,{model:'stack',H:330,color:'#8d9296',smoke:true});
   for(let i=0;i<2;i++)for(let k=0;k<3;k++)put(110+i*170,520+k*190,140,140,{model:'tank',H:96,color:'#aab0b2'});
   for(let i=0;i<2;i++)for(let k=0;k<8;k++)put(1840+i*140,520+k*74,96,42,{model:'container',H:44,color:'#59646b',cols:['#59646b'],alongU:true});
-  for(const[u,v,dx,dv]of[[120,60,0,1],[700,60,0,1],[1500,60,0,1],[2080,60,0,1],[560,440,0,-1],[780,440,0,-1],[1000,440,0,-1],[1200,440,0,-1],[1420,440,0,-1],[1640,440,0,-1],[60,800,1,0],[2140,800,-1,0],[450,1150,0,1],[800,1165,0,1],[1100,1165,0,1],[1400,1165,0,1],[1750,1150,0,1],[60,300,1,0],[2140,300,-1,0],[60,1300,1,0],[2140,1300,-1,0],[300,1540,0,-1],[1100,1540,0,-1],[1900,1540,0,-1]]){
+  for(const[u,v,dx,dv]of[[120,60,0,1],[700,60,0,1],[1500,60,0,1],[2080,60,0,1],[560,440,0,-1],[780,440,0,-1],[1000,440,0,-1],[1200,440,0,-1],[1420,440,0,-1],[1640,440,0,-1],[60,800,1,0],[2140,800,-1,0],[450,1150,0,1],[800,1165,0,1],[1100,1165,0,1],[1400,1165,0,1],[1750,1150,0,1],[60,300,1,0],[2140,300,-1,0],[60,1300,1,0],[2140,1300,-1,0],[300,1540,0,-1],[1100,1540,0,-1],[1900,1540,0,-1],[1196,-128,0,-1],[968,1108,0,1]]){   // (the last two, v23.7: where Pascal parks, and at the door's panel)
     const p=S.pt(u,v),q=S.pt(u+dx,v+dv);T.lamp(p.x,p.y,q.x-p.x,q.y-p.y);}
 }
 
@@ -194,5 +221,5 @@ function* placeAnnex(B,T){
 export const PLACES = {
   reset() { RELAY = undefined; EXCHANGE = undefined; FAREX = null; ANNEX = undefined; },
   chunk: placeAnnex,
-  room: (b, kind) => kind === 'office' ? relaySite() === b ? CABINET : isExchange(b) ? CARRIER : null : kind === 'warehouse' && isSwitch(b) ? SERVERS : null
+  room: (b, kind) => kind === 'office' ? relaySite() === b ? CABINET : isExchange(b) ? CARRIER : null : kind === 'warehouse' && b.annexHall ? MACHINES : isSwitch(b) ? SERVERS : null
 };

@@ -11,7 +11,7 @@ import { clamp, angleWrap } from '#engine/world';
 import { FOOT_WALK, FOOT_RUN, turnToward } from '#engine/physics';
 import { addressPuzzle, dotted, routePuzzle, ip, ipText } from './systems.js';
 
-function rngOf(seed, tag) {
+export function rngOf(seed, tag) {
   let h = 2166136261; const s = `${String(seed ?? '').toLowerCase()}|${tag}`;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
   let st = h >>> 0 || 0x9e3779b9;

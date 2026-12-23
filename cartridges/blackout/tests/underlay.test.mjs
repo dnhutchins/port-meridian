@@ -188,10 +188,10 @@ test('lesson 4.3 through the sim: the call, the last route, the warden, a wrong 
   assert.equal(sim.consoleSolve(1, 'root', [Z.right[1], Z.right[0], Z.right[2]]), false); assert.match(last(out, 'console-result').text, /DENIED AT STEP 1/); assert.equal(P.under.trace, TRACE.wrong); assert.equal(sim.campaign.plot.found, false); hidden();
   assert.equal(sim.consoleSolve(1, 'root', Z.right), true); assert.equal(sim.campaign.mission, 'found'); assert.equal(sim.campaign.plot.found, true, 'found, for the first time'); const site = Pl.annexSite(); hidden();
   let st = sim.statusFor(1); assert.deepEqual(st.campaign.annex, { x: Math.round(site.gate.x), y: Math.round(site.gate.y) }); assert.match(st.campaign.brief, /\d\.\d km [a-z-]+ of the city, in [A-Z]/);
-  P.under.x = P.under.U.up.x; P.under.y = P.under.U.up.y; sim.interact(1); out2(); run(sim, 8); assert.equal(sim.statusFor(1).scene?.who, 'shannon-radio'); talk(sim); st = sim.statusFor(1); assert.equal(st.campaign.mission, 'out-there'); assert.equal(st.campaign.open, true); assert.equal(st.campaign.target.x, st.campaign.annex.x);
+  P.under.x = P.under.U.up.x; P.under.y = P.under.U.up.y; sim.interact(1); out2(); run(sim, 8); assert.equal(sim.statusFor(1).scene?.who, 'shannon-radio'); talk(sim); st = sim.statusFor(1); assert.equal(st.campaign.mission, 'out-there'); assert.equal(st.campaign.open, false); assert.equal(st.campaign.target.x, st.campaign.annex.x);
   // a save keeps it, and a new game doesn't know it
   assert.equal(createCampaign(W.worldSeed(), JSON.parse(JSON.stringify(sim.campaign))).plot.found, true); assert.equal(createCampaign(W.worldSeed()).plot.found, false);
   // there in person: a call at the fence, once; a door that doesn't open
   W.ensureAround([{ x: site.gate.x, y: site.gate.y }], 2500); Object.assign(P, { x: site.gate.x, y: site.gate.y, z: undefined }); run(sim, 1); assert.equal(sim.statusFor(1).scene?.who, 'hartley-radio'); talk(sim); run(sim, 1); assert.ok(!sim.statusFor(1).scene);
-  const n = site.front, o = [[0, -14], [0, 14], [-14, 0], [14, 0]][n]; Object.assign(P, { x: site.door.x + o[0], y: site.door.y + o[1] }); assert.equal(sim.statusFor(1).steelDoor, true); sim.interact(1); assert.match(last(out, 'toast').text, /no handle/); assert.ok(!P.inside); hidden();
+  const n = site.front, o = [[0, -14], [0, 14], [-14, 0], [14, 0]][n]; Object.assign(P, { x: site.door.x + o[0], y: site.door.y + o[1] }); assert.equal(sim.statusFor(1).steelDoor, 'shut'); sim.interact(1); assert.match(last(out, 'toast').text, /no handle/); assert.ok(!P.inside); hidden();
 });

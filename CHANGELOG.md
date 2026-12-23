@@ -1,5 +1,24 @@
 # Changelog
 
+## v23.7 — Interlock
+
+- **Chapter 5 begins,** *Machines & Control* (`docs/CONTROL-DESIGN.md`). A story that had ended at ANNEX gets a call from Harold and goes on.
+- **Pascal,** a new Electron, thirty years on pumps and boilers, waits by a van in the field before ANNEX's fence.
+- **Lesson 5.1, Interlock.** The steel door has no lock. It opens when a rule made of switches says it is safe. The panel behind the hall shows the rule as a ladder diagram: contacts in a line must all pass, of lines side by side one is enough, and a struck contact passes when its thing is off. Set six things in the yard so that the door's coil pulls in and the alarm's doesn't. Don't bridge the guard. After a try you see how far the power got. By mouse, keys, gamepad or touch.
+- **ANNEX's hall.** 90 by 50 m: a cooling floor, eight blocks of machines, and one more at the end with a screen you can read. The door stays open to you from then on.
+- **Pascal's van gives you a lift** once you have met: from the field to the exchange (E at the van), and from anywhere in the city out to ANNEX (the journal, J).
+- **Fixed:** if a call ended while an Electron stood waiting for you, they walked off and came back.
+- For cartridges: `room` may give a whole inside of its own (`docs/MAKING-A-CARTRIDGE.md`).
+- **Generator 41:** ANNEX's hall has an inside, and two more lamps stand there. Nothing else in the world has moved.
+- **Checked:**
+  - The ladder on 2,000 seeds: one or two of the 64 settings are right, never with the jumper in, and every kind of wrong one is told apart.
+  - Four new tests (`interlock.test.mjs`): the puzzle on 400 seeds; the hall in three worlds, every bit of its floor reached from the door; the whole lesson through the sim, with the door shut until the panel is solved; and an old save at the fence. The panel is solved by keys alone and by taps alone.
+  - The lesson played in the real page with a GPU: both calls, Pascal, the van both ways, the shut door, the panel, the hall and out again.
+  - All 281 engine, kit and story tests, all 155 client tests, lint, the build and the browser smoke test pass. The recorded story run plays chapters 2 to 5 to the end.
+  - The world of seed harbor-falcon-42 against v23.6: the same but for ANNEX's own chunk. 56 camera shots against v23.5: none differs by more than 0.1%.
+  - A frame in the hall takes about 30 ms on an Intel HD 4600, and 38 ms in the city's largest warehouse.
+  - Not checked: the RTX 3080 Ti; a real gamepad or phone; the Docker images. The operator's vans in lesson 2.3's closed street are now drawn by the same code as Pascal's; they should look as before, but weren't compared.
+
 ## v23.6 — Glancing Blows
 
 - **A sideswipe is no longer a dead stop.** The speed along the wall is kept, less some for the scraping; only the speed into it is lost or thrown back. At 90 km/h and 15 degrees a car keeps about four fifths of its speed. Before, any touch took nine tenths, whatever the angle.

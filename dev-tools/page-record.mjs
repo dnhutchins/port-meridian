@@ -37,7 +37,7 @@ if (half === '2') {   // from a save made by completing chapter 1's missions
 await page.waitForTimeout(2500);   // the models
 const r = await page.evaluate(async ([SEED, HALF]) => {
   const at = async f => import(await __where(f)), W = await at('world'), Pl = await at('places'), { MISSIONS, createCampaign, completeMission } = await at('campaign');
-  const mods = { W, Pl, MISSIONS, createCampaign, completeMission, L: await at('lessons'), S: await at('systems'), U: await at('underlay'), C: await at('combat'), R: await at('relay-puzzle') }, { playStory } = await import('/__play.js');
+  const mods = { W, Pl, MISSIONS, createCampaign, completeMission, L: await at('lessons'), S: await at('systems'), U: await at('underlay'), C: await at('combat'), R: await at('relay-puzzle'), K: await at('control').catch(() => null) }, { playStory } = await import('/__play.js');
   const pm = __pm, $ = id => document.getElementById(id), out = [], shots = [], last = {}, DT = 1 / 30, ID = 'local'; let n = 0, frames = 0;
   const timers = []; let tid = 0; window.setTimeout = (f, ms = 0) => { timers.push({ id: ++tid, f, at: __now + ms }); return tid; }; window.clearTimeout = id => { const i = timers.findIndex(t => t.id === id); if (i >= 0) timers.splice(i, 1); };
   const pass = () => { __now += DT * 1000; for (let i = 0; i < timers.length;) if (timers[i].at <= __now) timers.splice(i, 1)[0].f(); else i++; };

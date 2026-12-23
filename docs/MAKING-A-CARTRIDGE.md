@@ -60,7 +60,7 @@ Every one is optional. `P` is the player: `x`, `y`, `a`, `cash`, `vehicle`, `ins
 | --- | --- |
 | `reset()` | a new world is being built: forget the last one's places |
 | `chunk(B, T)` | a generator, asked by each piece of countryside before anything stands in it: build something there |
-| `room(b, kind)` | for an office or a warehouse: a room of your own in it, or null |
+| `room(b, kind)` | for an office or a warehouse: a room of your own in it, or null. `{ own: { label, L, D, build(B) } }`: the whole inside is yours, at most L by D |
 
 Work a place out from where it is and the seed, never from a list or the order things are built in: the page and the background worker that draws the horizon build the same world separately. `cartridges/blackout/places.js` shows all three.
 
