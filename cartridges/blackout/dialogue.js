@@ -1,0 +1,573 @@
+// Port Meridian — dialogue (v21.2). Conversations are data: a graph of nodes. The sim walks the
+// graph and applies each node's effects; the client only draws whichever node it is shown.
+//
+// node: { who, text, next?, choices?: [{ t, next, set? }], effect?, wait? }
+//   who      'harold' | 'you' | 'radio' | 'sys'
+//   next     the node to go to when advanced (omitted: the conversation ends)
+//   choices  the player's lines; `set` names a flag to remember the choice by
+//   view     'sky' (v22.15): the client's camera is over the city while the node plays (scene-camera.js)
+//   effect   something the sim does on entering the node: 'power-on' (the lease and the light wave)
+//   wait     seconds to hold on this node (no key needed) before moving on, for a beat that plays out
+// A text may name a lesson's address as {farad} or {ohm} (v21.33); the sim fills it in (nodeView's `fill`).
+// A conversation with `radio: true` comes over the commlink: nobody walks up, and the world carries on.
+import { nodeOf, viewOf } from '#kits/talk';
+
+export const SPEAKERS = {
+  harold: { name: 'HAROLD', tag: 'SOCIETY OF WATT', glyph: 'H', color: '#ffb23e' },
+  you: { name: 'YOU', tag: '', glyph: '◆', color: '#19f3ff' },
+  radio: { name: 'SPARKS', tag: 'ON THE RADIO', glyph: '≈', color: '#ff2bd6' },
+  'harold-radio': { name: 'HAROLD', tag: 'ON THE COMMLINK', glyph: '≈', color: '#ffb23e' },
+  farad: { name: 'FARAD', tag: 'ELECTRON', glyph: 'F', color: '#6be38f' },
+  ohm: { name: 'OHM', tag: 'ELECTRON', glyph: 'Ω', color: '#8ab4ff' },
+  henry: { name: 'HENRY', tag: 'ELECTRON', glyph: 'H', color: '#ff8a5c' },
+  joule: { name: 'JOULE', tag: 'ELECTRON', glyph: 'J', color: '#ffd84a' },
+  baud: { name: 'BAUD', tag: 'ELECTRON', glyph: 'B', color: '#c58cff' },   // (v22.5) chapter 2's teacher
+  'baud-radio': { name: 'BAUD', tag: 'ON THE COMMLINK', glyph: '≈', color: '#c58cff' },   // (v22.6)
+  shannon: { name: 'SHANNON', tag: 'ELECTRON', glyph: 'S', color: '#5ce0c6' },   // (v22.8) chapter 3's teacher
+  'shannon-radio': { name: 'SHANNON', tag: 'ON THE COMMLINK', glyph: '≈', color: '#5ce0c6' },
+  hartley: { name: 'HARTLEY', tag: 'ELECTRON', glyph: 'H', color: '#ff7a9c' },   // (v22.18) chapter 4's guide
+  'hartley-radio': { name: 'HARTLEY', tag: 'ON THE COMMLINK', glyph: '≈', color: '#ff7a9c' },
+  sys: { name: '', tag: '', glyph: '', color: '#7f8db8' }
+};
+
+export const DIALOGUES = {
+  'harold-intro': {
+    start: 'n0',
+    // if the lights were already thrown (the game was closed mid-conversation), pick up after them
+    resume: 'n9',
+    nodes: {
+      n0: { who: 'harold', text: 'Hey! Hey — you! The one from the office! Don\'t move.', next: 'n1' },
+      n1: {
+        who: 'harold', text: '(catching his breath) Cabinet four, the back room. You closed it. Tell me you closed it.',
+        choices: [
+          { t: 'Who are you?', next: 'n2a', set: 'asked-name' },
+          { t: 'Closed what? The city has been dead for weeks.', next: 'n2b' },
+          { t: 'Back off. I don\'t talk to strangers.', next: 'n2c', set: 'wary' }
+        ]
+      },
+      n2a: { who: 'harold', text: 'Harold. Twenty-six years on the municipal lines, until they cut the crew. Now I run a different kind of crew.', next: 'n3' },
+      n2b: { who: 'harold', text: 'Dead? Friend, the plant never went down. Not for one minute.', next: 'n3' },
+      n2c: { who: 'harold', text: 'Wise. Honestly. But give me thirty seconds and you\'ll want to hear this.', next: 'n3' },
+      n3: {
+        who: 'harold', text: 'The plant is running. Flat out. Six hundred megawatts, every hour of every day.',
+        choices: [
+          { t: 'Running? Then why is it dark?', next: 'n4' },
+          { t: 'Then where is the power going?', next: 'n4', set: 'asked-where' }
+        ]
+      },
+      n4: { who: 'harold', text: 'Out the back door of the grid, to somewhere with no name on any map. The corporation calls it load management. We call it theft.', next: 'n5' },
+      n5: { who: 'harold', text: 'We\'re the Society of Watt. My Electrons raid the substations they rerouted and pull the current back where it belongs. This time, here.', next: 'n6' },
+      n6: { who: 'harold', text: 'Your cabinet was the last link. Without it the line dies at the substation fence. Hold on.', next: 'n7' },
+      n7: { who: 'harold', text: '(into a walkie-talkie) Sparks, cabinet four is closed. All circuits closed — switch now.', next: 'n8' },
+      n8: { who: 'radio', text: 'Copy, Harold. Throwing it.', next: 'n8a' },
+      // (v21.32) the lights come on with the pause, not with the line before it
+      // (v22.15) the camera lifts over the city first, watches the light cross it, and is back down before he speaks
+      n8a: { who: 'sys', text: '…', wait: 2.8, view: 'sky', next: 'n8b' },
+      n8b: { who: 'sys', text: '…', wait: 8, view: 'sky', effect: 'power-on', next: 'n8c' },
+      n8c: { who: 'sys', text: '…', wait: 2.6, next: 'n9' },
+      n9: { who: 'harold', text: 'There she goes. Twenty-six years, and I still get goosebumps.', next: 'n10' },
+      n10: { who: 'harold', text: 'Now the bad news. It\'s borrowed. Three days, maybe. The corporation will notice the draw and cut us off, and then it\'s dark again.', next: 'n11' },
+      n11: {
+        who: 'harold', text: 'Unless there are more of us. You closed a circuit most of my people couldn\'t even find.',
+        choices: [
+          { t: 'What do you want from me?', next: 'n12' },
+          { t: 'Three days isn\'t a lot.', next: 'n12', set: 'worried' }
+        ]
+      },
+      n12: { who: 'harold', text: 'I want to make you an Electron. A trade: you learn what we know, the city keeps its lights on a little longer. Nobody joins the Society until they can ground themselves, so: training.', next: 'n13' },
+      n13: {
+        who: 'harold', text: 'So. Are you in?',
+        choices: [
+          { t: 'I\'m in.', next: 'n14', set: 'eager' },
+          { t: 'What\'s the catch?', next: 'n14', set: 'cautious' },
+          { t: 'Why me?', next: 'n14', set: 'curious' }
+        ]
+      },
+      n14: { who: 'harold', text: 'The catch is the corporation. The why is that you picked a good time to show up. The lessons come first, and I don\'t teach them all myself.', next: 'n15' },
+      // (v21.33) the first address
+      n15: { who: 'harold', text: 'Go to {farad}. Ask for Farad. She knows every cable under this town, and she\'s expecting you.', next: 'n16' },
+      n16: { who: 'harold', text: 'Keep your head down, keep the lights on. Welcome to the Society of Watt.' }
+    }
+  },
+  // (v21.33) Lesson 1: Farad at her door
+  'farad-intro': {
+    start: 'f0',
+    nodes: {
+      f0: { who: 'farad', text: 'You\'re Harold\'s new one. The one who found cabinet four in the dark.', next: 'f1' },
+      f1: {
+        who: 'farad', text: 'I\'m Farad. Callsign, not a name. You\'ll get one too, if you last.',
+        choices: [
+          { t: 'Why Farad?', next: 'f2a' },
+          { t: 'What\'s the lesson?', next: 'f3' }
+        ]
+      },
+      f2a: { who: 'farad', text: 'A farad is how much charge a thing can hold. I hold a grudge about as well.', next: 'f3' },
+      f3: { who: 'farad', text: 'Lesson one is continuity. Current only flows if the path is whole, end to end. One broken link and everything after it is dead.', next: 'f4' },
+      f4: { who: 'farad', text: 'The houses round here hang off the residential feeder. It leaves the substation underground, and somewhere between the fence and the street, it\'s open.', next: 'f5' },
+      f5: { who: 'farad', text: 'Go to the substation fence. From there, follow the orange cable markers. Your commlink will hum louder the closer you are to the cable.', next: 'f6' },
+      f6: { who: 'farad', text: 'At the street cabinet, use this.', next: 'f7' },
+      f7: { who: 'sys', text: 'Farad hands you a continuity tester: two probes on coiled leads and a little speaker.', next: 'f8' },
+      f8: {
+        who: 'farad', text: 'Touch two terminals. If it beeps, everything between them is whole. Find the open link, then close it. Don\'t just poke at random. Think.',
+        choices: [
+          { t: 'Halve it, then halve it again.', next: 'f9a', set: 'bisect' },
+          { t: 'I\'ll manage.', next: 'f9b' }
+        ]
+      },
+      f9a: { who: 'farad', text: '(a short laugh) Harold was right about you. Go on.' },
+      f9b: { who: 'farad', text: 'We\'ll see. Go on.' }
+    }
+  },
+  // (v21.33) between the lessons: Harold on the commlink with the second address
+  'harold-call': {
+    start: 'c0', radio: true,
+    nodes: {
+      c0: { who: 'harold-radio', text: 'Electron-in-training, this is Harold. Farad says the houses held. Nice work.', next: 'c1' },
+      c1: { who: 'harold-radio', text: 'The shops are another story. Borrowed current is running hot on the commercial line, and something\'s going to trip.', next: 'c2' },
+      c2: { who: 'harold-radio', text: 'Go to {ohm}. Ohm keeps that street alive. Listen to him; he talks slow for a reason.' }
+    }
+  },
+  // (v21.33) Lesson 2: Ohm at his shop
+  'ohm-intro': {
+    start: 'o0',
+    nodes: {
+      o0: { who: 'ohm', text: 'Easy. Easy. No need to run. Nothing good in electricity happens in a hurry.', next: 'o1' },
+      o1: { who: 'ohm', text: 'I\'m Ohm. Lesson two is resistance. Everything that uses power pushes back against it, and how hard it pushes decides how much current it draws.', next: 'o2' },
+      o2: { who: 'ohm', text: 'Two-forty volts on the line. A heavy load with low resistance pulls a lot of amps. Pile too many on one breaker and it overheats, then it trips, then the street goes dark.', next: 'o3' },
+      o3: {
+        who: 'ohm', text: 'The corporation wired these shops however suited them. The cabinet out front is a mess.',
+        choices: [
+          { t: 'So I spread the load.', next: 'o4' },
+          { t: 'Why not just fit bigger breakers?', next: 'o3b', set: 'bigger-breakers' }
+        ]
+      },
+      o3b: { who: 'ohm', text: 'Because the breaker is there to save the wire, and the wire doesn\'t get bigger. Respect the rating.', next: 'o4' },
+      o4: { who: 'ohm', text: 'Move each shop to a breaker until none of them goes over what it\'s rated for. The meters will tell you. Take your time.', next: 'o5' },
+      o5: { who: 'ohm', text: 'And kid: resistance is what we are, too. Remember that when the corporation pushes.' }
+    }
+  },
+  // (v22.0) Lesson 3: Harold calls with the third address; Henry, who leads the Society's raids, arms you
+  'harold-call-3': {
+    start: 'h0', radio: true,
+    nodes: {
+      h0: { who: 'harold-radio', text: 'Static. Ohm says the shops are humming. Two feeders locked in, and you did it without a single spark out of place.', next: 'h1' },
+      h1: { who: 'harold-radio', text: 'The rest is harder. The regional substation on the edge of town feeds the corporation first and us last, and they keep people on it.', next: 'h2' },
+      h2: { who: 'harold-radio', text: 'Go to {henry}. Henry runs our raids. He\'ll get you ready.' }
+    }
+  },
+  'henry-intro': {
+    start: 'y0',
+    nodes: {
+      y0: { who: 'henry', text: 'You\'re the Static who closed the relay. Good. I\'m Henry. Lesson three is load, and today the load is ours.', next: 'y1' },
+      y1: { who: 'henry', text: 'The regional substation sends most of its power to the corporation. Two guards with shock rifles, two drones. Nobody gets hurt: we stun people and we short machines.', next: 'y2' },
+      y2: { who: 'henry', text: 'Take these. An arc caster: it throws a shock and draws on its charge. An insulated baton for close work, no charge needed.', next: 'y3' },
+      y3: {
+        who: 'henry', text: 'When they spot you, everything stops and it gets slow and careful. Use cover. Low walls help, tall ones help more.',
+        choices: [
+          { t: 'And if I want to go in first?', next: 'y4' },
+          { t: 'What if it goes wrong?', next: 'y3b' }
+        ]
+      },
+      y3b: { who: 'henry', text: 'Then you wake up here with a headache and a lighter wallet, and we try again. Back off to the edge if it turns bad.', next: 'y4' },
+      y4: { who: 'henry', text: 'Walk up to the gate and breach it, and you get the first move. Get spotted on the way and they do.', next: 'y5' },
+      y5: { who: 'henry', text: 'Once the yard is quiet, the control hut has the switchgear. Move the city\'s feeders off the export line. Charge refills at any live street lamp, so keep the lights on.' }
+    }
+  },
+  // (v22.2) Lesson 4, Induction
+  'harold-call-4': {
+    start: 'h0', radio: true,
+    nodes: {
+      h0: { who: 'harold-radio', text: 'Spark. The trains are running, and Henry hasn\'t stopped talking about you.', next: 'h1' },
+      h1: { who: 'harold-radio', text: 'The works are next. The plant\'s big transformer is failing, and the whole industrial line is hanging off it on borrowed current. The corporation has put a new kind of drone on it.', next: 'h2' },
+      h2: { who: 'harold-radio', text: 'Farad will meet you at the plant gate, {plant}. Induction was her first love. Listen to her.' }
+    }
+  },
+  'farad-induction': {
+    start: 'f0',
+    nodes: {
+      f0: { who: 'farad', text: 'There you are. Lesson four is induction. A current in one coil makes a current in another, and the two never touch.', next: 'f1' },
+      f1: { who: 'farad', text: 'Inside, the transformer\'s primary is live, thousands of volts\' worth of no. You never touch it. You work the secondary windings, and they take whatever the core induces in them.', next: 'f2' },
+      f2: {
+        who: 'farad', text: 'Each winding\'s voltage is the primary\'s volts per turn times its own turns. Pick the tap with the right number of turns, then close the core.',
+        choices: [
+          { t: 'Why not change the taps with the core closed?', next: 'f2b' },
+          { t: 'What about the new drone?', next: 'f3' }
+        ]
+      },
+      f2b: { who: 'farad', text: 'Because then the winding is live and the tap arcs in your hand. Open the core, change the tap, close it again. Every time.', next: 'f3' },
+      f3: { who: 'farad', text: 'Two guards, a drone, and a jammer. Within a few metres of the jammer your arc caster won\'t fire. Short it with the Pulse, or get close with the baton.', next: 'f4' },
+      f4: { who: 'farad', text: 'Breach the gate and you go first, the same as with Henry. Knocked out, you wake at my door. Off you go, Spark.' }
+    }
+  },
+  // (v22.3) lesson 5
+  'harold-call-5': {
+    start: 'h0', radio: true,
+    nodes: {
+      h0: { who: 'harold-radio', text: 'Current. The works are humming, and Farad says you never once touched the primary. Good.', next: 'h1' },
+      h1: { who: 'harold-radio', text: 'One feeder left: civic. The corporation has taken City Hall. They\'ve put a live fence round the plaza and floodlights on it, and they\'re running the lot off the civic line itself.', next: 'h2' },
+      h2: { who: 'harold-radio', text: 'Joule will meet you outside the plaza, {civic}. Joule knows more about short circuits than is good for anyone.' }
+    }
+  },
+  'joule-short': {
+    start: 'j0',
+    nodes: {
+      j0: { who: 'joule', text: 'You\'re the Current Harold keeps on about. I\'m Joule. Lesson five is the short circuit, and it\'s the only lesson where you break something on purpose.', next: 'j1' },
+      j1: { who: 'joule', text: 'Give a current almost no resistance and it all comes at once. The heat is my department. A breaker sees that flood and trips, and everything past it goes dead.', next: 'j2' },
+      j2: {
+        who: 'joule', text: 'The fence hangs off the civic line through its own little breaker. Put a short across the run in the right place and only the fence\'s breaker trips. Amps are volts over the resistance up to your bar, and every length of cable adds some.',
+        choices: [
+          { t: 'And in the wrong place?', next: 'j2b' },
+          { t: 'Then what?', next: 'j3' }
+        ]
+      },
+      j2b: { who: 'joule', text: 'Too near the supply and the civic breaker goes as well. City Hall goes dark and every guard in there knows we\'re here. Too far along and the bar just glows. Do the sums.', next: 'j3' },
+      j3: { who: 'joule', text: 'With the fence dead the floodlights go too, and you breach the gate in the dark. Three guards, two drones and a jammer. Knocked out, you wake at my door, {joule}.', next: 'j4' },
+      j4: { who: 'joule', text: 'The fence\'s cabinet is outside the fence, by the front. Don\'t touch the fence while it\'s live. Go on.' }
+    }
+  },
+  'ceremony': {
+    start: 'c0',
+    nodes: {
+      c0: { who: 'harold', text: 'Look at that. City Hall lit, and nobody can take it back. Every feeder in this city is the city\'s again.', next: 'c1' },
+      c1: { who: 'farad', text: 'You found my broken link.', next: 'c1b' },
+      c1b: { who: 'ohm', text: 'You shared a load without blowing my breakers.', next: 'c1c' },
+      c1c: { who: 'henry', text: 'You took a substation off the corporation.', next: 'c1d' },
+      c1d: { who: 'joule', text: 'And you shorted it in the right place, first time. Mostly.', next: 'c2' },
+      c2: {
+        who: 'harold', text: 'Rank ARC. An Electron needs a name the rest of us call you by on the commlink. Pick one.',
+        choices: [
+          { t: '{cs0}', callsign: 0, next: 'c3' },
+          { t: '{cs1}', callsign: 1, next: 'c3' },
+          { t: '{cs2}', callsign: 2, next: 'c3' }
+        ]
+      },
+      c3: { who: 'harold', text: '{callsign}. Welcome to the Society of Watt, {callsign}. Get some sleep. We have more for an ARC than you think.' }
+    }
+  },
+  // (v22.5) chapter 2: the city has power and no voice
+  'harold-call-6': {
+    start: 'h0', radio: true,
+    nodes: {
+      h0: { who: 'harold-radio', text: '{callsign}, Harold. The lights are ours. Now try ringing anyone outside the metro.', next: 'h1' },
+      h1: { who: 'harold-radio', text: 'You can\'t. The phones are dead, the radio stops at the city limits, and nothing comes in. The corporation cut our fiber to the next city the night they took City Hall. Nobody out there knows what happened here.', next: 'h2' },
+      h2: { who: 'harold-radio', text: 'A city that can\'t talk can\'t ask for help. I\'ve found an Electron who knows light the way we know current. Baud ran the telephone exchange for thirty years. Meet Baud there, {exchange}.' }
+    }
+  },
+  'baud-splice': {
+    start: 'b0',
+    nodes: {
+      b0: { who: 'baud', text: 'So you\'re {callsign}. Harold says you\'re good with current. Forget current. Down here we move light.', next: 'b1' },
+      b1: { who: 'baud', text: 'A fiber is a thread of glass thinner than a hair. Light goes in at one end and bounces along inside it for kilometres. Our cable to the next city has a dozen of them, and they cut it right where it leaves this building.', next: 'b2' },
+      b2: {
+        who: 'baud', text: 'Every strand has a colour: blue, orange, green, brown, slate, white, then red, black, yellow, violet, rose, aqua. Always that order. Blue joins blue. Join blue to orange and the light goes to the wrong place.',
+        choices: [
+          { t: 'How do you join glass?', next: 'b3' },
+          { t: 'Why does it matter how well?', next: 'b4' }
+        ]
+      },
+      b3: { who: 'baud', text: 'You fuse it. The splicer lines the two cores up and melts them together with a spark. Line them up badly and some light leaks out at the joint.', next: 'b4' },
+      b4: { who: 'baud', text: 'Light gets weaker along every kilometre and at every joint. We count that loss in decibels. Every splice you make is light we don\'t have later. Keep each one under 0.07 dB, or I\'ll make you do it again.', next: 'b5' },
+      b5: { who: 'baud', text: 'Whoever re-terminated the far side of the cut didn\'t care about the order, so the strands are all over the place. Read the colours, not the positions. Six strands will do for now.', next: 'b6' },
+      b6: { who: 'baud', text: 'One more thing. There\'s a pair in that rack that\'s still lit. It isn\'t ours, and it isn\'t the city\'s. Leave it alone. The carrier rack is in the back room.' }
+    }
+  },
+  // (v22.6) lesson 2.2
+  'baud-call-budget': {
+    start: 'b0', radio: true,
+    nodes: {
+      b0: { who: 'baud-radio', text: '{callsign}, Baud. Good splices. Now the light has to get there. The cable runs along the roads to {nextcity}, {cablekm} km of it.', next: 'b1' },
+      b1: { who: 'baud-radio', text: 'Every kilometre takes 0.35 dB. Every splice takes a tenth, and there\'s one at each end and one wherever two 2 km reels meet. Each connector takes half a dB, and there are two. Add it up. That\'s your loss.', next: 'b2' },
+      b2: {
+        who: 'baud-radio', text: 'There are three optics in the drawer under the rack. What arrives is the launch power minus the loss. The far receiver hears anything above its sensitivity, and I want 3 dB to spare. Above its overload it\'s blinded.',
+        choices: [
+          { t: 'So the strongest one is safest?', next: 'b3' },
+          { t: 'And which strand?', next: 'b4' }
+        ]
+      },
+      b3: { who: 'baud-radio', text: 'The strongest one on a short run is a torch in someone\'s eyes. Pick the one that lands in the window.', next: 'b4' },
+      b4: { who: 'baud-radio', text: 'Blue and orange are the working pair. Our transmitter has to go to their receiver. Whoever re-terminated the far side tagged it by place in the tube, not by colour, so look the place up. Come back to the rack.' }
+    }
+  },
+  // (v22.7) lesson 2.3
+  'baud-call-far': {
+    start: 'f0', radio: true,
+    nodes: {
+      f0: { who: 'baud-radio', text: '{callsign}. The light is leaving at the right level and nothing comes back. That\'s not your budget. The far end is still cut.', next: 'f1' },
+      f1: { who: 'baud-radio', text: 'The cable ends in the exchange in {nextcity}, and the operator got there first. They\'ve closed the street in front of it.', next: 'f2' },
+      f2: { who: 'baud-radio', text: 'Drive out. {cablekm} km along the same roads the cable follows. I\'ll meet you where the road comes into town.' }
+    }
+  },
+  'baud-far': {
+    start: 'g0',
+    nodes: {
+      g0: { who: 'baud', text: 'You made it. Same roads as the cable, so you\'ve driven over your own fibre the whole way.', next: 'g1' },
+      g1: { who: 'baud', text: 'The exchange is downtown. Barriers across the street at both ends, two vans, four guards, a drone, and a jammer by the door.', next: 'g2' },
+      g2: {
+        who: 'baud', text: 'There\'s a gate in the barrier on this side. On foot. Once the street is quiet, the rack is in the back room, same as ours.',
+        choices: [
+          { t: 'What do I do at the rack?', next: 'g3' },
+          { t: 'Let\'s go.', next: 'g4' }
+        ]
+      },
+      g3: { who: 'baud', text: 'Splice our cable to their pigtails, colour to colour, under 0.07. Then their receiver goes on the strand our transmitter lights. You know which one.', next: 'g4' },
+      g4: { who: 'baud', text: 'If they knock you down, you\'ll wake up here. I\'ll keep your charge topped up.' }
+    }
+  },
+  'harold-call-7': {
+    start: 'h0', radio: true,
+    nodes: {
+      h0: { who: 'baud-radio', text: 'Harold, it\'s up. Port Meridian to {nextcity}, and the level is exactly what {callsign} worked out.', next: 'h1' },
+      h1: { who: 'baud-radio', text: 'There\'s a second carrier on the meter. The lit pair, the one I said to leave alone. It runs here too, into this exchange, and on. Someone has been using the dark city\'s fibre the whole time.', next: 'h2' },
+      h2: { who: 'harold-radio', text: '{callsign}, this is Harold. Two cities on the same light again. The Society hasn\'t done that in a long time.', next: 'h3' },
+      h3: {
+        who: 'harold-radio', text: 'Power was the first thing. Links were the second. What runs over them is the third, and that second carrier is running something.',
+        choices: [
+          { t: 'Whose is it?', next: 'h4' },
+          { t: 'Where does it go?', next: 'h4' }
+        ]
+      },
+      h4: { who: 'harold-radio', text: 'Not on an open channel. Come home. We have work to do.' }
+    }
+  },
+  // (v22.8) chapter 3, lesson 3.1
+  'harold-call-8': {
+    start: 'h0', radio: true,
+    nodes: {
+      h0: { who: 'harold-radio', text: '{callsign}, Harold. Closed channel. Baud is staying in {nextcity} to keep the far end lit.', next: 'h1' },
+      h1: { who: 'harold-radio', text: 'A lit fibre is a road with nothing on it yet. Ours needs addresses before anything can talk over it, and that carrier on the other pair is already talking.', next: 'h2' },
+      h2: { who: 'harold-radio', text: 'Shannon ran the city\'s network until the corporation took City Hall and walked everyone out. Shannon is one of us now. Meet at the exchange, {exchange}.' }
+    }
+  },
+  'shannon-address': {
+    start: 's0',
+    nodes: {
+      s0: { who: 'shannon', text: 'You\'re {callsign}. You fixed the power, then the glass. This part is the bit that runs on top: who is who on the wire.', next: 's1' },
+      s1: { who: 'shannon', text: 'Every machine on a network has an address. Ours come from one block, 256 of them, written like 10.4.7.0/24. The /24 says the first 24 bits are the block. The last 8 are ours to hand out.', next: 's2' },
+      s2: {
+        who: 'shannon', text: 'We cut the block into subnets, one per site. A /25 is half of it, 128 addresses. A /26 is 64, a /27 is 32, down to a /30, which is 4.',
+        choices: [
+          { t: 'Why not give everyone 128?', next: 's3' },
+          { t: 'How many can I use in each?', next: 's4' }
+        ]
+      },
+      s3: { who: 'shannon', text: 'Because there are only 256, and the city\'s old range is still in the middle of ours. Its machines still answer. Put anything on top of it and both go deaf.', next: 's4' },
+      s4: { who: 'shannon', text: 'Two in every subnet are taken: the first is the subnet\'s own name, the last is for shouting at everyone. A /26 holds 62 machines, not 64. And a subnet has to start on a multiple of its own size.', next: 's5' },
+      s5: { who: 'shannon', text: 'Each site gets a gateway, its way out: the first address you can use. The link between the cities only has two ends, so it gets a /30.', next: 's6' },
+      s6: { who: 'shannon', text: 'I\'ve put a terminal on the rack. Type, or pick from the list. When the plan is right, commit it. Then I want to listen to that other carrier.' }
+    }
+  },
+  // (v22.13) lesson 3.2
+  'shannon-route': {
+    start: 's0',
+    nodes: {
+      s0: { who: 'shannon', text: 'Everything answers. Good work, {callsign}. Now the other pair. I\'ve copied its light onto a spare port, so we can read it and nobody loses a packet.', next: 's1' },
+      s1: { who: 'shannon', text: 'It says the same small thing once a second, all day and all night. I can\'t read what\'s inside. But every packet says where it came from and where it\'s going, or it would never arrive.', next: 's2' },
+      s2: {
+        who: 'shannon', text: 'Routers don\'t know the whole way. Each has a table: this range of addresses, that next hop. The packet goes one hop, and the next router looks it up again.',
+        choices: [
+          { t: 'What if two routes match?', next: 's3' },
+          { t: 'What if none do?', next: 's4' }
+        ]
+      },
+      s3: { who: 'shannon', text: 'They often do, and the longest prefix wins, because it says more. A /16 knows the district. A /23 knows the street.', next: 's5' },
+      s4: { who: 'shannon', text: 'Then there\'s the default, 0.0.0.0/0. No bits at all, so it holds everything. It means: I don\'t know, ask them. It only wins when nothing longer does.', next: 's6' },
+      s5: { who: 'shannon', text: 'And 0.0.0.0/0, the default, holds everything and says nothing. It only wins when nothing else matches.', next: 's7' },
+      s6: { who: 'shannon', text: 'And when several match, the longest prefix wins, because it says more. A /16 knows the district. A /23 knows the street.', next: 's7' },
+      s7: { who: 'shannon', text: 'Don\'t trust the numbers by eye: 172.20.96.0/19 holds 172.20.113.7. Look at the bits. Only the first nineteen have to agree.', next: 's8' },
+      s8: { who: 'shannon', text: 'The corporation never closed its routers\' console ports to this rack, so you can read their tables. Follow the source back, hop by hop. If a router sends you where you came from, you took the wrong route: step back.' }
+    }
+  },
+  'shannon-call-switch': {
+    start: 's0', radio: true,
+    nodes: {
+      s0: { who: 'shannon-radio', text: 'I know that port, {callsign}. I wired it. On paper it\'s a warehouse, {switch}. Inside is the corporation\'s switching centre.', next: 's1' },
+      s1: {
+        who: 'shannon-radio', text: 'The other end is what bothers me. Past {nextcity} the last router has no route for it, only a default. And the default goes to a name: ANNEX.',
+        choices: [
+          { t: 'Where is that?', next: 's2' },
+          { t: 'Whose is it?', next: 's2' }
+        ]
+      },
+      s2: { who: 'shannon-radio', text: 'I ran that network for nine years and I never saw it. No address, no site, no one to ask. Someone added it after they walked us out.', next: 'h0' },
+      h0: { who: 'harold-radio', text: 'Then we start at the end we can reach. That warehouse will be held, and not by clerks. I\'ve put it on your map. Look, and don\'t touch. We go in when we\'re ready.' }
+    }
+  },
+  // (v22.16) lesson 3.3 and the chapter's end
+  'shannon-service': {
+    start: 's0',
+    nodes: {
+      s0: { who: 'shannon', text: 'Keep your voice down, {callsign}. Stay on this side of the barrier. Nine years of my work in there, and they\'ve put a fence round it.', next: 's1' },
+      s1: {
+        who: 'shannon', text: 'Three guards and a drone. And see the mast by the door? That\'s a watch camera. It can\'t touch you, but while it sees you it tells the others exactly where to aim.',
+        choices: [
+          { t: 'How do I deal with it?', next: 's2' },
+          { t: 'And once I\'m inside?', next: 's3' }
+        ]
+      },
+      s2: { who: 'shannon', text: 'Short it like anything else with a wire in it: the arc caster, or the Pulse if you\'re close. Or keep a container between you and the mast. You don\'t have to take it down to win.', next: 's3' },
+      s3: { who: 'shannon', text: 'Inside there\'s a server, and in it a firewall: a list of rules. A packet comes in, and the list is read from the top. The first rule that fits decides, and nothing below it is read.', next: 's4' },
+      s4: { who: 'shannon', text: 'A rule says where from, where to, and which port. An address gets you to the building. The port is which door: every service on a machine listens at its own.', next: 's5' },
+      s5: {
+        who: 'shannon', text: 'Add one rule. It lets the traffic for ANNEX\'s relay through, as now, and sends us a copy.',
+        choices: [
+          { t: 'Why not just cut it off?', next: 's6' },
+          { t: 'What can go wrong?', next: 's7' }
+        ]
+      },
+      s6: { who: 'shannon', text: 'Because then they\'d know. A line that goes quiet gets a visit. A line that\'s being read looks the same as ever.', next: 's7' },
+      s7: { who: 'shannon', text: 'Too broad, and you copy everything: they\'ll see the load. Too narrow, and we get half. Too low in the list, and something above takes it first. Too high, and you may open a door they had shut.', next: 's8' },
+      s8: { who: 'shannon', text: 'The gate\'s in the barrier on this side. If it goes wrong, I\'ll drag you back here. Go.' }
+    }
+  },
+  'annex-call': {
+    start: 's0', radio: true,
+    nodes: {
+      s0: { who: 'shannon-radio', text: 'Closed channel. It\'s coming through, {callsign}, every second. I know what these are. They\'re meter readings. From the plant.', next: 's1' },
+      s1: { who: 'shannon-radio', text: 'Output, six hundred and forty megawatts. That\'s flat out. All five of the city\'s feeders together get fifty-four.', next: 'h0' },
+      h0: { who: 'harold-radio', text: 'I told you the first night it never went down. I\'ve been saying it for years, and people looked at me like I was grieving. Now I can show them.', next: 'h1' },
+      h1: {
+        who: 'harold-radio', text: 'And the rest?',
+        choices: [
+          { t: 'It goes to ANNEX.', next: 's2' },
+          { t: 'Five hundred and eighty-six megawatts.', next: 's2' }
+        ]
+      },
+      s2: { who: 'shannon-radio', text: 'All of it, to one line. You could light a dozen cities with that. Whatever ANNEX is, it eats more than everything we\'ve ever switched on, and it isn\'t on a single map.', next: 'h2' },
+      h2: { who: 'harold-radio', text: 'Then a map won\'t find it. We\'ve followed the current, and we\'ve followed the light. There\'s one road left that goes there, and it\'s the one that copy is running on.', next: 's3' },
+      s3: { who: 'shannon-radio', text: 'He means going in. Along the wire. I know how to build something that could do it. I don\'t know what it does to the person using it.', next: 'h3' },
+      h3: { who: 'harold-radio', text: 'Nobody has to answer that tonight. You did well, {callsign}. Go and look at some lights.' }
+    }
+  },
+  // (v22.18) chapter 4, lesson 4.1
+  'hartley-deck': {
+    start: 's0',
+    nodes: {
+      s0: { who: 'hartley', text: 'You\'re {callsign}. I\'m Hartley. Harold says you\'re the one who\'s going in. I told him he should have asked me first, so I could say no.', next: 's1' },
+      s1: {
+        who: 'hartley', text: 'This is the deck. Shannon built it. I told them which parts hurt.',
+        choices: [
+          { t: 'You\'ve been in there?', next: 's2' },
+          { t: 'What does it do?', next: 's3' }
+        ]
+      },
+      s2: { who: 'hartley', text: 'Once, for the corporation, before it was the corporation. Four minutes. I came up and handed in my badge. Don\'t ask me what I saw. I\'m still not sure it was there.', next: 's3' },
+      s3: { who: 'hartley', text: 'It plugs into the carrier rack. Your body stays on the chair. The rest of you goes down to the strands themselves, under all the names and pages people see. We call it the Underlay. Going in is going under.', next: 's4' },
+      s4: { who: 'hartley', text: 'You\'ll know some of it. Every site you gave an address to is a place down there. Amber is ours. Blue is the city\'s old range: six machines nobody ever switched off. Red is theirs.', next: 's5' },
+      s5: { who: 'hartley', text: 'One of those six still talks to both sides. Knock on a machine\'s ports and listen. If it answers, the port is open. If it refuses, it\'s closed: nobody home. If you hear nothing at all, something is eating your knock. That\'s a filter.', next: 's6' },
+      s6: {
+        who: 'hartley', text: 'When one answers, you open the connection by hand. Three packets. You send a number. It answers with a number of its own, and yours plus one, to prove it heard you.',
+        choices: [
+          { t: 'And the third?', next: 's7' },
+          { t: 'Why plus one?', next: 's8' }
+        ]
+      },
+      s7: { who: 'hartley', text: 'You prove you heard it. Your next number, and its number plus one. Get that right and the line is yours. Get it wrong and it forgets you, loudly.', next: 's9' },
+      s8: { who: 'hartley', text: 'Because it means "I have everything up to here, send me the next one." So the third packet is your next number, and its number plus one. Get it wrong and it forgets you, loudly.', next: 's9' },
+      s9: { who: 'hartley', text: 'Watchers walk the blue. Keep out of their light: put a machine between you and them. If they get a full trace on you, you\'re thrown out. It\'s like being woken with a bucket. You lose nothing but your place.', next: 's10' },
+      s10: { who: 'hartley', text: 'To come up, go back to where you came down. The rack\'s in the back room. I\'ll be on the line. I\'m not going any nearer than that.' }
+    }
+  },
+  // the first time under: nothing moves while they talk
+  'hartley-under': {
+    start: 's0', radio: true,
+    nodes: {
+      s0: { who: 'hartley-radio', text: 'Breathe. That\'s your idea of breathing, but do it anyway. You\'re standing in the exchange. Same place, other side.', next: 's1' },
+      s1: { who: 'hartley-radio', text: 'The bundles are links. You can walk on them. The blue one goes to the city\'s old range. The column beside you is the way up.', next: 's2' },
+      s2: { who: 'hartley-radio', text: 'A lit plate on a machine is a port that answers. Get close and look at who it talks to.' }
+    }
+  },
+  'hartley-call-gate': {
+    start: 's0', radio: true,
+    nodes: {
+      s0: { who: 'hartley-radio', text: 'You\'re up. Count your fingers. Good. How long do you think you were down there?', next: 's1' },
+      s1: {
+        who: 'hartley-radio', text: 'It was no time at all. The clock on the rack hasn\'t moved. That\'s the part I never got used to.',
+        choices: [
+          { t: 'There\'s a gate at the red edge.', next: 's2' },
+          { t: 'What\'s past the red?', next: 's2' }
+        ]
+      },
+      s2: { who: 'hartley-radio', text: 'The gate. It wants a name and a password, and it only lets you be wrong so many times. I had a name once. They\'ll have burned it.', next: 's3' },
+      s3: { who: 'hartley-radio', text: 'But that old machine you came through is from before all this. Machines like that keep copies of things, and nobody remembers to tell them to stop. Let me think about what it might still have.', next: 'h0' },
+      h0: { who: 'harold-radio', text: 'I\'ve known Hartley eleven years and never heard them talk about it this long. You did that. Get some rest, {callsign}.' }
+    }
+  },
+  // (v22.19) lesson 4.2
+  'hartley-call-copy': {
+    start: 's0', radio: true,
+    nodes: {
+      s0: { who: 'hartley-radio', text: 'I have it. That machine you opened used to check people in at the door, before there was a gate. To do that it kept a copy of the login file. Nobody ever told it to stop.', next: 's1' },
+      s1: {
+        who: 'hartley-radio', text: 'Names, and passwords. The passwords are scrambled, and you can\'t turn a scramble back into the word. That\'s the point of it.',
+        choices: [
+          { t: 'Then what use is it?', next: 's2' },
+          { t: 'Can we guess?', next: 's2' }
+        ]
+      },
+      s2: { who: 'hartley-radio', text: 'You can go forwards. Take a word, scramble it, and see if the file has the same thing. On your own copy nobody hears you guess. At the gate they hear every one.', next: 's3' },
+      s3: { who: 'hartley-radio', text: 'And the same word always comes out the same. So if two people picked the same one, you\'ll see it. Unless somebody put salt in: a few odd letters mixed in first, different for everyone. Then nothing matches anything.', next: 's4' },
+      s4: { who: 'hartley-radio', text: 'They started salting after I left. Look for the ones from before. And mind which accounts are still open.' }
+    }
+  },
+  'hartley-call-past': {
+    start: 's0', radio: true,
+    nodes: {
+      s0: { who: 'hartley-radio', text: 'It let you in. On a name somebody forgot, with a word somebody used twice. It\'s always something like that.', next: 's1' },
+      s1: {
+        who: 'hartley-radio', text: 'I got as far as that gate, once. From the inside. I was meant to go the other way, down the last route, and look at what they were building there.',
+        choices: [
+          { t: 'And you didn\'t?', next: 's2' },
+          { t: 'ANNEX.', next: 's2' }
+        ]
+      },
+      s2: { who: 'hartley-radio', text: 'It didn\'t have a name then. I stood there and I could hear it. It was already running. I handed in my badge the same day.', next: 's3' },
+      s3: { who: 'shannon-radio', text: 'The login you have is nobody\'s in particular. It can open the door and read the notices. If we want ANNEX to tell us anything, you\'ll need to be somebody. Give us some time.' }
+    }
+  },
+  // (v22.20) lesson 4.3
+  'hartley-call-root': {
+    start: 's0', radio: true,
+    nodes: {
+      s0: { who: 'shannon-radio', text: 'I\'ve been looking at what your login can do past that gate. It can say its own name. That\'s about all.', next: 's1' },
+      s1: {
+        who: 'hartley-radio', text: 'That\'s how you\'re meant to build it. Give everyone just enough for their work and nothing more. Least privilege. Whoever has everything is called root, and nobody should need to be root for long.',
+        choices: [
+          { t: 'So we find root\'s password?', next: 's2' },
+          { t: 'So we\'re stuck?', next: 's2' }
+        ]
+      },
+      s2: { who: 'hartley-radio', text: 'No. We let the machine do it. It runs jobs by itself all night. Turn the fans, copy the files. Every job runs as somebody. And every job runs a file, and somebody\'s allowed to change that file.', next: 's3' },
+      s3: { who: 'hartley-radio', text: 'If I can change the file and the job runs as you, then I\'m you, next time it runs. Do that three times and you can be anyone. People check who may read things. They forget to check that.', next: 's4' },
+      s4: { who: 'shannon-radio', text: 'There\'s something at the end of that route, {callsign}. It isn\'t like the others. The others look. This one waits, and they look for it.', next: 's5' },
+      s5: { who: 'hartley-radio', text: 'The warden. Put its eyes out before you go near it. I mean the watchers. You know what I mean.' }
+    }
+  },
+  'hartley-call-found': {
+    start: 's0', radio: true,
+    nodes: {
+      s0: { who: 'shannon-radio', text: 'I have it. I have all of it. It writes a line every hour, and it has never missed one. It runs day and night.', next: 's1' },
+      s1: { who: 'shannon-radio', text: 'The first line is from the evening of the surge. That\'s when they switched it on.', next: 's2' },
+      s2: {
+        who: 'harold-radio', text: 'Switched what on?',
+        choices: [
+          { t: 'It doesn\'t say.', next: 's3' },
+          { t: 'It says it isn\'t finished.', next: 's3' }
+        ]
+      },
+      s3: { who: 'shannon-radio', text: 'There\'s a field for what it\'s for. Somebody left it empty. And under that: state, not finished. Every hour since. Not finished.', next: 's4' },
+      s4: { who: 'hartley-radio', text: 'It has a place. A real one. {annexkm} kilometres out, in {annexland}. No road goes there. I must have looked across those fields a hundred times and thought it was a farm.', next: 'h0' },
+      h0: { who: 'harold-radio', text: 'Then it\'s a place, and a place has a door. Not tonight. Look at it from a long way off, {callsign}, if you have to look at it at all.', next: 'h1' },
+      h1: { who: 'harold-radio', text: 'You went in where Hartley stopped, and you came back. That\'s the part I\'ll be writing down.' }
+    }
+  },
+  // the first time you stand before its fence
+  'hartley-call-there': {
+    start: 's0', radio: true,
+    nodes: {
+      s0: { who: 'hartley-radio', text: 'You\'re there, aren\'t you? I can hear it down your line. It\'s the same sound. It was coming out of the wire, and now it\'s coming out of the ground.', next: 's1' },
+      s1: { who: 'hartley-radio', text: 'No sign on the fence. No cars. Nobody going home. Don\'t knock.' }
+    }
+  }
+};
+
+export const dialogueNode = (dialogue, node) => nodeOf(DIALOGUES, dialogue, node), nodeView = (dialogue, node, fill = null) => viewOf(DIALOGUES, dialogue, node, fill);   // (v23.3: the kit's)

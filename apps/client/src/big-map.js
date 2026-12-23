@@ -1,6 +1,6 @@
 // Port Meridian — the maps (split from game.js in v22.12, docs/PANELS-DESIGN.md): the radar and its tiles, the big map with
 // its places, and the GPS route on the map, the radar and the road.
-import * as W from '@port-meridian/shared/world';
+import * as W from '#engine/world';
 const { clamp, rgbaColor, buildings, vehicles, roadPaths, MECHANICS, terrainHeight } = W;
 
 export function createBigMap(game) {

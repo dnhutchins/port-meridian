@@ -1,6 +1,6 @@
 # Engine and cartridges: design
 
-Written against v22.20 (2026-12-22). Status: **agreed 2026-12-22** (the title screen chooses; shared kits; free roam ships beside the story); v23.0 is being built. The request: the Port Meridian engine stands alone as an open-world generator and simulation; the missions, story and minigames become a cartridge that can be swapped; the current story ships as the included demo.
+Written against v22.20 (2026-12-22). Status: **agreed 2026-12-22** (the title screen chooses; shared kits; free roam ships beside the story); built as v23.0 to v23.3 ("As built" at the end). The request: the Port Meridian engine stands alone as an open-world generator and simulation; the missions, story and minigames become a cartridge that can be swapped; the current story ships as the included demo.
 
 ## 1. What is there now
 
@@ -156,3 +156,24 @@ Each release plays exactly as the one before and can be merged alone.
 - **Street names** are the engine's and moved from `lessons.js` to `streets.js`.
 - **The record of the page** (`dev-tools/page-record.mjs`) came first, as the sim's did. It plays the same script, now `story-play.mjs`.
 - **Still tied:** the markup and styles of the conversation, the console panel and the fight's HUD are in `index.html` and `style.css`. They move with their kits in v23.3.
+
+## As built: v23.3
+
+- **The folders** are as planned: `packages/engine` (the world, the sim, physics), `packages/kits`, `cartridges/blackout` and `cartridges/free-roam`. The page of the engine stays in `apps/client`. `cartridges/index.js` is the list; `cartridges/places.js` gives the far worker a cartridge's places without the rest of it.
+- **Which game:** the link's `#game=`; a link to a city without one opens the default; no link, the one last played; else the default (`PM_DEFAULT_CARTRIDGE`, else the first on the list). A link names the game only when it isn't the default, so links to the story are what they were. Choosing another on the title screen reloads the page: nothing of the first is left running.
+- **What is downloaded** is the engine and the one cartridge. The story is about 270 kB that free roam doesn't load.
+- **Saves:** another cartridge's keys are `pm.cart.<id>.…`, with money and garage of its own. The Blackout keeps the old keys.
+- **The kits**, pure half and page half:
+
+| Kit | Rules | Page |
+| --- | --- | --- |
+| Fights in turns | `combat.js`, `fights.js` | `fight-view.js`, `fight-page.js`, `combat-ui.js` |
+| Conversations | `talk.js` | `conversation.js`, `conversation-page.js`, `scene-camera.js` |
+| Consoles | `panel-rules.js` | `panel-host.js`, `panel-page.js`, `panel-common.js`, `terminal.js`, `terminal-screen.js` |
+| Missions | `missions.js` | |
+
+- A kit brings its own markup and styles (`mount.js`). `index.html` and `style.css` hold only the engine's.
+- **Lint** says who may import whom, and `cartridge.test.mjs` says it again and reads the engine and the kits for words of the story.
+- **`docs/MAKING-A-CARTRIDGE.md`** and `docs/example-cartridge`, which is played by its own test. The test also fails if the engine asks for something the guide doesn't list.
+- **Changed from the plan:** a cartridge says `lights: true` to have the city's lights; before, having an `update` was enough, which a cartridge with only a conversation would have tripped on. A cartridge may say what you `start` with.
+- **Still the story's:** the person who walks up to you in a scene, who stands guard and where, and the Underlay. They can become kits when a second game wants them.

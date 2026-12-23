@@ -64,7 +64,7 @@ test('weather, helicopter, shadows and density are wired into the client', () =>
   const game = source;
   const gl = readFileSync(new URL('../src/gl-renderer.js', import.meta.url), 'utf8');
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(game, /from '@port-meridian\/shared\/weather'/, 'weather comes from the shared timeline');
+  assert.match(game, /from '#engine\/weather'/, 'weather comes from the shared timeline');
   assert.match(game, /if \(wxForce\) setWetness\(wx\.wet\)/, 'a forced weather sets the road grip');
   assert.match(game, /env = applyWeather\(environment\(\)\)/);
   assert.match(gl, /uniform vec2 uWet;/); assert.match(gl, /gl\.uniform2f\(U\.uWet, env\.wet \|\| 0, env\.rain \|\| 0\)/, 'wet-road shading');

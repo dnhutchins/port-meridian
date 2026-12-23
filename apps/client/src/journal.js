@@ -1,8 +1,8 @@
 // Port Meridian — the journal (J) and its pages: the garage, the QUICK page, the ticket machine; and Q's map pin (split from
 // game.js in v22.12, docs/PANELS-DESIGN.md).
-import { PAINT_SHOP, WHEEL_STYLES, GARAGE_LIMIT } from '@port-meridian/shared/sim';
+import { PAINT_SHOP, WHEEL_STYLES, GARAGE_LIMIT } from '#engine/sim';
 import { QUICK } from './gamepad.js';
-import * as W from '@port-meridian/shared/world';
+import * as W from '#engine/world';
 const { clamp, TYPES, groundZ } = W;
 
 export function createJournal(game) {

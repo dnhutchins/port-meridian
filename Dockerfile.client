@@ -6,7 +6,11 @@ WORKDIR /app/apps/client
 COPY apps/client/package.json apps/client/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY apps/client/ ./
-COPY packages/shared /app/packages/shared
+COPY packages/ /app/packages/
+COPY cartridges/ /app/cartridges/
+# (v23.3) the cartridge the title opens with (PM_DEFAULT_CARTRIDGE in .env.docker)
+ARG DEFAULT_CARTRIDGE=blackout
+ENV VITE_DEFAULT_CARTRIDGE=$DEFAULT_CARTRIDGE
 RUN npm run build && test -f dist/index.html
 
 FROM nginx:1.30-alpine

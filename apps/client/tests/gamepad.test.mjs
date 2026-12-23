@@ -5,8 +5,8 @@ import { BTN, PLAY, QUICK, REACH, padDrive, padEdges, padNav, padText, deadZone,
 
 // v21.34: the pad reaches every function, in GTA V's layout where the game has the function (docs/GAMEPAD-DESIGN.md).
 const game = readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
-const story = readFileSync(new URL('../src/blackout-client.js', import.meta.url), 'utf8');
-const talk = readFileSync(new URL('../src/conversation.js', import.meta.url), 'utf8');
+const story = readFileSync(new URL('../../../cartridges/blackout/client.js', import.meta.url), 'utf8');
+const talk = readFileSync(new URL('../../../packages/kits/src/conversation.js', import.meta.url), 'utf8');
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const pad = (press = {}, axes = []) => ({ val: i => press[i] ?? 0, ax: i => deadZone(axes[i] ?? 0) });
 

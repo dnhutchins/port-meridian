@@ -8,11 +8,12 @@
 // chapter 1's missions). Run them side by side.
 import { openSync, writeSync, closeSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { where, storySim } from './where.mjs';
 import { playStory } from './story-play.mjs';
 const args = process.argv.slice(2), li = args.indexOf('--log'), logFile = li >= 0 ? args.splice(li, 2)[1] : null;
-const root = resolve(args[0] || '.'), SEED = args[1] || 'harbor-falcon-42', HALF = args[2] === '2' ? 2 : 1, at = f => import(`${root}/packages/shared/src/${f}.js`);
-const W = await at('world'), Pl = await at('blackout-places').catch(() => W), { createSim } = await at('blackout').catch(() => at('sim')), { MISSIONS, createCampaign, completeMission } = await at('campaign');
-const L = await at('lessons'), S = await at('systems'), U = await at('underlay'), C = await at('combat'), R = await at('relayPuzzle');
+const root = resolve(args[0] || '.'), SEED = args[1] || 'harbor-falcon-42', HALF = args[2] === '2' ? 2 : 1, at = f => import(`${root}/${where(root, f)}`);
+const W = await at('world'), Pl = await at('places'), { createSim } = await import(`${root}/${storySim(root)}`), { MISSIONS, createCampaign, completeMission } = await at('campaign');
+const L = await at('lessons'), S = await at('systems'), U = await at('underlay'), C = await at('combat'), R = await at('relay-puzzle');
 const DT = 1 / 30, ID = 'local';
 
 // ---- the record

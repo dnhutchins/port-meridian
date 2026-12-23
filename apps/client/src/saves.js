@@ -7,7 +7,7 @@
 //   read(seed, saved) { ok, done, ... } what a parsed save is: can this build carry it on, how far on is it
 //   where(info)       the words under CONTINUE;   named(info)  how a note names a save it can't read
 
-export const LAST_KEY = 'pm.last.v1';                       // the last city a game was started in: { seed, t }
+export const LAST_KEY = 'pm.last.v1';                       // the last city a game was started in: { seed, t, game, cities: { <game>: seed } }
 export const BACKUP_MAX = 9;                                 // bak.<seed>, then .2 … .9: one is never written over
 
 // localStorage with failures reported once (private mode, a full disk); `storage` may be null (no storage at all)
@@ -26,7 +26,13 @@ export function createStore(storage, onFail) {
   return S;
 }
 
-export function createSaves(rules) {
+// a cartridge that says nothing about its saves, or has none (v23.3)
+const plain = id => ({ prefix: `pm.cart.${id}.`, backup: `pm.cart.${id}.bak.`, read: (seed, saved) => ({ ok: !!saved, done: 0 }), where: () => '', named: () => '' });
+
+// id: the cartridge's. rules.first: its saves are those from before games had names (v23.3), and it has the profile of then
+export function createSaves(rules, id = 'game') {
+rules = { ...plain(id), ...rules };
+const profileKey = rules.first ? 'pm.profile.v9' : `pm.cart.${id}.profile`;   // cash, garage and statistics: each game's own
 const saveKey = seed => rules.prefix + seed;   // one game per world seed
 const backupKey = (seed, n = 1) => `${rules.backup}${seed}${n > 1 ? '.' + n : ''}`;
 // What a saved text is: state 'ok' (this build carries it on) or 'unknown' (it can't), with what the cartridge reads
@@ -42,7 +48,8 @@ const saveInfo = (store, seed) => infoOf(seed, store.getText(saveKey(seed)));
 // The last city played: pm.last.v1, or for players from before it, the readable save with the most missions done
 function lastPlayed(store) {
   const l = store.get(LAST_KEY, null);
-  if (l && typeof l.seed === 'string' && l.seed) return l.seed;
+  const mine = l && (l.cities?.[id] || (rules.first && (l.cities?.[''] || (!l.game && l.seed))));
+  if (typeof mine === 'string' && mine) return mine;
   let best = null;
   for (const k of store.keys()) {
     if (!k || !k.startsWith(rules.prefix)) continue;
@@ -54,7 +61,11 @@ function lastPlayed(store) {
 // the city the title opens: the link's #seed= first, then the last one played; null means roll a new one
 const openingSeed = (store, urlSeed) => urlSeed || lastPlayed(store) || null;
 // written when a game starts (not when the title rolls a city, or the rolls would overwrite it)
-const markPlayed = (store, seed, now) => store.set(LAST_KEY, { seed, t: now });
+function markPlayed(store, seed, now) {
+  const l = store.get(LAST_KEY, null), cities = { ...(l && l.cities) };
+  if (l && l.seed && !l.game) cities[''] = l.seed;   // (from before v23.3, when no game had a name)
+  store.set(LAST_KEY, { seed, t: now, game: id, cities: { ...cities, [id]: seed } });
+}
 
 // The title's two buttons. main: CONTINUE when this city has a game to carry on, else PLAY. second: NEW CITY beside
 // a CONTINUE, or CONTINUE for the last city played when a link opened another one.
@@ -106,5 +117,5 @@ function restoreBackup(store, seed, key) {
   store.remove(key);   // the replaced game went to another slot (this one held different text), so this copy is free
   return true;
 }
-return { saveKey, backupKey, infoOf, saveInfo, lastPlayed, openingSeed, markPlayed, titleChoice, whereLabel, namedIn, guardSave, keepBackup, restoreOffer, restoreBackup };
+return { profileKey, saveKey, backupKey, infoOf, saveInfo, lastPlayed, openingSeed, markPlayed, titleChoice, whereLabel, namedIn, guardSave, keepBackup, restoreOffer, restoreBackup };
 }

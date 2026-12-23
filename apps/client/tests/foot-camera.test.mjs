@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import './fake-page.mjs';
-const { followYaw, turnPose, LOOK_HOLD, FOLLOW_RATE } = await import('../src/foot-camera.js');
+const { followYaw, turnPose, LOOK_HOLD, FOLLOW_RATE } = await import('#engine/foot-camera');
 const { heroPose } = await import('../src/people.js');
 
 // v22.14: the camera on foot follows gently, and never against your hand

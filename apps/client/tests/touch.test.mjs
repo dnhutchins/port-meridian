@@ -82,7 +82,7 @@ test('fullscreen: wired in the game, the page, the manifest and the server', () 
   const sizes = [...M.icons.map(i => [i.src, +i.sizes.split('x')[0]]), ['/icons/icon-180.png', 180]];
   assert.ok(M.icons.some(i => i.purpose === 'maskable') && M.icons.some(i => i.sizes === '512x512' && i.purpose === 'any') && M.icons.some(i => i.sizes === '192x192'));
   for (const [src, n] of sizes) {   // every icon is there, a PNG of the size it says
-    const b = readFileSync(new URL('../public' + src, import.meta.url));
+    const b = readFileSync(new URL('../public/' + src, import.meta.url));
     assert.equal(b.toString('latin1', 1, 4), 'PNG', src); assert.equal(b.readUInt32BE(16), n, src); assert.equal(b.readUInt32BE(20), n, src);
   }
   const nginx = readFileSync(new URL('../../../deploy/nginx.conf', import.meta.url), 'utf8');

@@ -24,7 +24,6 @@
     <div class="subtitle" id="townName">PORT MERIDIAN</div>
     <div class="district"><span id="districtName">OLD TOWN</span><span class="wxtag" id="weatherTag">☀ CLEAR</span><strong id="clock">14:32</strong></div>
     <div class="cashrow"><span>CASH</span><strong id="cash">$0</strong></div>
-    <div class="gridchip" id="gridChip" data-level="dark"><span class="gridicon">⚡</span><span id="gridLabel">BLACKOUT</span><span class="gridlease" id="gridLease"></span></div>
   </div>
   <div class="mapbox panel">
     <div class="maphead"><span>RADAR</span><span id="mapDistrict">PM</span></div>
@@ -34,21 +33,8 @@
   <div class="objective panel" id="objective"><b>FREE ROAM</b>&nbsp;&nbsp; Grab a car (E) · J opens your journal</div>
   <div class="cornerhint"><span class="kbonly">E ENTER · J JOURNAL · C TOW<br>Q PIN · T CLOCK<br>V CAMERA · R RADIO · ESC MENU</span><span class="padonly">Y ENTER / USE · ▲ PHONE · RB PIN<br>◀ ▶ RADIO · VIEW CAMERA<br>MENU PAUSE AND MAP</span></div>
   <div class="bigtext" id="bigText"></div>
-  <!-- (v22.0) a fight: the round's order, your health, charge and action points, your tools and what to do -->
-  <div class="combathud hidden" id="combatHUD" aria-label="Fight">
-    <div class="cbtop"><span class="cbround" id="cbRound">ROUND 1</span><div class="cborder" id="cbOrder"></div></div>
-    <div class="cbbottom">
-      <div class="cbstats">
-        <div class="cbbar"><span>HEALTH</span><div><i id="cbHp"></i></div><b id="cbHpT">14/14</b></div>
-        <div class="cbbar charge"><span>CHARGE</span><div><i id="cbCharge"></i></div><b id="cbChargeT">100</b></div>
-        <div class="cbap"><span>ACTIONS</span><span id="cbAp"></span></div>
-      </div>
-      <div class="cbtools" id="cbTools"></div>
-      <div class="cbhint" id="cbHint"></div>
-    </div>
-  </div>
   <!-- (v21.35) the phone's slim status line, speed under the radar, and the drawer the panels move into -->
-  <div class="mstatus" id="mStatus"><b id="mClock">21:30</b><span id="mPower" data-level="dark">⚡</span><span id="mCash">$0</span></div>
+  <div class="mstatus" id="mStatus"><b id="mClock">21:30</b><span id="mCash">$0</span></div>
   <div class="mspeed" id="mSpeed"></div>
   <div class="drawerveil" id="drawerVeil"></div>
   <div class="drawer" id="drawer">
@@ -95,23 +81,6 @@
     <div class="bmzoom"><button id="bmIn" aria-label="Zoom in">+</button><button id="bmOut" aria-label="Zoom out">−</button><button id="bmMe" aria-label="Centre on me">◎</button></div>
   </div>
 
-  <div class="dialog hidden" id="dialog" role="dialog" aria-label="Conversation">
-    <div class="dlgportrait" id="dlgPortrait"><span id="dlgGlyph">H</span></div>
-    <div class="dlgbody">
-      <div class="dlgname"><b id="dlgName">HAROLD</b><i id="dlgTag">SOCIETY OF WATT</i></div>
-      <div class="dlgtext" id="dlgText"></div>
-      <div class="dlgchoices" id="dlgChoices"></div>
-      <div class="dlgfoot" id="dlgFoot"><kbd>E</kbd> CONTINUE</div>
-    </div>
-  </div>
-  <div class="console hidden" id="consoleOverlay" role="dialog" aria-label="Municipal relay console">
-    <div class="consolebox panel">
-      <div class="consolehead"><b>MUNICIPAL RELAY · CABINET 4</b><button class="smallbtn" id="consoleClose" title="Esc">✕</button></div>
-      <div class="consolesub" id="consoleSub">Turn the couplers (click or Space) until the feed on the left reaches the output on the right.</div>
-      <canvas id="consoleCanvas" width="448" height="448"></canvas>
-      <div class="consolefeed" id="consoleFeed">SIGNAL OPEN</div>
-    </div>
-  </div>
   <div class="actmenu panel hidden" id="actMenu">
     <div class="actmenu-head"><span id="actMenuTitle">JOURNAL</span><button class="radiobutton" id="actMenuClose" aria-label="Close">×</button></div>
     <div id="actMenuBody"></div>
@@ -131,6 +100,7 @@
       <h1 class="glitch" data-t="PORT MERIDIAN">PORT MERIDIAN</h1>
       <p id="introText"></p>
       <div class="featuregrid" id="introFeatures"></div>
+      <div class="seedrow gamerow hidden" id="gameRow" role="group" aria-label="Game"><label>GAME</label></div>
       <div class="seedrow"><label for="seedInput">CITY SEED</label><input id="seedInput" spellcheck="false" autocomplete="off" maxlength="40" aria-label="City seed"><button class="smallbtn" id="seedRandom" title="Roll a new city">🎲</button><button class="smallbtn" id="seedDaily" title="Today's city — the same for everyone">📅 DAILY<span class="dailybadge" id="dailyBadge">●</span></button></div>
       <div class="hometip hidden" id="homeTip"><b>NO BROWSER BAR</b>An iPhone won't let a page hide Safari's bars: tap <b>Share</b>, then <b>Add to Home Screen</b>, and play from the icon. That copy keeps its own saves. <button class="smallbtn" id="homeTipOk" type="button">GOT IT</button></div>
       <div class="hometip savenote hidden" id="saveNote"><b id="saveNoteHead">SAVED GAME</b><span id="saveNoteText"></span> <button class="smallbtn" id="saveNoteYes" type="button">RESTORE</button><button class="smallbtn" id="saveNoteNo" type="button">OK</button></div>
@@ -165,6 +135,6 @@
   </div>
 </div>
 
-<script type="module" src="/src/game.js"></script>
+<script type="module" src="/src/main.js"></script>
 </body>
 </html>

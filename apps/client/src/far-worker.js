@@ -2,8 +2,8 @@
 // draw their real skylines, street lights and streets instead of stand-ins. It runs its own copy of
 // the shared generator (same seed, same density), builds one town at a time, nearest first, sends
 // back plain data (far-data.js) and lets the town go again.
-import * as W from '@port-meridian/shared/world';
-import { PLACES } from './cartridge-places.js';
+import * as W from '#engine/world';
+import { PLACES_OF } from '../../../cartridges/places.js';
 import { farTownData, glowColour } from './far-data.js';
 
 let gen = 0, ready = false, queue = [], busy = false, glowQ = [];
@@ -35,11 +35,12 @@ function pump() {
   }, 0);
 }
 
-self.onmessage = e => {
+self.onmessage = async e => {
   const m = e.data;
   if (m.t === 'seed') {
     gen = m.gen; ready = false; queue = []; glowQ = []; done.clear(); glowDone.clear();
-    W.usePlaces(PLACES);   // (v23.1) the same world as the page's
+    const places = await PLACES_OF[m.game]?.(); if (gen !== m.gen) return;   // (v23.3) the wish list may come first: it waits for `ready`
+    W.usePlaces(places);   // (v23.1) the same world as the page's
     W.buildWorld(m.seed, { render: false, fill: m.density });
     ready = true;
     // the spawn town is built as part of the world; hand it over straight away

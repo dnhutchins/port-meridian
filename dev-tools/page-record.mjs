@@ -6,6 +6,8 @@
 //   cmp a/page-1.txt b/page-1.txt;  python3 dev-tools/shots-diff.py a b
 // 1 is chapter 1 and 2 the rest, as in story-record.mjs; run them side by side (one to three minutes each).
 import fs from 'node:fs';
+import { where } from './where.mjs';
+const ROOT = new URL('..', import.meta.url).pathname;
 const { chromium } = await import(process.env.PLAYWRIGHT || 'playwright');
 const [out, port = '5342', SEED = 'harbor-falcon-42', half = '1'] = process.argv.slice(2);
 if (!out) { console.error('usage: page-record.mjs <outDir> [port] [seed] [1|2]'); process.exit(2); }
@@ -21,20 +23,21 @@ await page.addInitScript(() => {   // nothing in the page may depend on the real
   window.__now = 1e6; performance.now = () => window.__now; Date.now = () => 1.7e12 + window.__now; window.requestAnimationFrame = () => 0;   // the title doesn't run by itself
 });
 const url = `http://127.0.0.1:${port}/#seed=${SEED}`;
+await page.exposeFunction('__where', name => '/' + where(ROOT, name));   // (this tree's: a tree from before v23.3 has its own copy of this script)
 await page.goto(url); await page.waitForFunction(() => window.__pm && __pm.sim && __pm.peopleModels !== undefined, null, { timeout: 90000, polling: 200 });
 const title = () => page.evaluate(() => 'TITLE ' + document.getElementById('startOverlay').innerText.replace(/\s+/g, ' '));
 const lines = [await title()];
 if (half === '2') {   // from a save made by completing chapter 1's missions
   await page.evaluate(async SEED => {
-    const { createCampaign, completeMission } = await import('/shared/campaign.js'), c = createCampaign(SEED); while (c.mission !== 'exchange') completeMission(c, c.mission);
+    const { createCampaign, completeMission } = await import(await __where('campaign')), c = createCampaign(SEED); while (c.mission !== 'exchange') completeMission(c, c.mission);
     c.lease = null; c.callsign = 'Tesla'; c.flags.push('powered', 'raid-won', 'plant-won', 'civic-won'); localStorage.setItem('pm.campaign.v21.' + SEED, JSON.stringify(c)); window.__keep = JSON.stringify(c);
   }, SEED);
   await page.goto('about:blank'); await page.goto(url); await page.waitForFunction(() => window.__pm && __pm.sim, null, { timeout: 90000, polling: 200 }); lines.push(await title());
 }
 await page.waitForTimeout(2500);   // the models
 const r = await page.evaluate(async ([SEED, HALF]) => {
-  const at = f => import(`/shared/${f}.js`), W = await at('world'), Pl = await at('blackout-places').catch(() => W), { MISSIONS, createCampaign, completeMission } = await at('campaign');
-  const mods = { W, Pl, MISSIONS, createCampaign, completeMission, L: await at('lessons'), S: await at('systems'), U: await at('underlay'), C: await at('combat'), R: await at('relayPuzzle') }, { playStory } = await import('/__play.js');
+  const at = async f => import(await __where(f)), W = await at('world'), Pl = await at('places'), { MISSIONS, createCampaign, completeMission } = await at('campaign');
+  const mods = { W, Pl, MISSIONS, createCampaign, completeMission, L: await at('lessons'), S: await at('systems'), U: await at('underlay'), C: await at('combat'), R: await at('relay-puzzle') }, { playStory } = await import('/__play.js');
   const pm = __pm, $ = id => document.getElementById(id), out = [], shots = [], last = {}, DT = 1 / 30, ID = 'local'; let n = 0, frames = 0;
   const timers = []; let tid = 0; window.setTimeout = (f, ms = 0) => { timers.push({ id: ++tid, f, at: __now + ms }); return tid; }; window.clearTimeout = id => { const i = timers.findIndex(t => t.id === id); if (i >= 0) timers.splice(i, 1); };
   const pass = () => { __now += DT * 1000; for (let i = 0; i < timers.length;) if (timers[i].at <= __now) timers.splice(i, 1)[0].f(); else i++; };

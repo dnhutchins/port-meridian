@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CITY_LAYOUT_SCALE, GENERATOR_VERSION, WORLD_TO_METERS, GAME_VERSION } from '../../../packages/shared/src/index.js';
-import * as W from '../../../packages/shared/src/world.js';
+import { CITY_LAYOUT_SCALE, GENERATOR_VERSION, WORLD_TO_METERS, GAME_VERSION } from '../../../packages/engine/src/index.js';
+import * as W from '../../../packages/engine/src/world.js';
 
 test('the endless-world generator, with towns on a 3 km lattice', () => {
-  assert.equal(GENERATOR_VERSION, 40); assert.equal(GAME_VERSION, '23.2')
+  assert.equal(GENERATOR_VERSION, 40); assert.equal(GAME_VERSION, '23.3')
   assert.equal(CITY_LAYOUT_SCALE, 2.2, 'city blocks keep the v8 scale');
   assert.equal(W.SET_CELL * WORLD_TO_METERS, 3000, 'a settlement every ~3 km');
   assert.ok(W.WORLD_LIMIT * WORLD_TO_METERS >= 300000, 'the world runs for hundreds of kilometres each way');

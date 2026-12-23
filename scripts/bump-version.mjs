@@ -8,11 +8,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const ROOT = fileURLToPath(new URL('..', import.meta.url));
+export const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const tag = /port-meridian-client:v(\d+\.\d+)/g;
 // each place: a file, and the pattern whose first group is the version (every match must agree); `json` for lockfiles
 export const PLACES = [
-  { file: 'packages/shared/src/index.js', re: /export const GAME_VERSION = '(\d+\.\d+)'/g },
+  { file: 'packages/engine/src/index.js', re: /export const GAME_VERSION = '(\d+\.\d+)'/g },
   { file: 'VERSION', re: /^(\d+\.\d+)\s*$/g },
   { file: 'package.json', re: /^ {2}"version": "0\.(\d+\.\d+)"/gm },
   { file: 'apps/client/package.json', re: /^ {2}"version": "0\.(\d+\.\d+)"/gm },

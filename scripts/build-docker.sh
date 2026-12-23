@@ -13,11 +13,16 @@ set -a
 source "$CONFIG_FILE"
 set +a
 
-PM_CLIENT_IMAGE="${PM_CLIENT_IMAGE:-port-meridian-client:v23.2}"
+PM_CLIENT_IMAGE="${PM_CLIENT_IMAGE:-port-meridian-client:v23.3}"
 PM_BUILD_NETWORK="${PM_BUILD_NETWORK-}"
+PM_DEFAULT_CARTRIDGE="${PM_DEFAULT_CARTRIDGE:-blackout}"
 PM_FETCH_SOUNDTRACK="${PM_FETCH_SOUNDTRACK:-1}"
 
 cd "$ROOT_DIR"
+if [[ ! "$PM_DEFAULT_CARTRIDGE" =~ ^[a-z0-9-]+$ || ! -f "cartridges/$PM_DEFAULT_CARTRIDGE/client.js" ]]; then
+  echo "PM_DEFAULT_CARTRIDGE='$PM_DEFAULT_CARTRIDGE' is not a folder in cartridges/. There are: $(cd cartridges && ls -d */ | tr -d / | xargs)" >&2
+  exit 1
+fi
 if [[ "$PM_FETCH_SOUNDTRACK" != "0" ]]; then
   echo "Fetching locally hosted CC0 radio tracks..."
   "$ROOT_DIR/scripts/fetch-soundtrack.sh"
@@ -33,7 +38,7 @@ fi
 
 # (v22.9) solo only: the browser client is the one image; there is no game server any more.
 echo "Building browser client image: $PM_CLIENT_IMAGE"
-docker build "${BUILD_NETWORK_ARGS[@]}" -f Dockerfile.client -t "$PM_CLIENT_IMAGE" .
+docker build "${BUILD_NETWORK_ARGS[@]}" --build-arg "DEFAULT_CARTRIDGE=$PM_DEFAULT_CARTRIDGE" -f Dockerfile.client -t "$PM_CLIENT_IMAGE" .
 
 echo
 echo "Images built locally:"

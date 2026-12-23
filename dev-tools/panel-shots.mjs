@@ -7,11 +7,7 @@
 // PNGs of the opening, half-done, refused and solved states are saved beside it.
 import fs from 'node:fs';
 import path from 'node:path';
-import { register } from 'node:module';
-const shared = new URL('../packages/shared/src/', import.meta.url).href;
-register('data:text/javascript,' + encodeURIComponent(`export async function resolve(s, c, next) {
-  const m = /^@port-meridian\\/shared\\/(.+)$/.exec(s); return next(m ? ${JSON.stringify(shared)} + m[1] + '.js' : s, c); }`));
-const { keysFor, tapsFor } = await import('../apps/client/tests/panel-play.mjs');
+const { keysFor, tapsFor } = await import('../cartridges/blackout/tests/panel-play.mjs');
 const { chromium } = await import('playwright');
 const out = process.argv[2], port = +(process.argv[3] || 5199);
 if (!out) { console.error('usage: panel-shots.mjs <outDir> [port]'); process.exit(2); }
