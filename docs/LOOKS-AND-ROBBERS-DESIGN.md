@@ -95,7 +95,7 @@ Each can be merged alone.
 1. **v24.0, Looks.** Section 2. The Blackout unchanged; free roam gritty.
 2. **v24.1, Cops & Robbers.** The cartridge, the joints and the kit: stars, chases, arrest, stealing cars, hold-ups. Playable from here.
 3. **v24.2, Four and Five Stars.** Roadblocks, the helicopter, stealing police cars and the siren.
-4. **v24.3, Odd Jobs.** Courier, taxi, diner, races, getaway, derby, records.
+4. **v24.3, Odd Jobs** (built as v24.6). Courier, taxi, diner, races, getaway, derby, records.
 
 Chapter 6 waits until these are done, unless you say otherwise.
 
@@ -143,3 +143,18 @@ Chapter 6 waits until these are done, unless you say otherwise.
 - **The searchlight** is a vehicle's `spot`, drawn by the engine: a beam, a pool, and near the camera a real light.
 - **The siren:** the horn of a car with a light bar is its siren (`horn`, a new joint). It stops when nobody is driving. It makes the traffic pull over and people run; it doesn't fool the police.
 - **A car can be taken from a roadblock.** Stealing a given police car is one crime, not one each time you get in (it was, in v24.1).
+
+## As built: v24.6
+
+Planned as v24.3; the new vehicle models took v24.3 to v24.5.
+
+- **The jobs** are `cartridges/cops-n-robbers/jobs.js`, and `jobs-view.js` on the page. Pay, distances and time limits are v20.4's. They are chosen in the journal, one at a time.
+- **Changed from the plan:**
+  - *The courier* is a job you take, not one that comes to you by itself whenever you drive.
+  - *The police matter to all of them.* You can't start one with stars, and nobody takes a parcel or gets in or out while you have any. The clock runs on.
+  - *The getaway* has the real police after you, three stars, where v20.4 had three cars of its own. Losing them all pays $800; the crew jumping out after 2:30 pays half.
+  - *The derby* waits until you are in the yard (it gave you 6 seconds). A hit between its cars counts twice, or it isn't decided in its two minutes: cars have stood more since v23.6.
+  - *Races* are against the clock and your own best run, with the gap at each checkpoint. v20.4's others were other players; its ghost of your best run isn't back.
+  - *Jump records* weren't in the plan and aren't here. The ramps still are.
+- **Kept for each city** (`onSave`): best times with their checkpoints, and how many of each job and what they paid. Money and garage are still the game's own for all cities.
+- **`packages/kits/src/driver.js`** is how a unit drives, moved out of the police: the derby's drivers use it. Police cars take exactly the same paths as before.

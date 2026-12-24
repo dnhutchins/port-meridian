@@ -124,6 +124,10 @@ try {
   ok('a crime brings stars and police', law > 0 && await ev(page, () => document.querySelectorAll('.stars.show').length === 1 && __pm.status.police.level === 3), String(law));
   await ev(page, () => { const P = __pm.sim.players.values().next().value; __pm.sim.police.report(P, 200, 'Smoke', { alarm: true }); }); await steps(page, 15);
   ok('five stars bring the helicopter, and its searchlight is drawn', await ev(page, () => { const v = __pm.sim.police.air.v; if (!v) return false; const P = __pm.sim.players.values().next().value; Object.assign(v.spot, { x: P.x + 60, y: P.y }); __pm.step(1 / 30); return __pm.W.vehicles.includes(v) && __pm.status.police.level === 5; }));
+  // 8. (v24.6) a job from the journal: a race, from its flag
+  await ev(page, () => { const P = __pm.sim.players.values().next().value, W = __pm.W, R = W.RACES[0], v = W.vehicles.find(q => q.dormant && q.type === 'compact' && !q.sale); __pm.sim.police.forget(P); P.vehicle = v; v.driver = P.id; v.occupied = true; Object.assign(v, { x: R.x, y: R.y, a: R.a, z: undefined, speed: 0, vx: 0, vy: 0 }); P.x = v.x; P.y = v.y; }); await steps(page, 6);
+  await page.keyboard.press('KeyJ'); await steps(page, 2); await ev(page, () => [...document.querySelectorAll('#actMenuBody .menuitem')].find(e => e.dataset.k === 'R').click()); await steps(page, 100);
+  ok('a race starts from the journal at its flag', await ev(page, () => __pm.status.job?.kind === 'race' && __pm.status.job.phase === 'run' && document.getElementById('actMenu').classList.contains('hidden') && document.getElementById('objective').textContent.includes('1/')), await ev(page, () => document.getElementById('objective').textContent));
   ok('no page errors anywhere', pageErrors === 0, String(pageErrors));
   await ctx.close();
 } catch (e) {

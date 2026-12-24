@@ -70,7 +70,7 @@ Every one is optional. `P` is the player: `x`, `y`, `a`, `cash`, `vehicle`, `ins
 | `took(P, v, jacked)` | the player got into vehicle `v`; `jacked`: somebody was driving it |
 | `horn(P, v)` | the player pressed the horn of `v`. true: it was something else (a siren) |
 | `hitPed(P, p)` | the player ran into a pedestrian |
-| `crashed(a, b, speed, by)` | two vehicles met hard; `by` is the one that was driving into the other. May return how much of the blow counts as damage: 0 to 1 |
+| `crashed(a, b, speed, by)` | two vehicles met hard; `by` is the one that was driving into the other. May return how much of the blow counts: 1 as it is, less for a softer one, more for a harder |
 | `doorText(P, b, I)` | what is said on going into a building, or null |
 | `service(id)` | `{ state: 'online' or 'offline', why }` for `transit`, `workshop` and `fuel` |
 | `away(P)` | true: the player isn't in the world just now |
@@ -100,7 +100,7 @@ Every one is optional too. `game` is what the engine's own modules share: `$`, `
 | `here()` | what is at your feet: `{ name, sub, whole }` |
 | `objective()` | where to go: `{ x, y, color, label }`, for the arrow and the beam |
 | `marks()`, `markKinds` | places on the map; kinds of your own: `{ id: { label, icon, col, shown() } }` |
-| `journal()` | the journal's first rows: `[{ key, label, sub, run }]` |
+| `journal()` | the journal's first rows: `[{ key, label, sub, run }]`; `close: true` shuts the journal after it |
 | `place()`, `closed(what)` | where you are when the map can't say: `{ district, town }`; why `transit` or `workshop` is shut |
 | `update(dt)` | each tick |
 | `radar(c, me)` | draw on the radar, over the cars, in the world's own measures |
@@ -133,6 +133,7 @@ Rules, screens and controls with no content. Use any, or none. Each file's heade
 | Conversations | `#kits/talk` | `#kits/conversation` (with its camera) |
 | Consoles to solve | `#kits/panel-rules` | `#kits/panel-host`, `#kits/panel-common`; a command line: `#kits/terminal`, `#kits/terminal-screen` |
 | Fights in turns, on a grid | `#kits/fights`, `#kits/combat` | `#kits/fight-view`, `#kits/combat-ui` |
+| A driver for a car of yours: the way by road, the wheel and the pedals | `#kits/driver` | |
 | Police: stars, chases, arrest, roadblocks, a helicopter | `#kits/police` | `#kits/police-view` |
 | Markup and styles of your own | | `#kits/mount` |
 

@@ -149,7 +149,7 @@ Each release plays exactly as the one before and can be merged alone.
 | `update(dt)` | each tick of the HUD. With one, the city's lights (`game.gridK`) are its business |
 | `first(status)`, `line(status)` | the objective line: before the engine's own, and after them in place of FREE ROAM |
 | `here()`, `place()`, `closed(what)` | what is at your feet (`name`, `sub`, `whole`); where you are when the map can't say; why trains or workshops are shut |
-| `objective()`, `marks()`, `markKinds`, `journal()` | the arrow and beam; places on the map and their kinds; the journal's first rows |
+| `objective()`, `marks()`, `markKinds`, `journal()` | the arrow and beam; places on the map and their kinds; the journal's first rows (a row's `close`, v24.6, shuts it) |
 | `models` | building models, by `b.model`: `{ draw(b, C, c, night), range }` |
 | `draw(c, night)`, `board(c)`, `labels()` | things in the world; a fight's grid, above which the picture is cut away; labels in place of the world's |
 | `camera()`, `flight(dt, pose)` | a pose with a `focus` and a `follow` speed; true when it moved the camera itself |

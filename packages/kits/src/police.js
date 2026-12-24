@@ -5,7 +5,7 @@
 //   const police = createPolice(engine, { car: { color, mark, crew }, caught(P) })
 //   from the cartridge's hooks: tick → police.tick(dt), status → police.status(P, st), yields → police.yields(v),
 //   horn → police.horn(P, v), and police.isUnit(v) says whether a car in a crash was theirs
-// Four stars bring roadblocks (police-blocks.js), five the helicopter (police-heli.js).
+// Four stars bring roadblocks (police-blocks.js), five the helicopter (police-heli.js). How a unit drives is driver.js.
 //
 // A unit is a car with a driver of ours (v.driver 'police:n'), stepped by the engine's own car physics, so it takes the same
 // corners and the same walls as the player's. A patrol car is one of the traffic's (v.ai) in the same paint, its lights off,
@@ -14,8 +14,9 @@ import * as W from '#engine/world';
 import { vehicleFloorZ, footZ } from '#engine/physics';
 import { createBlocks } from './police-blocks.js';
 import { createHeli } from './police-heli.js';
+import { createDriving } from './driver.js';
 
-const { TYPES, vehicles, peds, roadPaths, clamp, angleWrap, sampleRoad, nearestRoadSample, findRoute, hitBuilding } = W;
+const { TYPES, vehicles, peds, roadPaths, clamp, sampleRoad, nearestRoadSample, hitBuilding } = W;
 export const STAR_HEAT = [0, 20, 60, 120, 200, 300], UNITS = [0, 2, 3, 4, 5, 6], HEAT_MAX = 360;
 export const starsFor = heat => { let l = 0; for (let i = 1; i < STAR_HEAT.length; i++) if (heat >= STAR_HEAT[i]) l = i; return l; };
 export const hideTime = stars => 8 + 3.5 * stars;                       // seconds out of sight for one star to go
@@ -24,6 +25,7 @@ const PATROLS = 2, GONE = 4200, BLOCK_STARS = 4, AIR_STARS = 5;
 
 export function createPolice(engine, { car = {}, caught }) {
   const { players, emit, toast, posOf, spawnVehicle, dropVehicle, roadSpotNear, farFromPlayers, scarePeds, random, drive } = engine;
+  const { driverOf, byRoad, command } = createDriving(engine);
   const wanted = new Map(), units = [], sirens = new Set();   // sirens: police cars somebody else is driving with theirs on
   let named = 0, patrolT = 3;
   const W0 = () => ({ heat: 0, level: 0, seen: false, unseen: 0, last: null, spawnT: 0, hold: 0, out: null });
@@ -74,7 +76,7 @@ export function createPolice(engine, { car = {}, caught }) {
   // ---- the cars
   function newCar(type, x, y, a, extra) {
     const v = spawnVehicle(type, x, y, a, paint, { transient: true, mark, crew: car.crew, bar: 'off', ...extra });
-    const u = { v, state: 'patrol', path: [], pi: 0, pathT: 0, stuck: 0, tries: 0, back: 0, look: random() * .15, sees: false, at: null, been: { x, y } };
+    const u = { ...driverOf(v), state: 'patrol', look: random() * .15, sees: false, at: null };
     units.push(u); return u;
   }
   function giveChase(u) { const v = u.v; v.ai = null; v.spin = 0; v.driver = 'police:' + (++named); v.occupied = true; v.bar = 'on'; Object.assign(u, { state: 'chase', path: [], pathT: 0, stuck: 0, tries: 0, back: 0, sweep: null, reached: null }); }
@@ -125,30 +127,6 @@ export function createPolice(engine, { car = {}, caught }) {
     if (P.inside && Math.hypot(P.x - L.x, P.y - L.y) < 200 && chasing().indexOf(u) < 2) return L;   // two wait at the door
     if (!u.sweep || Math.hypot(u.v.x - u.sweep.x, u.v.y - u.sweep.y) < 130) { const S = roadSpotNear(L.x, L.y, 250, 1000, 40); u.sweep = S ? { x: S.p.x, y: S.p.y } : { x: L.x, y: L.y }; }
     return u.sweep;
-  }
-  // by the roads: the next point of the way there, worked out again now and then
-  function byRoad(u, T, dt) {
-    const v = u.v; u.pathT -= dt;
-    if (u.pathT <= 0 || !u.path.length) {
-      u.pathT = 1.4 + random() * .5;
-      const near = q => nearestRoadSample(q.x, q.y, 160) || nearestRoadSample(q.x, q.y, 600), a = near(v), b = near(T), route = a && b ? findRoute(a.ri, a.s, b.ri, b.s, 9000) : null;
-      u.path = route ? W.routePoints(route, 60) : []; u.pi = 0;
-    }
-    const pts = u.path; while (u.pi < pts.length - 1 && Math.hypot(pts[u.pi].x - v.x, pts[u.pi].y - v.y) < 90 + Math.abs(v.speed) * .2) u.pi++;
-    if (!pts.length) return null;
-    // how sharp the corner is that comes next: it brakes for it
-    const at = pts[u.pi], on = pts[Math.min(pts.length - 1, u.pi + 2)], turn = Math.abs(angleWrap(Math.atan2(on.ty, on.tx) - v.a));
-    return { x: at.x, y: at.y, cap: turn > 1 ? 150 : turn > .5 ? 215 : 999, last: u.pi >= pts.length - 1 };
-  }
-  // what the driver does with the wheel and the pedals: towards (x, y) at `want`
-  function command(u, x, y, want, dt) {
-    const v = u.v, err = angleWrap(Math.atan2(y - v.y, x - v.x) - v.a), sp = Math.abs(v.speed);
-    if (u.back > 0) { u.back -= dt; return { f: -1, s: -(Math.sign(err) || 1), h: v.a, run: false, hb: false, dn: false }; }
-    if (want > 25 && sp < 14) { u.stuck += dt; if (u.stuck > .9) { u.stuck = 0; u.back = .8 + random() * .7; u.tries++; } } else u.stuck = Math.max(0, u.stuck - dt);
-    if (Math.hypot(v.x - u.been.x, v.y - u.been.y) > 220) { u.been = { x: v.x, y: v.y }; u.tries = 0; }
-    if (Math.abs(err) > 1.4) want = Math.min(want, 90);
-    const f = want <= 0 ? 0 : v.speed < want - 6 ? 1 : v.speed > want + 40 ? -.8 : 0;
-    return { f, s: clamp(err * 2.3, -1, 1), h: v.a, run: false, hb: want <= 0 || Math.abs(err) > 1.05 && sp > 160, dn: false };
   }
   // each unit's place round a suspect who has all but stopped: across the nose, at each side, behind
   const PLACES = [[1, .35], [.15, 1], [.15, -1], [-1, -.35], [1, -.9], [-1, .9]];
