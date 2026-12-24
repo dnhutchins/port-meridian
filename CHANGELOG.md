@@ -1,5 +1,22 @@
 # Changelog
 
+## v24.2 — Four and Five Stars
+
+- **Four stars: roadblocks.** In Cops & Robbers, police cars stand across the road ahead of you, lights going. There is always a way past: a gap in the row, or the pavement where the road is narrow. The police chasing you use it too.
+- **Five stars: the helicopter.** It keeps above the roofs and holds its searchlight on you, or sweeps it round where you were last seen. In the light, all of them see you. Outrun it, or get under a roof, a deck or a bridge. It follows an aircraft too, so taking off is no longer a sure way out.
+- **A police car's siren is yours when you take the car.** The horn (H, L3, or SIREN on a phone) turns it on and off, and the traffic pulls over. A car can be taken from a roadblock.
+- **Fixed:** getting back into a police car you had already stolen counted as stealing it again.
+- **For cartridges:** `horn(P, v)`, and a vehicle's `spot`, a searchlight the engine draws, which lights the street, cars and people (`docs/MAKING-A-CARTRIDGE.md`).
+- Next is v24.3: jobs, races and the derby.
+- Generator 42 is unchanged.
+- **Checked:**
+  - A scripted robber with five stars at the wheel, two cars on each of three seeds, 45 seconds each: two arrests, two down to four stars, two still running. The helicopter's light was on the four who stayed in reach for 11 to 38 seconds. Nine roadblocks went up, and the robber, who turns at random, came to two of them. Units stood idle 0 to 2% of the time.
+  - Time per tick: 14.2 to 16.1 ms with five stars, six units and the helicopter, 12.7 to 14.7 ms on such drives with no police.
+  - The rest of the game is as it was: the story's record is the same in both halves, the world's signature and the story's places are the same, and 56 camera shots of the Blackout and 55 of free roam are all within 0.1% of v24.1.
+  - Four new tests, and more in two others. All 306 engine, kit, story and cartridge tests, all 161 client tests, lint, the build and the browser smoke test pass; the smoke test now goes up to five stars.
+  - The searchlight, the helicopter, a roadblock and the siren looked at in the page; the searchlight and the SIREN button at a phone's size too.
+  - Not checked: how four and five stars feel to play; the siren and the rotor by ear; the RTX 3080 Ti; a real phone; the Docker images.
+
 ## v24.1 — Cops & Robbers
 
 - **A third game on the title screen: Cops & Robbers.** No story and no orders, $200, and a city full of cars and tills. It wears the original gritty look.

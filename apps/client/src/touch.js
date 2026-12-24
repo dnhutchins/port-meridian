@@ -8,7 +8,7 @@ export const TOUCH_SETS = {
   foot: [USE],
   inside: [USE],
   ride: [USE],
-  car: [USE, { id: 'hb', label: 'HANDBRAKE', code: 'Space' }, { id: 'horn', label: 'HORN', code: 'KeyH' }],
+  car: [USE, { id: 'hb', label: 'HANDBRAKE', code: 'Space' }, { id: 'horn', label: 'HORN', siren: 'SIREN', code: 'KeyH' }],
   plane: [USE, { id: 'climb', label: 'CLIMB', code: 'Space' }, { id: 'dive', label: 'DIVE', code: 'KeyX' }, { id: 'abrake', label: 'AIR BRAKE', code: 'ShiftLeft' }],
   heli: [USE, { id: 'climb', label: 'CLIMB', code: 'Space' }, { id: 'dive', label: 'DESCEND', code: 'KeyX' }]
 };

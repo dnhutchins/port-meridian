@@ -21,7 +21,7 @@ body.mobile .stars{top:calc(52px + var(--st,0px));padding:5px 10px 6px}
 body.mobile .stars .row{font-size:15px}
 `;
 // words: what is said of each state. { seen, hidden(seconds), door, held }
-const WORDS = { seen: 'THEY SEE YOU', hidden: s => `OUT OF SIGHT · ${s} S`, door: 'THEY’RE AT THE DOOR', held: 'BOXED IN' };
+const WORDS = { seen: 'THEY SEE YOU', hidden: s => `OUT OF SIGHT · ${s} S`, door: 'THEY’RE AT THE DOOR', held: 'BOXED IN', air: 'THE HELICOPTER HAS YOU' };
 
 export function createPoliceView(game, words = {}) {
   mount('police', { html: HTML, css: CSS });
@@ -29,34 +29,38 @@ export function createPoliceView(game, words = {}) {
   let shown = '', wail = 0;
   const now = () => game.status.police || null;
   function update(dt) {
-    const S = now(), key = S ? `${S.level}|${S.seen}|${S.door}|${S.left}|${Math.round(S.hide * 60)}|${Math.round(S.hold * 60)}` : '';
+    const S = now(), key = S ? `${S.level}|${S.seen}|${!!S.air && S.air.on}|${S.door}|${S.left}|${Math.round(S.hide * 60)}|${Math.round(S.hold * 60)}` : '';
     if (key !== shown) {
       shown = key; box.className = S ? `stars show${S.seen ? ' seen' : ''}${S.hold > 0 ? ' held' : ''}` : 'stars';
       if (S) {
         const stars = '★'.repeat(S.level); row.innerHTML = `<b>${stars}</b>${'★'.repeat(5 - S.level)}`;
-        sub.textContent = S.hold > 0 ? say.held : S.seen ? say.seen : S.door ? say.door : say.hidden(S.left);
+        sub.textContent = S.hold > 0 ? say.held : S.seen ? (S.air && S.air.on ? say.air : say.seen) : S.door ? say.door : say.hidden(S.left);
         fill.style.width = `${Math.round((S.hold > 0 ? S.hold : S.seen || S.door ? 0 : S.hide) * 100)}%`;
       }
     }
     // the nearest siren
     wail -= dt; if (wail > 0) return; wail = .44;
     const q = game.viewVeh() || game.me; let near = null, bd = 900;
-    for (const v of W.vehicles) if (v.bar === 'on' && !v.hidden) { const d = Math.hypot(v.x - q.x, v.y - q.y); if (d < bd) { bd = d; near = v; } }
+    for (const v of W.vehicles) if (v.bar === 'on' && !v.hidden && !W.AIR.has(v.type)) { const d = Math.hypot(v.x - q.x, v.y - q.y); if (d < bd) { bd = d; near = v; } }
     if (near && !game.paused) game.sfx.siren(game.panFor(near.x, near.y), Math.max(.15, 1 - bd / 900));
   }
   // on the radar, in the world's own measures: where they are looking
   function radar(c) {
-    const S = now(); if (!S || S.seen || !S.last) return;
+    const S = now(); if (!S) return;
+    if (S.air) { c.fillStyle = S.air.on ? 'rgba(255,245,200,.4)' : 'rgba(255,245,200,.2)'; c.beginPath(); c.arc(S.air.x, S.air.y, 110, 0, Math.PI * 2); c.fill(); }   // its searchlight
+    if (S.seen || !S.last) return;
     c.strokeStyle = 'rgba(255,80,70,.75)'; c.fillStyle = 'rgba(255,80,70,.12)'; c.lineWidth = 16; c.setLineDash([70, 50]);
     c.beginPath(); c.arc(S.last.x, S.last.y, 900, 0, Math.PI * 2); c.fill(); c.stroke(); c.setLineDash([]);
   }
-  // stars won and lost. true: it was one of ours
+  // stars won and lost, a roadblock, the helicopter. true: it was one of ours
   function fx(m) {
+    if (m.k === 'roadblock') { game.bigText('ROADBLOCK AHEAD', 'red', 1.6); game.sfx.siren(game.panFor(m.x, m.y), .8); return true; }
+    if (m.k === 'heli') { game.bigText('POLICE HELICOPTER', 'red', 1.8); return true; }
     if (m.k !== 'stars') return false;
     if (m.up) { game.bigText((m.what || 'Wanted').toUpperCase(), 'red', 1.5); game.sfx.siren(0, .7); }
     else if (!m.level && !m.quiet) game.toast('You lost them.');
     return true;
   }
-  const line = () => { const S = now(); return S && `<b>WANTED</b>&nbsp;&nbsp; ${S.hold > 0 ? 'Get moving, or it’s an arrest' : S.seen ? 'Get out of their sight' : S.door ? 'They’re waiting outside. Is there another way out?' : 'Stay out of sight until they give up'}`; };
+  const line = () => { const S = now(); return S && `<b>WANTED</b>&nbsp;&nbsp; ${S.hold > 0 ? 'Get moving, or it’s an arrest' : S.seen ? (S.air && S.air.on ? 'Outrun its light, or get under a roof or a bridge' : 'Get out of their sight') : S.door ? 'They’re waiting outside. Is there another way out?' : 'Stay out of sight until they give up'}`; };
   return { update, radar, fx, line };
 }

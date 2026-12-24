@@ -29,10 +29,10 @@ function updateTouchHUD() {
   }
   const v = game.currentVehicle, ctx = touchContext({ vehicleType: v && v.type, air: !!v && isAir(v.type), heli: !!v && v.type === 'heli', riding: game.riding, inside: !!(game.me && game.me.inside) });
   const cap = useCaption(game.textCache.get('vehSub'));
-  const key = ctx + '|' + cap;
+  const siren = !!v && !!v.bar, key = ctx + '|' + cap + (siren ? '|siren' : '');
   if (key !== touchSet) {
     touchSet = key;
-    $('tbtns').innerHTML = TOUCH_SETS[ctx].map(b => `<button class="tbtn${b.use ? ' tuse' : ''}${b.use && cap ? ' live' : ''}" data-k="${b.code}">${b.label}${b.use && cap ? `<small>${esc(cap)}</small>` : ''}</button>`).join('');
+    $('tbtns').innerHTML = TOUCH_SETS[ctx].map(b => `<button class="tbtn${b.use ? ' tuse' : ''}${b.use && cap ? ' live' : ''}" data-k="${b.code}">${siren && b.siren || b.label}${b.use && cap ? `<small>${esc(cap)}</small>` : ''}</button>`).join('');
   }
   const kmh = v ? Math.round(Math.abs(v.speed || 0) * KMH_PER_WORLD_SPEED) : null;
   game.setText('mSpeed', kmh === null ? '' : `${kmh} KM/H`);
