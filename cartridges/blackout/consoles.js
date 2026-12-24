@@ -8,7 +8,7 @@
 import { createRelayPuzzle, relayCircuitComplete } from './relay-puzzle.js';
 import { continuityPuzzle, continuityCheck, loadPuzzle, loadCheck, inductionPuzzle, inductionCheck, shortPuzzle, shortCheck, splicePuzzle, spliceCheck, budgetPuzzle, budgetCheck, farSplicePuzzle, farSpliceCheck } from './lessons.js';
 import { handshakePuzzle, handshakeCheck, keyPuzzle, keyCheck, rootPuzzle, rootCheck, HOST_ANNEX } from './underlay.js';
-import { ladderPuzzle, ladderCheck, loopPuzzle, loopCheck } from './control.js';
+import { ladderPuzzle, ladderCheck, loopPuzzle, loopCheck, rundownPuzzle, rundownCheck, BLOCKS } from './control.js';
 import { addressPuzzle, addressCheck, routePuzzle, routeCheck, routeText, ipText, servicePuzzle, serviceCheck } from './systems.js';
 
 const say = (ok, why) => ok ? { ok: true } : { ok: false, why };
@@ -104,6 +104,16 @@ export const CONSOLES = {
         short: 'NEAR IT, NOT ON IT · It settles, and stays off the mark. How hard it reacts can\'t cure that alone: something has to add up what is left over.'
       }[r.why]);
     } },
+  rundown: { near: 'heart',   // (v23.9) the blocks' numbers, in the order they go
+    check(seed, a) {
+      const r = rundownCheck(rundownPuzzle(seed), a);
+      if (!r) return say(false, 'NO ORDER · Eight blocks, each of them once.');
+      if (r.ok) return say(true);
+      const b = BLOCKS[a[r.at]], n = r.at + 1;
+      return say(false, r.why === 'blind' ? `NOBODY STEERING · H went at step ${n}, and the rest ran on without it. It goes last.`
+        : r.why === 'hot' ? `TOO HOT · ${b} went at step ${n}, and it was cooling ${BLOCKS[r.block]}, which was still running.`
+        : `TOO FAST · Letting ${b} go at step ${n} left the plant pushing at nothing. The frequency passed 60.5 and it tripped. Small ones give it time to catch up.`);
+    } },
   root: { near: 'under', at: () => HOST_ANNEX,   // (v22.20) [the three jobs to change, in order]
     check(seed, a) {
       const r = rootCheck(rootPuzzle(seed), a);
@@ -138,4 +148,4 @@ export const CONSOLES = {
 // what the carrier rack opens, by the current mission's console
 export const rackLesson = id => !!CONSOLES[id] && CONSOLES[id].near === 'rack';
 // said when you've walked away from it
-export const lostText = id => CONSOLES[id]?.near === 'under' ? 'CONNECTION LOST · Stand at the machine you are talking to.' : `CONNECTION LOST · Return to the ${/rack/.test(CONSOLES[id]?.near || '') ? 'carrier rack' : CONSOLES[id]?.near === 'server' ? 'server' : CONSOLES[id]?.near === 'hall' ? 'controller' : 'cabinet'}.`;
+export const lostText = id => CONSOLES[id]?.near === 'under' ? 'CONNECTION LOST · Stand at the machine you are talking to.' : `CONNECTION LOST · Return to the ${/rack/.test(CONSOLES[id]?.near || '') ? 'carrier rack' : CONSOLES[id]?.near === 'server' ? 'server' : CONSOLES[id]?.near === 'hall' ? 'controller' : CONSOLES[id]?.near === 'heart' ? 'last machine' : 'cabinet'}.`;

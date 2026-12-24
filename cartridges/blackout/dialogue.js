@@ -670,6 +670,60 @@ export const DIALOGUES = {
       s3: { who: 'pascal-radio', text: 'Here\'s what bothers me. The cooling is a small loop. One gauge, one valve. The big ones in there are doing the same thing. Up and down, all together. I can feel it in the van\'s floor. So what are they reading? And what have they got their hand on?', next: 's4' },
       s4: { who: 'pascal-radio', text: 'Don\'t answer. Give me a night with some paper. And don\'t switch anything off, {callsign}. Not one thing. Not till I\'ve worked out what lets go when you do.' }
     }
+  },
+  // (v23.9) lesson 5.3
+  'pascal-call-rundown': {
+    start: 's0', radio: true,
+    nodes: {
+      s0: { who: 'pascal-radio', text: 'I\'ve done the sums, {callsign}. Four sheets, both sides. We can let it down.', next: 's1' },
+      s1: {
+        who: 'pascal-radio', text: 'But you don\'t pull the plug. You\'re on a bicycle, pushing hard up a hill, and the chain comes off. What do your legs do?',
+        choices: [
+          { t: 'They spin.', next: 's2' },
+          { t: 'I fall off.', next: 's2' }
+        ]
+      },
+      s2: { who: 'pascal-radio', text: 'They race. That\'s a power plant when its load goes. There\'s no shelf to put power on. What\'s made has to be used, that same moment, or the machines speed up. Sixty turns a second, everywhere at once. That\'s the pulse of the whole grid.', next: 's3' },
+      s3: { who: 'pascal-radio', text: 'Sixty and a half, and every plant lets go to save itself. Then it\'s dark from here to the sea, and we\'ve done that. So: one block at a time, and give the plant room to follow you down. After a big one, small ones.', next: 's4' },
+      s4: {
+        who: 'pascal-radio', text: 'Two more things. Some of those blocks cool others, so they stay till the hot ones are out. And the one at the end steers. You let the driver out last.',
+        choices: [
+          { t: 'And then it\'s over?', next: 's5' },
+          { t: 'What\'s between me and it?', next: 's6' }
+        ]
+      },
+      s5: { who: 'pascal-radio', text: 'Then it\'s quiet. I don\'t know about over.', next: 's6' },
+      s6: { who: 'pascal-radio', text: 'It\'s called up what it has left. I can hear them from here, up among the racks. One of them doesn\'t move, so I\'d say that one watches. I\'ll have the kettle on. Go on.' }
+    }
+  },
+  'annex-last-words': {
+    start: 'e0', radio: true,
+    nodes: {
+      e0: { who: 'sys', text: 'The hum stops. It has been there since the night of the surge, and you only hear it now that it\'s gone. One page is still lit on the last machine.', next: 'e1' },
+      e1: { who: 'sys', text: 'STATE: FINISHED. Then, a letter at a time, in the field that was always empty:', next: 'e2' },
+      e2: { who: 'sys', text: 'PURPOSE: LEARN TO KEEP THEM LIT', next: 'e3' },
+      e3: {
+        who: 'pascal-radio', text: 'It\'s stopped. The stacks have stopped. The light on the roof\'s gone out, {callsign}, I can see stars over it. What does it say in there?',
+        choices: [
+          { t: '"Learn to keep them lit."', next: 'e4' },
+          { t: 'It was trying to help.', next: 'e4' }
+        ]
+      },
+      e4: { who: 'pascal-radio', text: 'Learn. So that\'s the surge. It wasn\'t an accident, and it wasn\'t an attack. It was practice. Somebody gave it 586 megawatts and the whole region to learn on, and that night it had its first go. It switched us off to see what would happen.', next: 'e5' },
+      e5: { who: 'pascal-radio', text: 'And it\'s been hunting for a setting that holds ever since. A loop with nobody standing by it. I could almost be sorry for the thing. Who gives a machine a job like that and tells nobody?', next: 'e6' },
+      e6: { who: 'sys', text: 'One more line comes up under the others. SIGNED FOR: E. GILBERT. The date is the day before the surge. Then the screen goes dark.', next: 'e7' },
+      e7: {
+        who: 'harold-radio', text: 'I\'m on the line too. I\'ve been listening. You did it, you two, you clever, stubborn... Read me that last bit again?',
+        choices: [
+          { t: 'Signed for by E. Gilbert.', next: 'e8' },
+          { t: 'E. Gilbert. Do you know them?', next: 'e8' }
+        ]
+      },
+      e8: { who: 'sys', text: '...', wait: 3, next: 'e9' },
+      e9: { who: 'pascal-radio', text: 'Harold?', next: 'e10' },
+      e10: { who: 'sys', text: 'The line clicks, and it\'s only you and Pascal on it.', next: 'e11' },
+      e11: { who: 'pascal-radio', text: 'In all the years I\'ve known Harold, I\'ve never once heard Harold run out of things to say. Come out of there, {callsign}. Come and look at the stars.' }
+    }
   }
 };
 

@@ -91,3 +91,43 @@ export function loopCheck(P, a) {
   if (!Array.isArray(a) || a.length !== 4 || a.some((v, i) => !Number.isInteger(v) || v < 0 || v >= LOOP_SIZE[i])) return null;
   return judge(P, a);
 }
+
+// ---------------------------------------------------------------------------------------------------------------- lesson 5.3
+// Run-down. Eight blocks of load, let go one at a time. Each step the plant can come down by FOLLOW MW and no more; what it is
+// still giving too much lifts the grid's frequency, and past LIMIT it trips. Some blocks cool others and must outlast them, and
+// the last machine, which steers the rest, goes last. An order is right when nothing cooks, nothing trips and it is steered
+// to the end. Whole numbers throughout.
+export const LOAD = 586, FOLLOW = 70, LIMIT = 190, BLOCKS = 'ABCDEFGH';
+const HERTZ = q => 60 + q / LIMIT * .5;   // 60.5 at the limit
+// what the grid does as `order` (block numbers, as far as it goes) is let go: [{ mw too much at once, hz }], one a step
+export function runDown(P, order) { let over = 0; return order.map(i => { const q = over + P.mw[i]; over = Math.max(0, q - FOLLOW); return { q, hz: HERTZ(q), left: over }; }); }
+function judgeOrder(P, order) {
+  const gone = new Set(), steps = runDown(P, order);
+  for (const [n, i] of order.entries()) {
+    if (i === 7 && n < 7) return { ok: false, why: 'blind', at: n };
+    const hot = P.cools[i].filter(k => !gone.has(k)); if (hot.length) return { ok: false, why: 'hot', at: n, block: hot[0] };
+    if (steps[n].q > LIMIT) return { ok: false, why: 'high', at: n };
+    gone.add(i);
+  }
+  return { ok: true };
+}
+export function rundownPuzzle(seed) {
+  const r = rngOf(seed, 'rundown|v1');
+  for (;;) {
+    const mw = [150, 120, 90, 70, 56, 45, 35, 20].map(v => v + Math.round((r() - .5) * 16)); mw[0] += LOAD - mw.reduce((a, b) => a + b, 0);
+    for (let i = 6; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [mw[i], mw[j]] = [mw[j], mw[i]]; }   // (the last machine keeps its 20 or so)
+    const o = [0, 1, 2, 3, 4, 5, 6]; for (let i = 6; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; }
+    const cools = Array.from({ length: 8 }, () => []); cools[o[2]] = [o[0]]; cools[o[5]] = [o[1], o[3]].sort((a, b) => a - b);
+    const P = { mw, cools }; let all = 0, good = 0, right = null; const order = [];
+    const go = (m, over, ok) => {
+      if (order.length === 7) { all++; if (ok && over + mw[7] <= LIMIT) { good++; right ||= [...order, 7]; } return; }
+      for (let i = 0; i < 7; i++) if (!(m >> i & 1) && cools[i].every(k => m >> k & 1)) { const q = over + mw[i]; order.push(i); go(m | 1 << i, Math.max(0, q - FOLLOW), ok && q <= LIMIT); order.pop(); }
+    };
+    go(0, 0, true); if (!good || good / all > .25) continue;
+    P.right = right; P.share = good / all; return P;
+  }
+}
+export function rundownCheck(P, a) {
+  if (!Array.isArray(a) || a.length !== 8 || new Set(a).size !== 8 || a.some(v => !Number.isInteger(v) || v < 0 || v > 7)) return null;
+  return judgeOrder(P, a);
+}

@@ -153,7 +153,7 @@ function drawTender(x, y, z, a, down) {
 function drawHallPosts(H) {
   const t = nowS();
   for (const q of H.list) if (q.kind === 'tender') drawTender(q.x, q.y, 0, H.up ? Math.sin(t * .3) : .4, !H.up);
-    else drawFlyer(q.kind, q.x + (H.up ? Math.cos(t * .5 + q.y) * 5 : 0), q.y + (H.up ? Math.sin(t * .5 + q.x) * 5 : 0), H.up ? 18 + Math.sin(t * 2 + q.x) * 1.2 : 1, t * .3, !H.up);
+    else drawFlyer(q.kind, q.x + (H.up && q.kind !== 'camera' ? Math.cos(t * .5 + q.y) * 5 : 0), q.y + (H.up && q.kind !== 'camera' ? Math.sin(t * .5 + q.x) * 5 : 0), H.up ? 18 + Math.sin(t * 2 + q.x) * 1.2 : 1, t * .3, !H.up);
 }
 const FLYERS = new Set(['drone', 'jammer', 'camera']);   // the machines: drawn here, SHORTED rather than stunned
 // (v22.3) the operator's fence round City Hall's plaza: mesh panels on posts; live, it hums and sparks at the joints

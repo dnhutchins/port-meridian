@@ -16,5 +16,6 @@ import keyPanel from './key.js';
 import root from './root.js';
 import interlock from './interlock.js';
 import feedback from './feedback.js';
+import rundown from './rundown.js';
 
-export const PANELS = Object.fromEntries([relay, continuity, resistance, load, induction, short, splice, budget, farSplice, address, route, service, handshake, keyPanel, root, interlock, feedback].map(p => [p.id, p]));
+export const PANELS = Object.fromEntries([relay, continuity, resistance, load, induction, short, splice, budget, farSplice, address, route, service, handshake, keyPanel, root, interlock, feedback, rundown].map(p => [p.id, p]));

@@ -1,5 +1,22 @@
 # Changelog
 
+## v23.9 — Run-down
+
+- **Lesson 5.3, Run-down, and the end of chapter 5.** ANNEX can be let down, but not by pulling the plug: what is made and what is used must be equal at every moment. Choose the order in which eight blocks of load go. Let too much go at once and the grid's frequency runs up from 60 until everything trips. What cools others outlasts them, and what steers goes last. The frequency's line grows as you choose. By mouse, keys, gamepad or touch.
+- **A fight among the racks** first: two drones, a tender, and a camera that tells the others where you are.
+- **ANNEX goes dark.** The lights along the racks go out block by block. Outside, the smoke stops and the line of light round the roof is gone. The last machine writes one more thing, and there is a name under it.
+- **Fixed: ANNEX's hall was a plain box from outside,** without its steel door and its line of light, since v23.2.
+- For cartridges: `smokes(q)` may put a smokestack out.
+- Generator 42 is unchanged.
+- **Checked:**
+  - The order on 400 seeds: always one that is right, never more than a quarter of those allowed, and biggest first is right on 66.
+  - A bot played the fight 100 times each way, the tender first: 59% won going in first, 55% when seen first. Chapter 4's are 54% and 64%.
+  - Four new tests (`rundown.test.mjs`, `cartridge.test.mjs`): the puzzle; the lesson through the sim, with the fight lost and won; that nothing says what ANNEX is before the end; and that a cartridge's buildings are drawn by it. The panel is solved by keys alone and by taps alone.
+  - The lesson played in the real page with a GPU, and ANNEX photographed lit and dark from 150 and 520 metres.
+  - All 292 engine, kit and story tests, all 156 client tests, lint, the build and the browser smoke test pass. The recorded story run plays chapters 2 to 5 to the end.
+  - The places of seed harbor-falcon-42 are the same as in v23.8, and no generator code has changed. 56 camera shots against v23.8: 55 within 0.1%. The one in fog differs by 0.12%, and is the same to the pixel as one taken from v23.5: it comes out in more than one way from the same build.
+  - Not checked: how hard the fight feels to a person; the RTX 3080 Ti; a real gamepad or phone; the Docker images.
+
 ## v23.8 — Feedback
 
 - **Lesson 5.2, Feedback.** ANNEX's cooling swings: too hot, too cold, too hot. Pascal calls, and knows the sound. A controller on the cooling floor reads a gauge, compares it with a mark and turns a valve. Choose which gauge, which way the valve turns, how hard it reacts and how much it remembers, then run it and watch the line. The run before stays on the chart to compare with. By mouse, keys, gamepad or touch.

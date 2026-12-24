@@ -66,6 +66,7 @@ const ANSWERS = {
   key: () => { const Z = U.keyPuzzle(SEED); return [[[Z.twin, Z.right[1]], null], Z.right]; },
   interlock: () => { const Z = K.ladderPuzzle(SEED), j = Z.right.slice(); j[5] = 1; return [[Z.start, j, null], Z.right]; },
   feedback: () => { const Z = K.loopPuzzle(SEED), b = Z.right.slice(); b[0] = 2; return [[Z.first, b, null], Z.right]; },
+  rundown: () => { const r = K.rundownPuzzle(SEED).right, b = [7, ...r.slice(0, 7)]; return [[b, null], r]; },
   root: () => { const r = U.rootPuzzle(SEED).right; return [[[r[1], r[0], r[2]]], r]; }
 };
 function answer(id) {
@@ -111,7 +112,7 @@ function looks() {   // under: bare strands, every machine, the gate, no clock, 
   const B = P.under; call('skipHour'); for (const k of B.U.stacks) if (!k.block) { Object.assign(B, { x: k.x, y: k.y + k.d / 2 + 8, on: k.mat, trace: 0, busy: false }); call('interact'); if (!P.under) return; }
   Object.assign(B, { x: B.U.spawn.x, y: B.U.spawn.y + 40, trace: 0, busy: false }); call('interact');
 }
-const TRIES = { raid: ['lose', 'flee', 'win'], plant: ['win'], civic: ['lose', 'win'], farx: ['lose', 'win'], switchyard: ['flee', 'win'], edge: ['lose', 'flee', 'win'], warden: ['lose', 'win'], hall: ['lose', 'flee', 'win'] };
+const TRIES = { raid: ['lose', 'flee', 'win'], plant: ['win'], civic: ['lose', 'win'], farx: ['lose', 'win'], switchyard: ['flee', 'win'], edge: ['lose', 'flee', 'win'], warden: ['lose', 'win'], hall: ['lose', 'flee', 'win'], racks: ['lose', 'win'] };
 function inHall(at) { if (!P.inside) { doorOf(Pl.annexSite()); call('interact'); } need(P.inside, 'the hall is shut'); Object.assign(P, { ix: at.x, iy: at.y }); run(.1); }
 function under() { if (P.under) return; enter(Pl.exchangeSite()); call('interact'); need(P.under, 'going under'); talk(); run(1, { f: 1, s: 0, h: 0 }); }
 function stand(host) { const B = P.under, s = B.U.stacks.find(k => k.host === host), m = B.U.mats.find(k => k.id === s.mat), dy = Math.sign(s.y - m.y) || 1; Object.assign(B, { x: s.x, y: s.y + dy * (s.d / 2 + 8), on: s.mat, trace: 0, busy: false }); run(.1); B.trace = 0; }
@@ -120,7 +121,7 @@ function play(id) {
   const M = MISSIONS[id];
   if (M.fight && !sim.campaign.flags.includes(M.fight + '-won')) {
     for (const how of TRIES[M.fight]) {
-      if (M.fight === 'hall') { const R = Pl.hallSite(W.interiorFor(W.buildings.find(b => b.annexHall)) || {}); if (how === 'lose') { inHall({ x: 450, y: 380 }); run(.3); } else { inHall(R.gate); call('interact'); } need(sim.fight, 'no fight in the hall'); fight(how); continue; }
+      if (M.fight === 'hall' || M.fight === 'racks') { const R = Pl.hallSite({ solids: [] }, M.fight); if (how === 'lose') { inHall({ x: 450, y: M.fight === 'hall' ? 380 : 230 }); run(.3); } else { inHall(R.gate); call('interact'); } need(sim.fight, 'no fight in the hall'); fight(how); continue; }
       if (M.fight === 'edge' || M.fight === 'warden') { under(); const K = P.under.U.links.find(k => k.b === (M.fight === 'edge' ? 'edge' : 'annex')); Object.assign(P.under, { x: K.bx, y: K.by, on: K.b, trace: 20 }); }
       else { const F = L.siteOf(M.fight); need(F, 'the place of ' + M.fight); outside(); put(F.cx, F.cy - 900); run(.2); near(F.door); }
       if (how === 'flee' && P.under) { const m = P.under.U.mats.find(k => k.id === P.under.on); for (let i = 0; i < 90 && !sim.fight; i++) run(DT, { f: 1, s: 0, h: Math.atan2(m.y - P.under.y, m.x - P.under.x) }); }   // walking on: they see you first
@@ -137,7 +138,7 @@ function play(id) {
     if (c === 'service') { outside(); near(L.lessonSites().switch); run(.5); enter(building(L.lessonSites().switch.buildingId)); call('interact'); answer(c); return; }
     if (['splice', 'budget', 'address', 'route'].includes(c)) { outside(); enter(Pl.exchangeSite()); call('interact'); answer(c); return; }
     if (c === 'interlock') { const A = Pl.annexSite(); doorOf(A); call('interact'); near(A.panel); run(.2); call('interact'); answer(c); return; }
-    if (c === 'feedback') { inHall(Pl.HALL.loop); call('interact'); answer(c); call('interact'); return; }
+    if (c === 'feedback' || c === 'rundown') { inHall(c === 'feedback' ? Pl.HALL.loop : Pl.HALL.heart); call('interact'); answer(c); call('interact'); return; }
     if (['handshake', 'key', 'root'].includes(c)) {
       under(); const host = c === 'root' ? U.HOST_ANNEX : U.handshakePuzzle(SEED).right; stand((U.handshakePuzzle(SEED).right + 1) % 6); call('interact'); call('consoleSolve', c, null);
       stand(host); call('interact'); answer(c); P.under.trace = 0; looks(); return;
