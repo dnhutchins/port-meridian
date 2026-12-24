@@ -1,5 +1,43 @@
 # Changelog
 
+## v24.4 — Everyday
+
+- **New bodies for the three vehicles you see most,** built the way the coupe was. Original designs, each in its era's manner:
+  - The compact is a 1990s Japanese economy saloon: four framed doors, rectangular lamps beside a slim grille, rubbing strips, plastic wheel covers.
+  - The pickup is a 1990s American full-size with an extended cab: chrome bumpers, a tall barred grille, a raised bonnet, a ribbed bed with wheel humps, a tailgate with its handle.
+  - The van is a 1990s American panel van: a short bonnet, panels pressed into its sides, a sliding door on the kerb side, two windowed doors at the back, painted steel wheels.
+- **Three levels of detail each,** as the coupe: 24,000 to 28,000 triangles near, 8,700 to 10,000 from 12 metres, 1,500 to 1,900 from 40.
+- The pickup's and the van's seats, the van's windscreen and all three's headlamps moved to fit. Sizes, wheels and handling are what they were.
+- **Fixed: the baked shading was partly wrong** (also on the coupe, v24.3). Window trim was left out of it corner by corner instead of triangle by triangle, which scrambled what came after. The coupe's sides are smoother for it.
+- **Fixed: POLICE ran past its white band** on a police compact (since v24.1).
+- For later vehicles: `dev-tools/fittings.mjs` has what they share, and `thin` in `shell.mjs` takes out the triangles that nobody could tell were gone.
+- The bus, the box truck and the tow truck still have their old bodies.
+- Generator 42 is unchanged.
+- **Checked:**
+  - Each photographed from all sides at the close level, and front and rear at the other two; with its door open; at night with its lamps on; and the compact as a police car.
+  - The roofs clear the headrests and the tallest driver, the doors keep within their edges, the headlights start at the lamps, and the pickup's bed is open at every level.
+  - All 164 client tests, 305 of the 306 engine, kit, story and cartridge tests, lint, the build and the browser smoke test pass. The other, "sites: every one is found" in `lessons.test.mjs`, comes and goes, on v24.2 as well: it gives the world 99 ms of real time to load a second town, and a slow machine can miss it.
+- **Not checked:** the frame time on any real graphics card, and the 56 camera shots: outside the vehicles' own models and the police lettering, no drawing code changed.
+
+## v24.3 — Coupe
+
+- **A new coupe,** in the manner of a big-engined 1990s sports car: a long bonnet with a raised middle, wide rounded wings, the cabin set well back, round lamps in oval housings, a wide low mouth and broad five-spoke wheels with brake discs behind them. It is an original design. The seat and the door moved about 0.3 m back with the cabin.
+- **Three levels of detail** for it: 29,400 triangles near, 9,400 from 12 metres, 1,800 from 40. The car you drive always has the most.
+- **Every vehicle's paint, glass and metal reflect the sky, a skyline and the road.** All seven also have darker glass and deeper red tail lamps. The sky's colours are the game's own look (v24.0), so the Blackout's cars reflect its violet night and free roam's the plain one.
+- **Smaller model files and fewer draws.** The files hold whole numbers instead of fractions, and nginx zips them. Parts that are drawn alike go in one draw: the start's car park takes a quarter fewer.
+- For debugging: `__pm.midModels` and `__pm.modelShine` turn the middle models and the reflections off.
+- The plan for the other vehicles is `docs/VEHICLES-DESIGN.md`; only the coupe is agreed and built.
+- Generator 42 is unchanged: a vehicle's size, wheels and handling are what they were.
+- **Corrected: two checks measured the box truck and the tow truck too short,** one part at a time. The parked-car check now uses their whole length, and no two cars overlap.
+- **Checked:**
+  - Three new client tests: the middle model has the same parts and surfaces as the close one and keeps to its triangles; drawing parts together loses nothing; the files hold whole numbers and the web server zips them. The roof still clears the headrests and the tallest driver, and the headlights start at the lamps.
+  - The coupe photographed at all three levels, at both changes of level, with its door open, driven, and at night from the front and the rear; the other six before and after.
+  - The coupe by day, with its door open, and driven at night, in the Blackout and in free roam; and as a police car (from three stars, half of them are coupes): the light bar and the lettering sit where they should.
+  - The nginx configuration, run with the real files: `sport.glb` goes out as 279 KB of its 571.
+  - All 164 client tests, the police and Cops & Robbers tests, the parked-car check, lint, the build and the browser smoke test pass with the then v24.1 merged in. The long engine, kit and story run (292 tests) last passed with v24.0 merged in, and wasn't repeated after v24.1: this release changes nothing it covers but the sizes in the parked-car check.
+  - With the vehicles' models off, 49 of the 56 camera shots match the build before it (v23.9) to within 0.01% of pixels, taken before v24.0 was merged in. The last seven, street views by night, weren't taken: software rendering was too slow.
+- **On a real card:** the owner drove it on an RTX 3080 Ti, and it runs well. The Intel HD 4600 hasn't been measured: if it is slower at the starting car park (F3), try `__pm.modelShine = false`.
+
 ## v24.2 — Four and Five Stars
 
 - **Four stars: roadblocks.** In Cops & Robbers, police cars stand across the road ahead of you, lights going. There is always a way past: a gap in the row, or the pavement where the road is narrow. The police chasing you use it too.

@@ -1,3 +1,4 @@
+import { readModel } from '../src/gltf.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -26,13 +27,11 @@ test('the parked-car test measures the models as they are', () => {
   // (v21.28) the vehicles' files, as index.json lists them (people.json lists the people's)
   const vehicleFiles = Object.values(JSON.parse(readFileSync(new URL('index.json', dir), 'utf8')).vehicles).map(e => e.file);
   for (const f of readdirSync(dir).filter(f => vehicleFiles.includes(f))) {
-    const b = readFileSync(new URL(f, dir)), j = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString());
-    const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
-    for (const m of j.meshes) for (const p of m.primitives) { const a = j.accessors[p.attributes.POSITION]; for (let i = 0; i < 3; i++) { mn[i] = Math.min(mn[i], a.min[i]); mx[i] = Math.max(mx[i], a.max[i]); } }
+    const b = readFileSync(new URL(f, dir)), [x0, y0, , x1, y1] = readModel(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)).box, len = x1 - x0, wid = y1 - y0;
     const type = f.replace('.glb', ''), [L, W] = SIZE[type];
-    // the models are in metres, x across, z along; the test's sizes in world units (0.1 m), rounded up
-    assert.ok(L >= (mx[2] - mn[2]) * 10 - .5 && L <= (mx[2] - mn[2]) * 10 + 1.5, `${type}: length ${L} for ${((mx[2] - mn[2]) * 10).toFixed(1)}`);
-    assert.ok(W >= (mx[0] - mn[0]) * 10 - .5 && W <= (mx[0] - mn[0]) * 10 + 1.5, `${type}: width ${W} for ${((mx[0] - mn[0]) * 10).toFixed(1)}`);
+    // the test's sizes, rounded up
+    assert.ok(L >= len - .5 && L <= len + 1.5, `${type}: length ${L} for ${len.toFixed(1)}`);
+    assert.ok(W >= wid - .5 && W <= wid + 1.5, `${type}: width ${W} for ${wid.toFixed(1)}`);
   }
 });
 

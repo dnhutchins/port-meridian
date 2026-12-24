@@ -7,6 +7,7 @@
 // A node whose name starts with "wheel" or "door" keeps its own origin (the game turns it there); every other node
 // is baked into the model's frame. What a primitive is for comes from its material's name (KINDS), else from
 // its values: see-through is glass, fully metallic is metal.
+// Read (v24.3): positions and normals as whole numbers (KHR_mesh_quantization), sized by their node's scale.
 // Read: meshes (POSITION, NORMAL, COLOR_0, TEXCOORD_0, indices), the node tree, materials' base colour, alpha
 // and emissive colour, and (v21.10) the name of one of the game's own materials in a material's extras
 // ({ "pmTexture": "metal" }: texture is that name; TEXCOORD_0 is in tiles, 1 = one 256-texel tile). The game
@@ -36,6 +37,7 @@ function local(n) {   // a node's own matrix, column-major
     2 * (x * z + y * w) * sz, 2 * (y * z - x * w) * sz, (1 - 2 * (x * x + y * y)) * sz, 0, tx, ty, tz, 1];
 }
 
+const EXTENSIONS = new Set(['KHR_mesh_quantization']);   // (the accessors read every number type already)
 export function parseGlb(buffer) {
   const dv = new DataView(buffer);
   if (buffer.byteLength < 20 || dv.getUint32(0, true) !== 0x46546c67) fail('not a binary glTF file');
@@ -51,8 +53,21 @@ export function parseGlb(buffer) {
   }
   if (!json) fail('no JSON chunk');
   if (json.asset?.version && !String(json.asset.version).startsWith('2')) fail('glTF version ' + json.asset.version + ' is not supported');
-  if (json.extensionsRequired?.length) fail('it requires ' + json.extensionsRequired.join(', ') + ', which this reader does not have');
+  const lacks = (json.extensionsRequired || []).filter(e => !EXTENSIONS.has(e));
+  if (lacks.length) fail('it requires ' + lacks.join(', ') + ', which this reader does not have');
   return { json, bin };
+}
+
+// (v24.3) what the game draws of a part: its primitives, with neighbours that are drawn alike joined into one. The
+// base colours are in the vertices, so two plain materials differ in nothing the renderer is told. A light bar's two
+// halves flash in turn, and a textured primitive has its own material: those stay apart.
+export function drawsOf(prims) {
+  const out = [];
+  for (const p of prims) {
+    const a = out[out.length - 1];
+    if (a && a.kind === p.kind && a.alpha === p.alpha && !a.texture && !p.texture && p.kind !== 'beacon' && a.first + a.count === p.first) a.count += p.count; else out.push({ ...p });
+  }
+  return out;
 }
 
 export function readModel(buffer, { scale = 1 } = {}) {
@@ -123,7 +138,7 @@ export function readModel(buffer, { scale = 1 } = {}) {
         nv += n;
         part.prims.push({ material: name, kind, texture, first, count: ix.length, alpha, emissive: (mat.emissiveFactor || [0, 0, 0]).map(srgb) });
       }
-      if (part.prims.length) parts.push(part);
+      if (part.prims.length) { part.draws = drawsOf(part.prims); parts.push(part); }
     }
     for (const c of node.children || []) visit(c, M);
   };
