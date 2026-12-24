@@ -1,6 +1,6 @@
 # Making a cartridge
 
-Port Meridian is an engine, an open world with cars, trains, planes, people and weather, and a game played in it. The game is a **cartridge**. The Blackout, the story, is one (`cartridges/blackout`); Free roam is another, with nothing in it. This is how to make a third. The design behind it is `docs/CARTRIDGE-DESIGN.md`.
+Port Meridian is an engine, an open world with cars, trains, planes, people and weather, and a game played in it. The game is a **cartridge**. The Blackout, the story, is one (`cartridges/blackout`); Free roam is another, with nothing in it, and Cops & Robbers a third. This is how to make your own. The design behind it is `docs/CARTRIDGE-DESIGN.md`.
 
 There is a small one to copy in `docs/example-cartridge`: a dispatcher by your car has a parcel for an office across town. It has a conversation, an arrow, money and a save, in about 70 lines. Its test plays it with the other tests, so what it does still works.
 
@@ -65,12 +65,19 @@ Every one is optional. `P` is the player: `x`, `y`, `a`, `cash`, `vehicle`, `ins
 | `holdsWorld(dt)` | true: the world stands still this tick, and only your part ran |
 | `clockHeld()`, `noSkip(P)` | true: the clock doesn't move; why the hour can't be skipped, or null |
 | `trafficStops(v)` | true: this car pulls up and waits |
+| `yields(v)` | true: this car moves over to the kerb and slows down, as for a siren |
+| `mayEnter(P, b)` | why building `b`'s doors are shut to this player, or null |
+| `took(P, v, jacked)` | the player got into vehicle `v`; `jacked`: somebody was driving it |
+| `hitPed(P, p)` | the player ran into a pedestrian |
+| `crashed(a, b, speed, by)` | two vehicles met hard; `by` is the one that was driving into the other. May return how much of the blow counts as damage: 0 to 1 |
 | `doorText(P, b, I)` | what is said on going into a building, or null |
 | `service(id)` | `{ state: 'online' or 'offline', why }` for `transit`, `workshop` and `fuel` |
 | `away(P)` | true: the player isn't in the world just now |
 | `calls` | functions of your own on the sim, for your tests and tools |
 
-`engine` is `{ players, emit, broadcast, toast(P, text), chime(P, good), notice(text), hop(P), posOf, hooksFor, processPlayer, leaveBuilding, random, elapsed }`. Call `hop(P)` after moving a player far, and set `P.dirty = true` after changing their cash.
+`engine` is `{ players, emit, broadcast, toast(P, text), chime(P, good), notice(text), hop(P), posOf, hooksFor, processPlayer, leaveBuilding, random, elapsed, spawnVehicle, dropVehicle, drive, scarePeds, roadSpotNear, farFromPlayers, cancelTow }`. Call `hop(P)` after moving a player far, and set `P.dirty = true` after changing their cash.
+
+**A car with a driver of yours** (v24.1): `spawnVehicle(type, x, y, a, colour, { transient: true })`, set `v.driver` to a name of your own and `v.occupied = true`, and each tick `drive(v, { f, s, hb }, dt)`: gas and brake, steering, handbrake, through the same physics as the player's. Set `v.driver = null` to leave it standing, or `dropVehicle(v)`. What it wears: `v.bar` (`'off'` or `'on'`: a light bar, red and blue), `v.mark` (a word along its sides) and `v.crew` (`{ shirt }`: the driver's clothes).
 
 ## The world: `sim.world`
 
@@ -95,6 +102,7 @@ Every one is optional too. `game` is what the engine's own modules share: `$`, `
 | `journal()` | the journal's first rows: `[{ key, label, sub, run }]` |
 | `place()`, `closed(what)` | where you are when the map can't say: `{ district, town }`; why `transit` or `workshop` is shut |
 | `update(dt)` | each tick |
+| `radar(c, me)` | draw on the radar, over the cars, in the world's own measures |
 | `lights` | true: `game.gridK`, how far the city's lights are on, is yours. Otherwise they are on |
 | `message(m)`, `fx(m)` | what your rules sent; an effect of yours (`t: 'fx'`) |
 | `panelOpen()` | something of yours has the keys: a panel, a conversation |
@@ -124,6 +132,7 @@ Rules, screens and controls with no content. Use any, or none. Each file's heade
 | Conversations | `#kits/talk` | `#kits/conversation` (with its camera) |
 | Consoles to solve | `#kits/panel-rules` | `#kits/panel-host`, `#kits/panel-common`; a command line: `#kits/terminal`, `#kits/terminal-screen` |
 | Fights in turns, on a grid | `#kits/fights`, `#kits/combat` | `#kits/fight-view`, `#kits/combat-ui` |
+| Police: stars, chases, arrest | `#kits/police` | `#kits/police-view` |
 | Markup and styles of your own | | `#kits/mount` |
 
 ## Rules of the house

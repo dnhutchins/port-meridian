@@ -1,5 +1,26 @@
 # Changelog
 
+## v24.1 — Cops & Robbers
+
+- **A third game on the title screen: Cops & Robbers.** No story and no orders, $200, and a city full of cars and tills. It wears the original gritty look.
+- **Stars, one to five.** A crime counts when a passer-by or the police see it, or when an alarm goes. Taking a car from its driver, hitting someone, ramming police, a hold-up, a dealer's car that isn't brought back; reckless driving and red lights only in front of police.
+- **Police.** Two to six cars come by road, pull up beside you, lean on you and box you in, lights and sirens going, and the traffic moves aside for them. They search where they last saw you, not where you are; stay out of sight and the stars go one at a time. In towns a car or two is on patrol in the traffic.
+- **Tills.** Walk in, go to the counter, press E. The alarm always rings, and the shop shuts for five minutes. They wait at the door you went in by; some shops have another.
+- **Arrest:** a tenth of your money, at least $100 or all you have, and out again at City Hall. No trains while they're looking for you. Nobody has a gun.
+- **For cartridges:** a police kit (`#kits/police`), and new joints: `took`, `hitPed`, `crashed`, `mayEnter`, `yields`, `radar`, and cars with drivers of your own (`docs/MAKING-A-CARTRIDGE.md`).
+- `dev-tools/chase.mjs` plays hold-ups and chases by script.
+- Next is v24.2: roadblocks, the helicopter, and police cars with a siren you can use.
+- Generator 42 is unchanged.
+- **Checked:**
+  - A scripted robber on three seeds, twelve chases (`chase.mjs`, 40 seconds each): seven arrests, three escapes, two still running at the end. Units stood idle far from the robber 0 to 4% of the time.
+  - From 14 places on each of three seeds, somebody reached the scene every time, in 11 seconds as a rule and 22 at most.
+  - Time per tick: 13.0 to 14.2 ms with three units out, 12.6 to 14.2 ms on the same drives with no police, 12.1 ms with six; most of it is the world streaming in.
+  - The tests found one fault, fixed before release: new units were sent to where you were, even unseen.
+  - The rest of the game is as it was: the story's record is the same line for line in both halves, the world's signature and the story's places are the same, and 56 camera shots of the Blackout and 55 of free roam are all within 0.1% of v24.0.
+  - Ten new tests. All 302 engine, kit, story and cartridge tests, all 161 client tests, lint, the build and the browser smoke test pass, which now starts Cops & Robbers too.
+  - A hold-up, a chase and an arrest looked at in the page, on desktop and at a phone's size.
+  - Not checked: how a chase feels to play, which is for a person at the wheel; the sirens by ear; the RTX 3080 Ti; a real phone; the Docker images.
+
 ## v24.0 — Looks
 
 - **How the city looks belongs to the game you play in it.** The neon of v21.1 was written into the engine. It is now the Blackout's own (`cartridges/blackout/look.js`), with no value changed: the Blackout looks as it did.

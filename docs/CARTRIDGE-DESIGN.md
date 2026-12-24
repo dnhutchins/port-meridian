@@ -100,6 +100,7 @@ Each release plays exactly as the one before and can be merged alone.
 | `commands(P)` | true: it dealt with the player's movement itself |
 | `tick(dt)` | after the players, before the traffic |
 | `trafficStops(v)` | true: this car pulls up and waits |
+| `took`, `hitPed`, `crashed`, `mayEnter`, `yields` | (v24.1) what the player took, hit and drove into; a door that is shut; traffic that makes way |
 | `interact(P)` | true: it took the key, before anything of the engine's |
 | `use(P)` | true: something of its own is at the player's feet (after the ways out, before doors and cars) |
 | `doorText(P, b, I)` | what is said on entering a building, or null |

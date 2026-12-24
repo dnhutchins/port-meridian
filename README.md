@@ -1,10 +1,10 @@
-# Port Meridian v24.0
+# Port Meridian v24.1
 
 A procedurally generated open world in the browser with a cyberpunk blackout story: the grid is down, and you bring the power back plant by plant. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world. It is a solo game: your browser tab runs the whole world, and there is no game server.
 
-**v24.0 — Looks.** How the city looks now belongs to the game you play in it. Free roam gets the original gritty city back: a dark blue night, sodium and white street lamps, and plain panels. The Blackout keeps its neon.
+**v24.1 — Cops & Robbers.** A third game on the title screen, with no story: take cars, empty shop tills, and lose the police. One to five stars, patrol cars in the traffic, chases, searches and arrests, in the gritty city.
 
-Earlier releases, from v23.9 back, are in [`CHANGELOG.md`](CHANGELOG.md).
+Earlier releases, from v24.0 back, are in [`CHANGELOG.md`](CHANGELOG.md).
 
 ```bash
 # in a fresh folder with this package extracted
@@ -117,6 +117,15 @@ The **journal** shows your current mission, the grid's state, the access and gea
 - **Then the Society of Watt.** A lineman called Harold sends you to the Electrons, who each teach one lesson at a street cabinet, a substation, the plant or City Hall, some behind a turn-based fight (chapter 1, *Electricity*). Chapter 2, *Data & Communications*, splices the fiber to the next city; chapter 3, *Systems & Software*, follows the wire to a machine on no map; chapter 4, *Hacking & Decking*, goes inside the network itself; chapter 5, *Machines & Control*, goes in at that machine's own door and lets it down. The missions are plain data in `cartridges/blackout/campaign.js`, and the grid's tables are in `grid.js`.
 - **Progress** lives in your browser, per seed. The truth about where the power is going (`plot`) is kept out of everything the journal and HUD are given.
 
+### Cops & Robbers
+
+A game of its own, chosen on the title screen. You start with $200 and nothing you have to do.
+
+- **Crimes count when somebody sees them, or an alarm goes.** Taking a car from its driver, hitting someone, ramming police, driving a dealer's car away. Reckless driving and red lights only count in front of police.
+- **Tills.** Walk into a shop, go to the counter and press **E**. The alarm always rings, and the shop shuts for five minutes.
+- **One to five stars**, and two to six police cars. Break their line of sight and stay out of it: they search where they last saw you, and the stars go one at a time. Some shops have a second door.
+- **Arrest** comes when they box you in or catch you on foot: a tenth of your money, at least $100, and you're let go at City Hall.
+
 ### Still here
 
 - **🔧 Garage.** On a mechanic's pad (needs workshop power): buy the car you're in, respray it, swap wheels. Anywhere: have an owned car delivered to the kerb.
@@ -139,12 +148,12 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_CLIENT_IMAGE` | `port-meridian-client:v24.0` | Local image tag |
+| `PM_CLIENT_IMAGE` | `port-meridian-client:v24.1` | Local image tag |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | The container is `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` | `8080` | The client's port (host mode listens on it directly) |
 | `PM_BIND_ADDRESS` | `0.0.0.0` | Address the port is published on (bridge mode) |
-| `PM_DEFAULT_CARTRIDGE` | `blackout` | The game the title screen opens with: `blackout` (the story) or `free-roam`. Built into the image: build again after changing it |
+| `PM_DEFAULT_CARTRIDGE` | `blackout` | The game the title screen opens with: `blackout` (the story), `free-roam` or `cops-n-robbers`. Built into the image: build again after changing it |
 | `PM_FETCH_SOUNDTRACK` | `1` | Download the CC0 radio tracks before building |
 
 An `.env.docker` from an older release still works: the old server's settings (`PM_SERVER_IMAGE`, `PM_SERVER_PORT`, `ALLOWED_ORIGINS`, `VITE_GAME_SERVER_URL`, `PM_MAX_*`, `PM_ROOM_IDLE_SECONDS`, `PM_WEATHER`, `PM_FILL_DENSITY`) are ignored.
@@ -170,6 +179,7 @@ An `.env.docker` from an older release still works: the old server's settings (`
 - **From 20.1 to 20.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `42` (a new aircraft, and vehicle speeds in snapshots are now whole units/s): client and server must both be 20.2. Nothing to clear.
 - **From 20.2 to 20.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only (smooth camera in flight); protocol still `42`. Nothing to clear.
 - **From 21.34 to 21.35:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged.
+- **From 24.0 to 24.1:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before, in both directions. Generator `42` is unchanged. To open the site with the new game, set `PM_DEFAULT_CARTRIDGE=cops-n-robbers` in `.env.docker` before building.
 - **From 23.9 to 24.0:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before, in both directions. Generator `42` is unchanged. Free roam looks different on purpose.
 - **From 23.8 to 23.9:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear. A story save goes on where it was; one that had reached the end of lesson 5.2 gets a call from Pascal. A save from 23.9 that is past that call doesn't load in 23.8. Generator `42` is unchanged.
 - **From 23.7 to 23.8:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear. A story save goes on where it was; one that had reached the end of lesson 5.1 gets a call from Pascal. A save from 23.8 that is past that call doesn't load in 23.7. Generator `42`: a controller stands on the floor of ANNEX's hall. Nothing else in the world has moved.
@@ -300,11 +310,12 @@ packages/engine/src/          the open world, with no game in it
   physics.js   vehicle and on-foot physics: one input command = one deterministic step
   sim.js       the simulation: traffic, pedestrians, tow, mechanics, trains, insides
   props.js     street furniture knocks; weather.js the seeded weather timeline
-packages/kits/src/            what a game can use: fights in turns, conversations, consoles, a list of missions
+packages/kits/src/            what a game can use: fights in turns, conversations, consoles, police, a list of missions
 cartridges/                   the games
   index.js     the list the title screen shows
   blackout/    the story: missions, dialogue, puzzles, its places in the world, its panels and pictures
   free-roam/   the world with nothing added
+  cops-n-robbers/   crimes, tills and fines; the police are a kit
 apps/client/src/
   game.js         renderer, camera, input, and the host of the tab's simulation
   main.js, choose-game.js   the start: which cartridge

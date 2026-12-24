@@ -115,6 +115,13 @@ try {
   await ev(page, () => __pm.setLook(__pm.me.a + Math.PI)); await steps(page, 2); const f0 = await ev(page, () => ({ x: __pm.me.x, y: __pm.me.y }));
   await page.keyboard.down('KeyW'); await steps(page, 60); await page.keyboard.up('KeyW'); const f1 = await ev(page, () => ({ x: __pm.me.x, y: __pm.me.y }));
   ok('and you can walk in it', Math.hypot(f1.x - f0.x, f1.y - f0.y) > 10);
+  // 7. (v24.1) Cops & Robbers: it starts, stars show when something is reported, and a police car is drawn without a fault
+  await page.goto('about:blank'); page = await open(ctx, '#seed=smoke-test-city&game=cops-n-robbers');
+  await click(page, 'startButton'); await steps(page, 10);
+  ok('Cops & Robbers starts, with no stars', await ev(page, () => /COPS/.test(document.getElementById('objective').textContent) && !document.querySelector('.stars.show') && __pm.status.cash > 0));
+  await ev(page, () => { const P = __pm.sim.players.values().next().value; __pm.sim.police.report(P, 130, 'Smoke', { alarm: true }); });
+  let law = 0; for (let i = 0; i < 12 && !law; i++) { await steps(page, 15); law = await ev(page, () => __pm.W.vehicles.filter(v => v.bar === 'on').length); }
+  ok('a crime brings stars and police', law > 0 && await ev(page, () => document.querySelectorAll('.stars.show').length === 1 && __pm.status.police.level === 3), String(law));
   ok('no page errors anywhere', pageErrors === 0, String(pageErrors));
   await ctx.close();
 } catch (e) {
