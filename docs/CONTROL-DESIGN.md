@@ -1,6 +1,6 @@
 # Chapter 5, Machines & Control
 
-Written against the code at v23.6 (2026-12-23). Status: **agreed 2026-12-23** ("Decisions" below); lesson 5.1 built as v23.7 and lesson 5.2 as v23.8 ("As built" at the end). Chapter 4 ends at `out-there`: ANNEX is on the map, a hall without windows in a field, with a steel door that has no handle. It takes 586 MW day and night, it was switched on the evening of the surge, the field for its purpose is empty, and its records say NOT FINISHED every hour. Hartley, at the fence: "No cars. Nobody going home." This chapter goes in.
+Written against the code at v23.6 (2026-12-23). Status: **agreed 2026-12-23** ("Decisions" below); lesson 5.1 built as v23.7, lesson 5.2 as v23.8 and lesson 5.3 as v23.9 ("As built" at the end). Chapter 4 ends at `out-there`: ANNEX is on the map, a hall without windows in a field, with a steel door that has no handle. It takes 586 MW day and night, it was switched on the evening of the surge, the field for its purpose is empty, and its records say NOT FINISHED every hour. Hartley, at the fence: "No cars. Nobody going home." This chapter goes in.
 
 ## The subject
 
@@ -103,3 +103,12 @@ In a throwaway script, on 400 seeds each:
 - **The tender** gives back 2 health to a friend beside it, and also gets one that is down going again with 2. It moves 3 squares an action where the others move 6, has 8 health, and the Pulse hurts it as it hurts a drone. The proposal had only the mending of hurt friends.
 - **A bot's win rate**, 200 fights each: going for the tender first, 69% when you go in first and 89% when they see you first (they then come to you); leaving it for last, 12% and 1%. Chapter 4's are 54% and 64%. A third drone brought the first of these down to 16%, so there are two.
 - **Different from the proposal:** the sim judges four whole numbers, but the loop itself is run with ordinary arithmetic (add, subtract, multiply, divide and compare, which give the same on every machine).
+
+## As built: v23.9, lesson 5.3 and the end
+
+- **The order** (`control.js`): eight blocks, 586 MW together. The plant follows by 70 MW a step; what is over adds up, and past 190 MW (60.5 Hz) it trips. One block cools another and one cools two; they go after what they cool. H steers and goes last. The seed's numbers are drawn again until at most a quarter of the allowed orders are right. On 400 seeds that share is between 2% and 25%, and always letting the biggest go first is right on 66.
+- **The panel** shows the frequency's line grow with each block you choose. Choosing one again takes it back, with all after it. A wrong order says at which step, and why: too fast, too hot, or nobody steering.
+- **The fight** is in the middle aisle, on the same ground as lesson 5.2's: two drones, a tender and a watch camera. A bot that goes for the tender first wins 59% when it goes in first and 55% when it is seen first; chapter 4's are 54% and 64%. The proposal said tenders: with two the bot won 2% and 3% with them together, 44% and 5% with them apart, so there is one.
+- **The end:** the racks' lights go out block by block, and the last screen stays lit until it has written. PURPOSE: LEARN TO KEEP THEM LIT. Then, signed for by E. GILBERT, the day before the surge. The 586 MW and what the surge was are said there and nowhere earlier (`rundown.test.mjs`). Outside, the smoke and the line of light round the roof are gone; the yard's lamps stay.
+- **The name** is this release's choice, for chapter 6 to use or change. It can be read as a person's, or as a unit like the Society's names (the gilbert, of magnetomotive force). Harold doesn't say which.
+- **Found on the way:** since v23.2 the hall was drawn as a plain box, without its door and its line of light (`drawModel` never reached a cartridge's models). Fixed.

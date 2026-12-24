@@ -71,13 +71,23 @@ function create(engine) {
   const panelOpen = () => !!panels.C || !!talk.dlg, busy = () => panelOpen() || cb.on;
 
   // (v22.20) ANNEX's hall: ribbed steel and no windows, a line of light along its top that is on by day too, one door
+  // (v23.9) ANNEX let down: its smoke, the line of light round its roof, and the lights along the racks, block by block if you are there
+  const annexDark = () => !!game.status.campaign?.done.includes('rundown');
+  let sawLit = false, downAt = null;
+  function hallLights(I) {
+    if (!I || I.label !== 'ANNEX') return;
+    const dark = annexDark(); if (!dark) { sawLit = true; downAt = null; } else if (sawLit) { sawLit = false; downAt = game.nowS(); }
+    const n = !dark ? 0 : downAt === null ? (game.status.campaign.done.includes('last-words') ? 9 : 8) : Math.min(game.status.campaign.done.includes('last-words') ? 9 : 8, Math.floor((game.nowS() - downAt) / .55)); if (I.blocksOut === n) return;
+    if (n > (I.blocksOut || 0) && downAt !== null) game.sfx.thud(90);
+    I.blocksOut = n; for (const it of I.items) if (it.block !== undefined) { it.lit ||= it.glow; it.glow = it.block < n ? null : it.lit; if (it.block < n) it.c = '#20242b'; else it.c = '#8fa4d8'; }
+  }
   function drawAnnex(b, C, c, night) {
     const { w, h, base, top } = b;
     game.matLevel=4;worldBox(C,0,w,h,base-2,top,b.color,shade(b.color,.7),T.metal,64/40);game.matLevel=0;
     worldBox(C,0,w+4,h+4,top-6,top+4,shade(b.color,.6));worldBox(C,0,w+3,h+3,base-2,base+7,'#3a3f44');
     const near2=Math.hypot(C.x-c.x,C.y-c.y)<2600;
     for(const s of[0,1,2,3]){const sd=bSide(b,s);if(!sd.facing(c))continue;
-      game.emitLevel=night?235:150;sidePanel(sd,24,sd.len-24,top-15,top-12,'#dfe8ff',1.2);game.emitLevel=0;
+      game.emitLevel=annexDark()?0:night?235:150;sidePanel(sd,24,sd.len-24,top-15,top-12,annexDark()?'#4a5058':'#dfe8ff',1.2);game.emitLevel=0;
       if(near2)for(let u=60;u<sd.len-20;u+=60)sidePanel(sd,u-2.4,u+2.4,base+7,top-18,shade(b.color,.82),1.1);
       if(s!==b.front)continue;const u=sd.len/2;
       sidePanel(sd,u-13,u+13,base-2,base+33,'#2b2f33',2);sidePanel(sd,u-10,u+10,base,base+29,'#8b949b',2.6);sidePanel(sd,u-.4,u+.4,base,base+29,'#3a3f44',3);
@@ -120,6 +130,7 @@ function create(engine) {
     first: hud.first, line: hud.line, here: hud.here, place: hud.place, closed: hud.closed, journal: hud.journal,
     objective: hud.objective, marks: hud.marks, markKinds: hud.markKinds,
     // ---- the picture
+    smokes: q => { const A = annexDark() && game.status.campaign.annex; return !A || Math.abs(q.x - A.x) > 1500 || Math.abs(q.y - A.y) > 1500; },   // (v23.9)
     models: { annex: { draw: drawAnnex, range: 1e9 } },
     draw(c, night) { talk.drawScenePeople(); sites.drawLessonSites(c, night); if (cb.on) fights.drawCombat(c, night); },
     camera: () => cb.on && cb.view ? { ...fights.combatCamPose(), follow: 6 } : talk.sceneOn() ? talk.sceneCamPose() : null,   // (v22.0) a fight: raised and tilted over the grid
@@ -128,7 +139,7 @@ function create(engine) {
     labels() { if (cb.on) fights.drawCombatLabels(); return cb.on; },
     // (v23.8) on the floor of ANNEX's hall: its machines, and a fight there
     inside: {
-      draw(c, night) { if (cb.on) fights.drawCombat(c, night); else if (game.status.hall) sites.drawHallPosts(game.status.hall); },
+      draw(c, night) { hallLights(game.me.inside?.I); if (cb.on) fights.drawCombat(c, night); else if (game.status.hall) sites.drawHallPosts(game.status.hall); },
       view() {
         const V = cb.on && cb.view; if (!V || !V.room) return null;
         const p = fights.combatCamPose().focus, f = fights.cbMe(), q = f && fights.cbPos(f);

@@ -1268,7 +1268,7 @@ function farItemOf(b){
   const sty=b.deck?4:b.kind==='tower'?2:(b.kind==='warehouse'||b.kind==='garage')?3:b.house&&!b.terrace?5:1,fh=sty===2?38:29,cx=b.x+b.w/2,cy=b.y+b.h/2;
   const pitch=b.house?Math.min(b.w,b.h)*(.32+hash3(b.id,3,71)*.12):0,base=b.cols?b.cols[0]:b.color;
   const roof=b.house?ROOF_COLS[Math.floor(hash3(b.id,2,71)*ROOF_COLS.length)]:shade(b.cols?b.cols[b.cols.length-1]:b.color,.82);
-  const quiet=b.model==='church'||b.model==='steeple'||b.model==='tank'||b.model==='silo'||INDUSTRY_MODELS.has(b.model);
+  const quiet=b.model==='church'||b.model==='steeple'||b.model==='tank'||b.model==='silo'||INDUSTRY_MODELS.has(b.model)||!!cart.models?.[b.model];
   return b._far={x:b.x,y:b.y,w:b.w,h:b.h,base:b.base,top:b.top,cx,cy,rad:Math.hypot(b.w,b.h)/2,col:rgbaColor(base),roof:rgbaColor(roof),sty,
     fsv:64/(4*fh),em:quiet?.12:clamp((b.litRatio??.3)*2,0,1),fou:b.fou||0,fov:b.fov||0,pitch,ridgeX:b.ridgeX??(b.w>=b.h),
     m:Math.max(b.top-b.base+pitch*.5,Math.sqrt(b.w*b.h)*.5),prism:b.model==='tank'||b.model==='silo'||FAR_ROUND.has(b.model),tower:b.kind==='tower',part:!!b.part,house:!!b.house,
@@ -3471,7 +3471,7 @@ function drawPlumes(c,night,list){
   const t=sigTime(),wa=wind.a||0,ws=.6+wx.wind*2.2,ux=Math.cos(wa),uy=Math.sin(wa),rx=-c.sin,ry=c.cos;
   for(const s of list){
     const d=Math.hypot(s.x-c.x,s.y-c.y);
-    if(s.k==='none')continue;
+    if(s.k==='none'||cart.smokes?.(s)===false)continue;   // (v23.9: a cartridge may put one out)
     if(s.k==='flame'){const f=.75+.25*Math.sin(t*13+s.id)*Math.sin(t*7.3+s.id*.3),hh=26*f,ww=9;emitLevel=255;
       worldPolyT([{x:s.x+rx*ww,y:s.y+ry*ww,z:s.z},{x:s.x-rx*ww,y:s.y-ry*ww,z:s.z},{x:s.x+ux*6*ws,y:s.y+uy*6*ws,z:s.z+hh}],'#ffb040',1,null,0);
       worldPolyT([{x:s.x+rx*ww*.5,y:s.y+ry*ww*.5,z:s.z},{x:s.x-rx*ww*.5,y:s.y-ry*ww*.5,z:s.z},{x:s.x+ux*4*ws,y:s.y+uy*4*ws,z:s.z+hh*.6}],'#fff0b0',1,null,1);emitLevel=0;continue;}
@@ -3583,7 +3583,7 @@ function drawModel(b,c,night,near){
     if(near)for(const q of cols.slice(0,6))worldBox(q,0,.8,.8,top,top+10,'#7a4a32');   // rebar sticking out of the top
     return;
   }
-  if(INDUSTRY_MODELS.has(m)){drawIndustry(b,c,night,near,C);return;}
+  if(INDUSTRY_MODELS.has(m)||cart.models?.[m]){drawIndustry(b,c,night,near,C);return;}   // (v23.9: a cartridge's too; since v23.2 they were plain boxes)
   if(m==='tank'||m==='silo'){
     const r=Math.min(w,h)/2*(m==='silo'?.94:.97),A={x:C.x,y:C.y,z:base},Bt={x:C.x,y:C.y,z:m==='silo'?top-r*.5:top};
     matLevel=4;prismW(A,Bt,r,r,near?16:10,[1,0,0],b.color,T.metal,64/24,m==='tank');matLevel=0;

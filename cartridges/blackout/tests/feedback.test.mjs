@@ -4,7 +4,7 @@ import * as W from '#engine/world';
 import { N, HIGH, buildGrid, idx, cellAt } from '#kits/combat';
 import { Pl } from './story.mjs';
 import { createSim } from '../index.js';
-import { createCampaign, completeMission, campaignSummary, MISSIONS } from '../campaign.js';
+import { createCampaign, completeMission, campaignSummary } from '../campaign.js';
 import { loopPuzzle, loopCheck, loopTrace } from '../control.js';
 
 // v23.8: chapter 5, lesson 5.2, Feedback (docs/CONTROL-DESIGN.md): the cooling's loop, the tender, and a fight on the hall's floor.
@@ -54,6 +54,6 @@ test('lesson 5.2 through the sim: the call in the hall, the fight lost, left and
   // the controller
   const Z = loopPuzzle(W.worldSeed()); assert.equal(sim.consoleSolve(1, 'feedback', Z.right), false, 'not from the door'); P.ix = Pl.HALL.loop.x; P.iy = Pl.HALL.loop.y; assert.equal(sim.statusFor(1).loop, 'open'); sim.interact(1); assert.equal(last(out, 'console').id, 'feedback');
   assert.equal(sim.consoleSolve(1, 'feedback', Z.first), false); assert.equal(sim.campaign.mission, 'feedback'); assert.equal(sim.consoleSolve(1, 'feedback', Z.right), true); assert.equal(sim.campaign.mission, 'steady-call'); assert.ok(sim.campaign.flags.includes('cooling-steady'));
-  run(sim, 8); assert.equal(sim.statusFor(1).scene?.who, 'pascal-radio'); talk(sim); assert.equal(sim.campaign.mission, 'steady'); assert.equal(sim.statusFor(1).campaign.open, true); sim.interact(1); assert.match(last(out, 'toast').text, /CONTROLLER/); hidden();
-  assert.equal(createCampaign(W.worldSeed(), JSON.parse(JSON.stringify(sim.campaign))).mission, 'steady'); assert.equal(MISSIONS.steady.open, true);
+  run(sim, 8); assert.equal(sim.statusFor(1).scene?.who, 'pascal-radio'); talk(sim); assert.equal(sim.campaign.mission, 'steady'); sim.interact(1); assert.match(last(out, 'toast').text, /CONTROLLER/); hidden();
+  assert.equal(createCampaign(W.worldSeed(), JSON.parse(JSON.stringify(sim.campaign))).mission, 'steady');
 });

@@ -524,12 +524,45 @@ export const MISSIONS = {
     done: { toast: 'LESSON 5.2 DONE · The cooling is steady. The rest of ANNEX isn\'t.' },
     next: 'steady'
   },
-  // Nothing in the world completes it yet: lesson 5.3 is the next release.
+  // (v23.9) lesson 5.3, Run-down, and the end of the chapter: Pascal's sums; what is left among the racks; the order; what it writes
   'steady': {
     chapter: 5, title: 'ANNEX, STEADY',
     brief: 'The hall is cool and quiet enough to work in. The eight blocks still run, and the last machine still says NOT FINISHED. Pascal is working out how something this big can be let down without taking the region with it.',
-    hint: 'The door stays open to you. Pascal\'s van runs to the city and back (J).',
-    markAt: 'annexdoor', open: true
+    hint: 'The door stays open to you. Pascal will call.',
+    markAt: 'annexdoor', scene: 'pascal-call-rundown', call: 20,
+    done: { toast: 'THE LAST MACHINE · It stands at the far end of the middle aisle, and something is moving among the racks.' },
+    next: 'racks'
+  },
+  'racks': {
+    chapter: 5, title: 'LESSON 5.3 · RUN-DOWN',
+    brief: 'The way to the last machine is up the middle aisle, between the racks. Two drones, a tender and a camera are between you and it. The camera tells the others where you are; the tender mends them.',
+    hint: 'Go into ANNEX\'s hall and up the middle aisle.',
+    fight: 'racks',
+    done: { flags: ['racks-quiet'], toast: 'THE AISLE IS CLEAR · The last machine is at the end of it.' },
+    next: 'rundown'
+  },
+  'rundown': {
+    chapter: 5, title: 'LESSON 5.3 · RUN-DOWN',
+    brief: 'What is made and what is used must be equal at every moment. Let too much go at once and the plant pushes at nothing: the frequency runs up from 60 and everything trips. Let the eight blocks go in an order the plant can follow. What cools others outlasts them, and what steers goes last.',
+    hint: 'The last machine is at the far end of the middle aisle in ANNEX\'s hall.',
+    console: 'rundown',
+    done: { flags: ['annex-dark'], toast: 'LETTING GO · Block by block, the lights along the racks go out.' },
+    next: 'last-words'
+  },
+  'last-words': {
+    chapter: 5, title: 'ANNEX, DARK',
+    brief: 'The eight blocks are down, and the grid never left 60. One page is still lit on the last machine\'s screen.',
+    hint: 'Wait. It is writing something.',
+    scene: 'annex-last-words', call: 6,
+    done: { toast: 'CHAPTER 5 DONE · ANNEX is dark. Somebody signed for it.' },
+    next: 'a-name'
+  },
+  // Nothing in the world completes it yet: chapter 6 isn't designed.
+  'a-name': {
+    chapter: 5, title: 'A NAME',
+    brief: 'ANNEX was learning to run the region by itself, and the surge was its first try. It is dark now. Under the last thing it wrote is the name of whoever signed for it: E. Gilbert. Harold heard the name, and had nothing to say.',
+    hint: 'The city is yours for now. Pascal\'s van runs both ways (J).',
+    open: true
   }
 };
 // (v22.5) the story's chapters; a mission without `chapter` is in chapter 1

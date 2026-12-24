@@ -49,3 +49,8 @@ test('the start: nothing waits at the top of a module, and a failure is said', (
   const m = read('apps/client/src/main.js'); assert.doesNotMatch(m.replace(/\/\/.*$/gm, ''), /\bawait\b/); assert.match(m, /could not be loaded/); assert.match(read('apps/client/vite.config.js'), /worker: \{ format: 'es' \}/); assert.ok(existsSync(new URL('Dockerfile.client', root)));
   assert.match(read('Dockerfile.client'), /COPY cartridges\/ \/app\/cartridges\//);
 });
+
+test('a cartridge\'s own building models are drawn by the cartridge, near and far (v23.9: since v23.2 ANNEX\'s hall was a plain box)', () => {
+  const src = read('apps/client/src/game.js'), body = src.slice(src.indexOf('function drawModel('));
+  assert.match(body.slice(0, body.indexOf('\nfunction ', 10)), /cart\.models\?\.\[m\]\)\{drawIndustry\(/); assert.match(src, /quiet=.*cart\.models\?\.\[b\.model\]/); assert.match(src, /cart\.smokes\?\.\(s\)===false/);
+});

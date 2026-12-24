@@ -1,10 +1,10 @@
-# Port Meridian v23.8
+# Port Meridian v23.9
 
 A procedurally generated open world in the browser with a cyberpunk blackout story: the grid is down, and you bring the power back plant by plant. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world. It is a solo game: your browser tab runs the whole world, and there is no game server.
 
-**v23.8 — Feedback.** Lesson 5.2, inside ANNEX. Its cooling swings and never settles. Get past the first fight indoors, against two drones and a tender that mends them, then set the controller so that the line holds its mark.
+**v23.9 — Run-down.** Chapter 5 ends. Between you and ANNEX's last machine are two drones, a tender and a camera. Then let eight blocks of load go in an order the power plant can follow, and see what the machine writes before it goes dark.
 
-Earlier releases, from v23.7 back, are in [`CHANGELOG.md`](CHANGELOG.md).
+Earlier releases, from v23.8 back, are in [`CHANGELOG.md`](CHANGELOG.md).
 
 ```bash
 # in a fresh folder with this package extracted
@@ -114,7 +114,7 @@ The **journal** shows your current mission, the grid's state, the access and gea
 - **The grid.** The city has five feeders: civic, residential, commerce, transit and industrial. Each is `dead`, on `emergency` power, or `live`. The HUD chip shows the city's state: BLACKOUT, EMERGENCY POWER, PARTIAL POWER, POWER RESTORED. A dark feeder means dark lamps, windows, shopfronts, signs and signals.
 - **What power gets you.** Civic power brings the radio back. Commerce power runs fuel pumps. Transit power runs the trains. Workshops (the mechanic's pad and the garage) work at half speed on emergency power and fully when live.
 - **Mission 1, DARK CITY.** Find the marked office in the spawn city, search the back rooms for the utility closet, press **E** at the cabinet and turn the couplers (click or Space) until the feed on the left reaches the output on the right. The city's civic feeder comes up on emergency power, and you earn the municipal-network access and a commlink.
-- **Then the Society of Watt.** A lineman called Harold sends you to the Electrons, who each teach one lesson at a street cabinet, a substation, the plant or City Hall, some behind a turn-based fight (chapter 1, *Electricity*). Chapter 2, *Data & Communications*, splices the fiber to the next city; chapter 3, *Systems & Software*, follows the wire to a machine on no map; chapter 4, *Hacking & Decking*, goes inside the network itself; chapter 5, *Machines & Control*, has begun at that machine's own door. The missions are plain data in `cartridges/blackout/campaign.js`, and the grid's tables are in `grid.js`.
+- **Then the Society of Watt.** A lineman called Harold sends you to the Electrons, who each teach one lesson at a street cabinet, a substation, the plant or City Hall, some behind a turn-based fight (chapter 1, *Electricity*). Chapter 2, *Data & Communications*, splices the fiber to the next city; chapter 3, *Systems & Software*, follows the wire to a machine on no map; chapter 4, *Hacking & Decking*, goes inside the network itself; chapter 5, *Machines & Control*, goes in at that machine's own door and lets it down. The missions are plain data in `cartridges/blackout/campaign.js`, and the grid's tables are in `grid.js`.
 - **Progress** lives in your browser, per seed. The truth about where the power is going (`plot`) is kept out of everything the journal and HUD are given.
 
 ### Still here
@@ -139,7 +139,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_CLIENT_IMAGE` | `port-meridian-client:v23.8` | Local image tag |
+| `PM_CLIENT_IMAGE` | `port-meridian-client:v23.9` | Local image tag |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | The container is `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` | `8080` | The client's port (host mode listens on it directly) |
@@ -170,6 +170,7 @@ An `.env.docker` from an older release still works: the old server's settings (`
 - **From 20.1 to 20.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `42` (a new aircraft, and vehicle speeds in snapshots are now whole units/s): client and server must both be 20.2. Nothing to clear.
 - **From 20.2 to 20.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only (smooth camera in flight); protocol still `42`. Nothing to clear.
 - **From 21.34 to 21.35:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged.
+- **From 23.8 to 23.9:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear. A story save goes on where it was; one that had reached the end of lesson 5.2 gets a call from Pascal. A save from 23.9 that is past that call doesn't load in 23.8. Generator `42` is unchanged.
 - **From 23.7 to 23.8:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear. A story save goes on where it was; one that had reached the end of lesson 5.1 gets a call from Pascal. A save from 23.8 that is past that call doesn't load in 23.7. Generator `42`: a controller stands on the floor of ANNEX's hall. Nothing else in the world has moved.
 - **From 23.6 to 23.7:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear. A story save goes on where it was; one that had reached the end of chapter 4 gets a call from Harold. A save from 23.7 that is past that call doesn't load in 23.6. Generator `41`: ANNEX's hall has an inside, and two lamps more stand there. Nothing else in the world has moved.
 - **From 23.5 to 23.6:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before, in both directions. Generator `40` is unchanged.

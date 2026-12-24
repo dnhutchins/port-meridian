@@ -105,11 +105,11 @@ function installHall(B) {
   line(386, 40, 3, 260); line(511 - 14, 40, 3, 260); line(30, 262, 356, 3); line(500, 262, 370, 3);
   // the blocks: two rows of cabinets, a line of light along each, the pipes that cool them overhead
   for (const [k, Q] of HALL.blocks.entries()) for (const [j, y] of [Q.y, Q.y + 44].entries()) {
-    for (let i = 0; i < 7; i++) { box(Q.x + i * 22, y, 21.4, 14, 0, 22, i % 2 ? '#23272e' : '#282d35'); box(Q.x + i * 22 + 3, y + 14, 15, .5, 16.5, 17.6, '#8fa4d8', { ...deco, glow: (i * 3 + k + j) % 5 ? '#b9c8ff' : '#ffb23e' }); }
+    for (let i = 0; i < 7; i++) { box(Q.x + i * 22, y, 21.4, 14, 0, 22, i % 2 ? '#23272e' : '#282d35'); box(Q.x + i * 22 + 3, y + 14, 15, .5, 16.5, 17.6, '#8fa4d8', { ...deco, glow: (i * 3 + k + j) % 5 ? '#b9c8ff' : '#ffb23e', block: k }); }
     box(Q.x, y + 5, Q.w, 3, 25.5, 28, '#7c878e', deco);
   }
   // the one at the end: taller, a screen, and nothing to sit on
-  const H = HALL.heart; box(H.x - 40, 8, 80, 22, 0, 27, '#1b1e24'); box(H.x - 22, 30, 44, .6, 11, 21, '#0a1712', { ...deco, glow: '#dfe8ff' }); for (const s of [-1, 1]) box(H.x + s * 60 - 8, 10, 16, 16, 0, 24, '#2b3038');
+  const H = HALL.heart; box(H.x - 40, 8, 80, 22, 0, 27, '#1b1e24'); box(H.x - 22, 30, 44, .6, 11, 21, '#0a1712', { ...deco, glow: '#dfe8ff', block: 8 }); for (const s of [-1, 1]) box(H.x + s * 60 - 8, 10, 16, 16, 0, 24, '#2b3038');
   // the cooling floor: six pumps on their beds, four exchangers along the sides, and the headers over them
   for (const x of [70, 170, 270, 590, 690, 790]) { box(x, 372, 44, 24, 0, 4, '#8b8f8c'); box(x + 4, 376, 22, 16, 4, 14, '#3f6f8a'); box(x + 28, 379, 12, 10, 4, 12, '#6b7378'); box(x + 10, 392.2, 8, .5, 8, 10, '#0a1712', { ...deco, glow: '#46e27a' }); box(x + 12, 300, 5, 76, 24, 28, '#7c878e', deco); }
   for (const x of [50, 220, 560, 730]) { box(x, 316, 120, 22, 0, 16, '#9aa3a6'); for (let i = 0; i < 5; i++) box(x + 10 + i * 24, 315.2, 4, 23.6, 0, 17, '#7f888b', deco); }
@@ -121,11 +121,14 @@ function installHall(B) {
 }
 // (v23.8) the fight on the cooling floor, in the hall's own measures: 48 m of it from the door to the back wall
 const TALL = 20;
-export function hallSite(I) {
+const HALL_POSTS = {
+  hall: { gate: { x: 450, y: 446 }, posts: [{ id: 'd1', kind: 'drone', x: 398, y: 318 }, { id: 'd2', kind: 'drone', x: 503, y: 318 }, { id: 't1', kind: 'tender', x: 398, y: 288 }] },
+  racks: { gate: { x: 450, y: 322 }, posts: [{ id: 'd1', kind: 'drone', x: 413, y: 150 }, { id: 'd2', kind: 'drone', x: 488, y: 150 }, { id: 't1', kind: 'tender', x: 450, y: 132 }, { id: 'c1', kind: 'camera', x: 450, y: 80 }] }   // (v23.9) between you and the last machine
+};
+export function hallSite(I, key = 'hall') {
   const O = { x: HALL.L / 2 - 240, y: HALL.D - 480 }, hit = (s, x, y) => x >= s.x && x <= s.x + s.w && y >= s.y && y <= s.y + s.h;
   const solid = (x, y) => { if (y > HALL.D - 4) return 2; let v = 0; for (const s of I.solids) if (hit(s, x, y)) { if (s.side || s.z1 >= TALL) return 2; v = 1; } return v; };
-  return { id: 'hall', ox: O.x, oy: O.y, z: 0, solid, gate: { x: 450, y: 446 }, door: { x: 450, y: 488 },
-    posts: [{ id: 'd1', kind: 'drone', x: 398, y: 318 }, { id: 'd2', kind: 'drone', x: 503, y: 318 }, { id: 't1', kind: 'tender', x: 398, y: 288 }] };
+  return { id: 'hall', ox: O.x, oy: O.y, z: 0, solid, door: { x: 450, y: 488 }, ...HALL_POSTS[key] };
 }
 export const VAN = { L: 58, W: 23, H: 27 };
 const MACHINES = { own: { label: 'ANNEX', L: HALL.L, D: HALL.D, build: installHall } };

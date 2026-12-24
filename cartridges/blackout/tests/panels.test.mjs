@@ -25,7 +25,7 @@ const judge = (id, seed, a) => CONSOLES[id].check(seed, a, KEY);
 test('every mission console has a panel and a row in the sim\'s table, and nothing is left over', () => {
   const used = new Set(Object.values(MISSIONS).map(m => m.console).filter(Boolean));
   assert.deepEqual([...used].sort(), IDS.slice().sort()); assert.deepEqual(Object.keys(CONSOLES).sort(), IDS.slice().sort());
-  for (const id of IDS) { assert.ok(PANELS[id].title && PANELS[id].hint, id); assert.equal(PANELS[id].id, id); assert.match(CONSOLES[id].near, /^(relay|cabinet|rack|far-rack|server|under|hall)$/); }
+  for (const id of IDS) { assert.ok(PANELS[id].title && PANELS[id].hint, id); assert.equal(PANELS[id].id, id); assert.match(CONSOLES[id].near, /^(relay|cabinet|rack|far-rack|server|under|hall|heart)$/); }
   assert.deepEqual(IDS.filter(rackLesson).sort(), ['address', 'budget', 'route', 'splice']); assert.match(lostText('far-splice'), /carrier rack/); assert.match(lostText('short'), /cabinet/); assert.match(lostText('service'), /server/); assert.match(lostText('nope'), /cabinet/);
 });
 
@@ -42,7 +42,7 @@ for (const id of IDS) for (const way of ['keys', 'taps']) test(`${id}: solved by
 });
 
 test('a wrong answer is refused in the panel\'s own words, and the panel goes on', () => {
-  const wrong = { relay: [], continuity: [99], resistance: [0, 0, 0, 0, 0, 0], load: [2, 2, 2, 2, 2, 2], induction: [0, 0, 0, 0], short: [99], splice: [], budget: [9, 9], 'far-splice': [], address: 'x', route: [0, 0, 0, 0], service: [0, 0, 0, 0], handshake: [0, 0, 0, 0], key: [0, 99], root: [0, 0, 0], interlock: [0, 0, 0, 0, 0, 1], feedback: [1, 1, 0, 0] };
+  const wrong = { relay: [], continuity: [99], resistance: [0, 0, 0, 0, 0, 0], load: [2, 2, 2, 2, 2, 2], induction: [0, 0, 0, 0], short: [99], splice: [], budget: [9, 9], 'far-splice': [], address: 'x', route: [0, 0, 0, 0], service: [0, 0, 0, 0], handshake: [0, 0, 0, 0], key: [0, 99], root: [0, 0, 0], interlock: [0, 0, 0, 0, 0, 1], feedback: [1, 1, 0, 0], rundown: [7, 0, 1, 2, 3, 4, 5, 6] };
   for (const id of IDS) {
     for (const a of [wrong[id], undefined, null, 'x', [], [NaN]]) { const r = judge(id, 'a', a); assert.equal(r.ok, false, id); assert.equal(typeof r.why, 'string', id); }
     const { H, E } = rig(); H.open({ id, seed: 'a', key: KEY }); H.result({ ok: false, text: judge(id, 'a', wrong[id]).why });
