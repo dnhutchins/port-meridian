@@ -12,7 +12,7 @@ set -a
 source "$CONFIG_FILE"
 set +a
 
-PM_CLIENT_IMAGE="${PM_CLIENT_IMAGE:-port-meridian-client:v23.10}"
+PM_CLIENT_IMAGE="${PM_CLIENT_IMAGE:-port-meridian-client:v24.1}"
 PM_DOCKER_NETWORK_MODE="${PM_DOCKER_NETWORK_MODE:-host}"
 PM_DOCKER_NETWORK="${PM_DOCKER_NETWORK:-port-meridian-net}"
 PM_CLIENT_PORT="${PM_CLIENT_PORT:-8080}"

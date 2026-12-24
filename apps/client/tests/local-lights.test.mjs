@@ -3,7 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildLights, LL_MAX, LG_N, LG_CELL, LL_PER } from '../src/local-lights.js';
-import { glowColour, lightToneOf, TONES, GLOW_PEAK } from '../src/far-data.js';
+import { glowColour, lightToneOf, GLOW_PEAK } from '../src/far-data.js';
+import { LOOK, tonesOf } from '../src/look.js';
+const TONES = tonesOf(LOOK);
 
 // v21.26: street lamps, headlights, light bars and rooms' ceiling lamps light what is near them (local-lights.js
 // picks them and builds the grid, the shader adds them), and each town's glow is its large buildings' light.
@@ -75,16 +77,16 @@ test('town glow: the average light of a town\'s large buildings, lifted and scal
   const B = (id, kind, levels, h = 300) => ({ id, kind, levels, x: id * 100, y: 0, w: 80, h: 80, base: 0, top: h, litRatio: .5 });
   // towers and six floors up; a village with none uses all of its buildings
   const big = [B(1, 'tower', 20), B(2, 'block', 8)], small = [B(3, 'block', 2, 60), B(4, 'block', 3, 80)];
-  const c = glowColour([...big, ...small]);
-  assert.deepEqual(c, glowColour(big), 'small buildings left out where there are large ones');
-  assert.ok(glowColour(small), 'a town of small buildings still glows');
+  const c = glowColour([...big, ...small], LOOK);
+  assert.deepEqual(c, glowColour(big, LOOK), 'small buildings left out where there are large ones');
+  assert.ok(glowColour(small, LOOK), 'a town of small buildings still glows');
   assert.equal(Math.max(...c), GLOW_PEAK, 'as bright as the old glow');
-  assert.equal(glowColour([]), null);
+  assert.equal(glowColour([], LOOK), null);
   // one tower: its own tone (the lift keeps its hue)
-  const t = B(9, 'tower', 30), tone = TONES[(lightToneOf(t) >> 3) & 15], g = glowColour([t]);
+  const t = B(9, 'tower', 30), tone = TONES[(lightToneOf(t) >> 3) & 15], g = glowColour([t], LOOK);
   const order = a => [0, 1, 2].sort((i, j) => a[j] - a[i]).join();
   assert.equal(order(g), order(tone), 'the hue of its light');
-  assert.deepEqual(glowColour([...big].reverse()), glowColour(big), 'whatever the order');
+  assert.deepEqual(glowColour([...big].reverse(), LOOK), glowColour(big, LOOK), 'whatever the order');
   // the page keeps each town's colour from the far worker, and fades to it
   assert.match(game, /if\(m\.t==='town'\)\{if\(m\.data\.glow\)GLOW_COL\.set\(m\.data\.key,m\.data\.glow\);/);
   assert.match(game, /else if\(m\.t==='glow'\)\{if\(m\.rgb\)GLOW_COL\.set\(m\.key,m\.rgb\);\}/);

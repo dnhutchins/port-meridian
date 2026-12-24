@@ -9,5 +9,5 @@ const env = import.meta.env, last = (() => { try { return JSON.parse(localStorag
 const { game, normal } = chooseGame(CARTRIDGES, { hash: location.hash, last, def: env.VITE_DEFAULT_CARTRIDGE, api: CARTRIDGE_API });
 const games = CARTRIDGES.map(c => ({ id: c.id, name: c.name, about: c.about, ok: c.api === CARTRIDGE_API }));
 Promise.all([game.load(), import('./game.js')]).then(([cartridge, engine]) => engine.start(cartridge, { games, normal: normal.id })).catch(e => {
-  console.error(e); document.getElementById('introText').textContent = 'The game could not be loaded. Reload the page; if it happens again, the site may be in the middle of an update.';
+  console.error(e); document.body.classList.remove('undressed'); document.getElementById('introText').textContent = 'The game could not be loaded. Reload the page; if it happens again, the site may be in the middle of an update.';
 });

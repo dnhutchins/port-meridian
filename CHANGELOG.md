@@ -1,10 +1,10 @@
 # Changelog
 
-## v23.10 — Coupe
+## v24.1 — Coupe
 
 - **A new coupe,** in the manner of a big-engined 1990s sports car: a long bonnet with a raised middle, wide rounded wings, the cabin set well back, round lamps in oval housings, a wide low mouth and broad five-spoke wheels with brake discs behind them. It is an original design. The seat and the door moved about 0.3 m back with the cabin.
 - **Three levels of detail** for it: 29,400 triangles near, 9,400 from 12 metres, 1,800 from 40. The car you drive always has the most.
-- **Every vehicle's paint, glass and metal reflect the sky, a skyline and the road.** All seven also have darker glass and deeper red tail lamps.
+- **Every vehicle's paint, glass and metal reflect the sky, a skyline and the road.** All seven also have darker glass and deeper red tail lamps. The sky's colours are the game's own look (v24.0), so the Blackout's cars reflect its violet night and free roam's the plain one.
 - **Smaller model files and fewer draws.** The files hold whole numbers instead of fractions, and nginx zips them. Parts that are drawn alike go in one draw: the start's car park takes a quarter fewer.
 - For debugging: `__pm.midModels` and `__pm.modelShine` turn the middle models and the reflections off.
 - The plan for the other vehicles is `docs/VEHICLES-DESIGN.md`; only the coupe is agreed and built.
@@ -13,10 +13,26 @@
 - **Checked:**
   - Three new client tests: the middle model has the same parts and surfaces as the close one and keeps to its triangles; drawing parts together loses nothing; the files hold whole numbers and the web server zips them. The roof still clears the headrests and the tallest driver, and the headlights start at the lamps.
   - The coupe photographed at all three levels, at both changes of level, with its door open, driven, and at night from the front and the rear; the other six before and after.
+  - After merging v24.0: the coupe by day, with its door open, and driven at night, in the Blackout and in free roam; and every test again.
   - The nginx configuration, run with the real files: `sport.glb` goes out as 279 KB of its 571.
-  - All 292 engine, kit and story tests, all 159 client tests, lint, the build and the browser smoke test pass.
-  - With the vehicles' models off, 49 of the 56 camera shots match v23.9's to within 0.01% of pixels. The last seven, street views by night, weren't taken: software rendering was too slow.
-- **Not checked:** the frame time on any real graphics card. The pictures came from software rendering. Compare F3 at the starting car park with v23.9, and with `__pm.modelShine = false` if it is slower.
+  - All 292 engine, kit and story tests, all 164 client tests, lint, the build and the browser smoke test pass.
+  - With the vehicles' models off, 49 of the 56 camera shots match the build before it (v23.9) to within 0.01% of pixels, taken before v24.0 was merged in. The last seven, street views by night, weren't taken: software rendering was too slow.
+- **Not checked:** the frame time on any real graphics card. The pictures came from software rendering. Compare F3 at the starting car park with v24.0, and with `__pm.modelShine = false` if it is slower.
+
+## v24.0 — Looks
+
+- **How the city looks belongs to the game you play in it.** The neon of v21.1 was written into the engine. It is now the Blackout's own (`cartridges/blackout/look.js`), with no value changed: the Blackout looks as it did.
+- **Free roam has the original gritty city back:** a dark blue night, an orange dusk, sodium, white and warm street lamps, warm and cool white windows, painted shop signs, and the rounded dark panels of before, now on the phone's screen too. The colours are v20.4's. Wet roads, lamps that light the street, brickwork, models and headlights since then stay.
+- **For cartridges:** `look` says what a game changes: sky, windows, lamps, signs, a far town's glow, and the page's title and styles. Without one it wears the engine's plain look. The styles have two accents, `--cyan` and `--mag`, which the kits' panels follow (`docs/MAKING-A-CARTRIDGE.md`).
+- `camera-shots.mjs` takes another game's pictures with `GAME=free-roam`.
+- Next is Cops & Robbers, a crime sandbox in the same gritty city (`docs/LOOKS-AND-ROBBERS-DESIGN.md`).
+- Generator 42 is unchanged.
+- **Checked:**
+  - The Blackout against v23.9: 56 camera shots, none over 0.1%; and the computed style of all 3,644 page elements, on desktop and phone, in the title, play, journal, map and pause screens: none differs.
+  - The first set of shots found a fault, fixed before release: round things (poles, trunks, silos) had lost their smooth shading. A test now looks for it.
+  - Free roam: 55 camera shots, and its title, HUD, journal, map and pause screens on desktop and phone, looked at by eye.
+  - Five new tests (`look.test.mjs`). All 292 engine, kit and story tests, all 161 client tests, lint, the build and the browser smoke test pass. The world's signature is the same.
+  - Not checked: the RTX 3080 Ti; a real phone; the Docker images. A town's haze in the plain look is cream, the average of its own lights, not the teal it had before v21.1. The installed app's name card still speaks of the blackout in every game.
 
 ## v23.9 — Run-down
 

@@ -21,7 +21,7 @@ test('the model files are what the generator writes, and the index lists them', 
     const far = index.vehicles[type].far;   // (v21.9) the far model
     assert.deepEqual(far, { file: `${type}-far.glb`, from: FAR_FROM });
     assert.ok(fs.readFileSync(new URL(far.file, dir)).equals(buildModel(type, 'far')), `${far.file} is out of date: run node dev-tools/make-models.mjs`);
-    const mid = index.vehicles[type].mid;   // (v23.10) between the two
+    const mid = index.vehicles[type].mid;   // (v24.1) between the two
     assert.deepEqual(mid, MID_TYPES.includes(type) ? { file: `${type}-mid.glb`, from: MID_FROM } : undefined);
     if (mid) assert.ok(fs.readFileSync(new URL(mid.file, dir)).equals(buildModel(type, 'mid')), `${mid.file} is out of date: run node dev-tools/make-models.mjs`);
   }
@@ -65,7 +65,7 @@ test('the far model is the same vehicle at under a quarter of the triangles: sam
   assert.match(src, /if\(M\.far\)M\.far\.gpu=GLR\.modelCreate\(M\.far\.data\)/);   // back on the GPU after a graphics reset
 });
 
-test('(v23.10) the middle model stands in for the full one with its door open and its cabin drawn; the levels keep to their triangles', () => {
+test('(v24.1) the middle model stands in for the full one with its door open and its cabin drawn; the levels keep to their triangles', () => {
   const load = f => readModel(ab(fs.readFileSync(new URL(f, dir))));
   for (const type of MID_TYPES) {
     const full = load(type + '.glb'), mid = load(type + '-mid.glb');
@@ -82,7 +82,7 @@ test('(v23.10) the middle model stands in for the full one with its door open an
   assert.match(src, /if\(M\.mid\)M\.mid\.gpu=GLR\.modelCreate\(M\.mid\.data\)/);
 });
 
-test('(v23.10) primitives that are drawn alike are joined into one draw, and nothing is lost or drawn twice', () => {
+test('(v24.1) primitives that are drawn alike are joined into one draw, and nothing is lost or drawn twice', () => {
   for (const type of MODEL_TYPES) {
     const m = readModel(ab(fs.readFileSync(new URL(type + '.glb', dir))));
     let prims = 0, draws = 0;
@@ -97,7 +97,7 @@ test('(v23.10) primitives that are drawn alike are joined into one draw, and not
   assert.match(fs.readFileSync(new URL('../src/game.js', import.meta.url), 'utf8'), /for\(const pr of part\.draws\)/);
 });
 
-test('(v23.10) the files hold whole numbers, and the web server zips them', () => {
+test('(v24.1) the files hold whole numbers, and the web server zips them', () => {
   for (const f of fs.readdirSync(dir)) if (MODEL_TYPES.some(t => f === t + '.glb' || f.startsWith(t + '-'))) {
     const { json } = parseGlb(ab(fs.readFileSync(new URL(f, dir))));
     assert.deepEqual(json.extensionsRequired, ['KHR_mesh_quantization']);

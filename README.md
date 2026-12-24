@@ -1,10 +1,10 @@
-# Port Meridian v23.10
+# Port Meridian v24.1
 
 A procedurally generated open world in the browser with a cyberpunk blackout story: the grid is down, and you bring the power back plant by plant. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world. It is a solo game: your browser tab runs the whole world, and there is no game server.
 
-**v23.10 — Coupe.** The sports coupe has a new body, in the manner of a big-engined 1990s sports car, with nearly four times the detail up close. The paint, glass and metal of every vehicle now reflect the sky, the skyline and the road.
+**v24.1 — Coupe.** The sports coupe has a new body, in the manner of a big-engined 1990s sports car, with nearly four times the detail up close. The paint, glass and metal of every vehicle now reflect the sky, the skyline and the road.
 
-Earlier releases, from v23.9 back, are in [`CHANGELOG.md`](CHANGELOG.md).
+Earlier releases, from v24.0 back, are in [`CHANGELOG.md`](CHANGELOG.md).
 
 ```bash
 # in a fresh folder with this package extracted
@@ -139,7 +139,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_CLIENT_IMAGE` | `port-meridian-client:v23.10` | Local image tag |
+| `PM_CLIENT_IMAGE` | `port-meridian-client:v24.1` | Local image tag |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | The container is `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` | `8080` | The client's port (host mode listens on it directly) |
@@ -170,7 +170,8 @@ An `.env.docker` from an older release still works: the old server's settings (`
 - **From 20.1 to 20.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `42` (a new aircraft, and vehicle speeds in snapshots are now whole units/s): client and server must both be 20.2. Nothing to clear.
 - **From 20.2 to 20.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only (smooth camera in flight); protocol still `42`. Nothing to clear.
 - **From 21.34 to 21.35:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged.
-- **From 23.9 to 23.10:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before, in both directions. Generator `42` is unchanged.
+- **From 24.0 to 24.1:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before, in both directions. Generator `42` is unchanged.
+- **From 23.9 to 24.0:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before, in both directions. Generator `42` is unchanged. Free roam looks different on purpose.
 - **From 23.8 to 23.9:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear. A story save goes on where it was; one that had reached the end of lesson 5.2 gets a call from Pascal. A save from 23.9 that is past that call doesn't load in 23.8. Generator `42` is unchanged.
 - **From 23.7 to 23.8:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear. A story save goes on where it was; one that had reached the end of lesson 5.1 gets a call from Pascal. A save from 23.8 that is past that call doesn't load in 23.7. Generator `42`: a controller stands on the floor of ANNEX's hall. Nothing else in the world has moved.
 - **From 23.6 to 23.7:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear. A story save goes on where it was; one that had reached the end of chapter 4 gets a call from Harold. A save from 23.7 that is past that call doesn't load in 23.6. Generator `41`: ANNEX's hall has an inside, and two lamps more stand there. Nothing else in the world has moved.

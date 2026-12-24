@@ -33,11 +33,14 @@ import { pedPose, heroPose, VS, WS, BONES, SLOTS, restJoints, boneJoints, boneMa
 import { buildLights, LL_MAX, LG_N } from './local-lights.js';
 import { lightToneOf } from './far-data.js';
 import { farTownData } from './far-data.js';
+import { lookOf, dressPage } from './look.js';
 import { packFarItems, countAtLeast } from './far-instances.js';
 import { TREE_SHAPES, TREE_SHADOW_PTS, TREE_SHADOW_RGBA, packTrees } from './tree-instances.js';
 
 // CARTRIDGE: the client half of the one being played; games: { games, normal }, all of them for the title, and the default's id
 export function start(CARTRIDGE, { games = [], normal = CARTRIDGE.id } = {}) {
+const LOOK = lookOf(CARTRIDGE.look);   // (v24.0) the city's colours and the page's styles: the engine's own, with what the cartridge changes
+dressPage(LOOK);
 
 const {
   clamp, smooth01, angleWrap, hash3, inRect, rgbaColor, shade, rngFactory,
@@ -253,12 +256,12 @@ function weatherTag() { const K = WEATHER_KINDS[wx.kind] || WEATHER_KINDS.clear;
 function environment() {
   const sun = -Math.cos(clockMinutes() / 1440 * Math.PI * 2);
   const day = smooth01((sun + .1) / .45), dusk = clamp(1 - Math.abs(sun + .03) / .28, 0, 1);
-  const top = mix3([10, 6, 34], [98, 154, 188], day);   // (v21.1 neon noir) a violet night
-  let hor = mix3([66, 20, 84], [200, 212, 200], day); hor = mix3(hor, [255, 84, 150], dusk * .6);
+  const K = LOOK.sky, n = 1 - day, top = mix3(K.night, K.day, day);
+  let hor = mix3(K.hazeNight, K.hazeDay, day); hor = mix3(hor, K.dusk, dusk * K.duskK);
   const L = .24 + .76 * day, m = clockMinutes(), el = Math.asin(clamp(sun, -1, 1)) * .72, az = (m - 360) / 720 * Math.PI;
   const sunDir = [Math.cos(az) * Math.cos(el), Math.sin(az) * Math.cos(el), Math.sin(el)];
   return { day, night: 1 - day, dusk, top, hor, sunDir, fog: hor, fogStart: 760, fogEnd: 8200 + 2200 * day,
-    light: [clamp(L + dusk * .1 - .06 * (1 - day), 0, 1), clamp(L + dusk * .0 - .03 * (1 - day), 0, 1), clamp(L - dusk * .02 + .1 * (1 - day), 0, 1)], ground: mix3([22, 22, 36], [80, 99, 79], day), starK: 1 - day };
+    light: [0, 1, 2].map(i => clamp(L + dusk * K.duskLight[i] + n * K.nightLight[i], 0, 1)), ground: mix3(K.groundNight, K.groundDay, day), starK: 1 - day };
 }
 // ===========================================================================
 // WEATHER — the shared weatherAt() timeline, applied to sky, light, fog,
@@ -608,7 +611,7 @@ const FAR_STYLE=[null,'brick',null,'shed',null,'house'];   // (v21.24) far style
 // (v21.26: lightToneOf lives in far-data.js, so the far worker can work out a town's glow from it)
 // Street lights by area (2.4 km squares): orange sodium, white LED or warm LED, with the odd
 // replacement that doesn't match its neighbours. Lot lamps are white. [tone, head colour]
-const LAMP_TYPES=[[9,'#ff9a3c'],[10,'#8cf0ff'],[11,'#ff73c8']],LAMP_RGB=LAMP_TYPES.map(t=>rgbaColor(t[1]));
+const LAMP_TYPES=LOOK.lamps.map((l,i)=>[9+i,l.head]),LAMP_RGB=LAMP_TYPES.map(t=>rgbaColor(t[1]));
 function lampType(hx,hy,lot){
   if(lot)return 1;
   const a=hash3(Math.floor(hx/2400),Math.floor(hy/2400),717),k=hash3(Math.round(hx),Math.round(hy),719);
@@ -1399,7 +1402,7 @@ function farWorkerUp(){
       farWorker.onerror=e=>{console.warn('[far] worker unavailable; distant towns use stand-ins.',e.message||'');farWorker=false;};
     }catch(e){console.warn('[far] worker unavailable; distant towns use stand-ins.',e);farWorker=false;}
   }
-  if(farWorker&&farSeeded!==farGen){farWorker.postMessage({t:'seed',gen:farGen,seed:W.worldSeed(),density:farDensity,game:CARTRIDGE.id});farSeeded=farGen;}
+  if(farWorker&&farSeeded!==farGen){farWorker.postMessage({t:'seed',gen:farGen,seed:W.worldSeed(),density:farDensity,game:CARTRIDGE.id,look:{windows:LOOK.windows,lamps:LOOK.lamps}});farSeeded=farGen;}
   return farWorker;
 }
 function farWant(list){
@@ -2002,7 +2005,7 @@ function buildingStyle(b){
 // stretch or squeeze a little so each wall holds a whole number, symmetrical from corner to corner,
 // instead of being cut off anywhere.
 const BAY1=BAY/4,baysOf=L=>Math.max(1,Math.round(L/BAY1)),bayFit=L=>16*baysOf(L)/Math.max(L,1);
-const UNIT_SIGNS=['#e0355f','#19c9e8','#ffb23e','#39d98a','#9b6bff','#ff6a3a','#19e0b4','#ff2bd6'],NEON_TONES=[8,5,1,7,6,1,7,8];   // (v21.1 neon noir) the fascia colours and the light tone each one casts at night
+const UNIT_SIGNS=LOOK.signs.paint;   // the fascia colours; the light tone each one casts at night is LOOK.signs.cast
 // ---- depth at the windows of the lowest floors (v21.14) ----------------------------------------------------
 // Near (within 1500) the lowest three floors of a wall (a tower's two) are cut round real openings where the
 // facade texture paints its windows: piers and strips of wall, four reveals, the window set back with the
@@ -2276,7 +2279,7 @@ function shopfront(b,c,night,x0,y0,ux,uy,wl,nx,ny,mul,si){
     fp([P(da-dw/2+1.5,1.5,dz+10),P(da+dw/2-1.5,1.5,dz+10),P(da+dw/2-1.5,1.5,dz+10.8),P(da-dw/2+1.5,1.5,dz+10.8)],'#b9bcbd',mul,2);   // push bar
     // fascia with the name, picked from the sign rows; the letters light at night
     fp([P(a0,.6,base+24),P(a1,.6,base+24),P(a1,.6,base+24.6),P(a0,.6,base+24.6)],FASCIA_TRIM,mul,1.4);
-    emitLevel=night?(open?250:110):0;if(night)toneLevel=NEON_TONES[UNIT_SIGNS.indexOf(scol)]<<3;
+    emitLevel=night?LOOK.signs.lit[open?0:1]:0;if(night)toneLevel=LOOK.signs.cast[UNIT_SIGNS.indexOf(scol)]<<3;
     worldPolyT([{...P(a0+1.5,.9,base+24.6),u:uw-3,v:0},{...P(a1-1.5,.9,base+24.6),u:0,v:0},{...P(a1-1.5,.9,base+28.4),u:0,v:3.8},{...P(a0+1.5,.9,base+28.4),u:uw-3,v:3.8}],scol,mul,T.signText,1.5,64/(uw-3),4/3.8,0,row*4,1);
     emitLevel=0;toneLevel=0;
     if(!camFree)shopExtras(b,c,night,P,a0,a1,uw,da,row,scol,ux,uy,nx,ny,mul,hu,open);
@@ -2977,7 +2980,7 @@ function loadModels(){
         const data=modelTextures(type,readModel(buf,{scale:e.length?sp.length/(e.length*10):1}));
         for(const n of data.notes)MODEL_NOTES.push(type+': '+n);
         MODELS[type]={data,cabin:e.cabin||null,gpu:GLR&&!gfxLost?GLR.modelCreate(data):null,mid:null,far:null};
-        // (v21.9) the same body at lower detail for distant vehicles, and (v23.10) between the two where the index
+        // (v21.9) the same body at lower detail for distant vehicles, and (v24.1) between the two where the index
         // names one; without them the full model is drawn at every distance
         const lesser=(level,from)=>!(e[level]&&e[level].file)?null:fetch('/models/'+e[level].file).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.arrayBuffer();}).then(fb=>{
           const fd=modelTextures(type,readModel(fb,{scale:e.length?sp.length/(e.length*10):1}));
@@ -3106,7 +3109,7 @@ function drawVehicleBody(v,night,c,near){
     const P=PROFILES[v.type],cab0=cabinOf(v.type),reach=v.dormant&&!v.occupied&&v!==currentVehicle?320:600,close=!!cab0&&(v.x-c.x)**2+(v.y-c.y)**2<reach*reach;
     // beyond its file's distance, and never while the cabin is drawn inside it, the far model (index.json: far)
     const FM=MD.far,useFar=farModels&&!close&&FM&&FM.gpu&&(v.x-c.x)**2+(v.y-c.y)**2>FM.from*FM.from;
-    // (v23.10) the middle model has the door and the see-through glass, so it may stand round the cabin; the vehicle
+    // (v24.1) the middle model has the door and the see-through glass, so it may stand round the cabin; the vehicle
     // you drive keeps the full one, so it can't change as the camera swings
     const MM=MD.mid,useMid=midModels&&!useFar&&v!==currentVehicle&&MM&&MM.gpu&&(v.x-c.x)**2+(v.y-c.y)**2>MM.from*MM.from;
     drawVehicleModel(v,F,night,useFar?FM:useMid?MM:MD,close,close&&cab0.door?(doorHold||doorAngleOf(v)):0);
@@ -4038,7 +4041,7 @@ function headlightPool(v,night){
 // about 80 m light walls, cars and people (see local-lights.js and the shader). __pm.localLights false: off.
 let localLightsOn=true,lightGridDbg=0;   // lightGrid: 1 each cell's count of lights, 2 the light alone
 const PROP_R=1200,POOL_R=3000,LL_FADE=[1000,1200],LL_R=1250,LL_OUT={ll:new Float32Array(LL_MAX*12),grid:new Uint8Array(LG_N*LG_N*4)},LL_LIST=[];   // (v21.27: out to 120 m, from 80)
-const LAMP_LIGHT=[[1,.6,.24],[.55,.94,1],[1,.45,.78]],HEAD_LIGHT=[1,.95,.84],BAR_LIGHT=[1,.62,.14],ROOM_LIGHT=[1,.92,.8];
+const LAMP_LIGHT=LOOK.lamps.map(l=>l.light),HEAD_LIGHT=[1,.95,.84],BAR_LIGHT=[1,.62,.14],ROOM_LIGHT=[1,.92,.8];
 const LL={lamp:{k:8,reach:200,fall:40,cos:Math.cos(1.15)},head:{k:11,reach:380,fall:120,cos:Math.cos(.44)},bar:{k:.9,reach:140,fall:40},room:{k:1.5,base:.62,cos:Math.cos(1.35)}};
 function gatherLights(c,night){
   const out=LL_LIST;out.length=0;const d2=(x,y)=>(x-c.x)**2+(y-c.y)**2,R2=(LL_R+LL.head.reach)**2;
@@ -4213,7 +4216,7 @@ function onClientUnit(kind,u){
   visUnit(kind,u);   // the spatial index (visible) takes the unit's items in or out
   treeUnit(kind,u);bldUnit(kind,u);propUnit(kind,u);
   if(kind==='load'){
-    if(u.S&&!FAR_REC.has(u.key))keepFarRecord(farRecord(farTownData(W,u),performance.now()));
+    if(u.S&&!FAR_REC.has(u.key))keepFarRecord(farRecord(farTownData(W,u,LOOK),performance.now()));
     addStreetDetail(u);addLitterFor(u);addAmbientFor(u);
   }else{
     removeStreetDetail(u);removeLitterFor(u);removeAmbientFor(u);
@@ -5385,10 +5388,10 @@ function drawSky(c){
 // the land's edge never cuts it off: far away it rises off the horizon, close by it wraps the town.
 // Bigger towns glow brighter and wider; overcast skies throw back more light, fog and rain
 // smother it at range. Inside a town the haze is all round you.
-const GLOW_R=140000,GLOW_RGB=[176,64,210],GLOW_KIND={city:1,town:.55,village:.22,airfield:.38};
+const GLOW_R=140000,GLOW_RGB=LOOK.glow,GLOW_KIND={city:1,town:.55,village:.22,airfield:.38};
 let glowList=[],glowAt=null,glowMs=0,glowAskAt=0,glowT=0;
 // (v21.26) each town's glow is the colour of its large buildings' lights (glowColour in far-data.js), worked out by
-// the far worker, kept by the town's key (GLOW_COL, by farReset); a town's glow starts as the old purple and moves to its own over seconds
+// the far worker, kept by the town's key (GLOW_COL, by farReset); a town's glow starts as the look's own and moves to its own over seconds
 function glowTint(G,dt){
   const want=GLOW_COL.get(G.key)||GLOW_RGB;if(!G.col)G.col=want.slice();
   const k=1-Math.exp(-dt*.8);for(let i=0;i<3;i++)G.col[i]+=(want[i]-G.col[i])*k;
@@ -5737,9 +5740,9 @@ let gfxLost = false;
 let GLR = null, glScale = 1, scaleLock = false;   // scaleLock: __pm.scaleLock, holds the render scale for comparisons
 function setupRenderer() {
   GLR = null;
-  try { GLR = createGLBackend(Object.values(T)); } catch (e) { console.warn('WebGL2 renderer unavailable', e); GLR = null; }
+  try { GLR = createGLBackend(Object.values(T), LOOK); } catch (e) { console.warn('WebGL2 renderer unavailable', e); GLR = null; }
   if (!GLR) {   // (v21.3) there is no software fallback any more
-    document.body.innerHTML = '<div style="position:fixed;inset:0;display:grid;place-items:center;background:#05060f;color:#19f3ff;font:14px/1.6 ui-monospace,monospace;text-align:center;padding:24px"><div><b style="letter-spacing:.2em">GRID OFFLINE // WEBGL2 REQUIRED</b><br><br>Port Meridian needs a browser with WebGL2 and hardware acceleration enabled.<br>Try a current Chrome, Edge, Firefox or Safari.</div></div>';
+    document.body.innerHTML = '<div style="position:fixed;inset:0;display:grid;place-items:center;background:#0a111a;color:#dff1f5;font:14px/1.6 system-ui,sans-serif;text-align:center;padding:24px"><div><b style="letter-spacing:.2em">GRID OFFLINE // WEBGL2 REQUIRED</b><br><br>Port Meridian needs a browser with WebGL2 and hardware acceleration enabled.<br>Try a current Chrome, Edge, Firefox or Safari.</div></div>';
     throw new Error('WebGL2 is required');
   }
   GLR.setFacadeLayers(T.facadeBrick.glIndex, T.facadeTower.glIndex, T.facadeIndustrial.glIndex, T.facadeHouse.glIndex, [T.facadeBrickPlain.glIndex, T.facadeIndustrialPlain.glIndex, T.facadeHousePlain.glIndex]);

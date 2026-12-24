@@ -19,13 +19,31 @@ There is a small one to copy in `docs/example-cartridge`: a dispatcher by your c
 | `index.js` | The rules. They run in the simulation, 30 times a second, and may not know the page, the time of day outside, or chance: the same seed must always give the same game. Numbers by chance come from `engine.random()`. |
 | `client.js` | How it looks, what it says and which keys it takes. It is what `load` brings, and it brings the rules with it. |
 
-`client.js` exports `{ id, name, api: 1, sim, create, title, saves, start }`:
+`client.js` exports `{ id, name, api: 1, sim, create, title, saves, start, look }`:
 
 - `sim`: the rules, `{ id, name, api, createSim(engine, saved, onSave), world }`. Leave `createSim` out for a game with no rules.
 - `create(game)`: the page's half (below).
 - `title`: words for the title screen: `introKicker`, `introText`, `introFeatures`.
 - `saves`: `{ read(seed, saved) → { ok, done, … }, where(info), named(info) }`: can this build carry a save on, how far on is it, and the words under CONTINUE. The keys in the browser are `pm.cart.<id>.…`; each game has its own money and garage.
 - `start`: `{ cash }`, what you have the first time.
+- `look`: the city's colours and the page's styles (below). Without it your game wears the engine's own look, a plain gritty city.
+
+## The look
+
+`look` is plain data, and only what you change: everything left out stays the engine's. `apps/client/src/look.js` has every value, with what it colours. A name it doesn't know, or the wrong number of colours, stops the game with a message.
+
+| Part | What it colours |
+| --- | --- |
+| `sky` | overhead and at the horizon, by day, night and dusk; what is added to the light at dusk and at night; the bare ground |
+| `windows` | `tones`, nine colours of window light; `mixed`, how many windows in flats and houses have their own |
+| `lamps` | three kinds of street lamp: `head`, the lamp, and `light`, what it throws |
+| `signs` | eight shop signs: `paint`, the tone each casts at night, and how brightly |
+| `glow` | the haze over a far town, until its own colour is known |
+| `page` | `title`, `themeColor`, and `css`, added after the page's own styles |
+
+The page's two accents are `--cyan` and `--mag`, with `--cyan-rgb` and `--mag-rgb` for see-through ones, and `--mono` is the panels' type. Change them in your `css` and the HUD and the kits' panels follow. Use them in your own styles, and `accent('cyan')` from `#kits/mount` on a canvas. `cartridges/blackout/look.js` is a whole look.
+
+A look can't change shapes, textures or the world itself.
 
 **Who may import whom:** a cartridge may use the engine (`#engine/world`, `#engine/physics`…) and the kits (`#kits/talk`…). A kit may use the engine. Nothing may use a cartridge.
 
