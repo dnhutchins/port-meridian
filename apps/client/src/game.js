@@ -2846,11 +2846,30 @@ function drawPlane(v,night){
   }
   if(planeHeight(v)<25)for(const[lx,ly]of[[25,0],[-2,-12],[-2,12]]){localBox(F,lx,ly,1.2,1.2,2,5,'#4a5054');localBox(F,lx,ly,4,1.8,0,3.2,'#181c1e');}
 }
-// The helicopter you can fly: the police helicopter's airframe in civilian paint, rotor turning
+// The helicopter you can fly, or a cartridge's own (v24.2), in its vehicle's paint, rotor turning
 // while it's running.
 function drawCivHeli(v,night){
   const run=v===currentVehicle||v.pilotless||(v.throttle||0)>0||planeHeight(v)>2||Math.abs(v.speed)>2;
-  drawHeli({x:v.x,y:v.y,z:groundZ(v.x,v.y)+(v.alt||0),a:v.a,pitch:v.pitch||0,roll:v.roll||0,rot:run?elapsed*31:(v.id%7)*.45,seen:false},night,rgbaColor(dentCol(v)),'#e8ecef',false);
+  drawHeli({x:v.x,y:v.y,z:groundZ(v.x,v.y)+(v.alt||0),a:v.a,pitch:v.pitch||0,roll:v.roll||0,rot:run?elapsed*31:(v.id%7)*.45,seen:!!v.spot&&v.spot.on},night,rgbaColor(dentCol(v)),'#e8ecef',!!v.spot);
+  if(v.mark){   // (v24.2) a cartridge's word along the tail boom
+    const F=vehicleFrame(v,groundZ(v.x,v.y)+(v.alt||0)),f=F.f;
+    for(const s of[-1,1]){if(s*F.cly<0)continue;const q=F.at(-31,s*3.7,19);drawText(v.mark,q.x,q.y,q.z,[f[0]*s,f[1]*s,f[2]*s],F.u,3.4,'#e8ecef',0,1.2);}
+  }
+}
+// (v24.2) A helicopter's searchlight (v.spot: { x, y, z, on }, where it falls): a cone of light from the nose, and the pool
+// it makes. Near the camera the pool is also a real light (gatherLights).
+const SPOT_LIGHT=[1,.97,.86],SPOT_WIDE=52;
+const noseOf=v=>({x:v.x+Math.cos(v.a)*24,y:v.y+Math.sin(v.a)*24,z:groundZ(v.x,v.y)+(v.alt||0)+4});
+function drawSearchlight(v){
+  const s=v.spot,A=noseOf(v),n=env.night,lit=clamp(.35+n,.35,1.2),em=clamp(n*1.2,0,1),ring=[],N=16;
+  for(let k=0;k<N;k++){const a=k/N*Math.PI*2;ring.push({x:s.x+Math.cos(a)*SPOT_WIDE,y:s.y+Math.sin(a)*SPOT_WIDE});}
+  if(s.z<groundZ(s.x,s.y)+60){   // (not under someone it holds in the air)
+    emitLevel=Math.round(22*em);groundPoly(ring,.7,`rgba(255,250,228,${(.02+.035*lit).toFixed(3)})`,1.8);
+    groundPoly(ring.map(p=>({x:s.x+(p.x-s.x)*.6,y:s.y+(p.y-s.y)*.6})),.8,`rgba(255,252,236,${(.015+.03*lit).toFixed(3)})`,2);
+  }
+  emitLevel=Math.round(20*em);const col=`rgba(255,248,222,${(.012+.013*lit*(1+wx.fog*1.5+wx.rain)).toFixed(3)})`;
+  for(let k=0;k<N;k++){const p=ring[k],q=ring[(k+1)%N];fp([A,{x:p.x,y:p.y,z:s.z+1},{x:q.x,y:q.y,z:s.z+1}],col);}
+  emitLevel=0;
 }
 // Business jet: 15 m long, 13.5 m swept wing, two engines on the tail, T-tail.
 function drawJet(v,night){
@@ -2980,7 +2999,7 @@ function loadModels(){
         const data=modelTextures(type,readModel(buf,{scale:e.length?sp.length/(e.length*10):1}));
         for(const n of data.notes)MODEL_NOTES.push(type+': '+n);
         MODELS[type]={data,cabin:e.cabin||null,gpu:GLR&&!gfxLost?GLR.modelCreate(data):null,mid:null,far:null};
-        // (v21.9) the same body at lower detail for distant vehicles, and (v24.2) between the two where the index
+        // (v21.9) the same body at lower detail for distant vehicles, and (v24.3) between the two where the index
         // names one; without them the full model is drawn at every distance
         const lesser=(level,from)=>!(e[level]&&e[level].file)?null:fetch('/models/'+e[level].file).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.arrayBuffer();}).then(fb=>{
           const fd=modelTextures(type,readModel(fb,{scale:e.length?sp.length/(e.length*10):1}));
@@ -3128,7 +3147,7 @@ function drawVehicleBody(v,night,c,near){
     const P=PROFILES[v.type],cab0=cabinOf(v.type),reach=v.dormant&&!v.occupied&&v!==currentVehicle?320:600,close=!!cab0&&(v.x-c.x)**2+(v.y-c.y)**2<reach*reach;
     // beyond its file's distance, and never while the cabin is drawn inside it, the far model (index.json: far)
     const FM=MD.far,useFar=farModels&&!close&&FM&&FM.gpu&&(v.x-c.x)**2+(v.y-c.y)**2>FM.from*FM.from;
-    // (v24.2) the middle model has the door and the see-through glass, so it may stand round the cabin; the vehicle
+    // (v24.3) the middle model has the door and the see-through glass, so it may stand round the cabin; the vehicle
     // you drive keeps the full one, so it can't change as the camera swings
     const MM=MD.mid,useMid=midModels&&!useFar&&v!==currentVehicle&&MM&&MM.gpu&&(v.x-c.x)**2+(v.y-c.y)**2>MM.from*MM.from;
     drawVehicleModel(v,F,night,useFar?FM:useMid?MM:MD,close,close&&cab0.door?(doorHold||doorAngleOf(v)):0);
@@ -4061,7 +4080,7 @@ function headlightPool(v,night){
 let localLightsOn=true,lightGridDbg=0;   // lightGrid: 1 each cell's count of lights, 2 the light alone
 const PROP_R=1200,POOL_R=3000,LL_FADE=[1000,1200],LL_R=1250,LL_OUT={ll:new Float32Array(LL_MAX*12),grid:new Uint8Array(LG_N*LG_N*4)},LL_LIST=[];   // (v21.27: out to 120 m, from 80)
 const LAMP_LIGHT=LOOK.lamps.map(l=>l.light),HEAD_LIGHT=[1,.95,.84],BAR_LIGHT=[1,.62,.14],SIREN_LIGHT=[[.16,.34,1],[1,.13,.1]],ROOM_LIGHT=[1,.92,.8];
-const LL={lamp:{k:8,reach:200,fall:40,cos:Math.cos(1.15)},head:{k:11,reach:380,fall:120,cos:Math.cos(.44)},bar:{k:.9,reach:140,fall:40},siren:{k:1.6,reach:220,fall:60},room:{k:1.5,base:.62,cos:Math.cos(1.35)}};
+const LL={spot:{k:5,reach:260,fall:90,back:130},lamp:{k:8,reach:200,fall:40,cos:Math.cos(1.15)},head:{k:11,reach:380,fall:120,cos:Math.cos(.44)},bar:{k:.9,reach:140,fall:40},siren:{k:1.6,reach:220,fall:60},room:{k:1.5,base:.62,cos:Math.cos(1.35)}};
 function gatherLights(c,night){
   const out=LL_LIST;out.length=0;const d2=(x,y)=>(x-c.x)**2+(y-c.y)**2,R2=(LL_R+LL.head.reach)**2;
   if(gridK>.05){const vl=visible('lamps',lamps,LL_R+LL.lamp.reach,posXY),S=LL.lamp,k=S.k*night*gridK;
@@ -4069,6 +4088,10 @@ function gatherLights(c,night){
       const C=LAMP_LIGHT[lampTypeOf(l)];out.push({x,y,z:terrainHeight(l.x,l.y)+4+57,reach:S.reach,fall:S.fall,r:C[0]*k,g:C[1]*k,b:C[2]*k,cone:{dx:l.dx*.26,dy:l.dy*.26,dz:-.966,cos:S.cos}});}}   // a lamp's head faces down, leaning out over the street
   const flash=Math.sin(elapsed*11)>0;
   for(const v of vehicles){
+    if(v.spot&&!v.hidden&&d2(v.spot.x,v.spot.y)<R2){   // (v24.2) the light is up in the beam, just above where it falls: one that reached down from the helicopter would take a street lamp's place in every cell
+      const S=LL.spot,s=v.spot,A=noseOf(v),dx=s.x-A.x,dy=s.y-A.y,dz=s.z-A.z,D=Math.hypot(dx,dy,dz)||1,b=Math.min(S.back,D),k=S.k*night;
+      out.push({x:s.x-dx/D*b,y:s.y-dy/D*b,z:s.z-dz/D*b,reach:S.reach,fall:S.fall,r:SPOT_LIGHT[0]*k,g:SPOT_LIGHT[1]*k,b:SPOT_LIGHT[2]*k,cone:{dx:dx/D,dy:dy/D,dz:dz/D,cos:Math.cos(Math.atan(SPOT_WIDE*1.15/S.back))}});
+    }
     if(v.hidden||isAir(v.type)||d2(v.x,v.y)>R2)continue;
     const sp=TYPES[v.type],ca=Math.cos(v.a),sa=Math.sin(v.a),z=vehicleFloorZ(v);
     if(lampsOn(v)){const S=LL.head,k=S.k*night,f=sp.length/2+1,[pair,up]=HEADLAMPS[v.type]||[sp.width*.3,7];   // (v23.4) one light with two lamps
@@ -5261,6 +5284,7 @@ function drawTranslucent(c) {
   drawPlumes(c, env.night > .3, STACKS_DRAWN); drawPlumes(c, env.night > .3, FAR_STACKS);
   drawParticles(c);
   for (const f of deferredTrans) f();
+  for (const v of vehicles) if (v.spot && !v.hidden && dist2(v.spot.x, v.spot.y) < 4000 * 4000 && (inFrustum(v.spot.x, v.spot.y, 80) || inFrustum(v.x, v.y, 80))) drawSearchlight(v);
   const T = objectiveTarget();
   if (T && !T.noBeam && dist2(T.x, T.y) < DRAW_FAR * DRAW_FAR) beam(T.x, T.y, T.beam, 420);
 }
@@ -6481,7 +6505,7 @@ function pressKey(code, repeat = false, raw = code) {
     case 'KeyM': toggleMute(); break;
     case 'KeyF': toggleFullscreen(); break;
     case 'KeyV': setCameraMode(); break;
-    case 'KeyH': if (currentVehicle && !isAir(currentVehicle.type)) { sfx.honk(); sendAction({ t: 'horn' }); } break;
+    case 'KeyH': if (currentVehicle && !isAir(currentVehicle.type)) { if (!currentVehicle.bar) sfx.honk(); sendAction({ t: 'horn' }); } break;
     case 'F3': if (!repeat) perfShow = !perfShow; break;
     case 'KeyG': highQuality = !highQuality; GROUND.restyle(); toast(highQuality ? 'Ground textures on.' : 'Ground textures off — faster on slow machines.'); break;
     case 'KeyC': sendAction({ t: 'tow' }); break;

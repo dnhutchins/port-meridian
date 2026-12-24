@@ -410,6 +410,7 @@ export function createSim(opts = {}) {
   }
   function horn(id) {
     const P = players.get(id); if (!P || !P.vehicle || W.AIR.has(P.vehicle.type)) return;
+    if (cart.horn?.(P, P.vehicle)) return;   // (v24.2) this car's horn is something else
     scarePeds(P.vehicle, 220);
     emit({ near: { x: P.vehicle.x, y: P.vehicle.y, r: 900 }, except: null }, { t: 'fx', k: 'horn', x: P.vehicle.x, y: P.vehicle.y });
   }

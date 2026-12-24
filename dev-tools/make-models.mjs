@@ -2,7 +2,7 @@
 //   node dev-tools/make-models.mjs            writes apps/client/public/models/*.glb and index.json
 // Each lofted vehicle is written twice: <type>.glb, and <type>-far.glb, the same body at lower detail for
 // vehicles beyond FAR_FROM metres (index.json: far). See docs/RENDERER-DESIGN.md, step 4, 'Distant vehicles'.
-// The coupe has three (v24.2: <type>-mid.glb from MID_FROM metres), from its own builder, coupe.mjs.
+// The coupe has three (v24.3: <type>-mid.glb from MID_FROM metres), from its own builder, coupe.mjs.
 // The models are made by code so they can be regenerated and improved here; the game only ever reads the
 // files (apps/client/src/gltf.js), so a hand-made .glb with the same node and material names drops in.
 //
@@ -39,8 +39,8 @@ const MATERIALS = {
   boom: { c: hex('#c9a23a'), m: 0, r: .55 }, rail: { c: hex('#9aa3a6'), m: .7, r: .4 },
   liner: { c: hex('#26292b'), m: 0, r: .9, tex: 'liner' }, mirror: { c: hex('#9fb3bd'), m: 1, r: .05 },   // (v21.11) the pickup's bed; mirror glass (shiny, not see-through)
   beacon_l: { c: hex('#7a5410'), m: 0, r: .3 }, beacon_r: { c: hex('#7a5410'), m: 0, r: .3 },
-  carbon: { c: hex('#15181a'), m: 0, r: .4 }, lens_dark: { c: hex('#0b0d0f'), m: 0, r: .1 }, reflector: { c: hex('#dfe5e8'), m: 1, r: .1 },   // (v24.2) the coupe's
-  lamp_amber: { c: hex('#ffa22e'), m: 0, r: .2 }, lamp_house: { c: hex('#aab4b8'), m: 1, r: .2 }, lamp_clear: { c: hex('#c9cfd0'), m: 0, r: .2 },   // (v24.3) indicators, the bright back of a headlamp, a reversing lamp
+  carbon: { c: hex('#15181a'), m: 0, r: .4 }, lens_dark: { c: hex('#0b0d0f'), m: 0, r: .1 }, reflector: { c: hex('#dfe5e8'), m: 1, r: .1 },   // (v24.3) the coupe's
+  lamp_amber: { c: hex('#ffa22e'), m: 0, r: .2 }, lamp_house: { c: hex('#aab4b8'), m: 1, r: .2 }, lamp_clear: { c: hex('#c9cfd0'), m: 0, r: .2 },   // (v24.4) indicators, the bright back of a headlamp, a reversing lamp
   rotor: { c: hex('#80868a'), m: 1, r: .4 }, rim_dark: { c: hex('#23272a'), m: 1, r: .4 },
   well: { c: hex('#101315'), m: 0, r: 1 }, disc: { c: hex('#3a3f43'), m: .6, r: .5 },
   shade: { c: [1, 1, 1], m: .35, r: .5 }   // paint, darker: the arches and shut lines take the vehicle's colour times this part's own
@@ -599,7 +599,7 @@ function towTruck(far) {
 function vehicle(type, level = 'close') {
   const far = level === 'far';
   if (type === 'sport') { const sp = specOf({ type }); return coupe({ Part, norm, profile: PROFILES.sport, L: sp.length, W: sp.width, level }); }
-  if (everyday[type]) {   // (v24.3) the compact, the pickup and the van
+  if (everyday[type]) {   // (v24.4) the compact, the pickup and the van
     const sp = specOf({ type }), P = PROFILES[type], L = sp.length, cab0 = Math.min(...P.pts.filter((p, i) => i < P.pts.length - 1 && Math.max(p[1], P.pts[i + 1][1]) > P.belt + .01).map(p => p[0] * L));
     return everyday[type]({ Part, norm, profile: P, L, W: sp.width, door: doorSpan(type, P, L, cab0), level });
   }
@@ -626,7 +626,7 @@ const lin = c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
 // how the game draws a material (gltf.js): what is drawn alike is written side by side, so it can go in one draw
 const kindOf = m => KINDS[m] || (MATERIALS[m].a !== undefined ? 'glass' : MATERIALS[m].m > .9 ? 'metal' : MATERIALS[m].tex ? 'z-' + MATERIALS[m].tex : 'plain');
 // far: the far model's file, written without texture coordinates or material names (at 40 m a rib is under a pixel).
-// (v24.2) Positions are written as 16-bit and normals as 8-bit numbers (KHR_mesh_quantization), half the size of
+// (v24.3) Positions are written as 16-bit and normals as 8-bit numbers (KHR_mesh_quantization), half the size of
 // floats: a part's largest reach over 32,767 is under 0.4 mm on a bus, and the game keeps normals in 8 bits anyway.
 function glb(parts, name, level = 'close') {
   const far = level === 'far';
@@ -680,7 +680,7 @@ function glb(parts, name, level = 'close') {
 
 export const MODEL_TYPES = ['compact', 'sport', 'pickup', 'van', 'bus', 'truck', 'tow'];
 export const FAR_FROM = 40;   // metres: where the far model takes over (a car is then about 150 px long at 1600×900)
-// (v24.2) the types with a middle model, and where it takes over: in reach of the camera one has up to 30,000
+// (v24.3) the types with a middle model, and where it takes over: in reach of the camera one has up to 30,000
 // triangles, which a car park full of them can't all have. Beyond this a lamp's bowl is a few pixels.
 export const MID_TYPES = ['compact', 'sport', 'pickup', 'van'], MID_FROM = 12;
 export function buildModel(type, level = 'close') { return glb(vehicle(type, level), type, level); }

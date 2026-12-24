@@ -1,6 +1,6 @@
 # Vehicles: a new set of detailed models
 
-Status: **release 1, the coupe, agreed 2026-12-23 and built in v24.2 ("As built" at the end). Releases 2 to 5 are proposed, and wait for the owner's judgment of the coupe.** The measurements below were made against v23.6. Each release takes the next free version number when it is built.
+Status: **releases 1 (the coupe, v24.3) and 2 (the compact, the pickup and the van, v24.4) are built; see "As built" at the end. The owner judged the coupe on 2026-12-24 and asked for the rest. Release 3, the bus and the trucks, is next.** Releases 4 and 5 are proposed. The measurements below were made against v23.6.
 
 ## The look (the owner, 2026-12-23)
 
@@ -75,7 +75,7 @@ Aircraft are drawn by separate code and are not included.
 - `camera-shots.mjs`: nothing but vehicles changes.
 - On the owner's machines, F3 at the starting car park before and after: the Intel HD 4600 and the RTX 3080 Ti.
 
-## As built: v24.2, the coupe
+## As built: v24.3, the coupe
 
 - `dev-tools/shell.mjs` is the builder (shells, cuts, outlines, baked shade); `dev-tools/coupe.mjs` is the car. `coupe({ level })` samples one description at three finenesses (`LEVELS`).
 
@@ -93,3 +93,17 @@ Aircraft are drawn by separate code and are not included.
 - **Compact files** for all seven vehicles: positions in 16 bits, normals in 8 (`KHR_mesh_quantization`), nearly a third off the other six.
 - **Fewer draws.** Primitives drawn alike are written side by side and drawn as one: 22 for the coupe (30 before), 17 for the compact (30 before).
 - **Not done:** the close model isn't used for the shadow pass at lower detail, and close files aren't loaded later than the rest.
+
+## As built: v24.4, the compact, the pickup and the van
+
+| | Starting point | Close | Middle | Far |
+| --- | --- | --- | --- | --- |
+| Compact | a 1990s Japanese economy saloon | 23,885 (223 KB as served) | 8,732 (87 KB) | 1,541 (17 KB) |
+| Pickup | a 1990s American full-size, extended cab | 24,795 (227 KB) | 9,996 (93 KB) | 1,858 (19 KB) |
+| Van | a 1990s American panel van | 27,739 (242 KB) | 9,235 (89 KB) | 1,796 (18 KB) |
+
+- **`dev-tools/fittings.mjs`** is what the vehicles share: a skin laid from a list of outlines, lamps, bars, mirrors, wheels, wheel openings and the shade. The coupe uses it too.
+- **The van is one shell.** Its outline draws back with height, over the bonnet and up the windscreen, so the sides run unbroken from sill to gutter. The panels are pressed into the surface itself, not cut into it. A bus or a truck's cab can be made the same way.
+- **Thinning.** Each level is cut from the fine grid, then corners are merged where the surface is flat enough that it can't be seen, never across an edge between materials or a crease. The middle and far levels are the same body thinned harder.
+- **The shade was wrong** in v24.3 wherever window trim was left out of it. Fixed for all four.
+- **Moved to fit:** the pickup's and the van's seats, and the foot of the van's windscreen (`PROFILES`), and the headlamps (`HEADLAMPS`).

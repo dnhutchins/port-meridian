@@ -7,7 +7,7 @@
 // A node whose name starts with "wheel" or "door" keeps its own origin (the game turns it there); every other node
 // is baked into the model's frame. What a primitive is for comes from its material's name (KINDS), else from
 // its values: see-through is glass, fully metallic is metal.
-// Read (v24.2): positions and normals as whole numbers (KHR_mesh_quantization), sized by their node's scale.
+// Read (v24.3): positions and normals as whole numbers (KHR_mesh_quantization), sized by their node's scale.
 // Read: meshes (POSITION, NORMAL, COLOR_0, TEXCOORD_0, indices), the node tree, materials' base colour, alpha
 // and emissive colour, and (v21.10) the name of one of the game's own materials in a material's extras
 // ({ "pmTexture": "metal" }: texture is that name; TEXCOORD_0 is in tiles, 1 = one 256-texel tile). The game
@@ -58,7 +58,7 @@ export function parseGlb(buffer) {
   return { json, bin };
 }
 
-// (v24.2) what the game draws of a part: its primitives, with neighbours that are drawn alike joined into one. The
+// (v24.3) what the game draws of a part: its primitives, with neighbours that are drawn alike joined into one. The
 // base colours are in the vertices, so two plain materials differ in nothing the renderer is told. A light bar's two
 // halves flash in turn, and a textured primitive has its own material: those stay apart.
 export function drawsOf(prims) {

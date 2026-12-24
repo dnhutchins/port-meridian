@@ -122,6 +122,8 @@ try {
   await ev(page, () => { const P = __pm.sim.players.values().next().value; __pm.sim.police.report(P, 130, 'Smoke', { alarm: true }); });
   let law = 0; for (let i = 0; i < 12 && !law; i++) { await steps(page, 15); law = await ev(page, () => __pm.W.vehicles.filter(v => v.bar === 'on').length); }
   ok('a crime brings stars and police', law > 0 && await ev(page, () => document.querySelectorAll('.stars.show').length === 1 && __pm.status.police.level === 3), String(law));
+  await ev(page, () => { const P = __pm.sim.players.values().next().value; __pm.sim.police.report(P, 200, 'Smoke', { alarm: true }); }); await steps(page, 15);
+  ok('five stars bring the helicopter, and its searchlight is drawn', await ev(page, () => { const v = __pm.sim.police.air.v; if (!v) return false; const P = __pm.sim.players.values().next().value; Object.assign(v.spot, { x: P.x + 60, y: P.y }); __pm.step(1 / 30); return __pm.W.vehicles.includes(v) && __pm.status.police.level === 5; }));
   ok('no page errors anywhere', pageErrors === 0, String(pageErrors));
   await ctx.close();
 } catch (e) {

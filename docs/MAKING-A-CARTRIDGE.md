@@ -68,6 +68,7 @@ Every one is optional. `P` is the player: `x`, `y`, `a`, `cash`, `vehicle`, `ins
 | `yields(v)` | true: this car moves over to the kerb and slows down, as for a siren |
 | `mayEnter(P, b)` | why building `b`'s doors are shut to this player, or null |
 | `took(P, v, jacked)` | the player got into vehicle `v`; `jacked`: somebody was driving it |
+| `horn(P, v)` | the player pressed the horn of `v`. true: it was something else (a siren) |
 | `hitPed(P, p)` | the player ran into a pedestrian |
 | `crashed(a, b, speed, by)` | two vehicles met hard; `by` is the one that was driving into the other. May return how much of the blow counts as damage: 0 to 1 |
 | `doorText(P, b, I)` | what is said on going into a building, or null |
@@ -77,7 +78,7 @@ Every one is optional. `P` is the player: `x`, `y`, `a`, `cash`, `vehicle`, `ins
 
 `engine` is `{ players, emit, broadcast, toast(P, text), chime(P, good), notice(text), hop(P), posOf, hooksFor, processPlayer, leaveBuilding, random, elapsed, spawnVehicle, dropVehicle, drive, scarePeds, roadSpotNear, farFromPlayers, cancelTow }`. Call `hop(P)` after moving a player far, and set `P.dirty = true` after changing their cash.
 
-**A car with a driver of yours** (v24.1): `spawnVehicle(type, x, y, a, colour, { transient: true })`, set `v.driver` to a name of your own and `v.occupied = true`, and each tick `drive(v, { f, s, hb }, dt)`: gas and brake, steering, handbrake, through the same physics as the player's. Set `v.driver = null` to leave it standing, or `dropVehicle(v)`. What it wears: `v.bar` (`'off'` or `'on'`: a light bar, red and blue), `v.mark` (a word along its sides) and `v.crew` (`{ shirt }`: the driver's clothes).
+**A car with a driver of yours** (v24.1): `spawnVehicle(type, x, y, a, colour, { transient: true })`, set `v.driver` to a name of your own and `v.occupied = true`, and each tick `drive(v, { f, s, hb }, dt)`: gas and brake, steering, handbrake, through the same physics as the player's. Set `v.driver = null` to leave it standing, or `dropVehicle(v)`. What it wears: `v.bar` (`'off'` or `'on'`: a light bar, red and blue), `v.mark` (a word along its sides) and `v.crew` (`{ shirt }`: the driver's clothes). An aircraft of yours isn't for `drive`: move it yourself (`x`, `y`, `a`, `alt` over the ground, `pitch`, `roll`, `throttle: 1` for its rotor). `v.spot` (`{ x, y, z, on }`) is where a helicopter's searchlight falls (v24.2).
 
 ## The world: `sim.world`
 
@@ -132,7 +133,7 @@ Rules, screens and controls with no content. Use any, or none. Each file's heade
 | Conversations | `#kits/talk` | `#kits/conversation` (with its camera) |
 | Consoles to solve | `#kits/panel-rules` | `#kits/panel-host`, `#kits/panel-common`; a command line: `#kits/terminal`, `#kits/terminal-screen` |
 | Fights in turns, on a grid | `#kits/fights`, `#kits/combat` | `#kits/fight-view`, `#kits/combat-ui` |
-| Police: stars, chases, arrest | `#kits/police` | `#kits/police-view` |
+| Police: stars, chases, arrest, roadblocks, a helicopter | `#kits/police` | `#kits/police-view` |
 | Markup and styles of your own | | `#kits/mount` |
 
 ## Rules of the house

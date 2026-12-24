@@ -1,4 +1,4 @@
-// What the shell-built vehicles have in common (v24.3): laying a skin of panels, glass and lamps on a shell, and the
+// What the shell-built vehicles have in common (v24.4): laying a skin of panels, glass and lamps on a shell, and the
 // parts fitted to it: tubes, lamps, bars, mirrors, wheel openings, wheels, and the shade baked into the colours.
 // Used by coupe.mjs and everyday.mjs. Vehicle frame: x forward, y right, z up, 1 unit = 0.1 m.
 import { ss, clamp, occluder, thin } from './shell.mjs';

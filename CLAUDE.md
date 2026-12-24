@@ -15,7 +15,7 @@ A browser game in plain JavaScript: a procedurally generated open world (WebGL2)
 | Path | What it holds |
 | --- | --- |
 | `packages/engine/src/` | The engine's rules: world generator (`world.js`), simulation (`sim.js`), physics. No story in it. Must stay deterministic. |
-| `packages/kits/src/` | What any cartridge may use: fights (`fights.js`, `combat.js`, `fight-view.js`), police (`police.js`, `police-view.js`), conversations (`talk.js`, `conversation.js`), consoles (`panel-rules.js`, `panel-host.js`, `terminal.js`), missions. Each brings its own markup and styles. No content in them. |
+| `packages/kits/src/` | What any cartridge may use: fights (`fights.js`, `combat.js`, `fight-view.js`), police (`police.js`, `police-blocks.js`, `police-heli.js`, `police-view.js`), conversations (`talk.js`, `conversation.js`), consoles (`panel-rules.js`, `panel-host.js`, `terminal.js`), missions. Each brings its own markup and styles. No content in them. |
 | `cartridges/` | The games. `index.js` is the list. `blackout/` is the story: `index.js` its rules, `client.js` its page, `places.js` its places, campaign, dialogue, lessons, panels, the Underlay. `free-roam/` has nothing in it. `cops-n-robbers/` is the crime sandbox. How to make one: `docs/MAKING-A-CARTRIDGE.md`. |
 | `apps/client/src/main.js`, `choose-game.js` | The start: which cartridge, then the engine with it. Only `main.js` and `far-worker.js` may name the cartridges. |
 | `apps/client/src/game.js` | The engine's client: input, the world's drawing code, and the wiring of the modules below. Still one very large file. It asks its `cart` at each joint and names no story. |
@@ -23,7 +23,7 @@ A browser game in plain JavaScript: a procedurally generated open world (WebGL2)
 | `apps/client/src/look.js` | The engine's own look (the city's colours, the page's title and styles) and how a cartridge's `look` changes it. |
 | `apps/client/src/gl-renderer.js` | The WebGL2 renderer: shaders, retained meshes, instances, the finishing pass. |
 | `apps/client/src/mesh.js`, `ground-chunks.js`, `far-instances.js`, `tree-instances.js`, `far-worker.js` | Packing recorded polygons into GPU meshes and instance tables. |
-| `apps/client/src/gltf.js`, `vehicle-shapes.js`, `public/models/` | The model reader, the vehicle body profiles, and the generated vehicle models (`dev-tools/make-models.mjs` writes them, the coupe with `coupe.mjs` and `shell.mjs`; never edit a `.glb` by hand without updating `CREDITS.md`). |
+| `apps/client/src/gltf.js`, `vehicle-shapes.js`, `public/models/` | The model reader, the vehicle body profiles, and the generated vehicle models (`dev-tools/make-models.mjs` writes them, the coupe with `coupe.mjs`, the compact, pickup and van with `everyday.mjs`, both on `fittings.mjs` and `shell.mjs`; never edit a `.glb` by hand without updating `CREDITS.md`). |
 | `apps/client/src/people.js`, `dev-tools/make-people.mjs` | People's poses and skeleton, and the generator of the people's skinned models. |
 | `apps/client/src/textures.js` | The 35 procedural materials (256 by 256, with bump, gloss and crevice maps). Models use them by name. |
 | `apps/client/src/saves.js`, `gamepad.js`, `touch.js`; the kits' `terminal.js`, `scene-camera.js`, `combat-ui.js` | Client logic with no DOM, each driven by its own test. |
@@ -72,7 +72,7 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **Who imports whom** (v23.3, lint and `cartridge.test.mjs`): the engine imports no kit and no cartridge; a kit no cartridge; a cartridge nothing of `apps/client`. A new thing the engine asks of a cartridge goes in `docs/MAKING-A-CARTRIDGE.md` (its test fails otherwise).
 - **Determinism:** nothing in `packages/engine`, or in the rules' half of a kit or cartridge, may depend on time, random numbers without the seed, or the order chunks are built in. The tests enforce this.
 
-## State at v24.2
+## State at v24.4
 
 - Generator 42. No protocol any more (v22.9).
 - The deployed site may run an older version than `main`; it only changes when its images are rebuilt.
@@ -81,6 +81,6 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - The maintenance cycle (v22.9 to v22.12) is done.
 - **The engine and the story are separate** (`docs/CARTRIDGE-DESIGN.md`, v23.0 to v23.3, done). A change that should alter nothing in play is checked with `dev-tools/story-record.mjs`, `places-sig.mjs` and `page-record.mjs`.
 - **The look belongs to the cartridge** (v24.0, `docs/LOOKS-AND-ROBBERS-DESIGN.md`, agreed): the engine's own is the gritty city, the neon is `cartridges/blackout/look.js`.
-- **Cops & Robbers** (v24.1, the same document): the police are a kit, the crimes the cartridge's. A change to either is checked with `dev-tools/chase.mjs`.
-- **Vehicles** (`docs/VEHICLES-DESIGN.md`): release 1, the coupe, is done (v24.2). The other six wait for the owner's judgment of it, and its frame time on the owner's machines (F3) hasn't been measured.
-- **Next:** v24.3 (roadblocks, the helicopter, police cars and their siren), then v24.4 (jobs and races); the design names them v24.2 and v24.3, and the coupe took v24.2. Chapter 6 waits behind it and isn't designed; it starts from the name in ANNEX's records, E. Gilbert.
+- **Cops & Robbers** (v24.1, v24.2, the same document): the police are a kit, the crimes the cartridge's. A change to either is checked with `dev-tools/chase.mjs`.
+- **Vehicles** (`docs/VEHICLES-DESIGN.md`): the coupe (v24.3) and the everyday three (v24.4) are done. The bus, the box truck and the tow truck are next. The coupe runs well on the owner's RTX 3080 Ti; the Intel HD 4600 hasn't been measured.
+- **Next:** jobs and races (planned as v24.3, now one of the next free numbers). Chapter 6 waits behind it and isn't designed; it starts from the name in ANNEX's records, E. Gilbert.

@@ -1,10 +1,10 @@
-# Port Meridian v24.3
+# Port Meridian v24.4
 
 A procedurally generated open world in the browser with a cyberpunk blackout story: the grid is down, and you bring the power back plant by plant. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world. It is a solo game: your browser tab runs the whole world, and there is no game server.
 
-**v24.2 — Coupe.** The sports coupe has a new body, in the manner of a big-engined 1990s sports car, with nearly four times the detail up close. The paint, glass and metal of every vehicle now reflect the sky, the skyline and the road.
+**v24.4 — Everyday.** The compact, the pickup and the van have new bodies: a 1990s economy saloon, a full-size American pickup with chrome bumpers, and a panel van, with three times the detail up close.
 
-Earlier releases, from v24.1 back, are in [`CHANGELOG.md`](CHANGELOG.md).
+Earlier releases, from v24.3 back, are in [`CHANGELOG.md`](CHANGELOG.md).
 
 ```bash
 # in a fresh folder with this package extracted
@@ -124,6 +124,8 @@ A game of its own, chosen on the title screen. You start with $200 and nothing y
 - **Crimes count when somebody sees them, or an alarm goes.** Taking a car from its driver, hitting someone, ramming police, driving a dealer's car away. Reckless driving and red lights only count in front of police.
 - **Tills.** Walk into a shop, go to the counter and press **E**. The alarm always rings, and the shop shuts for five minutes.
 - **One to five stars**, and two to six police cars. Break their line of sight and stay out of it: they search where they last saw you, and the stars go one at a time. Some shops have a second door.
+- **Four stars: roadblocks** on the road ahead of you. There is always a way past, a gap in the row or the pavement. **Five: the helicopter.** In its searchlight they all see you; outrun it, or get under a roof or a bridge.
+- **A police car** can be taken too. **H** (L3, or SIREN on a phone) is its siren, and the traffic pulls over for you.
 - **Arrest** comes when they box you in or catch you on foot: a tenth of your money, at least $100, and you're let go at City Hall.
 
 ### Still here
@@ -148,7 +150,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_CLIENT_IMAGE` | `port-meridian-client:v24.3` | Local image tag |
+| `PM_CLIENT_IMAGE` | `port-meridian-client:v24.4` | Local image tag |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | The container is `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` | `8080` | The client's port (host mode listens on it directly) |
@@ -179,6 +181,8 @@ An `.env.docker` from an older release still works: the old server's settings (`
 - **From 20.1 to 20.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `42` (a new aircraft, and vehicle speeds in snapshots are now whole units/s): client and server must both be 20.2. Nothing to clear.
 - **From 20.2 to 20.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only (smooth camera in flight); protocol still `42`. Nothing to clear.
 - **From 21.34 to 21.35:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged.
+- **From 24.3 to 24.4:** as below.
+- **From 24.2 to 24.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before, in both directions. Generator `42` is unchanged.
 - **From 24.1 to 24.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before, in both directions. Generator `42` is unchanged.
 - **From 24.0 to 24.1:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before, in both directions. Generator `42` is unchanged. To open the site with the new game, set `PM_DEFAULT_CARTRIDGE=cops-n-robbers` in `.env.docker` before building.
 - **From 23.9 to 24.0:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before, in both directions. Generator `42` is unchanged. Free roam looks different on purpose.

@@ -60,7 +60,7 @@ function createRules(engine) {
     mayEnter: (P, b) => sinceRobbed(b) < TILL_REST ? 'The shutters are down. They’ll open again when the till is full.' : null,
     doorText: (P, b, I) => I.till ? `${I.label} · The till is at the counter.` : null,
     took(P, v, jacked) {
-      if (force.isUnit(v) || v.mark) { v.mark && crime(P, 'police', { alarm: true }); return; }
+      if (force.isUnit(v) || v.mark) { if (v.mark && !v.stolen) { v.stolen = true; crime(P, 'police', { alarm: true }); toast(P, 'A police car, and everybody knows it. Its horn is the siren.'); } return; }
       if (jacked) crime(P, 'jack');
     },
     hitPed: P => { crime(P, 'hit'); },
@@ -73,7 +73,7 @@ function createRules(engine) {
       }
       return law ? force.SOFT : 1;
     },
-    yields: force.yields,
+    yields: force.yields, horn: force.horn,
     // no trains while they are looking for you
     service: id => id === 'transit' && [...players.values()].some(P => force.level(P)) ? { state: 'offline', why: 'The machine won’t sell you a ticket: your face is on the screen.' } : null,
     tick(dt) {

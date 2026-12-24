@@ -1,4 +1,4 @@
-// The everyday vehicles (v24.3), built from shells (shell.mjs) with the shared fittings (fittings.mjs): the compact, a
+// The everyday vehicles (v24.4), built from shells (shell.mjs) with the shared fittings (fittings.mjs): the compact, a
 // 1990s Japanese economy saloon; the pickup, a 1990s American full-size with an extended cab; the van, a 1990s American
 // panel van. Original designs: each has its era's proportions and habits of shape, and no real one's outline, face or badge.
 // Vehicle frame: x forward, y right, z up, 1 unit = 0.1 m. As with the coupe, one description gives all three levels.

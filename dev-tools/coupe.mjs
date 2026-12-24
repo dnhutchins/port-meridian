@@ -1,4 +1,4 @@
-// The sports coupe (v24.2), built from two shells (shell.mjs): the lower body and the glasshouse. Used by make-models.mjs.
+// The sports coupe (v24.3), built from two shells (shell.mjs): the lower body and the glasshouse. Used by make-models.mjs.
 // Vehicle frame: x forward, y right, z up, 1 unit = 0.1 m. An original design in the manner of a big-engined 1990s
 // sports car: no real car's outline, face or badge. See docs/VEHICLES-DESIGN.md.
 // One description gives all three levels: every level samples the same surfaces, so they share their outline, their

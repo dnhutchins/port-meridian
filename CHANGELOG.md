@@ -1,6 +1,25 @@
 # Changelog
 
-## v24.2 — Coupe
+## v24.4 — Everyday
+
+- **New bodies for the three vehicles you see most,** built the way the coupe was. Original designs, each in its era's manner:
+  - The compact is a 1990s Japanese economy saloon: four framed doors, rectangular lamps beside a slim grille, rubbing strips, plastic wheel covers.
+  - The pickup is a 1990s American full-size with an extended cab: chrome bumpers, a tall barred grille, a raised bonnet, a ribbed bed with wheel humps, a tailgate with its handle.
+  - The van is a 1990s American panel van: a short bonnet, panels pressed into its sides, a sliding door on the kerb side, two windowed doors at the back, painted steel wheels.
+- **Three levels of detail each,** as the coupe: 24,000 to 28,000 triangles near, 8,700 to 10,000 from 12 metres, 1,500 to 1,900 from 40.
+- The pickup's and the van's seats, the van's windscreen and all three's headlamps moved to fit. Sizes, wheels and handling are what they were.
+- **Fixed: the baked shading was partly wrong** (also on the coupe, v24.3). Window trim was left out of it corner by corner instead of triangle by triangle, which scrambled what came after. The coupe's sides are smoother for it.
+- **Fixed: POLICE ran past its white band** on a police compact (since v24.1).
+- For later vehicles: `dev-tools/fittings.mjs` has what they share, and `thin` in `shell.mjs` takes out the triangles that nobody could tell were gone.
+- The bus, the box truck and the tow truck still have their old bodies.
+- Generator 42 is unchanged.
+- **Checked:**
+  - Each photographed from all sides at the close level, and front and rear at the other two; with its door open; at night with its lamps on; and the compact as a police car.
+  - The roofs clear the headrests and the tallest driver, the doors keep within their edges, the headlights start at the lamps, and the pickup's bed is open at every level.
+  - All 164 client tests, 305 of the 306 engine, kit, story and cartridge tests, lint, the build and the browser smoke test pass. The other, "sites: every one is found" in `lessons.test.mjs`, comes and goes, on v24.2 as well: it gives the world 99 ms of real time to load a second town, and a slow machine can miss it.
+- **Not checked:** the frame time on any real graphics card, and the 56 camera shots: outside the vehicles' own models and the police lettering, no drawing code changed.
+
+## v24.3 — Coupe
 
 - **A new coupe,** in the manner of a big-engined 1990s sports car: a long bonnet with a raised middle, wide rounded wings, the cabin set well back, round lamps in oval housings, a wide low mouth and broad five-spoke wheels with brake discs behind them. It is an original design. The seat and the door moved about 0.3 m back with the cabin.
 - **Three levels of detail** for it: 29,400 triangles near, 9,400 from 12 metres, 1,800 from 40. The car you drive always has the most.
@@ -15,9 +34,26 @@
   - The coupe photographed at all three levels, at both changes of level, with its door open, driven, and at night from the front and the rear; the other six before and after.
   - The coupe by day, with its door open, and driven at night, in the Blackout and in free roam; and as a police car (from three stars, half of them are coupes): the light bar and the lettering sit where they should.
   - The nginx configuration, run with the real files: `sport.glb` goes out as 279 KB of its 571.
-  - All 164 client tests, the police and Cops & Robbers tests, the parked-car check, lint, the build and the browser smoke test pass with v24.1 merged in. The long engine, kit and story run (292 tests) last passed with v24.0 merged in, and wasn't repeated after v24.1: this release changes nothing it covers but the sizes in the parked-car check.
+  - All 164 client tests, the police and Cops & Robbers tests, the parked-car check, lint, the build and the browser smoke test pass with the then v24.1 merged in. The long engine, kit and story run (292 tests) last passed with v24.0 merged in, and wasn't repeated after v24.1: this release changes nothing it covers but the sizes in the parked-car check.
   - With the vehicles' models off, 49 of the 56 camera shots match the build before it (v23.9) to within 0.01% of pixels, taken before v24.0 was merged in. The last seven, street views by night, weren't taken: software rendering was too slow.
-- **Not checked:** the frame time on any real graphics card. The pictures came from software rendering. Compare F3 at the starting car park with v24.1, and with `__pm.modelShine = false` if it is slower.
+- **On a real card:** the owner drove it on an RTX 3080 Ti, and it runs well. The Intel HD 4600 hasn't been measured: if it is slower at the starting car park (F3), try `__pm.modelShine = false`.
+
+## v24.2 — Four and Five Stars
+
+- **Four stars: roadblocks.** In Cops & Robbers, police cars stand across the road ahead of you, lights going. There is always a way past: a gap in the row, or the pavement where the road is narrow. The police chasing you use it too.
+- **Five stars: the helicopter.** It keeps above the roofs and holds its searchlight on you, or sweeps it round where you were last seen. In the light, all of them see you. Outrun it, or get under a roof, a deck or a bridge. It follows an aircraft too, so taking off is no longer a sure way out.
+- **A police car's siren is yours when you take the car.** The horn (H, L3, or SIREN on a phone) turns it on and off, and the traffic pulls over. A car can be taken from a roadblock.
+- **Fixed:** getting back into a police car you had already stolen counted as stealing it again.
+- **For cartridges:** `horn(P, v)`, and a vehicle's `spot`, a searchlight the engine draws, which lights the street, cars and people (`docs/MAKING-A-CARTRIDGE.md`).
+- Next is v24.3: jobs, races and the derby.
+- Generator 42 is unchanged.
+- **Checked:**
+  - A scripted robber with five stars at the wheel, two cars on each of three seeds, 45 seconds each: two arrests, two down to four stars, two still running. The helicopter's light was on the four who stayed in reach for 11 to 38 seconds. Nine roadblocks went up, and the robber, who turns at random, came to two of them. Units stood idle 0 to 2% of the time.
+  - Time per tick: 14.2 to 16.1 ms with five stars, six units and the helicopter, 12.7 to 14.7 ms on such drives with no police.
+  - The rest of the game is as it was: the story's record is the same in both halves, the world's signature and the story's places are the same, and 56 camera shots of the Blackout and 55 of free roam are all within 0.1% of v24.1.
+  - Four new tests, and more in two others. All 306 engine, kit, story and cartridge tests, all 161 client tests, lint, the build and the browser smoke test pass; the smoke test now goes up to five stars.
+  - The searchlight, the helicopter, a roadblock and the siren looked at in the page; the searchlight and the SIREN button at a phone's size too.
+  - Not checked: how four and five stars feel to play; the siren and the rotor by ear; the RTX 3080 Ti; a real phone; the Docker images.
 
 ## v24.1 — Cops & Robbers
 
