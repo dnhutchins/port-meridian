@@ -264,9 +264,10 @@ function drawMinimap() {
   if (gps && gps.pts) { mctx.strokeStyle = 'rgba(8,20,30,.85)'; mctx.lineWidth = 64; bmStroke(mctx, gps.pts); mctx.strokeStyle = '#46d2ff'; mctx.lineWidth = 36; bmStroke(mctx, gps.pts); }
   for (const v of vehicles) {
     if (v.hidden || v === game.currentVehicle || Math.abs(v.x - t.x) > 1100 || Math.abs(v.y - t.y) > 1100) continue;
-    mctx.fillStyle = v.service ? '#ff9a1f' : 'rgba(235,240,235,.8)';
-    const s = v.service ? 13 : 8; mctx.fillRect(v.x - s, v.y - s, s * 2, s * 2);
+    mctx.fillStyle = v.bar === 'on' ? (Math.sin(performance.now() / 80) > 0 ? '#ff3b3b' : '#3b6bff') : v.service ? '#ff9a1f' : v.bar ? '#6f9bff' : 'rgba(235,240,235,.8)';
+    const s = v.service || v.bar === 'on' ? 13 : 8; mctx.fillRect(v.x - s, v.y - s, s * 2, s * 2);
   }
+  game.cart.radar?.(mctx, t);   // (v24.1) in the world's measures, over the cars
   mctx.restore();
   const ct = Math.cos(th), st = Math.sin(th);
   const T = objectiveTarget();

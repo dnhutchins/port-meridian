@@ -6,7 +6,7 @@
 // story module: engine-alone.test.mjs fails if it does. The story's own half is the Blackout's index.js.
 import * as W from './world.js';
 import {
-  stepPlayer, collidePair, moveAgainstWalls, pushFootOutOfVehicles, applyCrash, crashDamage, initVehicleZ, updateAttitude,
+  stepPlayer, stepVehicle, collidePair, moveAgainstWalls, pushFootOutOfVehicles, applyCrash, crashDamage, initVehicleZ, updateAttitude,
   WORLD_TO_METERS, CMD_MAX_DT, NEUTRAL_CMD, KMH_PER_WORLD_SPEED, FOOT_RUN
 , strideRate, setWetness, planeHeight, planeFloor, footZ, vehicleFloorZ } from './physics.js';
 import { weatherAt, fixedWeather, WEATHER_KINDS } from './weather.js';
@@ -406,6 +406,7 @@ export function createSim(opts = {}) {
     else if (v.sale && v.owner !== P.id) { v.saleHome = v.saleHome || { x: v.hx ?? v.x, y: v.hy ?? v.y }; toast(P, `Test drive: ${TYPES[v.type].label}, $${v.sale}. Buy it from the garage menu (J, 5), or bring it back.`); }
     else if (v.owner === P.id) toast(P, `Your ${TYPES[v.type].label}.`);
     else toast(P, jacked ? `You jacked a ${TYPES[v.type].label}. The driver runs off.` : `You got into a ${TYPES[v.type].label}.`);
+    cart.took?.(P, v, jacked);
   }
   function horn(id) {
     const P = players.get(id); if (!P || !P.vehicle || W.AIR.has(P.vehicle.type)) return;
@@ -478,6 +479,7 @@ export function createSim(opts = {}) {
       const cruise = ai.cruise * (road.ist ? 2.1 : road.ramp ? 1.25 : road.kind === 'highway' ? 1.6 : road.kind === 'country' ? 1.3 : 1);
       let target = cruise; if (gap < look) target = cruise * clamp((gap - 10) / look, 0, 1);
       const halted = !!cart.trafficStops?.(v); if (halted) target = 0;
+      const aside = !!cart.yields?.(v); if (aside) target = Math.min(target, ai.cruise * .3);   // (v24.1) over to the kerb, slowly
       ai.speed += target > ai.speed ? Math.min(target - ai.speed, 110 * dt) : Math.max(target - ai.speed, -420 * dt);
       if (target < 4 && ai.speed < 6) {
         ai.wait += atSignal ? 0 : dt;
@@ -496,7 +498,7 @@ export function createSim(opts = {}) {
       }
       r = roadPaths[ai.ri];
       if (!switched && (ai.s < 0 || ai.s > r.len)) { ai.s = clamp(ai.s, 0, r.len); if (!r.oneway) ai.dir *= -1; else ai.speed = 0; }
-      const p = sampleRoad(r, ai.s), latT = r.width * .2 * ai.dir;
+      const p = sampleRoad(r, ai.s), latT = r.width * (aside ? .37 : .2) * ai.dir;
       ai.lat = switched ? latT : ai.lat + (latT - ai.lat) * (1 - Math.exp(-dt * 2.2));
       const tx = p.x - p.ty * ai.lat, ty = p.y + p.tx * ai.lat, k = 1 - Math.exp(-dt * 7), ox = v.x, oy = v.y;
       v.x += (tx - v.x) * k; v.y += (ty - v.y) * k;
@@ -630,12 +632,16 @@ export function createSim(opts = {}) {
         if (o._di !== undefined && o.driver && o._di < a._di) continue;
         if (Math.abs(o.x - a.x) > 140 || Math.abs(o.y - a.y) > 140) continue;
         if (Math.abs(vehicleFloorZ(a) - vehicleFloorZ(o)) > 14) continue;   // different levels (a deck roof, the street)
+        // (v24.1) for a cartridge that asks: which of the two was driving into the other
+        let by = null;
+        if (cart.crashed) { const dx = o.x - a.x, dy = o.y - a.y; by = a.vx * dx + a.vy * dy >= -(o.vx * dx + o.vy * dy) ? a : o; }
         const rel = collidePair(a, o);
         if (o.ai && rel > 0) o.ai.stun = 2.2;
         if (rel > 45) {
           const PA = players.get(a.driver), PB = o.driver ? players.get(o.driver) : null;
-          applyCrash(a, rel, PA ? hooksFor(PA) : NO_HOOKS);
-          if (PB) applyCrash(o, rel * .8, hooksFor(PB)); else crashDamage(o, rel * .8);
+          const k = cart.crashed?.(a, o, rel, by) ?? 1;   // how much of the blow the cars feel
+          applyCrash(a, rel * k, PA ? hooksFor(PA) : NO_HOOKS);
+          if (PB) applyCrash(o, rel * .8 * k, hooksFor(PB)); else crashDamage(o, rel * .8 * k);
         }
       }
     }
@@ -830,6 +836,7 @@ export function createSim(opts = {}) {
   // (v21.25) A shop unit's inside is its door's; a building of one business has a doorway inside for
   // each of its doors: you come in at the one you used, and leave by whichever you walk out of.
   function enterBuilding(P, b, d = W.doorsOf(b)[0]) {
+    const no = cart.mayEnter?.(P, b); if (no) return toast(P, no);
     const I = W.interiorFor(b, d); if (!I) return;
     const post = W.doorPost(b, d), k = Math.max(0, I.outDoors.findIndex(q => q.id === d.id)), e = I.exits[I.doorExit[k] ?? 0];
     P.inside = { id: b.id, key: I.key, b, I }; P.x = post.inX; P.y = post.inY; P.vx = P.vy = 0;
@@ -879,6 +886,7 @@ export function createSim(opts = {}) {
         p.down = 4 + rnd() * 2; p.panic = 0; p.dvx = v.vx * .6 + -sa * Math.sign(ly) * 40; p.dvy = v.vy * .6 + ca * Math.sign(ly) * 40;
         v.speed *= .9; scarePeds(p, 220);
         emit({ near: { x: p.x, y: p.y, r: 900 } }, { t: 'fx', k: 'pedhit', x: p.x, y: p.y });
+        if (cart.hitPed) { const P = players.get(v.driver); if (P) cart.hitPed(P, p); }
       }
     }
   }
@@ -959,6 +967,8 @@ export function createSim(opts = {}) {
   // (v23.0) what a cartridge may use of the engine
   if (opts.cartridge) cart = opts.cartridge.createSim({
     players, emit, toast, chime, broadcast, notice, hop, posOf, hooksFor, processPlayer, leaveBuilding, random: rnd,
+    spawnVehicle, dropVehicle, scarePeds, roadSpotNear, farFromPlayers, cancelTow,
+    drive: (v, cmd, dt) => stepVehicle(v, cmd, dt, NO_HOOKS),   // (v24.1) a step of a vehicle with a driver of the cartridge's own (v.driver: any name)
     get elapsed() { return elapsed; }
   }, opts.saved ?? null, opts.onSave) || {};
 
