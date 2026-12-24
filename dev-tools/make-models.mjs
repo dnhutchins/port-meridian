@@ -22,6 +22,7 @@ import { PROFILES, doorSpan } from '../apps/client/src/vehicle-shapes.js';
 import { specOf } from '../packages/engine/src/world.js';
 import { KINDS } from '../apps/client/src/gltf.js';
 import { coupe } from './coupe.mjs';
+import * as everyday from './everyday.mjs';
 
 const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../apps/client/public/models');
 const hex = h => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
@@ -39,6 +40,7 @@ const MATERIALS = {
   liner: { c: hex('#26292b'), m: 0, r: .9, tex: 'liner' }, mirror: { c: hex('#9fb3bd'), m: 1, r: .05 },   // (v21.11) the pickup's bed; mirror glass (shiny, not see-through)
   beacon_l: { c: hex('#7a5410'), m: 0, r: .3 }, beacon_r: { c: hex('#7a5410'), m: 0, r: .3 },
   carbon: { c: hex('#15181a'), m: 0, r: .4 }, lens_dark: { c: hex('#0b0d0f'), m: 0, r: .1 }, reflector: { c: hex('#dfe5e8'), m: 1, r: .1 },   // (v24.2) the coupe's
+  lamp_amber: { c: hex('#ffa22e'), m: 0, r: .2 }, lamp_house: { c: hex('#aab4b8'), m: 1, r: .2 }, lamp_clear: { c: hex('#c9cfd0'), m: 0, r: .2 },   // (v24.3) indicators, the bright back of a headlamp, a reversing lamp
   rotor: { c: hex('#80868a'), m: 1, r: .4 }, rim_dark: { c: hex('#23272a'), m: 1, r: .4 },
   well: { c: hex('#101315'), m: 0, r: 1 }, disc: { c: hex('#3a3f43'), m: .6, r: .5 },
   shade: { c: [1, 1, 1], m: .35, r: .5 }   // paint, darker: the arches and shut lines take the vehicle's colour times this part's own
@@ -294,8 +296,6 @@ function cabinSpan(P, L) {
 // the rows. Rows between glass base and rail are side glass, so the windows follow the roofline and the
 // pillars rake with the screens; the centre rows are windscreen and back light where the profile says so.
 const LOFT = {
-  compact: { nose: .2, spokes: 5, exhausts: 1, lightbar: false, crown: 1, doors: 2 },
-  van: { nose: .12, spokes: 0, exhausts: 1, crown: .6, doors: 1, slider: true }, pickup: { nose: .12, spokes: 6, exhausts: 1, crown: .7, doors: 2 },
   bus: { nose: .05, spokes: 0, exhausts: 0, crown: .5, doors: 0, tumble: .97, windows: 9.5, cabin: { width: .93, inset: 1.5 } },
   // (v21.10) the trucks: only the cab is lofted (cab: true); the load box and the deck are built round it
   truck: { nose: .05, spokes: 0, exhausts: 0, crown: .5, doors: 1, cab: true }, tow: { nose: .07, spokes: 0, exhausts: 0, crown: .6, doors: 1, cab: true }
@@ -599,6 +599,10 @@ function towTruck(far) {
 function vehicle(type, level = 'close') {
   const far = level === 'far';
   if (type === 'sport') { const sp = specOf({ type }); return coupe({ Part, norm, profile: PROFILES.sport, L: sp.length, W: sp.width, level }); }
+  if (everyday[type]) {   // (v24.3) the compact, the pickup and the van
+    const sp = specOf({ type }), P = PROFILES[type], L = sp.length, cab0 = Math.min(...P.pts.filter((p, i) => i < P.pts.length - 1 && Math.max(p[1], P.pts[i + 1][1]) > P.belt + .01).map(p => p[0] * L));
+    return everyday[type]({ Part, norm, profile: P, L, W: sp.width, door: doorSpan(type, P, L, cab0), level });
+  }
   if (type === 'truck') return boxTruck(far);
   if (type === 'tow') return towTruck(far);
   const P = PROFILES[type], sp = specOf({ type }), L = sp.length, W = sp.width, truck = type === 'truck', St = STYLE[type] || {};
@@ -676,9 +680,9 @@ function glb(parts, name, level = 'close') {
 
 export const MODEL_TYPES = ['compact', 'sport', 'pickup', 'van', 'bus', 'truck', 'tow'];
 export const FAR_FROM = 40;   // metres: where the far model takes over (a car is then about 150 px long at 1600×900)
-// (v24.2) the types with a middle model, and where it takes over: in reach of the camera a coupe has nearly 30,000
+// (v24.2) the types with a middle model, and where it takes over: in reach of the camera one has up to 30,000
 // triangles, which a car park full of them can't all have. Beyond this a lamp's bowl is a few pixels.
-export const MID_TYPES = ['sport'], MID_FROM = 12;
+export const MID_TYPES = ['compact', 'sport', 'pickup', 'van'], MID_FROM = 12;
 export function buildModel(type, level = 'close') { return glb(vehicle(type, level), type, level); }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

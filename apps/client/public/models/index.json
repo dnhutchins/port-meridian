@@ -10,6 +10,10 @@
         "inset": 2.5,
         "rear": false
       },
+      "mid": {
+        "file": "compact-mid.glb",
+        "from": 12
+      },
       "far": {
         "file": "compact-far.glb",
         "from": 40
@@ -40,6 +44,10 @@
         "inset": 2.5,
         "rear": false
       },
+      "mid": {
+        "file": "pickup-mid.glb",
+        "from": 12
+      },
       "far": {
         "file": "pickup-far.glb",
         "from": 40
@@ -52,6 +60,10 @@
         "width": 0.84,
         "inset": 2.5,
         "rear": false
+      },
+      "mid": {
+        "file": "van-mid.glb",
+        "from": 12
       },
       "far": {
         "file": "van-far.glb",

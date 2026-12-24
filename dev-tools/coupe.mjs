@@ -3,7 +3,8 @@
 // sports car: no real car's outline, face or badge. See docs/VEHICLES-DESIGN.md.
 // One description gives all three levels: every level samples the same surfaces, so they share their outline, their
 // seams' places and their light, and one can stand in for another without a jump.
-import { Shell, curve, poly, oval, ss, bump, clamp, occluder } from './shell.mjs';
+import { Shell, curve, poly, oval, ss, bump, clamp } from './shell.mjs';
+import { fittings, FAR } from './fittings.mjs';
 const PI = Math.PI;
 // how finely each level samples: body and cab = [spacing round the outline, wall rows, shoulder rows, deck rows];
 // snap = how near a line may pass a corner before the corner is moved onto it (a share of the edge); n = sides of the tyres, rings = sides of round lamps, tube = sides of tubes
@@ -13,11 +14,9 @@ const LEVELS = {
   far: { body: [2.7, 3, 2, 2], cab: [2.4, 2, 2, 2], n: 10, rings: 5, tube: 3, snap: .35 }
 };
 
-let shadeBy = null;   // the close level's shade, once worked out
 export function coupe({ Part, norm, profile: P0, L, W, level = 'close' }) {
   const LV = LEVELS[level], close = level === 'close', far = level === 'far';
   const R = P0.wheel, AX = P0.axles.map(a => a * L), AR = R + .42, [door0, door1] = P0.door, HW = W / 2;
-  const add = (part, mat, t, k = 1) => { const n = t.map(v => v.n), p = t.map(v => [v.x, v.y, v.z]); part.poly(mat, p, n, k); };
   // ---------------------------------------------------------------- the lower body
   // A big-engined 1990s sports car: a long falling bonnet, the cabin set well back, wide rounded wings, a short tail.
   const deckH = curve([[-23, 8.7], [-21.4, 9.35], [-18, 9.75], [-13, 9.85], [-4, 9.55], [5, 9.45], [8.5, 9.3], [13, 8.8], [17, 7.85], [20, 6.75], [23, 5.2]]);
@@ -43,7 +42,7 @@ export function coupe({ Part, norm, profile: P0, L, W, level = 'close' }) {
     }
   });
   // what each place on it is: signed distances (negative inside), only where they apply
-  const FAR = 9, sideOf = v => v.q <= 1.36 && v.y > HW * .6;
+  const sideOf = v => v.q <= 1.36 && v.y > HW * .6;
   const doorB = poly([[door0 + .5, 2.75], [door1 - .55, 2.75], [door1 - .06, 6], [door1 - .15, 11], [door0 + .06, 11], [door0 + .06, 6.4]], .6);
   const lampF = oval(7.35, 6.25, 2.05, .92, .16), lampR = oval(6.7, 7.35, 2.35, .88, .04), fog = oval(8.1, 3.55, .78, .78);
   const mouth = poly([[-5.7, 2.65], [5.7, 2.65], [5.3, 4.55], [-5.3, 4.55]], .85), valance = poly([[-9, -2], [9, -2], [7.4, 3.3], [-7.4, 3.3]], .5), plateF = poly([[-3.2, 4.7], [3.2, 4.7], [3.0, 6.2], [-3.0, 6.2]], .2);
@@ -98,11 +97,9 @@ export function coupe({ Part, norm, profile: P0, L, W, level = 'close' }) {
   };
   function holeD(v) { const x = clamp(v.x, -15.4, 6.9); return Math.max(v.y - (cab.sideY(x, 9.35) - .3), v.x - 6.5, -15 - v.x); }
   const B = new Part('body'), D = new Part('door_driver', [door1, -body.sideY(door1, 6), 0]);
+  const { flip, inset, add, tube, disc, wells, wheelsOf, shade } = fittings({ Part, norm, LV, level, B, D, body, AX, R, AR, HW });
   const T = body.mesh(cuts), fin = v => { if (!v.n) v.n = body.normal(v.u, v.q); return v; };
   const at = (t, fn) => fn({ x: (t[0].x + t[1].x + t[2].x) / 3, y: (t[0].y + t[1].y + t[2].y) / 3, z: (t[0].z + t[1].z + t[2].z) / 3, A: (t[0].A + t[1].A + t[2].A) / 3, R: (t[0].R + t[1].R + t[2].R) / 3, q: (t[0].q + t[1].q + t[2].q) / 3, h: (t[0].h + t[1].h + t[2].h) / 3, u: (t[0].u + t[1].u + t[2].u) / 3 });
-  // a triangle moved in along its normals (a recess)
-  const inset = (t, d) => t.map(v => ({ ...v, x: v.x - v.n[0] * d, y: v.y - v.n[1] * d, z: v.z - v.n[2] * d }));
-  const flip = t => t.map(v => ({ ...v, y: -v.y, n: [v.n[0], -v.n[1], v.n[2]] }));
   const both = (mat, t, k = 1, left = B) => { add(B, mat, t, k); add(left, mat, flip(t), k); };
   for (const t of T) {
     t.forEach(fin); if (at(t, f.arch) < 0) continue;
@@ -140,14 +137,6 @@ export function coupe({ Part, norm, profile: P0, L, W, level = 'close' }) {
   for (const t of T) if (at(t, f.door) < -gap && at(t, v => v.q) < 1.1) { const i = flip(inset(t, .75)).map(v => ({ ...v, n: v.n.map(c => -c) })); add(D, 'trim', i, .8); }
 
   // ---------------------------------------------------------------- fittings
-  // a tube along a path, n sides, radius r(t)
-  const tube = (part, mat, path, r, n = LV.tube, caps = true, k = 1) => {
-    const rings = path.map((p, i) => { const a = path[Math.max(0, i - 1)], b = path[Math.min(path.length - 1, i + 1)], d = norm([b[0] - a[0], b[1] - a[1], b[2] - a[2]]), up = Math.abs(d[2]) > .9 ? [1, 0, 0] : [0, 0, 1], s = norm([d[1] * up[2] - d[2] * up[1], d[2] * up[0] - d[0] * up[2], d[0] * up[1] - d[1] * up[0]]), v = [s[1] * d[2] - s[2] * d[1], s[2] * d[0] - s[0] * d[2], s[0] * d[1] - s[1] * d[0]], rr = typeof r === 'function' ? r(i / (path.length - 1)) : r, [ra, rb] = Array.isArray(rr) ? rr : [rr, rr];
-      return { d, p: Array.from({ length: n }, (_, j) => { const a = j / n * 2 * PI, c = Math.cos(a), q = Math.sin(a); return { p: [0, 1, 2].map(m => p[m] + s[m] * c * ra + v[m] * q * rb), n: norm([0, 1, 2].map(m => s[m] * c / ra + v[m] * q / rb)) }; }) }; });
-    for (let i = 0; i < rings.length - 1; i++) for (let j = 0; j < n; j++) { const a = rings[i].p[j], b = rings[i].p[(j + 1) % n], c = rings[i + 1].p[(j + 1) % n], d = rings[i + 1].p[j]; part.poly(mat, [a.p, b.p, c.p, d.p], [a.n, b.n, c.n, d.n], k); }
-    if (caps) { part.poly(mat, rings[0].p.map(q => q.p), rings[0].d.map(v => -v), k); part.poly(mat, rings.at(-1).p.map(q => q.p), rings.at(-1).d, k); }
-  };
-  const disc = (part, mat, c, ax, r, n = LV.rings, k = 1) => { const u = Math.abs(ax[2]) > .9 ? [1, 0, 0] : [0, 0, 1], a = norm([ax[1] * u[2] - ax[2] * u[1], ax[2] * u[0] - ax[0] * u[2], ax[0] * u[1] - ax[1] * u[0]]), b = [ax[1] * a[2] - ax[2] * a[1], ax[2] * a[0] - ax[0] * a[2], ax[0] * a[1] - ax[1] * a[0]]; part.poly(mat, Array.from({ length: n }, (_, i) => { const t = i / n * 2 * PI; return [0, 1, 2].map(m => c[m] + (a[m] * Math.cos(t) + b[m] * Math.sin(t)) * r); }), ax, k); };
   for (const s of [-1, 1]) {
     const m = q => [q[0], s * q[1], q[2]];
     // each headlamp: two round lamps in chrome bowls, set in the oval; a fog lamp below; ribs in the tail lamp
@@ -180,68 +169,9 @@ export function coupe({ Part, norm, profile: P0, L, W, level = 'close' }) {
   { const P4 = [[-2.6, 4.95], [2.6, 4.95], [2.6, 6.0], [-2.6, 6.0]].map(([y, z]) => [body.plan(1, z)[0] + (close ? .16 : far ? -.35 : -.1), y, z]); B.poly('plate', P4, [-1, 0, 0]); }
   if (!far) for (const z of close ? [3.0, 3.4, 3.8, 4.2] : [3.2, 4.0]) for (const s of [-1, 1]) { const pts = []; const n = close ? 8 : 4; for (let i = 0; i <= n; i++) pts.push(body.on(5.4 * i / n, z, -.34).p); tube(B, 'carbon', pts.map(q => [q[0], s * q[1], q[2]]), .07, 4, false, 1.5); }
 
-  // ---------------------------------------------------------------- the wheel openings and the floor
-  for (const s of [-1, 1]) for (const ax of AX) {
-    const n = close ? 24 : far ? 8 : 14, pts = []; for (let i = 0; i <= n; i++) { const t = -.32 + (PI + .64) * i / n, x = ax + Math.cos(t) * AR, z = R + Math.sin(t) * AR; if (z > body.P.zb(x) - .02) pts.push([x, z]); }
-    const yo = p => { const y = body.sideY(p[0], p[1]); return y + (body.P.push([p[0], y, p[1]], 0, .5)?.[1] || 0); }, yi = HW - 5.2;
-    for (let i = 0; i < pts.length - 1; i++) { const a = pts[i], b = pts[i + 1], na = norm([ax - a[0], 0, R - a[1]]), nb = norm([ax - b[0], 0, R - b[1]]), ya = yo(a), yb = yo(b);
-      B.poly('shade', [[a[0], s * ya, a[1]], [b[0], s * yb, b[1]], [b[0], s * (yb - .45), b[1]], [a[0], s * (ya - .45), a[1]]], [na, nb, nb, na], .5);   // the rolled lip
-      B.poly('well', [[a[0], s * (ya - .45), a[1]], [b[0], s * (yb - .45), b[1]], [b[0], s * yi, b[1]], [a[0], s * yi, a[1]]], [na, nb, nb, na], .8); }
-    B.poly('well', [...pts.map(q => [q[0], s * yi, q[1]])], [0, s, 0], .6);
-  }
-  { const n = close ? 40 : far ? 9 : 24; for (let i = 0; i < n; i++) { const a = body.at(.03 + .94 * i / n, 0), b = body.at(.03 + .94 * (i + 1) / n, 0), inA = AX.some(x => Math.abs((a[0] + b[0]) / 2 - x) < AR - .1), k = inA ? (HW - 5.2) / Math.max(a[1], 5) : 1, kb = inA ? (HW - 5.2) / Math.max(b[1], 5) : 1; B.poly('trim', [[a[0], -a[1] * k, a[2] + .02], [b[0], -b[1] * kb, b[2] + .02], [b[0], b[1] * kb, b[2] + .02], [a[0], a[1] * k, a[2] + .02]], [0, 0, -1], .5); } }
-
-  // ---------------------------------------------------------------- wheels
-  const lathe = (part, cx, s, prof, N, twist = 0) => {   // prof: [y (outward), radius, material, shade]
-    const p = (y, r, j) => { const a = (j + twist) / N * 2 * PI; return [cx + Math.cos(a) * r, s * y, R + Math.sin(a) * r]; };
-    for (let i = 0; i < prof.length - 1; i++) { const [y0, r0, m, k = 1] = prof[i], [y1, r1] = prof[i + 1]; if (!m) continue;
-      const dir = (a, b) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[1] - a[1]) / l * -1, (b[0] - a[0]) / l]; }, own = dir(prof[i], prof[i + 1]), sm = j => { const q = prof[j - 1] && prof[j - 1][2] ? dir(prof[j - 1], prof[j]) : own, w = prof[j + 1] && prof[j][2] ? dir(prof[j], prof[j + 1]) : own; const c = q[0] * w[0] + q[1] * w[1]; return c > .6 ? [q[0] + w[0], q[1] + w[1]] : own; }, na = sm(i), nb = sm(i + 1);
-      const nv = (n, j) => { const a = (j + twist) / N * 2 * PI; return norm([Math.cos(a) * n[1], s * n[0], Math.sin(a) * n[1]]); };
-      for (let j = 0; j < N; j++) part.poly(m, [p(y0, r0, j), p(y0, r0, j + 1), p(y1, r1, j + 1), p(y1, r1, j)], [nv(na, j), nv(na, j + 1), nv(nb, j + 1), nv(nb, j)], k); }
-  };
-  const wheels = [];
-  AX.forEach((ax, i) => { for (const s of [-1, 1]) {
-    const wid = i ? 2.45 : 2.85, yo = body.sideY(ax, R + AR * .8) - .05, yi = yo - wid, w = new Part(`wheel_${i}_${s < 0 ? 'l' : 'r'}`, [ax, s * (yo + yi) / 2, R]), rr = R * .735, N = LV.n;
-    // the tyre: tread with three grooves, rounded shoulders, a bulged side wall with a raised band
-    const tr = R, tread = [], g0 = yi + .35, g1 = yo - .35, ng = 3; if (!close) tread.push([g0, tr, 'tyre', 1]); else for (let k = 0; k < ng; k++) { const a = g0 + (g1 - g0) * k / ng, b = g0 + (g1 - g0) * (k + 1) / ng - .12; tread.push([a, tr, 'tyre', 1], [b, tr, 'tyre', .7], [b + .02, tr - .1, 'tyre', .6], [b + .1, tr - .1, 'tyre', .7]); }
-    if (far) lathe(w, ax, s, [[yi, tr * .8, 'tyre', .9], ...tread, [g1, tr, 'tyre', 1], [yo + .03, tr * .88, 'tyre', 1.05], [yo - .05, rr, 'hub', .9], [yo - .3, rr * .92, 'rim_dark', .8], [yo - .45, 0, null]], N);
-    else lathe(w, ax, s, [[yi + .1, rr, 'tyre', .7], [yi - .02, tr * .87, 'tyre', .8], [yi + .12, tr * .965, 'tyre', .9], ...tread, [g1, tr, 'tyre', 1], [yo - .1, tr * .967, 'tyre', 1], ...(close ? [[yo + .03, tr * .905, 'tyre', 1.15], [yo + .05, tr * .845, 'tyre', 1]] : [[yo + .04, tr * .875, 'tyre', 1.1]]), [yo + .0, tr * .785, 'tyre', .85], [yo - .12, rr * 1.005, null]], N);
-    // the rim: an outer flange, a deep barrel, the brake disc and hub behind the spokes
-    if (!far) {
-      lathe(w, ax, s, [[yo - .1, rr * 1.01, 'hub', 1.1], ...(close ? [[yo - .02, rr * .985, 'hub', 1.1]] : []), [yo - .1, rr * .945, 'hub', .9], [yo - .35, rr * .92, 'rim_dark', 1], [yo - 1.7, rr * .9, 'rim_dark', .7], [yo - 1.75, 0, null]], N);
-      lathe(w, ax, s, [[yo - 1.25, rr * .8, 'rotor', 1], [yo - 1.25, rr * .42, 'rim_dark', 1], [yo - 1.0, rr * .4, 'rim_dark', 1], [yo - 1.0, 0, null]], close ? 28 : 14);
-      lathe(w, ax, s, [[yo - 1.75, rr * .9, 'well', 1], [yo - 1.75, .01, null]], close ? 20 : 12);
-      lathe(w, ax, s, [[yo - .75, rr * .235, 'hub', .8], [yo - .3, rr * .22, 'hub', 1], [yo - .2, rr * .17, 'hub', 1.05], [yo - .2, rr * .13, 'lens_dark', 1], ...(close ? [[yo - .17, rr * .11, 'lens_dark', 1], [yo - .17, .001, null]] : [[yo - .2, 0, null]])], close ? 20 : 10);
-    }
-    // five spokes: each a tapered bar with a flat face and chamfered sides, dished toward the hub
-    const pt = (y, r, a, off) => [ax + Math.cos(a) * r - Math.sin(a) * off, s * y, R + Math.sin(a) * r + Math.cos(a) * off];
-    for (let k = 0; k < 5; k++) {
-      const a0 = k / 5 * 2 * PI + PI / 2, st = [[.16, yo - .22, .3, .0], [.42, yo - .2, .31, .0], [.72, yo - .14, .34, .0], [.95, yo - .06, .5, .0]].map(([f0, y, hw]) => { return { r: rr * f0, y, hw, a: a0 }; });
-      if (far) st.splice(1, 2);
-      for (let i2 = 0; i2 < st.length - 1; i2++) { const A = st[i2], C = st[i2 + 1], P4 = (q, o, d) => pt(q.y - d, q.r, q.a, o * q.hw);
-        const tang = [-Math.sin(A.a), 0, Math.cos(A.a)];
-        w.poly('hub', [P4(A, -.62, 0), P4(A, .62, 0), P4(C, .62, 0), P4(C, -.62, 0)], [Math.cos(A.a) * -.12, s, Math.sin(A.a) * -.12]);
-        if (!far) for (const o of [-1, 1]) { w.poly('hub', [P4(A, o * .62, 0), P4(A, o, .08), P4(C, o, .08), P4(C, o * .62, 0)], norm([tang[0] * o, s * .9, tang[2] * o]), .95); w.poly('hub', [P4(A, o, .08), P4(A, o * .8, .5), P4(C, o * .8, .5), P4(C, o, .08)], [tang[0] * o, 0, tang[2] * o], .55); } } }
-    if (close) for (let k = 0; k < 5; k++) { const a = k / 5 * 2 * PI + PI / 2 + PI / 5, c = [ax + Math.cos(a) * rr * .17, s * (yo - .19), R + Math.sin(a) * rr * .17]; disc(w, 'rim_dark', c, [0, s, 0], .075, 6); }
-    // the caliper is fixed to the axle in life; here it would spin, so it is left out
-    wheels.push(w);
-  } });
-
-  // ---------------------------------------------------------------- occlusion into the vertex colours
-  // every level is shaded by the close level's triangles: the places are the same, and a coarse body would shade itself
-  const parts = far ? [B, ...wheels] : [B, D, ...wheels];
-  if (close) {
-    const tris = [], G = 40;
-    for (const p of parts) for (const [m, q] of p.prims) for (let i = 0; i < q.pos.length; i += 3) if (m !== 'trim' || q.pos[i + 2] + p.origin[2] < 9.6 || p !== B) tris.push(q.pos[i] + p.origin[0], q.pos[i + 1] + p.origin[1], q.pos[i + 2] + p.origin[2]);
-    tris.push(-G, -G, 0, G, -G, 0, G, G, 0, -G, -G, 0, G, G, 0, -G, G, 0);   // the road
-    shadeBy = occluder(Float32Array.from(tris), 14, 40);
-  } else if (!shadeBy) coupe({ Part, norm, profile: P0, L, W });
-  const memo = new Map();
-  for (const p of parts) { const wheel = p.name.startsWith('wheel'); for (const [m, q] of p.prims) { if (m.startsWith('lamp') || m === 'glass' || m === 'plate' || m === 'mirror') continue;
-    for (let i = 0; i < q.pos.length; i += 3) { const pt = [q.pos[i] + p.origin[0], q.pos[i + 1] + p.origin[1], q.pos[i + 2] + p.origin[2]], n = [q.nrm[i], q.nrm[i + 1], q.nrm[i + 2]];
-      let o; if (wheel) o = .8; else { const key = pt.map(v => v.toFixed(2)).join() + n.map(v => v.toFixed(1)).join(); o = memo.get(key); if (o === undefined) memo.set(key, o = shadeBy(pt, n)); }
-      if (!close && m === 'paint') o = Math.max(o, .62);   // (a dark crease is one corner here, and would spread over a hand's breadth)
-      const k = clamp(.18 + .95 * o, 0, 1.06); for (let c = 0; c < 3; c++) q.col[i + c] = clamp(q.col[i + c] * k, 0, 1); } } }
+  wells();
+  const wheels = wheelsOf({ widths: [2.85, 2.45] }), parts = far ? [B, ...wheels] : [B, D, ...wheels];
+  shade('sport', parts, 9.6, () => coupe({ Part, norm, profile: P0, L, W }));
   // wipers, parked at the foot of the screen: after the shade, which they would smear over the bonnet
   if (!far) for (const y0 of [-5.4, .4]) { const y1 = y0 + 4.6; B.beam('trim', [7.1 - .03 * y0 * y0, y0, 9.6], [6.4 - .03 * y1 * y1, y1, 10.0], .12, .1); }
   return parts;

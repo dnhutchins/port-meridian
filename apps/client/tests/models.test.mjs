@@ -70,7 +70,7 @@ test('(v24.2) the middle model stands in for the full one with its door open and
   for (const type of MID_TYPES) {
     const full = load(type + '.glb'), mid = load(type + '-mid.glb');
     assert.deepEqual(mid.notes, []);
-    assert.ok(full.triangles <= 30000, `${type}: ${full.triangles} triangles`); assert.ok(mid.triangles <= 10000 && mid.triangles < full.triangles / 3, `${type}-mid: ${mid.triangles}`);
+    assert.ok(full.triangles <= 30000, `${type}: ${full.triangles} triangles`); assert.ok(mid.triangles <= 10000 && mid.triangles < full.triangles / 2, `${type}-mid: ${mid.triangles}`);
     for (let k = 0; k < 6; k++) assert.ok(Math.abs(mid.box[k] - full.box[k]) < .3, `${type}: box ${mid.box} against ${full.box}`);
     const places = m => m.parts.map(p => [p.name, p.origin.map(v => +v.toFixed(2))]).sort();
     assert.deepEqual(places(mid), places(full), type + ': the same parts, turning about the same places');

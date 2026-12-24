@@ -3109,7 +3109,7 @@ function drawMarkings(v,night,near){
     emitLevel=0;
   }
   if(v.mark&&near){
-    const z0=P.belt*.5,z1=P.belt*.86,h=(z1-z0)*.86,f=F.f,r=F.r,u=F.u,zm=(z0+z1)/2;
+    const z0=P.belt*.5,z1=P.belt*.86,h=Math.min((z1-z0)*.86,L*.37*.92/textW(v.mark,1)),f=F.f,r=F.r,u=F.u,zm=(z0+z1)/2;
     for(const s of[-1,1]){if(s*F.cly<W/2)continue;const y=s*(W/2+.12),q=at(-L*.02,y+s*.1,zm),d=s;
       fp([at(-L*.2,y,z0),at(L*.17,y,z0),at(L*.17,y,z1),at(-L*.2,y,z1)],'#e8ecee',F.wn(0,s,0),.8);
       drawText(v.mark,q.x,q.y,q.z,[f[0]*d,f[1]*d,f[2]*d],u,h,'#16203a',0,1.2);}

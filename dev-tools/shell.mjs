@@ -41,7 +41,7 @@ export function poly(pts, r = 0) {
 
 // P: { xf(z), xr(z): front and rear reach at a height · w(x, z): half width · nf, nr: squareness of the plan's corners
 //      zb(x): the bottom edge · g(x, y): the deck's height · r(x): shoulder radius · spine: [x0, x1] the deck closes on
-//      cols: spacing round the outline · rows: wall rows · deck: deck rows · at: places along the outline that must have a column · wall: the wall's rows, given · push(p): a small outward offset }
+//      cols: spacing round the outline · rows: wall rows · deck: deck rows · at: places along the outline that must have a column · wall: the wall's rows, given · polar: the outline by direction · push(p): a small outward offset }
 export class Shell {
   constructor(P) {
     this.P = P; const zr = P.zref, N = 4000, a = [];
@@ -51,6 +51,9 @@ export class Shell {
   }
   plan(t, z) {   // t 0 front centre .. 1 rear centre
     const P = this.P, th = t * Math.PI, c = Math.cos(th), s = Math.sin(th), n0 = c > 0 ? P.nf : P.nr, n = typeof n0 === 'function' ? n0(z) : n0, reach = c > 0 ? P.xf(z) : -P.xr(z);
+    if (P.polar) {   // by direction from the middle: even steps on a very square end too, where the other way leaps from the centre line
+      const r = (Math.abs(c) ** n + Math.abs(s) ** n) ** (-1 / n), x = P.xm + Math.abs(c) * r * (reach - P.xm); return [x, Math.abs(s) * r * P.w(x, z)];
+    }
     const x = P.xm + Math.sign(c) * Math.abs(c) ** (2 / n) * (reach - P.xm) * Math.sign(c), k = Math.abs(s) ** (2 / n);
     return [x, k * P.w(x, z)];
   }
@@ -98,6 +101,19 @@ export class Shell {
     const V = us.map(u => qs.map(q => this.vert(u, q))); let T = [];
     for (let i = 0; i < nc; i++) for (let j = 0; j < qs.length - 1; j++) { const a = V[i][j], b = V[i + 1][j], c = V[i + 1][j + 1], d = V[i][j + 1]; T.push([a, b, c], [a, c, d]); }
     const cache = new Map(), id = v => v.id ?? (v.id = Shell.ids++);
+    // finer where it is asked for (P.refine(v): the longest edge wanted there): edges are halved, each one the same way
+    // for both of its triangles
+    if (P.refine) for (let pass = 0; pass < 3; pass++) {
+      const half = new Map(), at = (a, b) => { if (id(a) > id(b)) [a, b] = [b, a]; const key = a.id + ':' + b.id; let m = half.get(key); if (m === undefined) { m = this.vert((a.u + b.u) / 2, (a.q + b.q) / 2); if (Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) <= Math.min(P.refine(a), P.refine(b), P.refine(m))) m = null; half.set(key, m); } return m; };
+      const out = []; let any = false;
+      for (const [a, b, c] of T) {
+        const p = at(a, b), q = at(b, c), r = at(c, a), n = !!p + !!q + !!r; if (n) any = true;
+        if (!n) out.push([a, b, c]); else if (n === 3) out.push([a, p, r], [p, b, q], [r, q, c], [p, q, r]);
+        else if (n === 1) { const [x, y, z, m] = p ? [a, b, c, p] : q ? [b, c, a, q] : [c, a, b, r]; out.push([x, m, z], [m, y, z]); }
+        else { const [x, y, z, m, k] = !r ? [a, b, c, p, q] : !p ? [b, c, a, q, r] : [c, a, b, r, p]; out.push([m, y, k], [x, m, k], [x, k, z]); }   // m on x-y, k on y-z
+      }
+      T = out; if (!any) break;
+    }
     cuts.forEach(([fn, lv], ci) => {
       const val = v => { const k = 'f' + ci; let f = v[k]; if (f === undefined) { f = fn(v) - lv; if (Math.abs(f) < 1e-3) { f = 0; v.on = true; } v[k] = f; } return f; };
       const mid = (a, b) => { if (id(a) > id(b)) [a, b] = [b, a]; const key = ci + ':' + a.id + ':' + b.id; let m = cache.get(key); if (m) return m;
@@ -128,11 +144,52 @@ export class Shell {
 }
 Shell.ids = 1;
 
+// ---- fewer triangles where the surface is flat: a corner is merged into a neighbour when nothing would show it.
+// key(i): what triangle i is made of (corners between different ones, and on the shell's borders, only slide along a
+// straight edge) · eps: how far the surface may move · bend: how far its normal may turn (radians) · reach: the longest edge
+export function thin(T, key, { eps, bend, reach, needle = 60 }) {
+  // corners that landed on one spot become one, and a triangle left with no area goes
+  const spot = new Map(), weld = v => { const k = [v.x, v.y, v.z].map(c => Math.round(c * 400)).join(); let w = spot.get(k); if (!w) spot.set(k, w = v); return w; };
+  T = T.map((t, i) => ({ v: t.map(weld), k: key(i), dead: false, i })).filter(t => t.v[0] !== t.v[1] && t.v[1] !== t.v[2] && t.v[2] !== t.v[0]);
+  const around = new Map(); for (const t of T) for (const v of t.v) { let a = around.get(v); if (!a) around.set(v, a = new Set()); a.add(t); }
+  const sub = (a, b) => [a.x - b.x, a.y - b.y, a.z - b.z], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const face = (a, b, c) => { const n = cross(sub(b, a), sub(c, a)), l = Math.hypot(...n); return l < 1e-7 ? null : [n[0] / l, n[1] / l, n[2] / l, l]; }, turn = Math.cos(bend);
+  for (let pass = 0; pass < 8; pass++) {
+    let done = 0;
+    for (const [v, tv] of around) {
+      if (!tv.size) continue;
+      const ring = new Map(); for (const t of tv) for (const w of t.v) if (w !== v) { let e = ring.get(w); if (!e) ring.set(w, e = []); e.push(t); }
+      const edge = [...ring].filter(([, e]) => e.length !== 2 || e[0].k !== e[1].k).map(([w]) => w);
+      if (edge.length && edge.length !== 2) continue;
+      if (edge.length) { const [a, b] = edge, d = sub(b, a), l = Math.hypot(...d) || 1, c = cross(sub(v, a), d); if (Math.hypot(...c) / l > eps * .7) continue; if (dot(sub(v, a), d) < 0 || dot(sub(v, b), d) > 0) continue; }
+      let best = null, cost = Infinity;
+      for (const w of edge.length ? edge : ring.keys()) {
+        if (dot(v.n, w.n) < turn) continue;
+        const shared = ring.get(w).length; let common = 0; for (const x of ring.keys()) if (x !== w && [...around.get(w)].some(t => t.v.includes(x))) common++;
+        if (common !== shared) continue;
+        let bad = 0; for (const t of tv) { if (t.v.includes(w)) continue; const q = t.v.map(x => x === v ? w : x), n = face(...q), o = face(...t.v); if (!n || (o && dot(n, o) < 1 - bend)) { bad = Infinity; break; }
+          const off = Math.abs(dot(sub(v, w), n)); if (off > eps) { bad = Infinity; break; }
+          let long = 0; for (let i = 0; i < 3; i++) long = Math.max(long, Math.hypot(...sub(q[i], q[(i + 1) % 3]))); if (long > reach || long * long / n[3] > needle) { bad = Infinity; break; }   // (not too long, nor a needle)
+          for (const x of q) if (dot(v.n, x.n) < turn) { bad = Infinity; break; } if (bad === Infinity) break;
+          bad = Math.max(bad, off / eps + long * .1); }
+        if (bad < cost) { cost = bad; best = w; }
+      }
+      if (!best) continue;
+      const aw = around.get(best); for (const t of tv) { if (t.v.includes(best)) { t.dead = true; for (const x of t.v) if (x !== v) around.get(x).delete(t); } else { t.v = t.v.map(x => x === v ? best : x); aw.add(t); } }
+      tv.clear(); done++;
+    }
+    if (!done) break;
+  }
+  const at = []; const out = []; for (const t of T) if (!t.dead) { out.push(t.v); at.push(t.i); } return { T: out, at };
+}
+
 // ---- ambient occlusion, baked into vertex colours: rays from each vertex against the vehicle's own triangles and the
 // ground under it. tris: Float32Array of 9 per triangle. Returns occ(p, n) → 0..1 (1: open)
-export function occluder(tris, reach = 14, rays = 40) {
+export function occluder(tris, reach = 14, rays = 40, off = .1) {
   const n = tris.length / 9, C = 1.6, grid = new Map(), key = (i, j, k) => (i + 512) * 1048576 + (j + 512) * 1024 + (k + 512);
-  for (let t = 0; t < n; t++) { const o = t * 9, lo = [0, 1, 2].map(c => Math.floor(Math.min(tris[o + c], tris[o + 3 + c], tris[o + 6 + c]) / C)), hi = [0, 1, 2].map(c => Math.floor(Math.max(tris[o + c], tris[o + 3 + c], tris[o + 6 + c]) / C));
+  for (let t = 0; t < n; t++) { const o = t * 9, ux = tris[o + 3] - tris[o], uy = tris[o + 4] - tris[o + 1], uz = tris[o + 5] - tris[o + 2], wx = tris[o + 6] - tris[o], wy = tris[o + 7] - tris[o + 1], wz = tris[o + 8] - tris[o + 2];
+    if (Math.hypot(uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx) < 1e-4) continue;   // (a triangle with no area can seem to stop every ray)
+    const lo = [0, 1, 2].map(c => Math.floor(Math.min(tris[o + c], tris[o + 3 + c], tris[o + 6 + c]) / C)), hi = [0, 1, 2].map(c => Math.floor(Math.max(tris[o + c], tris[o + 3 + c], tris[o + 6 + c]) / C));
     for (let i = lo[0]; i <= hi[0]; i++) for (let j = lo[1]; j <= hi[1]; j++) for (let k = lo[2]; k <= hi[2]; k++) { const h = key(i, j, k); let g = grid.get(h); if (!g) grid.set(h, g = []); g.push(t); } }
   const dirs = []; for (let i = 0; i < rays; i++) { const z = Math.sqrt(1 - (i + .5) / rays), a = i * 2.399963, r = Math.sqrt(1 - z * z); dirs.push([Math.cos(a) * r, Math.sin(a) * r, z]); }   // cosine-weighted
   const hit = (ox, oy, oz, dx, dy, dz) => {
@@ -144,7 +201,7 @@ export function occluder(tris, reach = 14, rays = 40) {
   };
   return (p, nn) => {
     const [nx, ny, nz] = nn, up = Math.abs(nz) < .9 ? [0, 0, 1] : [1, 0, 0]; let tx = up[1] * nz - up[2] * ny, ty = up[2] * nx - up[0] * nz, tz = up[0] * ny - up[1] * nx; const l = Math.hypot(tx, ty, tz); tx /= l; ty /= l; tz /= l; const bx = ny * tz - nz * ty, by = nz * tx - nx * tz, bz = nx * ty - ny * tx;
-    let open = 0; const ox = p[0] + nx * .1, oy = p[1] + ny * .1, oz = p[2] + nz * .1;
+    let open = 0; const ox = p[0] + nx * off, oy = p[1] + ny * off, oz = p[2] + nz * off;
     for (const [a, b, c] of dirs) { const dx = tx * a + bx * b + nx * c, dy = ty * a + by * b + ny * c, dz = tz * a + bz * b + nz * c, d = hit(ox, oy, oz, dx, dy, dz);
       if (d < Infinity) { open += .25 * ss(2, reach, d); continue; } open += dz < 0 ? .62 : 1; }   // (the road is darker than the sky)
     return open / rays;
