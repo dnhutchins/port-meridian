@@ -3,35 +3,7 @@
 // panel van. Original designs: each has its era's proportions and habits of shape, and no real one's outline, face or badge.
 // Vehicle frame: x forward, y right, z up, 1 unit = 0.1 m. As with the coupe, one description gives all three levels.
 import { Shell, curve, poly, ss, bump, clamp } from './shell.mjs';
-import { fittings, FAR } from './fittings.mjs';
-
-// places on a shell, as signed distances (negative inside), only near where they apply. A: the distance round the outline
-// from the front's middle, R: from the rear's middle.
-// Each knows its corners, so that the skin can be made finer there.
-const outline = (pts, r, near, across) => { const f = poly(pts, r), d = v => near(v) ? f(across(v), v.z) : FAR; d.round = r; d.corner = v => near(v) ? Math.min(...pts.map(p => Math.hypot(p[0] - across(v), p[1] - v.z))) : FAR; return d; };
-const rect = (a0, a1, z0, z1) => [[a0 || -a1, z0], [a1, z0], [a1, z1], [a0 || -a1, z1]];
-const onFront = (a0, a1, z0, z1, r = .3, q = 1.05) => outline(rect(a0, a1, z0, z1), r, v => v.A < a1 + 3 && v.q < q, v => v.A);
-const onRear = (a0, a1, z0, z1, r = .3, q = 1.05) => outline(rect(a0, a1, z0, z1), r, v => v.R < a1 + 3 && v.q < q, v => v.R);
-const onSide = (pts, r = .3, y = 5, q = 1.05) => { const x0 = Math.min(...pts.map(p => p[0])) - 3, x1 = Math.max(...pts.map(p => p[0])) + 3; return outline(pts, r, v => v.y > y && v.q < q && v.x > x0 && v.x < x1, v => v.x); };
-const box = (x0, x1, z0, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
-const inter = (r, ...d) => { const o = Math.hypot(...d.map(v => Math.max(v + r, 0))); return (o > 0 ? o : Math.max(...d) + r) - r; };   // inside all of them, corners rounded by r
-// the distance round a shell's outline, from the front or the rear, at which it reaches a share k of the half width at height z
-const reach = (S, k, z, rear) => { for (let i = 0; i <= 2000; i++) { const u = i / 4000, [x, y] = S.plan(S.tOf(rear ? 1 - u : u), z); if (y >= k * S.P.w(x, z)) return u * S.len; } return 0; };
-
-// every level is cut from the same fine grid, so that no lamp is lost between its corners, and then thinned: the lesser the
-// level, the harder. n: sides of the tyres, rings: of round lamps, tube: of tubes
-const levels = grid => ({
-  close: { ...grid, n: 32, rings: 14, tube: 6, snap: .3, fine: .48, thin: { eps: .015, bend: .05, reach: 3.2 } },
-  mid: { ...grid, n: 16, rings: 7, tube: 4, snap: .3, fine: .8, thin: { eps: .07, bend: .31, reach: 10 } },
-  far: { ...grid, n: 10, rings: 5, tube: 3, snap: .3, thin: { eps: .28, bend: .85, reach: 24, needle: 300 } }
-});
-
-function begin({ profile: P, L, W, level }, LEVELS, bodyOf, clear) {
-  const LV = LEVELS[level], R = P.wheel, AX = P.axles.map(a => a * L), AR = R + clear, HW = W / 2;
-  const archD = (x, z) => Math.min(...AX.map(a => Math.hypot(x - a, z - R))) - AR;
-  const body = new Shell({ polar: true, cols: LV.body[0], rows: LV.body[1], round: LV.body[2], deck: LV.body[3], snap: LV.snap, ...(LV.wall ? { wall: LV.wall } : {}), ...bodyOf({ HW, AX, R, AR, archD }) });
-  return { LV, R, AX, AR, HW, archD, body, close: level === 'close', far: level === 'far', arch: v => v.y > HW * .5 && v.q < 1.05 ? archD(v.x, v.z) : FAR };
-}
+import { fittings, FAR, onFront, onRear, onSide, box, inter, reach, levels, begin } from './fittings.mjs';
 
 // ------------------------------------------------------------------ the compact
 const SALOON = levels({ body: [.86, 13, 3, 6], cab: [.72, 9, 4, 6] });

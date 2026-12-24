@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { parseGlb, readModel, MODEL_STRIDE } from '../src/gltf.js';
-import { buildModel, MODEL_TYPES, MID_TYPES, MID_FROM, FAR_FROM } from '../../../dev-tools/make-models.mjs';
+import { buildModel, MODEL_TYPES, MID_FROM, FAR_FROM } from '../../../dev-tools/make-models.mjs';
 import { PROFILES, doorSpan } from '../src/vehicle-shapes.js';
 import { specOf } from '../../../packages/engine/src/world.js';
 
@@ -22,7 +22,7 @@ test('the model files are what the generator writes, and the index lists them', 
     assert.deepEqual(far, { file: `${type}-far.glb`, from: FAR_FROM });
     assert.ok(fs.readFileSync(new URL(far.file, dir)).equals(buildModel(type, 'far')), `${far.file} is out of date: run node dev-tools/make-models.mjs`);
     const mid = index.vehicles[type].mid;   // (v24.3) between the two
-    assert.deepEqual(mid, MID_TYPES.includes(type) ? { file: `${type}-mid.glb`, from: MID_FROM } : undefined);
+    assert.deepEqual(mid, { file: `${type}-mid.glb`, from: MID_FROM });
     if (mid) assert.ok(fs.readFileSync(new URL(mid.file, dir)).equals(buildModel(type, 'mid')), `${mid.file} is out of date: run node dev-tools/make-models.mjs`);
   }
   const credits = fs.readFileSync(new URL('CREDITS.md', dir), 'utf8');
@@ -67,7 +67,7 @@ test('the far model is the same vehicle at under a quarter of the triangles: sam
 
 test('(v24.3) the middle model stands in for the full one with its door open and its cabin drawn; the levels keep to their triangles', () => {
   const load = f => readModel(ab(fs.readFileSync(new URL(f, dir))));
-  for (const type of MID_TYPES) {
+  for (const type of MODEL_TYPES) {
     const full = load(type + '.glb'), mid = load(type + '-mid.glb');
     assert.deepEqual(mid.notes, []);
     assert.ok(full.triangles <= 30000, `${type}: ${full.triangles} triangles`); assert.ok(mid.triangles <= 10000 && mid.triangles < full.triangles / 2, `${type}-mid: ${mid.triangles}`);
@@ -212,8 +212,8 @@ test('a texture the reader cannot use is noted and drawn untextured; mismatched 
 test('the box truck turns its dual rear tyres as one, and the tow truck\'s light bar flashes from the game', () => {
   const t = readModel(ab(fs.readFileSync(new URL('truck.glb', dir)))), f = new Float32Array(t.verts);
   assert.deepEqual(t.parts.filter(p => p.name.startsWith('wheel')).map(p => p.name), ['wheel_0_l', 'wheel_0_r', 'wheel_1_l', 'wheel_1_r', 'wheel_2_l', 'wheel_2_r']);
-  for (const name of ['wheel_0_l', 'wheel_1_r']) {   // two tyres side by side on one node: the node is twice as wide as the front one
-    const span = p => { let lo = Infinity, hi = -Infinity; for (const q of p.prims) for (let k = q.first; k < q.first + q.count; k++) { const y = f[t.idx[k] * MODEL_STRIDE / 4 + 1]; lo = Math.min(lo, y); hi = Math.max(hi, y); } return hi - lo; };
+  for (const name of ['wheel_0_l', 'wheel_1_r']) {   // two tyres side by side on one node: their tyres reach twice as wide as the front one's (v24.5: the tyres alone, a front hub stands proud)
+    const span = p => { let lo = Infinity, hi = -Infinity; for (const q of p.prims) if (q.material === 'tyre') for (let k = q.first; k < q.first + q.count; k++) { const y = f[t.idx[k] * MODEL_STRIDE / 4 + 1]; lo = Math.min(lo, y); hi = Math.max(hi, y); } return hi - lo; };
     assert.ok(span(t.parts.find(p => p.name === name)) > 1.9 * span(t.parts.find(p => p.name === 'wheel_2_l')), name + ' is a dual');
   }
   const tow = readModel(ab(fs.readFileSync(new URL('tow.glb', dir)))), lens = tow.parts.flatMap(p => p.prims).filter(q => q.kind === 'beacon').map(q => q.material).sort();
