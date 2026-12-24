@@ -3,7 +3,7 @@
 import { FREE_ROAM } from './index.js';
 
 const TITLE = {
-  introKicker: 'OPEN CITY // ALL GRIDS LIVE',
+  introKicker: 'OPEN CITY · ALL THE LIGHTS ON',
   introText: 'The lights are on, the trains are running, and nobody is waiting for you. Take a car, a jet or the night express across an endless procedurally generated world of cities, towns and airfields. The same seed always builds the same city: share it and anyone gets yours.',
   introFeatures: `
         <div class="feature"><b>🌃 A LIVING CITY</b>Every street lit, every workshop, pump and platform open for business.</div>

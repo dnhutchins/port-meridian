@@ -18,6 +18,7 @@ import { MODEL_STRIDE, PERSON_STRIDE } from './gltf.js';
 import { SHAPE_DATA, SHAPE_FLOATS, INST_STRIDE } from './far-instances.js';
 import { treeShapeData, TREE_VFLOATS, TREE_STRIDE, TREE_SHAPE } from './tree-instances.js';
 import { LL_MAX, LG_N } from './local-lights.js';
+import { tonesOf } from './look.js';
 const VS = `
 // (v21.3) The vertex shader projects. aPos is the vertex in world space relative to the camera (the
 // CPU subtracts the camera in double precision, so float32 is plenty); yaw, pitch and focal length
@@ -395,13 +396,12 @@ float litG(ivec2 ci,int L,int sty,float pm){ivec2 g=ivec2(ci.x>>L,ci.y>>max(L-1,
 // The facade textures repeat their lit windows every 4×4; a few lit windows are switched off
 // per window across the whole wall (near texture and far facade alike) so the pattern doesn't show.
 // Light tones (aMat.y bits 3-6; bit 7: "mixed", each window its own): 0 the classic warm, then
-// incandescent, warm white, soft white, neutral, then (v21.1, neon noir) cyan, violet, mint, magenta;
-// and for street lights sodium, cyan LED, pink LED.
-const vec3 TONES[12]=vec3[12](vec3(1.0,0.84,0.59),vec3(1.0,0.72,0.42),vec3(1.0,0.81,0.56),vec3(1.0,0.89,0.70),vec3(1.0,0.95,0.84),
-  vec3(0.45,0.96,1.0),vec3(0.62,0.58,1.0),vec3(0.50,1.0,0.80),vec3(1.0,0.38,0.82),vec3(1.0,0.6,0.24),vec3(0.55,0.94,1.0),vec3(1.0,0.45,0.78));
+// incandescent, warm white, soft white, neutral, four cool or coloured ones, and three for street lights.
+// (v24.0) They and the share of mixed windows are the look's (look.js), written in when the shader is compiled.
+const vec3 TONES[12]=vec3[12](@TONES);
 // a window's (or a group of windows') light: the building's tone, or in a "mixed" building
 // (flats, houses) about 40% of windows pick their own
-vec3 winCol(int tone,bool mixed,ivec2 g){int t=min(tone,11);if(mixed&&hi3(g.x,g.y,131)<0.6)t=1+int(hi3(g.x,g.y,137)*7.99);return TONES[t];}
+vec3 winCol(int tone,bool mixed,ivec2 g){int t=min(tone,11);if(mixed&&hi3(g.x,g.y,131)<@MIXED)t=1+int(hi3(g.x,g.y,137)*7.99);return TONES[t];}
 float winOn(ivec2 ci){return step(hi3(ci.x,ci.y,191),0.7);}   // off for the top 30%: a broken hash (≈0) leaves windows lit, not dark
 float bayer2(vec2 a){a=floor(a);return fract(dot(a,vec2(0.5,a.y*0.75)));}
 float bayer8(vec2 a){return (bayer2(0.25*a)*0.25+bayer2(0.5*a))*0.25+bayer2(a);}
@@ -854,7 +854,8 @@ class VList {
 export const NOISE_P = 100000;
 const wrapP = v => v - Math.floor(v / NOISE_P) * NOISE_P;
 
-export function createGLBackend(textureList) {
+export function createGLBackend(textureList, look) {
+  const num = v => Number.isInteger(v) ? v.toFixed(1) : String(v), worn = { '@TONES': tonesOf(look).map(t => `vec3(${t.map(num)})`).join(','), '@MIXED': num(look.windows.mixed) };
   const canvas = document.createElement('canvas');
   const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: true, stencil: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
   if (!gl) return null;
@@ -863,6 +864,7 @@ export function createGLBackend(textureList) {
   // one scene program: its uniforms, with the settings that hardly change given their defaults
   function sceneProgram(vs, fs, defs = []) {
     if ((vs === VS || vs === MESH_VS) && fs === FS) defs = [...defs, 'SMOOTHN'];   // (v21.31) the world's smooth surfaces
+    fs = fs.replace(/@[A-Z]+/g, k => worn[k]);   // the look's colours: after the line above, which asks which shader this is
     const head = '#version 300 es\n' + defs.map(d => `#define ${d}\n`).join(''), p = gl.createProgram();
     gl.attachShader(p, sh(gl.VERTEX_SHADER, head + vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, head + fs)); gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));

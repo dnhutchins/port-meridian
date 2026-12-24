@@ -4,9 +4,11 @@
 // same generator, so its skyline is the real one). Pure data: structured-clone safe.
 // world.js's hash3, copied (this file also runs in node's tests, without the package alias; far.test.mjs checks they agree)
 export function hash3(a,b,c){let h=(Math.imul(a|0,374761393)+Math.imul(b|0,668265263)+Math.imul(c|0,1442695041))|0;h=Math.imul(h^(h>>>13),1274126177);return((h^(h>>>16))>>>0)/4294967296;}
+import { tonesOf } from './look.js';
 const LAMP_HEAD = 63.6;   // drawLamp: head at ground + 4 + 59.6, 12.5 out from the post
 
-export function farTownData(W, u) {
+// look: { windows, lamps } of the look being worn (look.js), for the town's glow
+export function farTownData(W, u, look) {
   const buildings = u.buildings.filter(b => b.kind !== 'pier').map(b => ({   // (viaduct piers: drawRail draws them far)
     id: b.id, x: b.x, y: b.y, w: b.w, h: b.h, base: b.base, top: b.top, color: b.color, cols: b.cols || null,
     kind: b.kind, levels: b.levels, H: b.H, house: !!b.house, model: b.model || null, deck: !!b.deck, part: !!b.part,
@@ -37,7 +39,7 @@ export function farTownData(W, u) {
   const rect = q => ({ x: q.x, y: q.y, w: q.w, h: q.h });
   const airport = A && A.w > 0 && A.runways && A.runways.length ? { ...rect(A), flip: !!A.flip, tier: A.tier || 'regional', pads: (A.pads || []).map(rect),
     runways: A.runways.map(rect), taxiways: (A.taxiways || []).map(rect), masts: (A.masts || []).map(p => ({ x: p.x, y: p.y })) } : null;
-  return { key: u.key, buildings, lamps, roads, airport, glow: glowColour(buildings) };
+  return { key: u.key, buildings, lamps, roads, airport, glow: glowColour(buildings, look) };
 }
 
 // ---- city lights --------------------------------------------------------------------------
@@ -46,7 +48,6 @@ export function farTownData(W, u) {
 // (1.6 km squares) leans warm or cool, offices and sheds lean cool, homes warm; flats and houses
 // are "mixed" (each window its own), offices one tone throughout. Near and far use the same byte.
 // (Here since v21.26: the page and the far worker both use it.)
-export const TONES = [[1, .84, .59], [1, .72, .42], [1, .81, .56], [1, .89, .70], [1, .95, .84], [.45, .96, 1], [.62, .58, 1], [.50, 1, .80], [1, .38, .82], [1, .6, .24], [.55, .94, 1], [1, .45, .78]];   // = TONES in gl-renderer.js
 const TONE_WARM = [1, 2, 2, 3, 3, 4], TONE_COOL = [4, 5, 5, 6, 7, 8];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export function lightToneOf(b) {
@@ -58,22 +59,22 @@ export function lightToneOf(b) {
 }
 // (v21.26) A town's glow at night: the average light of its large buildings (towers, and blocks of six
 // floors or more; in a town with none, every building), each by its lit window area. A "mixed"
-// building lights 60% of its windows in tones 1 to 8 at random (winCol in the shader), the rest in
-// its own. The average is paler than any one tone; its colour is lifted (GLOW_SAT) and it is scaled
+// building lights a share of its windows (windows.mixed) in tones 1 to 8 at random (winCol in the shader),
+// the rest in its own. The average is paler than any one tone; its colour is lifted (GLOW_SAT) and it is scaled
 // to the old glow's brightness so the haze reads as coloured. Returns [r, g, b] 0..255, or null.
-const TONE_MIX = [0, 1, 2].map(k => TONES.slice(1, 9).reduce((s, t) => s + t[k], 0) / 8);
 export const GLOW_SAT = 2.2, GLOW_PEAK = 210;
-export function glowColour(buildings) {
+export function glowColour(buildings, look) {
+  const tones = tonesOf(look), m = look.windows.mixed, any = [0, 1, 2].map(k => tones.slice(1, 9).reduce((s, t) => s + t[k], 0) / 8);
   const big = b => b.kind === 'tower' || (b.levels || 0) >= 6, list = buildings.filter(big), use = list.length ? list : buildings;
   let r = 0, g = 0, bl = 0, wt = 0;
   for (const b of use) {
     if (b.kind === 'pier' || b.deck) continue;
-    const tb = lightToneOf(b), T = TONES[Math.min((tb >> 3) & 15, 11)], mixed = (tb & 128) !== 0;
+    const tb = lightToneOf(b), T = tones[Math.min((tb >> 3) & 15, 11)], mixed = (tb & 128) !== 0;
     const w = Math.max(1, b.top - b.base) * 2 * (b.w + b.h) * (b.litRatio ?? .3);
-    const c = mixed ? T.map((v, k) => .4 * v + .6 * TONE_MIX[k]) : T;
+    const c = mixed ? T.map((v, k) => (1 - m) * v + m * any[k]) : T;
     r += c[0] * w; g += c[1] * w; bl += c[2] * w; wt += w;
   }
   if (!wt) return null;
-  const m = [r / wt, g / wt, bl / wt], mean = (m[0] + m[1] + m[2]) / 3, lift = m.map(v => Math.max(0, mean + (v - mean) * GLOW_SAT)), top = Math.max(...lift) || 1;
+  const avg = [r / wt, g / wt, bl / wt], mean = (avg[0] + avg[1] + avg[2]) / 3, lift = avg.map(v => Math.max(0, mean + (v - mean) * GLOW_SAT)), top = Math.max(...lift) || 1;
   return lift.map(v => Math.round(v / top * GLOW_PEAK));
 }

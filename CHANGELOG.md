@@ -1,5 +1,20 @@
 # Changelog
 
+## v24.0 — Looks
+
+- **How the city looks belongs to the game you play in it.** The neon of v21.1 was written into the engine. It is now the Blackout's own (`cartridges/blackout/look.js`), with no value changed: the Blackout looks as it did.
+- **Free roam has the original gritty city back:** a dark blue night, an orange dusk, sodium, white and warm street lamps, warm and cool white windows, painted shop signs, and the rounded dark panels of before, now on the phone's screen too. The colours are v20.4's. Wet roads, lamps that light the street, brickwork, models and headlights since then stay.
+- **For cartridges:** `look` says what a game changes: sky, windows, lamps, signs, a far town's glow, and the page's title and styles. Without one it wears the engine's plain look. The styles have two accents, `--cyan` and `--mag`, which the kits' panels follow (`docs/MAKING-A-CARTRIDGE.md`).
+- `camera-shots.mjs` takes another game's pictures with `GAME=free-roam`.
+- Next is Cops & Robbers, a crime sandbox in the same gritty city (`docs/LOOKS-AND-ROBBERS-DESIGN.md`).
+- Generator 42 is unchanged.
+- **Checked:**
+  - The Blackout against v23.9: 56 camera shots, none over 0.1%; and the computed style of all 3,644 page elements, on desktop and phone, in the title, play, journal, map and pause screens: none differs.
+  - The first set of shots found a fault, fixed before release: round things (poles, trunks, silos) had lost their smooth shading. A test now looks for it.
+  - Free roam: 55 camera shots, and its title, HUD, journal, map and pause screens on desktop and phone, looked at by eye.
+  - Five new tests (`look.test.mjs`). All 292 engine, kit and story tests, all 161 client tests, lint, the build and the browser smoke test pass. The world's signature is the same.
+  - Not checked: the RTX 3080 Ti; a real phone; the Docker images. A town's haze in the plain look is cream, the average of its own lights, not the teal it had before v21.1. The installed app's name card still speaks of the blackout in every game.
+
 ## v23.9 — Run-down
 
 - **Lesson 5.3, Run-down, and the end of chapter 5.** ANNEX can be let down, but not by pulling the plug: what is made and what is used must be equal at every moment. Choose the order in which eight blocks of load go. Let too much go at once and the grid's frequency runs up from 60 until everything trips. What cools others outlasts them, and what steers goes last. The frequency's line grows as you choose. By mouse, keys, gamepad or touch.

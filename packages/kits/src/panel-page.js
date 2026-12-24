@@ -23,11 +23,11 @@ export const PAGE = {
 .consolefeed.live{color:#6be38f}
 .consolebox{position:relative}
 .consolehead{text-transform:uppercase}
-.consolehead{color:var(--cyan);text-shadow:0 0 8px rgba(25,243,255,.6)}
-.consolebox{border-color:rgba(255,43,214,.5);box-shadow:0 0 50px rgba(255,43,214,.18),0 0 24px rgba(25,243,255,.12)}
+.consolehead{color:var(--cyan);text-shadow:0 0 8px rgba(var(--cyan-rgb),.6)}
+.consolebox{border-color:rgba(var(--mag-rgb),.5);box-shadow:0 0 50px rgba(var(--mag-rgb),.18),0 0 24px rgba(var(--cyan-rgb),.12)}
 .console{background:radial-gradient(ellipse at center,rgba(20,4,30,.55),rgba(1,2,6,.82))}
-#consoleCanvas{border-radius:2px;border:1px solid rgba(25,243,255,.35);box-shadow:0 0 24px rgba(25,243,255,.16)}
-.consolefeed{color:var(--mag);text-shadow:0 0 10px rgba(255,43,214,.7)}
+#consoleCanvas{border-radius:2px;border:1px solid rgba(var(--cyan-rgb),.35);box-shadow:0 0 24px rgba(var(--cyan-rgb),.16)}
+.consolefeed{color:var(--mag);text-shadow:0 0 10px rgba(var(--mag-rgb),.7)}
 .consolefeed.live{color:#39ff9c;text-shadow:0 0 10px rgba(57,255,156,.7)}
 body.mobile .consolebox{max-height:calc(100vh - 16px);overflow-y:auto;padding:8px 10px}
 body.mobile #consoleCanvas{width:min(448px,calc(100vw - 40px),calc(100vh - 130px));height:auto}

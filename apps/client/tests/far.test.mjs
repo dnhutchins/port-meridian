@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as W from '../../../packages/engine/src/world.js';
-import { farTownData, lightToneOf, hash3 as fdHash, TONES } from '../src/far-data.js';
+import { farTownData, lightToneOf, hash3 as fdHash } from '../src/far-data.js';
+import { LOOK } from '../src/look.js';
 
 const game = readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
 const gl = readFileSync(new URL('../src/gl-renderer.js', import.meta.url), 'utf8');
@@ -15,7 +16,7 @@ function fn(name) {
 
 test('a far record carries a town\'s real buildings, lamps and streets, and survives structured clone', () => {
   W.buildWorld('harbor-falcon-42', { render: false });
-  const u = W.unitOf('S:0:0'), d = farTownData(W, u);
+  const u = W.unitOf('S:0:0'), d = farTownData(W, u, LOOK);
   assert.equal(d.key, 'S:0:0');
   assert.equal(d.buildings.length, u.buildings.filter(b => b.kind !== 'pier').length, 'every building but the viaduct piers (drawRail draws those far)');
   assert.ok(u.buildings.some(b => b.kind === 'pier') && !d.buildings.some(b => b.kind === 'pier'), 'the station’s piers stay out of the far record');
@@ -34,7 +35,7 @@ test('distant towns keep their stand-in until the town is actually ready, then h
   assert.match(f, /ready=!!u&&u\.state==='ready'/, 'a unit that is only pending must not hide the far town');
   assert.doesNotMatch(f, /if\(W\.unitOf\(S\.key\)\)continue/, 'the v15.6 test (any unit entry) is gone');
   assert.match(f, /drawFarRecord\(standinOf\(S\),c,R,rf,1/, 'the stand-in fades out over the real record');
-  assert.match(fn('onClientUnit'), /keepFarRecord\(farRecord\(farTownData\(W,u\)/, 'a loaded town keeps a far record');
+  assert.match(fn('onClientUnit'), /keepFarRecord\(farRecord\(farTownData\(W,u,LOOK\)/, 'a loaded town keeps a far record');
   assert.match(fn('buildClientWorld'), /farReset\(density\);\s*\n\s*const fp = W\.buildWorld/, 'records are reset before the new world builds');
 });
 
@@ -97,13 +98,11 @@ test('the far worker builds one town at a time with the shared generator and let
 
 test('city lights: each building its own tone, areas lean warm or cool, lamps by area, flashing beacons', () => {
   const { hash3, clamp } = W;
-  // (v21.26: lightToneOf is in far-data.js, which the far worker also uses, with its own copy of hash3 and of the shader's TONES)
+  // (v21.26: lightToneOf is in far-data.js, which the far worker also uses, with its own copy of hash3)
   const src = ['LAMP_TYPES'].map(n => game.slice(game.indexOf('const ' + n + '='), game.indexOf('\n', game.indexOf('const ' + n + '=')))).join('\n');
-  const mk = new Function('hash3', 'clamp', 'rgbaColor', `${src}\n${fn('lampType')}\n${fn('beaconOn')}\nreturn { lampType, beaconOn };`);
-  const { lampType, beaconOn } = mk(hash3, clamp, () => [0, 0, 0, 1]);
+  const mk = new Function('LOOK', 'hash3', 'clamp', 'rgbaColor', `${src}\n${fn('lampType')}\n${fn('beaconOn')}\nreturn { lampType, beaconOn };`);
+  const { lampType, beaconOn } = mk(LOOK, hash3, clamp, () => [0, 0, 0, 1]);
   for (let i = 0; i < 2000; i++) { const a = i * 7919 - 5e6, b = i * 31 - 999, c = i % 997; assert.equal(fdHash(a, b, c), hash3(a, b, c), 'far-data.js hash3 is world.js hash3'); }
-  { const m = gl.match(/const vec3 TONES\[12\]=vec3\[12\]\(([\s\S]*?)\);/); assert.ok(m, 'the shader TONES');
-    const t = [...m[1].matchAll(/vec3\(([^)]*)\)/g)].map(q => q[1].split(',').map(Number)); assert.deepEqual(t, TONES, 'far-data.js TONES are the shader\'s'); }
   W.buildWorld('harbor-falcon-42', { render: false });
   const bs = W.unitOf('S:0:0').buildings, tones = bs.map(b => lightToneOf(b));
   assert.deepEqual(bs.map(b => { delete b._tone; return lightToneOf(b); }), tones, 'deterministic');
@@ -124,13 +123,13 @@ test('city lights: each building its own tone, areas lean warm or cool, lamps by
   // beacons: some steady, most flash with their own rhythm
   const ids = bs.filter(b => b.kind === 'tower').map(b => b.id), seen = ids.map(id => new Set(Array.from({ length: 60 }, (_, i) => beaconOn(id, i * 97))));
   assert.ok(seen.some(s => s.size === 2) && seen.some(s => s.size === 1 && s.has(true)), 'flashing and steady');
-  assert.match(gl, /const vec3 TONES\[12\]/); assert.match(gl, /wc=winCol\(\(tb>>3\)&15,\(tb&128\)!=0,wi\)/, 'near windows coloured per tone');
+  assert.match(gl, /wc=winCol\(\(tb>>3\)&15,\(tb&128\)!=0,wi\)/, 'near windows coloured per tone');
   assert.match(gl, /vec3 wc=winCol\(tone,mixed,gq\)/, 'far windows the same');
 });
 
 test('airports: drawn from the far record at any distance, with a full set of lights', () => {
   W.buildWorld('harbor-falcon-42', { render: false });
-  const u = W.unitOf('S:0:0'), d = farTownData(W, u), A = d.airport;
+  const u = W.unitOf('S:0:0'), d = farTownData(W, u, LOOK), A = d.airport;
   assert.ok(A && A.w > 0 && A.tier === 'intl' && A.runways.length === 2 && A.runways.every(r => r.w > 8000 && r.w > r.h) && A.taxiways.length === 2 && A.pads.length >= 1 && A.masts.length >= 3, 'the record carries the airport: two runways at an international');
   assert.deepEqual(structuredClone(A), A);
   assert.doesNotMatch(fn('buildSurfaces'), /RUNWAYS|airport\.pads|'slabs',64\/90/, 'no longer drawn only within DRAW_FAR');
