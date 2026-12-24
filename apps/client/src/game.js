@@ -2624,7 +2624,7 @@ function cabinOf(type){
   const P=PROFILES[type],sp=TYPES[type];if(!P||!sp||isAir(type)){CAB[type]=null;return null;}
   const L=sp.length,W=sp.width,belt=P.belt,bot=P.bottom??2,pts=P.pts;
   // the cabin runs from the foot of the back glass to the foot of the windscreen: every segment that rises above the belt
-  let cx0=Infinity,cx1=-Infinity,roof=0;for(let i=0;i<pts.length-1;i++){if(Math.max(pts[i][1],pts[i+1][1])>belt+.01){cx0=Math.min(cx0,pts[i][0]*L);cx1=Math.max(cx1,pts[i+1][0]*L);}}for(const[,z]of pts)roof=Math.max(roof,z);
+  let cx0=Infinity,cx1=-Infinity,roof=0;for(let i=0;i<pts.length-1;i++){if(Math.max(pts[i][1],pts[i+1][1])>belt+.01){cx0=Math.min(cx0,pts[i][0]*L);cx1=Math.max(cx1,pts[i+1][0]*L);}}for(const[,z]of pts)roof=Math.max(roof,z);if(P.front)cx1=P.front*L;   // (v24.5: a flat face leans back, and its dash stays behind it)
   const zAt=x=>{for(let i=0;i<pts.length-1;i++){const x0=pts[i][0]*L,x1=pts[i+1][0]*L;if(x>=x0&&x<=x1)return pts[i][1]+(pts[i+1][1]-pts[i][1])*(x-x0)/((x1-x0)||1);}return x<pts[0][0]*L?pts[0][1]:pts[pts.length-1][1];};
   // the driver's door: between the front wheel arch and the B-pillar (a coupe's runs further back); a cab's under its glass
   const[d0,d1]=doorSpan(type,P,L,cx0);   // (shared with the model generator: vehicle-shapes.js)

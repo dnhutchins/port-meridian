@@ -1,9 +1,39 @@
 // What the shell-built vehicles have in common (v24.4): laying a skin of panels, glass and lamps on a shell, and the
 // parts fitted to it: tubes, lamps, bars, mirrors, wheel openings, wheels, and the shade baked into the colours.
-// Used by coupe.mjs and everyday.mjs. Vehicle frame: x forward, y right, z up, 1 unit = 0.1 m.
-import { ss, clamp, occluder, thin } from './shell.mjs';
+// Used by coupe.mjs, everyday.mjs and heavy.mjs. Vehicle frame: x forward, y right, z up, 1 unit = 0.1 m.
+import { Shell, poly, ss, clamp, occluder, thin } from './shell.mjs';
 const PI = Math.PI;
 export const FAR = 9;   // a distance that means "nowhere near"
+
+// places on a shell, as signed distances (negative inside), only near where they apply. A: the distance round the outline
+// from the front's middle, R: from the rear's middle.
+// Each knows its corners, so that the skin can be made finer there.
+const outline = (pts, r, near, across) => { const f = poly(pts, r), d = v => near(v) ? f(across(v), v.z) : FAR; d.round = r; d.corner = v => near(v) ? Math.min(...pts.map(p => Math.hypot(p[0] - across(v), p[1] - v.z))) : FAR; return d; };
+const rect = (a0, a1, z0, z1) => [[a0 || -a1, z0], [a1, z0], [a1, z1], [a0 || -a1, z1]];
+export const onFront = (a0, a1, z0, z1, r = .3, q = 1.05) => outline(rect(a0, a1, z0, z1), r, v => v.A < a1 + 3 && v.q < q, v => v.A);
+export const onRear = (a0, a1, z0, z1, r = .3, q = 1.05) => outline(rect(a0, a1, z0, z1), r, v => v.R < a1 + 3 && v.q < q, v => v.R);
+export const onSide = (pts, r = .3, y = 5, q = 1.05) => { const x0 = Math.min(...pts.map(p => p[0])) - 3, x1 = Math.max(...pts.map(p => p[0])) + 3; return outline(pts, r, v => v.y > y && v.q < q && v.x > x0 && v.x < x1, v => v.x); };
+export const box = (x0, x1, z0, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+export const inter = (r, ...d) => { const o = Math.hypot(...d.map(v => Math.max(v + r, 0))); return (o > 0 ? o : Math.max(...d) + r) - r; };   // inside all of them, corners rounded by r
+// the distance round a shell's outline, from the front or the rear, at which it reaches a share k of the half width at height z
+export const reach = (S, k, z, rear) => { for (let i = 0; i <= 2000; i++) { const u = i / 4000, [x, y] = S.plan(S.tOf(rear ? 1 - u : u), z); if (y >= k * S.P.w(x, z)) return u * S.len; } return 0; };
+
+// every level is cut from the same fine grid, so that no lamp is lost between its corners, and then thinned: the lesser the
+// level, the harder. n: sides of the tyres, rings: of round lamps, tube: of tubes
+export const levels = (grid, more = {}, mid = {}, far = {}) => ({
+  close: { ...grid, n: 32, rings: 14, tube: 6, snap: .3, fine: .48, thin: { eps: .015, bend: .05, reach: 3.2, ...more } },
+  mid: { ...grid, n: 16, rings: 7, tube: 4, snap: .3, fine: .8, thin: { eps: .07, bend: .31, reach: 10, ...more, ...mid } },
+  far: { ...grid, n: 10, rings: 5, tube: 3, snap: .3, thin: { eps: .28, bend: .85, reach: 24, needle: 300, ...more, ...far } }
+});
+
+// a lower body's shell from a profile, with what every builder asks of it. bodyOf: the shell's own measures; clear: the
+// room round a wheel
+export function begin({ profile: P, L, W, level }, LEVELS, bodyOf, clear) {
+  const LV = LEVELS[level], R = P.wheel, AX = P.axles.map(a => a * L), AR = R + clear, HW = W / 2;
+  const archD = (x, z) => Math.min(...AX.map(a => Math.hypot(x - a, z - R))) - AR;
+  const body = new Shell({ polar: true, cols: LV.body[0], rows: LV.body[1], round: LV.body[2], deck: LV.body[3], snap: LV.snap, ...(LV.wall ? { wall: LV.wall } : {}), ...bodyOf({ HW, AX, R, AR, archD }) });
+  return { LV, R, AX, AR, HW, archD, body, close: level === 'close', far: level === 'far', arch: v => v.y > HW * .5 && v.q < 1.05 ? archD(v.x, v.z) : FAR };
+}
 
 // norm, W; LV: how finely (n, rings, tube); level; B, D: the body's and the driver's door's parts; body: the lower shell;
 // AX: axles, R: wheel radius, AR: the opening's radius
@@ -55,11 +85,15 @@ export function fittings({ Part, norm, LV, level, B, D, body, AX, R, AR, HW }) {
     const kinds = new Map(), id = o => { const k = [o.mat, o.k, o.sink, o.own, o.f ? F.indexOf(o.f) : -1].join(); if (!kinds.has(k)) kinds.set(k, kinds.size); return kinds.get(k); };
     let L = []; T = T.filter(t => { const c = mean(t); if (omit.some(d => d(c) < 0)) return false; const r = what(c, 'r'), l = what(c, 'l'); L.push({ r, l, key: id(r) + ':' + id(l), inner: door && !far && back && door(c) < -gap && c.q < 1.1 && l.mat !== 'glass' }); return true; });
     { const o = thin(T, i => L[i].key, LV.thin); T = o.T; L = o.at.map(i => L[i]); }
+    // (a recess has its wall along its outline only: an edge with the same recess on both sides is inside it, though both its
+    // ends may lie on the outline)
+    const nums = new Map(), num = v => { let n = nums.get(v); if (!n) nums.set(v, n = nums.size + 1); return n; }, edge = (a, b, f, side) => { const p = num(a), q = num(b); return side + F.indexOf(f) + ':' + Math.min(p, q) + ':' + Math.max(p, q); }, inside = new Map();
+    T.forEach((t, i) => { for (const side of ['r', 'l']) { const o = L[i][side]; if (o.sink && o.f.wall) for (let e = 0; e < 3; e++) { const k = edge(t[e], t[(e + 1) % 3], o.f, side); inside.set(k, (inside.get(k) || 0) + 1); } } });
     T.forEach((t, i) => { for (const side of ['r', 'l']) {
       const o = L[i][side], own = o.own && t.every(v => v.x > span[0] - .008 && v.x < span[1] + .008), put = (mat, q, k) => add(own ? D : B,   // (nothing of the door may reach past its edges)
         mat, side === 'l' ? flip(q) : q, k);
       put(o.mat, o.sink ? inset(t, o.sink) : t, o.k);
-      if (o.sink && o.f.wall) for (let e = 0; e < 3; e++) { const a = t[e], b = t[(e + 1) % 3], c = t[(e + 2) % 3]; if (Math.abs(o.f.d(a)) > .004 || Math.abs(o.f.d(b)) > .004) continue;
+      if (o.sink && o.f.wall) for (let e = 0; e < 3; e++) { const a = t[e], b = t[(e + 1) % 3], c = t[(e + 2) % 3]; if (Math.abs(o.f.d(a)) > .004 || Math.abs(o.f.d(b)) > .004 || inside.get(edge(a, b, o.f, side)) > 1) continue;
         // (its edge faces square to the outline)
         const q = inset([a, b], o.sink), s = Math.sign(o.sink), u = [b.x - a.x, b.y - a.y, b.z - a.z], w = [c.x - a.x, c.y - a.y, c.z - a.z], m = (u[0] * w[0] + u[1] * w[1] + u[2] * w[2]) / (u[0] ** 2 + u[1] ** 2 + u[2] ** 2 || 1), n = norm(w.map((x, k) => (x - u[k] * m) * s));
         for (const h of [[a, b, q[1]], [a, q[1], q[0]]]) put(o.f.wall[0], h.map(v => ({ ...v, n })), o.f.wall[1] ?? 1); }
@@ -123,10 +157,13 @@ export function fittings({ Part, norm, LV, level, B, D, body, AX, R, AR, HW }) {
   };
   // a wheel on each end of each axle. widths: per axle, the rear first; tuck: how far in from the body's side; rim: its
   // share of the wheel's radius; face: draws what is inside the tyre (without one: the coupe's five spokes)
-  const wheelsOf = ({ widths, tuck = .05, rim = .735, face = null }) => {
+  // first: the number of the first of these axles on the vehicle · out: how far out the wheels stand, where the body isn't
+  // over them · dual: two tyres side by side at each end, turning as one
+  const wheelsOf = ({ widths, tuck = .05, rim = .735, face = null, first = 0, out = null, dual = false }) => {
     const wheels = [];
     AX.forEach((ax, i) => { for (const s of [-1, 1]) {
-      const wid = widths[i], yo = body.sideY(ax, R + AR * .8) - tuck, yi = yo - wid, w = new Part(`wheel_${i}_${s < 0 ? 'l' : 'r'}`, [ax, s * (yo + yi) / 2, R]), rr = R * rim, N = LV.n;
+      const wid = widths[i], yo = (out ?? body.sideY(ax, R + AR * .8)) - tuck, yi = yo - wid, w = new Part(`wheel_${i + first}_${s < 0 ? 'l' : 'r'}`, [ax, s * (yo + yi) / 2, R]), rr = R * rim, N = LV.n;
+      if (dual) { const y1 = yi - .5, y0 = y1 - wid; lathe(w, ax, s, far ? [[y0, R * .8, 'tyre', .8], [y0 + .35, R, 'tyre', .9], [y1 - .3, R, 'tyre', .8], [y1, R * .8, null]] : [[y0 + .1, rr, 'tyre', .6], [y0, R * .87, 'tyre', .7], [y0 + .2, R * .97, 'tyre', .8], [y0 + .4, R, 'tyre', .9], [y1 - .4, R, 'tyre', .8], [y1 - .1, R * .96, 'tyre', .6], [y1, R * .87, 'tyre', .5], [y1 - .1, rr, null]], N); }
       // the tyre: tread with three grooves, rounded shoulders, a bulged side wall with a raised band
       const tr = R, tread = [], g0 = yi + .35, g1 = yo - .35, ng = 3; if (!close) tread.push([g0, tr, 'tyre', 1]); else for (let k = 0; k < ng; k++) { const a = g0 + (g1 - g0) * k / ng, b = g0 + (g1 - g0) * (k + 1) / ng - .12; tread.push([a, tr, 'tyre', 1], [b, tr, 'tyre', .7], [b + .02, tr - .1, 'tyre', .6], [b + .1, tr - .1, 'tyre', .7]); }
       if (far) lathe(w, ax, s, [[yi, tr * .8, 'tyre', .9], ...tread, [g1, tr, 'tyre', 1], [yo + .03, tr * .88, 'tyre', 1.05], [yo - .05, rr, 'hub', .9], [yo - .3, rr * .92, 'rim_dark', .8], [yo - .45, 0, null]], N);

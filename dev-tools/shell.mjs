@@ -1,4 +1,4 @@
-// Trial: vehicle bodies as smooth shells with projected cuts.
+// Vehicle bodies as smooth shells with projected cuts.
 // A shell is one continuous surface S(u, q): u runs round the plan outline from the front centre, down the right
 // side, to the rear centre; q runs up the wall, over a rounded shoulder and across the deck to the centre line. The
 // panels, glass, lamps and wheel openings are signed-distance functions of a point's place (side view x,z; distance
@@ -147,7 +147,8 @@ Shell.ids = 1;
 // ---- fewer triangles where the surface is flat: a corner is merged into a neighbour when nothing would show it.
 // key(i): what triangle i is made of (corners between different ones, and on the shell's borders, only slide along a
 // straight edge) · eps: how far the surface may move · bend: how far its normal may turn (radians) · reach: the longest edge
-export function thin(T, key, { eps, bend, reach, needle = 60 }) {
+// needle: how thin a triangle may come out · ease: one that is thinner already may be merged, if it gets no worse
+export function thin(T, key, { eps, bend, reach, needle = 60, ease = false }) {
   // corners that landed on one spot become one, and a triangle left with no area goes
   const spot = new Map(), weld = v => { const k = [v.x, v.y, v.z].map(c => Math.round(c * 400)).join(); let w = spot.get(k); if (!w) spot.set(k, w = v); return w; };
   T = T.map((t, i) => ({ v: t.map(weld), k: key(i), dead: false, i })).filter(t => t.v[0] !== t.v[1] && t.v[1] !== t.v[2] && t.v[2] !== t.v[0]);
@@ -169,7 +170,7 @@ export function thin(T, key, { eps, bend, reach, needle = 60 }) {
         if (common !== shared) continue;
         let bad = 0; for (const t of tv) { if (t.v.includes(w)) continue; const q = t.v.map(x => x === v ? w : x), n = face(...q), o = face(...t.v); if (!n || (o && dot(n, o) < 1 - bend)) { bad = Infinity; break; }
           const off = Math.abs(dot(sub(v, w), n)); if (off > eps) { bad = Infinity; break; }
-          let long = 0; for (let i = 0; i < 3; i++) long = Math.max(long, Math.hypot(...sub(q[i], q[(i + 1) % 3]))); if (long > reach || long * long / n[3] > needle) { bad = Infinity; break; }   // (not too long, nor a needle)
+          let long = 0; for (let i = 0; i < 3; i++) long = Math.max(long, Math.hypot(...sub(q[i], q[(i + 1) % 3]))); if (long > reach || long * long / n[3] > needle && !(ease && o && long * long / n[3] <= Math.max(...[0, 1, 2].map(i => Math.hypot(...sub(t.v[i], t.v[(i + 1) % 3])))) ** 2 / o[3])) { bad = Infinity; break; }   // (not too long, nor a needle)
           for (const x of q) if (dot(v.n, x.n) < turn) { bad = Infinity; break; } if (bad === Infinity) break;
           bad = Math.max(bad, off / eps + long * .1); }
         if (bad < cost) { cost = bad; best = w; }

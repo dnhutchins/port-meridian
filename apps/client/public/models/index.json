@@ -77,6 +77,10 @@
         "width": 0.93,
         "inset": 1.5
       },
+      "mid": {
+        "file": "bus-mid.glb",
+        "from": 12
+      },
       "far": {
         "file": "bus-far.glb",
         "from": 40
@@ -90,6 +94,10 @@
         "inset": 2.5,
         "rear": false
       },
+      "mid": {
+        "file": "truck-mid.glb",
+        "from": 12
+      },
       "far": {
         "file": "truck-far.glb",
         "from": 40
@@ -102,6 +110,10 @@
         "width": 0.84,
         "inset": 2.5,
         "rear": false
+      },
+      "mid": {
+        "file": "tow-mid.glb",
+        "from": 12
       },
       "far": {
         "file": "tow-far.glb",

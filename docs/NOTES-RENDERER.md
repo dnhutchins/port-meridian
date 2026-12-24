@@ -22,7 +22,11 @@ Read before changing `apps/client/src/game.js`'s drawing, `gl-renderer.js`, `mes
   - Every level is cut from the fine grid and then thinned (`thin`), so no lamp is lost. A lesser level made from a coarse grid loses shapes smaller than its cells.
   - Small things (handles, aerials, wipers, gutters) are added after `shade`, which would smear them over the paint.
   - `polar` shells place their corners by direction. The coupe's older way leaps from the centre line on a very square end.
-- The bus and the trucks are lofted, modern bodies (v21.9); their look is tuned in the `LOFT` table and `loftBody` in `dev-tools/make-models.mjs` (the trucks' cabs through `cabLoft`, their box and deck in `boxTruck` and `towTruck`), and judged from `dev-tools/model-shots.mjs`.
+- The bus and the trucks (v24.5) are in `dev-tools/heavy.mjs`. Both trucks' cabs come from one builder, `cab`; the wrecker's body is a second shell with its own fittings; the truck's box is plain faces, cut fine (`slab`) so that the shade falls across them. What they taught:
+  - A distance that jumps (a seam switched on inside a box and off outside it) is cut along the jump, and leaves a ring of tiny triangles there: the bus had 15,000 too many. Let distances run on smoothly, or lay a short line on the side as a strip (`joints`).
+  - Vertical streaks near a tall corner are the skyline in the paint's reflection, not the model.
+  - The game draws the dash and the cabin's floor itself, from the profile. Where the face leans back or the windscreen starts further in, say where the cabin ends (`front`, `vehicle-shapes.js`).
+  - `ease` lets `thin` merge corners between slivers. It is on for the heavy three only: turning it on for the others would change their files.
 - The pickup has an open bed in `liner` and every vehicle shaped mirrors (v21.11).
 - Seats follow the models' roofs, not the profile's: `seat` in a profile (`vehicle-shapes.js`) lowers them or reclines them (v21.12), and `cars.test.mjs` checks every model's roof against the headrests and the tallest driver's head. A model change that lowers a roof must pass it.
 - Untextured and textured model parts are drawn with two programs (`MDP`, `MDT`): one shared program cost 15 ms a frame on an Intel HD 4600 (v21.11). Keep the untextured one free of the texture branch.

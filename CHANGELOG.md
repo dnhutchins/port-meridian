@@ -1,5 +1,23 @@
 # Changelog
 
+## v24.5 — Heavy
+
+- **New bodies for the last three vehicles,** so all seven are now built the same way. Original designs, each in its era's manner:
+  - The bus is a 1990s city bus: a flat face with a two-piece windscreen under a lit destination sign, folding doors on the kerb side, a dark band of windows with seats and yellow poles behind them, engine louvres, an air conditioner on the roof.
+  - The box truck is a 1990s medium-duty truck: a short-bonneted cab with a barred grille, a fairing up to the box, a ribbed box with a roll-up door and a band in the cab's colour, twin rear axles with paired tyres, a fuel tank, steps and mud flaps.
+  - The tow truck is the same family of cab with chrome and exhaust stacks, before a wrecker's body: tool lockers, a plated deck, a twin boom with winches, cables and hooks, a wheel lift, and the flashing light bar.
+- **Three levels of detail each,** as the others: 25,800 to 28,300 triangles near, 9,300 to 9,900 from 12 metres, 1,800 to 2,000 from 40.
+- The trucks' seats, doors and windscreens and all three's headlamps moved to fit. Sizes, wheels and handling are what they were.
+- **Fixed: stray slivers in sunk parts,** also on the compact, the pickup and the van (v24.4). They showed as faint cracks in headlamps at the middle distance. Those three files lose up to 936 triangles each and are otherwise the same; the coupe had none.
+- **Fixed: the van's dash came 3 cm through the foot of its windscreen** (v24.4). A new test keeps every dash behind its vehicle's face.
+- The old body builder is gone from `dev-tools/make-models.mjs`: 500 lines. The builders are `coupe.mjs`, `everyday.mjs` and `heavy.mjs`.
+- Generator 42 is unchanged.
+- **Checked:**
+  - Each photographed from several sides at the close level, and front and rear at the other two; the trucks with a door open; the bus and the tow truck at night (lit windows and sign, flashing light bar); each driven, from behind and from the driver's seat, and with its driver seen from outside.
+  - The roofs clear the headrests and the tallest driver, the doors keep within their edges, and the headlights start at the lamps.
+  - In the compact, the pickup and the van, triangle by triangle: only the stray slivers went, and nothing was added.
+  - All 165 client tests, all 306 engine, kit, story and cartridge tests, lint, the build and the browser smoke test pass.
+- **Not checked:** the frame time on any real graphics card; the box truck at night; and the 56 camera shots: outside the vehicles' own models and where a cabin ends, no drawing code changed.
 ## v24.4 — Everyday
 
 - **New bodies for the three vehicles you see most,** built the way the coupe was. Original designs, each in its era's manner:

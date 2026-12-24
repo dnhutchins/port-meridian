@@ -1,6 +1,6 @@
 # Vehicles: a new set of detailed models
 
-Status: **releases 1 (the coupe, v24.3) and 2 (the compact, the pickup and the van, v24.4) are built; see "As built" at the end. The owner judged the coupe on 2026-12-24 and asked for the rest. Release 3, the bus and the trucks, is next.** Releases 4 and 5 are proposed. The measurements below were made against v23.6.
+Status: **releases 1 (the coupe, v24.3), 2 (the compact, the pickup and the van, v24.4) and 3 (the bus and the trucks, v24.5) are built; see "As built" at the end. The owner judged the coupe and then the everyday three on 2026-12-24 and asked for the rest.** Releases 4 and 5 are proposed. The measurements below were made against v23.6.
 
 ## The look (the owner, 2026-12-23)
 
@@ -8,7 +8,9 @@ Status: **releases 1 (the coupe, v24.3) and 2 (the compact, the pickup and the v
 - **The coupe is a big-engined 1990s American sports car:** a long falling bonnet with a raised middle, wide rounded wings, the cabin set well back, a short tail, round lamps in oval housings, a wide low mouth, broad five-spoke wheels.
 - To set the cabin back, the coupe's door, seat and glass move about 0.3 m rearward (`PROFILES.sport`, with a new `door` entry read by `doorSpan`). Only the client uses these.
 
-## Why the lofted models look as they do
+## Why the lofted models looked as they did
+
+(The last of them went in v24.5, with `loftBody` and the `LOFT` table.)
 
 - **One curve makes the whole body.** `loftBody` runs a single cross-section from nose to tail, so the bonnet, wings, doors and bumpers are one soft tube. The nose and tail end in flat caps. No setting in the `LOFT` table can add a wheel-arch flare, a crease or a separate glasshouse.
 - **Lamps, grille and gaps are coloured patches** laid on that surface, not shapes in it. A shut line is 2.6 cm wide; a real one is under 1 cm.
@@ -107,3 +109,18 @@ Aircraft are drawn by separate code and are not included.
 - **Thinning.** Each level is cut from the fine grid, then corners are merged where the surface is flat enough that it can't be seen, never across an edge between materials or a crease. The middle and far levels are the same body thinned harder.
 - **The shade was wrong** in v24.3 wherever window trim was left out of it. Fixed for all four.
 - **Moved to fit:** the pickup's and the van's seats, and the foot of the van's windscreen (`PROFILES`), and the headlamps (`HEADLAMPS`).
+
+## As built: v24.5, the bus, the box truck and the tow truck
+
+| | Starting point | Close | Middle | Far |
+| --- | --- | --- | --- | --- |
+| Bus | a 1990s city transit bus | 28,270 (226 KB as served) | 9,394 (80 KB) | 1,856 (17 KB) |
+| Box truck | a 1990s medium-duty truck with a roll-up box | 26,508 (222 KB) | 9,310 (71 KB) | 1,826 (16 KB) |
+| Tow truck | the same family of cab with a wrecker's body | 25,758 (218 KB) | 9,895 (90 KB) | 1,982 (20 KB) |
+
+- **The bus is one shell,** like the van. Its seats, poles and floor are part of the close and middle models, seen through the windows; the driver's seat, dash and wheel are still the game's own (release 4).
+- **One cab builder serves both trucks,** from a list of measures. The load box and the wrecker's gear are built parts behind it; the wrecker's body is a second shell.
+- **Paired rear tyres** turn as one node, as before.
+- **Moved to fit:** both trucks' seats, doors and windscreens (`PROFILES`), all three's headlamps (`HEADLAMPS`), and where the bus's and the van's cabins end (`front`).
+- **Fixed in the shared code:** a sunk part's wall was also built along edges inside it, where both ends happened to lie on its outline.
+- **Not tried:** the glass of the bus is see-through at every distance at which the cabin is drawn, and it has the most of it. If a street with several buses is slow on a weak card, look there first.

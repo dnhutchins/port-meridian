@@ -64,6 +64,21 @@ test('cabins: the model roof clears the headrests and the tallest driver\'s head
   }
 });
 
+// v24.5: the game draws the dash itself, 0.5 m deep and up to the window line. The bus's old flat face hid one that reached
+// to its front end; the new face leans back, and it stood out of it as a dark slab.
+test('cabins: the dash stays behind the model\'s face', () => {
+  const dir = new URL('../public/models/', import.meta.url);
+  for (const type of ['compact', 'sport', 'pickup', 'van', 'truck', 'bus', 'tow']) {
+    const c = cabinOf(type), b = readFileSync(new URL(type + '.glb', dir)), m = readModel(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)), f = new Float32Array(m.verts), K = MODEL_STRIDE / 4;
+    // the foremost thing over the middle of the vehicle, at the dash's top
+    const z = c.belt + .5; let face = -Infinity;
+    for (const p of m.parts) if (p.name === 'body') for (const q of p.prims) for (let t = q.first; t < q.first + q.count; t += 3) {
+      const V = [0, 1, 2].map(k => [0, 1, 2].map(j => f[m.idx[t + k] * K + j] + p.origin[j]));
+      for (let i = 0; i < 3; i++) { const A = V[i], B = V[(i + 1) % 3]; if ((A[2] - z) * (B[2] - z) > 0 || A[2] === B[2]) continue; const u = (z - A[2]) / (B[2] - A[2]); if (Math.abs(A[1] + (B[1] - A[1]) * u) < 4) face = Math.max(face, A[0] + (B[0] - A[0]) * u); } }
+    assert.ok(c.dash + 2.5 < face, `${type}: the dash ends at ${(c.dash + 2.5).toFixed(1)}, the face is at ${face.toFixed(1)}`);
+  }
+});
+
 test('the door opens and shuts again with getting in and out', () => {
   const v = { id: 1 }, at = (kind, t) => { BOARD.clear(); BOARD.set({}, { kind, v, t0: 0 }); clock = t; return doorAngleOf(v); };
   for (const kind of ['in', 'out']) {
