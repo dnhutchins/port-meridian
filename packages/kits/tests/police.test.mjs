@@ -8,7 +8,7 @@ import { createPolice, starsFor, hideTime, STAR_HEAT, UNITS } from '#kits/police
 const SEED = 'harbor-falcon-42';
 function game() {
   W.buildWorld(SEED, { render: false }); const out = [], caught = []; let force = null;
-  const cart = { id: 'toy', name: 'Toy', api: 1, createSim(E) { force = createPolice(E, { car: { mark: 'LAW' }, caught: P => caught.push(P.id) }); return { tick: force.tick, status: force.status, yields: force.yields }; } };
+  const cart = { id: 'toy', name: 'Toy', api: 1, createSim(E) { force = createPolice(E, { car: { mark: 'LAW' }, caught: P => caught.push(P.id) }); return { tick: force.tick, status: force.status, yields: force.yields, horn: force.horn }; } };
   const sim = createSim({ emit: (to, m) => out.push(m), random: W.rngFactory(5), cartridge: cart }), P = sim.addPlayer({ id: 1, profile: { cash: 900 } });
   for (let i = 0; i < 30; i++) sim.tick(1 / 30);
   return { sim, P, out, force, caught, run(s, until) { for (let i = 0; i < s * 30; i++) { sim.tick(1 / 30); if (until?.()) return i / 30; } return null; } };
@@ -49,4 +49,49 @@ test('out of sight long enough, the stars go one at a time; inside with them at 
 test('the traffic makes way for a siren, and the same seed gives the same chase', () => {
   const play = () => { const g = game(); g.force.report(g.P, 130, 'x', { alarm: true }); g.run(6); const u = g.force.units.find(q => q.state === 'chase'); u.v.speed = 200; const o = { x: u.v.x + 100, y: u.v.y }; assert.equal(g.force.yields(o), true); assert.equal(g.force.yields({ x: u.v.x + 900, y: u.v.y + 900 }) && g.force.units.length < 2, false); return g.force.units.map(q => [q.state, q.v.x, q.v.y, q.v.a]); };
   assert.deepEqual(play(), play());
+});
+
+// v24.2: four stars, five stars, and a police car of your own
+const STEP = 1 / 30;
+function onRoad(g, len = 3500) {   // at the wheel on a long road, going along it at a steady speed
+  const S = W.roadSpotNear(g.P.x, g.P.y, 300, 12000, W.rngFactory(4), 2000, r => r.len > len && !r.ist && !r.ramp && r.kind !== 'lane'), r = S.r, s = 200, p = W.sampleRoad(r, s);
+  const v = W.vehicles.find(q => q.dormant && q.type === 'compact' && !q.sale); if (g.P.vehicle) g.sim.interact(1); Object.assign(g.P, { x: v.x + 20, y: v.y, z: undefined }); g.sim.interact(1); assert.equal(g.P.vehicle, v);
+  let at = s; const put = () => { const q = W.sampleRoad(r, at); Object.assign(v, { x: q.x, y: q.y, a: Math.atan2(q.ty, q.tx), z: undefined, vx: q.tx * 200, vy: q.ty * 200, speed: 200 }); }; put();
+  return { r, v, p, go(sec, until) { for (let i = 0; i < sec * 30; i++) { at = Math.min(r.len - 100, at + 200 * STEP); put(); g.sim.tick(STEP); if (until?.()) return true; } return false; } };
+}
+
+test('four stars: a roadblock on the road ahead, out of sight, with a way past it; one can be driven away', () => {
+  const g = game(), { P, force, out, sim } = g, R = onRoad(g); force.report(P, 130, 'x', { alarm: true }); R.go(5); assert.equal(force.blocks.length, 0, 'not for three stars');
+  force.report(P, 80, 'x', { alarm: true }); assert.equal(force.level(P), 4); let far = 0; assert.ok(R.go(14, () => { if (force.blocks.length && !far) far = Math.hypot(force.blocks[0].x - R.v.x, force.blocks[0].y - R.v.y); return far; }), 'one is put up'); assert.ok(far > 650, `${far} away`);
+  assert.ok(out.some(m => m.k === 'roadblock')); const B = force.blocks[0]; assert.ok(B.cars.length >= 1 && B.cars.every(c => c.bar === 'on' && c.mark === 'LAW' && force.isUnit(c)));
+  // the way past: a car's width clear at the gap
+  const gx = B.x - B.ty * B.gap, gy = B.y + B.tx * B.gap; assert.ok(!W.hitBuilding(gx, gy, 12, 12)); for (const c of B.cars) assert.ok(W.vehCircles(c).every(q => Math.hypot(q.x - gx, q.y - gy) - q.r > 9), 'clear of the cars');
+  const T = { x: B.x + B.tx * 900, y: B.y + B.ty * 900 }, from = { x: B.x - B.tx * 200, y: B.y - B.ty * 200 };
+  assert.equal(force.through(from, from), null); const q = force.through(from, T); assert.ok(Math.hypot(q.x - gx, q.y - gy) < 80, 'a unit steers for the gap');
+  P.vehicle.driver = null; P.vehicle.occupied = false; P.vehicle = null; const c = B.cars[0]; Object.assign(P, { x: c.x + 22, y: c.y, z: undefined }); sim.interact(1); assert.ok(P.vehicle?.mark, 'taken'); sim.tick(STEP); assert.ok(!B.cars.includes(P.vehicle) && P.vehicle.bar === 'off');
+  force.forget(P); Object.assign(P.vehicle, { x: P.vehicle.x + 9000 }); g.run(15); assert.equal(force.blocks.length, 0, 'cleared away');
+});
+
+test('five stars: the helicopter comes, finds whoever stands in the open, loses them under a roof, and flies home', () => {
+  const g = game(), { P, force, out, run } = g; force.report(P, 62, 'x', { alarm: true }); run(1); assert.equal(force.air.v, null);
+  force.report(P, 300, 'x', { alarm: true }); run(.1); const v = force.air.v; assert.ok(v && v.type === 'heli' && out.some(m => m.k === 'heli')); assert.ok(Math.hypot(v.x - P.x, v.y - P.y) > 1500, 'from far off');
+  // (nobody else to see them, or to arrest them)
+  const alone = () => { for (const u of force.units) { u.v.x += 3e5; u.sees = false; u.look = 9; } }, w = force.wantedOf(P); let seen = null, low = Infinity;
+  for (let i = 0; i < 30 * 25; i++) { alone(); w.unseen = 0; w.hold = 0; g.sim.tick(STEP); const b = W.roofAt(v.x, v.y); if (b) low = Math.min(low, W.groundZ(v.x, v.y) + v.alt - b.top); if (force.air.seen) { seen = i / 30; break; } }
+  assert.ok(seen !== null && seen > 3, `found after ${seen} s`); assert.ok(low > 0, 'over the roofs'); alone(); g.sim.tick(STEP); assert.equal(w.seen, true, 'and so they all know'); assert.equal(g.sim.statusFor(1).police.air.on, true); assert.ok(!v.pilotless && W.vehicles.includes(v));
+  // in under a roof: a parking deck's lowest level, or any building's
+  const b = W.buildings.filter(q => W.roofAt(q.x + q.w / 2, q.y + q.h / 2) === q && q.top > W.groundZ(q.x, q.y) + 40)[0]; assert.ok(b); Object.assign(P, { x: b.x + b.w / 2, y: b.y + b.h / 2, z: W.groundZ(b.x, b.y), vx: 0, vy: 0 });
+  Object.assign(v.spot, { x: P.x, y: P.y }); Object.assign(v, { x: P.x + 50, y: P.y }); force.air.tick(STEP, P, w); assert.equal(force.air.seen, false, 'not through a roof');
+  // up in an aircraft it comes up after you
+  const h = W.vehicles.find(q => q.type === 'heli' && q !== v); assert.ok(h, 'one at the airport'); {
+    P.vehicle = h; h.driver = 1; h.occupied = true; const hold = () => { Object.assign(h, { x: b.x - 900, y: b.y - 900, vx: 0, vy: 0, speed: 0 }); h.alt = 900 - W.groundZ(h.x, h.y); };
+    let up = false; for (let i = 0; i < 30 * 25 && !up; i++) { hold(); w.last = { x: h.x, y: h.y }; w.unseen = 0; force.air.tick(STEP, P, w); up = force.air.seen && v.alt > 600; } assert.ok(up, 'followed into the air'); P.vehicle = null; h.driver = null; h.occupied = false;
+  }
+  force.forget(P); run(9); assert.equal(v.spot.on, false); assert.ok(run(30, () => !force.air.v) !== null, 'gone'); assert.ok(!W.vehicles.includes(v));
+});
+
+test('a police car taken: its horn is the siren, the traffic makes way, and it stops when nobody drives it', () => {
+  const g = game(), { sim, P, force, out } = g, v = W.vehicles.find(q => q.dormant && q.type === 'compact' && !q.sale); Object.assign(v, { mark: 'LAW', bar: 'off' }); Object.assign(P, { x: v.x + 20, y: v.y, z: undefined }); sim.interact(1); assert.equal(P.vehicle, v);
+  sim.horn(1); assert.equal(v.bar, 'on'); assert.ok(!out.some(m => m.k === 'horn' && !m.soft)); v.speed = 200; const near = { x: v.x + 100, y: v.y, speed: 0 }; assert.equal(force.yields(near), true); assert.equal(force.yields(v), false, 'not for itself'); v.speed = 0;
+  sim.horn(1); assert.equal(v.bar, 'off'); assert.equal(force.yields(near), false); sim.horn(1); sim.interact(1); assert.equal(P.vehicle, null); g.run(.1); assert.equal(v.bar, 'off');
 });

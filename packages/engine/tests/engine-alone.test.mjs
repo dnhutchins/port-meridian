@@ -58,3 +58,9 @@ test('v24.1: what is taken, who is hit, who drove into whom, a door that is shut
   const ped = W.peds[0], v = P.vehicle; Object.assign(ped, { hidden: false, down: 0 }); Object.assign(v, { x: ped.x, y: ped.y, z: undefined }); v.speed = 90; sim.tick(1 / 30); assert.ok(log.some(l => l[0] === 'hitPed'));
   const flow = () => { const n = W.vehicles.filter(w => w.ai && !w.ai.exit); return n.reduce((s, w) => s + w.ai.speed / w.ai.cruise, 0) / n.length; }; run(sim, 3); const free = flow(); cart.give = true; run(sim, 3); assert.ok(flow() < free * .6 && flow() < .4, 'they pull over');
 });
+
+test('v24.2: the horn of a car may be something else', () => {
+  let own = true; const cart = { id: 'toy', name: 'Toy', api: 1, createSim: () => ({ horn: (P, v) => own && P.vehicle === v }) };
+  const { sim, P, out } = game(cart); run(sim, 1); const c = W.vehicles.find(v => v.dormant && v.type === 'compact' && !v.sale); Object.assign(P, { x: c.x + 20, y: c.y, z: undefined }); sim.interact(1); assert.ok(P.vehicle);
+  const honks = () => out.filter(m => m.k === 'horn' && !m.soft).length; sim.horn(1); assert.equal(honks(), 0, 'it took it'); own = false; sim.horn(1); assert.equal(honks(), 1);
+});

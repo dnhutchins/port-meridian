@@ -133,3 +133,13 @@ Chapter 6 waits until these are done, unless you say otherwise.
   - *`drive`, `spawnVehicle` and the rest* are in `engine`; a car's `bar`, `mark` and `crew` are drawn by the engine.
 - **A unit that is stuck** backs off and turns; after four tries out of your sight it is taken away and another is sent.
 - **`dev-tools/chase.mjs`** robs a till and then stands, runs, drives or flees, on any seeds.
+
+## As built: v24.2
+
+- **Roadblocks** are `packages/kits/src/police-blocks.js`. At four stars, while you are driving, one is put up 1,000 to 1,900 units ahead: on the road you are on if it is long enough, or else on the one that lies your way. Never where you would see it appear, at a junction, on an interstate or a ramp, or on top of another car. There are at most two, and each stands 75 seconds.
+- **Changed from the plan:** *there is always a way past.* A row of three or more has a gap; a road only two cars wide is shut, and the way is the pavement on one side. v20.4 left a gap only half the time. The police use the same gap, or their own roadblock would stop the chase.
+- **The helicopter** is `police-heli.js`. It is one of the engine's own helicopters with a pilot of ours, so its drawing, sound and shadow were there already; the kit moves it, always over the roofs. In its light you are seen, by all of them. A roof, a deck or an interstate bridge hides you, and so does going faster than it does (300 units a second; a sports car does 410). It arrests nobody, and leaves 8 seconds after the fifth star has gone.
+- **Changed from the plan:** it follows an aircraft too. The cars can't see you up there, and in v24.1 taking off was a sure way out.
+- **The searchlight** is a vehicle's `spot`, drawn by the engine: a beam, a pool, and near the camera a real light.
+- **The siren:** the horn of a car with a light bar is its siren (`horn`, a new joint). It stops when nobody is driving. It makes the traffic pull over and people run; it doesn't fool the police.
+- **A car can be taken from a roadblock.** Stealing a given police car is one crime, not one each time you get in (it was, in v24.1).

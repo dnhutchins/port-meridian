@@ -4,28 +4,31 @@
 //
 //   const police = createPolice(engine, { car: { color, mark, crew }, caught(P) })
 //   from the cartridge's hooks: tick → police.tick(dt), status → police.status(P, st), yields → police.yields(v),
-//   crashed → police.crashed(a, b, by) when one of the two is a police car
+//   horn → police.horn(P, v), and police.isUnit(v) says whether a car in a crash was theirs
+// Four stars bring roadblocks (police-blocks.js), five the helicopter (police-heli.js).
 //
 // A unit is a car with a driver of ours (v.driver 'police:n'), stepped by the engine's own car physics, so it takes the same
 // corners and the same walls as the player's. A patrol car is one of the traffic's (v.ai) in the same paint, its lights off,
 // until somebody gives it a reason.
 import * as W from '#engine/world';
 import { vehicleFloorZ, footZ } from '#engine/physics';
+import { createBlocks } from './police-blocks.js';
+import { createHeli } from './police-heli.js';
 
 const { TYPES, vehicles, peds, roadPaths, clamp, angleWrap, sampleRoad, nearestRoadSample, findRoute, hitBuilding } = W;
 export const STAR_HEAT = [0, 20, 60, 120, 200, 300], UNITS = [0, 2, 3, 4, 5, 6], HEAT_MAX = 360;
 export const starsFor = heat => { let l = 0; for (let i = 1; i < STAR_HEAT.length; i++) if (heat >= STAR_HEAT[i]) l = i; return l; };
 export const hideTime = stars => 8 + 3.5 * stars;                       // seconds out of sight for one star to go
 const WITNESS = 380, SIGHT = level => 650 + level * 90, HOLD = 2.6;    // HOLD: seconds held before it is an arrest
-const PATROLS = 2, GONE = 4200;
+const PATROLS = 2, GONE = 4200, BLOCK_STARS = 4, AIR_STARS = 5;
 
 export function createPolice(engine, { car = {}, caught }) {
   const { players, emit, toast, posOf, spawnVehicle, dropVehicle, roadSpotNear, farFromPlayers, scarePeds, random, drive } = engine;
-  const wanted = new Map(), units = [];
+  const wanted = new Map(), units = [], sirens = new Set();   // sirens: police cars somebody else is driving with theirs on
   let named = 0, patrolT = 3;
   const W0 = () => ({ heat: 0, level: 0, seen: false, unseen: 0, last: null, spawnT: 0, hold: 0, out: null });
   const of = P => { let w = wanted.get(P.id); if (!w) wanted.set(P.id, w = W0()); return w; };
-  const isUnit = v => !!v && units.some(u => u.v === v);
+  const isUnit = v => !!v && (units.some(u => u.v === v) || road.has(v));
   const chasing = () => units.filter(u => u.state === 'chase');
   // where the police would look for you: inside a building, the door you went in by
   const placeOf = (P, w) => P.inside && w.out && Math.hypot(w.out.x - P.x, w.out.y - P.y) < 150 ? w.out : posOf(P);
@@ -42,6 +45,15 @@ export function createPolice(engine, { car = {}, caught }) {
     return Math.abs(q.x - v.x) < range && Math.abs(q.y - v.y) < range && Math.hypot(q.x - v.x, q.y - v.y) < range && clear(v.x, v.y, q.x, q.y);
   }
   const passerBy = q => peds.some(p => !p.hidden && !(p.down > 0) && Math.abs(p.x - q.x) < WITNESS && Math.abs(p.y - q.y) < WITNESS);
+
+  // would q see a thing appear at (x, y)? Near, ahead, and nothing in the way
+  function inView(q, x, y) {
+    const dx = x - q.x, dy = y - q.y, h = Math.hypot(q.vx || 0, q.vy || 0) > 30 ? Math.atan2(q.vy, q.vx) : q.a || 0;
+    return Math.hypot(dx, dy) < 1700 && dx * Math.cos(h) + dy * Math.sin(h) > 0 && clear(q.x, q.y, x, y);
+  }
+  const paint = car.color || '#1d2a44', mark = car.mark || 'POLICE';
+  const road = createBlocks(engine, { inView, car: (type, x, y, a) => spawnVehicle(type, x, y, a, paint, { transient: true, mark, crew: car.crew, bar: 'on', occupied: true }) });
+  const air = createHeli(engine, { color: paint, mark });
 
   // Something was done. It counts when police see it, when a passer-by does (not with `police`: only they would mind), or
   // when an alarm goes. Returns whether it counted.
@@ -61,7 +73,7 @@ export function createPolice(engine, { car = {}, caught }) {
 
   // ---- the cars
   function newCar(type, x, y, a, extra) {
-    const v = spawnVehicle(type, x, y, a, car.color || '#1d2a44', { transient: true, mark: car.mark || 'POLICE', crew: car.crew, bar: 'off', ...extra });
+    const v = spawnVehicle(type, x, y, a, paint, { transient: true, mark, crew: car.crew, bar: 'off', ...extra });
     const u = { v, state: 'patrol', path: [], pi: 0, pathT: 0, stuck: 0, tries: 0, back: 0, look: random() * .15, sees: false, at: null, been: { x, y } };
     units.push(u); return u;
   }
@@ -82,8 +94,7 @@ export function createPolice(engine, { car = {}, caught }) {
   // from out of sight: well away, and further still when it would be in front of you
   function spotFor(q, lo, hi, from = q) {
     const S = roadSpotNear(from.x, from.y, lo, hi, 60); if (!S || Math.hypot(S.p.x - q.x, S.p.y - q.y) < lo) return null;
-    const { r, s, p } = S, dx = p.x - q.x, dy = p.y - q.y, h = Math.hypot(q.vx || 0, q.vy || 0) > 30 ? Math.atan2(q.vy, q.vx) : q.a || 0;
-    if (Math.hypot(dx, dy) < 1700 && dx * Math.cos(h) + dy * Math.sin(h) > 0 && clear(q.x, q.y, p.x, p.y)) return null;
+    const { r, s, p } = S; if (inView(q, p.x, p.y)) return null;
     if (vehicles.some(o => Math.abs(o.x - p.x) < 70 && Math.abs(o.y - p.y) < 70)) return null;
     return { r, s, p };
   }
@@ -144,6 +155,7 @@ export function createPolice(engine, { car = {}, caught }) {
   function chase(u, k, P, w, dt) {
     const v = u.v, T = goal(u, P, w); if (!T) return command(u, v.x, v.y, 0, dt);
     const d = Math.hypot(T.x - v.x, T.y - v.y), car = w.seen ? P.vehicle : null, moving = car ? Math.abs(car.speed) : 0;
+    const by = road.through(v, T); if (by) return command(u, by.x, by.y, by.cap, dt);
     const direct = d < 420 && clear(v.x, v.y, T.x, T.y);
     if (!direct) { const R = byRoad(u, T, dt); if (R && !(R.last && d < 260)) return command(u, R.x, R.y, R.cap, dt); }
     else u.pathT = 0;
@@ -171,7 +183,7 @@ export function createPolice(engine, { car = {}, caught }) {
     if (!w.level) { w.heat = Math.max(0, w.heat - dt * .5); w.seen = false; w.hold = 0; return; }   // small things are forgotten
     const mine = chasing(), q = placeOf(P, w);
     w.spawnT -= dt; if (mine.length < UNITS[w.level] && w.spawnT <= 0) w.spawnT = sendUnit(P, w) ? 1.6 : .4;
-    w.seen = !P.inside && units.some(u => u.sees);
+    w.seen = !P.inside && (units.some(u => u.sees) || w.level >= BLOCK_STARS && road.blocks.some(B => B.sees) || w.level >= AIR_STARS && air.seen);
     if (w.seen) { w.last = { x: q.x, y: q.y }; w.unseen = 0; }
     else if (P.inside && Math.hypot(q.x - w.last.x, q.y - w.last.y) < 200 && mine.some(u => Math.hypot(u.v.x - q.x, u.v.y - q.y) < 600)) { /* they are outside, and they know: the clock stands still */ }
     else w.unseen += dt * (mine.some(u => Math.hypot(u.v.x - w.last.x, u.v.y - w.last.y) < 900) ? 1 : .5);   // half speed until somebody is there to look
@@ -191,14 +203,18 @@ export function createPolice(engine, { car = {}, caught }) {
     w.hold = held ? w.hold + dt * (P.vehicle ? 1 : P.inside ? .4 : 1.5) : Math.max(0, w.hold - dt * 2);
     if (w.hold > HOLD) { forget(P); caught(P); }
   }
-  let scareT = 0;
+  let scareT = 0, lookT = 0;
   function tick(dt) {
     for (const u of units.slice()) if (W.vehicleById.get(u.v.id) !== u.v || (u.state === 'patrol' && !u.v.ai)) { if (W.vehicleById.get(u.v.id) === u.v && !u.v.driver) abandon(u); else units.splice(units.indexOf(u), 1); }   // gone, or somebody else's now
     for (const id of wanted.keys()) if (!players.has(id)) wanted.delete(id);
     for (const u of units) { u.look -= dt; if (u.look <= 0) { u.look = .12; u.sees = false; for (const P of players.values()) if (sees(u.v, P, SIGHT(of(P).level))) u.sees = true; } }
+    lookT -= dt; if (lookT <= 0) { lookT = .15; for (const B of road.blocks) B.sees = !B.over && [...players.values()].some(P => B.cars.some(c => sees(c, P, 800))); }
     let hunted = null;
     for (const P of players.values()) { watch(P, of(P), dt); if (of(P).level) hunted = P; }
-    const q = hunted && placeOf(hunted, of(hunted));
+    const q = hunted && placeOf(hunted, of(hunted)), level = hunted ? of(hunted).level : 0;
+    const B = road.tick(dt, level >= BLOCK_STARS && hunted.vehicle && !W.AIR.has(hunted.vehicle.type) ? hunted : null); if (B) emit(hunted.id, { t: 'fx', k: 'roadblock', x: B.x, y: B.y });
+    if (air.tick(dt, level >= AIR_STARS ? hunted : null, hunted && of(hunted))) emit(hunted.id, { t: 'fx', k: 'heli' });
+    for (const v of sirens) if (v.bar !== 'on' || !players.has(v.driver) || v.damage >= 1) { sirens.delete(v); if (v.bar === 'on') v.bar = 'off'; }   // nobody at the wheel: it stops
     chasing().forEach((u, k) => {
       const v = u.v;
       if (!hunted) { standDown(u); return; }
@@ -208,14 +224,22 @@ export function createPolice(engine, { car = {}, caught }) {
       drive(v, chase(u, k, hunted, of(hunted), dt), dt);
     });
     for (const u of units.slice()) if (u.state === 'leave') { if (u.t > 45 || farFromPlayers(u.v.x, u.v.y, 2600)) { if (farFromPlayers(u.v.x, u.v.y, 900)) { remove(u); continue; } } const c = leave(u, dt); if (c) drive(u.v, c, dt); }
-    scareT -= dt; if (scareT <= 0) { scareT = .6; for (const u of units) if (u.v.bar === 'on' && Math.abs(u.v.speed) > 80) scarePeds(u.v, 130); }
+    scareT -= dt; if (scareT <= 0) { scareT = .6; for (const v of loud()) if (Math.abs(v.speed) > 80) scarePeds(v, 130); }
     patrols(dt);
   }
-  // the traffic makes way for a siren
-  const yields = v => { for (const u of units) if (u.v.bar === 'on' && u.v !== v && Math.abs(u.v.speed) > 60) { const dx = u.v.x - v.x, dy = u.v.y - v.y; if (dx * dx + dy * dy < 57600) return true; } return false; };
+  // the traffic makes way for a siren, whoever is driving it
+  const loud = () => { const out = [...sirens]; for (const u of units) if (u.v.bar === 'on') out.push(u.v); return out; };
+  const gives = (o, v) => o !== v && Math.abs(o.speed) > 60 && (o.x - v.x) ** 2 + (o.y - v.y) ** 2 < 57600;
+  const yields = v => { for (const o of sirens) if (gives(o, v)) return true; for (const u of units) if (u.v.bar === 'on' && gives(u.v, v)) return true; return false; };
+  // the horn of a police car is its siren. true: it was one
+  function horn(P, v) {
+    if (!v.mark || !v.bar) return false;
+    if (v.bar === 'on') { v.bar = 'off'; sirens.delete(v); } else { v.bar = 'on'; sirens.add(v); scarePeds(v, 300); }
+    toast(P, v.bar === 'on' ? 'Siren on.' : 'Siren off.'); return true;
+  }
   function status(P, st) {
     const w = of(P); if (!w.level) return;
-    st.police = { level: w.level, seen: w.seen, hide: clamp(w.unseen / hideTime(w.level), 0, 1), left: Math.ceil(hideTime(w.level) - w.unseen), hold: clamp(w.hold / HOLD, 0, 1), last: w.last, door: !!P.inside && units.some(u => u.state === 'chase' && Math.hypot(u.v.x - placeOf(P, w).x, u.v.y - placeOf(P, w).y) < 600) };
+    st.police = { level: w.level, seen: w.seen, hide: clamp(w.unseen / hideTime(w.level), 0, 1), left: Math.ceil(hideTime(w.level) - w.unseen), hold: clamp(w.hold / HOLD, 0, 1), last: w.last, air: w.level >= AIR_STARS && air.v ? { x: air.v.spot.x, y: air.v.spot.y, on: air.seen } : null, door: !!P.inside && units.some(u => u.state === 'chase' && Math.hypot(u.v.x - placeOf(P, w).x, u.v.y - placeOf(P, w).y) < 600) };
   }
-  return { report, forget, tick, status, yields, isUnit, level: P => of(P).level, wantedOf: of, units, SOFT: .3 };   // SOFT: how much of a blow counts when one of the two is a police car: they lean on you, they don't wreck you
+  return { report, forget, tick, status, yields, horn, isUnit, blocks: road.blocks, through: road.through, air, level: P => of(P).level, wantedOf: of, units, SOFT: .3 };   // SOFT: how much of a blow counts when one of the two is a police car: they lean on you, they don't wreck you
 }
