@@ -126,7 +126,7 @@ test('parked cars: no two overlap (the models\' sizes, mirrors included)', () =>
   const T = W.TYPES, cars = [], seenU = new Set();
   W.buildingsNear(600, 600, 6000, b => { if (b._u && !seenU.has(b._u)) { seenU.add(b._u); cars.push(...b._u.parked); } });
   // the models' own lengths and widths over the mirrors (apps/client/public/models/<type>.glb, in world units)
-  const SIZE = { compact: [43, 24], sport: [47, 25], pickup: [54, 26], van: [56, 26], truck: [69, 29], tow: [60, 31], bus: [121, 31] };
+  const SIZE = { compact: [43, 24], sport: [46, 22], pickup: [54, 26], van: [56, 26], truck: [76, 30], tow: [66, 31], bus: [121, 31] };
   const corners = c => { const [L, w] = SIZE[c.type] || [T[c.type].length + 1, T[c.type].width + 6], ca = Math.cos(c.a), sa = Math.sin(c.a); return [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([i, j]) => [c.x + ca * L / 2 * i - sa * w / 2 * j, c.y + sa * L / 2 * i + ca * w / 2 * j]); };
   const apart = (A, B) => { for (const P of [A, B]) for (let i = 0; i < 4; i++) { const [x0, y0] = P[i], [x1, y1] = P[(i + 1) % 4], nx = y1 - y0, ny = x0 - x1; let a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9;
     for (const [x, y] of A) { const d = x * nx + y * ny; a0 = Math.min(a0, d); a1 = Math.max(a1, d); } for (const [x, y] of B) { const d = x * nx + y * ny; b0 = Math.min(b0, d); b1 = Math.max(b1, d); } if (a1 < b0 || b1 < a0) return true; } return false; };

@@ -2,6 +2,7 @@
 //   node dev-tools/make-models.mjs            writes apps/client/public/models/*.glb and index.json
 // Each lofted vehicle is written twice: <type>.glb, and <type>-far.glb, the same body at lower detail for
 // vehicles beyond FAR_FROM metres (index.json: far). See docs/RENDERER-DESIGN.md, step 4, 'Distant vehicles'.
+// The coupe has three (v23.10: <type>-mid.glb from MID_FROM metres), from its own builder, coupe.mjs.
 // The models are made by code so they can be regenerated and improved here; the game only ever reads the
 // files (apps/client/src/gltf.js), so a hand-made .glb with the same node and material names drops in.
 //
@@ -19,22 +20,26 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PROFILES, doorSpan } from '../apps/client/src/vehicle-shapes.js';
 import { specOf } from '../packages/engine/src/world.js';
+import { KINDS } from '../apps/client/src/gltf.js';
+import { coupe } from './coupe.mjs';
 
 const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../apps/client/public/models');
 const hex = h => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
 // name → sRGB colour, alpha, metallic, roughness, emissive
 const MATERIALS = {
   paint: { c: [1, 1, 1], m: .35, r: .35 }, hub: { c: [1, 1, 1], m: .8, r: .35 },
-  glass: { c: [36 / 255, 60 / 255, 72 / 255], a: .82, m: 0, r: .08 },
+  glass: { c: [22 / 255, 32 / 255, 38 / 255], a: .82, m: 0, r: .08 },
   trim: { c: hex('#1e2224'), m: 0, r: .8 }, bumper: { c: hex('#2a2f31'), m: 0, r: .7 }, tyre: { c: [26 / 255, 30 / 255, 32 / 255], m: 0, r: .95 },
   chrome: { c: hex('#c9d0d3'), m: 1, r: .2 }, plate: { c: [232 / 255, 228 / 255, 208 / 255], m: 0, r: .6 },
-  lamp_head: { c: hex('#e9e1bb'), m: 0, r: .2, e: hex('#fff4d0') }, lamp_tail: { c: hex('#a84a3e'), m: 0, r: .3, e: hex('#ff5040') },
+  lamp_head: { c: hex('#e9e1bb'), m: 0, r: .2, e: hex('#fff4d0') }, lamp_tail: { c: hex('#a8150f'), m: 0, r: .3, e: hex('#ff5040') },
   sign: { c: hex('#c98b2a'), m: 0, r: .5, e: hex('#ffb347') },
   cargo: { c: hex('#a9b4b2'), m: .2, r: .6, tex: 'metal' }, cargo_top: { c: hex('#bcc5c2'), m: .2, r: .6, tex: 'metal' }, chassis: { c: hex('#22282a'), m: 0, r: .9 },
   shutter: { c: hex('#b4bdbb'), m: .2, r: .6, tex: 'metal' }, deck: { c: hex('#7d8386'), m: .6, r: .45, tex: 'plate' },
   boom: { c: hex('#c9a23a'), m: 0, r: .55 }, rail: { c: hex('#9aa3a6'), m: .7, r: .4 },
   liner: { c: hex('#26292b'), m: 0, r: .9, tex: 'liner' }, mirror: { c: hex('#9fb3bd'), m: 1, r: .05 },   // (v21.11) the pickup's bed; mirror glass (shiny, not see-through)
   beacon_l: { c: hex('#7a5410'), m: 0, r: .3 }, beacon_r: { c: hex('#7a5410'), m: 0, r: .3 },
+  carbon: { c: hex('#15181a'), m: 0, r: .4 }, lens_dark: { c: hex('#0b0d0f'), m: 0, r: .1 }, reflector: { c: hex('#dfe5e8'), m: 1, r: .1 },   // (v23.10) the coupe's
+  rotor: { c: hex('#80868a'), m: 1, r: .4 }, rim_dark: { c: hex('#23272a'), m: 1, r: .4 },
   well: { c: hex('#101315'), m: 0, r: 1 }, disc: { c: hex('#3a3f43'), m: .6, r: .5 },
   shade: { c: [1, 1, 1], m: .35, r: .5 }   // paint, darker: the arches and shut lines take the vehicle's colour times this part's own
 };
@@ -289,7 +294,7 @@ function cabinSpan(P, L) {
 // the rows. Rows between glass base and rail are side glass, so the windows follow the roofline and the
 // pillars rake with the screens; the centre rows are windscreen and back light where the profile says so.
 const LOFT = {
-  sport: { nose: .24, spokes: 5, exhausts: 2, lightbar: true, crown: 1, doors: 1 }, compact: { nose: .2, spokes: 5, exhausts: 1, lightbar: false, crown: 1, doors: 2 },
+  compact: { nose: .2, spokes: 5, exhausts: 1, lightbar: false, crown: 1, doors: 2 },
   van: { nose: .12, spokes: 0, exhausts: 1, crown: .6, doors: 1, slider: true }, pickup: { nose: .12, spokes: 6, exhausts: 1, crown: .7, doors: 2 },
   bus: { nose: .05, spokes: 0, exhausts: 0, crown: .5, doors: 0, tumble: .97, windows: 9.5, cabin: { width: .93, inset: 1.5 } },
   // (v21.10) the trucks: only the cab is lofted (cab: true); the load box and the deck are built round it
@@ -591,7 +596,9 @@ function towTruck(far) {
   return parts;
 }
 
-function vehicle(type, far = false) {
+function vehicle(type, level = 'close') {
+  const far = level === 'far';
+  if (type === 'sport') { const sp = specOf({ type }); return coupe({ Part, norm, profile: PROFILES.sport, L: sp.length, W: sp.width, level }); }
   if (type === 'truck') return boxTruck(far);
   if (type === 'tow') return towTruck(far);
   const P = PROFILES[type], sp = specOf({ type }), L = sp.length, W = sp.width, truck = type === 'truck', St = STYLE[type] || {};
@@ -612,11 +619,16 @@ function vehicle(type, far = false) {
 
 // ---- binary glTF ----
 const lin = c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
-// far: the far model's file, written without texture coordinates or material names (at 40 m a rib is under a pixel)
-function glb(parts, name, far = false) {
+// how the game draws a material (gltf.js): what is drawn alike is written side by side, so it can go in one draw
+const kindOf = m => KINDS[m] || (MATERIALS[m].a !== undefined ? 'glass' : MATERIALS[m].m > .9 ? 'metal' : MATERIALS[m].tex ? 'z-' + MATERIALS[m].tex : 'plain');
+// far: the far model's file, written without texture coordinates or material names (at 40 m a rib is under a pixel).
+// (v23.10) Positions are written as 16-bit and normals as 8-bit numbers (KHR_mesh_quantization), half the size of
+// floats: a part's largest reach over 32,767 is under 0.4 mm on a bus, and the game keeps normals in 8 bits anyway.
+function glb(parts, name, level = 'close') {
+  const far = level === 'far';
   const bufs = [], views = [], accessors = [], meshes = [], nodes = [{ name, children: [] }], mats = [], matIndex = new Map();
   let off = 0;
-  const view = (data, target) => { const b = Buffer.from(data.buffer, data.byteOffset, data.byteLength), pad = (4 - b.length % 4) % 4; views.push({ buffer: 0, byteOffset: off, byteLength: b.length, target }); bufs.push(b, Buffer.alloc(pad)); off += b.length + pad; return views.length - 1; };
+  const view = (data, target, stride) => { const b = Buffer.from(data.buffer, data.byteOffset, data.byteLength), pad = (4 - b.length % 4) % 4; views.push({ buffer: 0, byteOffset: off, byteLength: b.length, ...(stride ? { byteStride: stride } : {}), target }); bufs.push(b, Buffer.alloc(pad)); off += b.length + pad; return views.length - 1; };
   const matOf = m => {
     if (matIndex.has(m)) return matIndex.get(m);
     const d = MATERIALS[m], o = { name: m, pbrMetallicRoughness: { baseColorFactor: [lin(d.c[0]), lin(d.c[1]), lin(d.c[2]), d.a ?? 1], metallicFactor: d.m, roughnessFactor: d.r } };
@@ -625,34 +637,37 @@ function glb(parts, name, far = false) {
     mats.push(o); matIndex.set(m, mats.length - 1); return mats.length - 1;
   };
   for (const part of parts) {
-    const prims = [];
-    for (const [m, p] of part.prims) {
+    const prims = [], o = part.origin;
+    let reach = 0; for (const p of part.prims.values()) for (const v of p.pos) reach = Math.max(reach, Math.abs(v) * .1);
+    for (const [m, p] of [...part.prims].map((e, i) => [e, kindOf(e[0]), i]).sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : a[2] - b[2])).map(e => e[0])) {
       // game frame (x forward, y right, z up; 0.1 m) → glTF (metres, Y up, front +Z): X = -y, Y = z, Z = x.
       // Corners that share a place, a normal and a colour become one vertex.
       const nt = p.pos.length / 3, seen = new Map(), P3 = [], N3 = [], C4 = [], T2 = [], raw = new Uint32Array(nt), tex = !!MATERIALS[m].tex && !far;
       const mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
       for (let i = 0; i < nt; i++) {
-        const q = [-p.pos[i * 3 + 1] * .1, p.pos[i * 3 + 2] * .1, p.pos[i * 3] * .1].map(Math.fround), m = [-p.nrm[i * 3 + 1], p.nrm[i * 3 + 2], p.nrm[i * 3]].map(Math.fround);
+        const q = [-p.pos[i * 3 + 1], p.pos[i * 3 + 2], p.pos[i * 3]].map(v => Math.round(v * .1 / reach * 32767) + 0), m = [-p.nrm[i * 3 + 1], p.nrm[i * 3 + 2], p.nrm[i * 3]].map(v => Math.round(v * 127) + 0);
         const c = [0, 1, 2].map(k => Math.round(lin(p.col[i * 3 + k]) * 255)), uv = tex ? [p.uv[i * 2], p.uv[i * 2 + 1]].map(Math.fround) : null, key = q.join() + '|' + m.join() + '|' + c.join() + (uv ? '|' + uv.join() : '');
         let v = seen.get(key);
         if (v === undefined) { v = P3.length / 3; seen.set(key, v); P3.push(...q); N3.push(...m); C4.push(...c, 255); if (uv) T2.push(...uv); for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], q[k]); mx[k] = Math.max(mx[k], q[k]); } }
         raw[i] = v;
       }
-      const nv = P3.length / 3, pos = new Float32Array(P3), nrm = new Float32Array(N3), col = new Uint8Array(C4), idx = nv > 65535 ? new Uint32Array(nt) : new Uint16Array(nt);
+      const nv = P3.length / 3, pos = new Int16Array(P3), nrm = new Int8Array(N3), col = new Uint8Array(C4), idx = nv > 65535 ? new Uint32Array(nt) : new Uint16Array(nt);
       for (let t = 0; t < nt; t += 3) {   // wind each triangle counter-clockwise about its normal, as glTF asks
         const A = raw[t] * 3, Bq = raw[t + 1] * 3, C = raw[t + 2] * 3;
         const e1 = [pos[Bq] - pos[A], pos[Bq + 1] - pos[A + 1], pos[Bq + 2] - pos[A + 2]], e2 = [pos[C] - pos[A], pos[C + 1] - pos[A + 1], pos[C + 2] - pos[A + 2]], g = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
         const flip = g[0] * nrm[A] + g[1] * nrm[A + 1] + g[2] * nrm[A + 2] < 0;
         idx[t] = raw[t]; idx[t + 1] = raw[flip ? t + 2 : t + 1]; idx[t + 2] = raw[flip ? t + 1 : t + 2];
       }
-      const acc = (data, type, extra = {}) => { accessors.push({ bufferView: view(data, data === idx ? 34963 : 34962), componentType: data instanceof Float32Array ? 5126 : data instanceof Uint32Array ? 5125 : data instanceof Uint8Array ? 5121 : 5123, count: data.length / { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[type], type, ...extra }); return accessors.length - 1; };
-      prims.push({ attributes: { POSITION: acc(pos, 'VEC3', { min: mn, max: mx }), NORMAL: acc(nrm, 'VEC3'), COLOR_0: acc(col, 'VEC4', { normalized: true }), ...(tex ? { TEXCOORD_0: acc(new Float32Array(T2), 'VEC2') } : {}) }, indices: acc(idx, 'SCALAR'), material: matOf(m), mode: 4 });
+      // (three 16-bit or 8-bit numbers are padded to four: glTF asks for corners on four-byte steps)
+      const pad4 = a => { const b = new a.constructor(a.length / 3 * 4); for (let i = 0, j = 0; i < a.length; i += 3, j += 4) { b[j] = a[i]; b[j + 1] = a[i + 1]; b[j + 2] = a[i + 2]; } return b; };
+      const acc = (data, type, extra = {}) => { const small = data instanceof Int16Array || data instanceof Int8Array; accessors.push({ bufferView: view(small ? pad4(data) : data, data === idx ? 34963 : 34962, small ? 4 * data.BYTES_PER_ELEMENT : 0), componentType: data instanceof Float32Array ? 5126 : data instanceof Int16Array ? 5122 : data instanceof Int8Array ? 5120 : data instanceof Uint32Array ? 5125 : data instanceof Uint8Array ? 5121 : 5123, count: data.length / { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[type], type, ...extra }); return accessors.length - 1; };
+      prims.push({ attributes: { POSITION: acc(pos, 'VEC3', { min: mn, max: mx, normalized: true }), NORMAL: acc(nrm, 'VEC3', { normalized: true }), COLOR_0: acc(col, 'VEC4', { normalized: true }), ...(tex ? { TEXCOORD_0: acc(new Float32Array(T2), 'VEC2') } : {}) }, indices: acc(idx, 'SCALAR'), material: matOf(m), mode: 4 });
     }
     meshes.push({ name: part.name, primitives: prims });
-    const o = part.origin; nodes.push({ name: part.name, mesh: meshes.length - 1, translation: [-o[1] * .1, o[2] * .1, o[0] * .1] }); nodes[0].children.push(nodes.length - 1);
+    nodes.push({ name: part.name, mesh: meshes.length - 1, translation: [-o[1] * .1, o[2] * .1, o[0] * .1], scale: [reach, reach, reach] }); nodes[0].children.push(nodes.length - 1);
   }
   const bin = Buffer.concat(bufs);
-  const json = { asset: { version: '2.0', generator: 'Port Meridian make-models.mjs' }, scene: 0, scenes: [{ nodes: [0] }], nodes, meshes, materials: mats, accessors, bufferViews: views, buffers: [{ byteLength: bin.length }] };
+  const json = { asset: { version: '2.0', generator: 'Port Meridian make-models.mjs' }, extensionsUsed: ['KHR_mesh_quantization'], extensionsRequired: ['KHR_mesh_quantization'], scene: 0, scenes: [{ nodes: [0] }], nodes, meshes, materials: mats, accessors, bufferViews: views, buffers: [{ byteLength: bin.length }] };
   let js = Buffer.from(JSON.stringify(json)); js = Buffer.concat([js, Buffer.alloc((4 - js.length % 4) % 4, 0x20)]);
   const head = Buffer.alloc(12); head.writeUInt32LE(0x46546c67, 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(12 + 8 + js.length + 8 + bin.length, 8);
   const h1 = Buffer.alloc(8); h1.writeUInt32LE(js.length, 0); h1.writeUInt32LE(0x4e4f534a, 4); const h2 = Buffer.alloc(8); h2.writeUInt32LE(bin.length, 0); h2.writeUInt32LE(0x004e4942, 4);
@@ -661,21 +676,21 @@ function glb(parts, name, far = false) {
 
 export const MODEL_TYPES = ['compact', 'sport', 'pickup', 'van', 'bus', 'truck', 'tow'];
 export const FAR_FROM = 40;   // metres: where the far model takes over (a car is then about 150 px long at 1600×900)
-export function buildModel(type, far = false) { return glb(vehicle(type, far), type, far); }
+// (v23.10) the types with a middle model, and where it takes over: in reach of the camera a coupe has about 25,000
+// triangles, which a car park full of them can't all have. Beyond this a lamp's bowl is a few pixels.
+export const MID_TYPES = ['sport'], MID_FROM = 12;
+export function buildModel(type, level = 'close') { return glb(vehicle(type, level), type, level); }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   fs.mkdirSync(OUT, { recursive: true });
   const index = { version: 1, about: 'Vehicle models by type. Generated by dev-tools/make-models.mjs; see CREDITS.md.', vehicles: {} };
   const tri = parts => parts.reduce((a, p) => a + [...p.prims.values()].reduce((b, q) => b + q.pos.length / 9, 0), 0);
   for (const type of MODEL_TYPES) {
-    const parts = vehicle(type), file = `${type}.glb`, data = glb(parts, type);
-    fs.writeFileSync(path.join(OUT, file), data);
-    const tris = tri(parts), farParts = LOFT[type] ? vehicle(type, true) : null, farFile = `${type}-far.glb`;
-    if (farParts) { const fd = glb(farParts, type, true); fs.writeFileSync(path.join(OUT, farFile), fd); console.log(`${farFile.padEnd(16)} ${(fd.length / 1024).toFixed(0).padStart(4)} KB  ${tri(farParts)} triangles  ${farParts.length} nodes`); }
+    const write = level => { const parts = vehicle(type, level), file = level === 'close' ? `${type}.glb` : `${type}-${level}.glb`, data = glb(parts, type, level); fs.writeFileSync(path.join(OUT, file), data); console.log(`${file.padEnd(16)} ${(data.length / 1024).toFixed(0).padStart(4)} KB  ${tri(parts)} triangles  ${parts.length} nodes`); return file; };
     // cabin: how the built-in cabin (drawn inside the model up close) is fitted: its width as a share of the
     // vehicle's, how far its ends are drawn in, and whether its rear bench is drawn, so it stays inside a body that narrows
-    index.vehicles[type] = { file, length: specOf({ type }).length / 10, ...(LOFT[type] ? { cabin: LOFT[type].cabin || { width: .84, inset: 2.5, rear: false } } : {}), ...(farParts ? { far: { file: farFile, from: FAR_FROM } } : {}) };
-    console.log(`${file.padEnd(16)} ${(data.length / 1024).toFixed(0).padStart(4)} KB  ${tris} triangles  ${parts.length} nodes`);
+    index.vehicles[type] = { file: write('close'), length: specOf({ type }).length / 10, cabin: LOFT[type]?.cabin || { width: .84, inset: 2.5, rear: false },
+      ...(MID_TYPES.includes(type) ? { mid: { file: write('mid'), from: MID_FROM } } : {}), far: { file: write('far'), from: FAR_FROM } };
   }
   fs.writeFileSync(path.join(OUT, 'index.json'), JSON.stringify(index, null, 2) + '\n');
 }

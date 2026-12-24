@@ -23,6 +23,10 @@
         "inset": 2.5,
         "rear": false
       },
+      "mid": {
+        "file": "sport-mid.glb",
+        "from": 12
+      },
       "far": {
         "file": "sport-far.glb",
         "from": 40

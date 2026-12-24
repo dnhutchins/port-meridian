@@ -1,5 +1,23 @@
 # Changelog
 
+## v23.10 — Coupe
+
+- **A new coupe,** in the manner of a big-engined 1990s sports car: a long bonnet with a raised middle, wide rounded wings, the cabin set well back, round lamps in oval housings, a wide low mouth and broad five-spoke wheels with brake discs behind them. It is an original design. The seat and the door moved about 0.3 m back with the cabin.
+- **Three levels of detail** for it: 29,400 triangles near, 9,400 from 12 metres, 1,800 from 40. The car you drive always has the most.
+- **Every vehicle's paint, glass and metal reflect the sky, a skyline and the road.** All seven also have darker glass and deeper red tail lamps.
+- **Smaller model files and fewer draws.** The files hold whole numbers instead of fractions, and nginx zips them. Parts that are drawn alike go in one draw: the start's car park takes a quarter fewer.
+- For debugging: `__pm.midModels` and `__pm.modelShine` turn the middle models and the reflections off.
+- The plan for the other vehicles is `docs/VEHICLES-DESIGN.md`; only the coupe is agreed and built.
+- Generator 42 is unchanged: a vehicle's size, wheels and handling are what they were.
+- **Corrected: two checks measured the box truck and the tow truck too short,** one part at a time. The parked-car check now uses their whole length, and no two cars overlap.
+- **Checked:**
+  - Three new client tests: the middle model has the same parts and surfaces as the close one and keeps to its triangles; drawing parts together loses nothing; the files hold whole numbers and the web server zips them. The roof still clears the headrests and the tallest driver, and the headlights start at the lamps.
+  - The coupe photographed at all three levels, at both changes of level, with its door open, driven, and at night from the front and the rear; the other six before and after.
+  - The nginx configuration, run with the real files: `sport.glb` goes out as 279 KB of its 571.
+  - All 292 engine, kit and story tests, all 159 client tests, lint, the build and the browser smoke test pass.
+  - With the vehicles' models off, 49 of the 56 camera shots match v23.9's to within 0.01% of pixels. The last seven, street views by night, weren't taken: software rendering was too slow.
+- **Not checked:** the frame time on any real graphics card. The pictures came from software rendering. Compare F3 at the starting car park with v23.9, and with `__pm.modelShine = false` if it is slower.
+
 ## v23.9 — Run-down
 
 - **Lesson 5.3, Run-down, and the end of chapter 5.** ANNEX can be let down, but not by pulling the plug: what is made and what is used must be equal at every moment. Choose the order in which eight blocks of load go. Let too much go at once and the grid's frequency runs up from 60 until everything trips. What cools others outlasts them, and what steers goes last. The frequency's line grows as you choose. By mouse, keys, gamepad or touch.

@@ -354,6 +354,9 @@ uniform float uWDet, uWJnt; uniform ivec4 uWDetL, uFacP;
 // grid over the ground round the camera (uLGo: its corner from the camera and the cell's size; LG_N by LG_N
 // cells, each the numbers + 1 of up to 4 lights that reach it). uLN 0: none (by day, or __pm.localLights off).
 uniform int uLN; uniform highp sampler2D uLG; uniform highp sampler2D uLT; uniform vec3 uLGo; uniform int uLDbg;
+#if defined(MODEL) && !defined(SKIN)
+uniform float uShine;
+#endif
 // (v21.27) the sun's shadow map (see shClip): uShOn 0 none, 1 on, 2 __pm.shadowMap (the sun's share alone); uShK: strength,
 // the offset along the surface's normal and the extra height a pixel is looked up at (against acne), one texel in the map
 uniform int uShOn; uniform mediump sampler2DShadow uShM; uniform vec4 uShA; uniform vec4 uShB; uniform vec4 uShK;
@@ -679,10 +682,27 @@ void main(){
   c=min(c,vec3(1.25))*Lt;
   vec3 V=normalize(-vP), R=reflect(-V,N);
   vec3 env=R.z>0.0?mix(uHor,uSky,pow(clamp(R.z,0.0,1.0),0.6)):mix(uHor*0.6,uHor*0.3,clamp(-R.z*3.0,0.0,1.0));
-  float fr=refl*(0.22+0.78*pow(1.0-max(dot(N,V),0.0),3.0));
+  float ndv=max(dot(N,V),0.0), fr=refl*(0.22+0.78*pow(1.0-ndv,3.0));
+#if defined(MODEL) && !defined(SKIN)
+  // (v23.10) what a car's paint, glass and metal reflect: a bright sky over a dark, uneven skyline, and the road under
+  // it, more of it at a glancing angle. Only on the models of vehicles; __pm.modelShine off: the plain sky above.
+  bool shine=uShine>0.5&&(mat==1||mat==2||mat==4);
+  if(shine){
+    float sky=0.07+0.035*sin(R.x*5.0+R.y*3.0+1.0)+0.03*sin(R.x*11.0-R.y*13.0)+0.02*sin(R.x*23.0+R.y*29.0);
+    vec3 up=mix(uHor*1.12,uSky*0.92,smoothstep(0.05,0.75,R.z)), dn=mix(uHor*0.30,uHor*0.13,smoothstep(0.0,-0.5,R.z));
+    env=mix(dn,mix(uHor*0.34,up,smoothstep(sky-0.03,sky+0.05,R.z)),smoothstep(-0.03,0.01,R.z));
+    float f2=(1.0-ndv)*(1.0-ndv), f5=f2*f2*(1.0-ndv);
+    fr=mat==4?0.72:mat==1?0.13+0.8*f5:0.11+0.75*f5;
+    if(mat==4) env*=0.35+1.1*c;
+    fr*=1.0-shs*1.2;
+  }
+#endif
   c=mix(c,env,clamp(fr,0.0,1.0)*(1.0-emit*0.7));
   vec3 H=normalize(uSun+V);
   float sp=pow(max(dot(N,H),0.0),mix(8.0,180.0,gloss))*gloss*(0.4+0.6*gloss)*smoothstep(-0.02,0.12,uSun.z)*dif*2.0;
+#if defined(MODEL) && !defined(SKIN)
+  if(shine&&mat!=4) sp=(pow(max(dot(N,H),0.0),900.0)*2.6+pow(max(dot(N,H),0.0),70.0)*(mat==2?0.22:0.05))*smoothstep(-0.02,0.12,uSun.z)*dif*1.6;   // clear coat: a hard glint in a soft bloom
+#endif
   c+=sp*uSunCol*0.9;
   c=mix(c,vec3(14.0,22.0,34.0)/255.0,shs);   // after the glints, as a flat shadow lies over them
   float fg=fog*(1.0-0.45*uFogLin*min(emit,1.0));   // up high, lights carry through the haze
@@ -859,7 +879,7 @@ export function createGLBackend(textureList) {
   const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: true, stencil: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
   if (!gl) return null;
   const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
-  const UNIFORMS = ['uDbg', 'uFacL', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uPitch', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uWave', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uGDet', 'uDetL', 'uWDet', 'uWJnt', 'uWDetL', 'uFacP', 'uAnti', 'uWet', 'uFogLin', 'uOff', 'uNightE', 'uReach', 'uFarA', 'uFarB', 'uInner', 'uDoor', 'uLampA', 'uLampB', 'uTreeL', 'uTreeT', 'uObj', 'uHide', 'uAxF', 'uAxR', 'uAxU', 'uTint', 'uMP', 'uLN', 'uLGo', 'uLDbg', 'uShOn', 'uShA', 'uShB', 'uShK', 'uBones', 'uPal', 'uHideP', 'uHideN', 'uPixL', 'uCut', 'uFogG'];
+  const UNIFORMS = ['uDbg', 'uShine', 'uFacL', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uPitch', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uWave', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uGDet', 'uDetL', 'uWDet', 'uWJnt', 'uWDetL', 'uFacP', 'uAnti', 'uWet', 'uFogLin', 'uOff', 'uNightE', 'uReach', 'uFarA', 'uFarB', 'uInner', 'uDoor', 'uLampA', 'uLampB', 'uTreeL', 'uTreeT', 'uObj', 'uHide', 'uAxF', 'uAxR', 'uAxU', 'uTint', 'uMP', 'uLN', 'uLGo', 'uLDbg', 'uShOn', 'uShA', 'uShB', 'uShK', 'uBones', 'uPal', 'uHideP', 'uHideN', 'uPixL', 'uCut', 'uFogG'];
   // one scene program: its uniforms, with the settings that hardly change given their defaults
   function sceneProgram(vs, fs, defs = []) {
     if ((vs === VS || vs === MESH_VS) && fs === FS) defs = [...defs, 'SMOOTHN'];   // (v21.31) the world's smooth surfaces
@@ -1158,6 +1178,7 @@ export function createGLBackend(textureList) {
   // ---- loaded models (gltf.js): uploaded once; each part of each vehicle is one draw with its own placement.
   // model(): o = the part's origin in the world, ax = its forward, right and up axes (9 numbers),
   // rgb = the colour its vertex colours are multiplied by, emit 0..1, mat = the material number (see the top).
+  let modelShine = true;   // (v23.10) __pm.modelShine
   const mqueue = [], mtrans = [], mpool = { n: 0, bytes: 0, drawn: 0 };
   function modelCreate(m) {
     const vao = gl.createVertexArray(), vbo = gl.createBuffer(), ibo = gl.createBuffer();
@@ -1185,7 +1206,7 @@ export function createGLBackend(textureList) {
     for (const P of [MDP, MDT]) { const tex = P === MDT; let used = false;
     for (let i = 0; i < Q.length; i += 23) {
       if ((Q[i + 22] > 0) !== tex) continue;
-      if (!used) { gl.useProgram(P.p); used = true; }
+      if (!used) { gl.useProgram(P.p); gl.uniform1f(P.U.uShine, modelShine ? 1 : 0); used = true; }
       const M = Q[i]; if (M !== cur) { gl.bindVertexArray(M.vao); cur = M; }
       gl.uniform3f(P.U.uOff, Q[i + 3] - f.x, Q[i + 4] - f.y, Q[i + 5] - f.z);
       gl.uniform3f(P.U.uAxF, Q[i + 6], Q[i + 7], Q[i + 8]); gl.uniform3f(P.U.uAxR, Q[i + 9], Q[i + 10], Q[i + 11]); gl.uniform3f(P.U.uAxU, Q[i + 12], Q[i + 13], Q[i + 14]);
@@ -1577,7 +1598,7 @@ export function createGLBackend(textureList) {
     get shadowsOK() { return SH.ok; }, get shadowInfo() { return { ok: SH.ok, on: shOn, kept: SH.drawn, size: SHN, extra: squeue.length / 5 }; },
     set shadowDebug(v) { shDbg = v ? 1 : 0; }, get shadowDebug() { return shDbg; }, objShadow,
     strandsCreate, strandsFree, strands,   // (v22.18)
-    canvas, tri, begin, end, setLights, setCombat, mesh, objMesh, objHide, propMesh, propShadow, propHide, propInfo: pinfo, get objDebug() { return objDbg; }, get objLast() { return objLast; }, set objDebug(v) { objDbg = v | 0; }, meshCreate, meshRead, meshRewire, meshReload, meshFree, meshes: pool, inst, instCreate, instFree, lamps, lampCreate, instances: ipool, trees, treeCreate, treeFree, treeReach, treeInfo: tpool, model, modelCreate, modelFree, modelInfo: mpool, person, personCreate, personFree, personInfo: ppool,
+    canvas, tri, begin, end, setLights, setCombat, mesh, objMesh, objHide, propMesh, propShadow, propHide, propInfo: pinfo, get modelShine() { return modelShine; }, set modelShine(v) { modelShine = !!v; }, get objDebug() { return objDbg; }, get objLast() { return objLast; }, set objDebug(v) { objDbg = v | 0; }, meshCreate, meshRead, meshRewire, meshReload, meshFree, meshes: pool, inst, instCreate, instFree, lamps, lampCreate, instances: ipool, trees, treeCreate, treeFree, treeReach, treeInfo: tpool, model, modelCreate, modelFree, modelInfo: mpool, person, personCreate, personFree, personInfo: ppool,
     loseContext() { const x = gl.getExtension('WEBGL_lose_context'); x.loseContext(); setTimeout(() => x.restoreContext(), 500); },   // (harness: a graphics reset)
     setLayer(l) { layer = l ? 1 : 0; },
     set detail(v) { detail = v; }, get detail() { return detail; },

@@ -22,7 +22,7 @@ A browser game in plain JavaScript: a procedurally generated open world (WebGL2)
 | `apps/client/src/big-map.js`, `hud.js`, `journal.js`, `touch-hud.js` | Split from `game.js` (v22.12): each is made by a function given the shared object `game`. None imports `game.js`. |
 | `apps/client/src/gl-renderer.js` | The WebGL2 renderer: shaders, retained meshes, instances, the finishing pass. |
 | `apps/client/src/mesh.js`, `ground-chunks.js`, `far-instances.js`, `tree-instances.js`, `far-worker.js` | Packing recorded polygons into GPU meshes and instance tables. |
-| `apps/client/src/gltf.js`, `vehicle-shapes.js`, `public/models/` | The model reader, the vehicle body profiles, and the generated vehicle models (`dev-tools/make-models.mjs` writes them; never edit a `.glb` by hand without updating `CREDITS.md`). |
+| `apps/client/src/gltf.js`, `vehicle-shapes.js`, `public/models/` | The model reader, the vehicle body profiles, and the generated vehicle models (`dev-tools/make-models.mjs` writes them, the coupe with `coupe.mjs` and `shell.mjs`; never edit a `.glb` by hand without updating `CREDITS.md`). |
 | `apps/client/src/people.js`, `dev-tools/make-people.mjs` | People's poses and skeleton, and the generator of the people's skinned models. |
 | `apps/client/src/textures.js` | The 35 procedural materials (256 by 256, with bump, gloss and crevice maps). Models use them by name. |
 | `apps/client/src/saves.js`, `gamepad.js`, `touch.js`; the kits' `terminal.js`, `scene-camera.js`, `combat-ui.js` | Client logic with no DOM, each driven by its own test. |
@@ -71,7 +71,7 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **Who imports whom** (v23.3, lint and `cartridge.test.mjs`): the engine imports no kit and no cartridge; a kit no cartridge; a cartridge nothing of `apps/client`. A new thing the engine asks of a cartridge goes in `docs/MAKING-A-CARTRIDGE.md` (its test fails otherwise).
 - **Determinism:** nothing in `packages/engine`, or in the rules' half of a kit or cartridge, may depend on time, random numbers without the seed, or the order chunks are built in. The tests enforce this.
 
-## State at v23.9
+## State at v23.10
 
 - Generator 42. No protocol any more (v22.9).
 - The deployed site may run an older version than `main`; it only changes when its images are rebuilt.
@@ -79,4 +79,5 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - The build is repeatable: `node:22-slim` and `npm ci` from the committed client lockfile; nginx `1.30-alpine` (v22.11).
 - The maintenance cycle (v22.9 to v22.12) is done.
 - **The engine and the story are separate** (`docs/CARTRIDGE-DESIGN.md`, v23.0 to v23.3, done). A change that should alter nothing in play is checked with `dev-tools/story-record.mjs`, `places-sig.mjs` and `page-record.mjs`.
+- **Vehicles** (`docs/VEHICLES-DESIGN.md`): release 1, the coupe, is done (v23.10). The other six wait for the owner's judgment of it, and its frame time on the owner's machines (F3) hasn't been measured.
 - **Next:** chapter 6 isn't designed. It starts from the name in ANNEX's records, E. Gilbert.

@@ -11,10 +11,10 @@
 //   driver tilted back, radians}: the lofted models' roofs are rounded and lower over the driver than the profile's
 // (v23.4) where each one's headlamps are in its model: how far either side of the middle, and how high (local-lights.test.mjs
 // measures the models)
-export const HEADLAMPS={compact:[5.3,7.5],sport:[5.4,6.4],pickup:[6.4,8.7],van:[6.6,10.3],bus:[9.1,16.3],truck:[7.9,16.5],tow:[8.1,13.8]};
+export const HEADLAMPS={compact:[5.3,7.5],sport:[5.9,6.1],pickup:[6.4,8.7],van:[6.6,10.3],bus:[9.1,16.3],truck:[7.9,16.5],tow:[8.1,13.8]};
 export const PROFILES={
   compact:{belt:11,pts:[[-.5,8.5],[-.48,10.2],[-.42,10.8],[-.30,11],[-.18,15],[.08,15.5],[.24,11],[.46,10],[.5,8.5]],glass:[3,5],side:[4],lz:[5.5,7.8,5.6,7.6],mirror:.2,axles:[-.31,.31],wheel:3.4,seat:{drop:1}},
-  sport:{belt:9.4,gb:.3,gt:.8,pts:[[-.5,7.5],[-.48,9],[-.38,9.4],[-.16,13.5],[.02,13.5],[.22,9.4],[.46,8.6],[.5,7.2]],glass:[2,4],side:[3],lz:[4.8,6.6,5,6.8],mirror:.18,axles:[-.32,.32],wheel:3.4,taper:.78,seat:{cushion:.9,recline:.42}},
+  sport:{belt:9.4,gb:.3,gt:.8,pts:[[-.5,7.5],[-.48,9],[-.32,9.4],[-.21,13.5],[-.04,13.5],[.15,9.4],[.42,8.4],[.5,6.2]],door:[-6.6,6.2],glass:[2,4],side:[3],lz:[4.8,6.6,5,6.8],mirror:.18,axles:[-.32,.32],wheel:3.4,taper:.78,seat:{cushion:.9,recline:.42}},
   pickup:{belt:11.5,pts:[[-.5,11.5],[-.1,11.5],[-.1,18],[.05,18.5],[.18,11.5],[.46,11],[.5,10]],glass:[1,3],side:[2],bed:[0],lz:[6,9,7,10],mirror:.15,axles:[-.32,.3],wheel:4,seat:{drop:1.8}},
   van:{belt:13,pts:[[-.5,24],[-.45,25.5],[.06,25.5],[.18,25.5],[.30,17],[.48,13],[.5,11]],glass:[3],side:[2],lz:[6.5,9.5,7,10],mirror:.27,axles:[-.3,.31],wheel:3.8,taper:.92},
   bus:{belt:15,bottom:3,taper:1,pts:[[-.5,33],[-.48,34.5],[.47,34.5],[.5,32]],glass:[],side:[1],frontGlass:true,gb:2.5,gt:4,litGlass:true,lz:[6,10,7,11],mirror:.49,axles:[-.3,.3],wheel:5},
@@ -28,6 +28,7 @@ export const PROFILES={
 // B-pillar (a coupe's runs further back); a cab's under its glass. cx0 is where the cabin starts at the back.
 export function doorSpan(type, P, L, cx0) {
   const fs = P.axles[1] * L - P.wheel - 2.2, rs = P.axles[0] * L + P.wheel + 2.2, mid = (fs + rs) / 2;
+  if (P.door) return P.door;   // (a cabin set back from the front wheels)
   if (type === 'truck' || type === 'tow') return [cx0 + 2, cx0 + 12.5];
   if (type === 'bus') return [L * .36, L * .47];   // a folding door, kerb side at the front (drawn shut)
   return [type === 'sport' ? rs + (fs - rs) * .28 : type === 'compact' ? mid - (fs - mid) * .3 : mid, fs];   // (a four-door's front door is the longer)

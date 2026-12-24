@@ -1,3 +1,4 @@
+import { readModel, MODEL_STRIDE } from '../src/gltf.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -109,10 +110,10 @@ test('headlights (v23.4): two beams, one from each lamp of the model, and still 
   assert.ok(Math.abs(Math.hypot(...dir) - 1 - 5.4) < .01, 'the direction\'s length carries the distance'); assert.equal(A.ll[(1 - at) * 12 + 11], -2);
   assert.match(gl, /for\(int j=0;j<2;j\+\+\)\{/); assert.match(gl, /if\(j==1 && !two\) break;/, 'any other light is added once');
   assert.match(game, /cos:S\.cos,pair\}\}\)/); assert.match(game, /for\(const s of\[-1,1\]\)for\(const\[spread,lev\]of/, 'and two pools far off');
-  // the table against the models' own lamps (metres there, 0.1 m here)
+  // the table against the models' own lamps
   for (const [type, [side, up]] of Object.entries(HEADLAMPS)) {
-    assert.ok(PROFILES[type], type); const b = readFileSync(new URL(`../public/models/${type}.glb`, import.meta.url)), n = b.readUInt32LE(12), j = JSON.parse(b.subarray(20, 20 + n)), bin = b.subarray(28 + n), xs = [], ys = [];
-    for (const m of j.meshes) for (const p of m.primitives) { if (j.materials[p.material]?.name !== 'lamp_head') continue; const a = j.accessors[p.attributes.POSITION], v = j.bufferViews[a.bufferView], o = (v.byteOffset || 0) + (a.byteOffset || 0), st = v.byteStride || 12; for (let i = 0; i < a.count; i++) { xs.push(Math.abs(bin.readFloatLE(o + i * st)) * 10); ys.push(bin.readFloatLE(o + i * st + 4) * 10); } }
+    assert.ok(PROFILES[type], type); const b = readFileSync(new URL(`../public/models/${type}.glb`, import.meta.url)), m = readModel(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)), f = new Float32Array(m.verts), xs = [], ys = [];
+    for (const p of m.parts) for (const q of p.prims) if (q.kind === 'lamp_head') for (let t = q.first; t < q.first + q.count; t++) { const o = m.idx[t] * MODEL_STRIDE / 4; xs.push(Math.abs(f[o + 1] + p.origin[1])); ys.push(f[o + 2] + p.origin[2]); }
     assert.ok(xs.length, type + ' has lamps'); assert.ok(side >= Math.min(...xs) && side <= Math.max(...xs), `${type}: ${side} is on the lamp`); assert.ok(up >= Math.min(...ys) - .1 && up <= Math.max(...ys) + .1, `${type}: so is ${up}`);
   }
 });
