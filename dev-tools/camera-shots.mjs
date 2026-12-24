@@ -10,7 +10,7 @@ const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bi
 const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
 p.on('pageerror', e => { process.exitCode = 1; console.log(port, 'PAGEERROR', e.message); });
 await p.addInitScript(() => { let s = 12345; Math.random = () => (s = (s * 16807) % 2147483647) / 2147483647; });
-await p.goto(`http://localhost:${port}/#seed=harbor-falcon-42`);
+await p.goto(`http://localhost:${port}/#seed=harbor-falcon-42${process.env.GAME ? '&game=' + process.env.GAME : ''}`);   // GAME=free-roam: another game, with its look
 await p.waitForFunction(() => window.__pm && document.getElementById('startButton'), null, { timeout: 120000 });
 await p.click('#startButton'); await p.waitForTimeout(1500);
 await p.addStyleTag({ content: '.ui>*{display:none!important}' });
@@ -23,7 +23,7 @@ const cams = await p.evaluate(() => {
   // Every build gets at least the same 90 frames, or what appears a little at a time would differ between them.
   pm.settle = () => { pm.setScale(.1); for (let i = 0; i < 3000 && (i < 90 || (pm.ground && pm.ground.pending) || (pm.bldGPU && pm.bldGPU.pending) || (pm.treeGPU && pm.treeGPU.pending) || (pm.propGPU && pm.propGPU.pending) || pm.litterTodo); i++) pm.step(1e-6); pm.setScale(1); pm.step(1e-6); pm.step(1e-6); };
   W.ensureAround([{ x: 0, y: 0 }], 9000);
-  for (const f in pm.sim.campaign.grid.feeders) pm.sim.campaign.grid.feeders[f] = 'live';
+  if (pm.sim.campaign) for (const f in pm.sim.campaign.grid.feeders) pm.sim.campaign.grid.feeders[f] = 'live';
   const rs = W.unitOf('S:0:0').roads.filter(r => r.len > 900 && !r.ring).sort((a, b) => a.index - b.index), o = [];
   for (let k = 0; k < 8; k++) { const r = rs[Math.floor((k + .5) / 8 * rs.length)], q = W.sampleRoad(r, r.len * .45), a = Math.atan2(q.ty, q.tx), g = W.terrainHeight(q.x, q.y);
     for (const [n, h, pitch] of [['eye', 17, -.12], ['down', 25, -.9], ['chase', 45, -.35]]) o.push({ n: `${k}-${n}`, c: [q.x, q.y, g + h, a + .15, pitch] }); }
@@ -39,6 +39,8 @@ for (const [n, hour, wx, c] of more) {
   await p.evaluate(async ([hour, wx, c]) => { const pm = __pm; pm.weather(wx); pm.sim.clock = hour * 60; pm.W.ensureAround([{ x: c[0], y: c[1] }], 9000); pm.cam(c[0], c[1], c[2] ?? undefined, c[3], c[4]); for (let i = 0; i < 4; i++) pm.step(1 / 30); for (let k = 0; k < 400 && pm.farInfo.pending > 0; k++) await new Promise(r => setTimeout(r, 100)); await new Promise(r => setTimeout(r, 2000)); pm.step(1e-4); pm.step(1e-4); pm.settle(); }, [hour, wx, c]);
   await p.screenshot({ path: `${out}/x-${n}.png` });
 }
+if (!process.env.GAME) {   // the room is the story's
 console.log(port, 'inside:', await p.evaluate(() => { const pm = __pm, d = pm.W.doorPost((pm.places || pm.W).relaySite()); pm.cam(); pm.weather('clear'); Object.assign(pm.me, { x: d.x, y: d.y, vx: 0, vy: 0, z: undefined }); pm.sim.tick(1 / 30); pm.sim.interact('local'); for (let i = 0; i < 60; i++) pm.sim.tick(1 / 30); for (let i = 0; i < 30; i++) pm.step(1 / 30); return !!pm.me.inside; }));
 await p.screenshot({ path: `${out}/x-inside.png` });
+}
 await b.close(); console.log(port, 'done');

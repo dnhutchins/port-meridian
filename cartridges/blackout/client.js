@@ -16,6 +16,7 @@ import { createUnderlayView, UNDER_FOG } from './underlay-view.js';
 import { touchButtons } from '#kits/combat-ui';
 import { mount } from '#kits/mount';
 import { CHIP, BOLT, CSS } from './page.js';
+import { LOOK } from './look.js';
 const { groundZ } = W;
 
 // (v21.33) how each scene's person looks (`ri` seeds the outfit)
@@ -161,4 +162,4 @@ function create(engine) {
   };
 }
 
-export default { id: BLACKOUT.id, name: BLACKOUT.name, api: 1, sim: BLACKOUT, saves: BLACKOUT_SAVES, title: TITLE, create };
+export default { id: BLACKOUT.id, name: BLACKOUT.name, api: 1, sim: BLACKOUT, look: LOOK, saves: BLACKOUT_SAVES, title: TITLE, create };

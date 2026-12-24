@@ -3,7 +3,7 @@
 import * as W from '#engine/world';
 import { CB_KEYS, CB_CURSOR_KEYS, CB_PAD, camYaw, bestSide, cursorStep, screenToGround, fogBytes } from './combat-ui.js';
 import { reach, pathTo, hitChance, coverAgainst, sightOf, shieldOn, KINDS, DROP } from './combat.js';
-import { mount } from './mount.js';
+import { mount, accent } from './mount.js';
 import { PAGE } from './fight-page.js';
 const { clamp } = W;
 
@@ -62,9 +62,9 @@ function updateCombat(dt) {
     else if (e.k === 'down' && f) { cbFloat(cbPos(f), f.side === 'player' ? 'DOWN' : words.down(f.kind), '#ff9b5c'); sfx.thud(300); }
     else if (e.k === 'mend' && f) { const t = cbFighter(e.at), at = t && cbPos(t); if (at) { cbFloat(at, e.up ? 'UP AGAIN' : `+${e.n}`, '#7fe0a0'); cb.fx.push({ k: 'ring', at, t: 0, small: true }); } sfx.blip(); }   // (v23.8)
     else if (e.k === 'over' && f) cbFloat(cbPos(f), 'OVERWATCH', '#8ab4ff');
-    else if (e.k === 'trap') { cbFloat(cbCentre(e.cx, e.cy), `${toolName('coil')} SET`, '#19f3ff'); sfx.blip(); }   // (v22.2)
-    else if (e.k === 'sprung') { cbFloat(cbCentre(e.cx, e.cy), 'CAUGHT', '#19f3ff'); cb.fx.push({ k: 'ring', at: cbCentre(e.cx, e.cy), t: 0, small: true }); sfx.surge(); }
-    else if (e.k === 'stunned' && f) cbFloat(cbPos(f), 'LOSES A TURN', '#19f3ff');
+    else if (e.k === 'trap') { cbFloat(cbCentre(e.cx, e.cy), `${toolName('coil')} SET`, accent('cyan')); sfx.blip(); }   // (v22.2)
+    else if (e.k === 'sprung') { cbFloat(cbCentre(e.cx, e.cy), 'CAUGHT', accent('cyan')); cb.fx.push({ k: 'ring', at: cbCentre(e.cx, e.cy), t: 0, small: true }); sfx.surge(); }
+    else if (e.k === 'stunned' && f) cbFloat(cbPos(f), 'LOSES A TURN', accent('cyan'));
     else if (e.k === 'round') bigText(`ROUND ${e.round}`, 'cb', 1);
     else if (e.k === 'end') { cb.result = e.result; bigText(words.ends(C)[e.result] || 'SLIPPED AWAY', 'cb', 2); }
   }
@@ -110,9 +110,9 @@ function drawCombat(c, night) {
   // where you can walk this turn: blue for one action point, amber for two
   let R = null;
   // (v22.2) a jammer's field (where the arc caster won't fire), your coil, and where the coil could go
-  for (const j of V.fighters) if (j.kind === 'jammer' && !j.down) for (let cy = Math.max(0, j.cy - 3); cy <= Math.min(n - 1, j.cy + 3); cy++) for (let cx = Math.max(0, j.cx - 3); cx <= Math.min(n - 1, j.cx + 3); cx++) if (Math.hypot(cx - j.cx, cy - j.cy) <= 3) quad(cx, cy, 1.6, 'rgba(255,43,214,.30)', .45);
-  for (const t of V.traps || []) { quad(t.cx, t.cy, 3.2, 'rgba(25,243,255,.5)', .35); const q = cbCentre(t.cx, t.cy), z = gz(t.cx, t.cy); game.emitLevel = 255; worldBox(q, nowS() * 2, 3, 3, z + .4, z + 1.6, '#19f3ff'); game.emitLevel = 160; }
-  if (P && V.mine && cb.tool === 'coil') for (let cy = Math.max(0, P.cy - 4); cy <= Math.min(n - 1, P.cy + 4); cy++) for (let cx = Math.max(0, P.cx - 4); cx <= Math.min(n - 1, P.cx + 4); cx++) if (cbCoilOk(P, cx, cy)) quad(cx, cy, 1.2, 'rgba(25,243,255,.30)');
+  for (const j of V.fighters) if (j.kind === 'jammer' && !j.down) for (let cy = Math.max(0, j.cy - 3); cy <= Math.min(n - 1, j.cy + 3); cy++) for (let cx = Math.max(0, j.cx - 3); cx <= Math.min(n - 1, j.cx + 3); cx++) if (Math.hypot(cx - j.cx, cy - j.cy) <= 3) quad(cx, cy, 1.6, accent('mag', '.30'), .45);
+  for (const t of V.traps || []) { quad(t.cx, t.cy, 3.2, accent('cyan', '.5'), .35); const q = cbCentre(t.cx, t.cy), z = gz(t.cx, t.cy); game.emitLevel = 255; worldBox(q, nowS() * 2, 3, 3, z + .4, z + 1.6, accent('cyan')); game.emitLevel = 160; }
+  if (P && V.mine && cb.tool === 'coil') for (let cy = Math.max(0, P.cy - 4); cy <= Math.min(n - 1, P.cy + 4); cy++) for (let cx = Math.max(0, P.cx - 4); cx <= Math.min(n - 1, P.cx + 4); cx++) if (cbCoilOk(P, cx, cy)) quad(cx, cy, 1.2, accent('cyan', '.30'));
   if (P && V.mine && V.opts && cb.tool !== 'coil') {
     R = reach(S, P, P.ap * CB_MOVE);
     for (const [k, cost] of R.cost) { const cx = k % n, cy = Math.floor(k / n); if (cx === P.cx && cy === P.cy) continue; quad(cx, cy, 1.2, cost <= CB_MOVE ? 'rgba(40,170,255,.46)' : 'rgba(255,178,62,.40)'); }
@@ -184,10 +184,10 @@ function drawCombatLabels() {
   // (v22.2) the coil's tip on the square it would go on
   if (P && V.mine && cb.tool === 'coil' && !foe) {
     const okSq = cbCoilOk(P, cb.cursor.cx, cb.cursor.cy), q0 = cbCentre(cb.cursor.cx, cb.cursor.cy), q = project(q0.x, q0.y, groundZ(q0.x, q0.y) + 20, game.activeCamera);
-    if (q) { const txt = okSq ? `SET THE ${toolName('coil')} · ${TOOL_COST.coil} CHARGE` : 'TOO FAR, OR NOT OPEN GROUND'; const w = ctx.measureText(txt).width + 16; ctx.fillStyle = 'rgba(8,10,16,.82)'; ctx.fillRect(q.x - w / 2, q.y - 14, w, 22); ctx.fillStyle = okSq ? '#19f3ff' : '#9fb2c8'; ctx.fillText(txt, q.x, q.y + 2); }
+    if (q) { const txt = okSq ? `SET THE ${toolName('coil')} · ${TOOL_COST.coil} CHARGE` : 'TOO FAR, OR NOT OPEN GROUND'; const w = ctx.measureText(txt).width + 16; ctx.fillStyle = 'rgba(8,10,16,.82)'; ctx.fillRect(q.x - w / 2, q.y - 14, w, 22); ctx.fillStyle = okSq ? accent('cyan') : '#9fb2c8'; ctx.fillText(txt, q.x, q.y + 2); }
   }
   // a fighter caught in a coil
-  for (const f of V.fighters) if (f.stun && !f.down) { const q0 = cbPos(f), q = project(q0.x, q0.y, groundZ(q0.x, q0.y) + 30, game.activeCamera); if (q) { ctx.fillStyle = '#19f3ff'; ctx.fillText('⚡ CAUGHT', q.x, q.y); } }
+  for (const f of V.fighters) if (f.stun && !f.down) { const q0 = cbPos(f), q = project(q0.x, q0.y, groundZ(q0.x, q0.y) + 30, game.activeCamera); if (q) { ctx.fillStyle = accent('cyan'); ctx.fillText('⚡ CAUGHT', q.x, q.y); } }
   ctx.restore();
 }
 // (v22.2) a square the coil may go on: open, unoccupied, in sight, within 4 (the sim checks again)
@@ -215,7 +215,7 @@ function updateCombatHUD() {
   $('cbHint').innerHTML = !V.mine ? (V.turn === '?' ? 'Something moves out of sight…' : V.turn ? 'Their move…' : '…')
     : pad ? (V.opts && V.opts.marked ? '<b style="color:#ff6a6a">WATCHED</b> · ' : '') + 'Stick: square · <b>A</b> go / strike · <b>X</b> tool · ◀▶ targets · ▲ overwatch · <b>Y</b> end turn' + (V.room ? '' : ' · LB/RB turn view') + (V.opts && V.opts.flee ? ' · ▼ slip away' : '')
     : cb.tool === 'coil' ? `Click an open square within 4 to set the ${words.tools(V).coils} (one action) · <b>1</b> back to ${words.tools(V).arcs} · <b>Space</b> end turn`
-    : (V.opts && V.opts.marked ? '<b style="color:#ff6a6a">WATCHED</b> · the camera sees you: they aim better · ' : '') + (V.opts && V.opts.jammed ? '<b style="color:#ff2bd6">JAMMED</b> · ' + words.tools(V).arcs + ' won\'t fire this close to the jammer · ' : '') + 'Click a square to walk, an opponent to strike · <b>1-4</b> tool · <b>Tab</b> next target · <b>O</b> overwatch · <b>Space</b> end turn' + (V.room ? '' : ' · <b>Q/E</b> turn view') + (V.opts && V.opts.flee ? ' · <b>X</b> slip away' : '');
+    : (V.opts && V.opts.marked ? '<b style="color:#ff6a6a">WATCHED</b> · the camera sees you: they aim better · ' : '') + (V.opts && V.opts.jammed ? '<b style="color:var(--mag)">JAMMED</b> · ' + words.tools(V).arcs + ' won\'t fire this close to the jammer · ' : '') + 'Click a square to walk, an opponent to strike · <b>1-4</b> tool · <b>Tab</b> next target · <b>O</b> overwatch · <b>Space</b> end turn' + (V.room ? '' : ' · <b>Q/E</b> turn view') + (V.opts && V.opts.flee ? ' · <b>X</b> slip away' : '');
 }
 const TOOL_COST = { arc: 10, pulse: 35, baton: 0, coil: 20 };
 const COIL_REACH = 4;

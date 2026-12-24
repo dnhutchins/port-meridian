@@ -79,7 +79,7 @@ Each release plays exactly as the one before and can be merged alone.
 
 **Risks.** Hidden order: the sim's story shares one random stream and one tick order with the traffic, so moving a call can change everything after it. The recorder comes first for that reason. The far worker and the page must load the same world half, or the horizon and the ground disagree.
 
-**Not in this plan:** splitting the engine's own `game.js` further, new story, changes to how anything looks.
+**Not in this plan:** splitting the engine's own `game.js` further, new story, changes to how anything looks. (The look became the cartridge's in v24.0: `docs/LOOKS-AND-ROBBERS-DESIGN.md`.)
 
 ## 7. Decided (2026-12-22)
 
