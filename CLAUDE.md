@@ -15,8 +15,8 @@ A browser game in plain JavaScript: a procedurally generated open world (WebGL2)
 | Path | What it holds |
 | --- | --- |
 | `packages/engine/src/` | The engine's rules: world generator (`world.js`), simulation (`sim.js`), physics. No story in it. Must stay deterministic. |
-| `packages/kits/src/` | What any cartridge may use: fights (`fights.js`, `combat.js`, `fight-view.js`), conversations (`talk.js`, `conversation.js`), consoles (`panel-rules.js`, `panel-host.js`, `terminal.js`), missions. Each brings its own markup and styles. No content in them. |
-| `cartridges/` | The games. `index.js` is the list. `blackout/` is the story: `index.js` its rules, `client.js` its page, `places.js` its places, campaign, dialogue, lessons, panels, the Underlay. `free-roam/` has nothing in it. How to make one: `docs/MAKING-A-CARTRIDGE.md`. |
+| `packages/kits/src/` | What any cartridge may use: fights (`fights.js`, `combat.js`, `fight-view.js`), police (`police.js`, `police-view.js`), conversations (`talk.js`, `conversation.js`), consoles (`panel-rules.js`, `panel-host.js`, `terminal.js`), missions. Each brings its own markup and styles. No content in them. |
+| `cartridges/` | The games. `index.js` is the list. `blackout/` is the story: `index.js` its rules, `client.js` its page, `places.js` its places, campaign, dialogue, lessons, panels, the Underlay. `free-roam/` has nothing in it. `cops-n-robbers/` is the crime sandbox. How to make one: `docs/MAKING-A-CARTRIDGE.md`. |
 | `apps/client/src/main.js`, `choose-game.js` | The start: which cartridge, then the engine with it. Only `main.js` and `far-worker.js` may name the cartridges. |
 | `apps/client/src/game.js` | The engine's client: input, the world's drawing code, and the wiring of the modules below. Still one very large file. It asks its `cart` at each joint and names no story. |
 | `apps/client/src/big-map.js`, `hud.js`, `journal.js`, `touch-hud.js` | Split from `game.js` (v22.12): each is made by a function given the shared object `game`. None imports `game.js`. |
@@ -41,7 +41,7 @@ The details and warnings that used to fill this file, release by release. Each i
 | --- | --- |
 | Drawing anywhere: `game.js`'s drawers, `gl-renderer.js`, meshes, instances, `textures.js`, lights, shadows, models, people | `docs/NOTES-RENDERER.md` (how drawing works, the `__pm` debug switches, and every renderer warning) |
 | `world.js`, `interiors.js`, `physics.js`, `sim.js`, doors, the world's edge, the client/sim boundary | `docs/NOTES-WORLD.md` |
-| The story and the kits: anything in `cartridges/blackout/` or `packages/kits/`, saves | `docs/NOTES-STORY.md` |
+| The story and the kits: anything in `cartridges/` or `packages/kits/`, saves | `docs/NOTES-STORY.md` |
 | Keys, the gamepad, touch, the phone HUD, fullscreen | `docs/NOTES-CONTROLS.md` |
 
 ## Checking a change
@@ -72,7 +72,7 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **Who imports whom** (v23.3, lint and `cartridge.test.mjs`): the engine imports no kit and no cartridge; a kit no cartridge; a cartridge nothing of `apps/client`. A new thing the engine asks of a cartridge goes in `docs/MAKING-A-CARTRIDGE.md` (its test fails otherwise).
 - **Determinism:** nothing in `packages/engine`, or in the rules' half of a kit or cartridge, may depend on time, random numbers without the seed, or the order chunks are built in. The tests enforce this.
 
-## State at v24.1
+## State at v24.2
 
 - Generator 42. No protocol any more (v22.9).
 - The deployed site may run an older version than `main`; it only changes when its images are rebuilt.
@@ -81,5 +81,6 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - The maintenance cycle (v22.9 to v22.12) is done.
 - **The engine and the story are separate** (`docs/CARTRIDGE-DESIGN.md`, v23.0 to v23.3, done). A change that should alter nothing in play is checked with `dev-tools/story-record.mjs`, `places-sig.mjs` and `page-record.mjs`.
 - **The look belongs to the cartridge** (v24.0, `docs/LOOKS-AND-ROBBERS-DESIGN.md`, agreed): the engine's own is the gritty city, the neon is `cartridges/blackout/look.js`.
-- **Vehicles** (`docs/VEHICLES-DESIGN.md`): release 1, the coupe, is done (v24.1). The other six wait for the owner's judgment of it, and its frame time on the owner's machines (F3) hasn't been measured.
-- **Next:** the Cops & Robbers cartridge (`docs/LOOKS-AND-ROBBERS-DESIGN.md`; planned there as v24.1 to v24.3, so one later each, as the coupe took v24.1). Chapter 6 waits behind it and isn't designed; it starts from the name in ANNEX's records, E. Gilbert.
+- **Cops & Robbers** (v24.1, the same document): the police are a kit, the crimes the cartridge's. A change to either is checked with `dev-tools/chase.mjs`.
+- **Vehicles** (`docs/VEHICLES-DESIGN.md`): release 1, the coupe, is done (v24.2). The other six wait for the owner's judgment of it, and its frame time on the owner's machines (F3) hasn't been measured.
+- **Next:** v24.3 (roadblocks, the helicopter, police cars and their siren), then v24.4 (jobs and races); the design names them v24.2 and v24.3, and the coupe took v24.2. Chapter 6 waits behind it and isn't designed; it starts from the name in ANNEX's records, E. Gilbert.

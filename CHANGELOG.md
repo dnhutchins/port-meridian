@@ -1,6 +1,6 @@
 # Changelog
 
-## v24.1 — Coupe
+## v24.2 — Coupe
 
 - **A new coupe,** in the manner of a big-engined 1990s sports car: a long bonnet with a raised middle, wide rounded wings, the cabin set well back, round lamps in oval housings, a wide low mouth and broad five-spoke wheels with brake discs behind them. It is an original design. The seat and the door moved about 0.3 m back with the cabin.
 - **Three levels of detail** for it: 29,400 triangles near, 9,400 from 12 metres, 1,800 from 40. The car you drive always has the most.
@@ -13,11 +13,32 @@
 - **Checked:**
   - Three new client tests: the middle model has the same parts and surfaces as the close one and keeps to its triangles; drawing parts together loses nothing; the files hold whole numbers and the web server zips them. The roof still clears the headrests and the tallest driver, and the headlights start at the lamps.
   - The coupe photographed at all three levels, at both changes of level, with its door open, driven, and at night from the front and the rear; the other six before and after.
-  - After merging v24.0: the coupe by day, with its door open, and driven at night, in the Blackout and in free roam; and every test again.
+  - The coupe by day, with its door open, and driven at night, in the Blackout and in free roam; and as a police car (from three stars, half of them are coupes): the light bar and the lettering sit where they should.
   - The nginx configuration, run with the real files: `sport.glb` goes out as 279 KB of its 571.
-  - All 292 engine, kit and story tests, all 164 client tests, lint, the build and the browser smoke test pass.
+  - All 164 client tests, the police and Cops & Robbers tests, the parked-car check, lint, the build and the browser smoke test pass with v24.1 merged in. The long engine, kit and story run (292 tests) last passed with v24.0 merged in, and wasn't repeated after v24.1: this release changes nothing it covers but the sizes in the parked-car check.
   - With the vehicles' models off, 49 of the 56 camera shots match the build before it (v23.9) to within 0.01% of pixels, taken before v24.0 was merged in. The last seven, street views by night, weren't taken: software rendering was too slow.
-- **Not checked:** the frame time on any real graphics card. The pictures came from software rendering. Compare F3 at the starting car park with v24.0, and with `__pm.modelShine = false` if it is slower.
+- **Not checked:** the frame time on any real graphics card. The pictures came from software rendering. Compare F3 at the starting car park with v24.1, and with `__pm.modelShine = false` if it is slower.
+
+## v24.1 — Cops & Robbers
+
+- **A third game on the title screen: Cops & Robbers.** No story and no orders, $200, and a city full of cars and tills. It wears the original gritty look.
+- **Stars, one to five.** A crime counts when a passer-by or the police see it, or when an alarm goes. Taking a car from its driver, hitting someone, ramming police, a hold-up, a dealer's car that isn't brought back; reckless driving and red lights only in front of police.
+- **Police.** Two to six cars come by road, pull up beside you, lean on you and box you in, lights and sirens going, and the traffic moves aside for them. They search where they last saw you, not where you are; stay out of sight and the stars go one at a time. In towns a car or two is on patrol in the traffic.
+- **Tills.** Walk in, go to the counter, press E. The alarm always rings, and the shop shuts for five minutes. They wait at the door you went in by; some shops have another.
+- **Arrest:** a tenth of your money, at least $100 or all you have, and out again at City Hall. No trains while they're looking for you. Nobody has a gun.
+- **For cartridges:** a police kit (`#kits/police`), and new joints: `took`, `hitPed`, `crashed`, `mayEnter`, `yields`, `radar`, and cars with drivers of your own (`docs/MAKING-A-CARTRIDGE.md`).
+- `dev-tools/chase.mjs` plays hold-ups and chases by script.
+- Next is v24.2: roadblocks, the helicopter, and police cars with a siren you can use.
+- Generator 42 is unchanged.
+- **Checked:**
+  - A scripted robber on three seeds, twelve chases (`chase.mjs`, 40 seconds each): seven arrests, three escapes, two still running at the end. Units stood idle far from the robber 0 to 4% of the time.
+  - From 14 places on each of three seeds, somebody reached the scene every time, in 11 seconds as a rule and 22 at most.
+  - Time per tick: 13.0 to 14.2 ms with three units out, 12.6 to 14.2 ms on the same drives with no police, 12.1 ms with six; most of it is the world streaming in.
+  - The tests found one fault, fixed before release: new units were sent to where you were, even unseen.
+  - The rest of the game is as it was: the story's record is the same line for line in both halves, the world's signature and the story's places are the same, and 56 camera shots of the Blackout and 55 of free roam are all within 0.1% of v24.0.
+  - Ten new tests. All 302 engine, kit, story and cartridge tests, all 161 client tests, lint, the build and the browser smoke test pass, which now starts Cops & Robbers too.
+  - A hold-up, a chase and an arrest looked at in the page, on desktop and at a phone's size.
+  - Not checked: how a chase feels to play, which is for a person at the wheel; the sirens by ear; the RTX 3080 Ti; a real phone; the Docker images.
 
 ## v24.0 — Looks
 

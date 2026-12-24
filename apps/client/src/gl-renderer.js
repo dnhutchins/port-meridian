@@ -684,7 +684,7 @@ void main(){
   vec3 env=R.z>0.0?mix(uHor,uSky,pow(clamp(R.z,0.0,1.0),0.6)):mix(uHor*0.6,uHor*0.3,clamp(-R.z*3.0,0.0,1.0));
   float ndv=max(dot(N,V),0.0), fr=refl*(0.22+0.78*pow(1.0-ndv,3.0));
 #if defined(MODEL) && !defined(SKIN)
-  // (v24.1) what a car's paint, glass and metal reflect: a bright sky over a dark, uneven skyline, and the road under
+  // (v24.2) what a car's paint, glass and metal reflect: a bright sky over a dark, uneven skyline, and the road under
   // it, more of it at a glancing angle. Only on the models of vehicles; __pm.modelShine off: the plain sky above.
   bool shine=uShine>0.5&&(mat==1||mat==2||mat==4);
   if(shine){
@@ -1180,7 +1180,7 @@ export function createGLBackend(textureList, look) {
   // ---- loaded models (gltf.js): uploaded once; each part of each vehicle is one draw with its own placement.
   // model(): o = the part's origin in the world, ax = its forward, right and up axes (9 numbers),
   // rgb = the colour its vertex colours are multiplied by, emit 0..1, mat = the material number (see the top).
-  let modelShine = true;   // (v24.1) __pm.modelShine
+  let modelShine = true;   // (v24.2) __pm.modelShine
   const mqueue = [], mtrans = [], mpool = { n: 0, bytes: 0, drawn: 0 };
   function modelCreate(m) {
     const vao = gl.createVertexArray(), vbo = gl.createBuffer(), ibo = gl.createBuffer();

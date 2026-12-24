@@ -44,3 +44,17 @@ test('a cartridge: saved state in and out, and each hook is asked where the desi
   sim.callTow(1); assert.match(said(), /no tow needed/); const n = said().length; away = true; sim.callTow(1); assert.equal(said().length, n, 'away: no tow');
   for (const k of ['service', 'commands', 'interact', 'use', 'noSkip', 'clockHeld', 'holdsWorld', 'tick', 'status', 'trafficStops', 'away']) assert.ok(asked.has(k), k);
 });
+
+test('v24.1: what is taken, who is hit, who drove into whom, a door that is shut, giving way; and a car with a driver of its own', () => {
+  const log = [], cart = { id: 'toy', name: 'Toy', api: 1, createSim(E) { cart.E = E; return { took: (P, v, jacked) => log.push(['took', v.id, jacked]), hitPed: P => log.push(['hitPed', P.id]), crashed: (a, b, speed, by) => { log.push(['crashed', by.id, speed > 45]); return 0; }, mayEnter: () => 'SHUT.', yields: () => cart.give }; } };
+  const { sim, P, said } = game(cart); run(sim, 1); const E = cart.E;
+  const b = W.buildings.find(q => W.interiorKindOf(q) === 'office' && W.doorsOf(q).length), d = W.doorPost(b); Object.assign(P, { x: d.x, y: d.y, z: undefined }); sim.interact(1); assert.ok(!P.inside); assert.match(said(), /SHUT\./);
+  const c = W.vehicles.find(v => v.dormant && v.type === 'compact' && !v.sale); Object.assign(P, { x: c.x + 20, y: c.y, z: undefined }); sim.interact(1); assert.deepEqual(log.pop(), ['took', P.vehicle.id, false]);
+  // a road with room: one car standing, one driven into it by a driver who is no player
+  const S = W.roadSpotNear(W.SPAWN.x, W.SPAWN.y, 600, 3000, W.rngFactory(2), 200, r => r.len > 900), a = Math.atan2(S.p.ty, S.p.tx), at = k => ({ x: S.p.x + S.p.tx * k, y: S.p.y + S.p.ty * k });
+  for (const v of W.vehicles.slice()) if (v !== P.vehicle && Math.hypot(v.x - S.p.x, v.y - S.p.y) < 500) E.dropVehicle(v);
+  const q = at(60), o = at(0), stand = E.spawnVehicle('van', q.x, q.y, a, '#fff'), goes = E.spawnVehicle('compact', o.x, o.y, a, '#fff', { driver: 'toy:1', occupied: true, vx: S.p.tx * 200, vy: S.p.ty * 200, speed: 200 });
+  for (let i = 0; i < 20 && !log.some(l => l[0] === 'crashed'); i++) { E.drive(goes, { f: 1, s: 0 }, 1 / 30); sim.tick(1 / 30); } assert.deepEqual(log.find(l => l[0] === 'crashed'), ['crashed', goes.id, true]); assert.ok(!goes.damage && !stand.damage, 'it said how much of the blow counts');
+  const ped = W.peds[0], v = P.vehicle; Object.assign(ped, { hidden: false, down: 0 }); Object.assign(v, { x: ped.x, y: ped.y, z: undefined }); v.speed = 90; sim.tick(1 / 30); assert.ok(log.some(l => l[0] === 'hitPed'));
+  const flow = () => { const n = W.vehicles.filter(w => w.ai && !w.ai.exit); return n.reduce((s, w) => s + w.ai.speed / w.ai.cruise, 0) / n.length; }; run(sim, 3); const free = flow(); cart.give = true; run(sim, 3); assert.ok(flow() < free * .6 && flow() < .4, 'they pull over');
+});

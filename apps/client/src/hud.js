@@ -80,7 +80,7 @@ function updateHUD(dt) {
 function nearbyVehicle() {
   let best = null, bd = 60;
   for (const v of vehicles) {
-    if (v.hidden || (isAir(v.type) && planeHeight(v) > 10) || Math.abs(vehicleFloorZ(v) - (game.me.z ?? groundZ(game.me.x, game.me.y))) > 25 || v.towed || v.service) continue;
+    if (v.hidden || (isAir(v.type) && planeHeight(v) > 10) || Math.abs(vehicleFloorZ(v) - (game.me.z ?? groundZ(game.me.x, game.me.y))) > 25 || v.towed || v.service || (v.driver && v.driver !== game.me.id)) continue;   // (v24.1: a car with a driver of the cartridge's isn't yours to take)
     if (Math.abs(v.x - game.me.x) > 160 || Math.abs(v.y - game.me.y) > 160) continue;
     const d = Math.hypot(v.x - game.me.x, v.y - game.me.y) - TYPES[v.type].length * .5; if (d < bd) { bd = d; best = v; }
   }

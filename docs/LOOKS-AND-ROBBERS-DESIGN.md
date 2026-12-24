@@ -118,3 +118,18 @@ Chapter 6 waits until these are done, unless you say otherwise.
 - **The accents** are `--cyan` and `--mag` with an `-rgb` twin each. In the plain look the second is amber.
 - **The title stays hidden** until the look is on, so the Blackout doesn't flash up plain first.
 - **The installed app's name card** (`manifest.webmanifest`) is one file for every game and still speaks of the blackout.
+
+## As built: v24.1
+
+- **The kit** is `packages/kits/src/police.js` (stars, witnesses, units, the search, the arrest) and `police-view.js` (the row of stars, the ring on the radar, the sirens). It knows no crimes: the cartridge calls `report(P, heat, what, { police, alarm })` and is called back at `caught(P)`.
+- **The cartridge** is `cartridges/cops-n-robbers/`. `CRIMES` has every act and its weight. It has no save: your money and garage are kept, as in free roam, and stars go when the page closes.
+- **Changed from the plan:**
+  - *Patrol cars.* In towns, up to two police cars drive in the traffic with their lights off. Reckless driving and red lights need somebody to see them, and in v20.4 nobody could before the first star. A unit that has lost you, or has made its arrest, goes back to being one.
+  - *They go where you were last seen*, not where you are: new units too. In v20.4 they came to you wherever you hid.
+  - *A shop that has been robbed is shut* for five minutes (`mayEnter`).
+  - *No train tickets* while you have stars.
+  - *A police car can be taken* already, from its officer on patrol or when it is wrecked: a crime of its own, two stars. Its siren isn't yours before v24.2, and a unit that is chasing you can't be taken.
+  - *`crashed` also says who drove into whom*, and may soften the blow. Police cars lean on you without wrecking you, as before. Only a hard hit by you is ramming, once in five seconds, so being boxed in doesn't raise your stars.
+  - *`drive`, `spawnVehicle` and the rest* are in `engine`; a car's `bar`, `mark` and `crew` are drawn by the engine.
+- **A unit that is stuck** backs off and turns; after four tries out of your sight it is taken away and another is sent.
+- **`dev-tools/chase.mjs`** robs a till and then stands, runs, drives or flees, on any seeds.

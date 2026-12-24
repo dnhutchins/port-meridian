@@ -2751,7 +2751,7 @@ let boardClock=0;const nowS=()=>boardClock;   // (game time: advanced by the fra
 const NPC_JACKETS=['#e8e4da','#8fb3d0','#b23b3b','#e0c060','#4f7f5a','#f3f1ea','#6c7fa8','#c47a3a','#3a3f47','#9a5a8a','#d8c8a8','#5a8a9a'],NPC_SKIN=['#c99a76','#8d5f3f','#e7c28a','#6b4430','#d9a982'],NPC_HAIR=['#29231f','#4a3424','#1c1c1e','#7a6a58','#b9b2a6'];
 function npcLook(v){
   if(v._npc)return v._npc;const h=k=>hash3(v.id|0,k,557);
-  return v._npc={hero:true,shirt:NPC_JACKETS[Math.floor(h(1)*NPC_JACKETS.length)],skin:NPC_SKIN[Math.floor(h(2)*NPC_SKIN.length)],hair:NPC_HAIR[Math.floor(h(3)*NPC_HAIR.length)],scale:.97+h(4)*.08,build:.95+h(5)*.12,ri:(v.id|0)*31};
+  return v._npc={hero:true,shirt:NPC_JACKETS[Math.floor(h(1)*NPC_JACKETS.length)],skin:NPC_SKIN[Math.floor(h(2)*NPC_SKIN.length)],hair:NPC_HAIR[Math.floor(h(3)*NPC_HAIR.length)],scale:.97+h(4)*.08,build:.95+h(5)*.12,ri:(v.id|0)*31,...v.crew};   // (v24.1: crew, what a cartridge has its driver wear)
 }
 // a traffic car has its driver; a parked one, or one somebody has just left, doesn't
 function npcDriven(v){
@@ -2980,7 +2980,7 @@ function loadModels(){
         const data=modelTextures(type,readModel(buf,{scale:e.length?sp.length/(e.length*10):1}));
         for(const n of data.notes)MODEL_NOTES.push(type+': '+n);
         MODELS[type]={data,cabin:e.cabin||null,gpu:GLR&&!gfxLost?GLR.modelCreate(data):null,mid:null,far:null};
-        // (v21.9) the same body at lower detail for distant vehicles, and (v24.1) between the two where the index
+        // (v21.9) the same body at lower detail for distant vehicles, and (v24.2) between the two where the index
         // names one; without them the full model is drawn at every distance
         const lesser=(level,from)=>!(e[level]&&e[level].file)?null:fetch('/models/'+e[level].file).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.arrayBuffer();}).then(fb=>{
           const fd=modelTextures(type,readModel(fb,{scale:e.length?sp.length/(e.length*10):1}));
@@ -3094,7 +3094,26 @@ function drawVehicleModel(v,F,night,M,see,door=0){
   }
 }
 function drawVehicle(v,night,c,near){
-  matLevel=2;try{drawVehicleBody(v,night,c,near);}finally{matLevel=0;}
+  matLevel=2;try{drawVehicleBody(v,night,c,near);if(v.bar||v.mark)drawMarkings(v,night,near);}finally{matLevel=0;}
+}
+// (v24.1) what a cartridge puts on a car: a light bar on the roof (v.bar: 'off', or 'on', red and blue in turn) and a word on
+// a white band along each side (v.mark)
+const barFlash=v=>Math.sin(elapsed*13+v.id*1.7)>0;
+function drawMarkings(v,night,near){
+  const P=PROFILES[v.type];if(!P||isAir(v.type))return;
+  const{length:L,width:W}=TYPES[v.type],F=vehicleFrame(v,vehBaseRaw(v)),at=F.at,top=Math.max(...P.pts.map(p=>p[1])),roof=P.pts.filter(p=>p[1]>top-1),x=L*(roof[0][0]+roof[roof.length-1][0])/2;
+  if(v.bar){
+    const on=v.bar==='on',fl=on&&barFlash(v),w=W*(P.taper||.8)*.74;
+    localBox(F,x,0,3.4,w,top,top+.9,'#1a1d20');
+    for(const s of[-1,1]){const lit=on&&(s>0)===fl;emitLevel=lit?255:0;localBox(F,x,s*w*.29,3,w*.4,top+.9,top+2.4,s>0?(lit?'#ff3a30':'#7a2226'):(lit?'#3f74ff':'#22397c'));}
+    emitLevel=0;
+  }
+  if(v.mark&&near){
+    const z0=P.belt*.5,z1=P.belt*.86,h=(z1-z0)*.86,f=F.f,r=F.r,u=F.u,zm=(z0+z1)/2;
+    for(const s of[-1,1]){if(s*F.cly<W/2)continue;const y=s*(W/2+.12),q=at(-L*.02,y+s*.1,zm),d=s;
+      fp([at(-L*.2,y,z0),at(L*.17,y,z0),at(L*.17,y,z1),at(-L*.2,y,z1)],'#e8ecee',F.wn(0,s,0),.8);
+      drawText(v.mark,q.x,q.y,q.z,[f[0]*d,f[1]*d,f[2]*d],u,h,'#16203a',0,1.2);}
+  }
 }
 function drawVehicleBody(v,night,c,near){
   if(v.type==='plane'){drawPlane(v,night);return;}
@@ -3109,7 +3128,7 @@ function drawVehicleBody(v,night,c,near){
     const P=PROFILES[v.type],cab0=cabinOf(v.type),reach=v.dormant&&!v.occupied&&v!==currentVehicle?320:600,close=!!cab0&&(v.x-c.x)**2+(v.y-c.y)**2<reach*reach;
     // beyond its file's distance, and never while the cabin is drawn inside it, the far model (index.json: far)
     const FM=MD.far,useFar=farModels&&!close&&FM&&FM.gpu&&(v.x-c.x)**2+(v.y-c.y)**2>FM.from*FM.from;
-    // (v24.1) the middle model has the door and the see-through glass, so it may stand round the cabin; the vehicle
+    // (v24.2) the middle model has the door and the see-through glass, so it may stand round the cabin; the vehicle
     // you drive keeps the full one, so it can't change as the camera swings
     const MM=MD.mid,useMid=midModels&&!useFar&&v!==currentVehicle&&MM&&MM.gpu&&(v.x-c.x)**2+(v.y-c.y)**2>MM.from*MM.from;
     drawVehicleModel(v,F,night,useFar?FM:useMid?MM:MD,close,close&&cab0.door?(doorHold||doorAngleOf(v)):0);
@@ -4041,8 +4060,8 @@ function headlightPool(v,night){
 // about 80 m light walls, cars and people (see local-lights.js and the shader). __pm.localLights false: off.
 let localLightsOn=true,lightGridDbg=0;   // lightGrid: 1 each cell's count of lights, 2 the light alone
 const PROP_R=1200,POOL_R=3000,LL_FADE=[1000,1200],LL_R=1250,LL_OUT={ll:new Float32Array(LL_MAX*12),grid:new Uint8Array(LG_N*LG_N*4)},LL_LIST=[];   // (v21.27: out to 120 m, from 80)
-const LAMP_LIGHT=LOOK.lamps.map(l=>l.light),HEAD_LIGHT=[1,.95,.84],BAR_LIGHT=[1,.62,.14],ROOM_LIGHT=[1,.92,.8];
-const LL={lamp:{k:8,reach:200,fall:40,cos:Math.cos(1.15)},head:{k:11,reach:380,fall:120,cos:Math.cos(.44)},bar:{k:.9,reach:140,fall:40},room:{k:1.5,base:.62,cos:Math.cos(1.35)}};
+const LAMP_LIGHT=LOOK.lamps.map(l=>l.light),HEAD_LIGHT=[1,.95,.84],BAR_LIGHT=[1,.62,.14],SIREN_LIGHT=[[.16,.34,1],[1,.13,.1]],ROOM_LIGHT=[1,.92,.8];
+const LL={lamp:{k:8,reach:200,fall:40,cos:Math.cos(1.15)},head:{k:11,reach:380,fall:120,cos:Math.cos(.44)},bar:{k:.9,reach:140,fall:40},siren:{k:1.6,reach:220,fall:60},room:{k:1.5,base:.62,cos:Math.cos(1.35)}};
 function gatherLights(c,night){
   const out=LL_LIST;out.length=0;const d2=(x,y)=>(x-c.x)**2+(y-c.y)**2,R2=(LL_R+LL.head.reach)**2;
   if(gridK>.05){const vl=visible('lamps',lamps,LL_R+LL.lamp.reach,posXY),S=LL.lamp,k=S.k*night*gridK;
@@ -4056,6 +4075,7 @@ function gatherLights(c,night){
       out.push({x:v.x+ca*f,y:v.y+sa*f,z:z+up,reach:S.reach,fall:S.fall,r:HEAD_LIGHT[0]*k,g:HEAD_LIGHT[1]*k,b:HEAD_LIGHT[2]*k,cone:{dx:ca*.985,dy:sa*.985,dz:-.17,cos:S.cos,pair}});}
     if(v.service&&flash){const S=LL.bar,k=S.k*night,f=sp.length*.16;
       out.push({x:v.x+ca*f,y:v.y+sa*f,z:z+30,reach:S.reach,fall:S.fall,r:BAR_LIGHT[0]*k,g:BAR_LIGHT[1]*k,b:BAR_LIGHT[2]*k});}
+    if(v.bar==='on'){const S=LL.siren,k=S.k*night,C=SIREN_LIGHT[+barFlash(v)];out.push({x:v.x,y:v.y,z:z+24,reach:S.reach,fall:S.fall,r:C[0]*k,g:C[1]*k,b:C[2]*k});}
   }
   const L=buildLights(out,c,LL_OUT);if(L)L.dbg=lightGridDbg;return L;
 }
@@ -6651,7 +6671,7 @@ addEventListener('hashchange', () => { if (gameStarted) return; const s = seedOf
 // through a getter; a setter is there only where a module writes it. No module imports this file.
 const game = {
   shadeN, fp, inFrustum, prismW, ellipsoidW, worldBox, nowS, drawPerson, at, canvas, ctx, $, esc, localAvatar, toast, bigText, project, padPrompts,
-  sendAction, sfx, pressKey, mini, mctx, viewVeh, worldPolyT, sigTime, objectiveTarget, ISO, isAir, towTruck, railNow,
+  sendAction, sfx, pressKey, mini, mctx, viewVeh, worldPolyT, sigTime, objectiveTarget, ISO, isAir, towTruck, railNow, panFor,
   shade, bSide, sidePanel, T, camera, cameraBuildingAt, BAIL_HOLD, cameraState, pad, store, touchAxis, promptsChanged, applyLook, fsElement, enterFullscreen, toggleFullscreen, clockString, weatherTag,
   get me() { return me; }, get cart() { return cart; }, get elsewhere() { return elsewhere(); }, get cameraMode() { return cameraMode; }, get viewPitch() { return viewPitch; },
   get status() { return status; },

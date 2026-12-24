@@ -1,6 +1,6 @@
 # Vehicles: a new set of detailed models
 
-Status: **release 1, the coupe, agreed 2026-12-23 and built in v24.1 ("As built" at the end). Releases 2 to 5 are proposed, and wait for the owner's judgment of the coupe.** The measurements below were made against v23.6. Each release takes the next free version number when it is built.
+Status: **release 1, the coupe, agreed 2026-12-23 and built in v24.2 ("As built" at the end). Releases 2 to 5 are proposed, and wait for the owner's judgment of the coupe.** The measurements below were made against v23.6. Each release takes the next free version number when it is built.
 
 ## The look (the owner, 2026-12-23)
 
@@ -75,7 +75,7 @@ Aircraft are drawn by separate code and are not included.
 - `camera-shots.mjs`: nothing but vehicles changes.
 - On the owner's machines, F3 at the starting car park before and after: the Intel HD 4600 and the RTX 3080 Ti.
 
-## As built: v24.1, the coupe
+## As built: v24.2, the coupe
 
 - `dev-tools/shell.mjs` is the builder (shells, cuts, outlines, baked shade); `dev-tools/coupe.mjs` is the car. `coupe({ level })` samples one description at three finenesses (`LEVELS`).
 
