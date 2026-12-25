@@ -9,7 +9,7 @@
 //   fights.begin(P, { key, ground, fighters, first, exits, tag, waves, rally })
 //   fights.tick(dt)  each tick while fights.on: nothing else in the world should move;   fights.act(id, a);   fights.view(P)
 import * as W from '#engine/world';
-import { N, CELL, HIGH, LOW, buildGrid, createFight, current, playerOf, act as turn, foePlan, canSee, cellCentre, cellAt, idx, fightView, options, KINDS } from './combat.js';
+import { N, CELL, HIGH, LOW, buildGrid, createFight, current, playerOf, act as turn, foePlan, canSee, reach, cellCentre, cellAt, idx, fightView, options, KINDS } from './combat.js';
 const { TYPES, vehicles } = W, PACE = { move: .25, step: .11, shot: .85, pulse: 1.1, over: .45, wait: .25, mend: .9, round: .7, turn: .35, down: .5, wave: 1.4, end: 1.2 };
 
 // the squares round (cx, cy) in the world: what `solid` says (0, LOW or HIGH), walls and water, and with `cars` those parked about
@@ -26,20 +26,31 @@ export function groundAt(cx, cy, solid = () => 0, cars = true) {
   return { ox, oy, z, grid: buildGrid(ox, oy, at) };
 }
 // the nearest square a fighter can stand on to (cx, cy), not in `taken`
-export function freeSquare(G, cx, cy, taken, fly) {
-  for (let r = 0; r < 8; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+export function freeSquare(G, cx, cy, taken, fly, open = null) {
+  for (let r = 0; r < (open ? N : 8); r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
     if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
     const x = cx + dx, y = cy + dy; if (x < 0 || y < 0 || x >= N || y >= N) continue;
-    const v = G.grid[idx(x, y)]; if (v === HIGH || (v && !fly) || taken.has(idx(x, y))) continue;
+    const v = G.grid[idx(x, y)]; if (v === HIGH || (v && !fly) || taken.has(idx(x, y)) || (open && !open.has(idx(x, y)))) continue;
     return [x, y];
   }
   return [Math.max(0, Math.min(N - 1, cx)), Math.max(0, Math.min(N - 1, cy))];
+}
+// (v25.0) the squares somebody at (x, y) can walk to, or null where that is next to nothing (stood in a corner of the board)
+export function walkable(G, x, y) {
+  const c = cellAt(G, x, y), e = v => Math.max(0, Math.min(N - 1, v)), [cx, cy] = freeSquare(G, e(c.cx), e(c.cy), new Set(), false);
+  const open = reach({ grid: G.grid, fighters: [] }, { id: 'P', side: 'player', kind: 'player', cx, cy }, 1e4).cost; return open.size > 40 ? open : null;
+}
+// posts moved to where they can be walked to from (x, y): a guard in a walled-off corner can't be fought, and the fight never ends
+export function settle(G, x, y, posts) {
+  const open = walkable(G, x, y); if (!open) return posts;
+  const taken = new Set(); return posts.map(q => { if (KINDS[q.kind].fly) return q; const c = cellAt(G, q.x, q.y); if (open.has(idx(c.cx, c.cy))) { taken.add(idx(c.cx, c.cy)); return q; } const [a, b] = freeSquare(G, c.cx, c.cy, taken, false, open); taken.add(idx(a, b)); return { ...q, ...cellCentre(G, a, b) }; });
 }
 // (v24.12) friends: what stands on your side ([{ id, kind, x, y }], placed first)
 // you where you stand and them at their posts ([{ id, kind, x, y }]), facing each other. you: { charge, tools, hp? }
 export function lineUp(G, body, you, posts, { exact = false, friends = [] } = {}) {
   const taken = new Set(), kept = friends.map(q => { const c = cellAt(G, q.x, q.y), [x, y] = freeSquare(G, c.cx, c.cy, taken, true); taken.add(idx(x, y)); return { id: q.id, side: 'player', kind: q.kind, cx: x, cy: y, face: body.a }; }), edge = c => Math.max(0, Math.min(N - 1, c)), pc = cellAt(G, body.x, body.y), [px, py] = exact ? freeSquare(G, pc.cx, pc.cy, taken, false) : freeSquare(G, edge(pc.cx), edge(pc.cy), taken, false); taken.add(idx(px, py));
   const out = [{ id: 'P', side: 'player', kind: 'player', cx: px, cy: py, ...you, face: body.a }];
+  if (!exact) posts = settle(G, body.x, body.y, posts);
   for (const q of posts) { const c = cellAt(G, q.x, q.y), [x, y] = exact ? [c.cx, c.cy] : freeSquare(G, c.cx, c.cy, taken, !!KINDS[q.kind].fly); taken.add(idx(x, y)); out.push({ id: q.id, side: 'foe', kind: q.kind, cx: x, cy: y, face: Math.atan2(py - y, px - x), ...(q.after ? { after: q.after } : {}) }); }
   return out.concat(kept);
 }

@@ -34,7 +34,10 @@ function renderMapTile(tx, ty) {
   for (const r of roads) { g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.strokeStyle = r.kind === 'highway' || r.ist ? '#4a4f52' : '#3f474a'; g.lineWidth = r.width; g.stroke(); }
   for (const r of roads) { g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.strokeStyle = r.ist || r.ramp ? 'rgba(90,150,230,.75)' : r.kind === 'highway' ? 'rgba(240,200,110,.55)' : 'rgba(225,221,196,.35)'; g.lineWidth = r.ist ? 16 : r.kind === 'highway' ? 9 : 5; g.stroke(); }
   g.strokeStyle = 'rgba(176,148,100,.9)'; for (const L of W.LANES) { if (!L.pts.some(p => hit(p.x - 300, p.y - 300, 600, 600))) continue; g.beginPath(); L.pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.lineWidth = L.wid * 1.4; g.stroke(); }
-  for (const L of W.LOTS) if (LOT_MAP[L.k] && hit(L.x, L.y, L.w, L.h)) { g.fillStyle = LOT_MAP[L.k]; g.fillRect(L.x, L.y, L.w, L.h); }
+  for (const L of W.LOTS) if (LOT_MAP[L.k] && hit(L.x, L.y, L.w, L.h)) {
+    g.fillStyle = LOT_MAP[L.k]; g.fillRect(L.x, L.y, L.w, L.h);
+    if (L.mouth && L.mouth.quad) { g.beginPath(); L.mouth.quad.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.fill(); }   // (v25.0) its way in
+  }
   for (const b of buildings) if (hit(b.x, b.y, b.w, b.h)) { g.fillStyle = b.deck ? '#5b6266' : b.mall ? 'rgba(60,52,44,.85)' : b.barn ? 'rgba(110,52,40,.85)' : 'rgba(30,43,47,.72)'; g.fillRect(b.x, b.y, b.w, b.h); }
   for (const m of MECHANICS) if (hit(m.cx - 60, m.cy - 60, 120, 120)) { g.fillStyle = '#2f9e62'; g.fillRect(m.cx - 55, m.cy - 55, 110, 110); g.fillStyle = '#fff'; g.fillRect(m.cx - 36, m.cy - 10, 72, 20); g.fillRect(m.cx - 10, m.cy - 36, 20, 72); }
   return { x: x0, y: y0, cv, used: game.frameNo };

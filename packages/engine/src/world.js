@@ -1694,8 +1694,9 @@ function* buildRoadNetwork(S,rng){
   }
   // The airport drive: from the end of a downtown street straight into the airport car park.
   if(airport.lotGate){
-    const a=airport.lotEnd,g=airport.lotGate,dir=airport.flip?1:-1,b={x:g.x,y:g.y+dir*40},n=Math.max(3,Math.ceil(Math.hypot(b.x-a.x,b.y-a.y)/40)),pts=[];
-    for(let i=0;i<=n;i++){const t=i/n;pts.push({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t});}
+    // (v25.0) it leaves the street straight on and bends to meet the car park square, ending at the car park's edge
+    const a=airport.lotEnd,g=airport.lotGate,dir=Math.sign(g.y-a.y)||1,Lt=airport.lot,b={x:g.x,y:dir>0?Lt.y:Lt.y+Lt.h},k=Math.abs(b.y-a.y)*.55;
+    const pts=cubicPath(a,{x:a.x,y:a.y+dir*k},{x:b.x,y:b.y-dir*k},b,Math.max(6,Math.ceil(Math.hypot(b.x-a.x,b.y-a.y)/40)));
     roadPaths.push({pts,width:84,kind:'local',name:UNIT.S.name+(airport.tier==='field'?' AIRFIELD ROAD':' AIRPORT DRIVE')});
   }
   if(S.metro)yield* buildMetroGrid(S,rng);
@@ -2137,6 +2138,22 @@ function* buildJointsG(){
       roadPieces.push({joint:true,road:r,mx:C.x,my:C.y,C:P2(C.x,C.y),poly,ring,miter});
     }
   }
+  // (v25.0) a street that meets nothing at its end is closed there: the kerb and the pavement run round it
+  for(const r of roadPaths){
+    if(r.foreign||r.ring||r.ist||r.ramp||r.kind==='highway'||r.kind==='country')continue;
+    if(sliceDue())yield 'joints';
+    for(const e of[0,1]){
+      const p=sampleRoad(r,e?r.len:0),h=halfAt(r,e?r.len:0),ox=e?p.tx:-p.tx,oy=e?p.ty:-p.ty,nx=-oy,ny=ox;
+      if(!inRect(p.x,p.y,UNIT.box,-150)||r.junctions.some(j=>Math.abs(j.s-(e?r.len:0))<60)||!kerbed(r,e,p))continue;   // (at the town's edge the next one may carry it on)
+      if(airport.lot&&inRect(p.x,p.y,airport.lot,30))continue;   // the airport's drive runs into its car park
+      let hit=false;for(const d of[-1,-.5,0,.5,1])for(const o of[4,21])if(onAsphaltExcept(p.x+ox*o+nx*d*h,p.y+oy*o+ny*d*h,r.index,r.index))hit=true;
+      if(hit)continue;
+      const wa=walkAt(r,e,1,p),wb=walkAt(r,e,0,p),L=e?wb:wa,R=e?wa:wb,W=22,A=(u,v)=>P2(p.x+nx*u+ox*v,p.y+ny*u+oy*v);
+      const inn=[A(-h,0),A(h,0)],out=[A(-h,W),A(h,W)];if(L){inn.unshift(A(-h,0));out.unshift(A(-h-L,0));}if(R){inn.push(A(h,0));out.push(A(h+R,0));}
+      if(L)out.splice(1,0,A(-h-L,W)),inn.splice(1,0,A(-h,0));if(R)out.splice(out.length-1,0,A(h+R,W)),inn.splice(inn.length-1,0,A(h,0));
+      const C=A(0,-2);roadPieces.push({joint:true,cap:{x:ox,y:oy},road:r,mx:p.x,my:p.y,C,poly:[A(-h,-4),A(h,-4),A(h,0),A(-h,0)],ring:{inn,out},miter:null});
+    }
+  }
 }
 function randomRoadPoint(r=rand){
   let t=r()*totalRoadLen;
@@ -2188,7 +2205,7 @@ function* buildCityG(S){
   const palettes=['#78858a','#8c9694','#9a8d7d','#6f8289','#a19a8c','#727c80','#8a887e','#67777a'];
   if(airport.w>0){   // the airport's own buildings, as its plan lays them out: terminal or club house, tower, hangars, sheds
     for(const q of UNIT.S.air.bld){const{x,y,w,h,front,pier,hall,...o}=q;addBuilding({...apR(x,y,w,h),...o,...(front!==undefined?{front:airport.flip?front^1:front}:{})});}
-    if(airport.lot)addParking(airport.lot,rand,{occ:.5,airport:true});
+    if(airport.lot){const g=airport.lotGate,L=airport.lot,top=Math.abs(g.y-L.y)<Math.abs(g.y-L.y-L.h);addParking(L,rand,{occ:.5,airport:true,throat:{side:top?0:1,x:g.x,y:top?L.y:L.y+L.h,w:84}});}
   }
   yield 'ap';
   // Downtown blocks: buildings line all four sides of each block,
@@ -2445,7 +2462,7 @@ function surfaceOffsetRaw(x,y){
   let best=Infinity,half=1,verge=false;
   forSamplesNear(x,y,90,s=>{const d=Math.hypot(s.x-x,s.y-y)-s.half;if(d<best){best=d;half=s.half;verge=s.verge;}});
   if(best<0)return 2.26+.68*clamp(-best/half,0,1);
-  if(best<22)return verge?(best<6?1.6:0):4;
+  if(best<22)return verge?(best<6?1.6:0):onMouth(x,y)?2.9:4;
   let off=0;areasAt(x,y,a=>{if(a.off>off)off=a.off;});
   return off;
 }
@@ -2468,9 +2485,10 @@ const surfZ=(x,y)=>terrainHeight(x,y)+surfaceOffset(x,y);
 // ---- mechanics: a garage set back from a straight stretch of road, repair pad in front
 function placeMechanic(name,tx,ty,rr){
   let best=null;
-  for(let t=0;t<1500;t++){
+  for(let t=0;t<4500;t++){   // (v25.0) no room near where it's wanted: up to twice as far out, rather than no garage at all
+    if(t>=1500&&best)break;
     const rp=randomRoadPoint(rr);if(!rp)return;const{r,s}=rp;if(s<90||s>r.len-90)continue;
-    const p=sampleRoad(r,s),d=Math.hypot(p.x-tx,p.y-ty);if(d>1200*CITY_SCALE||(best&&d>=best.d))continue;
+    const p=sampleRoad(r,s),d=Math.hypot(p.x-tx,p.y-ty);if(d>(t<1500?1200:2400)*CITY_SCALE||(best&&d>=best.d))continue;
     const alongX=Math.abs(p.tx)>.985,alongY=Math.abs(p.ty)>.985;if(!alongX&&!alongY)continue;
     for(const side of[-1,1]){
       const nx=alongX?0:side,ny=alongX?side:0,f0=r.half+24,padD=70,bd=150,bw=180,pw=90;
@@ -2679,8 +2697,8 @@ function seedParked(S){
   if(yard.w>0&&rand()<.6){   // a row of work vans by the yard gate
     for(let t=0;t<30;t++){
       const x=yard.x+80+rand()*(yard.w-160),y0=yard.y+60;
-      if(!rectClearOfRoads(x-16,y0,32,6*62,6)||overlapsBuilding(x-16,y0,32,6*62,6))continue;
-      for(let i=0;i<6;i++)parkCar(i%3===0?'truck':'van',x,y0+i*62+30,Math.PI/2);break;
+      if(!rectClearOfRoads(x-16,y0,32,6*70,6)||overlapsBuilding(x-16,y0,32,6*70,6))continue;
+      for(let i=0,y=y0;i<6;i++){const type=i%3===0?'truck':'van',l=TYPES[type].length+1;parkCar(type,x,y+l/2,Math.PI/2);y+=l+7;}break;   // (v25.0) spaced by their own lengths: a truck and a van overlapped
     }
   }
   if(airport.w>0){
@@ -2854,6 +2872,8 @@ const CANOPY=1.9;
 function pruneCanopies(){for(let i=trees.length-1;i>=0;i--){const t=trees[i],c=(t.r||14)*CANOPY*.8;if(overlapsBuilding(t.x-c,t.y-c,2*c,2*c,0))trees.splice(i,1);}}
 function clearTreesIn(R,pad=6){for(let i=trees.length-1;i>=0;i--){const t=trees[i];if(t.x>R.x-t.r-pad&&t.x<R.x+R.w+t.r+pad&&t.y>R.y-t.r-pad&&t.y<R.y+R.h+t.r+pad)trees.splice(i,1);}}
 function addLotLamp(x,y,dx,dy){if(!lamps.some(l=>Math.abs(l.x-x)<30&&Math.abs(l.y-y)<30))lamps.push({x,y,dx,dy,lot:true});}
+// (v25.0) where a lot's way in comes through its edge (side 0 -y, 1 +y, 2 -x, 3 +x): the bays between it and the first aisle go
+function inThroat(T,x,y){const v=T.side<2,off=v?x-T.x:y-T.y,dep=(v?y-T.y:x-T.x)*(T.side%2?-1:1);return dep>-6&&dep<76&&Math.abs(off)<T.w/2+15;}
 // Parking: rows of stalls, some occupied by real (jackable) cars, lamps on the edges.
 function addParking(R,fr,o={}){
   const L={k:'parking',...R,stalls:[],...o};
@@ -2866,15 +2886,18 @@ function addParking(R,fr,o={}){
   const occ=o.occ??.45;
   for(const st of L.stalls){
     if(PARKED_FILL>=PARKED_MAX||fr()>occ)continue;
+    const gone=L.throat&&inThroat(L.throat,st.x,st.y);   // (v25.0: its random numbers are drawn all the same, so the city after it stays as it was)
     const kind=o.trucks&&fr()<.45?(fr()<.5?'truck':'van'):['compact','compact','sport','pickup','van','compact'][Math.floor(fr()*6)];
     if(kind==='truck'&&!o.trucks)continue;
     // (v21.25) a car longer than its bay (a pickup, a van: their models are a unit longer than here)
     // stands forward into the aisle by its overhang and 15 cm (the same 0.45 m for both, so two side by
     // side stay in line), so its back stays in its own bay, clear of the row parked back to back with it
     const len=TYPES[kind].length+1,over=len>SD?Math.max(4.5,(len-SD)/2+1.5):0,sx=st.alongX?0:st.face*over,sy=st.alongX?st.face*over:0;
-    const c=parkCar(kind,st.x+sx,st.y+sy,st.a+(fr()<.5?0:Math.PI)+(fr()-.5)*.06,kind==='truck'?null:PAINT[Math.floor(fr()*PAINT.length)],o.sale?{lot:true,sale:1}:{lot:true});
+    const a=st.a+(fr()<.5?0:Math.PI)+(fr()-.5)*.06,col=kind==='truck'?null:PAINT[Math.floor(fr()*PAINT.length)];if(gone)continue;
+    const c=parkCar(kind,st.x+sx,st.y+sy,a,col,o.sale?{lot:true,sale:1}:{lot:true});
     st.car=c.pk;PARKED_FILL++;
   }
+  if(L.throat)L.stalls=L.stalls.filter(q=>!inThroat(L.throat,q.x,q.y));
   const n=Math.max(1,Math.round(R.w*R.h/26000));
   for(let i=0;i<n;i++){const t=(i+.5)/n;if(alongX)addLotLamp(R.x+R.w*t,R.y+(i%2?R.h-3:3),0,i%2?-1:1);else addLotLamp(R.x+(i%2?R.w-3:3),R.y+R.h*t,i%2?-1:1,0);}
   LOTS.push(L);clearTreesIn(R);return L;
@@ -3014,6 +3037,19 @@ function* buildFill(S){
     }
   }}
   yield 'frontage';
+  // (v25.0) the town you start in always has a chemical plant (the story needs one, and chance gave a city none): on the first
+  // free frontage in the works, or else anywhere outside downtown
+  if(UNIT.spawn&&FILL_KEEP>=1&&!LOTS.some(l=>l.k==='plant')){
+    const pr=rngFactory(seedOf(UNIT.num,0x91a7)),{F,D}=parcelSize('chemical',pr);let done=false;
+    for(const works of[true,false])for(const r of roadPaths){
+      if(done)break;if(r.foreign||r.ring||sliceDue())yield 'frontage';
+      for(let s=90;s<r.len-90&&!done;s+=45){const p=sampleRoad(r,s);if(!inRect(p.x,p.y,B,-60)||r.junctions.some(j=>Math.abs(j.s-s)<130))continue;
+        for(const side of[-1,1]){const nx=-p.ty*side,ny=p.tx*side,ak=areaKind(p.x+nx*(r.half+90),p.y+ny*(r.half+90));
+          if(works?ak!=='industrial':ak==='downtown'||ak==='park'||ak==='airport')continue;
+          const front=frontFrom(nx,ny),d=r.half+40+D/2,R=siteRect(p.x+nx*d,p.y+ny*d,front,F,D);
+          if(!r.foreign&&!r.ring&&lotFree(R,8)){placeParcel(R,front,'chemical',pr,'industrial');done=LOTS.some(l=>l.k==='plant');if(done)break;}}}
+    }
+  }
   // 4) downtown block leftovers
   for(let ix=0;ix<roadXs.length-1;ix++)for(let iy=0;iy<roadYs.length-1;iy++){
     const B={x:roadXs[ix]+70,y:roadYs[iy]+70,w:roadXs[ix+1]-roadXs[ix]-140,h:roadYs[iy+1]-roadYs[iy]-140};
@@ -3070,6 +3106,94 @@ function onLane(x,y,pad=0){
   for(const g of l)if(segDist(x,y,g)<g.hw+pad)return true;
   return false;
 }
+function onMouth(x,y){
+  const l=LGRID.get(hkey(Math.floor(x/LCELL),Math.floor(y/LCELL)));if(!l)return false;
+  for(const g of l)if(g.mouth&&segDist(x,y,g)<g.hw)return true;
+  return false;
+}
+// ---- the ways in (v25.0, docs/CITY-DESIGN.md) ------------------------------------------------
+// Every lot that cars use gets a mouth on its road: from a place on the lot's edge to the nearest point of the road, so
+// it's always square to the road. L.mouth: q the road's edge there, (nx,ny) from the road to the lot, w its width at the road,
+// quad the paving between the pavement and the lot (or null where they touch), side the lot's side it comes in by, x,y the
+// place on that side. The kerb drops for it (cutKerb), props and trees keep off it (it's in LGRID, as tracks are).
+const MOUTH_W={drive:0,parking:52,forecourt:66,scrap:44,mall:60},MOUTH_FLARE=12,MOUTH_LOTS=new Set(['drive','parking','scrap','forecourt','depot','containers','storage','works','plant','tankfarm','site','lumber']);
+function* buildMouths(){
+  const B=UNIT.box,all=LOTS.filter(l=>MOUTH_LOTS.has(l.k)&&!l.airport),pieces=new Map(),gone=[];if(!all.length)return;
+  for(const pc of roadPieces){if(pc.joint)continue;let l=pieces.get(pc.road);if(!l)pieces.set(pc.road,l=[]);l.push(pc);}
+  const LG=new Map();for(const l of LOTS){if(l.k==='field'||l.k==='verge')continue;for(let gx=Math.floor(l.x/LCELL);gx<=Math.floor((l.x+l.w)/LCELL);gx++)for(let gy=Math.floor(l.y/LCELL);gy<=Math.floor((l.y+l.h)/LCELL);gy++){const k=hkey(gx,gy);let a=LG.get(k);if(!a)LG.set(k,a=[]);a.push(l);}}
+  const otherLot=(x,y,self)=>{const a=LG.get(hkey(Math.floor(x/LCELL),Math.floor(y/LCELL)));return!!a&&a.some(l=>l!==self&&inRect(x,y,l,-1)&&!(l.x<=self.x+1&&l.y<=self.y+1&&l.x+l.w>=self.x+self.w-1&&l.y+l.h>=self.y+self.h-1));};
+  const made=[];
+  for(const L of all){
+    if(sliceDue())yield 'mouths';
+    const drive=L.k==='drive',R=L,cx=R.x+R.w/2,cy=R.y+R.h/2,reach=drive?170:900,near=nearestRoadSample(cx,cy,Math.max(R.w,R.h)/2+reach);if(!near)continue;
+    const D0=Math.hypot(near.x-cx,near.y-cy)+Math.max(R.w,R.h);
+    // the places on its edge to try: a drive's two ends, a gate's middle, or along every side
+    const E=[],side=(i,t,pen=0)=>E.push(i<2?{i,x:R.x+R.w*t,y:i?R.y+R.h:R.y,sx:0,sy:i?1:-1,len:R.w,pen}:{i,x:i===3?R.x+R.w:R.x,y:R.y+R.h*t,sx:i===3?1:-1,sy:0,len:R.h,pen});
+    if(drive)for(const i of R.w>=R.h?[2,3]:[0,1])side(i,.5);
+    else if(L.fence&&L.fence!=='none'&&L.gate!==undefined)for(let i=0;i<4;i++){if(i===L.gate||L.k==='scrap')side(i,.5,i===L.gate?0:30);}
+    else{const long=R.w>=R.h?0:2;for(let i=0;i<4;i++){const len=i<2?R.w:R.h,ends=L.k==='parking'&&(i>>1)!==(long>>1);
+      if(ends){if(len>140)side(i,89/len);else side(i,.5);}   // in at the end of the first aisle
+      else for(let n=Math.max(1,Math.min(9,Math.round(len/60))),k=0;k<n;k++)side(i,(k+.5)/n,L.k==='parking'?25:0);}}
+    let best=null;
+    // a car park behind a building may have a narrow drive (3.2 m) past the building's corner; if there's no room for one, it's a yard for people
+    for(const slim of L.k==='parking'&&!L.mall?[false,true]:[false]){if(best)break;
+    if(slim){E.length=0;for(let i=0;i<4;i++){const len=i<2?R.w:R.h;for(let u=20;u<=len-20;u+=16)side(i,u/len,25);}}
+    for(const e of E){
+      const w=slim?32:Math.min(drive?Math.min(R.w,R.h):L.mall?MOUTH_W.mall:MOUTH_W[L.k]||48,e.len-6),sm=nearestRoadSample(e.x,e.y,Math.min(D0,reach+90));if(!sm)continue;
+      const al=(e.x-sm.x)*sm.tx+(e.y-sm.y)*sm.ty,r=roadPaths[sm.ri],m=w/2+MOUTH_FLARE;if(r.ist||r.ramp||(r.foreign&&UNIT.S&&r.kind!=='highway'&&r.kind!=='country'))continue;   // (a street of the next district: its kerb isn't ours to open)
+      const lat0=-sm.ty*(e.x-sm.x)+sm.tx*(e.y-sm.y),sd=lat0>0?1:-1;
+      const bad=q=>(q<(r.foreign?0:m+4)||q>r.len-(r.foreign?0:m+4))||r.junctions.some(v=>Math.abs(v.s-q)<m+(roadPaths[v.to]?roadPaths[v.to].half:40)+(drive?2:16));
+      // the nearest point of the road; by its end or a junction, the nearest one along it that will do (the paving then runs a little aslant)
+      let s=sm.s+clamp(al,-SAMPLE_STEP,SAMPLE_STEP);if(bad(s)){let f=null;for(let k=1;k<=12&&f===null;k++)for(const q of[s+k*12,s-k*12])if(!bad(q)){f=q;break;}if(f===null)continue;s=f;}
+      const P=sampleRoad(r,s),px=P.x,py=P.y,nx=-P.ty*sd,ny=P.tx*sd,hk=halfAt(r,clamp(s,0,r.len)),d=(e.x-px)*nx+(e.y-py)*ny,sh=(e.x-px)*P.tx*sd+(e.y-py)*P.ty*sd;
+      if(d<hk+3||d>hk+reach||Math.abs(sh)>Math.max(8,(d-hk)*(slim?1.2:.8)))continue;
+      const sq=-(nx*e.sx+ny*e.sy);if(sq<(drive?.5:.72))continue;
+      let ok=true;const n=Math.max(1,Math.ceil((d-hk)/14));
+      for(let i=0;i<=n&&ok;i++)for(const q of[-.5,0,.5]){const t=hk+3+(d-hk-5)*i/n,v=sh*(t-hk)/(d-hk)+w*q*sd,x=px+nx*t+P.tx*sd*v,y=py+ny*t+P.ty*sd*v;
+        if(!inRect(x,y,B,-2)||overlapsBuilding(x-2,y-2,4,4,2)||otherLot(x,y,L)||overlapsReserved(x-1,y-1,2,2)||onOtherRoad(x,y,sm.ri,2)||MECHANICS.some(M=>inRect(x,y,M.pad,4))||RAMPS.some(q2=>inRampRect(q2,x,y,14)!==null)){ok=false;break;}}
+      if(!ok)continue;
+      if(made.some(M=>M.r===r&&M.lat===sd&&Math.abs(M.s-s)<m+M.m-(drive?MOUTH_FLARE*2-2:0)))continue;
+      const cost=d-hk+Math.abs(sh)+(1-sq)*160+e.pen+(lamps.some(l=>Math.abs(l.x-px-nx*(hk+6))<m&&Math.abs(l.y-py-ny*(hk+6))<m)?40:0);
+      if(!best||cost<best.cost)best={cost,e,w,px,py,nx,ny,d,hk,r,s,sq,m,sh,lat:sd};
+    }}
+    if(!best&&L.k==='parking'&&!L.mall){L.k='plaza';delete L.stalls;gone.push(c=>!!c.lot&&inRect(c.x,c.y,R));for(let i=lamps.length-1;i>=0;i--)if(lamps[i].lot&&inRect(lamps[i].x,lamps[i].y,R,4))lamps.splice(i,1);}
+    if(!best)continue;
+    const{e,w,px,py,nx,ny,d,hk,r,s,m,sq,sh}=best,rural=r.kind==='highway'||r.kind==='country',kerb=!rural||settlementsNear({x:px,y:py,w:0,h:0}).length>0;
+    const over=kerb&&!!r.foreign,t0=over?hk-6:kerb?hk+21:hk-2,hw=w/2,ex=e.sy?1:0,ey=e.sx?1:0,sg=(-ny*ex+nx*ey)<0?-1:1,he=Math.min(e.len/2,hw/Math.max(.72,sq)),fl=kerb?0:MOUTH_FLARE;
+    const quad=d>t0+.5?[{x:px+nx*t0-ny*(hw+fl),y:py+ny*t0+nx*(hw+fl)},{x:e.x+ex*he*sg-e.sx*3,y:e.y+ey*he*sg-e.sy*3},{x:e.x-ex*he*sg-e.sx*3,y:e.y-ey*he*sg-e.sy*3},{x:px+nx*t0+ny*(hw+fl),y:py+ny*t0-nx*(hw+fl)}]:null;
+    L.mouth={x:e.x,y:e.y,side:e.i,w,nx,ny,q:{x:px+nx*hk,y:py+ny*hk},len:d-hk,quad,kerb,over};   // (over: a highway through town is another unit's, so its kerb stays up and the paving goes over it)
+    if(L.gate!==undefined&&L.fence&&L.fence!=='none'){L.gate=e.i;L._segs=undefined;}
+    if(!r.foreign)made.push({r,s,m,lat:best.lat});
+    lgridAdd(LGRID,{ax:px+nx*hk,ay:py+ny*hk,bx:e.x,by:e.y,hw:hw+(kerb?4:0),mouth:!over});
+    if(kerb&&!over)cutKerb(pieces.get(r),s,hw,best.lat>0?1:0);
+    // what stood in it
+    const ax=ny,ay=-nx,inWay=(x,y,pad)=>{const u=(x-px)*nx+(y-py)*ny,v=(x-px)*ax+(y-py)*ay-sh*clamp((u-hk)/(d-hk),0,1);return u>hk-24&&u<d+2&&Math.abs(v)<hw+pad;};
+    for(let i=lamps.length-1;i>=0;i--)if(inWay(lamps[i].x,lamps[i].y,5))lamps.splice(i,1);
+    for(let i=trees.length-1;i>=0;i--)if(inWay(trees[i].x,trees[i].y,6+(trees[i].r||14)*.5))trees.splice(i,1);
+    const T=L.stalls?{side:e.i,x:e.x,y:e.y,w}:null;if(T)L.stalls=L.stalls.filter(q=>!inThroat(T,q.x,q.y));
+    gone.push(c=>inWay(c.x,c.y,16)&&!inRect(c.x,c.y,L)||(!!T&&!!c.lot&&inRect(c.x,c.y,L)&&inThroat(T,c.x,c.y)));
+  }
+  // the cars parked in the way go, and the rest are numbered again (a car's number is its place in the list)
+  const keep=PARKED.filter(c=>c.spawn||!gone.some(f=>f(c)));
+  if(keep.length<PARKED.length){
+    const spawn=keep.find(c=>c.spawn);PARKED.length=0;PARKED.push(...keep);PARKED.forEach((c,k)=>c.pk=idBase(UNIT.num)*ID_SPAN+k);if(spawn)SPAWN.pk=spawn.pk;
+  }
+  yield 'mouths';
+}
+// The kerb on one side of a road drops across a mouth: that part of the pavement's runs says how far (d0, d1: 0 full height, 1 dropped)
+function cutKerb(L,s,hw,si){
+  if(!L)return;const F=MOUTH_FLARE,at=[s-hw-F,s-hw,s+hw,s+hw+F],dr=v=>clamp(1-(Math.abs(v-s)-hw)/F,0,1);
+  for(const pc of L){
+    if(pc.s1<=at[0]||pc.s0>=at[3])continue;const len=pc.s1-pc.s0,out=[];
+    for(const run of pc.side[si]){
+      const a=pc.s0+run.t0*len,b=pc.s0+run.t1*len,cuts=[a,...at.filter(v=>v>a+.05&&v<b-.05),b];
+      if(b<=at[0]||a>=at[3]){out.push(run);continue;}
+      const was=v=>run.d0===undefined?0:run.d0+(run.d1-run.d0)*clamp((v-a)/(b-a),0,1);
+      for(let i=0;i+1<cuts.length;i++){const u=cuts[i],v=cuts[i+1],d0=Math.max(dr(u),was(u)),d1=Math.max(dr(v),was(v)),q={t0:(u-pc.s0)/len,t1:(v-pc.s0)/len,w:run.w};if(d0>.001||d1>.001){q.d0=d0;q.d1=d1;}out.push(q);}
+    }
+    pc.side[si]=out;
+  }
+}
 function* buildLanes(S){
   const B=UNIT.box,lr=rngFactory(seedOf(UNIT.num,0x1a7e5));
   // a coarse index of road samples for this pass: nearest-road questions here reach far
@@ -3110,11 +3234,12 @@ function* buildLanes(S){
   for(const b of buildings){
     if(sliceDue())yield 'lanes';
     if(b.deck||b.mall||b.mech||b.hall||b.tower||b.part||inRect(b.x+b.w/2,b.y+b.h/2,dtBox,0)||inRect(b.x+b.w/2,b.y+b.h/2,airport,0))continue;
-    if(b.driveLot){consider(b.driveLot,'house',{lot:b.driveLot});continue;}   // a house with its own drive: the drive needs the way in
+    if(b.driveLot){if(b.driveLot.mouth)continue;consider(b.driveLot,'house',{lot:b.driveLot});continue;}   // a house with its own drive: the drive needs the way in
     consider(b,b.house||b.farm?'house':'bld',{b});
   }
   for(const l of LOTS){
     if(!(l.k==='yard'||l.k==='scrap'||l.k==='vacant'||l.k==='parking'||l.access)||l.mall)continue;
+    if(l.mouth)continue;   // (v25.0) it has a proper way in
     if(l.k==='yard'&&overlapsBuilding(l.x,l.y,l.w,l.h,26))continue;   // a yard beside a house shares its drive
     consider(l,'lot',{lot:l});
   }
@@ -3426,6 +3551,7 @@ function* genSettlement(u){
   yield 'fill';
   railBuild(S.box,(x,y)=>inRect(x,y,S.box,0));
   yield 'rail';
+  yield* buildMouths();
   yield* buildLanes(S);
   yield 'lanes-end';
   buildRoadGraph();
@@ -3611,7 +3737,7 @@ function* genChunk(u){
     trees.push({x,y,r,wild:true});
   }
   yield;
-  buildBuildingGrid();yield* buildLanes(null);
+  buildBuildingGrid();yield* buildMouths();yield* buildLanes(null);
   // a ramp on a verge now and then
   if(rand()<.14&&roadPaths.length)for(let t=0;t<40;t++){
     const r=roadPaths[Math.floor(rand()*roadPaths.length)];if(r.kind==='interstate'||r.kind==='ramp')continue;const s0=rand()*r.len,p=sampleRoad(r,s0),side=rand()<.5?1:-1,len=110+rand()*40,wid=42,height=34+rand()*22,off=r.half+60+wid/2+rand()*40;
@@ -3684,7 +3810,7 @@ const tag=(list,u,dst)=>{for(const it of list){it._u=u;dst.push(it);}};
 // of fence a car went through. FGRID finds the fenced lots near a point.
 const FCELL=400,FGRID=new Map();
 export const FENCE_SEG={wood:16,picket:16,chain:16,iron:16,rail:24,hedge:20,wall:24,hoarding:24};
-function fenceGate(L){return L.k==='garden'?14:28;}
+function fenceGate(L){return L.k==='garden'?14:L.mouth?Math.max(28,L.mouth.w-4):28;}   // (v25.0) as wide as the way in
 // [x0,y0,x1,y1] of a lot's four sides in facade order (0 -y, 1 +y, 2 -x, 3 +x)
 const lotSide=(L,i)=>[[L.x,L.y,L.x+L.w,L.y],[L.x,L.y+L.h,L.x+L.w,L.y+L.h],[L.x,L.y,L.x,L.y+L.h],[L.x+L.w,L.y,L.x+L.w,L.y+L.h]][i];
 export function fenceSegs(L){

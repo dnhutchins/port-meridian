@@ -37,7 +37,7 @@ export function farTownData(W, u, look) {
   // (one runway or two, each with its taxiway; the tier decides how much of the lighting it has)
   const A = u.layout && u.layout.airport;
   const rect = q => ({ x: q.x, y: q.y, w: q.w, h: q.h });
-  const airport = A && A.w > 0 && A.runways && A.runways.length ? { ...rect(A), flip: !!A.flip, tier: A.tier || 'regional', pads: (A.pads || []).map(rect),
+  const airport = A && A.w > 0 && A.runways && A.runways.length ? { ...rect(A), flip: !!A.flip, tier: A.tier || 'regional', lot: A.lot ? rect(A.lot) : null, pads: (A.pads || []).map(rect),
     runways: A.runways.map(rect), taxiways: (A.taxiways || []).map(rect), masts: (A.masts || []).map(p => ({ x: p.x, y: p.y })) } : null;
   return { key: u.key, buildings, lamps, roads, airport, glow: glowColour(buildings, look) };
 }
