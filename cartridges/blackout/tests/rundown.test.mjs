@@ -45,7 +45,7 @@ test('lesson 5.3 through the sim: the call, the racks lost and won, the last mac
 });
 
 test('what ANNEX is, its load and the name are said only once it is dark', () => {
-  const after = ['a-name', 'records', 'query', 'harold-steps', 'first-electron'], said = ['annex-last-words', ...after.map(k => MISSIONS[k].scene)];   // (v24.10: and what comes after it)
+  const after = ['a-name', 'records', 'query', 'harold-steps', 'first-electron', 'paper-floor', 'seal', 'order-read', 'somebody-beside-it'], said = ['annex-last-words', ...after.map(k => MISSIONS[k].scene)];   // (v24.10: and what comes after it)
   for (const [k, D] of Object.entries(DIALOGUES)) if (!said.includes(k)) assert.doesNotMatch(JSON.stringify(D), /586|gilbert/i, k);
   for (const [k, M] of Object.entries(MISSIONS)) if (!after.includes(k)) assert.doesNotMatch(JSON.stringify(M), /586|gilbert/i, k);
 });

@@ -52,7 +52,7 @@ const fightWords = (game, sites, under) => ({
     if (V.under) under.foe(f.kind, q, g, f.down, aim);
     else if (f.kind === 'tender') sites.drawTender(q.x, q.y, g, q.a, f.down);
     else if (sites.FLYERS.has(f.kind)) sites.drawFlyer(f.kind, q.x, q.y, f.down ? g + 1 : g + 18 + Math.sin(game.nowS() * 2 + f.cx) * 1.2, q.a, f.down);
-    else sites.drawGuard(f.id, q.x, q.y, q.a, f.down, sites.GUARD_LOOK[f.id === 'g1' ? 0 : 1], aim);
+    else sites.drawGuard(f.id, q.x, q.y, q.a, f.down, sites.GUARD_LOOK[f.id === 'g1' ? 0 : 1], aim, V.room ? g : null);
   },
   high: kind => sites.FLYERS.has(kind) || kind === 'watcher',
   down: kind => ({ watcher: 'BLIND', filter: 'OPEN', warden: 'DOWN', tender: 'STOPPED' })[kind] || (sites.FLYERS.has(kind) ? 'SHORTED' : 'STUNNED'),
@@ -145,7 +145,7 @@ function create(engine) {
       view() {
         const V = cb.on && cb.view; if (!V || !V.room) return null;
         const p = fights.combatCamPose().focus, f = fights.cbMe(), q = f && fights.cbPos(f);
-        return { x: p.x, y: p.y, zoom: .74, cut: 6, me: q && { x: q.x, y: q.y, a: q.a, speed: q.moving ? 60 : 0 } };
+        return { x: p.x, y: p.y, zoom: .74, cut: game.me.inside?.I?.utilityCloset?.archive ? 20 : 6, me: q && { x: q.x, y: q.y, a: q.a, speed: q.moving ? 60 : 0 } };
       }
     },
     // (v22.18) the Underlay (underlay-view.js), and a fight in it

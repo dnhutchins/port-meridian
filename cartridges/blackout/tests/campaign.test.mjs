@@ -47,7 +47,7 @@ test('campaign: finishing the relay mission grants and changes exactly what it s
   assert.deepEqual(c.access, ['municipal-network']); assert.deepEqual(c.equipment, ['commlink']);
   assert.equal(c.mission, 'meet-harold'); assert.deepEqual(c.done, ['dark-city']);
   assert.equal(completeMission(c, 'dark-city'), null, 'and not twice');
-  assert.equal(MISSIONS['first-electron'].open, true, '(v24.10) the story ends on an open stub after lesson 6.1'); for (const k of ['a-name', 'records', 'query', 'harold-steps', 'steady', 'racks', 'rundown', 'last-words', 'inside', 'cooling', 'feedback', 'steady-call', 'out-there', 'meet-pascal', 'interlock', 'go-in', 'root', 'warden', 'climb', 'found', 'key', 'crack', 'gate-fight', 'gate-open', 'tapped', 'under', 'handshake-done', 'route-done', 'lessons-done', 'load-done', 'induction-done', 'short-done', 'splice-done', 'budget-done', 'link-up', 'link-done', 'address-done', 'traced']) assert.ok(!MISSIONS[k].open, k);
+  assert.equal(MISSIONS['somebody-beside-it'].open, true, '(v24.11) the story ends on an open stub after lesson 6.2'); for (const k of ['first-electron', 'paper-floor', 'seal', 'order-read', 'a-name', 'records', 'query', 'harold-steps', 'steady', 'racks', 'rundown', 'last-words', 'inside', 'cooling', 'feedback', 'steady-call', 'out-there', 'meet-pascal', 'interlock', 'go-in', 'root', 'warden', 'climb', 'found', 'key', 'crack', 'gate-fight', 'gate-open', 'tapped', 'under', 'handshake-done', 'route-done', 'lessons-done', 'load-done', 'induction-done', 'short-done', 'splice-done', 'budget-done', 'link-up', 'link-done', 'address-done', 'traced']) assert.ok(!MISSIONS[k].open, k);
   // every mission's next exists, and only the last is open
   for (const [k, M] of Object.entries(MISSIONS)) { if (M.next) assert.ok(MISSIONS[M.next], `${k} → ${M.next}`); else assert.ok(M.open, `${k} ends the chain`); }
 });
@@ -70,9 +70,9 @@ test('relay site: one downtown office, with a walkable closet, the same however 
   const q = C.interaction;
   assert.ok(q.x > 0 && q.x < I.L && q.y > 0 && q.y < I.D);
   assert.equal(I.solids.some(s => q.x > s.x0 - 3 && q.x < s.x1 + 3 && q.y > s.y0 - 3 && q.y < s.y1 + 3), false, 'a person fits at the cabinet');
-  // no other office carries one (v22.5: but the telephone exchange's carrier rack)
-  let others = 0; const X = Pl.exchangeSite();
-  for (const o of W.buildings) if (o !== b && o !== X && W.interiorKindOf(o) === 'office') { if (W.interiorFor(o).utilityCloset) others++; if (others > 40) break; }
+  // no other office carries one (v22.5: but the telephone exchange's carrier rack; v24.11: and the tower's records room)
+  let others = 0; const X = Pl.exchangeSite(), T = Pl.towerSite();
+  for (const o of W.buildings) if (o !== b && o !== X && o !== T && W.interiorKindOf(o) === 'office') { if (W.interiorFor(o).utilityCloset) others++; if (others > 40) break; }
   assert.equal(others, 0);
 });
 

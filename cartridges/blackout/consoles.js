@@ -9,7 +9,7 @@ import { createRelayPuzzle, relayCircuitComplete } from './relay-puzzle.js';
 import { continuityPuzzle, continuityCheck, loadPuzzle, loadCheck, inductionPuzzle, inductionCheck, shortPuzzle, shortCheck, splicePuzzle, spliceCheck, budgetPuzzle, budgetCheck, farSplicePuzzle, farSpliceCheck } from './lessons.js';
 import { handshakePuzzle, handshakeCheck, keyPuzzle, keyCheck, rootPuzzle, rootCheck, HOST_ANNEX } from './underlay.js';
 import { ladderPuzzle, ladderCheck, loopPuzzle, loopCheck, rundownPuzzle, rundownCheck, BLOCKS } from './control.js';
-import { queryPuzzle, queryCheck } from './records.js';
+import { queryPuzzle, queryCheck, sealPuzzle, sealCheck, CLAUSES } from './records.js';
 import { addressPuzzle, addressCheck, routePuzzle, routeCheck, routeText, ipText, servicePuzzle, serviceCheck } from './systems.js';
 
 const say = (ok, why) => ok ? { ok: true } : { ok: false, why };
@@ -127,6 +127,15 @@ export const CONSOLES = {
         other: 'ONE, AND THE WRONG ONE · They fit what you asked. Hold it against what we know: the day, the door, the stamp.'
       }[r.why]);
     } },
+  seal: { near: 'archive',   // (v24.11) the draft chosen for each of the six clauses
+    check(seed, a) {
+      const r = sealCheck(sealPuzzle(seed), a);
+      if (!r) return say(false, 'NO ORDER · Six clauses, one draft of each.');
+      return say(r.ok, {
+        filed: `AS THEY FILED IT · The seals stop holding at clause ${r.at + 1}. Somebody changed the words after it was signed.`,
+        broken: `BROKEN AT ${r.at + 1} · ${r.at ? 'Everything above it holds. ' : ''}Look at ${CLAUSES[r.at]}, and at nothing below it yet: every later seal carries this one.`
+      }[r.why]);
+    } },
   root: { near: 'under', at: () => HOST_ANNEX,   // (v22.20) [the three jobs to change, in order]
     check(seed, a) {
       const r = rootCheck(rootPuzzle(seed), a);
@@ -161,4 +170,4 @@ export const CONSOLES = {
 // what the carrier rack opens, by the current mission's console
 export const rackLesson = id => !!CONSOLES[id] && CONSOLES[id].near === 'rack';
 // said when you've walked away from it
-export const lostText = id => CONSOLES[id]?.near === 'under' ? 'CONNECTION LOST · Stand at the machine you are talking to.' : `CONNECTION LOST · Return to the ${/rack/.test(CONSOLES[id]?.near || '') ? 'carrier rack' : CONSOLES[id]?.near === 'server' ? 'server' : CONSOLES[id]?.near === 'hall' ? 'controller' : CONSOLES[id]?.near === 'heart' ? 'last machine' : CONSOLES[id]?.near === 'records' ? 'records room\'s terminal' : 'cabinet'}.`;
+export const lostText = id => CONSOLES[id]?.near === 'under' ? 'CONNECTION LOST · Stand at the machine you are talking to.' : `CONNECTION LOST · Return to the ${/rack/.test(CONSOLES[id]?.near || '') ? 'carrier rack' : CONSOLES[id]?.near === 'server' ? 'server' : CONSOLES[id]?.near === 'hall' ? 'controller' : CONSOLES[id]?.near === 'heart' ? 'last machine' : /^(records|archive)$/.test(CONSOLES[id]?.near) ? 'records room\'s terminal' : 'cabinet'}.`;

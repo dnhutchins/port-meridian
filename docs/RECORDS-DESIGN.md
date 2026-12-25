@@ -97,3 +97,10 @@ The endless first night stays unexplained, as decided for chapter 5.
 - **The person** is T. ASHDOWN on the roll, on every seed; the badge, the depot and the day change.
 - **Harold** is met on the steps, as at the ceremony, and not by a call.
 
+## As built: v24.11, lesson 6.2
+
+- **The order** (`records.js`): six clauses, three drafts of each. How much, how far and who stands by are changed on every seed, and on half of them one of the others as well. The seals are six hex digits. On 400 seeds one set of 729 holds, and the first broken seal is always the first changed clause.
+- **The page** shows both seals of every clause all the time. That makes the way in easy to see, and it is the lesson: a clause that is right stays red until everything before it is right.
+- **The tower:** one of the twelve largest offices downtown. On the nine seeds measured each city has over thirty that are big enough. Its floor wasn't furnished for the fight: the desks it had are the cover.
+- **The fight:** two guards and a camera. A simple bot wins 58% to 77% on six cities (chapter 5's: 55% to 69%). With a drone too it was about 40%, and with a third guard about 10%.
+- **Different from the proposal:** the briefing is a call, not a meeting, so the order of the lesson is call, fight, order, call.

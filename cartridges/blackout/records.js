@@ -42,3 +42,39 @@ export function queryCheck(P, a) {
   if (R.people > 1) return { ok: false, why: 'many', n: R.people };
   return R.rows.some(x => x.p === M && x.day === P.right[1] && x.door === ORDERS) ? { ok: true } : { ok: false, why: 'other' };
 }
+
+// Lesson 6.2, Seal (v24.11). The order has six clauses, and each is sealed together with the seal before it, so one change breaks
+// that seal and every one after it. The archive keeps three drafts of each clause. Three are always changed (how much it may
+// draw, how far it may reach, who stands by it) and on half the seeds one of the others. You put back what was signed, from the first break on.
+export const CLAUSES = ['WHAT IT IS', 'WHERE', 'HOW MUCH', 'HOW FAR', 'WHO IS THERE', 'WHO MAY STOP IT'];
+const DRAFTS = [   // (of each clause: as signed, as filed, and one that was neither)
+  ['A machine, ANNEX, to learn the load of a city.', 'A machine, ANNEX, to carry the load of a region.', 'A study of such a machine. Nothing is to be built.'],
+  ['In open country, clear of the town.', 'In open country, on no map.', 'In the yard of the east depot.'],
+  ['It may draw 5.86 megawatts.', 'It may draw 586 megawatts.', 'It may draw 58.6 megawatts.'],
+  ['It may reach one district.', 'It may reach every district.', 'It may reach one street.'],
+  ['One person stands by it at all times.', 'No person need stand by it.', 'One person looks in once a week.'],
+  ['Anyone on the city\'s lines may shut it off.', 'Load Management alone may shut it off.', 'It may shut itself off.']
+];
+export const SIGNED = 0, FILED = 1;
+// a clause's seal: a number worked out from its words and the seal before it
+export function sealOf(before, text) { let h = 2166136261; for (const c of before + '|' + text) h = Math.imul(h ^ c.charCodeAt(0), 16777619); h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d); h ^= h >>> 13; return (h >>> 0).toString(16).padStart(8, '0').slice(0, 6); }
+export function sealPuzzle(seed) {
+  for (let k = 0; ; k++) {
+    const r = rngOf(seed, 'seal|v1|' + k), int = n => Math.floor(r() * n), docket = String(1000 + int(9000));
+    const changed = new Set([2, 3, 4]), rest = [0, 1, 5]; for (let n = int(2); n > 0; n--) changed.add(rest.splice(int(rest.length), 1)[0]);
+    const which = DRAFTS.map(() => { const o = [0, 1, 2]; for (let i = 2; i > 0; i--) { const j = int(i + 1); [o[i], o[j]] = [o[j], o[i]]; } return o; });   // (what each draft on the page is)
+    const drafts = which.map((o, i) => o.map(d => DRAFTS[i][d])), right = which.map(o => o.indexOf(SIGNED)), start = which.map((o, i) => o.indexOf(changed.has(i) ? FILED : SIGNED));
+    const P = { docket, drafts, right, start, paper: [] }; P.paper = sealRun(P, right);
+    // on this order no other draft may give the same seal as the one that was signed, whatever stands before it
+    let clash = false; for (let i = 0, was = docket; i < 6; was = P.paper[i++]) if (new Set(drafts[i].map(t => sealOf(was, t))).size < 3) clash = true;
+    if (!clash) return P;
+  }
+}
+// the six seals of a set of drafts, one after another
+export function sealRun(P, a) { const out = []; let was = P.docket; for (let i = 0; i < 6; i++) out.push(was = sealOf(was, P.drafts[i][a[i]])); return out; }
+export const firstBreak = (P, a) => sealRun(P, a).findIndex((s, i) => s !== P.paper[i]);   // -1 when the chain is whole
+export function sealCheck(P, a) {
+  if (!Array.isArray(a) || a.length !== 6 || !a.every(v => Number.isInteger(v) && v >= 0 && v < 3)) return null;
+  const at = firstBreak(P, a); if (at < 0) return { ok: true };
+  return { ok: false, why: a.every((v, i) => v === P.start[i]) ? 'filed' : 'broken', at };
+}
