@@ -1,10 +1,10 @@
 // The whole story, played (v23.0; a file of its own since v23.2): what to press and where to stand, for a host that says how.
 // story-record.mjs plays it through the sim alone, page-record.mjs in the real page. It plays in one go, with no waiting.
-//   X.mods   the shared modules: { W, Pl, MISSIONS, createCampaign, completeMission, L, S, U, C, R, K }
+//   X.mods   the shared modules: { W, Pl, MISSIONS, createCampaign, completeMission, L, S, U, C, R, K, Q }
 //   X.open(saved) → { sim, P }     X.tick(cmd) one thirtieth of a second     X.call(name, args) → the sim's answer
 //   X.snap()   X.last  the last message of each kind   X.mark(name)   X.stop(text)
 export function playStory(X, SEED, HALF) {
-const { W, Pl, MISSIONS, createCampaign, completeMission, L, S, U, C, R, K } = X.mods, { last, mark } = X;
+const { W, Pl, MISSIONS, createCampaign, completeMission, L, S, U, C, R, K, Q } = X.mods, { last, mark } = X;
 const DT = 1 / 30, ID = 'local', SPLIT = 'exchange';
 let sim = null, P = null, ticks = 0;
 function open(saved) { ({ sim, P } = X.open(saved)); }
@@ -67,6 +67,7 @@ const ANSWERS = {
   interlock: () => { const Z = K.ladderPuzzle(SEED), j = Z.right.slice(); j[5] = 1; return [[Z.start, j, null], Z.right]; },
   feedback: () => { const Z = K.loopPuzzle(SEED), b = Z.right.slice(); b[0] = 2; return [[Z.first, b, null], Z.right]; },
   rundown: () => { const r = K.rundownPuzzle(SEED).right, b = [7, ...r.slice(0, 7)]; return [[b, null], r]; },
+  query: () => { const r = Q.queryPuzzle(SEED).right; return [[[-1, ...r.slice(1)], [1, ...r.slice(1)], [0, r[1], -1, -1, -1], null], r]; },
   root: () => { const r = U.rootPuzzle(SEED).right; return [[[r[1], r[0], r[2]]], r]; }
 };
 function answer(id) {
@@ -137,6 +138,7 @@ function play(id) {
     if (c === 'far-splice') { outside(); near(W.doorPost(Pl.exchangeSite())); enter(Pl.exchangeSite()); call('interact'); outside(); near(L.siteOf('fargate')); run(.5); enter(building(L.farSites().farex.buildingId)); call('interact'); answer(c); return; }
     if (c === 'service') { outside(); near(L.lessonSites().switch); run(.5); enter(building(L.lessonSites().switch.buildingId)); call('interact'); answer(c); return; }
     if (['splice', 'budget', 'address', 'route'].includes(c)) { outside(); enter(Pl.exchangeSite()); call('interact'); answer(c); return; }
+    if (c === 'query') { outside(); enter(Pl.cityHall()); call('interact'); answer(c); call('interact'); outside(); return; }
     if (c === 'interlock') { const A = Pl.annexSite(); doorOf(A); call('interact'); near(A.panel); run(.2); call('interact'); answer(c); return; }
     if (c === 'feedback' || c === 'rundown') { inHall(c === 'feedback' ? Pl.HALL.loop : Pl.HALL.heart); call('interact'); answer(c); call('interact'); return; }
     if (['handshake', 'key', 'root'].includes(c)) {

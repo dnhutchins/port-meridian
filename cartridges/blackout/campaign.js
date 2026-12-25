@@ -557,16 +557,50 @@ export const MISSIONS = {
     done: { toast: 'CHAPTER 5 DONE · ANNEX is dark. Somebody signed for it.' },
     next: 'a-name'
   },
-  // Nothing in the world completes it yet: chapter 6 isn't designed.
+  // (v23.9 to v24.9: the open stub) Candela's call opens chapter 6
   'a-name': {
     chapter: 5, title: 'A NAME',
     brief: 'ANNEX was learning to run the region by itself, and the surge was its first try. It is dark now. Under the last thing it wrote is the name of whoever signed for it: E. Gilbert. Harold heard the name, and had nothing to say.',
-    hint: 'The city is yours for now. Pascal\'s van runs both ways (J).',
+    hint: 'Somebody will call. Pascal\'s van runs both ways (J).',
+    scene: 'candela-call', call: 25,
+    done: { toast: 'CHAPTER 6 · RECORDS & PROOF · Candela is on City Hall\'s steps.' },
+    next: 'records'
+  },
+  // (v24.10) chapter 6, lesson 6.1, Query: Candela on the steps, the two lists in the records room, and Harold
+  'records': {
+    chapter: 6, title: 'LESSON 6.1 · QUERY',
+    brief: 'Nobody called Gilbert is in the city\'s books. But the order was signed by hand, at City Hall, and Candela keeps the records there.',
+    hint: 'Candela is waiting on City Hall\'s steps.',
+    scene: 'candela-query', meet: 'candela', meetAt: 'steps',
+    done: { toast: 'LESSON 6.1 · Two lists, and one of them knows who. The records room is one of the rooms along the back.' },
+    next: 'query'
+  },
+  'query': {
+    chapter: 6, title: 'LESSON 6.1 · QUERY',
+    brief: 'The crew\'s roll has people and no doors; the door log has doors and no people. Join them on the column they share, keep only what is known, and leave one person: whoever stood at the orders counter the day before the surge, with a depot\'s stamp in their pocket.',
+    hint: 'Go into City Hall. The records room is along the back.',
+    console: 'query',
+    done: { flags: ['signer-found'], toast: 'ONE ROW · T. ASHDOWN. Municipal lines. Cut, on the same day as the rest of Harold\'s crew.' },
+    next: 'harold-steps'
+  },
+  'harold-steps': {
+    chapter: 6, title: 'LESSON 6.1 · QUERY',
+    brief: 'The one who signed was on Harold\'s own crew. Harold has come to City Hall after all.',
+    hint: 'Harold is on City Hall\'s steps.',
+    scene: 'harold-gilbert', meet: 'harold', meetAt: 'steps',
+    done: { toast: 'LESSON 6.1 DONE · You know who signed. Nobody has seen what.' },
+    next: 'first-electron'
+  },
+  // Nothing in the world completes it yet: lesson 6.2 is the next release
+  'first-electron': {
+    chapter: 6, title: 'THE FIRST ELECTRON',
+    brief: 'E. Gilbert is Electron Gilbert: the Society\'s first, and Harold\'s friend, until the corporation cut the crew and Gilbert went to work for it. Harold says they sold everybody out. Candela says nobody has read the order yet.',
+    hint: 'Candela is finding out where the corporation keeps its paper.',
     open: true
   }
 };
 // (v22.5) the story's chapters; a mission without `chapter` is in chapter 1
-export const CHAPTERS = { 1: 'ELECTRICITY', 2: 'DATA & COMMUNICATIONS', 3: 'SYSTEMS & SOFTWARE', 4: 'HACKING & DECKING', 5: 'MACHINES & CONTROL' };
+export const CHAPTERS = { 1: 'ELECTRICITY', 2: 'DATA & COMMUNICATIONS', 3: 'SYSTEMS & SOFTWARE', 4: 'HACKING & DECKING', 5: 'MACHINES & CONTROL', 6: 'RECORDS & PROOF' };
 export const chapterOf = id => (MISSIONS[id] && MISSIONS[id].chapter) || 1;
 // (v22.3) the callsign Harold gives you at the ceremony (lessons.js CALLSIGNS); older saves have none
 const CALLSIGN_RE = /^[A-Z][a-z]{2,9}$/;

@@ -592,7 +592,7 @@ export function genInterior(spec) {
   if (own) own.build(B); else switch (spec.kind) {
     case 'house': case 'apartment': homeRooms(B, R0, spec.kind); break;
     case 'office': officeProgram(B, R0, false, spec.room || null); break;
-    case 'civic': officeProgram(B, R0, true); break;
+    case 'civic': officeProgram(B, R0, true, spec.room || null); break;
     case 'store': case 'mart': case 'boutique': case 'showroom': storeProgram(B, R0, spec.kind); break;
     case 'diner': dinerProgram(B); break;
     case 'bank': bankProgram(B); break;

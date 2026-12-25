@@ -40,11 +40,12 @@ test('lesson 5.3 through the sim: the call, the racks lost and won, the last mac
   const Z = rundownPuzzle(W.worldSeed()); assert.equal(sim.consoleSolve(1, 'rundown', Z.right), false, 'not from here'); P.ix = Pl.HALL.heart.x; P.iy = Pl.HALL.heart.y; assert.equal(sim.statusFor(1).heart, 'open'); sim.interact(1); assert.equal(last(out, 'console').id, 'rundown');
   assert.equal(sim.consoleSolve(1, 'rundown', [7, ...Z.right.slice(0, 7)]), false); assert.match(last(out, 'console-result').text, /H went at step 1/); const lit = JSON.stringify(sim.campaign.grid.feeders);
   assert.equal(sim.consoleSolve(1, 'rundown', Z.right), true); assert.equal(sim.campaign.mission, 'last-words'); assert.ok(sim.campaign.flags.includes('annex-dark')); assert.equal(JSON.stringify(sim.campaign.grid.feeders), lit, 'the city stays lit');
-  run(sim, 8); assert.equal(sim.statusFor(1).scene?.who, 'sys'); talk(sim); run(sim, 4); talk(sim); assert.equal(sim.campaign.mission, 'a-name'); assert.equal(sim.statusFor(1).campaign.open, true); assert.equal(MISSIONS['a-name'].open, true); assert.ok(!sim.statusFor(1).campaign.target);
+  run(sim, 8); assert.equal(sim.statusFor(1).scene?.who, 'sys'); talk(sim); run(sim, 4); talk(sim); assert.equal(sim.campaign.mission, 'a-name'); assert.ok(!sim.statusFor(1).campaign.target);
   sim.interact(1); assert.match(last(out, 'toast').text, /LEARN TO KEEP THEM LIT/); assert.equal(createCampaign(W.worldSeed(), JSON.parse(JSON.stringify(sim.campaign))).mission, 'a-name');
 });
 
 test('what ANNEX is, its load and the name are said only once it is dark', () => {
-  for (const [k, D] of Object.entries(DIALOGUES)) if (k !== 'annex-last-words') assert.doesNotMatch(JSON.stringify(D), /586|gilbert/i, k);
-  for (const [k, M] of Object.entries(MISSIONS)) if (k !== 'a-name') assert.doesNotMatch(JSON.stringify(M), /586|gilbert/i, k);
+  const after = ['a-name', 'records', 'query', 'harold-steps', 'first-electron'], said = ['annex-last-words', ...after.map(k => MISSIONS[k].scene)];   // (v24.10: and what comes after it)
+  for (const [k, D] of Object.entries(DIALOGUES)) if (!said.includes(k)) assert.doesNotMatch(JSON.stringify(D), /586|gilbert/i, k);
+  for (const [k, M] of Object.entries(MISSIONS)) if (!after.includes(k)) assert.doesNotMatch(JSON.stringify(M), /586|gilbert/i, k);
 });

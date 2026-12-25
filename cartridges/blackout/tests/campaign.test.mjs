@@ -47,7 +47,7 @@ test('campaign: finishing the relay mission grants and changes exactly what it s
   assert.deepEqual(c.access, ['municipal-network']); assert.deepEqual(c.equipment, ['commlink']);
   assert.equal(c.mission, 'meet-harold'); assert.deepEqual(c.done, ['dark-city']);
   assert.equal(completeMission(c, 'dark-city'), null, 'and not twice');
-  assert.equal(MISSIONS['a-name'].open, true, '(v23.9) the story ends on an open stub after chapter 5'); for (const k of ['steady', 'racks', 'rundown', 'last-words', 'inside', 'cooling', 'feedback', 'steady-call', 'out-there', 'meet-pascal', 'interlock', 'go-in', 'root', 'warden', 'climb', 'found', 'key', 'crack', 'gate-fight', 'gate-open', 'tapped', 'under', 'handshake-done', 'route-done', 'lessons-done', 'load-done', 'induction-done', 'short-done', 'splice-done', 'budget-done', 'link-up', 'link-done', 'address-done', 'traced']) assert.ok(!MISSIONS[k].open, k);
+  assert.equal(MISSIONS['first-electron'].open, true, '(v24.10) the story ends on an open stub after lesson 6.1'); for (const k of ['a-name', 'records', 'query', 'harold-steps', 'steady', 'racks', 'rundown', 'last-words', 'inside', 'cooling', 'feedback', 'steady-call', 'out-there', 'meet-pascal', 'interlock', 'go-in', 'root', 'warden', 'climb', 'found', 'key', 'crack', 'gate-fight', 'gate-open', 'tapped', 'under', 'handshake-done', 'route-done', 'lessons-done', 'load-done', 'induction-done', 'short-done', 'splice-done', 'budget-done', 'link-up', 'link-done', 'address-done', 'traced']) assert.ok(!MISSIONS[k].open, k);
   // every mission's next exists, and only the last is open
   for (const [k, M] of Object.entries(MISSIONS)) { if (M.next) assert.ok(MISSIONS[M.next], `${k} → ${M.next}`); else assert.ok(M.open, `${k} ends the chain`); }
 });
