@@ -1,5 +1,28 @@
 # Changelog
 
+## v24.6 — Odd Jobs
+
+- **Cops & Robbers has jobs.** The journal (J) has the list; one at a time, and nobody hands you anything while the police are after you.
+  - **Courier:** parcels across town, one after another, with extra for being quick.
+  - **Taxi:** somebody waves; take them where they're going before the meter runs out. The time left is your tip.
+  - **Hot food:** stop at a diner's door in a car, and there's an order for somebody at home.
+  - **Races:** two in every city, from a chequered flag in the street (⚑ on the map), against the clock. Each checkpoint says how far ahead of your best run you are.
+  - **Getaway:** three stars and a crew in the back. $800 for losing all the police, $400 if they're still on you after two and a half minutes.
+  - **Derby:** three others in the scrap yard, and the last car running wins $500. Hits there count twice.
+- **Best times and takings are kept** for each city, in this browser. The title screen says CONTINUE for a city you've earned something in.
+- An arrest ends the job you're on.
+- **For cartridges:** `#kits/driver`, a driver for a car of yours, which the police now use too; a journal row's `close`; `crashed` may make a blow harder as well as softer (`docs/MAKING-A-CARTRIDGE.md`).
+- `dev-tools/jobs.mjs` drives each job by script.
+- This was planned as v24.3.
+- Generator 42 is unchanged.
+- **Checked:**
+  - A scripted driver in a compact took every job in three cities. Races: 35 to 41 seconds, $250. Taxi: $959 and $1,042 in about 45 seconds each, one more run cut off on the way. Of six deliveries three paid $405 to $560, and three ended in an arrest: it jumps red lights in front of a patrol car, then parks at the door. Getaways: one clean away in 2:08, two arrested. Derbies: decided in 35 to 68 seconds, and it lost all three with two others still running; it only knows how to ram.
+  - The move of the driver out of the police: police cars take exactly the same paths on two seeds.
+  - Six new tests, and a race in the browser smoke test. All 312 engine, kit, story and cartridge tests, all 165 client tests, lint, the build and the smoke test pass.
+  - The rest of the game is as it was: the story's record is the same in both halves, and so are its places and the world's signature. 56 camera shots of the Blackout and 55 of free roam are all within 0.1% of v24.4. (The scripted drives, the records and the shots were done on v24.4, before v24.5's vehicle models were merged; the tests, the build and the smoke test again with them.)
+  - Each job, the journal, the flag, the radar and the map looked at in the page, and the main ones at a phone's size.
+  - Not checked: how the jobs feel and whether the pay is right (it is v20.4's, and taxi fares pay far more than races); a gamepad; the RTX 3080 Ti; a real phone; the Docker images.
+
 ## v24.5 — Heavy
 
 - **New bodies for the last three vehicles,** so all seven are now built the same way. Original designs, each in its era's manner:
@@ -18,6 +41,7 @@
   - In the compact, the pickup and the van, triangle by triangle: only the stray slivers went, and nothing was added.
   - All 165 client tests, all 306 engine, kit, story and cartridge tests, lint, the build and the browser smoke test pass.
 - **Not checked:** the frame time on any real graphics card; the box truck at night; and the 56 camera shots: outside the vehicles' own models and where a cabin ends, no drawing code changed.
+
 ## v24.4 — Everyday
 
 - **New bodies for the three vehicles you see most,** built the way the coupe was. Original designs, each in its era's manner:

@@ -1,10 +1,10 @@
-# Port Meridian v24.5
+# Port Meridian v24.6
 
 A procedurally generated open world in the browser with a cyberpunk blackout story: the grid is down, and you bring the power back plant by plant. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world. It is a solo game: your browser tab runs the whole world, and there is no game server.
 
-**v24.5 — Heavy.** The bus, the box truck and the tow truck have new bodies: a 1990s city bus with seats and a lit sign, a medium-duty truck with a roll-up box, and a wrecker with a twin boom. All seven road vehicles are now built the same way.
+**v24.6 — Odd Jobs.** Cops & Robbers has work for you: parcels, taxi fares, hot food from a diner, races against the clock, a getaway with a crew in the back, and a demolition derby in the scrap yard. The journal (**J**) has the list, your best times and what you've earned.
 
-Earlier releases, from v24.4 back, are in [`CHANGELOG.md`](CHANGELOG.md).
+Earlier releases, from v24.5 back, are in [`CHANGELOG.md`](CHANGELOG.md).
 
 ```bash
 # in a fresh folder with this package extracted
@@ -127,6 +127,13 @@ A game of its own, chosen on the title screen. You start with $200 and nothing y
 - **Four stars: roadblocks** on the road ahead of you. There is always a way past, a gap in the row or the pavement. **Five: the helicopter.** In its searchlight they all see you; outrun it, or get under a roof or a bridge.
 - **A police car** can be taken too. **H** (L3, or SIREN on a phone) is its siren, and the traffic pulls over for you.
 - **Arrest** comes when they box you in or catch you on foot: a tenth of your money, at least $100, and you're let go at City Hall.
+- **Jobs**, one at a time, from the journal (**J**, ▲, or JOURNAL on a phone). Nobody hands you anything while the police are after you.
+  - **Courier:** parcels across town, one after another, with extra for being quick. **Taxi:** pull up beside whoever's waving, and beat the meter; the time left is your tip.
+  - **Hot food:** stop at a diner's door in a car and there's an order for somebody at home.
+  - **Race:** drive to a chequered flag (⚑ on the map) and start it there. Against the clock, $250; each checkpoint says how far you are ahead of your best run.
+  - **Getaway:** three stars and a crew in the back. $800 if you lose them all, $400 if they're still on you after two and a half minutes.
+  - **Derby:** three others in the scrap yard, and the last car running gets $500. Hits there do twice the harm.
+- **Kept, for each city:** your best times and takings, in this browser.
 
 ### Still here
 
@@ -150,7 +157,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_CLIENT_IMAGE` | `port-meridian-client:v24.5` | Local image tag |
+| `PM_CLIENT_IMAGE` | `port-meridian-client:v24.6` | Local image tag |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | The container is `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` | `8080` | The client's port (host mode listens on it directly) |
@@ -181,6 +188,7 @@ An `.env.docker` from an older release still works: the old server's settings (`
 - **From 20.1 to 20.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `42` (a new aircraft, and vehicle speeds in snapshots are now whole units/s): client and server must both be 20.2. Nothing to clear.
 - **From 20.2 to 20.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only (smooth camera in flight); protocol still `42`. Nothing to clear.
 - **From 21.34 to 21.35:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged.
+- **From 24.5 to 24.6:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before, in both directions. Cops & Robbers now keeps something for each city (best times and takings), so its title says CONTINUE for a city you've played. Generator `42` is unchanged.
 - **From 24.4 to 24.5:** as below.
 - **From 24.3 to 24.4:** as below.
 - **From 24.2 to 24.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before, in both directions. Generator `42` is unchanged.

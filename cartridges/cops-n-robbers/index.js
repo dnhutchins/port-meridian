@@ -1,9 +1,10 @@
 // Cops & Robbers (v24.1, docs/LOOKS-AND-ROBBERS-DESIGN.md): the rules. No story and nothing you must do: a city, a little
 // money, and a police force that minds. Which acts are crimes, what each weighs, the tills and the fine are here; the stars,
-// the chase and the arrest are the police kit's. Nobody carries a gun.
+// the chase and the arrest are the police kit's, and the honest work, or nearly, is jobs.js. Nobody carries a gun.
 import * as W from '#engine/world';
 import { TYPE_PRICE } from '#engine/sim';
 import { createPolice } from '#kits/police';
+import { createJobs } from './jobs.js';
 
 const { TYPES, SIGNALS, roadPaths, sampleRoad, nearestRoadSample, signalState } = W;
 // what each act weighs. 20 is one star, 60 two, 120 three, 200 four, 300 five (police.js)
@@ -14,14 +15,17 @@ export const CRIMES = {
 export const TILL_REST = 300, FINE = .1, FINE_MIN = 100;   // seconds before a shop opens again; the fine: a tenth, and at least this (or all you have)
 const LOT = 700;                                            // how far a test drive may go
 
-function createRules(engine) {
+function createRules(engine, saved, onSave) {
   const { players, emit, toast, chime, hop, random, scarePeds, cancelTow } = engine;
   const robbed = new Map();   // building → when
   const force = createPolice(engine, { car: { color: '#1d2a44', mark: 'POLICE', crew: { shirt: '#1f2b44', cap: '#1f2b44' } }, caught: arrest });
   const crime = (P, id, how) => force.report(P, CRIMES[id][0], CRIMES[id][1], how);
   const sinceRobbed = b => engine.elapsed - (robbed.get(b.id) ?? -Infinity);
 
+  const jobs = createJobs(engine, { force, robbed: b => sinceRobbed(b) < TILL_REST, saved, onSave });
+
   function arrest(P) {
+    jobs.stop(P);
     const fine = Math.min(P.cash, Math.max(FINE_MIN, Math.round(P.cash * FINE))), v = P.vehicle;
     P.cash -= fine; P.dirty = true;
     if (P.tow) cancelTow(P, null);
@@ -56,6 +60,8 @@ function createRules(engine) {
     }
   }
   return {
+    interact: jobs.held, commands: jobs.held, save: jobs.save,
+    action: (P, m) => m.t !== 'job' ? false : m.kind === 'leave' ? (jobs.stop(P, 'You’re off the job.'), true) : jobs.start(P, m.kind),
     use(P) { if (!P.inside || !W.atTill(P.inside.I, P.ix, P.iy)) return false; holdUp(P); return true; },
     mayEnter: (P, b) => sinceRobbed(b) < TILL_REST ? 'The shutters are down. They’ll open again when the till is full.' : null,
     doorText: (P, b, I) => I.till ? `${I.label} · The till is at the counter.` : null,
@@ -71,21 +77,21 @@ function createRules(engine) {
         if (force.isUnit(other)) { if (speed > 110) { P.crashT = engine.elapsed + 5; crime(P, 'ram'); } }
         else if (other.ai) { P.crashT = engine.elapsed + 1.5; crime(P, 'reckless', { police: true }); }
       }
-      return law ? force.SOFT : 1;
+      return law ? force.SOFT : jobs.blow(a, b);
     },
     yields: force.yields, horn: force.horn,
     // no trains while they are looking for you
     service: id => id === 'transit' && [...players.values()].some(P => force.level(P)) ? { state: 'offline', why: 'The machine won’t sell you a ticket: your face is on the screen.' } : null,
     tick(dt) {
-      force.tick(dt);
+      force.tick(dt); jobs.tick(dt);
       for (const P of players.values()) {
         redLight(P, dt);
         const v = P.vehicle;   // a test drive that doesn't come back
         if (v && v.sale && v.owner !== P.id && v.saleHome && Math.hypot(v.x - v.saleHome.x, v.y - v.saleHome.y) > LOT) { v.sale = 0; v.saleHome = null; crime(P, 'dealer', { alarm: true }); toast(P, `That was a $${Math.round((TYPE_PRICE[v.type] || 1500) * 1.1)} ${TYPES[v.type].label}. The dealer’s called the police.`); }
       }
     },
-    status(P, st) { force.status(P, st); },
-    calls: { get police() { return force; } }   // (for its test)
+    status(P, st) { force.status(P, st); jobs.status(P, st); },
+    calls: { get police() { return force; }, get jobs() { return jobs; } }   // (for its test)
   };
 }
 export const ROBBERS = { id: 'cops-n-robbers', name: 'Cops & Robbers', api: 1, createSim: createRules };

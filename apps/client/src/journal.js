@@ -66,7 +66,7 @@ function menuKey(code) {
 }
 // after an item: a page of its own (main, garage) is drawn again; a page change shows the new page; the QUICK page closes
 function runMenuItem(it) {
-  const before = game.menuOpen; it.run(); if (!game.menuOpen) return;
+  const before = game.menuOpen; it.run(); if (it.close) closeMenu(); if (!game.menuOpen) return;
   if (game.menuOpen !== before) game.menuSel = 0;
   if (game.menuOpen === before && before !== 'main' && before !== 'garage') closeMenu(); else { game.textCache.delete('h:actMenuBody'); renderMenu(); }
 }

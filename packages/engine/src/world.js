@@ -3894,6 +3894,7 @@ export function seedNumber(){return SEED_NUM;}
 export const propOf=id=>propById.get(id),rampOf=id=>rampById.get(id),raceOf=id=>raceById.get(id),signalOf=id=>signalById.get(id);
 export const unitOf=key=>units.get(key);
 export function nearestCivic(x,y){const L=nearestLayout(x,y,L=>L.civic);return L?L.civic:null;}
+export function nearestYard(x,y){const L=nearestLayout(x,y,L=>L.yard);return L?L.yard:null;}   // a town's scrap yard
 
 // ---- ways in (v20.0) ---------------------------------------------------------------------------
 // Which walls of a block have shopfronts, and whether it wears a pitched roof (shared, so the door
