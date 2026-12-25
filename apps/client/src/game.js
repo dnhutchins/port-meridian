@@ -3134,6 +3134,66 @@ function drawVehicleModel(v,F,night,M,see,door=0){
     }
   }
 }
+// (v24.9) An aircraft from its model (dev-tools/aircraft.mjs). The game turns the propeller and the rotors, puts the gear away
+// and works the lamps; false: no model, and the built-in drawing stands in.
+const AIR_ACCENT={plane:'#c0473b',jet:'#2f5d8a'},AIR_SEAT={plane:{x:3.4,y:-2.9,hipZ:10,shin:.45},heli:{x:8,y:-4.6,hipZ:10.6,shin:.45}};
+const PROP_AT=[45,0,11.2],ROTOR_AT=[3,0,31.9];
+function drawAircraft(v,night){
+  const MD=modelsOn?MODELS[v.type]:null;if(!MD||!MD.gpu)return false;
+  const c=activeCamera,z=groundZ(v.x,v.y)+(v.alt||0),F=vehicleFrame(v,z),{f,r,u}=F,mine=v===currentVehicle,d2=(v.x-c.x)**2+(v.y-c.y)**2+(z-c.z)**2;
+  const past=L=>L&&L.gpu&&d2>L.from*L.from,M=farModels&&past(MD.far)?MD.far:midModels&&!mine&&past(MD.mid)?MD.mid:MD,see=M!==MD.far&&!!AIR_SEAT[v.type];
+  const flying=planeHeight(v)>2,low=planeHeight(v)<25,run=mine||!!v.pilotless||(v.throttle||0)>0||flying||Math.abs(v.speed)>2;
+  const body=rgbaColor(dentCol(v)),acc=rgbaColor(v.color===W.JET_DARK?'#c9a54a':AIR_ACCENT[v.type]||'#c0473b'),thr=v.thr||0,pulse=.5+.5*Math.sin(elapsed*(6+18*thr));
+  const ax=[f[0],f[1],f[2],r[0],r[1],r[2],u[0],u[1],u[2]],turn=(p,q,a)=>{const k=Math.cos(a),s=Math.sin(a);return[p.map((x,i)=>x*k+q[i]*s),q.map((x,i)=>x*k-p[i]*s)];};
+  let w=wheelTurn.get(v);if(!w)wheelTurn.set(v,w={x:v.x,y:v.y,d:0});if(!flying)w.d=((w.d||0)+(v.x-w.x)*f[0]+(v.y-w.y)*f[1])%1e4;w.x=v.x;w.y=v.y;
+  const spin=run?elapsed*31:(v.id%7)*.45,open=planeHeight(v)>=W.AIR_SPEC.interceptor.low.h?1:.55;
+  for(const part of M.data.parts){
+    const n=part.name,o=part.origin,q=F.at(o[0],o[1],o[2]);let pax=ax,blade=false;
+    if(!low&&v.type!=='plane'&&(n==='gear'||n.startsWith('wheel')))continue;
+    if(n.startsWith('wheel')){const[a,b]=turn(f,u,-(w.d||0)/o[2]);pax=[...a,...r,...b];}
+    else if(n==='prop'){const[a,b]=turn(r,u,run?elapsed*43:(v.id%5)*.3);pax=[...f,...a,...b];blade=run;}
+    else if(n==='rotor_main'){const[a,b]=turn(f,r,spin);pax=[...a,...b,...u];blade=run;}
+    else if(n==='rotor_tail'){const[a,b]=turn(f,u,spin*2.3);pax=[...a,...r,...b];}
+    for(const pr of part.draws){
+      const k=pr.kind;let R=1,G=1,B=1,emit=0,alpha=1;
+      const hue=(x,y,t)=>{R=x;G=y;B=t;};
+      if(k==='paint')hue(body[0]/255,body[1]/255,body[2]/255);
+      else if(k==='accent')hue(acc[0]/255,acc[1]/255,acc[2]/255);
+      else if(k==='nav'){if(night){emit=1;hue(1.5,1.6,1.3);}}
+      else if(k==='strobe'){if((night||run)&&(sigTime()*1.1+v.id*.37)%1<.09){emit=1;hue(1.18,1.15,1.14);}}
+      else if(k==='flash'){if((night||run)&&(sigTime()*.8+v.id*.21)%1<.16){emit=1;hue(1.85,1.7,1.6);}}
+      else if(k==='landing'){if(night&&run&&(planeHeight(v)<400)){emit=1;hue(1.14,1.12,1.06);}}
+      else if(k==='glow')emit=(night?.75:.6)+.25*thr;
+      else if(k==='drive'){emit=clamp((.35+.65*(.35+.65*thr)*(.75+.25*pulse))*open,0,1);if(thr<=.02)hue(1.2,.8,.79);}
+      else if(k==='glass'&&see){R=1.72;G=1.4;B=1.36;alpha=.6;}
+      if(blade&&(n==='prop'?pr.kind!=='accent':true))alpha=n==='prop'?.5:.62;   // (turning too fast to be solid)
+      GLR.model(M.gpu,pr.first,pr.count,[q.x,q.y,q.z],pax,R,G,B,emit,k==='accent'?2:MODEL_MAT[k]||0,alpha,pr.tex);
+    }
+  }
+  if(run&&d2<4000*4000){   // the blur of what turns
+    const N=28,[C,R,d,col]=v.type==='plane'?[PROP_AT,9.4,'x','rgba(40,44,46,.2)']:v.type==='heli'?[ROTOR_AT,47,'z','rgba(30,34,38,.13)']:[null];
+    if(C){const ring=[];for(let k=0;k<N;k++){const a=k/N*Math.PI*2,p=Math.cos(a)*R,q=Math.sin(a)*R;ring.push(d==='x'?F.at(C[0],p,C[2]+q):F.at(C[0]+p,q,C[2]));}deferredTrans.push(()=>fp(ring,col));}
+  }
+  // who flies it: you, or a cartridge's pilot
+  const S=AIR_SEAT[v.type];if(S&&see&&(mine?cameraMode!=='first':!!v.driver&&!v.pilotless)&&!(mine&&riding))SEATED.push(poseFigure(mine?localAvatar:npcLook(v),F,S,S.x,S.y,1,v.a));
+  if(v.type==='interceptor')drawWarp(v,F);
+  if(v.mark&&v.type==='heli')for(const s of[-1,1]){if(s*F.cly<0)continue;const q=F.at(-32,s*2.75,20.2);drawText(v.mark,q.x,q.y,q.z,[f[0]*s,f[1]*s,f[2]*s],u,2.8,'#e8ecef',0,1.2);}   // (v24.2) a cartridge's word along the tail boom
+  return true;
+}
+// the drive's field across its ring, and at speed the plasma wake: two blades of light behind the nacelles, longer the faster
+function drawWarp(v,F){
+  const at=F.at,thr=v.thr||0,sp=Math.abs(v.speed||0),pulse=.5+.5*Math.sin(elapsed*(6+18*thr)),disc=[];
+  for(let k=0;k<20;k++){const a=k/20*Math.PI*2;disc.push(at(-85.6,Math.cos(a)*19,19+Math.sin(a)*15));}
+  const wake=Math.min(520,40+sp*.024),a0=Math.min(.55,(sp-1200)/9000+.12),col=`rgba(80,232,255,${a0.toFixed(3)})`,col2=`rgba(200,250,255,${(a0*.8).toFixed(3)})`;
+  deferredTrans.push(()=>{
+    emitLevel=Math.round(60+140*thr*(.7+.3*pulse));fp(disc,`rgba(120,240,255,${(.06+.14*thr).toFixed(3)})`,1);
+    if(sp>1200){emitLevel=255;for(const s of[-1,1]){const y=s*15,z=9.6;
+      fp([at(-81,y-4.4,z),at(-81,y+4.4,z),at(-81-wake,y+.4,z),at(-81-wake,y-.4,z)],col,1);
+      fp([at(-81,y,z-4.4),at(-81,y,z+4.4),at(-81-wake,y,z+.4),at(-81-wake,y,z-.4)],col,1);
+      fp([at(-81,y-1.4,z),at(-81,y+1.4,z),at(-81-wake*.45,y+.2,z),at(-81-wake*.45,y-.2,z)],col2,1);}}
+    emitLevel=0;
+  });
+}
 function drawVehicle(v,night,c,near){
   matLevel=2;try{drawVehicleBody(v,night,c,near);if(v.bar||v.mark)drawMarkings(v,night,near);}finally{matLevel=0;}
 }
@@ -3157,6 +3217,7 @@ function drawMarkings(v,night,near){
   }
 }
 function drawVehicleBody(v,night,c,near){
+  if(isAir(v.type)&&drawAircraft(v,night))return;
   if(v.type==='plane'){drawPlane(v,night);return;}
   if(v.type==='jet'){drawJet(v,night);return;}
   if(v.type==='interceptor'){drawInterceptor(v,night);return;}

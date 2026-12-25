@@ -6,7 +6,7 @@ Read before changing `apps/client/src/game.js`'s drawing, `gl-renderer.js`, `mes
 
 - Scene code describes polygons in world space. The vertex shader projects them; there is no CPU projection and no software renderer. WebGL2 is required.
 - The static world (ground, roads, far towns, tree cards, buildings) is recorded once per chunk and kept on the GPU. Until a chunk is ready it is drawn the old way, so both ways must look the same.
-- Seven road vehicles are drawn from loaded model files when near (v21.8; the box truck and tow truck since v21.10), with per-pixel light, steering front wheels and an opening driver's door (v21.9), and a simpler model of each beyond 40 m (`<type>-far.glb`); the built-in drawing remains for the far shape, aircraft and as the fallback.
+- Seven road vehicles are drawn from loaded model files when near (v21.8; the box truck and tow truck since v21.10), with per-pixel light, steering front wheels and an opening driver's door (v21.9), and a simpler model of each beyond 40 m (`<type>-far.glb`); the built-in drawing remains for the far shape and as the fallback. The four aircraft have models too (v24.7, below).
 - A model's material can name one of the game's own materials (`extras.pmTexture` in the file, `TEXCOORD_0` in tiles; v21.10): the truck's box is `metal`, the tow truck's deck `plate`. Model files carry no pictures.
 - People are drawn from skinned model files (v21.28): `people.js` works out each person's pose from the formulas the built-in figures (`drawPed`, `drawHero`) use and turns it into 16 bone matrices; the model program with `SKIN` places the vertices. The built-in figures are the fallback and draw from the same pose.
 - Street props, lamp posts, signals' poles and arms, lots' ground, fences, lot furniture and wrecks are kept on the GPU in props meshes per chunk (v21.29). Near trees, entrances, road signs, ramps, litter, clutter and what moves or faces the camera are still rebuilt polygon by polygon every frame.
@@ -39,6 +39,11 @@ Read before changing `apps/client/src/game.js`'s drawing, `gl-renderer.js`, `mes
   - A type's bodies share its profile, door, wheels, driver and headlamps, and a test holds them to it. A body that needs its own is a new type.
   - Order and `share` decide who has what: a new body changes which one many vehicles have, and cars in saved garages with them. Add new ones at the end, and expect that.
   - `__pm.bodies = false` gives every vehicle the first body, for comparing.
+- The four aircraft (v24.9) are in `dev-tools/aircraft.mjs`, on `airframe.mjs`: `Hull` (a fuselage that answers what `fittings.mjs` asks of a shell), `surface` (a wing or fin with an aerofoil section), `turned` and `blades`. The game draws them with `drawAircraft`, apart from the road vehicles: no profile, cabin or door.
+  - Nodes `prop`, `rotor_main` and `rotor_tail` turn about their own origins (`gltf.js` keeps those); `gear` and the wheels are left out above 2.5 m, but not the light aircraft's. A wheel's radius is its origin's height.
+  - Lamps are materials (`lamp_red` … `lamp_drive`), each with its own kind; `accent` is a second colour from the game (`AIR_ACCENT`).
+  - A stripe on a hull needs its edges in `lines` (`edges`), or it comes out in teeth. A cabin needs its `lining`, or the paint shows inside.
+  - The pilot's seat is in `AIR_SEAT` (`game.js`); `aircraft.test.mjs` checks the roof over it.
 - The pickup has an open bed in `liner` and every vehicle shaped mirrors (v21.11).
 - Seats follow the models' roofs, not the profile's: `seat` in a profile (`vehicle-shapes.js`) lowers them or reclines them (v21.12), and `cars.test.mjs` checks every model's roof against the headrests and the tallest driver's head. A model change that lowers a roof must pass it.
 - Untextured and textured model parts are drawn with two programs (`MDP`, `MDT`): one shared program cost 15 ms a frame on an Intel HD 4600 (v21.11). Keep the untextured one free of the texture branch.

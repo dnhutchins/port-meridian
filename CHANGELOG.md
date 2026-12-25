@@ -1,5 +1,25 @@
 # Changelog
 
+## v24.9 — Wings
+
+- **New models for all four aircraft,** built the way the road vehicles were (`docs/AIRCRAFT-DESIGN.md`). Original designs, each in the manner of the mid 1990s:
+  - The Meridian Skyhopper is a four-seat, low-wing light aircraft: a cowled nose with a three-blade propeller, wheels in spats, flaps and ailerons, a cabin with seats and a panel.
+  - The Meridian Swift is a light business jet: a wrapped windscreen, oval windows, an airstair door, a swept wing with winglets, two fan engines on the tail, a T-tail. The black Shadow has the same body with gold trim.
+  - The Meridian Kestrel is a five-seat turbine helicopter: a big glazed nose, three blades on a real hub, a fan in a shroud on the tail, skids on bent tubes. The police fly it too.
+  - The Meridian Interceptor is a stealth demonstrator with the warp drive on it: a chined body, a gold canopy, canted fins, two nacelles, and a ring with coils.
+- **You can see who's flying,** in the light aircraft and the helicopter: you, or the police pilot.
+- **Three levels of detail each:** 21,100 to 27,400 triangles near, 6,300 to 9,400 from 20 metres, 1,300 to 1,800 from 70.
+- The propeller, rotors and wheels turn, the jets' and the Interceptor's gear goes up, and the navigation lamps, strobes, red beacons and landing lamps work at night. The light aircraft's wheels now stay in sight in flight: its gear is fixed.
+- The old drawing stays as the fallback if a file doesn't load.
+- `dev-tools/airframe.mjs` has the hull, the wing and the turned parts; `dev-tools/aircraft-shots.mjs` photographs all four.
+- Sizes, speeds and handling are what they were. Generator 42 is unchanged.
+- **Checked before it was moved onto v24.8** (as built on v24.6):
+  - Each photographed on a runway from the front, side, rear, above and below, close up, at night, in flight, and at the middle and far levels, with the black Shadow too. You were put aboard each one, on the ground, in the air and at night; the police helicopter with its word, pilot and searchlight.
+  - All client tests, all 312 engine, kit, story and cartridge tests, lint, the build and the browser smoke test passed. 111 camera shots of the Blackout and free roam matched v24.6 to within about 0.1%.
+- **Checked on v24.8:** lint, the build, and the tests of the aircraft, the cabins, the doors and the versions. The road vehicles' files are v24.8's, byte for byte.
+- **Not checked on v24.8:** the full client run after its last fix, the engine tests, the smoke test, the camera shots, and the aircraft by eye.
+- **Not checked at all:** the frame time on any graphics card, a real phone, the Docker images, and how flying feels with the new models.
+
 ## v24.8 — Variety
 
 - **Two or three bodies for every road vehicle,** where there was one:

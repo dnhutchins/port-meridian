@@ -19,7 +19,7 @@ let errors = 0; page.on('pageerror', e => { errors++; console.log('PAGEERROR', e
 await page.goto(`http://localhost:${port}/#seed=harbor-falcon-42`);
 await page.waitForFunction(() => window.__pm && document.getElementById('startButton'), null, { timeout: 120000 });
 await page.click('#startButton'); await page.waitForTimeout(1500);
-await page.waitForFunction(n => __pm.modelInfo.loaded.length >= n, Object.values(BODIES).flat().length, { timeout: 60000 });   // (the other bodies come after the first ones)
+await page.waitForFunction(n => __pm.modelInfo.loaded.length >= n, Object.values(BODIES).flat().length + 4, { timeout: 60000 });   // (the other bodies come after the first ones; and the four aircraft, which have aircraft-shots.mjs)
 await page.addStyleTag({ content: '.ui>*:not(.overlay){display:none!important}.overlay{display:none!important}' });
 const settle = async (n = 6) => { for (let i = 0; i < n; i++) { await page.evaluate(() => __pm.step(1 / 30)); await page.waitForTimeout(60); } };
 await page.evaluate(() => { __pm.sim.clock = 13 * 60; }); await settle(20);
@@ -30,7 +30,7 @@ const look = (v, ang, dist, h, pitch) => page.evaluate(({ v, ang, dist, h, pitch
   __pm.cam(x, y, undefined, 0, 0); __pm.step(0.0001); const gz = __pm.camera.z - 40;
   __pm.cam(x, y, gz + h, Math.atan2(v.y - y, v.x - x), pitch);
 }, { v, ang, dist, h, pitch });
-for (const name of info.loaded.filter(n => !only || only.split(',').includes(n))) {
+for (const name of info.loaded.filter(n => BODIES[n.split('-')[0]] && (!only || only.split(',').includes(n)))) {
   const type = name.split('-')[0];
   // the nearest of the type; with none near the start, a parked car stands in (its type changed in this page only,
   // and changed back before the timing)

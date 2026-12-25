@@ -25,7 +25,7 @@ test('the parked-car test measures the models as they are', () => {
   const SIZE = Function(`return ${shared.match(/const SIZE = (\{[^}]+\})/)[1]}`)();
   const dir = new URL('../public/models/', import.meta.url);
   // (v21.28) the vehicles' files, as index.json lists them (people.json lists the people's)
-  const vehicleFiles = Object.values(JSON.parse(readFileSync(new URL('index.json', dir), 'utf8')).vehicles).map(e => e.file);
+  const vehicleFiles = Object.values(JSON.parse(readFileSync(new URL('index.json', dir), 'utf8')).vehicles).filter(e => e.cabin).map(e => e.file);   // (the road ones: aircraft don't park at doors)
   for (const f of readdirSync(dir).filter(f => vehicleFiles.includes(f))) {
     const b = readFileSync(new URL(f, dir)), [x0, y0, , x1, y1] = readModel(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)).box, len = x1 - x0, wid = y1 - y0;
     const type = f.replace('.glb', ''), [L, W] = SIZE[type];

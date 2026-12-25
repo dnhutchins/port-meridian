@@ -4,7 +4,7 @@
 //   { verts: ArrayBuffer (MODEL_STRIDE bytes a vertex: position 3f · normal 4i8 · colour 4u8 · texture coordinates 2 half floats),
 //     idx: Uint16Array | Uint32Array, parts: [{ name, origin: [x, y, z], prims: [{ material, kind, texture, first, count, alpha, emissive }] }],
 //     box: [x0, y0, z0, x1, y1, z1], triangles, notes: [...] }
-// A node whose name starts with "wheel" or "door" keeps its own origin (the game turns it there); every other node
+// A node whose name starts with "wheel", "door", "prop" or "rotor" keeps its own origin (the game turns it there); every other node
 // is baked into the model's frame. What a primitive is for comes from its material's name (KINDS), else from
 // its values: see-through is glass, fully metallic is metal.
 // Read (v24.3): positions and normals as whole numbers (KHR_mesh_quantization), sized by their node's scale.
@@ -15,7 +15,8 @@
 // used), animation. Refused: files that require an extension (compressed geometry and the like), skins,
 // morph targets, sparse accessors.
 export const MODEL_STRIDE = 24;
-export const KINDS = { paint: 'paint', shade: 'paint', hub: 'hub', glass: 'glass', lamp_head: 'lamp_head', lamp_tail: 'lamp_tail', sign: 'sign', chrome: 'metal', cloth: 'cloth', gauge: 'gauge', gauge_red: 'gauge', beacon_l: 'beacon', beacon_r: 'beacon' };   // (beacon: the tow truck's light bar, two halves)
+export const KINDS = { paint: 'paint', shade: 'paint', hub: 'hub', glass: 'glass', lamp_head: 'lamp_head', lamp_tail: 'lamp_tail', sign: 'sign', chrome: 'metal', cloth: 'cloth', gauge: 'gauge', gauge_red: 'gauge', beacon_l: 'beacon', beacon_r: 'beacon',
+  accent: 'accent', lamp_red: 'nav', lamp_green: 'nav', lamp_strobe: 'strobe', lamp_beacon: 'flash', lamp_landing: 'landing', lamp_glow: 'glow', lamp_drive: 'drive' };   // (beacon: the tow truck's light bar, two halves; from accent on, v24.9: the aircraft's)
 // a float as IEEE half (the texture coordinates: ±65504, 11 bits of precision)
 const f32b = new Float32Array(1), u32b = new Uint32Array(f32b.buffer);
 export function toHalf(v) {
@@ -99,7 +100,7 @@ export function readModel(buffer, { scale = 1 } = {}) {
     const node = json.nodes?.[ni]; if (!node) fail('node ' + ni + ' is missing');
     const M = mul(parent, local(node));
     if (node.mesh !== undefined) {
-      const mesh = json.meshes?.[node.mesh] || fail('mesh ' + node.mesh + ' is missing'), own = /^(wheel|door)/i.test(node.name || '');
+      const mesh = json.meshes?.[node.mesh] || fail('mesh ' + node.mesh + ' is missing'), own = /^(wheel|door|prop|rotor)/i.test(node.name || '');
       const o = own ? [M[12], M[13], M[14]] : [0, 0, 0], og = toGame(o[0], o[1], o[2]), part = { name: node.name || mesh.name || 'part' + parts.length, origin: own ? og : [0, 0, 0], prims: [] };
       for (const pr of mesh.primitives || []) {
         if (pr.mode !== undefined && pr.mode !== 4) fail('only triangle lists are read');
@@ -125,7 +126,7 @@ export function readModel(buffer, { scale = 1 } = {}) {
         if (texture && !UV) { notes.push(`material ${name || pr.material} names ${texture} but has no TEXCOORD_0: drawn untextured`); texture = null; }
         const alpha = mat.alphaMode === 'BLEND' ? bc[3] ?? 1 : 1;
         const kind = KINDS[name] || (alpha < .999 ? 'glass' : (pbr.metallicFactor ?? 1) > .9 && pbr.baseColorTexture === undefined && name ? 'metal' : 'plain');
-        const tinted = kind === 'paint' || kind === 'hub';   // these take a colour from the game; the file's is only a shade
+        const tinted = kind === 'paint' || kind === 'hub' || kind === 'accent';   // these take a colour from the game; the file's is only a shade
         for (let k = 0; k < n; k++) {
           const x = P.data[k * 3], y = P.data[k * 3 + 1], z = P.data[k * 3 + 2];
           const w = [M[0] * x + M[4] * y + M[8] * z + M[12] - o[0], M[1] * x + M[5] * y + M[9] * z + M[13] - o[1], M[2] * x + M[6] * y + M[10] * z + M[14] - o[2]], g = toGame(w[0], w[1], w[2]);
