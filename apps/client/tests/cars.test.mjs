@@ -2,18 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as W from '../../../packages/engine/src/world.js';
-import { PROFILES, doorSpan } from '../src/vehicle-shapes.js';   // (v21.8: the profiles moved out of game.js, shared with the model generator)
+import { PROFILES, BODIES, cabinSpots } from '../src/vehicle-shapes.js';   // (v21.8: the profiles moved out of game.js, shared with the model generator)
 import { readModel, MODEL_STRIDE } from '../src/gltf.js';
 
 // v18: road vehicles have a cabin you can see into, a driver's door that swings open, and the
 // people in them sit in the seat. The geometry comes from each vehicle's side profile.
 const game = readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
 const block = (start, end) => { const a = game.indexOf(start); assert.ok(a >= 0, start); return game.slice(a, game.indexOf(end, a)); };
+const NAMES = Object.entries(BODIES).flatMap(([t, B]) => B.map((b, i) => i ? t + '-' + b.id : t));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const src = [block('const CAB_INT=', '// pieces of [x0,x1]'), block('const ease=', 'function boardAnim('), block('function doorAngleOf(', '// the figure partway')].join('\n');
-const mk = new Function('TYPES', 'isAir', 'clamp', 'BOARD', 'nowS', 'PROFILES', 'doorSpan', `${src}\nreturn { cabinOf, doorAngleOf };`);
+const mk = new Function('TYPES', 'isAir', 'clamp', 'BOARD', 'nowS', 'PROFILES', 'cabinSpots', `${src}\nreturn { cabinOf, doorAngleOf };`);
 let clock = 0;
-const BOARD = new Map(), { cabinOf, doorAngleOf } = mk(W.TYPES, t => W.AIR.has(t), clamp, BOARD, () => clock, PROFILES, doorSpan);
+const BOARD = new Map(), { cabinOf, doorAngleOf } = mk(W.TYPES, t => W.AIR.has(t), clamp, BOARD, () => clock, PROFILES, cabinSpots);
 const FIG = { hip: 9.4 * .86 * 1.02, head: (19.56 - 9.4) * .86 * 1.05 };   // the figure: hip height, and hip to the top of the head (largest build)
 
 test('cabins: every road vehicle seats its driver inside the body, head under the roof, hands at the wheel', () => {
@@ -39,8 +40,8 @@ test('cabins: every road vehicle seats its driver inside the body, head under th
 // headrest, as the game places them (cabinOf, a reclined seat tilting both back).
 test('cabins: the model roof clears the headrests and the tallest driver\'s head', () => {
   const dir = new URL('../public/models/', import.meta.url);
-  for (const type of ['compact', 'sport', 'pickup', 'van', 'truck', 'bus', 'tow']) {
-    const c = cabinOf(type), b = readFileSync(new URL(type + '.glb', dir)), m = readModel(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
+  for (const name of NAMES) { const type = name.split('-')[0];   // (v24.8: every body of every type)
+    const c = cabinOf(type), b = readFileSync(new URL(name + '.glb', dir)), m = readModel(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
     const f = new Float32Array(m.verts), K = MODEL_STRIDE / 4, tris = [];
     for (const p of m.parts) if (!p.name.startsWith('wheel')) for (const q of p.prims) for (let t = q.first; t < q.first + q.count; t += 3) tris.push([0, 1, 2].map(k => [0, 1, 2].map(j => f[m.idx[t + k] * K + j] + p.origin[j])));
     // the lowest surface above z0 straight over (x, y)
@@ -53,13 +54,13 @@ test('cabins: the model roof clears the headrests and the tallest driver\'s head
     const sc = 1.05, VS = .86, lean = -1.3, hx = .15, hz = 18.24, fx = hx + lean * (hz - 9) / 9, d = hz - 9;
     const gx = fx * cr - d * sr, gz = 9 + fx * sr + d * cr, cx = c.hipX + gx * VS * sc, top = c.hipZ - 9.4 * VS * sc + gz * VS * sc + 1.44 * sc;
     const overHead = lowest([cx - 1.28 * sc, cx, cx + 1.28 * sc], [c.drvY - 1.1 * sc, c.drvY, c.drvY + 1.1 * sc], up);
-    assert.ok(overHead - top >= .1, `${type}: the roof clears the tallest driver's head (${(overHead - top).toFixed(2)})`);
+    assert.ok(overHead - top >= .1, `${name}: the roof clears the tallest driver's head (${(overHead - top).toFixed(2)})`);
     // the headrests: 1.3 thick, 0.55 of the seat's width, their top 10.4 above the seat (tilted back with a recline)
     const w = (c.L < 70 ? 5.2 : 5.6) * .55, seats = c.L < 70 ? [c.drvY, -c.drvY] : [c.drvY];
     const corners = r ? [-.65, .65].map(s => [c.hipX - 3.1 + s * cr - 9.8 * sr, c.seatZ + .6 + s * sr + 9.8 * cr]) : [[c.hipX - 3.85, c.seatZ + 10.4], [c.hipX - 2.55, c.seatZ + 10.4]];
     for (const y of seats) for (const [x, z] of corners) {
       const over = lowest([x], [y - w / 2, y, y + w / 2], up);
-      assert.ok(over - z >= .1, `${type}: the roof clears the headrest (${(over - z).toFixed(2)})`);
+      assert.ok(over - z >= .1, `${name}: the roof clears the headrest (${(over - z).toFixed(2)})`);
     }
   }
 });
@@ -68,14 +69,14 @@ test('cabins: the model roof clears the headrests and the tallest driver\'s head
 // to its front end; the new face leans back, and it stood out of it as a dark slab.
 test('cabins: the dash stays behind the model\'s face', () => {
   const dir = new URL('../public/models/', import.meta.url);
-  for (const type of ['compact', 'sport', 'pickup', 'van', 'truck', 'bus', 'tow']) {
-    const c = cabinOf(type), b = readFileSync(new URL(type + '.glb', dir)), m = readModel(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)), f = new Float32Array(m.verts), K = MODEL_STRIDE / 4;
+  for (const name of NAMES) { const type = name.split('-')[0];   // (v24.8: every body of every type)
+    const c = cabinOf(type), b = readFileSync(new URL(name + '.glb', dir)), m = readModel(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)), f = new Float32Array(m.verts), K = MODEL_STRIDE / 4;
     // the foremost thing over the middle of the vehicle, at the dash's top
     const z = c.belt + .5; let face = -Infinity;
     for (const p of m.parts) if (p.name === 'body') for (const q of p.prims) for (let t = q.first; t < q.first + q.count; t += 3) {
       const V = [0, 1, 2].map(k => [0, 1, 2].map(j => f[m.idx[t + k] * K + j] + p.origin[j]));
       for (let i = 0; i < 3; i++) { const A = V[i], B = V[(i + 1) % 3]; if ((A[2] - z) * (B[2] - z) > 0 || A[2] === B[2]) continue; const u = (z - A[2]) / (B[2] - A[2]); if (Math.abs(A[1] + (B[1] - A[1]) * u) < 4) face = Math.max(face, A[0] + (B[0] - A[0]) * u); } }
-    assert.ok(c.dash + 2.5 < face, `${type}: the dash ends at ${(c.dash + 2.5).toFixed(1)}, the face is at ${face.toFixed(1)}`);
+    assert.ok(c.dash + 2.5 < face, `${name}: the dash ends at ${(c.dash + 2.5).toFixed(1)}, the face is at ${face.toFixed(1)}`);
   }
 });
 

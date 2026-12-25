@@ -26,7 +26,7 @@ test('third-person camera boom and first-person toggle are preserved', () => {
   assert.match(pose, /desiredX=focus\.x-fx\*distance/); assert.match(pose, /cameraBuildingAt\(x,y,rayZ\)/);
   assert.match(fn('setCameraMode'), /cameraMode==='third'\?'first':'third'/);
   assert.match(source, /case 'KeyV': setCameraMode\(\)/);
-  assert.match(fn('drawObjects'), /cameraMode === 'first' && v === currentVehicle/);
+  assert.match(fn('drawObjects'), /cameraMode === 'first' && \(v === currentVehicle \|\| v === tt\) && !inCab\(v\)\) continue/);   // (v24.7: drawn round you once its cabin is in)
 });
 test('GPU renderer is the only renderer', () => {
   assert.match(fn('worldPolyT'), /GLR\.tri\(/);

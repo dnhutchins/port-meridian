@@ -26,7 +26,7 @@ import { createGLBackend } from './gl-renderer.js';
 import { packMesh, uvShift, propSteps, stepRuns, MESH_OBJ_STRIDE, REC_SLOTS, OBJ_NEAR, OBJ_FAR, OBJ_DAY, OBJ_NIGHT, OBJ_HOUSE, OBJ_PART, OBJ_SMALL, OBJ_DEEP, DEEP_R } from './mesh.js';
 import { createGroundChunks, CHUNK } from './ground-chunks.js';
 import { buildMaterials, windowLine } from './textures.js';
-import { HEADLAMPS, PROFILES, doorSpan } from './vehicle-shapes.js';
+import { BODIES, HEADLAMPS, PROFILES, bodyIndex, cabinSpots } from './vehicle-shapes.js';
 import { BTN, PLAY, deadZone, padDrive, padEdges, padNav, padText } from './gamepad.js';
 import { readModel, readPerson } from './gltf.js';
 import { pedPose, heroPose, VS, WS, BONES, SLOTS, restJoints, boneJoints, boneMatrices } from './people.js';
@@ -2621,21 +2621,7 @@ const CAB_INT='#34373a',CAB_SEAT=['#3b3633','#2d3135','#5a4636','#45403a','#3a3f
 const CAB={},GLASS_T=[62,84,98,.68],GLASS_LIT_T=[250,226,170,.82];
 function cabinOf(type){
   if(CAB[type]!==undefined)return CAB[type];
-  const P=PROFILES[type],sp=TYPES[type];if(!P||!sp||isAir(type)){CAB[type]=null;return null;}
-  const L=sp.length,W=sp.width,belt=P.belt,bot=P.bottom??2,pts=P.pts;
-  // the cabin runs from the foot of the back glass to the foot of the windscreen: every segment that rises above the belt
-  let cx0=Infinity,cx1=-Infinity,roof=0;for(let i=0;i<pts.length-1;i++){if(Math.max(pts[i][1],pts[i+1][1])>belt+.01){cx0=Math.min(cx0,pts[i][0]*L);cx1=Math.max(cx1,pts[i+1][0]*L);}}for(const[,z]of pts)roof=Math.max(roof,z);if(P.front)cx1=P.front*L;   // (v24.5: a flat face leans back, and its dash stays behind it)
-  const zAt=x=>{for(let i=0;i<pts.length-1;i++){const x0=pts[i][0]*L,x1=pts[i+1][0]*L;if(x>=x0&&x<=x1)return pts[i][1]+(pts[i+1][1]-pts[i][1])*(x-x0)/((x1-x0)||1);}return x<pts[0][0]*L?pts[0][1]:pts[pts.length-1][1];};
-  // the driver's door: between the front wheel arch and the B-pillar (a coupe's runs further back); a cab's under its glass
-  const[d0,d1]=doorSpan(type,P,L,cx0);   // (shared with the model generator: vehicle-shapes.js)
-  // (headroom for the tallest build; v21.12: lower, or reclined, where the model's rounded roof is lower: P.seat)
-  const S=P.seat||{},cushion=S.cushion??1.4,recline=S.recline||0,seatZ=clamp(roof-10.6-(S.drop||0),bot+cushion,belt-2),floor=Math.max(bot+.2,Math.min(bot+1.4,seatZ-2.2));
-  const hipX=type==='bus'?L*.4:type==='truck'||type==='tow'?d0+(d1-d0)*.42:d0+(d1-d0)*.38;
-  const drvY=type==='bus'?-W*.3:-W*.23,hipZ=seatZ+1.1;
-  const shin=clamp(Math.acos(clamp(((hipZ-floor)/.877-1.2)/4.3,0,1)),.3,1.45);   // shins steeper where the seat is higher
-  return CAB[type]={L,W,belt,bot,roof,cx0,cx1,zAt,d0,d1,door:type!=='bus',seatZ,floor,hipX,hipZ,drvY,shin,cushion,recline,
-    wheelX:hipX+4.7-recline*4,wheelZ:hipZ+3.1-recline,rear:type==='compact'||type==='sport'?{x:hipX-(type==='sport'?7.5:9.5)}:null,
-    dash:cx1-(type==='van'||type==='bus'?3:4.5)};
+  const P=PROFILES[type],sp=TYPES[type];return CAB[type]=!P||!sp||isAir(type)?null:cabinSpots(type,P,sp.length,sp.width);   // (v24.7: shared with the model generator, vehicle-shapes.js)
 }
 // pieces of [x0,x1] outside [e0,e1]
 const xMinus=(x0,x1,e0,e1)=>e1<=x0||e0>=x1?[[x0,x1]]:[...(e0>x0?[[x0,e0]]:[]),...(e1<x1?[[e1,x1]]:[])];
@@ -2990,27 +2976,40 @@ const MODELS={},MODEL_NOTES=[];let modelsOn=true,doorHold=0,farModels=true,midMo
 const MODEL_MAT={paint:2,hub:4,metal:4,glass:1};
 // (v21.10) a primitive that names one of the game's materials (index: textures.js) samples it; an unknown name is noted
 function modelTextures(type,data){for(const pt of data.parts)for(const pr of pt.draws){pr.tex=pr.texture?T[pr.texture]||null:null;if(pr.texture&&!pr.tex)MODEL_NOTES.push(type+': no material '+pr.texture+', drawn untextured');}return data;}
+// (v24.8) a type's other bodies (index.json: bodies) are models of their own, MODELS['compact-hatch'], fetched once every type
+// has its first. A file two of them name (an interior they share) is read once.
 function loadModels(){
+  const files=new Map(),get=(type,name,file,scale)=>{   // a file's model, ready to draw
+    if(!files.has(file))files.set(file,fetch('/models/'+file).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.arrayBuffer();}).then(buf=>{const data=modelTextures(name,readModel(buf,{scale}));return{data,gpu:GLR&&!gfxLost?GLR.modelCreate(data):null};}));
+    return files.get(file);
+  };
+  const load=(type,name,e,first)=>{
+    const sp=TYPES[type],was=modelResets,scale=e.length?sp.length/(e.length*10):1;
+    return get(type,name,e.file,scale).then(({data,gpu})=>{
+      for(const n of data.notes)MODEL_NOTES.push(name+': '+n);
+      const M={data,open:!!e.open,cabin:e.cabin||null,gpu,mid:null,far:null,inside:null,insideFar:null};if(first)MODELS[name]=M;
+      // (v21.9) the same body at lower detail for distant vehicles, and (v24.3) between the two where the index
+      // names one; without them the full model is drawn at every distance
+      // (v24.7) and what is inside it: the furnished cabin, and a plain one for those further off
+      const lesser=(level,from,file=e[level]&&e[level].file)=>!file?null:get(type,name,file,scale).then(m=>{M[level]={...m,from:(+e[level]?.from||from)*10};
+      }).catch(err=>{MODEL_NOTES.push(name+' ('+level+'): '+err.message);console.warn('[models] '+name+' '+level+' model not loaded: '+err.message);});
+      return Promise.all([lesser('far',40),lesser('mid',12),lesser('inside',0),lesser('insideFar',+e.inside?.farFrom||14,e.inside?.far)]).then(()=>{MODELS[name]=M;if(GLR&&!gfxLost&&modelResets!==was)modelsGPU();});   // (another body only whole: the first stands in until then)
+    }).catch(err=>{MODEL_NOTES.push(name+': '+err.message);console.warn('[models] '+name+' not loaded: '+err.message);});
+  };
   return fetch('/models/index.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(ix=>{
     if(!ix||!ix.vehicles)return;
-    return Promise.all(Object.entries(ix.vehicles).map(([type,e])=>{
-      const sp=TYPES[type];if(!sp||!e||!e.file)return null;
-      return fetch('/models/'+e.file).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.arrayBuffer();}).then(buf=>{
-        const data=modelTextures(type,readModel(buf,{scale:e.length?sp.length/(e.length*10):1}));
-        for(const n of data.notes)MODEL_NOTES.push(type+': '+n);
-        MODELS[type]={data,cabin:e.cabin||null,gpu:GLR&&!gfxLost?GLR.modelCreate(data):null,mid:null,far:null};
-        // (v21.9) the same body at lower detail for distant vehicles, and (v24.3) between the two where the index
-        // names one; without them the full model is drawn at every distance
-        const lesser=(level,from)=>!(e[level]&&e[level].file)?null:fetch('/models/'+e[level].file).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.arrayBuffer();}).then(fb=>{
-          const fd=modelTextures(type,readModel(fb,{scale:e.length?sp.length/(e.length*10):1}));
-          MODELS[type][level]={data:fd,from:(+e[level].from||from)*10,gpu:GLR&&!gfxLost?GLR.modelCreate(fd):null};
-        }).catch(err=>{MODEL_NOTES.push(type+' ('+level+'): '+err.message);console.warn('[models] '+type+' '+level+' model not loaded: '+err.message);});
-        return Promise.all([lesser('far',40),lesser('mid',12)]);
-      }).catch(err=>{MODEL_NOTES.push(type+': '+err.message);console.warn('[models] '+type+' not loaded: '+err.message);});
-    }));
+    const all=Object.entries(ix.vehicles).filter(([type,e])=>TYPES[type]&&e&&e.file);
+    return Promise.all(all.map(([type,e])=>load(type,type,e,true))).then(()=>Promise.all(all.flatMap(([type,e])=>(e.bodies||[]).map(b=>load(type,type+'-'+b.body,{...b,length:e.length,cabin:e.cabin},false)))));
   }).catch(err=>console.warn('[models] no index: '+err.message));
 }
-function modelsGPU(){for(const t in MODELS){const M=MODELS[t];M.gpu=GLR.modelCreate(M.data);if(M.mid)M.mid.gpu=GLR.modelCreate(M.mid.data);if(M.far)M.far.gpu=GLR.modelCreate(M.far.data);}}   // (after a graphics reset)
+let modelResets=0;
+function modelsGPU(){modelResets++;const done=new Map(),up=m=>{if(!done.has(m.data))done.set(m.data,GLR.modelCreate(m.data));m.gpu=done.get(m.data);};for(const t in MODELS){const M=MODELS[t];up(M);for(const k of['mid','far','inside','insideFar'])if(M[k])up(M[k]);}}   // (after a graphics reset)
+// the model of the body a vehicle has: one with a cartridge's light bar or word on it, or whose own isn't in yet, has its type's first
+let bodiesOn=true;   // __pm.bodies
+function modelOf(v){
+  if(!modelsOn)return null;const M=MODELS[v.type],B=BODIES[v.type];if(!M||!B||!bodiesOn||v.mark||v.bar)return M||null;
+  const i=bodyIndex(v.type,W.bodyNumber(v)),E=i?MODELS[v.type+'-'+B[i].id]:M;return E&&E.gpu?E:M;
+}
 // ---- (v21.28) people from model files ------------------------------------------------------------
 // public/models/people.json names each body's file and far file (dev-tools/make-people.mjs writes them). A person
 // is posed by people.js from the same formulas as the built-in drawing (drawPed, drawHero), which stays as the
@@ -3081,6 +3080,27 @@ function drawPersonModel(p,lod){
 }
 function drawPerson(p,lod){if(!drawPersonModel(p,lod))drawPed(p,lod);}
 const wheelTurn=new WeakMap();   // vehicle → {x, y, a}: how far its wheels have rolled
+// (v24.7) The inside, from its own file (dev-tools/cabin.mjs): the cabin, the driver's door's panel, which swings with the door,
+// and the steering wheel, which turns about its column. The cloth takes one of a few colours; the gauges glow with the lamps on.
+let cabinModels=true;   // __pm.cabinModels
+const CLOTH=['#83786d','#6d7883','#a58b6c','#8d857a','#5b6d8a','#8c5a52'],COL_A=[.9242,0,-.3817],DIAL_A=[-.9766,0,.2149];
+const cabinIn=v=>{const M=cabinModels?modelOf(v):null;return!!(M&&M.gpu&&M.inside&&M.inside.gpu);};
+// the vehicle's axes turned by t about a line in it (right-handed)
+function turnedAxes({f,r,u},[a,b,e],t){
+  const c=Math.cos(t),s=Math.sin(t),k=1-c,turn=(x,y,z)=>{const d=(a*x+b*y+e*z)*k,q0=x*c+(b*z-e*y)*s+a*d,q1=y*c+(e*x-a*z)*s+b*d,q2=z*c+(a*y-b*x)*s+e*d;return[0,1,2].map(i=>f[i]*q0+r[i]*q1+u[i]*q2);};
+  return[...turn(1,0,0),...turn(0,1,0),...turn(0,0,1)];
+}
+function drawCabinModel(v,F,night,M,door){
+  // the needles: speed, and revs that climb and drop through five gears
+  const own=inCab(v)?1:0,on=v===currentVehicle||npcDriven(v),go=clamp(Math.abs(v.speed||0)/(TYPES[v.type].max*1.12),0,1),g5=go*4.4,revs=on?go<.02?.13:.3+.42*(g5-Math.floor(g5))+.1*go:0;
+  const{f,r,u}=F,ax=[...f,...r,...u],lit=night&&lampsOn(v),cl=rgbaColor(CLOTH[(v.id>>>0)%CLOTH.length]),dc=Math.cos(door),ds=Math.sin(door);
+  const dax=door?[f[0]*dc+r[0]*ds,f[1]*dc+r[1]*ds,f[2]*dc+r[2]*ds,r[0]*dc-f[0]*ds,r[1]*dc-f[1]*ds,r[2]*dc-f[2]*ds,u[0],u[1],u[2]]:ax;
+  for(const part of M.data.parts){
+    const n=part.name,pax=n==='door_card'?dax:n==='wheel_steering'?turnedAxes(F,COL_A,-clamp(v.steer||0,-1,1)*1.7):n==='wheel_speed'?turnedAxes(F,DIAL_A,4.2*go-2.1):n==='wheel_revs'?turnedAxes(F,DIAL_A,4.2*revs-2.1):ax;
+    const o=part.origin,q=F.at(o[0],o[1],o[2]),at=[q.x,q.y,q.z];
+    for(const pr of part.draws){let R=1,G=1,B=1,emit=0;if(pr.kind==='cloth'){R=cl[0]/255;G=cl[1]/255;B=cl[2]/255;}else if(pr.kind==='gauge'&&lit)emit=.85;GLR.model(M.gpu,pr.first,pr.count,at,pax,R,G,B,emit,MODEL_MAT[pr.kind]||0,1,pr.tex,own);}
+  }
+}
 function drawVehicleModel(v,F,night,M,see,door=0){
   const P=PROFILES[v.type],body=rgbaColor(dentCol(v)),hub=curHub,lit=night&&lampsOn(v),{f,r,u}=F,ax=[f[0],f[1],f[2],r[0],r[1],r[2],u[0],u[1],u[2]];
   let w=wheelTurn.get(v);if(!w)wheelTurn.set(v,w={x:v.x,y:v.y,a:(v.id%7)*.9});
@@ -3090,6 +3110,7 @@ function drawVehicleModel(v,F,night,M,see,door=0){
   const sd=(v.steer||0)*.5,sc=Math.cos(sd),ss=Math.sin(sd),fs=[f[0]*sc+r[0]*ss,f[1]*sc+r[1]*ss,f[2]*sc+r[2]*ss],rs=[r[0]*sc-f[0]*ss,r[1]*sc-f[1]*ss,r[2]*sc-f[2]*ss];
   const sax=[fs[0]*c-u[0]*s,fs[1]*c-u[1]*s,fs[2]*c-u[2]*s,rs[0],rs[1],rs[2],u[0]*c+fs[0]*s,u[1]*c+fs[1]*s,u[2]*c+fs[2]*s],front='wheel_'+((P?P.axles.length:2)-1)+'_';
   const dc=Math.cos(door),ds=Math.sin(door),dax=door?[f[0]*dc+r[0]*ds,f[1]*dc+r[1]*ds,f[2]*dc+r[2]*ds,r[0]*dc-f[0]*ds,r[1]*dc-f[1]*ds,r[2]*dc-f[2]*ds,u[0],u[1],u[2]]:ax;
+  const clear=inCab(v);   // (from the seat the glass isn't drawn: it is tinted for being looked into)
   for(const part of M.data.parts){
     const wheel=part.name.startsWith('wheel'),o=part.origin,q=F.at(o[0],o[1],o[2]),at=[q.x,q.y,q.z],pax=wheel?(part.name.startsWith(front)?sax:wax):part.name==='door_driver'?dax:ax;
     for(const pr of part.draws){
@@ -3104,11 +3125,12 @@ function drawVehicleModel(v,F,night,M,see,door=0){
         if(v.service||night)emit=1; if(on){R=2.09;G=2.12;B=1.94;}                // '#7a5410' lens → '#ffb21f'
       }
       let alpha=1;
+      if(pr.kind==='glass'&&clear)continue;
       if(pr.kind==='glass'){   // as the built-in drawing: lit from inside on a bus at night, see-through when the cabin is drawn behind it
         if(night&&P&&P.litGlass){emit=200/255;R=6.94;G=3.77;B=2.36;if(see)alpha=.82;}
         else if(see){R=1.72;G=1.4;B=1.36;alpha=.68;}
       }
-      GLR.model(M.gpu,pr.first,pr.count,at,pax,R,G,B,emit,MODEL_MAT[pr.kind]||0,alpha,pr.tex);
+      GLR.model(M.gpu,pr.first,pr.count,at,pax,R,G,B,emit,MODEL_MAT[pr.kind]||0,alpha,pr.tex,clear?1:0);
     }
   }
 }
@@ -3142,16 +3164,18 @@ function drawVehicleBody(v,night,c,near){
   const sp=TYPES[v.type],L=sp.length,W=sp.width,fresh=v.z!==undefined||isAir(v.type),base=fresh?vehBaseRaw(v):groundZ(v.x,v.y);
   const F=vehicleFrame(fresh?v:{x:v.x,y:v.y,a:v.a},base);curHub=HUBS[v.wheel|0]||HUBS[0];
   if(!near){drawVehicleSimple(v,F,L,W,night);return;}
-  const MD=modelsOn?MODELS[v.type]:null;
+  const MD=modelOf(v);
   if(MD&&MD.gpu){   // (v21.8) a loaded model; the built-in cabin and driver are still drawn inside it up close
-    const P=PROFILES[v.type],cab0=cabinOf(v.type),reach=v.dormant&&!v.occupied&&v!==currentVehicle?320:600,close=!!cab0&&(v.x-c.x)**2+(v.y-c.y)**2<reach*reach;
+    const P=PROFILES[v.type],cab0=cabinOf(v.type),reach=v.dormant&&!v.occupied&&v!==currentVehicle&&!MD.open?320:600,close=!!cab0&&(v.x-c.x)**2+(v.y-c.y)**2<reach*reach;
     // beyond its file's distance, and never while the cabin is drawn inside it, the far model (index.json: far)
     const FM=MD.far,useFar=farModels&&!close&&FM&&FM.gpu&&(v.x-c.x)**2+(v.y-c.y)**2>FM.from*FM.from;
     // (v24.3) the middle model has the door and the see-through glass, so it may stand round the cabin; the vehicle
     // you drive keeps the full one, so it can't change as the camera swings
     const MM=MD.mid,useMid=midModels&&!useFar&&v!==currentVehicle&&MM&&MM.gpu&&(v.x-c.x)**2+(v.y-c.y)**2>MM.from*MM.from;
     drawVehicleModel(v,F,night,useFar?FM:useMid?MM:MD,close,close&&cab0.door?(doorHold||doorAngleOf(v)):0);
-    if(close){   // the cabin's trim is drawn in to fit a model whose body narrows (index.json: cabin)
+    const I=close&&cabinIn(v)?((v.x-c.x)**2+(v.y-c.y)**2>MD.insideFar?.from**2&&MD.insideFar.gpu&&v!==currentVehicle?MD.insideFar:MD.inside):null;
+    if(I){drawCabinModel(v,F,night,I,cab0.door?(doorHold||doorAngleOf(v)):0);drawDriver(v,F,cab0);}
+    else if(close){   // (before its file is in, the built-in one) the cabin's trim is drawn in to fit a model whose body narrows (index.json: cabin)
       const k=MD.cabin,cab=k?{...cab0,inside:true,ang:0,W:cab0.W*k.width,cx0:cab0.cx0+k.inset,cx1:cab0.cx1-k.inset,rear:k.rear===false?null:cab0.rear}:{...cab0,inside:true,ang:0};
       drawCabin(v,P,F,cab,rgbaColor(dentCol(v)),(v.type==='truck'?W*.94:W)/2*(P.taper||.8)*(k?k.width:1),night);drawDriver(v,F,cab0);
     }
@@ -5227,8 +5251,8 @@ function drawObjects(c) {
   const tt = riding ? towTruck() : null;
   for (const v of vehicles) {
     if (v.hidden) continue;
-    // Third-person: your vehicle is world geometry. First-person: the cockpit overlay replaces it.
-    if ((cameraMode === 'first' && v === currentVehicle) || (cameraMode === 'first' && v === tt)) continue;
+    // in first person you sit inside it (v24.7), or, in an aircraft or before the model is in, it isn't drawn
+    if (cameraMode === 'first' && (v === currentVehicle || v === tt) && !inCab(v)) continue;
     const d2 = dist2(v.x, v.y); if (!inFrustum(v.x, v.y, 150) || d2 > 7000 * 7000) continue;
     // distance detail, faded: parked cars drop out first (parked aircraft stay, so an airfield shows
     // its planes from the air), everything else becomes a body-coloured block
@@ -5527,6 +5551,7 @@ function drawFirstPersonOverlay(c){
     return;
   }
   const currentVehicle=viewVeh(),isPlane=currentVehicle&&isAir(currentVehicle.type);
+  if(inCab(currentVehicle))return;   // (v24.7) the real one is drawn round you
   if(currentVehicle){
     const g=ctx.createLinearGradient(0,ch*.78,0,ch);g.addColorStop(0,'rgba(10,17,21,0)');g.addColorStop(.28,'rgba(9,15,19,.86)');g.addColorStop(1,'#080d11');
     ctx.fillStyle=g;ctx.beginPath();ctx.moveTo(0,ch);ctx.lineTo(0,ch*.91);ctx.quadraticCurveTo(cw*.5,ch*.74,cw,ch*.91);ctx.lineTo(cw,ch);ctx.fill();
@@ -5555,7 +5580,11 @@ function drawFirstPersonOverlay(c){
 }
 // ---- camera & frame ---------------------------------------------------------
 function eyeHeight(v){const t=v.type;return t==='interceptor'?26:t==='jet'?40:t==='heli'?20:t==='plane'?26:t==='bus'?23.5:t==='truck'?24.5:t==='van'?19.5:t==='pickup'?18.5:15.5;}
+// (v24.7) are you looking out from the driver's seat of this road vehicle? Then its cabin is drawn round you, and the camera is
+// fixed to the seat. (Not when you ride beside the tow truck's driver: the cabin stands before the whole world, him included.)
+const inCab=v=>cameraMode==='first'&&!!v&&v===currentVehicle&&!debugCam&&!isAir(v.type)&&cabinIn(v);
 function seatPoint(v,passenger=false){
+  if(inCab(v)){const c=cabinOf(v.type),{f,r,u}=vehAxes(v),b=vehBaseRaw(v),x=c.hipX-.9-c.recline*5.5,y=c.drvY*.86,z=c.hipZ+7.7-c.recline*1.5;return{x:v.x+f[0]*x+r[0]*y+u[0]*z,y:v.y+f[1]*x+r[1]*y+u[1]*z,z:b+f[2]*x+r[2]*y+u[2]*z};}
   const s=TYPES[v.type],fwd=v.type==='interceptor'?40:v.type==='jet'?52:v.type==='heli'?22:isAir(v.type)?8:(v.type==='bus'?s.length*.38:v.type==='tow'?s.length*.2:s.length*.06),seat=isAir(v.type)?(v.type==='heli'?-5:0):s.width*(v.type==='bus'?.22:.18)*(passenger?1:-1);
   const{f,r,u}=vehAxes(v),eye=eyeHeight(v),base=vehBaseRaw(v);
   return{x:v.x+f[0]*fwd+r[0]*seat+u[0]*eye,y:v.y+f[1]*fwd+r[1]*seat+u[1]*eye,z:base+f[2]*fwd+r[2]*seat+u[2]*eye};
@@ -5661,6 +5690,7 @@ function updateCamera(dt){
     camCarry.v=v;if(v){camCarry.x=v.x;camCarry.y=v.y;camCarry.z=vz;}}
   const pose=desiredCameraPose();
   if(cart.flight?.(dt,pose))return;   // it moves the camera itself
+  if(!sceneCam&&inCab(viewVeh())){camera.x=pose.x;camera.y=pose.y;camera.z=pose.z;return;}   // (no lag inside: the dash would swim)
   const follow=sceneCam?sceneCam.follow:rideCam?14:cameraMode==='first'?(currentVehicle?40:18):(currentVehicle?9.5:7.5);
   const k=1-Math.exp(-dt*follow);
   camera.x+=(pose.x-camera.x)*k;camera.y+=(pose.y-camera.y)*k;camera.z+=(pose.z-camera.z)*k;
@@ -5742,7 +5772,7 @@ function drawTargetMarker(c) {
 let speedLineSeed = 0;
 function drawSpeedFx() {
   const v = viewVeh();
-  if (v && !isAir(v.type)) {
+  if (v && !isAir(v.type) && !inCab(v)) {   // (not across the dash)
     const r = Math.abs(v.speed) / TYPES[v.type].max, k = clamp((r - .62) / .38, 0, 1) * (cameraMode === 'third' ? .8 : 1) + fovKick * .6;
     if (k > .02) {
       ctx.save(); ctx.strokeStyle = `rgba(235,242,248,${(.22 * k).toFixed(3)})`; ctx.lineWidth = 1.4;
@@ -5959,7 +5989,8 @@ function render(dt) {
   env = applyWeather(environment());
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const c = cameraState(); activeCamera = c; setFarReach(c);
-  frameFocal = Math.min(cw, ch) * 1.08 * fovScale; frameCenter = ch * .405;
+  frameFocal = Math.min(cw, ch) * 1.08 * fovScale * (inCab(viewVeh()) ? .8 : 1);   // (v24.7: wider inside, or the pillars fill the picture)
+  frameCenter = ch * .405;
   { const P = clamp(c.pitch, -1.53, 1.53); fPC = Math.cos(P); fPS = Math.sin(P); frameHorizon = frameCenter + Math.tan(P) * frameFocal;
     // pitched steeply the view takes in ground beside and behind the camera too: widen the culling
     frameBack = Math.abs(fPS) > .35 ? (Math.abs(fPS) - .35) * 2.2 * (Math.max(0, c.z - terrainHeight(c.x, c.y)) + 300) : 0;
@@ -6779,6 +6810,7 @@ window.__pm = { meshCheck: bldMeshCheck, meshAudit: bldMeshAudit, meshRewire: ()
   // v21.22, which draw a triangle with hidden corners as a sheet (since v21.22 such a triangle is dropped)
   get sunShadows() { return sunShadowsOn; }, set sunShadows(v) { sunShadowsOn = !!v; }, get shadowMap() { return GLR ? GLR.shadowDebug : 0; }, set shadowMap(v) { if (GLR) GLR.shadowDebug = v; }, get shadowInfo() { return GLR ? { ...GLR.shadowInfo, centres: SHK.n } : null; },
   get localLights() { return localLightsOn; }, set localLights(v) { localLightsOn = !!v; }, get lightGrid() { return lightGridDbg; }, set lightGrid(v) { lightGridDbg = +v || 0; }, get lights() { return LL_LIST.length; }, get glowColours() { return [...GLOW_COL]; }, get lightData() { return { list: LL_LIST.slice(), out: { n: LL_OUT.n, ox: LL_OUT.ox, oy: LL_OUT.oy, ll: Array.from(LL_OUT.ll), grid: Array.from(LL_OUT.grid) } }; },
-  get objDebug() { return GLR ? GLR.objDebug : 0; }, set objDebug(v) { if (GLR) GLR.objDebug = v; }, get paused() { return paused; }, get bldTodo() { return bldTodo; }, get litterTodo() { return LITTER_Q.length; }, get deep() { return deepOn; }, set deep(v) { deepOn = !!v; for (const L of BLD_UNITS.values()) for (const C of L) bldDrop(C); }, get groundDetail() { return GLR.groundDetail; }, set groundDetail(v) { GLR.groundDetail = v; }, get wallDetail() { return GLR.wallDetail; }, set wallDetail(v) { GLR.wallDetail = v; }, get wallJoints() { return GLR.wallJoints; }, set wallJoints(v) { GLR.wallJoints = v; }, get bm() { return { x: bm.x, y: bm.y, s: bm.s, sel: bm.sel && bm.sel.name }; }, get waveU() { return waveU; }, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR.postInfo; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, set meshes(v) { groundMeshes = !!v; }, set farInst(v) { farInst = !!v; }, set treeInst(v) { treeInst = !!v; }, set bldMeshes(v) { bldMeshes = !!v; }, get propMeshes() { return propMeshes; }, set propMeshes(v) { propMeshes = !!v; }, get pixelLight() { return pixelLight; }, set pixelLight(v) { pixelLight = !!v; lightKey = ''; }, get propGPU() { let chunks = 0, done = 0, bytes = 0, tris = 0; for (const L of PROP_UNITS.values()) for (const C of L) { chunks++; for (const B of [C.near, C.far]) if (B && B.done) { done++; for (const M of [B.ground, B.solid]) if (M) { bytes += M.bytes; tris += (M.opaque + M.trans) / 3; } } } return { chunks, done, pending: propTodo, mb: +(bytes / 1048576).toFixed(1), tris, drawn: GLR ? GLR.propInfo.drawn : 0, hidden: GLR ? GLR.propInfo.hidden : 0 }; }, get models() { return modelsOn; }, set models(v) { modelsOn = !!v; }, get peopleModels() { return peopleOn; }, set peopleModels(v) { peopleOn = !!v; }, get stagePeople() { return stagePeople; }, set stagePeople(v) { stagePeople = Array.isArray(v) ? v : []; }, get people() { return { files: Object.keys(PEOPLE), notes: PEOPLE_NOTES.slice(), drawn: GLR ? GLR.personInfo.drawn : 0 }; }, set door(v) { doorHold = +v || 0; }, get farModels() { return farModels; }, set farModels(v) { farModels = !!v; }, get midModels() { return midModels; }, set midModels(v) { midModels = !!v; }, get modelShine() { return GLR ? GLR.modelShine : false; }, set modelShine(v) { if (GLR) GLR.modelShine = !!v; }, get modelInfo() { return { loaded: Object.keys(MODELS).filter(t => MODELS[t].gpu), mid: Object.keys(MODELS).filter(t => MODELS[t].mid && MODELS[t].mid.gpu), far: Object.keys(MODELS).filter(t => MODELS[t].far && MODELS[t].far.gpu), notes: MODEL_NOTES, ...GLR.modelInfo }; }, get bldGPU() { let chunks = 0, far = 0, near = 0, bytes = 0; for (const L of BLD_UNITS.values()) for (const C of L) { chunks++; for (const k of ['far', 'near']) { const B = C[k]; if (B && B.done) { if (k === 'far') far++; else near++; if (B.mesh) bytes += B.mesh.bytes; } } } return { chunks, far, near, pending: bldTodo, mb: +(bytes / 1048576).toFixed(1) }; }, get treeGPU() { const I = GLR.treeInfo; let tiles = 0, packed = 0; for (const L of TREE_UNITS.values()) for (const T of L) { tiles++; if (T.pk) packed++; } return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, trees: I.trees, tiles, packed, pending: treeTodo }; }, get ground() { return { ...GROUND.info, buffers: GLR.meshes.n, drawn: GLR.meshes.drawn, mb: +(GLR.meshes.bytes / 1048576).toFixed(1) }; }, clearGroundWorst() { GROUND.clearWorst(); }, get farGPU() { const I = GLR.instances; return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, blocks: I.blocks, records: FAR_GPU.size }; }, loseContext() { GLR.loseContext(); }, get gfxLost() { return gfxLost; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; lookIdle = 0; if (!currentVehicle) me.a = a; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR.triangles; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, W, get renderer() { return 'gpu'; }, sendAction, get vehicles() { return vehicles; }, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
+  get objDebug() { return GLR ? GLR.objDebug : 0; }, set objDebug(v) { if (GLR) GLR.objDebug = v; }, get paused() { return paused; }, get bldTodo() { return bldTodo; }, get litterTodo() { return LITTER_Q.length; }, get deep() { return deepOn; }, set deep(v) { deepOn = !!v; for (const L of BLD_UNITS.values()) for (const C of L) bldDrop(C); }, get groundDetail() { return GLR.groundDetail; }, set groundDetail(v) { GLR.groundDetail = v; }, get wallDetail() { return GLR.wallDetail; }, set wallDetail(v) { GLR.wallDetail = v; }, get wallJoints() { return GLR.wallJoints; }, set wallJoints(v) { GLR.wallJoints = v; }, get bm() { return { x: bm.x, y: bm.y, s: bm.s, sel: bm.sel && bm.sel.name }; }, get waveU() { return waveU; }, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR.postInfo; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, set meshes(v) { groundMeshes = !!v; }, set farInst(v) { farInst = !!v; }, set treeInst(v) { treeInst = !!v; }, set bldMeshes(v) { bldMeshes = !!v; }, get propMeshes() { return propMeshes; }, set propMeshes(v) { propMeshes = !!v; }, get pixelLight() { return pixelLight; }, set pixelLight(v) { pixelLight = !!v; lightKey = ''; }, get propGPU() { let chunks = 0, done = 0, bytes = 0, tris = 0; for (const L of PROP_UNITS.values()) for (const C of L) { chunks++; for (const B of [C.near, C.far]) if (B && B.done) { done++; for (const M of [B.ground, B.solid]) if (M) { bytes += M.bytes; tris += (M.opaque + M.trans) / 3; } } } return { chunks, done, pending: propTodo, mb: +(bytes / 1048576).toFixed(1), tris, drawn: GLR ? GLR.propInfo.drawn : 0, hidden: GLR ? GLR.propInfo.hidden : 0 }; }, get models() { return modelsOn; }, set models(v) { modelsOn = !!v; }, get bodies() { return bodiesOn; }, set bodies(v) { bodiesOn = !!v; }, get peopleModels() { return peopleOn; }, set peopleModels(v) { peopleOn = !!v; }, get stagePeople() { return stagePeople; }, set stagePeople(v) { stagePeople = Array.isArray(v) ? v : []; }, get people() { return { files: Object.keys(PEOPLE), notes: PEOPLE_NOTES.slice(), drawn: GLR ? GLR.personInfo.drawn : 0 }; }, set door(v) { doorHold = +v || 0; }, get farModels() { return farModels; }, set farModels(v) { farModels = !!v; }, get midModels() { return midModels; }, set midModels(v) { midModels = !!v; }, get modelShine() { return GLR ? GLR.modelShine : false; }, set modelShine(v) { if (GLR) GLR.modelShine = !!v; }, get cabinModels() { return cabinModels; }, set cabinModels(v) { cabinModels = !!v; }, get modelInfo() { return { inside: Object.keys(MODELS).filter(t => MODELS[t].inside?.gpu && MODELS[t].insideFar?.gpu), loaded: Object.keys(MODELS).filter(t => MODELS[t].gpu), mid: Object.keys(MODELS).filter(t => MODELS[t].mid && MODELS[t].mid.gpu), far: Object.keys(MODELS).filter(t => MODELS[t].far && MODELS[t].far.gpu), notes: MODEL_NOTES, ...GLR.modelInfo }; }, get bldGPU() { let chunks = 0, far = 0, near = 0, bytes = 0; for (const L of BLD_UNITS.values()) for (const C of L) { chunks++; for (const k of ['far', 'near']) { const B = C[k]; if (B && B.done) { if (k === 'far') far++; else near++; if (B.mesh) bytes += B.mesh.bytes; } } } return { chunks, far, near, pending: bldTodo, mb: +(bytes / 1048576).toFixed(1) }; }, get treeGPU() { const I = GLR.treeInfo; let tiles = 0, packed = 0; for (const L of TREE_UNITS.values()) for (const T of L) { tiles++; if (T.pk) packed++; } return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, trees: I.trees, tiles, packed, pending: treeTodo }; }, get ground() { return { ...GROUND.info, buffers: GLR.meshes.n, drawn: GLR.meshes.drawn, mb: +(GLR.meshes.bytes / 1048576).toFixed(1) }; }, clearGroundWorst() { GROUND.clearWorst(); }, get farGPU() { const I = GLR.instances; return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, blocks: I.blocks, records: FAR_GPU.size }; }, loseContext() { GLR.loseContext(); }, get gfxLost() { return gfxLost; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; lookIdle = 0; if (!currentVehicle) me.a = a; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR.triangles; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, look(yaw, pitch) { lookYaw = yaw; viewPitch = pitch; lookIdle = 0; }, get view() { return cameraMode; },   // (v24.7) look: which way you face, from the seat or on foot
+  cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, W, get renderer() { return 'gpu'; }, sendAction, get vehicles() { return vehicles; }, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
 Object.defineProperties(window.__pm, Object.getOwnPropertyDescriptors(cart.debug || {}));
 }

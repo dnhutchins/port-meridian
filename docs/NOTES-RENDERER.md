@@ -25,8 +25,20 @@ Read before changing `apps/client/src/game.js`'s drawing, `gl-renderer.js`, `mes
 - The bus and the trucks (v24.5) are in `dev-tools/heavy.mjs`. Both trucks' cabs come from one builder, `cab`; the wrecker's body is a second shell with its own fittings; the truck's box is plain faces, cut fine (`slab`) so that the shade falls across them. What they taught:
   - A distance that jumps (a seam switched on inside a box and off outside it) is cut along the jump, and leaves a ring of tiny triangles there: the bus had 15,000 too many. Let distances run on smoothly, or lay a short line on the side as a strip (`joints`).
   - Vertical streaks near a tall corner are the skyline in the paint's reflection, not the model.
-  - The game draws the dash and the cabin's floor itself, from the profile. Where the face leans back or the windscreen starts further in, say where the cabin ends (`front`, `vehicle-shapes.js`).
+  - The built-in cabin (drawn until the insides are loaded) places its dash and floor from the profile. Where the face leans back or the windscreen starts further in, say where the cabin ends (`front`, `vehicle-shapes.js`).
   - `ease` lets `thin` merge corners between slivers. It is on for the heavy three only: turning it on for the others would change their files.
+- The insides (v24.7) are files of their own, `<type>-cabin.glb` and `<type>-cabin-far.glb`, made by `dev-tools/cabin.mjs` from each vehicle's builder (`K.interior`, called where the skins are done).
+  - Where people sit comes from `cabinSpots` (`vehicle-shapes.js`), which the game's figures share. Move a seat there, never in `cabin.mjs`.
+  - The lining is the skin again, turned inward (`line` in `skin`). `cabins.test.mjs` fails if anything inside comes out through the body: a change to a body's shape must be checked against it.
+  - Parts that turn are named `wheel_steering`, `wheel_speed`, `wheel_revs` and `door_card`: the reader keeps an origin only for names that start with `wheel` or `door`.
+  - In first person the car you drive (`inCab`) is drawn with a near limit of 5 cm into the first thousandth of the depth range (`own` in `GLR.model`, `uNear`), so that it stands before the whole world. Anything of the world that should show inside it (a passenger, say) would need the same.
+  - From the seat the glass isn't drawn, since it is tinted for looking in.
+- A type has two or three bodies (v24.8, `BODIES` in `vehicle-shapes.js`): `<type>.glb` is the first, `<type>-<body>.glb` the others, `modelOf(v)` the one a vehicle is drawn with.
+  - Which one comes from the engine's `bodyNumber`: the vehicle's place in the world (`pk`), or its id in traffic, or `shape` if it was given one (a car from the garage). Never pick by anything that changes while it is in view.
+  - Anything with a cartridge's light bar or word on it (`v.bar`, `v.mark`) has the first body: those are placed by the profile.
+  - A type's bodies share its profile, door, wheels, driver and headlamps, and a test holds them to it. A body that needs its own is a new type.
+  - Order and `share` decide who has what: a new body changes which one many vehicles have, and cars in saved garages with them. Add new ones at the end, and expect that.
+  - `__pm.bodies = false` gives every vehicle the first body, for comparing.
 - The pickup has an open bed in `liner` and every vehicle shaped mirrors (v21.11).
 - Seats follow the models' roofs, not the profile's: `seat` in a profile (`vehicle-shapes.js`) lowers them or reclines them (v21.12), and `cars.test.mjs` checks every model's roof against the headrests and the tallest driver's head. A model change that lowers a roof must pass it.
 - Untextured and textured model parts are drawn with two programs (`MDP`, `MDT`): one shared program cost 15 ms a frame on an Intel HD 4600 (v21.11). Keep the untextured one free of the texture branch.

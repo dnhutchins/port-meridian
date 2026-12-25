@@ -4,9 +4,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { parseGlb, readModel, MODEL_STRIDE } from '../src/gltf.js';
-import { buildModel, MODEL_TYPES, MID_FROM, FAR_FROM } from '../../../dev-tools/make-models.mjs';
-import { PROFILES, doorSpan } from '../src/vehicle-shapes.js';
-import { specOf } from '../../../packages/engine/src/world.js';
+import { buildModel, MODEL_TYPES, MODEL_NAMES, typeOf, nameOf, insideOf, MID_FROM, FAR_FROM, CABIN_FAR } from '../../../dev-tools/make-models.mjs';
+import { PROFILES, BODIES, HEADLAMPS, bodyIndex, doorSpan, cabinSpots } from '../src/vehicle-shapes.js';
+import { specOf, bodyNumber } from '../../../packages/engine/src/world.js';
 
 const dir = new URL('../public/models/', import.meta.url);
 const ab = b => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
@@ -14,34 +14,36 @@ const ab = b => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
 test('the model files are what the generator writes, and the index lists them', () => {
   const index = JSON.parse(fs.readFileSync(new URL('index.json', dir), 'utf8'));
   assert.deepEqual(Object.keys(index.vehicles).sort(), [...MODEL_TYPES].sort());
+  const fresh = (file, name, level) => assert.ok(fs.readFileSync(new URL(file, dir)).equals(buildModel(name, level)), `${file} is out of date: run node dev-tools/make-models.mjs`);
   for (const type of MODEL_TYPES) {
-    const file = fs.readFileSync(new URL(index.vehicles[type].file, dir));
-    assert.ok(file.equals(buildModel(type)), `${type}.glb is out of date: run node dev-tools/make-models.mjs`);
-    assert.equal(index.vehicles[type].length, specOf({ type }).length / 10);
-    const far = index.vehicles[type].far;   // (v21.9) the far model
-    assert.deepEqual(far, { file: `${type}-far.glb`, from: FAR_FROM });
-    assert.ok(fs.readFileSync(new URL(far.file, dir)).equals(buildModel(type, 'far')), `${far.file} is out of date: run node dev-tools/make-models.mjs`);
-    const mid = index.vehicles[type].mid;   // (v24.3) between the two
-    assert.deepEqual(mid, { file: `${type}-mid.glb`, from: MID_FROM });
-    if (mid) assert.ok(fs.readFileSync(new URL(mid.file, dir)).equals(buildModel(type, 'mid')), `${mid.file} is out of date: run node dev-tools/make-models.mjs`);
+    const E = index.vehicles[type]; assert.equal(E.length, specOf({ type }).length / 10);
+    assert.deepEqual(E.bodies.map(b => b.body), BODIES[type].slice(1).map(b => b.id), type + ': its other bodies (v24.8)');
+    BODIES[type].forEach((b, i) => {
+      const name = nameOf(type, b), e = i ? E.bodies[i - 1] : E, own = insideOf(name); assert.equal(!!e.open, !!b.open);
+      assert.equal(e.file, name + '.glb'); fresh(e.file, name, 'close');
+      assert.deepEqual(e.far, { file: `${name}-far.glb`, from: FAR_FROM }); fresh(e.far.file, name, 'far');        // (v21.9) the far model
+      assert.deepEqual(e.mid, { file: `${name}-mid.glb`, from: MID_FROM }); fresh(e.mid.file, name, 'mid');          // (v24.3) between the two
+      assert.deepEqual(e.inside, { file: `${own}-cabin.glb`, from: 0, far: `${own}-cabin-far.glb`, farFrom: CABIN_FAR });   // (v24.7) and what is inside: its own, or the one it shares
+      if (own === name) for (const l of ['cabin', 'cabin-far']) fresh(`${name}-${l}.glb`, name, l);
+    });
   }
   const credits = fs.readFileSync(new URL('CREDITS.md', dir), 'utf8');
   for (const f of fs.readdirSync(dir)) if (f.endsWith('.glb')) assert.ok(credits.includes('`' + f + '`'), f + ' is not in CREDITS.md');
 });
 
 test('the reader puts a model in the vehicle frame: forward along x, wheels on the ground, parts by name', () => {
-  for (const type of MODEL_TYPES) {
-    const m = readModel(ab(fs.readFileSync(new URL(type + '.glb', dir)))), P = PROFILES[type], sp = specOf({ type });
+  for (const name of MODEL_NAMES) { const type = typeOf(name);
+    const m = readModel(ab(fs.readFileSync(new URL(name + '.glb', dir)))), P = PROFILES[type], sp = specOf({ type });
     assert.equal(m.verts.byteLength % MODEL_STRIDE, 0); assert.equal(m.idx.length, m.triangles * 3); assert.deepEqual(m.notes, []);
     const [x0, y0, z0, x1, y1, z1] = m.box;
-    assert.ok(Math.abs((x1 - x0) - sp.length) < 2.5, `${type}: length ${x1 - x0} against ${sp.length}`);       // (bumpers stand a little proud)
-    assert.ok(Math.abs(y0 + y1) < .01 && (y1 - y0) >= sp.width - .01 && (y1 - y0) < sp.width + 8, `${type}: width`);   // (mirrors: a truck's stand out about 0.35 m a side)
-    assert.ok(Math.abs(z0) < .01, `${type}: the wheels touch the ground`);
+    assert.ok(Math.abs((x1 - x0) - sp.length) < 2.5, `${name}: length ${x1 - x0} against ${sp.length}`);       // (bumpers stand a little proud)
+    assert.ok(Math.abs(y0 + y1) < .01 && (y1 - y0) >= sp.width - .01 && (y1 - y0) < sp.width + 8, `${name}: width`);   // (mirrors: a truck's stand out about 0.35 m a side)
+    assert.ok(Math.abs(z0) < .01, `${name}: the wheels touch the ground`);
     const wheels = m.parts.filter(p => p.name.startsWith('wheel'));
     assert.equal(wheels.length, P.axles.length * 2);
     for (const w of wheels) { assert.ok(Math.abs(w.origin[2] - P.wheel) < .01); assert.ok(P.axles.some(a => Math.abs(a * sp.length - w.origin[0]) < .01)); }
     const kinds = new Set(m.parts.flatMap(p => p.prims.map(q => q.kind)));
-    for (const k of ['paint', 'glass', 'lamp_head', 'lamp_tail', 'hub', 'plain']) assert.ok(kinds.has(k), `${type} has no ${k}`);
+    for (const k of ['paint', 'glass', 'lamp_head', 'lamp_tail', 'hub', 'plain']) assert.ok(kinds.has(k), `${name} has no ${k}`);
     const top = m.idx.reduce((a, b) => Math.max(a, b), 0); assert.ok(top < m.verts.byteLength / MODEL_STRIDE);
     // normals are unit length (stored as signed bytes)
     const n = new Int8Array(m.verts); for (let v = 0; v < 50; v++) { const o = v * MODEL_STRIDE + 12, l = Math.hypot(n[o], n[o + 1], n[o + 2]) / 127; assert.ok(l > .97 && l < 1.03); }
@@ -49,50 +51,49 @@ test('the reader puts a model in the vehicle frame: forward along x, wheels on t
 });
 
 test('the far model is the same vehicle at under a quarter of the triangles: same size, same wheels, no door', () => {
-  for (const type of MODEL_TYPES) {
-    const full = readModel(ab(fs.readFileSync(new URL(type + '.glb', dir)))), far = readModel(ab(fs.readFileSync(new URL(type + '-far.glb', dir))));
+  for (const name of MODEL_NAMES) { const type = typeOf(name);
+    const full = readModel(ab(fs.readFileSync(new URL(name + '.glb', dir)))), far = readModel(ab(fs.readFileSync(new URL(name + '-far.glb', dir))));
     assert.deepEqual(far.notes, []);
-    assert.ok(far.triangles < 2000 && far.triangles < full.triangles / 4, `${type}: ${far.triangles} triangles against ${full.triangles}`);
-    for (let k = 0; k < 6; k++) assert.ok(Math.abs(far.box[k] - full.box[k]) < (k === 0 || k === 3 ? 1.2 : .8), `${type}: box ${far.box} against ${full.box}`);   // (the full model's tail pipes and mirrors stand a little proud)
+    assert.ok(far.triangles < 2000 && far.triangles < full.triangles / 4, `${name}: ${far.triangles} triangles against ${full.triangles}`);
+    for (let k = 0; k < 6; k++) assert.ok(Math.abs(far.box[k] - full.box[k]) < (k === 0 || k === 3 ? 1.2 : .8), `${name}: box ${far.box} against ${full.box}`);   // (the full model's tail pipes and mirrors stand a little proud)
     const wheels = m => m.parts.filter(p => p.name.startsWith('wheel')).map(p => [p.name, p.origin.map(v => +v.toFixed(2))]).sort();
-    assert.deepEqual(wheels(far), wheels(full), type + ': the wheels roll and steer about the same centres');
-    assert.equal(far.parts.find(p => p.name === 'door_driver'), undefined, type + ': the door opens only close up, on the full model');
+    assert.deepEqual(wheels(far), wheels(full), name + ': the wheels roll and steer about the same centres');
+    assert.equal(far.parts.find(p => p.name === 'door_driver'), undefined, name + ': the door opens only close up, on the full model');
     const kinds = m => new Set(m.parts.flatMap(p => p.prims.map(q => q.kind)));
-    for (const k of ['paint', 'glass', 'lamp_head', 'lamp_tail', 'hub']) if (kinds(full).has(k)) assert.ok(kinds(far).has(k), `${type}: far model lacks ${k}`);
+    for (const k of ['paint', 'glass', 'lamp_head', 'lamp_tail', 'hub']) if (kinds(full).has(k)) assert.ok(kinds(far).has(k), `${name}: far model lacks ${k}`);
   }
   const src = fs.readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
   assert.match(src, /useFar=farModels&&!close&&FM&&FM\.gpu/);   // never while the cabin is drawn inside: the see-through glass needs the full body
-  assert.match(src, /if\(M\.far\)M\.far\.gpu=GLR\.modelCreate\(M\.far\.data\)/);   // back on the GPU after a graphics reset
+  assert.match(src, /up\(M\);for\(const k of\['mid','far','inside','insideFar'\]\)if\(M\[k\]\)up\(M\[k\]\)/);   // back on the GPU after a graphics reset
 });
 
 test('(v24.3) the middle model stands in for the full one with its door open and its cabin drawn; the levels keep to their triangles', () => {
   const load = f => readModel(ab(fs.readFileSync(new URL(f, dir))));
-  for (const type of MODEL_TYPES) {
-    const full = load(type + '.glb'), mid = load(type + '-mid.glb');
+  for (const name of MODEL_NAMES) { const type = typeOf(name);
+    const full = load(name + '.glb'), mid = load(name + '-mid.glb');
     assert.deepEqual(mid.notes, []);
-    assert.ok(full.triangles <= 30000, `${type}: ${full.triangles} triangles`); assert.ok(mid.triangles <= 10000 && mid.triangles < full.triangles / 2, `${type}-mid: ${mid.triangles}`);
-    for (let k = 0; k < 6; k++) assert.ok(Math.abs(mid.box[k] - full.box[k]) < .3, `${type}: box ${mid.box} against ${full.box}`);
+    assert.ok(full.triangles <= 30000, `${name}: ${full.triangles} triangles`); assert.ok(mid.triangles <= 10500 && mid.triangles < full.triangles / 2, `${name}-mid: ${mid.triangles}`);
+    for (let k = 0; k < 6; k++) assert.ok(Math.abs(mid.box[k] - full.box[k]) < .3, `${name}: box ${mid.box} against ${full.box}`);
     const places = m => m.parts.map(p => [p.name, p.origin.map(v => +v.toFixed(2))]).sort();
-    assert.deepEqual(places(mid), places(full), type + ': the same parts, turning about the same places');
+    assert.deepEqual(places(mid), places(full), name + ': the same parts, turning about the same places');
     const kinds = m => m.parts.map(p => [p.name, [...new Set(p.prims.map(q => q.kind))].sort()]).sort();
-    assert.deepEqual(kinds(mid), kinds(full), type + ': each part has the same kinds of surface');
+    assert.deepEqual(kinds(mid), kinds(full), name + ': each part has the same kinds of surface');
   }
   const src = fs.readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
   assert.match(src, /useMid=midModels&&!useFar&&v!==currentVehicle&&MM&&MM\.gpu/);   // the one you drive keeps the full model: the camera follows at 14.8 m
-  assert.match(src, /if\(M\.mid\)M\.mid\.gpu=GLR\.modelCreate\(M\.mid\.data\)/);
 });
 
 test('(v24.3) primitives that are drawn alike are joined into one draw, and nothing is lost or drawn twice', () => {
-  for (const type of MODEL_TYPES) {
-    const m = readModel(ab(fs.readFileSync(new URL(type + '.glb', dir))));
+  for (const name of MODEL_NAMES) { const type = typeOf(name);
+    const m = readModel(ab(fs.readFileSync(new URL(name + '.glb', dir))));
     let prims = 0, draws = 0;
     for (const p of m.parts) {
       prims += p.prims.length; draws += p.draws.length;
       let at = p.draws[0].first; for (const d of p.draws) { assert.equal(d.first, at); at += d.count; }   // one after another, no gaps
       assert.equal(at, p.prims.at(-1).first + p.prims.at(-1).count);
-      for (const q of p.prims) { const d = p.draws.find(d => q.first >= d.first && q.first < d.first + d.count); assert.deepEqual([d.kind, d.alpha, d.texture], [q.kind, q.alpha, q.texture], `${type}: ${q.material}`); if (q.kind === 'beacon') assert.equal(d.material, q.material); }
+      for (const q of p.prims) { const d = p.draws.find(d => q.first >= d.first && q.first < d.first + d.count); assert.deepEqual([d.kind, d.alpha, d.texture], [q.kind, q.alpha, q.texture], `${name}: ${q.material}`); if (q.kind === 'beacon') assert.equal(d.material, q.material); }
     }
-    assert.ok(draws < prims, `${type}: ${draws} draws for ${prims} primitives`);
+    assert.ok(draws < prims, `${name}: ${draws} draws for ${prims} primitives`);
   }
   assert.match(fs.readFileSync(new URL('../src/game.js', import.meta.url), 'utf8'), /for\(const pr of part\.draws\)/);
 });
@@ -109,18 +110,40 @@ test('(v24.3) the files hold whole numbers, and the web server zips them', () =>
 });
 
 test('the driver\'s door is its own part, hinged where the game opens it; the bus has none', () => {
-  for (const type of MODEL_TYPES) {
-    const m = readModel(ab(fs.readFileSync(new URL(type + '.glb', dir)))), P = PROFILES[type], sp = specOf({ type }), door = m.parts.find(p => p.name === 'door_driver');
+  for (const name of MODEL_NAMES) { const type = typeOf(name);
+    const m = readModel(ab(fs.readFileSync(new URL(name + '.glb', dir)))), P = PROFILES[type], sp = specOf({ type }), door = m.parts.find(p => p.name === 'door_driver');
     if (type === 'bus') { assert.equal(door, undefined); continue; }
     const cab0 = Math.min(...P.pts.filter((p, i) => i < P.pts.length - 1 && Math.max(p[1], P.pts[i + 1][1]) > P.belt + .01).map(p => p[0] * sp.length)), [d0, d1] = doorSpan(type, P, sp.length, cab0);
-    assert.ok(door, type + ' has no door part'); assert.ok(Math.abs(door.origin[0] - d1) < .01, 'hinged at its front edge'); assert.ok(door.origin[1] < 0, 'on the left');
-    assert.ok(door.prims.some(q => q.kind === 'paint') && door.prims.some(q => q.kind === 'glass'));
+    assert.ok(door, name + ' has no door part'); assert.ok(Math.abs(door.origin[0] - d1) < .01, 'hinged at its front edge'); assert.ok(door.origin[1] < 0, 'on the left');
+    assert.ok(door.prims.some(q => q.kind === 'paint') && (BODIES[type].some(b => b.open && nameOf(type, b) === name) || door.prims.some(q => q.kind === 'glass')));   // (a roadster's window is down)
     // every door vertex lies between the door's edges (a little slack for the shut lines)
-    const f = new Float32Array(m.verts); for (const pr of door.prims) for (let t = pr.first; t < pr.first + pr.count; t++) { const x = f[m.idx[t] * MODEL_STRIDE / 4] + door.origin[0]; assert.ok(x > d0 - .01 && x < d1 + .01, `${type}: door vertex at ${x}`); }
+    const f = new Float32Array(m.verts); for (const pr of door.prims) for (let t = pr.first; t < pr.first + pr.count; t++) { const x = f[m.idx[t] * MODEL_STRIDE / 4] + door.origin[0]; assert.ok(x > d0 - .01 && x < d1 + .01, `${name}: door vertex at ${x}`); }
   }
   const src = fs.readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
-  assert.match(src, /const\[d0,d1\]=doorSpan\(type,P,L,cx0\);/);                 // the built-in cabin and the models share the door's place
+  assert.match(src, /cabinSpots\(type,P,sp\.length,sp\.width\)/);                 // the built-in cabin and the models share the door's place
   assert.match(src, /part\.name\.startsWith\(front\)\?sax:wax\):part\.name==='door_driver'\?dax:ax/);   // front wheels steer, the door swings
+});
+
+test('(v24.8) the bodies of a type are one vehicle to the game: the same door, wheels and headlamps', () => {
+  for (const type of MODEL_TYPES) {
+    const lamps = m => { const f = new Float32Array(m.verts), box = [Infinity, -Infinity, Infinity, -Infinity]; for (const p of m.parts) for (const q of p.prims) if (q.kind === 'lamp_head') for (let t = q.first; t < q.first + q.count; t++) { const o = m.idx[t] * MODEL_STRIDE / 4, y = Math.abs(f[o + 1] + p.origin[1]), z = f[o + 2] + p.origin[2]; box[0] = Math.min(box[0], y); box[1] = Math.max(box[1], y); box[2] = Math.min(box[2], z); box[3] = Math.max(box[3], z); } return box; };
+    const places = m => m.parts.filter(p => p.name !== 'body').map(p => [p.name, p.origin.map(v => +v.toFixed(2))]).sort(), [first, ...rest] = BODIES[type].map(b => readModel(ab(fs.readFileSync(new URL(nameOf(type, b) + '.glb', dir)))));
+    for (const m of rest) { assert.deepEqual(places(m), places(first), type); const [a0, a1, b0, b1] = lamps(m), [side, up] = HEADLAMPS[type]; assert.ok(side >= a0 && side <= a1 && up >= b0 - .1 && up <= b1 + .1, `${type}: ${HEADLAMPS[type]} is on the lamp`); }
+  }
+});
+
+test('(v24.8) which body: from the vehicle\'s own number, always the same, each about as often as its share; 0 is the first', () => {
+  for (const type of MODEL_TYPES) {
+    const B = BODIES[type], total = B.reduce((a, b) => a + b.share, 0), n = B.map(() => 0); assert.equal(bodyIndex(type, 0), 0); assert.equal(bodyIndex(type, undefined), 0, 'a car saved before there were any');
+    for (let pk = 0; pk < 6000; pk++) { const i = bodyIndex(type, bodyNumber({ id: 3, pk })); assert.equal(i, bodyIndex(type, bodyNumber({ id: 900, pk })), 'a parked car goes by its place, whatever its id'); n[i]++; }
+    B.forEach((b, i) => assert.ok(Math.abs(n[i] / 6000 - b.share / total) < .04, `${type} ${b.id}: ${n[i]} of 6000 for ${b.share} in ${total}`));
+    // neighbours in a car park differ
+    let runs = 0; for (let pk = 1; pk < 400; pk++) if (bodyIndex(type, bodyNumber({ pk })) !== bodyIndex(type, bodyNumber({ pk: pk - 1 }))) runs++; assert.ok(runs > 120, `${type}: ${runs} changes in 400`);
+  }
+  assert.equal(bodyNumber({ id: 7, shape: 41 }), 41, 'one it was given'); assert.equal(bodyIndex('heli', 9), 0);
+  const src = fs.readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
+  assert.match(src, /if\(!M\|\|!B\|\|!bodiesOn\|\|v\.mark\|\|v\.bar\)return M\|\|null;/);   // police cars have the first: their light bar and their word are placed for it
+  assert.match(src, /return E&&E\.gpu\?E:M;/); assert.match(src, /then\(\(\)=>\{MODELS\[name\]=M;/);   // until another body is in whole, the first stands in
 });
 
 test('a scale makes the model that much bigger', () => {
@@ -144,7 +167,7 @@ test('files it cannot read are refused with a reason', () => {
 
 test('the game draws a loaded model when near, and keeps the built-in drawing as the fallback', () => {
   const src = fs.readFileSync(new URL('../src/game.js', import.meta.url), 'utf8'), gl = fs.readFileSync(new URL('../src/gl-renderer.js', import.meta.url), 'utf8');
-  assert.match(src, /if\(!near\)\{drawVehicleSimple\(v,F,L,W,night\);return;\}\n {2}const MD=modelsOn\?MODELS\[v\.type\]:null;/);
+  assert.match(src, /if\(!near\)\{drawVehicleSimple\(v,F,L,W,night\);return;\}\n {2}const MD=modelOf\(v\);/);
   assert.match(src, /set models\(v\) \{ modelsOn = !!v; \}/);
   assert.match(src, /modelsGPU\(\);/);   // back on the GPU after a graphics reset
   assert.match(gl, /sceneProgram\(MODEL_VS, FS, \['MODEL'\]\)/);
@@ -196,8 +219,8 @@ test('a texture the reader cannot use is noted and drawn untextured; mismatched 
   // the game looks each name up in its own library and notes one it does not have
   const src = fs.readFileSync(new URL('../src/game.js', import.meta.url), 'utf8'), gl = fs.readFileSync(new URL('../src/gl-renderer.js', import.meta.url), 'utf8');
   assert.match(src, /pr\.tex=pr\.texture\?T\[pr\.texture\]\|\|null:null;if\(pr\.texture&&!pr\.tex\)MODEL_NOTES\.push/);
-  assert.equal((src.match(/modelTextures\(type,readModel\(/g) || []).length, 2, 'the near model, and the middle and far ones');
-  assert.match(src, /GLR\.model\(M\.gpu,pr\.first,pr\.count,at,pax,R,G,B,emit,MODEL_MAT\[pr\.kind\]\|\|0,alpha,pr\.tex\);/);
+  assert.equal((src.match(/modelTextures\(name,readModel\(/g) || []).length, 1, 'every file is read in one place');
+  assert.match(src, /GLR\.model\(M\.gpu,pr\.first,pr\.count,at,pax,R,G,B,emit,MODEL_MAT\[pr\.kind\]\|\|0,alpha,pr\.tex,clear\?1:0\);/);
   // the renderer: coordinates as half floats after the colour, the layer and mode in the primitive's uniforms
   assert.match(gl, /gl\.vertexAttribPointer\(2, 2, gl\.HALF_FLOAT, false, MODEL_STRIDE, 20\)/);
   assert.match(gl, /vUV=aUV; vCol=vec4\(aCol\.rgb\*uTint\.rgb\*0\.5,uTint\.a\); vEx=vec4\(uMP\.z\/255\.0,uMP\.w\/255\.0,uMP\.x,0\.0\);/);

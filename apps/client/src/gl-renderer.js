@@ -150,7 +150,8 @@ const MODEL_VS = `
 layout(location=0) in vec3 aPos; layout(location=1) in vec4 aNrm; layout(location=2) in vec2 aUV; layout(location=3) in vec4 aCol;
 uniform vec2 uScreen; uniform vec2 uYaw; uniform vec2 uProj; uniform vec2 uPitch; uniform vec3 uOff; uniform vec3 uAxF; uniform vec3 uAxR; uniform vec3 uAxU; uniform vec4 uTint; uniform vec4 uMP;   // uMP: glow, material, texture layer, texture mode (v21.10; 0: none)
 out vec2 vUV; out vec4 vCol; flat out vec4 vEx; flat out vec4 vMat; out float vD; out vec3 vP; out vec3 vN;
-const float N=4.0, F=70000.0, ZA=(F+N)/(F-N), ZB=2.0*F*N/(F-N);
+const float N=4.0, F=70000.0;
+uniform float uNear;   // (v24.7) over 0: the vehicle you sit in, whose dash and pillars stand nearer than N (drawModels)
 #ifdef SKIN
 // (v21.28) people: each vertex follows up to four bones (aJ, aW); a bone is three rows of a 3×4 matrix taking the
 // rest model to the world less uOff (people.js boneMatrices). aNrm.w names the colour slot: uPal[slot], or the
@@ -175,7 +176,7 @@ void main(){
   vec3 p=uOff+uAxF*aPos.x+uAxR*aPos.y+uAxU*aPos.z;
 #endif
   float dh=p.x*uYaw.x+p.y*uYaw.y, r=p.y*uYaw.x-p.x*uYaw.y, d=dh*uPitch.x+p.z*uPitch.y, zc=p.z*uPitch.x-dh*uPitch.y;
-  gl_Position=vec4(2.0*uProj.x*r/uScreen.x, (1.0-2.0*uProj.y/uScreen.y)*d+2.0*uProj.x*zc/uScreen.y, ZA*d-ZB, d);
+  gl_Position=vec4(2.0*uProj.x*r/uScreen.x, (1.0-2.0*uProj.y/uScreen.y)*d+2.0*uProj.x*zc/uScreen.y, uNear>0.0?d*(200.0+uNear)/(200.0-uNear)-400.0*uNear/(200.0-uNear):d*(F+N)/(F-N)-2.0*F*N/(F-N), d);
 #ifdef SKIN
   vN=sn;
 #else
@@ -880,7 +881,7 @@ export function createGLBackend(textureList, look) {
   const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: true, stencil: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
   if (!gl) return null;
   const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
-  const UNIFORMS = ['uDbg', 'uShine', 'uFacL', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uPitch', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uWave', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uGDet', 'uDetL', 'uWDet', 'uWJnt', 'uWDetL', 'uFacP', 'uAnti', 'uWet', 'uFogLin', 'uOff', 'uNightE', 'uReach', 'uFarA', 'uFarB', 'uInner', 'uDoor', 'uLampA', 'uLampB', 'uTreeL', 'uTreeT', 'uObj', 'uHide', 'uAxF', 'uAxR', 'uAxU', 'uTint', 'uMP', 'uLN', 'uLGo', 'uLDbg', 'uShOn', 'uShA', 'uShB', 'uShK', 'uBones', 'uPal', 'uHideP', 'uHideN', 'uPixL', 'uCut', 'uFogG'];
+  const UNIFORMS = ['uDbg', 'uShine', 'uFacL', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uPitch', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uWave', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uGDet', 'uDetL', 'uWDet', 'uWJnt', 'uWDetL', 'uFacP', 'uAnti', 'uWet', 'uFogLin', 'uOff', 'uNightE', 'uReach', 'uFarA', 'uFarB', 'uInner', 'uDoor', 'uLampA', 'uLampB', 'uTreeL', 'uTreeT', 'uObj', 'uHide', 'uAxF', 'uAxR', 'uAxU', 'uTint', 'uMP', 'uLN', 'uLGo', 'uLDbg', 'uShOn', 'uShA', 'uShB', 'uShK', 'uBones', 'uPal', 'uHideP', 'uHideN', 'uPixL', 'uCut', 'uFogG', 'uNear'];
   // one scene program: its uniforms, with the settings that hardly change given their defaults
   function sceneProgram(vs, fs, defs = []) {
     if ((vs === VS || vs === MESH_VS) && fs === FS) defs = [...defs, 'SMOOTHN'];   // (v21.31) the world's smooth surfaces
@@ -1197,24 +1198,29 @@ export function createGLBackend(textureList, look) {
   function modelFree(M) { gl.deleteVertexArray(M.vao); gl.deleteBuffer(M.vbo); gl.deleteBuffer(M.ibo); mpool.n--; mpool.bytes -= M.bytes; }
   // alpha under 1 (see-through glass) is drawn with the other translucent things, after everything solid.
   // tex (v21.10): one of the game's materials (textures.js), sampled with the model's own coordinates
-  function model(M, first, count, o, ax, r, g, b, emit, mat, alpha = 1, tex = null) {
+  // own (v24.7): part of the vehicle you are sitting in
+  function model(M, first, count, o, ax, r, g, b, emit, mat, alpha = 1, tex = null, own = 0) {
     const li = tex ? tex.glIndex : 0, mode = tex ? (tex.cutout ? 2 : 1) : 0;
-    (alpha < .985 ? mtrans : mqueue).push(M, first, count, o[0], o[1], o[2], ax[0], ax[1], ax[2], ax[3], ax[4], ax[5], ax[6], ax[7], ax[8], r, g, b, emit, mat, alpha, li, mode); tris += count / 3; mpool.drawn++;
+    (alpha < .985 ? mtrans : mqueue).push(M, first, count, o[0], o[1], o[2], ax[0], ax[1], ax[2], ax[3], ax[4], ax[5], ax[6], ax[7], ax[8], r, g, b, emit, mat, alpha, li, mode, own); tris += count / 3; mpool.drawn++;
   }
   function drawModels(f, trans) {
     const Q = trans ? mtrans : mqueue; let cur = null;
     if (!Q.length) return;
     // untextured primitives with MDP, then the textured ones (Q[i + 22]: their mode) with MDT
-    for (const P of [MDP, MDT]) { const tex = P === MDT; let used = false;
-    for (let i = 0; i < Q.length; i += 23) {
+    for (const P of [MDP, MDT]) { const tex = P === MDT; let used = false, near = 0;
+    for (let i = 0; i < Q.length; i += 24) {
       if ((Q[i + 22] > 0) !== tex) continue;
-      if (!used) { gl.useProgram(P.p); gl.uniform1f(P.U.uShine, modelShine ? 1 : 0); used = true; }
+      if (!used) { gl.useProgram(P.p); gl.uniform1f(P.U.uShine, modelShine ? 1 : 0); gl.uniform1f(P.U.uNear, 0); used = true; }
+      // (v24.7) the vehicle round you, drawn from 5 cm on into the first thousandth of the depth range: it stands before
+      // the whole world, and the world keeps its own near limit and all its precision
+      if (Q[i + 23] !== near) { near = Q[i + 23]; gl.uniform1f(P.U.uNear, near ? .5 : 0); gl.depthRange(0, near ? .001 : 1); }
       const M = Q[i]; if (M !== cur) { gl.bindVertexArray(M.vao); cur = M; }
       gl.uniform3f(P.U.uOff, Q[i + 3] - f.x, Q[i + 4] - f.y, Q[i + 5] - f.z);
       gl.uniform3f(P.U.uAxF, Q[i + 6], Q[i + 7], Q[i + 8]); gl.uniform3f(P.U.uAxR, Q[i + 9], Q[i + 10], Q[i + 11]); gl.uniform3f(P.U.uAxU, Q[i + 12], Q[i + 13], Q[i + 14]);
       gl.uniform4f(P.U.uTint, Q[i + 15], Q[i + 16], Q[i + 17], Q[i + 20]); gl.uniform4f(P.U.uMP, Q[i + 18], Q[i + 19], Q[i + 21], Q[i + 22]);
       gl.drawElements(gl.TRIANGLES, Q[i + 2], M.wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, Q[i + 1] * (M.wide ? 4 : 2));
-    } }
+    }
+    if (near) { gl.uniform1f(P.U.uNear, 0); gl.depthRange(0, 1); } }
     gl.bindVertexArray(null); gl.useProgram(prog);
   }
   // ---- people (v21.28): skinned files (gltf.js readPerson), uploaded once; each person is a few draws (one per
@@ -1517,7 +1523,7 @@ export function createGLBackend(textureList, look) {
     // what moves: the vehicle models (solid parts), then the frame's own solid polygons (people, props, near trees...)
     if (mqueue.length) {
       const P = SP.model; gl.useProgram(P.p); let cur = null;
-      for (let i = 0; i < mqueue.length; i += 23) {
+      for (let i = 0; i < mqueue.length; i += 24) {
         const Q = mqueue, M = Q[i]; if (M !== cur) { gl.bindVertexArray(M.vao); cur = M; }
         gl.uniform3f(P.U.uOff, Q[i + 3] - f.x, Q[i + 4] - f.y, Q[i + 5] - f.z);
         gl.uniform3f(P.U.uAxF, Q[i + 6], Q[i + 7], Q[i + 8]); gl.uniform3f(P.U.uAxR, Q[i + 9], Q[i + 10], Q[i + 11]); gl.uniform3f(P.U.uAxU, Q[i + 12], Q[i + 13], Q[i + 14]);

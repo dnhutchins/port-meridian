@@ -677,14 +677,14 @@ export function createSim(opts = {}) {
       const r = roadPaths[near.ri], p = sampleRoad(r, near.s), side = ((P.x - p.x) * -p.ty + (P.y - p.y) * p.tx) >= 0 ? 1 : -1, off = (W.halfAt(r, near.s) - 12) * side;
       const old = P.ownedCarId != null ? W.vehicleById.get(P.ownedCarId) : null;
       if (old && !old.driver && !old.towed) dropVehicle(old);
-      const car = spawnVehicle(g.type, p.x - p.ty * off, p.y + p.tx * off, Math.atan2(p.ty, p.tx), g.color, { owner: P.id, wheel: g.wheel | 0 });
+      const car = spawnVehicle(g.type, p.x - p.ty * off, p.y + p.tx * off, Math.atan2(p.ty, p.tx), g.color, { owner: P.id, wheel: g.wheel | 0, shape: g.shape | 0 });   // (a car saved before v24.8 has the first body)
       P.ownedCarId = car.id; P.deliverT = elapsed + 20; P.lastVehicle = car;
       toast(P, `Your ${TYPES[g.type].label} is at the kerb.`); chime(P); return;
     }
     if (a.op === 'buy' && v && v.sale && v.owner !== P.id) {
       if (P.garage.length >= GARAGE_LIMIT) return toast(P, `Garage full (${GARAGE_LIMIT} cars).`);
       if (P.cash < v.sale) return toast(P, `You need $${v.sale} for this ${TYPES[v.type].label}.`);
-      P.cash -= v.sale; P.garage.push({ type: v.type, color: v.color, wheel: v.wheel | 0 }); v.owner = P.id; v.home = false; P.ownedCarId = v.id; P.dirty = true;
+      P.cash -= v.sale; P.garage.push({ type: v.type, color: v.color, wheel: v.wheel | 0, shape: W.bodyNumber(v) }); v.owner = P.id; v.home = false; P.ownedCarId = v.id; P.dirty = true;
       broadcast({ t: 'restyle', id: v.id, color: v.color, wheel: v.wheel | 0, owned: true });
       toast(P, `Sold! Your ${TYPES[v.type].label} for $${v.sale}. It's in your garage.`); v.sale = 0; chime(P); return;
     }
@@ -695,7 +695,7 @@ export function createSim(opts = {}) {
       if (v.owner === P.id) return toast(P, 'You already own this one.');
       if (P.garage.length >= GARAGE_LIMIT) return toast(P, `Garage full (${GARAGE_LIMIT} cars).`);
       const price = TYPE_PRICE[v.type] || 1500; if (P.cash < price) return toast(P, `You need $${price} to buy this ${TYPES[v.type].label}.`);
-      P.cash -= price; P.garage.push({ type: v.type, color: v.color, wheel: v.wheel | 0 }); v.owner = P.id; v.home = false; P.ownedCarId = v.id; P.dirty = true;
+      P.cash -= price; P.garage.push({ type: v.type, color: v.color, wheel: v.wheel | 0, shape: W.bodyNumber(v) }); v.owner = P.id; v.home = false; P.ownedCarId = v.id; P.dirty = true;
       broadcast({ t: 'restyle', id: v.id, color: v.color, wheel: v.wheel | 0, owned: true });
       toast(P, `Bought: ${TYPES[v.type].label} for $${price}. It's in your garage.`); chime(P); return;
     }
