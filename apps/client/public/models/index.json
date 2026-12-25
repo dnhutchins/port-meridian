@@ -374,6 +374,54 @@
           }
         }
       ]
+    },
+    "plane": {
+      "file": "plane.glb",
+      "length": 8.3,
+      "mid": {
+        "file": "plane-mid.glb",
+        "from": 20
+      },
+      "far": {
+        "file": "plane-far.glb",
+        "from": 70
+      }
+    },
+    "jet": {
+      "file": "jet.glb",
+      "length": 15,
+      "mid": {
+        "file": "jet-mid.glb",
+        "from": 20
+      },
+      "far": {
+        "file": "jet-far.glb",
+        "from": 70
+      }
+    },
+    "heli": {
+      "file": "heli.glb",
+      "length": 11,
+      "mid": {
+        "file": "heli-mid.glb",
+        "from": 20
+      },
+      "far": {
+        "file": "heli-far.glb",
+        "from": 70
+      }
+    },
+    "interceptor": {
+      "file": "interceptor.glb",
+      "length": 17,
+      "mid": {
+        "file": "interceptor-mid.glb",
+        "from": 20
+      },
+      "far": {
+        "file": "interceptor-far.glb",
+        "from": 70
+      }
     }
   }
 }

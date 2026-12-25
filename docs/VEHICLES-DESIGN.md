@@ -68,7 +68,7 @@ Today those 67 come to about 536,000, so the total rises by about a fifth. All t
 4. **Cabins.** Seats, dashboard and wheel become part of the close model. Today they are drawn as plain boxes every frame, and clearer glass will show them up.
 5. **Variety** (if wanted). Two or three bodies per type, picked from the vehicle's own number: a hatchback, saloon and estate for the compact, for example. They share a type's size, so nothing in the simulation changes.
 
-Aircraft are drawn by separate code and are not included.
+Aircraft are drawn by separate code and are not included. (Done in v24.9: `docs/AIRCRAFT-DESIGN.md`.)
 
 ## Done when (each release)
 

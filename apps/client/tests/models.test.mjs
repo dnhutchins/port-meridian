@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { parseGlb, readModel, MODEL_STRIDE } from '../src/gltf.js';
-import { buildModel, MODEL_TYPES, MODEL_NAMES, typeOf, nameOf, insideOf, MID_FROM, FAR_FROM, CABIN_FAR } from '../../../dev-tools/make-models.mjs';
+import { buildModel, MODEL_TYPES, AIR_TYPES, MODEL_NAMES, typeOf, nameOf, insideOf, MID_FROM, FAR_FROM, CABIN_FAR } from '../../../dev-tools/make-models.mjs';
 import { PROFILES, BODIES, HEADLAMPS, bodyIndex, doorSpan, cabinSpots } from '../src/vehicle-shapes.js';
 import { specOf, bodyNumber } from '../../../packages/engine/src/world.js';
 
@@ -13,7 +13,7 @@ const ab = b => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
 
 test('the model files are what the generator writes, and the index lists them', () => {
   const index = JSON.parse(fs.readFileSync(new URL('index.json', dir), 'utf8'));
-  assert.deepEqual(Object.keys(index.vehicles).sort(), [...MODEL_TYPES].sort());
+  assert.deepEqual(Object.keys(index.vehicles).sort(), [...MODEL_TYPES, ...AIR_TYPES].sort());   // (the aircraft: aircraft.test.mjs)
   const fresh = (file, name, level) => assert.ok(fs.readFileSync(new URL(file, dir)).equals(buildModel(name, level)), `${file} is out of date: run node dev-tools/make-models.mjs`);
   for (const type of MODEL_TYPES) {
     const E = index.vehicles[type]; assert.equal(E.length, specOf({ type }).length / 10);
