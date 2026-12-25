@@ -14,7 +14,7 @@ const args = process.argv.slice(2), li = args.indexOf('--log'), logFile = li >= 
 const root = resolve(args[0] || '.'), SEED = args[1] || 'harbor-falcon-42', HALF = args[2] === '2' ? 2 : 1, at = f => import(`${root}/${where(root, f)}`);
 const W = await at('world'), Pl = await at('places'), { createSim } = await import(`${root}/${storySim(root)}`), { MISSIONS, createCampaign, completeMission } = await at('campaign');
 const maybe = async f => { try { return await at(f); } catch { return null; } };   // a file an older version may not have
-const L = await at('lessons'), S = await at('systems'), U = await at('underlay'), C = await at('combat'), R = await at('relay-puzzle'), K = await maybe('control'), Q = await maybe('records');   // (K: from v23.7; Q: from v24.10)
+const L = await at('lessons'), S = await at('systems'), U = await at('underlay'), C = await at('combat'), R = await at('relay-puzzle'), K = await maybe('control'), Q = await maybe('records'), T = await maybe('teach');   // (K: from v23.7; Q: from v24.10; T: from v24.12)
 const DT = 1 / 30, ID = 'local';
 
 // ---- the record
@@ -43,7 +43,7 @@ function snap() {
   rec('P', [r3(P.x), r3(P.y), r3(P.a), P.ix === undefined ? 0 : r3(P.ix), P.tp, P.cash, !!P.inside, P.under ? [r3(P.under.x), r3(P.under.y), r3(P.under.trace)] : 0, r3(sim.clock), r3(sim.elapsed), W.vehicles.length, a, W.peds.length, b, draws]);
 }
 playStory({
-  mods: { W, Pl, MISSIONS, createCampaign, completeMission, L, S, U, C, R, K, Q }, open, snap, last, mark,
+  mods: { W, Pl, MISSIONS, createCampaign, completeMission, L, S, U, C, R, K, Q, T }, open, snap, last, mark,
   tick(cmd) { if (cmd) sim.queueCmds(ID, [{ q: ++q, dt: DT, ...cmd }]); sim.tick(DT); ticks++; },
   call(name, a) { const v = sim[name](ID, ...a); rec('C', [name, a, v === undefined ? null : v]); snap(); return v; },
   stop(why) { console.log(why); process.exit(1); }

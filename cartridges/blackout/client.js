@@ -4,6 +4,7 @@
 import { BLACKOUT } from './index.js';
 import * as places from './places.js';
 import { SPEAKERS } from './dialogue.js';
+import { siteOf } from './lessons.js';
 import * as W from '#engine/world';
 import { BLACKOUT_SAVES } from './saves.js';
 import { createBlackoutHud } from './hud.js';
@@ -30,6 +31,7 @@ const LOOKS = {
   hartley: { ri: 9702, shirt: '#8c2f48', pants: '#20242c', skin: '#c08a68', hair: '#c7c2ba', longHair: true },   // (v22.18) went under once
   pascal: { ri: 9788, shirt: '#6d7a3c', pants: '#34302a', skin: '#9c6b4a', hair: '#8a8580', longHair: false },   // (v23.7) thirty years on pumps and boilers
   candela: { ri: 9863, shirt: '#c9b48a', pants: '#3a3430', skin: '#a87a58', hair: '#e2ddd2', longHair: true },   // (v24.10) the city's records
+  gilbert: { ri: 9907, shirt: '#8f7a52', pants: '#2f3136', skin: '#b98662', hair: '#f0ece4', longHair: false },   // (v24.12) the first Electron
   shannon: { ri: 9611, shirt: '#2f8f7e', pants: '#1f2430', skin: '#6e4a33', hair: '#141110', longHair: true }   // (v22.8) the city's laid-off network engineer
 };
 
@@ -49,15 +51,16 @@ const TITLE = {
 const TOOLS = { arc: 'ARC CASTER', baton: 'BATON', pulse: 'PULSE', coil: 'COIL', arcs: 'the arc caster', coils: 'coil' }, PROGRAMS = { arc: 'SPIKE', baton: 'CUT', pulse: 'FLOOD', coil: 'DECOY', arcs: 'SPIKE', coils: 'decoy' };
 const fightWords = (game, sites, under) => ({
   foe(f, q, g, aim, V) {
-    if (V.under) under.foe(f.kind, q, g, f.down, aim);
+    if (f.kind === 'keep') sites.drawMachine({ x: q.x, y: q.y, a: siteOf('cabin').machine.a }, g, f.down);   // (v24.12)
+    else if (V.under) under.foe(f.kind, q, g, f.down, aim);
     else if (f.kind === 'tender') sites.drawTender(q.x, q.y, g, q.a, f.down);
     else if (sites.FLYERS.has(f.kind)) sites.drawFlyer(f.kind, q.x, q.y, f.down ? g + 1 : g + 18 + Math.sin(game.nowS() * 2 + f.cx) * 1.2, q.a, f.down);
     else sites.drawGuard(f.id, q.x, q.y, q.a, f.down, sites.GUARD_LOOK[f.id === 'g1' ? 0 : 1], aim, V.room ? g : null);
   },
   high: kind => sites.FLYERS.has(kind) || kind === 'watcher',
-  down: kind => ({ watcher: 'BLIND', filter: 'OPEN', warden: 'DOWN', tender: 'STOPPED' })[kind] || (sites.FLYERS.has(kind) ? 'SHORTED' : 'STUNNED'),
+  down: kind => ({ watcher: 'BLIND', filter: 'OPEN', warden: 'DOWN', tender: 'STOPPED', keep: 'IT\'S DOWN' })[kind] || (sites.FLYERS.has(kind) ? 'SHORTED' : 'STUNNED'),
   tools: V => V && V.under ? PROGRAMS : TOOLS,
-  ends: V => V.under ? { won: 'THE WAY IS CLEAR', lost: 'TRACED' } : V.room ? { won: 'THE FLOOR IS QUIET', lost: 'KNOCKED OUT' } : { won: 'YARD CLEARED', lost: 'KNOCKED OUT' }
+  ends: V => V.under ? { won: 'THE WAY IS CLEAR', lost: 'TRACED' } : V.room ? { won: 'THE FLOOR IS QUIET', lost: 'KNOCKED OUT' } : V.of ? { won: 'IT STILL STANDS', lost: 'THEY GOT THROUGH' } : { won: 'YARD CLEARED', lost: 'KNOCKED OUT' }
 });
 
 function create(engine) {

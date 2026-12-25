@@ -7,6 +7,7 @@ import * as W from '#engine/world';
 import * as Pl from './places.js';
 import { hash3 } from '#engine/world';
 
+import { site as plotOf } from '#engine/parcels';
 import { streetName } from '#engine/streets';
 
 // a seeded random stream from the world seed and a tag
@@ -501,7 +502,31 @@ let TOWER_AT = null;
 function towerDoor() { const b = Pl.towerSite(); if (!b) return null; if (TOWER_AT && TOWER_AT.of === b) return TOWER_AT; const p = W.doorPost(b); return TOWER_AT = { of: b, x: p.x, y: p.y, a: p.a, buildingId: b.id, address: addressOf(b.x + b.w / 2, b.y + b.h / 2) }; }
 // (v23.7) ANNEX's own spots: where Pascal stands by the van, the panel behind the hall, the door
 const ANX_SPOT = { annexvan: A => A.van, annexpanel: A => A.panel, annexdoor: A => A.door };
-export function siteOf(key) { if (key === 'tower') return towerDoor(); if (ANX_SPOT[key]) { const A = Pl.annexSite(); return A && ANX_SPOT[key](A); } return key === 'annex' ? annexPlace() : key === 'fargate' ? farGate() : FAR_KEYS.has(key) ? (farSites() || {})[key] || null : lessonSites()[key] || null; }
+export function siteOf(key) { if (key === 'tower') return towerDoor(); if (key === 'cabin') return cabinYard(); if (key === 'cabinwake') return cabinYard()?.wake || null; if (key === 'street') return streetSpot(); if (ANX_SPOT[key]) { const A = Pl.annexSite(); return A && ANX_SPOT[key](A); } return key === 'annex' ? annexPlace() : key === 'fargate' ? farGate() : FAR_KEYS.has(key) ? (farSites() || {})[key] || null : lessonSites()[key] || null; }
+// (v24.12) Gilbert's cabin and the yard before it: the machine by the door, what there is to stand behind, where Gilbert waits.
+// Two waves come at it: from the vans at the front, and then from both sides. Whoever is `after` the machine goes for that.
+let YARD_AT = null;
+function cabinYard() {
+  const C = Pl.cabinSite(); if (!C) return null; if (YARD_AT && YARD_AT.of === C) return YARD_AT;
+  const S = plotOf(C.box, C.front), P = (u, v) => { const q = S.pt(u, v); return { x: Math.round(q.x), y: Math.round(q.y) }; }, parts = [];
+  const add = (kind, u, v, du, dv, z, cover) => parts.push({ kind, ...S.rect(u - du / 2, v - dv / 2, du, dv), z, cover });
+  add('van', 96, 34, 58, 24, 27, 2); add('van', 372, 30, 58, 24, 27, 2);
+  add('wall', 150, 196, 74, 9, 9, 1); add('wall', 300, 186, 74, 9, 9, 1); add('wall', 60, 262, 9, 60, 9, 1); add('wall', 414, 238, 9, 60, 9, 1);
+  add('logs', 128, 268, 40, 13, 11, 1); add('logs', 338, 276, 13, 40, 11, 1); add('trough', 236, 214, 26, 11, 8, 1); add('crate', 262, 128, 12, 12, 10, 1); add('drum', 196, 118, 9, 9, 9, 1); add('logs', 330, 118, 40, 13, 11, 1); add('logs', 116, 132, 13, 40, 11, 1);
+  const at = P(208, 276), post = (id, kind, u, v, after) => ({ id, kind, ...P(u, v), ...(after ? { after } : {}) }), meet = P(262, 284), c = P(240, 240);
+  return YARD_AT = { of: C, x: C.box.x, y: C.box.y, w: C.box.w, h: C.box.h, cx: c.x, cy: c.y, own: false, parts, fence: [], gate: P(240, 150), door: P(208, 252), panel: at, machine: { ...at, a: S.vdir + Math.PI }, step: P(208, 246),
+    posts: [post('g1', 'guard', 160, 40, 'keep'), post('d1', 'drone', 240, 40, 'keep')],
+    waves: [[post('g2', 'guard', 20, 190, 'keep'), post('g3', 'guard', 460, 170), post('d2', 'drone', 462, 210, 'keep')]],
+    meet: { ...meet, a: S.vdir + Math.PI, step: 8 }, wake: { ...P(262, 262), a: S.vdir + Math.PI } };
+}
+// how far the cabin is, which way, and in what country
+export function cabinPlace() { const C = Pl.cabinSite(); return C && { km: (Math.hypot(C.x, C.y) / 10000).toFixed(1), dir: COMPASS[(Math.round(Math.atan2(C.y, C.x) / (Math.PI / 4)) + 8) % 8].toLowerCase(), land: titleCase(W.regionName(C.x, C.y)) }; }
+// where the small machine ends up: beside the feeder cabinet of lesson 1.1, with the chair next to it (u: along the cabinet's front)
+function streetSpot() {
+  const q = lessonSites().cabinets.residential; if (!q) return null;
+  const p = u => ({ x: q.x - Math.sin(q.a) * u, y: q.y + Math.cos(q.a) * u, a: q.a }), open = u => { const s = p(u); return !W.solidAt(s.x, s.y, 5, 5, W.terrainHeight(s.x, s.y), 2); }, k = open(16) && open(30) ? 1 : -1;
+  return { ...p(16 * k), chair: p(30 * k) };
+}
 // The operator has closed the street in front of the exchange: barriers across the road at both ends of a 38 m block
 // and along the far pavement, the exchange's own front for the fourth side; the gate is in the barrier nearer the
 // road from Port Meridian. Its vans and barriers are the cover. (A door is 1.5 to 2 m from the kerb downtown: a

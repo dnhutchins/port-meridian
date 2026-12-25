@@ -1,10 +1,10 @@
 // The whole story, played (v23.0; a file of its own since v23.2): what to press and where to stand, for a host that says how.
 // story-record.mjs plays it through the sim alone, page-record.mjs in the real page. It plays in one go, with no waiting.
-//   X.mods   the shared modules: { W, Pl, MISSIONS, createCampaign, completeMission, L, S, U, C, R, K, Q }
+//   X.mods   the shared modules: { W, Pl, MISSIONS, createCampaign, completeMission, L, S, U, C, R, K, Q, T }
 //   X.open(saved) → { sim, P }     X.tick(cmd) one thirtieth of a second     X.call(name, args) → the sim's answer
 //   X.snap()   X.last  the last message of each kind   X.mark(name)   X.stop(text)
 export function playStory(X, SEED, HALF) {
-const { W, Pl, MISSIONS, createCampaign, completeMission, L, S, U, C, R, K, Q } = X.mods, { last, mark } = X;
+const { W, Pl, MISSIONS, createCampaign, completeMission, L, S, U, C, R, K, Q, T } = X.mods, { last, mark } = X;
 const DT = 1 / 30, ID = 'local', SPLIT = 'exchange';
 let sim = null, P = null, ticks = 0;
 function open(saved) { ({ sim, P } = X.open(saved)); }
@@ -69,6 +69,7 @@ const ANSWERS = {
   rundown: () => { const r = K.rundownPuzzle(SEED).right, b = [7, ...r.slice(0, 7)]; return [[b, null], r]; },
   query: () => { const r = Q.queryPuzzle(SEED).right; return [[[-1, ...r.slice(1)], [1, ...r.slice(1)], [0, r[1], -1, -1, -1], null], r]; },
   seal: () => { const Z = Q.sealPuzzle(SEED), b = Z.start.slice(); b[4] = Z.right[4]; return [[Z.start, b, null], Z.right]; },
+  teach: () => { const Z = T.teachPuzzle(SEED), four = why => [...T.fours()].find(a => { const r = T.teachCheck(Z, a); return !r.ok && r.why === why; }); return [[four('self'), four('else'), null], Z.right]; },
   root: () => { const r = U.rootPuzzle(SEED).right; return [[[r[1], r[0], r[2]]], r]; }
 };
 function answer(id) {
@@ -114,7 +115,7 @@ function looks() {   // under: bare strands, every machine, the gate, no clock, 
   const B = P.under; call('skipHour'); for (const k of B.U.stacks) if (!k.block) { Object.assign(B, { x: k.x, y: k.y + k.d / 2 + 8, on: k.mat, trace: 0, busy: false }); call('interact'); if (!P.under) return; }
   Object.assign(B, { x: B.U.spawn.x, y: B.U.spawn.y + 40, trace: 0, busy: false }); call('interact');
 }
-const TRIES = { raid: ['lose', 'flee', 'win'], plant: ['win'], civic: ['lose', 'win'], farx: ['lose', 'win'], switchyard: ['flee', 'win'], edge: ['lose', 'flee', 'win'], warden: ['lose', 'win'], hall: ['lose', 'flee', 'win'], racks: ['lose', 'win'], tower: ['lose', 'flee', 'win'] };
+const TRIES = { raid: ['lose', 'flee', 'win'], plant: ['win'], civic: ['lose', 'win'], farx: ['lose', 'win'], switchyard: ['flee', 'win'], edge: ['lose', 'flee', 'win'], warden: ['lose', 'win'], hall: ['lose', 'flee', 'win'], racks: ['lose', 'win'], tower: ['lose', 'flee', 'win'], cabin: ['lose', 'flee', 'win'] };
 function inTower() { const b = Pl.towerSite(); if (P.inside?.id !== b.id) { outside(); enter(b); } const F = Pl.towerFloor(P.inside.I); Object.assign(P, { ix: F.gate.x, iy: F.gate.y, ia: -Math.PI / 2 }); return F; }
 function inHall(at) { if (!P.inside) { doorOf(Pl.annexSite()); call('interact'); } need(P.inside, 'the hall is shut'); Object.assign(P, { ix: at.x, iy: at.y }); run(.1); }
 function under() { if (P.under) return; enter(Pl.exchangeSite()); call('interact'); need(P.under, 'going under'); talk(); run(1, { f: 1, s: 0, h: 0 }); }
@@ -149,11 +150,12 @@ function play(id) {
       under(); const host = c === 'root' ? U.HOST_ANNEX : U.handshakePuzzle(SEED).right; stand((U.handshakePuzzle(SEED).right + 1) % 6); call('interact'); call('consoleSolve', c, null);
       stand(host); call('interact'); answer(c); P.under.trace = 0; looks(); return;
     }
-    const X = L.lessonSites(), k = c === 'continuity' ? X.cabinets.residential : c === 'resistance' ? X.cabinets.commerce : c === 'short' ? X.civic.panel : X[M.fight].panel;
+    const X = L.lessonSites(), k = c === 'continuity' ? X.cabinets.residential : c === 'resistance' ? X.cabinets.commerce : c === 'short' ? X.civic.panel : c === 'teach' ? L.siteOf('cabin').panel : X[M.fight].panel;
     if (c === 'continuity') { near(X.substation.gate); run(.5); }
     if (c === 'short') { put(X.civic.cx, X.civic.cy); run(1); }   // the live fence
     near(k); call('interact'); answer(c); return;
   }
+  if (id === 'one-street') { outside(); near(L.siteOf('street')); run(.5); call('interact'); call('interact'); return; }
   if (M.meet) { outside(); const T = sim.statusFor(ID).campaign.target; need(T, 'nobody to meet'); if (id === 'far-road') near(L.siteOf('fargate')); put(T.x + 700, T.y); run(1); const T2 = sim.statusFor(ID).campaign.target; put(T2.x + 25, T2.y); run(.5); talk(id.length); return; }
   if (M.enter) { doorOf(Pl.annexSite()); call('interact'); need(P.inside, 'the door is shut'); run(.5); talk(id.length); return; }
   outside(); run((M.call || 8) + 1, { f: .4, s: 0, h: ticks % 6 });   // a call, or Harold running up

@@ -104,3 +104,12 @@ The endless first night stays unexplained, as decided for chapter 5.
 - **The tower:** one of the twelve largest offices downtown. On the nine seeds measured each city has over thirty that are big enough. Its floor wasn't furnished for the fight: the desks it had are the cover.
 - **The fight:** two guards and a camera. A simple bot wins 58% to 77% on six cities (chapter 5's: 55% to 69%). With a drone too it was about 40%, and with a third guard about 10%.
 - **Different from the proposal:** the briefing is a call, not a meeting, so the order of the lesson is call, fight, order, call.
+
+## As built: v24.12, lesson 6.3
+
+- **The cabin** is a place of the story's own, like ANNEX, and not one that was there. The cabins counted for the proposal turned out to be site offices in builders' and lumber yards. It stands 1.5 to 3.3 km out, in the flattest clear piece of country; finding it took 12 to 178 ms on eight seeds.
+- **The puzzle** (`teach.js`): six nights alike, one gauge that lied, ten in all, room for four. On 300 seeds 3% to 25% of the 210 choices are right (median 19%), and never one with the lie in it. Two thirds of all choices fit their own four nights and fail on others.
+- **The page** doesn't show whether a choice is right until it is tried. Then it draws a map of the nights the machine hasn't seen.
+- **The defence:** a guard and a drone, then two guards and a drone from both sides. The machine has 20 health, and 40 charge comes back between the waves. A simple bot wins 68% to 75% (the tower's: 58% to 77%). With seven opponents it won under 15%.
+- **The end:** Harold comes across the field to the cabin and stays there. The street is the one by the feeder cabinet of lesson 1.1; Ohm has the first chair. The second line of the purpose field is on the small machine's screen.
+- **Load Management** stays a desk, as agreed.

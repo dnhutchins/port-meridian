@@ -7,7 +7,7 @@ import { mount, accent } from './mount.js';
 import { PAGE } from './fight-page.js';
 const { clamp } = W;
 
-// words, the cartridge's: foe(f, at, ground, aim, V) draws an opponent;  high(kind) does it shoot from the air;  down(kind) the word
+// words, the cartridge's: foe(f, at, ground, aim, V) draws an opponent, or what you defend;  high(kind) does it shoot from the air;  down(kind) the word
 // when it falls;  tools(V) { arc, baton, pulse, coil } their names, and in a sentence `arcs` and `coils`;  ends(V) { won, lost }
 export function createFightView(game, words) {
 mount('fight', PAGE);
@@ -54,7 +54,7 @@ function updateCombat(dt) {
     else if (e.k === 'shot') {
       const from = f ? cbPos(f) : null, t = cbFighter(e.at), to = t ? cbPos(t) : null;
       if (from && to) cb.fx.push({ k: 'bolt', from, to, hit: e.hit, t: 0, side: f.side, kind: f.kind, tool: e.tool, seed: e.s });
-      if (t && t.side === 'player') cb.fx.push({ k: 'flash', t: 0 });
+      if (t && t.kind === 'player') cb.fx.push({ k: 'flash', t: 0 });
       cbFloat(to, e.hit ? (e.dmg ? `-${e.dmg}` : 'HIT') : 'MISS', e.hit ? (t && t.side === 'player' ? '#ff6a6a' : '#ffd36b') : '#9fb2c8');
       sfx.walkie(); if (e.hit) sfx.thud(140);
     }
@@ -65,6 +65,7 @@ function updateCombat(dt) {
     else if (e.k === 'trap') { cbFloat(cbCentre(e.cx, e.cy), `${toolName('coil')} SET`, accent('cyan')); sfx.blip(); }   // (v22.2)
     else if (e.k === 'sprung') { cbFloat(cbCentre(e.cx, e.cy), 'CAUGHT', accent('cyan')); cb.fx.push({ k: 'ring', at: cbCentre(e.cx, e.cy), t: 0, small: true }); sfx.surge(); }
     else if (e.k === 'stunned' && f) cbFloat(cbPos(f), 'LOSES A TURN', accent('cyan'));
+    else if (e.k === 'wave') { bigText(`WAVE ${e.n} OF ${e.of}`, 'cb', 2); sfx.walkie(); }   // (v24.12)
     else if (e.k === 'round') bigText(`ROUND ${e.round}`, 'cb', 1);
     else if (e.k === 'end') { cb.result = e.result; bigText(words.ends(C)[e.result] || 'SLIPPED AWAY', 'cb', 2); }
   }
@@ -143,10 +144,10 @@ function drawCombat(c, night) {
   game.emitLevel = 0;
   // the fighters (you are drawn as always, from localAvatar); opponents only as the sim sends them (in sight)
   for (const f of V.fighters) {
-    if (f.side === 'player') continue;
+    if (f.kind === 'player') continue;
     const q = cbPos(f), g = groundZ(q.x, q.y), aim = V.turn === f.id;
     words.foe(f, q, g, aim, V);
-    if (!f.down) { game.emitLevel = 220; for (let i = 0; i < f.max; i++) worldBox({ x: q.x + (i - (f.max - 1) / 2) * 2.2 * Math.cos(cb.yaw + Math.PI / 2), y: q.y + (i - (f.max - 1) / 2) * 2.2 * Math.sin(cb.yaw + Math.PI / 2) }, cb.yaw, 1.6, 1.6, g + 24, g + 25.4, i < f.hp ? '#ff4a5a' : '#3a1418'); game.emitLevel = 0; }
+    if (!f.down) { game.emitLevel = 220; for (let i = 0; i < f.max; i++) worldBox({ x: q.x + (i - (f.max - 1) / 2) * 2.2 * Math.cos(cb.yaw + Math.PI / 2), y: q.y + (i - (f.max - 1) / 2) * 2.2 * Math.sin(cb.yaw + Math.PI / 2) }, cb.yaw, 1.6, 1.6, g + 24, g + 25.4, f.side === 'player' ? i < f.hp ? accent('cyan') : '#26323a' : i < f.hp ? '#ff4a5a' : '#3a1418'); game.emitLevel = 0; }
     if (f.over && !f.down) { game.emitLevel = 200; worldBox({ x: q.x, y: q.y }, nowS(), 2, 2, g + 27, g + 29, '#8ab4ff'); game.emitLevel = 0; }
   }
   if (P && P.over) { const q = cbPos(P), g = groundZ(q.x, q.y); game.emitLevel = 200; worldBox(q, nowS(), 2, 2, g + 22, g + 24, '#8ab4ff'); game.emitLevel = 0; }
@@ -204,7 +205,7 @@ function updateCombatHUD() {
   const V = cb.view, P = cbMe(); if (!V || !P) return;
   const key = JSON.stringify([V.order, V.turn, V.round, P.hp, P.charge, P.ap, V.mine, cb.tool, V.opts, V.fighters.map(f => [f.id, f.hp, f.down]), padPrompts(), document.body.classList.contains('mobile')]);
   if (key === cbHudKey) return; cbHudKey = key;
-  $('cbRound').textContent = `ROUND ${V.round}`;
+  $('cbRound').textContent = `ROUND ${V.round}${V.of ? ` · WAVE ${V.wave}/${V.of}` : ''}`;
   $('cbOrder').innerHTML = V.order.map(id => { const f = cbFighter(id); if (!f) return ''; return `<span class="cbchip ${f.side}${V.turn === id ? ' now' : ''}" title="${esc(id)}">${CB_KIND_GLYPH[f.kind] || '?'}<small>${f.side === 'player' ? 'YOU' : esc(id.toUpperCase())}</small></span>`; }).join('') + (V.turn === '?' ? '<span class="cbchip foe now">?<small>UNSEEN</small></span>' : '');
   $('cbHp').style.width = `${Math.round(P.hp / P.max * 100)}%`; $('cbHpT').textContent = `${P.hp}/${P.max}`;
   $('cbCharge').style.width = `${Math.round(P.charge)}%`; $('cbChargeT').textContent = `${Math.round(P.charge)}`;

@@ -6,11 +6,11 @@
 //     over(P, { F, me, key, result })   it is finished: 'won', 'lost' or 'fled'
 //     body(P)      what fights: you, or your body in a space of the cartridge's own; with `room` set, on the floor inside a building
 //     put(P, at)   stands it at { x, y, z, a }, with the fight's `tag`       why(P, text)  the words for a refused move
-//   fights.begin(P, { key, ground, fighters, first, exits, tag })
+//   fights.begin(P, { key, ground, fighters, first, exits, tag, waves, rally })
 //   fights.tick(dt)  each tick while fights.on: nothing else in the world should move;   fights.act(id, a);   fights.view(P)
 import * as W from '#engine/world';
 import { N, CELL, HIGH, LOW, buildGrid, createFight, current, playerOf, act as turn, foePlan, canSee, cellCentre, cellAt, idx, fightView, options, KINDS } from './combat.js';
-const { TYPES, vehicles } = W, PACE = { move: .25, step: .11, shot: .85, pulse: 1.1, over: .45, wait: .25, mend: .9, round: .7, turn: .35, down: .5, end: 1.2 };
+const { TYPES, vehicles } = W, PACE = { move: .25, step: .11, shot: .85, pulse: 1.1, over: .45, wait: .25, mend: .9, round: .7, turn: .35, down: .5, wave: 1.4, end: 1.2 };
 
 // the squares round (cx, cy) in the world: what `solid` says (0, LOW or HIGH), walls and water, and with `cars` those parked about
 export function groundAt(cx, cy, solid = () => 0, cars = true) {
@@ -35,12 +35,13 @@ export function freeSquare(G, cx, cy, taken, fly) {
   }
   return [Math.max(0, Math.min(N - 1, cx)), Math.max(0, Math.min(N - 1, cy))];
 }
+// (v24.12) friends: what stands on your side ([{ id, kind, x, y }], placed first)
 // you where you stand and them at their posts ([{ id, kind, x, y }]), facing each other. you: { charge, tools, hp? }
-export function lineUp(G, body, you, posts, { exact = false } = {}) {
-  const taken = new Set(), edge = c => Math.max(0, Math.min(N - 1, c)), pc = cellAt(G, body.x, body.y), [px, py] = exact ? freeSquare(G, pc.cx, pc.cy, taken, false) : freeSquare(G, edge(pc.cx), edge(pc.cy), taken, false); taken.add(idx(px, py));
+export function lineUp(G, body, you, posts, { exact = false, friends = [] } = {}) {
+  const taken = new Set(), kept = friends.map(q => { const c = cellAt(G, q.x, q.y), [x, y] = freeSquare(G, c.cx, c.cy, taken, true); taken.add(idx(x, y)); return { id: q.id, side: 'player', kind: q.kind, cx: x, cy: y, face: body.a }; }), edge = c => Math.max(0, Math.min(N - 1, c)), pc = cellAt(G, body.x, body.y), [px, py] = exact ? freeSquare(G, pc.cx, pc.cy, taken, false) : freeSquare(G, edge(pc.cx), edge(pc.cy), taken, false); taken.add(idx(px, py));
   const out = [{ id: 'P', side: 'player', kind: 'player', cx: px, cy: py, ...you, face: body.a }];
-  for (const q of posts) { const c = cellAt(G, q.x, q.y), [x, y] = exact ? [c.cx, c.cy] : freeSquare(G, c.cx, c.cy, taken, !!KINDS[q.kind].fly); taken.add(idx(x, y)); out.push({ id: q.id, side: 'foe', kind: q.kind, cx: x, cy: y, face: Math.atan2(py - y, px - x) }); }
-  return out;
+  for (const q of posts) { const c = cellAt(G, q.x, q.y), [x, y] = exact ? [c.cx, c.cy] : freeSquare(G, c.cx, c.cy, taken, !!KINDS[q.kind].fly); taken.add(idx(x, y)); out.push({ id: q.id, side: 'foe', kind: q.kind, cx: x, cy: y, face: Math.atan2(py - y, px - x), ...(q.after ? { after: q.after } : {}) }); }
+  return out.concat(kept);
 }
 // can one of them see (x, y) from its post, within `range` squares?
 export function spotted(G, posts, x, y, range) {
@@ -56,9 +57,9 @@ export function createFights({ players, emit, toast, hop }, { seed, over, body =
   function step(F, id, a) { const s0 = F.seq, r = turn(F, id, a); if (r.ok) wait = paceOf(F.log.filter(e => e.s > s0)); return r; }
   return {
     get now() { return now; }, get on() { return !!now; },
-    begin(P, { key, name = key, ground: G, fighters, first, exits = null, tag = null }) {
+    begin(P, { key, name = key, ground: G, fighters, first, exits = null, tag = null, waves = null, rally = 0 }) {
       tries++;
-      now = { F: createFight({ seed: `${seed()}|${name}|${tries}`, ox: G.ox, oy: G.oy, z: G.z, grid: G.grid, fighters, first, exits }), pid: P.id, kind: key, tag }; wait = PACE.round + .6;
+      now = { F: createFight({ seed: `${seed()}|${name}|${tries}`, ox: G.ox, oy: G.oy, z: G.z, grid: G.grid, fighters, first, exits, waves, rally }), pid: P.id, kind: key, tag }; wait = PACE.round + .6;
       const B = body(P); if (B === P && P.vehicle) { P.vehicle = null; hop(P); }
       B.vx = B.vy = 0; P.cmds.length = 0; place(P); emit(P.id, { t: 'fx', k: 'fight', first });
     },

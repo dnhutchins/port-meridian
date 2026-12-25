@@ -50,7 +50,10 @@ export const KINDS = {
   warden: { hp: 8, init: 5, sight: 13, tools: ['order', 'grip'], eyes: 'watcher' },
   // (v23.8) in ANNEX's hall: a tender, a slow crawler with no attack. Beside a friend it gives back `mend[0]` health, and a machine
   // that is down it gets going again with `mend[1]`. `pace`: squares an action, in place of MOVE; `machine`: the Pulse hurts it as it does a drone
-  tender: { hp: 8, init: 3, sight: 10, tools: [], mend: [2, 2], pace: 3, machine: true }
+  tender: { hp: 8, init: 3, sight: 10, tools: [], mend: [2, 2], pace: 3, machine: true },
+  // (v24.12) something of yours to keep standing: it takes no turns, and with it down the fight is lost. An opponent whose `after` is
+  // 'keep' goes for it even while it sees you
+  keep: { hp: 20, init: 0, sight: 0, still: true, tools: [], keep: true }
 };
 export const CHARGE_MAX = 100;
 
@@ -77,19 +80,22 @@ export function buildGrid(ox, oy, solid) {
 }
 
 // ---- the fight
-// fighters: [{ id, side: 'player'|'foe', kind, cx, cy, charge?, tools? }]; first: 'player' (you struck first), 'foe' (they saw you)
-export function createFight({ seed, ox, oy, grid, fighters, first = 'foe', z = 0, exits = null }) {
+// (v24.12) waves: more opponents, a list for each wave, who come when the ones before them are down; you get `rally` charge back then
+// fighters: [{ id, side: 'player'|'foe', kind, cx, cy, charge?, tools?, after? }]; first: 'player' (you struck first), 'foe' (they saw you)
+export function createFight({ seed, ox, oy, grid, fighters, first = 'foe', z = 0, exits = null, waves = null, rally = 0 }) {
   const F = { seed: String(seed), rs: seedOf(seed), ox, oy, z, n: N, cell: CELL, grid: grid.slice(), fighters: [], traps: [], round: 0, order: [], turn: -1, seen: new Array(N * N).fill(0), known: null, log: [], seq: 0, result: null, first, exits };   // exits: the squares you can slip away from, in place of the grid's edge
-  for (const f of fighters) {
-    const K = KINDS[f.kind];
-    F.fighters.push({ id: f.id, side: f.side, kind: f.kind, cx: f.cx, cy: f.cy, hp: f.hp ?? K.hp, max: K.hp, ap: 0, over: false, down: false, init: 0, face: f.face ?? 0, charge: f.charge ?? 0, tools: (f.tools || K.tools || []).slice() });
-  }
+  if (waves) Object.assign(F, { waves: waves.map(w => w.slice()), wave: 1, of: waves.length + 1, rally });
+  for (const f of fighters) join(F, f);
   const P = playerOf(F); if (P) { F.known = { cx: P.cx, cy: P.cy }; updateSeen(F); }
   nextRound(F);
   return F;
 }
+function join(F, f) {
+    const K = KINDS[f.kind];
+    F.fighters.push({ id: f.id, side: f.side, kind: f.kind, cx: f.cx, cy: f.cy, hp: f.hp ?? K.hp, max: K.hp, ap: 0, over: false, down: false, init: 0, face: f.face ?? 0, charge: f.charge ?? 0, tools: (f.tools || K.tools || []).slice(), ...(f.after ? { after: f.after } : {}) });
+}
 export const fighter = (F, id) => F.fighters.find(f => f.id === id) || null;
-export const playerOf = F => F.fighters.find(f => f.side === 'player') || null;
+export const playerOf = F => F.fighters.find(f => f.side === 'player' && !KINDS[f.kind].keep) || null;
 export const current = F => F.result ? null : fighter(F, F.order[F.turn]);
 const say = (F, e) => { e.s = ++F.seq; F.log.push(e); if (F.log.length > 40) F.log.shift(); return e; };
 const living = (F, side) => F.fighters.filter(f => !f.down && (!side || f.side === side));
@@ -121,10 +127,19 @@ function nextTurn(F) {
 }
 function checkEnd(F) {
   if (F.result) return true;
-  if (!living(F, 'player').length) F.result = 'lost';
-  else if (!living(F, 'foe').some(f => !KINDS[f.kind].still)) F.result = 'won';
+  if (playerOf(F)?.down !== false || F.fighters.some(f => f.down && KINDS[f.kind].keep)) F.result = 'lost';
+  else if (!living(F, 'foe').some(f => !KINDS[f.kind].still)) { if (F.waves?.length) nextWave(F); else F.result = 'won'; }
   if (F.result) { say(F, { k: 'end', result: F.result }); return true; }
   return false;
+}
+
+// the next wave: each at its square, or the nearest open one; they take their turns from the next round on
+function nextWave(F) {
+  for (const f of F.waves.shift()) {
+    let at = null; for (let r = 0; r < N && !at; r++) for (let cy = f.cy - r; cy <= f.cy + r && !at; cy++) for (let cx = f.cx - r; cx <= f.cx + r && !at; cx++) if (Math.max(Math.abs(cx - f.cx), Math.abs(cy - f.cy)) === r && passable(F, f, cx, cy) && !occupied(F, cx, cy)) at = [cx, cy];
+    if (at) join(F, { ...f, cx: at[0], cy: at[1] });
+  }
+  const P = playerOf(F); P.charge = Math.min(CHARGE_MAX, P.charge + F.rally); F.wave++; say(F, { k: 'wave', n: F.wave, of: F.of });
 }
 
 // ---- sight: a line from square centre to square centre, sampled four times a square, blocked by any tall square
@@ -360,11 +375,12 @@ function noteSighting(F) {
 // ---- the opponents. They act on what they can see, and where they last saw you (F.known); never on more.
 export function foePlan(F) {
   const f = current(F); if (!f || f.side !== 'foe') return null;
-  const P = playerOf(F), K = KINDS[f.kind];
+  const you = playerOf(F), K = KINDS[f.kind], keep = F.fighters.find(o => KINDS[o.kind].keep && !o.down), beside = Math.abs(you.cx - f.cx) < 2 && Math.abs(you.cy - f.cy) < 2;
+  const P = keep && !beside && (f.after === 'keep' || !canSee(F, f, you.cx, you.cy)) ? keep : you;   // (v24.12) what it goes for: the others go for it too while they can't see you, so nobody hangs back
   if (K.mend) return tenderPlan(F, f);
   const sees = canSee(F, f, P.cx, P.cy);
-  if (sees) F.known = { cx: P.cx, cy: P.cy };
-  const tgt = sees ? P : null, known = F.known;
+  if (canSee(F, f, you.cx, you.cy)) F.known = { cx: you.cx, cy: you.cy };
+  const tgt = sees ? P : null, known = P === keep ? { cx: P.cx, cy: P.cy } : F.known;   // (it stands where it stood)
   const melee = f.tools.find(t => TOOLS[t].melee), gun = f.tools.find(t => TOOLS[t].range);
   if (tgt && melee && hitChance(F, f, tgt, melee)) return { k: 'attack', target: P.id, tool: melee };
   const chNow = tgt && gun ? hitChance(F, f, tgt, gun) : 0;
@@ -379,8 +395,8 @@ export function foePlan(F) {
   for (const [k] of R.cost) {
     const cx = k % N, cy = Math.floor(k / N), d = dist(cx, cy, known.cx, known.cy);
     if (d < 1.5) continue;
-    let s = K.jam ? -Math.abs(d - 2.5) * 6 : -d * (K.fly ? .3 : .6);   // a jammer keeps you inside its field
-    if (!K.fly) s += coverAgainst(F, { ...f, cx, cy }, known.cx, known.cy) * 22;
+    let s = K.jam ? -Math.abs(d - 2.5) * 6 : -d * (P === keep ? 2.5 : K.fly ? .3 : .6);   // a jammer keeps you inside its field
+    if (!K.fly) s += coverAgainst(F, { ...f, cx, cy }, known.cx, known.cy) * (P === keep ? 5 : 22);   // (v24.12: going for the keep, ground gained counts for more than cover)
     if (gun) { const ch = hitChance(F, { ...f }, kp, gun, cx, cy); s += ch ? 25 + ch * .4 : 0; }
     if (K.fly && !K.jam && d < 3) s -= 15;
     s += roll(F) * 2;   // two guards with the same choice don't always take the same square
@@ -410,7 +426,7 @@ export function fightView(F) {
   const P = playerOf(F), vis = P && !P.down ? sightOf(F, P) : new Array(N * N).fill(0), cur = current(F);
   const show = f => f.side === 'player' || f.down || vis[idx(f.cx, f.cy)];
   return {
-    ox: F.ox, oy: F.oy, z: F.z, n: N, cell: CELL, round: F.round, result: F.result,
+    ox: F.ox, oy: F.oy, z: F.z, n: N, cell: CELL, round: F.round, result: F.result, ...(F.of ? { wave: F.wave, of: F.of } : {}),
     order: F.order.filter(id => { const f = fighter(F, id); return f && !f.down && show(f); }),
     turn: cur && show(cur) ? cur.id : (cur ? '?' : null),
     fighters: F.fighters.filter(show).map(f => ({ id: f.id, side: f.side, kind: f.kind, cx: f.cx, cy: f.cy, hp: f.hp, max: f.max, ap: f.ap, over: f.over, down: f.down, face: +f.face.toFixed(2), charge: f.side === 'player' ? f.charge : undefined, tools: f.side === 'player' ? f.tools.slice() : undefined, stun: f.stun ? 1 : 0, ...(wardedBy(F, f) ? { ward: 1 } : {}) })),

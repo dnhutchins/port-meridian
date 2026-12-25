@@ -23,8 +23,9 @@ function first(s) {
 function line(s) {
   const q = viewVeh() || game.me, m = (x, y) => Math.round(Math.hypot(x - q.x, y - q.y) * WORLD_TO_METERS);
   if (s.combat) { const V = s.combat, P = V.fighters.find(f => f.side === 'player'), foes = V.fighters.filter(f => f.side === 'foe' && !f.down).length;
-    return `<b>FIGHT · ROUND ${V.round}</b>&nbsp;&nbsp; ${V.mine ? `Your move · ${P ? P.ap : 0} action point${P && P.ap === 1 ? '' : 's'}` : 'Their move'} · ${foes} in sight`; }
-  if (s.breach && !game.currentVehicle) return `<b>${esc(s.campaign.title)}</b>&nbsp;&nbsp; <b>${/^(hall|racks|tower)$/.test(s.campaign.fightAt) ? 'E: go in first' : 'E: breach the gate'}</b> · you move first`;
+    const K = V.fighters.find(f => f.kind === 'keep');   // (v24.12)
+    return `<b>FIGHT · ROUND ${V.round}</b>&nbsp;&nbsp; ${V.of ? `WAVE ${V.wave} OF ${V.of} · ` : ''}${K ? `<b>THE MACHINE ${K.hp}/${K.max}</b> · ` : ''}${V.mine ? `Your move · ${P ? P.ap : 0} action point${P && P.ap === 1 ? '' : 's'}` : 'Their move'} · ${foes} in sight`; }
+  if (s.breach && !game.currentVehicle) return `<b>${esc(s.campaign.title)}</b>&nbsp;&nbsp; <b>${/^(hall|racks|tower)$/.test(s.campaign.fightAt) ? 'E: go in first' : s.campaign.fightAt === 'cabin' ? 'E: stand by the machine' : 'E: breach the gate'}</b> · you move first`;
   const C = s.campaign;
   if (C) {
     const T = C.target;
@@ -33,7 +34,7 @@ function line(s) {
       return c ? `<b>${esc(C.title)}</b>&nbsp;&nbsp; ${c.carrier ? 'The carrier rack is in the back room' : c.server ? 'The server room is in the back corner' : C.fightAt === 'tower' && C.raid !== 'won' ? 'Two guards and a camera, between you and the rooms along the back' : c.records || c.archive ? 'The records room is one of the rooms along the back' : 'The relay cabinet is in a back room'} · ${Math.round(Math.hypot(game.me.ix - c.interaction.x, game.me.iy - c.interaction.y) * WORLD_TO_METERS)} m` : `<b>${esc(C.title)}</b>&nbsp;&nbsp; ${esc(C.hint)}`;
     }
     const cab = game.lessonCabinetNear();
-    if (cab) return `<b>${esc(C.title)}</b>&nbsp;&nbsp; <b>E: open ${C.mission === 'short-fence' ? 'the fence\'s cabinet' : C.mission === 'interlock' ? 'the door\'s panel' : C.fightAt === 'plant' ? 'the tap changer' : C.fightAt === 'raid' ? 'the switchgear' : 'the street cabinet'}</b>`;
+    if (cab) return `<b>${esc(C.title)}</b>&nbsp;&nbsp; <b>E: open ${C.mission === 'short-fence' ? 'the fence\'s cabinet' : C.mission === 'interlock' ? 'the door\'s panel' : C.mission === 'teach' ? 'the small machine' : C.fightAt === 'plant' ? 'the tap changer' : C.fightAt === 'raid' ? 'the switchgear' : 'the street cabinet'}</b>`;
     if (C.cable !== undefined) {   // (v21.33) past the substation fence: the commlink's meter over the buried cable
       const k = game.cableStrength(C.cable), n = Math.round(k * 10);
       return `<b>${esc(C.title)}</b>&nbsp;&nbsp; CABLE <span class="cablebar">${'▮'.repeat(n)}${'▯'.repeat(10 - n)}</span> · ${k > .85 ? 'right over it' : k > .4 ? 'close' : k > 0 ? 'faint' : 'no signal: back to the last marker'} · follow the orange markers`;
@@ -56,6 +57,8 @@ function here() {
     return { name: K.carrier ? 'EXCHANGE' : K.server ? 'SWITCHING CENTRE' : K.records ? 'CITY HALL' : K.archive ? 'THE CORPORATION' : null,
       sub: cab && K.carrier && C && C.equipment.includes('deck') && !(C.mission === 'far-splice') ? 'E · GO UNDER' : cab ? (K.archive ? (C && C.mission === 'seal' ? 'E · OPEN THE ORDER' : 'THE ARCHIVE') : K.records ? (C && C.mission === 'query' ? 'E · OPEN THE RECORDS' : 'THE RECORDS') : K.server ? (C && C.mission === 'service' ? 'E · OPEN THE SERVER' : 'THE SERVER') : K.carrier ? (C && C.mission === 'splice' ? 'E · OPEN THE SPLICE TRAY' : C && C.mission === 'budget' ? 'E · OPEN THE OPTICS' : C && ['address', 'route'].includes(C.mission) ? 'E · OPEN THE TERMINAL' : C && C.mission === 'far-splice' && C.target && game.me.inside.id === C.target.buildingId ? 'E · OPEN THE FAR END' : 'THE CARRIER RACK') : C && C.done.includes('dark-city') ? 'THE RELAY IS STABLE' : 'E · ACCESS THE MUNICIPAL RELAY') : null };
   }
+  if (s.breach && C.fightAt === 'cabin') return { whole: true, name: 'THE SMALL MACHINE', sub: 'E · STAND BY IT' };   // (v24.12)
+  if (s.street) return { whole: true, name: 'THE SMALL MACHINE', sub: 'E · READ ITS SCREEN' };
   if (s.breach) return { whole: true, name: C.fightAt === 'plant' ? 'THE PLANT' : C.fightAt === 'civic' ? 'CITY HALL PLAZA' : C.fightAt === 'farx' ? 'THE CLOSED STREET' : C.fightAt === 'switchyard' ? 'THE FORECOURT' : 'REGIONAL SUBSTATION', sub: 'E · BREACH THE GATE' };
   if (s.steelDoor) return { whole: true, name: s.steelDoor === 'open' ? 'ANNEX' : 'A STEEL DOOR', sub: s.steelDoor === 'open' ? 'E · GO INSIDE' : 'E · TRY IT' };   // (v22.20)
   if (s.lift && s.lift.at) return { whole: true, name: 'PASCAL\'S VAN', sub: 'E · RIDE TO THE CITY' };   // (v23.7)
