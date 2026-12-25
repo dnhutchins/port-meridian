@@ -14,6 +14,12 @@
         "file": "compact-mid.glb",
         "from": 12
       },
+      "inside": {
+        "file": "compact-cabin.glb",
+        "from": 0,
+        "far": "compact-cabin-far.glb",
+        "farFrom": 14
+      },
       "far": {
         "file": "compact-far.glb",
         "from": 40
@@ -30,6 +36,12 @@
       "mid": {
         "file": "sport-mid.glb",
         "from": 12
+      },
+      "inside": {
+        "file": "sport-cabin.glb",
+        "from": 0,
+        "far": "sport-cabin-far.glb",
+        "farFrom": 14
       },
       "far": {
         "file": "sport-far.glb",
@@ -48,6 +60,12 @@
         "file": "pickup-mid.glb",
         "from": 12
       },
+      "inside": {
+        "file": "pickup-cabin.glb",
+        "from": 0,
+        "far": "pickup-cabin-far.glb",
+        "farFrom": 14
+      },
       "far": {
         "file": "pickup-far.glb",
         "from": 40
@@ -65,6 +83,12 @@
         "file": "van-mid.glb",
         "from": 12
       },
+      "inside": {
+        "file": "van-cabin.glb",
+        "from": 0,
+        "far": "van-cabin-far.glb",
+        "farFrom": 14
+      },
       "far": {
         "file": "van-far.glb",
         "from": 40
@@ -80,6 +104,12 @@
       "mid": {
         "file": "bus-mid.glb",
         "from": 12
+      },
+      "inside": {
+        "file": "bus-cabin.glb",
+        "from": 0,
+        "far": "bus-cabin-far.glb",
+        "farFrom": 14
       },
       "far": {
         "file": "bus-far.glb",
@@ -98,6 +128,12 @@
         "file": "truck-mid.glb",
         "from": 12
       },
+      "inside": {
+        "file": "truck-cabin.glb",
+        "from": 0,
+        "far": "truck-cabin-far.glb",
+        "farFrom": 14
+      },
       "far": {
         "file": "truck-far.glb",
         "from": 40
@@ -114,6 +150,12 @@
       "mid": {
         "file": "tow-mid.glb",
         "from": 12
+      },
+      "inside": {
+        "file": "tow-cabin.glb",
+        "from": 0,
+        "far": "tow-cabin-far.glb",
+        "farFrom": 14
       },
       "far": {
         "file": "tow-far.glb",

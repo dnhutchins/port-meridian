@@ -20,7 +20,7 @@ export function compact(o) {
     push: (p, u, q) => q > 1.2 ? null : [0, .16 * Math.exp(-Math.max(0, archD(p[0], p[2])) / .5) * ss(.55, .8, p[1] / HW), 0]
   }), .4);
   const B = new Part('body'), D = new Part('door_driver', [d1, -body.sideY(d1, 6), 0]);
-  const K = fittings({ Part, norm, LV, level, B, D, body, AX, R, AR, HW });
+  const K = fittings({ Part, norm, LV, level, B, D, body, AX, R, AR, HW, inside: o.inside });
   const rear0 = d0 - 8.1;
   // ---- the glasshouse
   const roofH = curve([[-14, 11.5], [-10, 13.8], [-7, 14.85], [-4, 15.28], [-1, 15.4], [1.5, 15.2], [4, 14.6]]);
@@ -40,7 +40,7 @@ export function compact(o) {
     screen: v => v.A < A1 + 2 && v.q < 1.2 ? inter(.3, v.A - A0, 10.7 - v.z, up(v, .95)) : FAR,
     back: v => v.R < R0 + 2 && v.q < 1.2 ? inter(.5, v.R - R0, 11.2 - v.z, up(v, .93)) : FAR,
     sail: v => v.y > 4 && v.q < 1.2 && v.x > 2 ? inter(.1, d1 - v.x, A1 + .1 - v.A, sill(v), up(v, .92)) : FAR,          // the black triangle at the mirror
-    door: v => v.y > 4 && v.q < 1.2 && v.z > 10.2 ? Math.max(d0 + .06 - v.x, v.x - (d1 - .06), A1 - .15 - v.A, up(v, .965)) : FAR,
+    door: v => v.y > 4 && v.q < 1.2 ? Math.max(d0 + .06 - v.x, v.x - (d1 - .06), A1 - .15 - v.A, up(v, .965)) : FAR,
     rdoor: v => v.y > 4 && v.q < 1.2 && v.z > 10.2 ? Math.max(v.x - d0, cPil(v) - .75, up(v, .965)) : FAR
   };
   // ---- the lower body
@@ -75,13 +75,15 @@ export function compact(o) {
     ]
   });
   K.skin(cab, {
-    door: g.door, back: 0, span: [d0, d1], seams: [g.door, g.rdoor],
+    line: { z: 0 }, door: g.door, back: 0, span: [d0, d1], seams: [g.door, g.rdoor],
     feats: [
       { d: g.screen, mat: 'glass', sink: .08, rim: [.24, 'trim', .8] }, { d: g.back, mat: 'glass', sink: .08, rim: [.22, 'trim', .8] },
       { d: g.frontGlass, mat: 'glass', sink: .08, rim: [.2, 'trim', .8] }, { d: g.rearGlass, mat: 'glass', sink: .08, rim: [.2, 'trim', .8] },
       { d: g.sail, mat: 'trim', fine: 'mid' }
     ]
   });
+  if (o.inside) return K.interior(cab, { hood: 10.6, gauges: 2.45, inboard: .5, sill: 10.8, back: -13.2, panelBack: -11.4, rearSeat: -8.1, rearTop: 6.2, wells: 4.8, gear: 'floor', console: 1.7, consoleZ: 3.9, mirrorZ: 13.7, visorZ: 14.3, belts: 13.9,
+    extra: k => { k.sheet(k.C, 'carpet', [-10.9, -12.2, -13.4].map(x => [-1, 0, 1].map(j => [x, j * 7.3, 10.55])), k.Z, { k: 1.1 }); k.sheet(k.C, 'carpet', [[k.fl, 4.3], [7.5, 4.3], [7.55, 7.3], [10.55, 7.3]].map(([z, w]) => [-1, 0, 1].map(j => [-13.1, j * w, z])), k.X); } });   // (the shelf behind the bench, the boot's wall)
   if (!far) {
     // bars in the grille
     for (const z of close ? [6.95, 7.27, 7.59] : [7.27]) K.bar(body, 'trim', 0, 3.5, z, -.2, .07, { k: 1.4 });
@@ -120,7 +122,7 @@ export function pickup(o) {
     push: (p, u, q) => q > 1.2 ? null : [0, (.22 * Math.exp(-Math.max(0, archD(p[0], p[2])) / .35) - .13 * bump(p[2], 8.4, .5) * ss(23, 19, Math.abs(p[0]))) * ss(.55, .8, p[1] / HW), 0]   // the arches' lips, and a pressed line along the side
   }), .7);
   const B = new Part('body'), D = new Part('door_driver', [d1, -body.sideY(d1, 7), 0]);
-  const K = fittings({ Part, norm, LV, level, B, D, body, AX, R, AR, HW });
+  const K = fittings({ Part, norm, LV, level, B, D, body, AX, R, AR, HW, inside: o.inside });
   // ---- the cab
   const cab = new Shell({
     zref: 14, xm: 1.5, nf: z => 4 + 1.4 * ss(12, 17, z), nr: 9, cols: LV.cab[0], rows: LV.cab[1], round: LV.cab[2], deck: LV.cab[3], snap: LV.snap * .6, spine: [-2.4, .2],
@@ -165,12 +167,15 @@ export function pickup(o) {
     ]
   });
   K.skin(cab, {
-    door: g.door, back: 0, span: [d0, d1], seams: [g.door],
+    line: { z: 0 }, door: g.door, back: 0, span: [d0, d1], seams: [g.door],
     feats: [
       { d: g.screen, mat: 'glass', sink: .08, rim: [.26, 'trim', .8] }, { d: g.back, mat: 'glass', sink: .08, rim: [.24, 'trim', .8] },
       { d: g.side, mat: 'glass', sink: .08, rim: [.22, 'trim', .8] }, { d: g.quarter, mat: 'glass', sink: .08, rim: [.22, 'trim', .8] }
     ]
   });
+  if (o.inside) return K.interior(cab, { hood: 11.75, reach: 1.35, back: -4.7, gear: 'column', seatW: 5.8, mirrorZ: 16.6, visorZ: 17.75, belts: 16.6, wells: 5.4,
+    extra: k => { k.sheet(k.C, 'carpet', [[k.fl, 8.8], [8, 8.8], [10.8, 8.4], [12.5, 8.2]].map(([z, w]) => [-1, 0, 1].map(j => [-4.75, j * w, z])), k.X, { k: 1.2 });
+      const c = k.c, z = c.seatZ + .1; k.pad(k.C, 'cloth', [c.hipX + .1, 0, z - .2], k.Y, k.X, k.Z, 3.2, 5, 1.5, { r: .5, e: .3, puff: .1, k: .95 }); k.pad(k.C, 'cloth', [c.hipX - 3, 0, z + 3.6], k.Y, k.Z, k.X, 3.2, 6, 1.4, { r: .6, e: .4, puff: .08, k: .95 }); } });   // (the bench's middle)
   // ---- the bed: walls and a floor in liner, ribs along it, humps over the wheels
   {
     const tile = 12, top = 11.3, liner = (pts, n, uv, k = 1) => B.poly('liner', pts, n, k, pts.map(uv)), nx = far ? 2 : 6;
@@ -221,7 +226,7 @@ export function van(o) {
     push: (p, u, q) => q > 1.2 ? null : [0, (.2 * Math.exp(-Math.max(0, archD(p[0], p[2])) / .4) - .18 * ss(0, .6, -Math.min(...PRESS.map(d => d({ x: p[0], y: p[1], z: p[2], q })))) - (.13 * bump(p[2], 9.6, .5) + .13 * bump(p[2], 13.4, .5) * ss(17, 13, p[0])) * ss(22.5, 19, Math.abs(p[0]))) * ss(.55, .8, p[1] / HW), 0]
   }), .55);
   const B = new Part('body'), D = new Part('door_driver', [d1, -body.sideY(d1, 8), 0]);
-  const K = fittings({ Part, norm, LV, level, B, D, body, AX, R, AR, HW });
+  const K = fittings({ Part, norm, LV, level, B, D, body, AX, R, AR, HW, inside: o.inside });
   const A0 = reach(body, .83, 18.5), A1 = reach(body, .945, 18.5); body.P.at = [A0, A1];
   const up = (v, z) => v.z - z, FAR2 = v => v.q > 1.15;
   const doorD = v => v.y < HW * .6 || FAR2(v) ? FAR : inter(.35, d0 + .06 - v.x, v.x - (d1 - .06), 3.0 - v.z, up(v, 22.9), v.z > 14.6 ? A1 - .15 - v.A : -9);
@@ -229,7 +234,7 @@ export function van(o) {
   const front = v => v.q < .3 && v.x > 14, ends = v => v.q < .4 && Math.abs(v.x) > 20 ? v.z : FAR * 3, along = v => v.y > 5 && v.q < .4 && Math.abs(v.x) < 16 ? v.z : FAR * 3;
   K.skin(body, {
     lines: [[ends, [6.05, 6.62]], [along, [6.7, 7.3]], [v => v.y > 5 && v.q < .7 ? v.z : FAR * 3, [9.1, 9.6, 10.1, 12.9, 13.4, 13.9], 'close'], ...PRESS.map(d => [d, [0, -.3, -.6], 'close'])],
-    omit: [arch], door: doorD, span: [d0, d1],
+    line: { z: 14.6 }, omit: [arch], door: doorD, span: [d0, d1],
     seams: [doorD,
       v => v.R < 14 && v.q < 1.1 ? (v.z > 6.7 ? v.R : FAR) : FAR,                                                                    // where the rear doors meet
       v => v.R < 16 && v.q < 1.1 ? Math.max(v.R - 9.3, 6.75 - v.z, up(v, 22.7)) : FAR,
@@ -250,6 +255,12 @@ export function van(o) {
       { d: onSide(box(-21.6, -19.9, 9.9, 11.5), .3), side: 'l', mat: 'paint', rim: [.09, 'shade', .2], fine: 'close' }
     ]
   });
+  if (o.inside) return K.interior(body, { hood: 14.75, lip: .22, wells: 5.6, back: -1.3, gear: 'column', mirrorZ: 21.8, visorZ: 23.6, belts: 21.9, sill: 14.6, hump: 1.3, toe: 2.4,
+    extra: k => { const { C, sheet, box, wallY, Z } = k, w = x => wallY(x, 9), xs = Array.from({ length: k.fine ? 9 : 4 }, (_, i, n = k.fine ? 8 : 3) => -1.4 - 24.2 * i / n);
+      sheet(C, 'cabin_steel', xs.map(x => [-1, 0, 1].map(j => [x, j * (k.arch(x) ? k.yw : w(x)), 5])), Z, { k: .8 }); k.side(s => sheet(C, 'cabin_steel', xs.map(x => [5, 9, 14.7].map(z => [x, s * wallY(x, z), Math.max(z, k.arch(x) + .1)])), [0, -s, 0], { k: .9 }));   // the load floor and its sides
+      sheet(C, 'cabin_trim', [k.fl - 2, 14.6].map(z => [-1, 0, 1].map(j => [-1.3, j * w(-1.3), z])), k.X, { k: .9 }); sheet(C, 'cabin_steel', [5, 14.6].map(z => [-1, 0, 1].map(j => [-1.42, j * w(-1.3), z])), [-1, 0, 0]);   // a bulkhead, a grille above it
+      const top = 23.6; box(C, 'cabin_steel', -1.5, -1.2, -9.3, 9.3, 14.5, 14.9); if (k.fine) for (let y = -8.4; y <= 8.5; y += 1.4) C.beam('cabin_steel', [-1.35, y, 14.8], [-1.35, y, top], .16, .16); if (k.fine) for (const z of [16.7, 18.6, 20.5, 22.3]) C.beam('cabin_steel', [-1.35, -9, z], [-1.35, 9, z], .14, .14);
+      k.pad(C, 'cabin_trim', [k.xf - 1.2, 0, k.fl + 1.7], k.Y, k.X, Z, 4.2, 6.4, 3.4, { r: .9, e: .7, puff: .15, k: .9 }); } });   // the engine's cover, between the seats
   if (!far) {
     for (const z of close ? [7.85, 8.45, 9.05, 9.65] : [8.4, 9.4]) K.bar(body, 'bumper', 0, 6.1, z, -.22, [.1, .13], { k: 1.3 });
     K.tube(B, 'rail', [[-23.6, 7, 2.7], [-26.7, 7, 2.65]], .42, LV.rings, false); K.disc(B, 'lens_dark', [-26.4, 7, 2.65], [-1, 0, 0], .37, LV.rings, .4);

@@ -1,10 +1,10 @@
-# Port Meridian v24.6
+# Port Meridian v24.7
 
 A procedurally generated open world in the browser with a cyberpunk blackout story: the grid is down, and you bring the power back plant by plant. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world. It is a solo game: your browser tab runs the whole world, and there is no game server.
 
-**v24.6 — Odd Jobs.** Cops & Robbers has work for you: parcels, taxi fares, hot food from a diner, races against the clock, a getaway with a crew in the back, and a demolition derby in the scrap yard. The journal (**J**) has the list, your best times and what you've earned.
+**v24.7 — Behind the Wheel.** Every road vehicle has a real inside: seats, dash, door panels, a steering wheel that turns and needles that move. Press **V** to sit in it.
 
-Earlier releases, from v24.5 back, are in [`CHANGELOG.md`](CHANGELOG.md).
+Earlier releases, from v24.6 back, are in [`CHANGELOG.md`](CHANGELOG.md).
 
 ```bash
 # in a fresh folder with this package extracted
@@ -157,7 +157,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_CLIENT_IMAGE` | `port-meridian-client:v24.6` | Local image tag |
+| `PM_CLIENT_IMAGE` | `port-meridian-client:v24.7` | Local image tag |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | The container is `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` | `8080` | The client's port (host mode listens on it directly) |
@@ -188,6 +188,7 @@ An `.env.docker` from an older release still works: the old server's settings (`
 - **From 20.1 to 20.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `42` (a new aircraft, and vehicle speeds in snapshots are now whole units/s): client and server must both be 20.2. Nothing to clear.
 - **From 20.2 to 20.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only (smooth camera in flight); protocol still `42`. Nothing to clear.
 - **From 21.34 to 21.35:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged.
+- **From 24.6 to 24.7:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before, in both directions. Generator `42` is unchanged.
 - **From 24.5 to 24.6:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before, in both directions. Cops & Robbers now keeps something for each city (best times and takings), so its title says CONTINUE for a city you've played. Generator `42` is unchanged.
 - **From 24.4 to 24.5:** as below.
 - **From 24.3 to 24.4:** as below.

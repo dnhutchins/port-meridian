@@ -1,5 +1,24 @@
 # Changelog
 
+## v24.7 — Behind the Wheel
+
+- **Every road vehicle has a real inside.** Seats with side rolls and headrests, a dash with vents, radio and glovebox, door panels with armrests and window winders, pedals, sun visors, a mirror, a lined roof. Each suits its vehicle:
+  - the coupe's deep tunnel and gear lever, the compact's rear bench, the pickup's bench seat;
+  - the van's engine cover, and a bulkhead and grille before its load floor;
+  - the trucks' high seats, tall gear levers and cab radio;
+  - the bus driver's stand and farebox, lined sides and ceiling lamps.
+- **In first person (V) you sit in it.** The cabin, bonnet and mirrors are round you in place of the painted dashboard. The steering wheel turns, the needles show your speed and revs, and the dials glow with the headlights on. The view is a little wider, and it no longer lags behind the car. Aircraft, and riding beside the tow truck's driver, are as before.
+- **The door you open takes its own panel with it.** It used to leave a grey card standing in the doorway. The strip of body left across the compact's open door is gone too.
+- Upholstery comes in six colours.
+- The pickup's driver sits 0.2 m further back: the wheel was inside the dash.
+- **How:** the lining is cut from the same surface as the body, so it fits every pillar (`dev-tools/cabin.mjs`). Each vehicle has two more files: the furnished cabin (7,600 to 11,300 triangles) and, for others beyond 14 metres, a plain one (1,900 to 3,000). Until they are loaded, the old built-in one is drawn.
+- `__pm.cabinModels = false` brings the old cabins back, for comparing. `__pm.look(yaw, pitch)` turns your head.
+- Generator 42 is unchanged.
+- **Checked:**
+  - From the driver's seat in all seven: ahead, down at the dash, to the right and behind; from outside through the glass, with the door open, and further off; the compact, the coupe and the bus at night.
+  - The steering wheel turns the way the car does, and the needles rise with speed.
+  - Five new tests: among them, that nothing inside comes out through a body, and that nothing stands where the driver sits. All 170 client tests, lint, the build and the browser smoke test pass.
+- **Not checked:** the frame time on a real graphics card; a phone or a gamepad in the new view; the 56 camera shots.
 ## v24.6 — Odd Jobs
 
 - **Cops & Robbers has jobs.** The journal (J) has the list; one at a time, and nobody hands you anything while the police are after you.

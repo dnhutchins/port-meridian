@@ -18,7 +18,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PROFILES, doorSpan } from '../apps/client/src/vehicle-shapes.js';
+import { PROFILES, doorSpan, cabinSpots } from '../apps/client/src/vehicle-shapes.js';
 import { specOf } from '../packages/engine/src/world.js';
 import { KINDS } from '../apps/client/src/gltf.js';
 import { coupe } from './coupe.mjs';
@@ -43,6 +43,9 @@ const MATERIALS = {
   carbon: { c: hex('#15181a'), m: 0, r: .4 }, lens_dark: { c: hex('#0b0d0f'), m: 0, r: .1 }, reflector: { c: hex('#dfe5e8'), m: 1, r: .1 },   // (v24.3) the coupe's
   lamp_amber: { c: hex('#ffa22e'), m: 0, r: .2 }, lamp_house: { c: hex('#aab4b8'), m: 1, r: .2 }, lamp_clear: { c: hex('#c9cfd0'), m: 0, r: .2 },   // (v24.4) indicators, the bright back of a headlamp, a reversing lamp
   seat: { c: hex('#31506b'), m: 0, r: .8 },   // (v24.5) the bus's
+  // (v24.7) the cabins'; cloth takes the vehicle's own upholstery colour
+  cloth: { c: [1, 1, 1], m: 0, r: .95 }, dash: { c: hex('#3c4043'), m: 0, r: .85 }, dash_face: { c: hex('#54585b'), m: 0, r: .8 }, cabin_trim: { c: hex('#63676a'), m: 0, r: .85 }, cabin_steel: { c: hex('#8d9496'), m: 0, r: .6 }, headliner: { c: hex('#c4c1b8'), m: 0, r: 1 }, carpet: { c: hex('#404346'), m: 0, r: 1 }, belt: { c: hex('#17191a'), m: 0, r: .9 },
+  gauge: { c: hex('#e6ecd8'), m: 0, r: .5, e: hex('#b8ffb0') }, gauge_red: { c: hex('#ff6a2a'), m: 0, r: .5, e: hex('#ff6a2a') },
   rotor: { c: hex('#80868a'), m: 1, r: .4 }, rim_dark: { c: hex('#23272a'), m: 1, r: .4 },
   well: { c: hex('#101315'), m: 0, r: 1 },
   shade: { c: [1, 1, 1], m: .35, r: .5 }   // paint, darker: the arches and shut lines take the vehicle's colour times this part's own
@@ -84,7 +87,7 @@ class Part {
 const BUILD = { sport: coupe, compact: everyday.compact, pickup: everyday.pickup, van: everyday.van, bus: heavy.bus, truck: heavy.truck, tow: heavy.tow };
 function vehicle(type, level = 'close') {
   const sp = specOf({ type }), P = PROFILES[type], L = sp.length, cab0 = Math.min(...P.pts.filter((p, i) => i < P.pts.length - 1 && Math.max(p[1], P.pts[i + 1][1]) > P.belt + .01).map(p => p[0] * L));
-  return BUILD[type]({ Part, norm, profile: P, L, W: sp.width, door: doorSpan(type, P, L, cab0), level });
+  return BUILD[type]({ Part, norm, profile: P, L, W: sp.width, door: doorSpan(type, P, L, cab0), ...(level.startsWith('cabin') ? { level: 'mid', inside: { fine: level === 'cabin', spots: cabinSpots(type, P, L, sp.width) } } : { level }) });
 }
 
 // ---- binary glTF ----
@@ -149,6 +152,7 @@ export const FAR_FROM = 40;   // metres: where the far model takes over (a car i
 // (v24.3; v24.5: every type) where the middle model takes over: in reach of the camera a vehicle has up to 30,000
 // triangles, which a car park full of them can't all have. Beyond this a lamp's bowl is a few pixels.
 export const MID_FROM = 12;
+export const CABIN_FAR = 14;   // (v24.7) metres: beyond this the plain cabin stands in for the furnished one
 export function buildModel(type, level = 'close') { return glb(vehicle(type, level), type, level); }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -160,7 +164,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     // cabin: how the built-in cabin (drawn inside the model up close) is fitted: its width as a share of the
     // vehicle's, how far its ends are drawn in, and whether its rear bench is drawn, so it stays inside a body that narrows
     index.vehicles[type] = { file: write('close'), length: specOf({ type }).length / 10, cabin: type === 'bus' ? { width: .93, inset: 1.5 } : { width: .84, inset: 2.5, rear: false },
-      mid: { file: write('mid'), from: MID_FROM }, far: { file: write('far'), from: FAR_FROM } };
+      mid: { file: write('mid'), from: MID_FROM }, inside: { file: write('cabin'), from: 0, far: write('cabin-far'), farFrom: CABIN_FAR }, far: { file: write('far'), from: FAR_FROM } };
   }
   fs.writeFileSync(path.join(OUT, 'index.json'), JSON.stringify(index, null, 2) + '\n');
 }

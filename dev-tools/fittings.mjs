@@ -2,6 +2,7 @@
 // parts fitted to it: tubes, lamps, bars, mirrors, wheel openings, wheels, and the shade baked into the colours.
 // Used by coupe.mjs, everyday.mjs and heavy.mjs. Vehicle frame: x forward, y right, z up, 1 unit = 0.1 m.
 import { Shell, poly, ss, clamp, occluder, thin } from './shell.mjs';
+import { furnish, shadeCabin } from './cabin.mjs';
 const PI = Math.PI;
 export const FAR = 9;   // a distance that means "nowhere near"
 
@@ -28,8 +29,8 @@ export const levels = (grid, more = {}, mid = {}, far = {}) => ({
 
 // a lower body's shell from a profile, with what every builder asks of it. bodyOf: the shell's own measures; clear: the
 // room round a wheel
-export function begin({ profile: P, L, W, level }, LEVELS, bodyOf, clear) {
-  const LV = LEVELS[level], R = P.wheel, AX = P.axles.map(a => a * L), AR = R + clear, HW = W / 2;
+export function begin({ profile: P, L, W, level, inside }, LEVELS, bodyOf, clear) {
+  const LV = inside && !inside.fine ? { ...LEVELS[level], thin: LEVELS.far.thin } : LEVELS[level], R = P.wheel, AX = P.axles.map(a => a * L), AR = R + clear, HW = W / 2;
   const archD = (x, z) => Math.min(...AX.map(a => Math.hypot(x - a, z - R))) - AR;
   const body = new Shell({ polar: true, cols: LV.body[0], rows: LV.body[1], round: LV.body[2], deck: LV.body[3], snap: LV.snap, ...(LV.wall ? { wall: LV.wall } : {}), ...bodyOf({ HW, AX, R, AR, archD }) });
   return { LV, R, AX, AR, HW, archD, body, close: level === 'close', far: level === 'far', arch: v => v.y > HW * .5 && v.q < 1.05 ? archD(v.x, v.z) : FAR };
@@ -37,7 +38,9 @@ export function begin({ profile: P, L, W, level }, LEVELS, bodyOf, clear) {
 
 // norm, W; LV: how finely (n, rings, tube); level; B, D: the body's and the driver's door's parts; body: the lower shell;
 // AX: axles, R: wheel radius, AR: the opening's radius
-export function fittings({ Part, norm, LV, level, B, D, body, AX, R, AR, HW }) {
+// inside (v24.7): { fine, spots }: only what is inside is wanted (cabin.mjs): the skin gives its lining, interior() the rest
+export function fittings({ Part, norm, LV, level, B, D, body, AX, R, AR, HW, inside = null }) {
+  const C0 = inside && new Part('cabin'), LINE = inside && { C: C0, DC: !D ? null : inside.fine ? new Part('door_card', D.origin) : C0 };   // (the plain cabin is one part: nothing of it moves)
   const close = level === 'close', far = level === 'far';
   const flip = t => t.map(v => ({ ...v, y: -v.y, n: [v.n[0], -v.n[1], v.n[2]] }));
   const inset = (t, d) => t.map(v => ({ ...v, x: v.x - v.n[0] * d, y: v.y - v.n[1] * d, z: v.z - v.n[2] * d }));   // moved in along its normals (a recess)
@@ -65,9 +68,10 @@ export function fittings({ Part, norm, LV, level, B, D, body, AX, R, AR, HW }) {
   // lines: [d, its levels, fine]: places that must have corners, for a crease, a step, or a strip narrower than the grid
   //   (whose own distance, the same on both sides of it, can miss it) · seams: shut lines · door: what of the left side is the driver's door, span: its two edges along the length · omit: left open · base: what the rest is
   const RANK = { close: 0, mid: 1, far: 2 };
-  const skin = (shell, { feats = [], seams = [], door = null, omit = [], lines = [], base = 'paint', gap = .055, back = .75, span = [-1e9, 1e9] }) => {
+  const skin = (shell, { feats = [], seams = [], door = null, omit = [], lines = [], base = 'paint', gap = .055, back = .75, span = [-1e9, 1e9], line = null }) => {
     const F = feats.filter(f => RANK[f.fine || 'far'] >= RANK[level]), S = far ? [] : seams, cuts = [];
     for (const d of omit) cuts.push([d, 0]);
+    if (LINE && line?.z) cuts.push([v => v.z, line.z], ...(line.x !== undefined ? [[v => v.x, line.x]] : []));
     for (const [d, levels, fine = 'mid'] of lines) if (RANK[fine] >= RANK[level]) for (const l of levels) cuts.push([d, l]);
     for (const f of F) { cuts.push([f.d, 0]); if (f.rim && !far) cuts.push([f.d, f.rim[0]]); }
     for (const d of S) cuts.push([d, -gap], [d, gap]);
@@ -83,7 +87,7 @@ export function fittings({ Part, norm, LV, level, B, D, body, AX, R, AR, HW }) {
       return rim ? { mat: f.rim[1], k: f.rim[2] ?? 1, sink: 0, own } : { mat: f.mat, k: f.k ?? 1, sink: far ? 0 : f.sink || 0, f, own };
     };
     const kinds = new Map(), id = o => { const k = [o.mat, o.k, o.sink, o.own, o.f ? F.indexOf(o.f) : -1].join(); if (!kinds.has(k)) kinds.set(k, kinds.size); return kinds.get(k); };
-    let L = []; T = T.filter(t => { const c = mean(t); if (omit.some(d => d(c) < 0)) return false; const r = what(c, 'r'), l = what(c, 'l'); L.push({ r, l, key: id(r) + ':' + id(l), inner: door && !far && back && door(c) < -gap && c.q < 1.1 && l.mat !== 'glass' }); return true; });
+    let L = []; T = T.filter(t => { const c = mean(t); if (omit.some(d => d(c) < 0)) return false; const r = what(c, 'r'), l = what(c, 'l'); L.push({ r, l, key: id(r) + ':' + id(l) + (LINE && line && c.z < line.z ? 'v' : ''), inner: door && !far && back && door(c) < -gap && c.q < 1.1 && l.mat !== 'glass' }); return true; });
     { const o = thin(T, i => L[i].key, LV.thin); T = o.T; L = o.at.map(i => L[i]); }
     // (a recess has its wall along its outline only: an edge with the same recess on both sides is inside it, though both its
     // ends may lie on the outline)
@@ -98,6 +102,10 @@ export function fittings({ Part, norm, LV, level, B, D, body, AX, R, AR, HW }) {
         const q = inset([a, b], o.sink), s = Math.sign(o.sink), u = [b.x - a.x, b.y - a.y, b.z - a.z], w = [c.x - a.x, c.y - a.y, c.z - a.z], m = (u[0] * w[0] + u[1] * w[1] + u[2] * w[2]) / (u[0] ** 2 + u[1] ** 2 + u[2] ** 2 || 1), n = norm(w.map((x, k) => (x - u[k] * m) * s));
         for (const h of [[a, b, q[1]], [a, q[1], q[0]]]) put(o.f.wall[0], h.map(v => ({ ...v, n })), o.f.wall[1] ?? 1); }
     } });
+    // the lining: every panel over the window line again, from the inside, with a lip at each window's edge (line: { z, x: only above, only ahead })
+    if (LINE && line) { const G = F.filter(f => f.mat === 'glass'), dk = line.d ?? .34; T.forEach((t, i) => { const c = mean(t); if (c.z < line.z || c.x < (line.x ?? -1e9)) return; for (const side of ['r', 'l']) { const o = L[i][side]; if (o.mat === 'glass') continue; const P = o.own && LINE.DC ? LINE.DC : LINE.C, S1 = q => side === 'l' ? flip(q) : q;
+      add(P, 'headliner', S1(inset(t, dk)).map(v => ({ ...v, n: v.n.map(x => -x) })), line.k ?? 1);
+      for (let e = 0; e < 3; e++) { const a = t[e], b = t[(e + 1) % 3], w = t[(e + 2) % 3]; const g = G.find(f => (!f.side || f.side === side) && Math.abs(f.d(a)) < .004 && Math.abs(f.d(b)) < .004); if (!g || g.sink >= dk) continue; const q0 = inset([a, b], Math.max(.05, g.sink || 0)), q1 = inset([a, b], dk), n = norm([(a.x + b.x) / 2 - w.x, (a.y + b.y) / 2 - w.y, (a.z + b.z) / 2 - w.z]); for (const h of [[q0[0], q0[1], q1[1]], [q0[0], q1[1], q1[0]]]) add(P, 'trim', S1(h.map(v => ({ ...v, n }))), 1); } } }); }
     // the door's own thickness, seen when it opens: an inner skin set in from the outer
     T.forEach((t, i) => { if (L[i].inner && t.every(v => v.x > span[0] - .008 && v.x < span[1] + .008)) add(D, 'trim', flip(inset(t, back)).map(v => ({ ...v, n: v.n.map(c => -c) })), .8); });
   };
@@ -209,6 +217,7 @@ export function fittings({ Part, norm, LV, level, B, D, body, AX, R, AR, HW }) {
         if (!close && m === 'paint') o = Math.max(o, .62);   // (a dark crease is one corner here, and would spread over a hand's breadth)
         const k = clamp(.18 + .95 * o, 0, 1.06); for (let c = 0; c < 3; c++) q.col[i + c] = clamp(q.col[i + c] * k, 0, 1); } } }
   };
-  return { flip, inset, add, mean, tube, disc, lathe, skin, ring, bar, lampBowl, mirror, handle, plate, coverFace, wells, wheelsOf, shade };
+  const interior = (upper, S) => shadeCabin(furnish({ Part, norm, tube, disc, fine: inside.fine, spots: inside.spots, lower: body, upper, ...LINE, AX, R, AR, HW, S }));
+  return { interior, LINE, flip, inset, add, mean, tube, disc, lathe, skin, ring, bar, lampBowl, mirror, handle, plate, coverFace, wells, wheelsOf, shade };
 }
 const shades = new Map();   // each vehicle's shade, once its close level has worked it out

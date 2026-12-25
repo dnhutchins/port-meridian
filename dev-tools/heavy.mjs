@@ -28,7 +28,7 @@ export function bus(o) {
     w: (x, z) => HW * .985 * sideW(z), zb: () => 3.2, g: curve([[-59, 33.6], [-54, 34.4], [50, 34.4], [56, 33.6]]), top: () => 32.2, crown: 2.6, edge: 1,
     push: (p, u, q) => q > 1.2 ? null : [0, .12 * Math.exp(-Math.max(0, Math.min(...P.axles.map(a => Math.hypot(p[0] - a * L, p[2] - P.wheel))) - P.wheel - .7) / .3) * ss(.55, .8, p[1] / HW), 0]
   }), .7);
-  const B = new Part('body'), K = fittings({ Part, norm, LV, level, B, D: null, body, AX, R, AR, HW });
+  const B = new Part('body'), K = fittings({ Part, norm, LV, level, B, D: null, body, AX, R, AR, HW, inside: o.inside });
   const A0 = reach(body, .8, 20), kerb = 'r', road = 'l', G = { mat: 'glass', sink: .12 };
   // the windows: a black band down each side with the glass in it, broken by the doors on the kerb side
   const wz0 = 17.2, wz1 = 28.6, win = (x0, x1, side) => ({ d: onSide(box(x0, x1, wz0, wz1), .5), side, ...G });
@@ -39,7 +39,7 @@ export function bus(o) {
 
   K.skin(body, {
     lines: [[v => v.q < .3 && Math.abs(v.x) > 55 ? v.z : FAR * 3, [7.9, 8.75], 'mid'], [v => v.q < .8 && v.x < 57 ? v.z : FAR * 3, [11.6, 12.9], 'mid']],
-    omit: [arch],
+    line: { z: 15.6 }, omit: [arch],
     seams: [v => v.q < .4 ? v.z - 8.9 : FAR,
       v => v.R < 15 && v.q < .7 ? inter(.4, v.R - 9.6, 8.9 - v.z, v.z - 16.6) : FAR],                                                      // the engine's door
     feats: [
@@ -65,6 +65,14 @@ export function bus(o) {
       { d: v => v.q < .8 && v.x < 57 ? Math.abs(v.z - 12.25) - .65 : FAR, mat: 'shade', k: .34 }                                       // the stripe
     ]
   });
+  if (o.inside) return K.interior(body, { hood: 15.7, lip: .5, back: 43.3, floor: false, panels: false, pair: false, pedestal: true, mirror: false, visorZ: 31, hump: 1.4, gauges: 3.1, deep: 5, dashW: 9.6, spokes: [Math.PI / 2, -Math.PI / 2, Math.PI], centre: -1.6, glove: 1,
+    extra: k => { const { C, box, pad, X, Y, Z, fl } = k; box(C, 'carpet', 43.2, 56, -11.2, -2.4, 4.3, fl, 1.1);                                      // the driver's stand, over the step
+      k.sheet(C, 'cabin_trim', [[fl + .02, -.8], [fl + .02, 0], [11, 0], [15.3, 0], [15.5, .35], [16.4, .4]].map(([z, o]) => [43.3, 46, 49, 52, 54, 55.5, 56.6].map(x => [x, -(k.wallY(x, Math.min(z, 15.5)) + o), z])), Y); k.sheet(C, 'cabin_trim', [4.6, 9, 12, 15.9, 16.5].map(z => [8.4, 9.4, 10.2, 10.9, 11.4, 11.7].map((y, i) => [Math.max(k.front(y, z) - .75, 55.1 - (i > 4 ? .3 : 0)), y, z])), [-.5, -1, 0]);
+      const wall = (s, xa, xb) => { const n = Math.ceil((xb - xa) / (k.fine ? 6 : 20)); k.sheet(C, i => i ? 'cabin_trim' : 'cabin_steel', [7.5, 9.6, 9.62, 16.6, 16.9].map((z, i) => Array.from({ length: n + 1 }, (_, j) => { const x = xa + (xb - xa) * j / n; return [x, s * (k.wallY(x, Math.min(z, 15)) + (i > 3 ? .7 : .25)), Math.max(z, k.arch(x) + .1 + i * .01)]; })), [0, -s, 0], { k: 1.1 }); };
+      wall(-1, -56, 43.2); wall(1, -56, -7.3); wall(1, 3.3, 44.1); k.sheet(C, 'cabin_trim', [7.5, 20.5].map(z => [-1, 0, 1].map(j => [-57.6, j * 11, z])), X);   // the sides below the windows, the back
+      box(C, 'cabin_trim', 43.1, 43.4, -11.8, -2.6, fl, 19.5); C.poly('mirror', [[43.1, -11, 19.5], [43.1, -3, 19.5], [43.1, -3, 19.7], [43.1, -11, 19.7]], [-1, 0, 0]); k.tube(C, 'boom', [[43.25, -2.5, fl], [43.25, -2.5, 31.4]], .22, 6, false);   // the screen behind the driver
+      box(C, 'cabin_steel', 51.2, 53, -1.4, .4, 4.3, 14.4); box(C, 'lens_dark', 51.3, 52.9, -1.3, .3, 14.4, 14.6); pad(C, 'cabin_steel', [52.1, -.5, 15.2], Y, X, Z, 1.6, 1.5, 1.4, { r: .3, e: .2, puff: 0 });                               // the farebox
+      for (const s of [-1, 1]) if (k.fine) for (let x = -50; x < 41; x += 13) C.poly('gauge', [[x, s * 5.4, 33.2], [x + 10, s * 5.4, 33.2], [x + 10, s * 6.6, 33.1], [x, s * 6.6, 33.1]], [0, 0, -1], .95); } });                       // the lamps along the ceiling
   if (!far) joints(B, body, [-48, -21, -14, 14, 26], 9, 16.4);
   // ---- louvres, the bars across the opening windows, the sign's letters
   for (const z of close ? [10.5, 11.2, 11.9, 12.6, 13.3, 14, 14.7] : far ? [] : [11, 12.7, 14.4]) { K.bar(body, 'bumper', 0, 7.9, z, -.12, [.12, .2], { rear: true, k: 1.3, n: close ? 3 : 1 });
@@ -115,7 +123,7 @@ function cab(o, S) {
   }), .8);
   const { LV, R, AX, AR, HW, archD, body, close, far, arch } = Q;
   const B = new Part('body'), D = new Part('door_driver', [d1, -body.sideY(d1, 11), 0]);
-  const K = fittings({ Part, norm, LV, level, B, D, body, AX, R, AR, HW });
+  const K = fittings({ Part, norm, LV, level, B, D, body, AX, R, AR, HW, inside: o.inside });
   const A0 = reach(body, .8, zg + 3), A1 = reach(body, .93, zg + 3); body.P.at = [A0, A1];
   const onWall = v => v.y > HW * .5 && v.q < 1.12;
   const doorD = v => !onWall(v) ? FAR : Math.max(inter(.4, d0 + .06 - v.x, v.x - (d1 - .06), S.sill + .5 - v.z, v.z - zt - .75), .55 - archD(v.x, v.z));
@@ -123,7 +131,7 @@ function cab(o, S) {
   const [ga, gz0, gz1] = S.grille, [la0, la1, lz0, lz1] = S.lamp, front = v => v.q < .35 && v.x > S.ax + 3;
   K.skin(body, {
     lines: [[v => front(v) ? v.z : FAR * 3, [zb1 - .4, zb1 + .3]]],
-    omit: [arch], door: doorD, span: [d0, d1],
+    line: { z: zg - .1 }, omit: [arch], door: doorD, span: [d0, d1],
     seams: [doorD, v => v.A < S.bonnet + 2 && v.q < 1 && v.z > gz1 - 1 ? inter(.9, v.A - S.bonnet, gz1 + .55 - v.z, v.z - (zg - .45)) : FAR],
     feats: [
       { d: v => front(v) ? v.z - zb1 : FAR, mat: S.chrome ? 'chrome' : 'bumper' },
@@ -138,6 +146,10 @@ function cab(o, S) {
       ...S.rearGlass ? [{ d: onRear(0, S.rearGlass, zg + 1, zt - .4, .6), mat: 'glass', sink: .1, rim: [.26, 'trim', .8] }] : []
     ]
   });
+  if (o.inside) return K.interior(body, { hood: zg - .15, lip: .55, back: S.back + .7, sill: zg - .1, gear: 'tall', console: 0, visorZ: zt + 1.1, belts: zt - .8, hump: 1.35, gauges: 3, deep: 5, toe: 1.5, mirror: !!S.rearGlass, mirrorZ: zt - 1, pedestal: true, wells: 5.8, seatW: 5.4, spokes: [Math.PI / 2, -Math.PI / 2, Math.PI], centre: .3,
+    extra: k => { const { C, pad, X, Y, Z } = k; k.sheet(C, 'cabin_trim', [k.fl, zg - 3, zg + (S.rearGlass ? .7 : 0)].map(z => [-1, 0, 1].map(j => [S.back + .72, j * (k.wallY(S.back + 1.6, zg - 4) + .1), z])), X, { k: .85 });
+      if (!k.fine) return; const x = k.c.hipX; pad(C, 'cabin_trim', [x + .4, .2, k.fl + 2], Y, X, Z, 2.6, 5.2, 4, { r: .5, e: .3, puff: 0, k: .9 }); C.poly('plate', [[x - 1.2, -.7, k.fl + 4.06], [x + 1.6, -.7, k.fl + 4.06], [x + 1.6, 1.1, k.fl + 4.06], [x - 1.2, 1.1, k.fl + 4.06]], Z, .9);   // a box between the seats with a delivery sheet on it
+      pad(C, 'trim', k.on(-k.c.drvY * .35, zg + .35, -1.4), Y, Z, [-1, 0, 0], 2.1, .8, 1.3, { r: .15, e: .08, puff: 0, k: 1.2 }); C.poly('gauge', [[-.3, -.12], [.3, -.12], [.3, .12], [-.3, .12]].map(([a, b]) => { const q = k.on(-k.c.drvY * .35 + .4, zg + .4, -.72); return [q[0], q[1] + a, q[2] + b]; }), [-1, 0, 0], .8); } });   // a radio on the dash
   // the grille's bars, standing or lying
   if (!far) { const n = close ? S.bars : Math.ceil(S.bars / 2); for (let i = 0; i < n; i++) { const z = gz0 + (gz1 - gz0) * (i + 1) / (n + 1); K.bar(body, S.chrome ? 'chrome' : 'bumper', 0, ga - .1, z, -.22, [.13, .17], { k: 1.25, n: close ? 5 : 2 }); }
     B.beam(S.chrome ? 'chrome' : 'bumper', [body.P.xf(gz0) - .05, 0, gz0], [body.P.xf(gz1) - .05, 0, gz1], .5, .3); }
@@ -168,6 +180,7 @@ export function truck(o) {
     xf: [[4.9, 36.4], [5.6, 37.1], [6, 37.4], [7.8, 37.4], [8.3, 37], [8.7, 36.4], [14.6, 35.7], [15.8, 35.1], [16.8, 33.9], [17.7, 32.2], [18.6, 30.4], [19.5, 29.3], [21.5, 28.2], [25, 26.4], [28.8, 24.4]],
     roof: [[12, 30.4], [15, 30.9], [25, 31], [29, 30.2]], grille: [6.6, 9.6, 14.7], bars: 6, lamp: [7.5, 10.1, 10.3, 12.9], tyre: 2.5, out: W * .48
   });
+  if (o.inside) return C;
   const { LV, B, D, K, wheels, last, rear, body, close, far, R } = C, x0 = -L / 2, x1 = .16 * L - .6, h = W * .48, z0 = 11, z1 = 40, len = x1 - x0, mid = (x0 + x1) / 2, side = f => { for (const s of [-1, 1]) f(s); }, at = close ? 5 : 8;
   // ---- the load box: ribbed sheets between posts and rails, a roll-up door at the back; its floor clears the wheels
   const st = { step: far ? 99 : at };
@@ -219,6 +232,7 @@ export function tow(o) {
     xf: [[4.4, 30.9], [5.1, 31.6], [5.5, 31.9], [7.2, 31.9], [7.7, 31.5], [8.1, 30.9], [12.6, 30.4], [13.4, 29.9], [14.2, 28.6], [14.9, 26.6], [15.6, 24.2], [16.4, 22.6], [18, 21.5], [24, 17.8]],
     roof: [[2.6, 25.3], [6, 25.9], [16, 26], [20, 25.3]], grille: [6.4, 8.8, 12.7], bars: 5, lamp: [7.3, 9.9, 9.2, 11.7], tyre: 2.4, out: W * .475
   });
+  if (o.inside) return C;
   const { LV, B, D, K, wheels, last, rear, close, far, R, AR } = C, HW = W / 2, side = f => { for (const s of [-1, 1]) f(s); }, dz = 11.6;
   // ---- the wrecker's body: a painted shell over the rear axle, with its tool lockers
   const rx = rear[0], arch = (x, z) => Math.hypot(x - rx, z - R) - AR, RL = levels({ body: [1.05, 8, 3, 2] }, { ease: true }, { eps: .12, reach: 14 }, { eps: .34, bend: .85, reach: 60 })[level], x0 = -31.2, x1 = -.4;

@@ -1,6 +1,6 @@
 # Vehicles: a new set of detailed models
 
-Status: **releases 1 (the coupe, v24.3), 2 (the compact, the pickup and the van, v24.4) and 3 (the bus and the trucks, v24.5) are built; see "As built" at the end. The owner judged the coupe and then the everyday three on 2026-12-24 and asked for the rest.** Releases 4 and 5 are proposed. The measurements below were made against v23.6.
+Status: **releases 1 (the coupe, v24.3), 2 (the compact, the pickup and the van, v24.4) and 3 (the bus and the trucks, v24.5) are built; see "As built" at the end. The owner judged the coupe and then the everyday three on 2026-12-24 and asked for the rest.** Release 4, the insides, is built too (v24.7). Release 5, variety, was agreed on 2026-12-24 and is next. The measurements below were made against v23.6.
 
 ## The look (the owner, 2026-12-23)
 
@@ -124,3 +124,28 @@ Aircraft are drawn by separate code and are not included.
 - **Moved to fit:** both trucks' seats, doors and windscreens (`PROFILES`), all three's headlamps (`HEADLAMPS`), and where the bus's and the van's cabins end (`front`).
 - **Fixed in the shared code:** a sunk part's wall was also built along edges inside it, where both ends happened to lie on its outline.
 - **Not tried:** the glass of the bus is see-through at every distance at which the cabin is drawn, and it has the most of it. If a street with several buses is slow on a weak card, look there first.
+
+## Release 4: the insides (v24.7, agreed 2026-12-24)
+
+**What it had to do**
+
+- Replace the plain boxes drawn every frame with models, without moving the drivers, whose places the tests hold.
+- Stand up to being looked at from the driver's seat. First person showed a painted dashboard over an empty view.
+- Fit every body, and the variants of release 5, without being shaped by hand each time.
+
+**As built**
+
+| | Furnished | Plain (others, beyond 14 m) | What is its own |
+| --- | --- | --- | --- |
+| Compact | 10,390 triangles | 2,202 | a rear bench and shelf, a floor lever |
+| Coupe | 10,050 | 3,018 | reclined seats, a high tunnel, a carpeted tail |
+| Pickup | 9,717 | 2,008 | a bench with a middle seat, a column lever |
+| Van | 11,295 | 2,680 | an engine cover, a bulkhead and grille, a ribbed load floor |
+| Bus | 7,644 | 1,962 | a driver's stand, a farebox, lined sides, ceiling lamps |
+| Box truck | 10,845 | 2,058 | pedestal seats, a tall lever, a cab radio |
+| Tow truck | 11,027 | 2,096 | the same, with a rear window |
+
+- **Files of their own,** not part of the close model as first proposed: a cabin is seen from much further than the close body is drawn, and the middle body stands round it as well.
+- **The lining is the body's own skin turned inward,** cut at the same windows. Only the furniture is described, and it is placed from the driver's spots.
+- **A test shuts it in:** from each point inside, most directions must meet the body.
+- **Not done:** the mirrors don't reflect, the radio and the pedals don't do anything, and the driver's hands don't follow the wheel as it turns.

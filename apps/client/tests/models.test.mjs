@@ -4,8 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { parseGlb, readModel, MODEL_STRIDE } from '../src/gltf.js';
-import { buildModel, MODEL_TYPES, MID_FROM, FAR_FROM } from '../../../dev-tools/make-models.mjs';
-import { PROFILES, doorSpan } from '../src/vehicle-shapes.js';
+import { buildModel, MODEL_TYPES, MID_FROM, FAR_FROM, CABIN_FAR } from '../../../dev-tools/make-models.mjs';
+import { PROFILES, doorSpan, cabinSpots } from '../src/vehicle-shapes.js';
 import { specOf } from '../../../packages/engine/src/world.js';
 
 const dir = new URL('../public/models/', import.meta.url);
@@ -24,6 +24,10 @@ test('the model files are what the generator writes, and the index lists them', 
     const mid = index.vehicles[type].mid;   // (v24.3) between the two
     assert.deepEqual(mid, { file: `${type}-mid.glb`, from: MID_FROM });
     if (mid) assert.ok(fs.readFileSync(new URL(mid.file, dir)).equals(buildModel(type, 'mid')), `${mid.file} is out of date: run node dev-tools/make-models.mjs`);
+  }
+  for (const type of MODEL_TYPES) {   // (v24.7) and what is inside
+    assert.deepEqual(index.vehicles[type].inside, { file: `${type}-cabin.glb`, from: 0, far: `${type}-cabin-far.glb`, farFrom: CABIN_FAR });
+    for (const l of ['cabin', 'cabin-far']) assert.ok(fs.readFileSync(new URL(`${type}-${l}.glb`, dir)).equals(buildModel(type, l)), `${type}-${l}.glb is out of date: run node dev-tools/make-models.mjs`);
   }
   const credits = fs.readFileSync(new URL('CREDITS.md', dir), 'utf8');
   for (const f of fs.readdirSync(dir)) if (f.endsWith('.glb')) assert.ok(credits.includes('`' + f + '`'), f + ' is not in CREDITS.md');
@@ -62,7 +66,7 @@ test('the far model is the same vehicle at under a quarter of the triangles: sam
   }
   const src = fs.readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
   assert.match(src, /useFar=farModels&&!close&&FM&&FM\.gpu/);   // never while the cabin is drawn inside: the see-through glass needs the full body
-  assert.match(src, /if\(M\.far\)M\.far\.gpu=GLR\.modelCreate\(M\.far\.data\)/);   // back on the GPU after a graphics reset
+  assert.match(src, /for\(const k of\['mid','far','inside','insideFar'\]\)if\(M\[k\]\)M\[k\]\.gpu=GLR\.modelCreate\(M\[k\]\.data\)/);   // back on the GPU after a graphics reset
 });
 
 test('(v24.3) the middle model stands in for the full one with its door open and its cabin drawn; the levels keep to their triangles', () => {
@@ -79,7 +83,6 @@ test('(v24.3) the middle model stands in for the full one with its door open and
   }
   const src = fs.readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
   assert.match(src, /useMid=midModels&&!useFar&&v!==currentVehicle&&MM&&MM\.gpu/);   // the one you drive keeps the full model: the camera follows at 14.8 m
-  assert.match(src, /if\(M\.mid\)M\.mid\.gpu=GLR\.modelCreate\(M\.mid\.data\)/);
 });
 
 test('(v24.3) primitives that are drawn alike are joined into one draw, and nothing is lost or drawn twice', () => {
@@ -119,7 +122,7 @@ test('the driver\'s door is its own part, hinged where the game opens it; the bu
     const f = new Float32Array(m.verts); for (const pr of door.prims) for (let t = pr.first; t < pr.first + pr.count; t++) { const x = f[m.idx[t] * MODEL_STRIDE / 4] + door.origin[0]; assert.ok(x > d0 - .01 && x < d1 + .01, `${type}: door vertex at ${x}`); }
   }
   const src = fs.readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
-  assert.match(src, /const\[d0,d1\]=doorSpan\(type,P,L,cx0\);/);                 // the built-in cabin and the models share the door's place
+  assert.match(src, /cabinSpots\(type,P,sp\.length,sp\.width\)/);                 // the built-in cabin and the models share the door's place
   assert.match(src, /part\.name\.startsWith\(front\)\?sax:wax\):part\.name==='door_driver'\?dax:ax/);   // front wheels steer, the door swings
 });
 
@@ -197,7 +200,7 @@ test('a texture the reader cannot use is noted and drawn untextured; mismatched 
   const src = fs.readFileSync(new URL('../src/game.js', import.meta.url), 'utf8'), gl = fs.readFileSync(new URL('../src/gl-renderer.js', import.meta.url), 'utf8');
   assert.match(src, /pr\.tex=pr\.texture\?T\[pr\.texture\]\|\|null:null;if\(pr\.texture&&!pr\.tex\)MODEL_NOTES\.push/);
   assert.equal((src.match(/modelTextures\(type,readModel\(/g) || []).length, 2, 'the near model, and the middle and far ones');
-  assert.match(src, /GLR\.model\(M\.gpu,pr\.first,pr\.count,at,pax,R,G,B,emit,MODEL_MAT\[pr\.kind\]\|\|0,alpha,pr\.tex\);/);
+  assert.match(src, /GLR\.model\(M\.gpu,pr\.first,pr\.count,at,pax,R,G,B,emit,MODEL_MAT\[pr\.kind\]\|\|0,alpha,pr\.tex,clear\?1:0\);/);
   // the renderer: coordinates as half floats after the colour, the layer and mode in the primitive's uniforms
   assert.match(gl, /gl\.vertexAttribPointer\(2, 2, gl\.HALF_FLOAT, false, MODEL_STRIDE, 20\)/);
   assert.match(gl, /vUV=aUV; vCol=vec4\(aCol\.rgb\*uTint\.rgb\*0\.5,uTint\.a\); vEx=vec4\(uMP\.z\/255\.0,uMP\.w\/255\.0,uMP\.x,0\.0\);/);

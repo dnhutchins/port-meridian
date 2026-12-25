@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as W from '../../../packages/engine/src/world.js';
-import { PROFILES, doorSpan } from '../src/vehicle-shapes.js';   // (v21.8: the profiles moved out of game.js, shared with the model generator)
+import { PROFILES, cabinSpots } from '../src/vehicle-shapes.js';   // (v21.8: the profiles moved out of game.js, shared with the model generator)
 import { readModel, MODEL_STRIDE } from '../src/gltf.js';
 
 // v18: road vehicles have a cabin you can see into, a driver's door that swings open, and the
@@ -11,9 +11,9 @@ const game = readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
 const block = (start, end) => { const a = game.indexOf(start); assert.ok(a >= 0, start); return game.slice(a, game.indexOf(end, a)); };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const src = [block('const CAB_INT=', '// pieces of [x0,x1]'), block('const ease=', 'function boardAnim('), block('function doorAngleOf(', '// the figure partway')].join('\n');
-const mk = new Function('TYPES', 'isAir', 'clamp', 'BOARD', 'nowS', 'PROFILES', 'doorSpan', `${src}\nreturn { cabinOf, doorAngleOf };`);
+const mk = new Function('TYPES', 'isAir', 'clamp', 'BOARD', 'nowS', 'PROFILES', 'cabinSpots', `${src}\nreturn { cabinOf, doorAngleOf };`);
 let clock = 0;
-const BOARD = new Map(), { cabinOf, doorAngleOf } = mk(W.TYPES, t => W.AIR.has(t), clamp, BOARD, () => clock, PROFILES, doorSpan);
+const BOARD = new Map(), { cabinOf, doorAngleOf } = mk(W.TYPES, t => W.AIR.has(t), clamp, BOARD, () => clock, PROFILES, cabinSpots);
 const FIG = { hip: 9.4 * .86 * 1.02, head: (19.56 - 9.4) * .86 * 1.05 };   // the figure: hip height, and hip to the top of the head (largest build)
 
 test('cabins: every road vehicle seats its driver inside the body, head under the roof, hands at the wheel', () => {

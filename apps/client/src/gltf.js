@@ -15,7 +15,7 @@
 // used), animation. Refused: files that require an extension (compressed geometry and the like), skins,
 // morph targets, sparse accessors.
 export const MODEL_STRIDE = 24;
-export const KINDS = { paint: 'paint', shade: 'paint', hub: 'hub', glass: 'glass', lamp_head: 'lamp_head', lamp_tail: 'lamp_tail', sign: 'sign', chrome: 'metal', beacon_l: 'beacon', beacon_r: 'beacon' };   // (beacon: the tow truck's light bar, two halves)
+export const KINDS = { paint: 'paint', shade: 'paint', hub: 'hub', glass: 'glass', lamp_head: 'lamp_head', lamp_tail: 'lamp_tail', sign: 'sign', chrome: 'metal', cloth: 'cloth', gauge: 'gauge', gauge_red: 'gauge', beacon_l: 'beacon', beacon_r: 'beacon' };   // (beacon: the tow truck's light bar, two halves)
 // a float as IEEE half (the texture coordinates: ±65504, 11 bits of precision)
 const f32b = new Float32Array(1), u32b = new Uint32Array(f32b.buffer);
 export function toHalf(v) {
