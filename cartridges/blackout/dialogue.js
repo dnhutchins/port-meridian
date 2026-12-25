@@ -31,6 +31,7 @@ export const SPEAKERS = {
   'pascal-radio': { name: 'PASCAL', tag: 'ON THE COMMLINK', glyph: '≈', color: '#a9d65c' },
   candela: { name: 'CANDELA', tag: 'ELECTRON', glyph: 'C', color: '#f0e0a8' },   // (v24.10) chapter 6's teacher
   'candela-radio': { name: 'CANDELA', tag: 'ON THE COMMLINK', glyph: '≈', color: '#f0e0a8' },
+  gilbert: { name: 'GILBERT', tag: 'THE FIRST ELECTRON', glyph: 'G', color: '#ffe9c4' },   // (v24.12)
   sys: { name: '', tag: '', glyph: '', color: '#7f8db8' }
 };
 
@@ -866,6 +867,82 @@ export const DIALOGUES = {
       r9: { who: 'harold-radio', text: 'I didn\'t ask. It isn\'t the same thing, {callsign}.', next: 'r10' },
       r10: { who: 'harold-radio', text: 'I don\'t know where they went. Somewhere with nobody in it, if I know Gilbert at all. I\'d like to find out, Candela. If you\'ve a list for that.', next: 'r11' },
       r11: { who: 'candela-radio', text: 'I\'ve a list for everything, Harold.' }
+    }
+  },
+  // (v24.12) lesson 6.3 and the end
+  'candela-cabin': {
+    start: 'c0', radio: true,
+    nodes: {
+      c0: { who: 'candela-radio', text: 'Candela. It was the water rates. People change their names and burn their letters, and they go on paying the water rates.', next: 'c1' },
+      c1: { who: 'candela-radio', text: 'There\'s a cabin in {cabinland}, {cabinkm} kilometres {cabindir} of the city. Somebody has paid for it every quarter, in coins, by post. The slips are signed with one letter. I\'ve seen that G before. It\'s on the order.', next: 'c2' },
+      c2: {
+        who: 'candela-radio', text: 'There\'s no road. I\'ve marked it for you.',
+        choices: [
+          { t: 'Does Harold know?', next: 'c3' },
+          { t: 'Does anybody else?', next: 'c4' }
+        ]
+      },
+      c3: { who: 'candela-radio', text: 'I told him first. He said "good", and then he said it again, and then he asked me what the weather was doing out there. Let him get there in his own time.', next: 'c4' },
+      c4: { who: 'candela-radio', text: 'Somebody took that order out of the archive last night, and the corporation counts its paper. If I could follow a G across a field, {callsign}, so can they. Don\'t be long.' }
+    }
+  },
+  'gilbert-door': {
+    start: 'g0',
+    nodes: {
+      g0: { who: 'gilbert', text: 'You\'re not the post. The post doesn\'t come this far, it leaves things on the wall. So you\'re an Electron. You\'ve got the shoulders for it already.', next: 'g1' },
+      g1: {
+        who: 'gilbert', text: 'I\'m Gilbert. I expect you\'ve heard.',
+        choices: [
+          { t: 'We read the order. The one you signed.', next: 'g2' },
+          { t: 'Harold told us you sold them out.', next: 'g3' }
+        ]
+      },
+      g3: { who: 'gilbert', text: 'He would. He was meant to. If he\'d known what I was doing he\'d have come and helped, and then there\'d have been two of us in it.', next: 'g2' },
+      g2: { who: 'gilbert', text: 'Twenty-six years that crew knew how to keep this city lit, and none of it was written down. When they were cut, it was going to go out of the door with them. So I went in, and I built something that could learn it.', next: 'g4' },
+      g4: { who: 'gilbert', text: 'That. By the door. It learned one district from our old notebooks, and I sat next to it, and when it was wrong I told it so. That was the whole idea, the sitting there.', next: 'g5' },
+      g5: { who: 'gilbert', text: 'They copied it a hundred times over, and they gave the copy a region, and they left out the chair. I found out from the electricity bill.', next: 'g6' },
+      g6: {
+        who: 'gilbert', text: 'I took this one home. It\'s the only one that ever had anybody say no to it.',
+        choices: [
+          { t: 'ANNEX is dark now. It let us do it.', next: 'g7' },
+          { t: 'There are lights on the field.', next: 'g8' }
+        ]
+      },
+      g7: { who: 'gilbert', text: 'Did it. ...Well. It learned that from somebody, then.', next: 'g8' },
+      g8: { who: 'gilbert', text: 'Those are vans. They\'ll want it back. It remembers what the paper said, you see, and they\'d rather nothing did.', next: 'g9' },
+      g9: { who: 'gilbert', text: 'I\'m too old to run, and it hasn\'t any legs. Stand by it, {callsign}. That\'s all there ever was to the job. I\'ve a charged cell put by for when they come the second time. They always come a second time.' }
+    }
+  },
+  'same-porch': {
+    start: 's0',
+    nodes: {
+      s0: { who: 'harold', text: 'Gilbert.', next: 's1' },
+      s1: { who: 'gilbert', text: 'Harold. You\'ve got old.', next: 's2' },
+      s2: { who: 'harold', text: 'I walked across a field. It puts years on you.', next: 's3' },
+      s3: { who: 'sys', text: 'Neither of them says anything for a while. The machine ticks over by the door.', next: 's4' },
+      s4: { who: 'harold', text: 'I told everybody you sold us.', next: 's5' },
+      s5: { who: 'gilbert', text: 'I know. I let you. It was a good story, and it kept you angry enough to go on.', next: 's6' },
+      s6: { who: 'harold', text: 'I should have come round and asked.', next: 's7' },
+      s7: {
+        who: 'gilbert', text: 'I should have put the kettle on and told you. There. That\'s both of us.',
+        choices: [
+          { t: 'It learned. It was right about nights it had never seen.', next: 's8' },
+          { t: 'What happens to the machine?', next: 's9' }
+        ]
+      },
+      s8: { who: 'gilbert', text: 'From four nights, chosen by somebody who looked at them. They fed the other one everything there was, and nobody read any of it.', next: 's9' },
+      s9: { who: 'harold', text: 'One street. That\'s what I say. Not a district. One street, and a chair next to it, and one of us in the chair. If it gets that right for a year, then we can talk about two.', next: 's10' },
+      s10: { who: 'gilbert', text: 'That\'s what it said in the order.', next: 's11' },
+      s11: { who: 'harold', text: 'Well, somebody ought to do what it says in the order.', next: 's12' },
+      s12: { who: 'gilbert', text: 'It wants a word changing on the screen. LEARN TO KEEP THEM LIT. I wrote that, and I left half of it out, because I thought the other half went without saying.', next: 's13' },
+      s13: {
+        who: 'gilbert', text: 'Nothing goes without saying. Put AND ASK.',
+        choices: [
+          { t: 'Who has the first chair?', next: 's14' }
+        ]
+      },
+      s14: { who: 'harold', text: 'Ohm. Ohm\'s been sitting there since this morning. I didn\'t like to say it was the wrong day.', next: 's15' },
+      s15: { who: 'harold', text: 'Go and look at it, {callsign}. Go on. We\'ll be along. We\'ve a few years to get through first.' }
     }
   }
 };

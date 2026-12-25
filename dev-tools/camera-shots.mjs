@@ -1,7 +1,7 @@
 // 56 fixed-camera shots for comparing two builds: node dev-tools/camera-shots.mjs <outDir> [port=5199]
 // Street level (eye, looking down, chase) at 8 places by day and night, then the air, weather and a room.
 // Same seed, seeded Math.random, locked render scale, HUD hidden, cars near the camera moved away: two
-// runs of one build match to within about 0.05% of pixels (but x-fog, which can differ by 0.12% from itself: take it again). Serve each build with serve-src.mjs (old ones from a
+// runs of one build match to within about 0.05% of pixels (but x-fog, which can differ by 0.15% from itself: take it again). Serve each build with serve-src.mjs (old ones from a
 // `git worktree`), shoot both, then: python3 dev-tools/shots-diff.py <outA> <outB>
 const { chromium } = await import(process.env.PLAYWRIGHT || 'playwright').catch(() => import('/opt/npm-tools/node_modules/playwright/index.mjs'));
 import fs from 'node:fs';

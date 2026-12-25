@@ -1,5 +1,24 @@
 # Changelog
 
+## v24.12 — Teach
+
+- **Lesson 6.3, *Teach*, and the end of the story** (`docs/RECORDS-DESIGN.md`). Candela has found Electron Gilbert: a cabin by itself in open country, 1.5 to 3.3 km out, with no road to it.
+  - Gilbert kept the small machine that ANNEX was copied from. It has room for four nights out of a notebook of ten. Six of them are nearly the same mild evening, and on one the gauge lied.
+  - It learns a rule from the four, and is then tried on nights it has never seen. A map shows where it was right and where it was wrong. Most choices are right about their own four nights and wrong elsewhere.
+  - Then Harold comes across the field. The small machine is given one street, with a chair beside it and an Electron in the chair. You can go and read its screen.
+- **A new kind of fight: a defence.** The corporation comes for the machine in two waves. Some of them go for you and some for the machine, and it must still stand at the end. It starts when you say so, and you get 40 charge back between the waves.
+- **In the fight kit, for any cartridge:** something to keep standing (`keep`), opponents who go for it (`after`), and more waves (`waves`, `rally`). A fight without them plays exactly as before.
+- **The story ends.** The last mission stays open and says so: the city is yours, and everything in it goes on. A save at v24.11's end gets a call and goes on.
+- **Generator 45:** the cabin, its shed, six trees and a lamp, in one piece of open country. Nothing else moves.
+- **Checked:**
+  - The puzzle on 300 seeds: 3% to 25% of the choices are right, and never one that believes the gauge. It is solved by keys alone and by taps alone.
+  - The cabin on three seeds: the same whichever side you come from, every fighter on open ground. Around it and around the town, 24,772 buildings, trees, lamps and road pieces are the same as v24.11's.
+  - The defence's odds with a simple bot on three cities: 68% to 75%. Lost, slipped away from and won, in the sim. Left alone, the attackers always reach the machine.
+  - In the page, on two cities: the whole lesson to the last screen. The fight there was ended by script.
+  - The story played through in the sim beside v24.11: the same up to where that one ended, and on from there to the end.
+  - All 331 engine, kit, story and cartridge tests, all 180 client tests, lint, the build and the browser smoke test pass. 56 camera shots are within 0.1% of v24.11 (the foggy one on the second take: it differs from itself by up to 0.15%).
+- **Not checked:** the defence played by hand, a real phone or gamepad, the panel on a small screen, and the Docker images.
+
 ## v24.11 — Seal
 
 - **Lesson 6.2, *Seal*.** Candela has found where the corporation keeps its paper: a records floor in an office tower downtown.

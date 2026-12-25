@@ -61,6 +61,7 @@ export function keysFor(id, P, seed, key) {
   if (id === 'resistance' || id === 'load') { let L = 0, b = 0; const out = []; for (const [i, w] of loadMoves(P)) { out.push(...ud(i - L), ...lr(w - b), 'Space'); L = i; b = w; } return out; }
   if (id === 'induction') return [...P.answer.flatMap((t, i) => [...(i ? ud(1) : []), ...lr(t - P.start[i])]), ...ud(-3), 'Space'];
   if (id === 'short') return [...ud(P.answer), 'Space'];
+  if (id === 'teach') { const out = []; for (let i = 0; i < 10; i++) { if (P.right.includes(i)) out.push('Space'); out.push('ArrowDown'); } return [...out, 'Space']; }
   if (id === 'seal') return [...P.right.flatMap((r, i) => [...lr((r - P.start[i] + 3) % 3), 'ArrowDown']), 'Space'];
   if (id === 'rundown') { let s = 0; const out = []; for (const t of P.right) { while (s > 3 && t < 4) { out.push('ArrowUp'); s -= 4; } while (s < 4 && t > 3) { out.push('ArrowDown'); s += 4; } while (s < t) { out.push('ArrowRight'); s++; } while (s > t) { out.push('ArrowLeft'); s--; } out.push('Space'); } return [...out, 'ArrowDown', 'Space']; }
   if (id === 'feedback') return [...P.first.flatMap((v, i) => [...Array(Math.abs(P.right[i] - v)).fill(P.right[i] > v ? 'ArrowRight' : 'ArrowLeft'), 'ArrowDown']), 'Space'];
@@ -80,6 +81,7 @@ export function tapsFor(id, P, seed, key) {
   if (id === 'resistance' || id === 'load') return loadMoves(P).map(([i, b]) => [190 + b * 90, 160 + i * 46]);
   if (id === 'induction') return [...P.answer.flatMap((t, i) => rep(Math.abs(t - P.start[i]), [t < P.start[i] ? 188 : 308, 168 + i * 86])), [224, 109]];
   if (id === 'handshake') return [[100, 112 + P.port * 26], [361, 414], ...rep(SEQ_RIGHT, [260, 345]), ...rep(4 - ACK_RIGHT, [320, 345]), [361, 414]];
+  if (id === 'teach') return [...P.right.map(i => [120, 46 + i * 36]), [224, 420]];
   if (id === 'seal') return [...P.right.flatMap((r, i) => rep((r - P.start[i] + 3) % 3, [150, 56 + i * 61])), [224, 420]];
   if (id === 'rundown') return [...P.right.map(i => [64 + (i % 4) * 106, 230 + (i >> 2) * 104]), [224, 418]];
   if (id === 'feedback') return [...P.first.flatMap((v, i) => Array(Math.abs(P.right[i] - v)).fill([P.right[i] > v ? 420 : 152, 239 + i * 42])), [224, 416]];

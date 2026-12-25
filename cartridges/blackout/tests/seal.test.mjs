@@ -62,7 +62,7 @@ test('lesson 6.2 through the sim: the call, the guards (lost, left, won), the or
   assert.equal(sim.consoleSolve(1, 'seal', Z.right), false, 'not from the door'); go(K.x, K.y); sim.interact(1); assert.equal(last(out, 'console').id, 'seal');
   assert.equal(sim.consoleSolve(1, 'seal', Z.start), false); assert.match(last(out, 'console-result').text, /AS THEY FILED IT/); const w = Z.start.slice(); w[4] = Z.right[4]; assert.equal(sim.consoleSolve(1, 'seal', w), false); assert.match(last(out, 'console-result').text, /BROKEN AT \d/); hidden();
   assert.equal(sim.consoleSolve(1, 'seal', Z.right), true); assert.equal(sim.campaign.mission, 'order-read'); sim.interact(1); assert.match(last(out, 'toast').text, /as it was signed/);
-  run(sim, 6); assert.equal(sim.statusFor(1).scene?.who, 'candela-radio', 'the call reaches you in there'); talk(sim); assert.equal(sim.campaign.mission, 'somebody-beside-it'); assert.equal(sim.statusFor(1).campaign.open, true); assert.match(JSON.stringify(sim.statusFor(1).campaign), /5\.86/);
+  run(sim, 6); assert.equal(sim.statusFor(1).scene?.who, 'candela-radio', 'the call reaches you in there'); talk(sim); assert.equal(sim.campaign.mission, 'somebody-beside-it'); assert.match(JSON.stringify(sim.statusFor(1).campaign), /5\.86/);
   assert.equal(createCampaign(W.worldSeed(), JSON.parse(JSON.stringify(sim.campaign))).mission, 'somebody-beside-it');
 });
 

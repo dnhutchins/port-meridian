@@ -271,9 +271,47 @@ function* placeAnnex(B,T){
     const p=S.pt(u,v),q=S.pt(u+dx,v+dv);T.lamp(p.x,p.y,q.x-p.x,q.y-p.y);}
 }
 
+// ---------------------------------------------------------------- Gilbert's cabin
+// (v24.12, generator 45) one in each world, 1.5 to 3.3 km from Port Meridian: a small house by itself in a countryside chunk with
+// no road, town, water, rail or turbine by it, found as ANNEX is (whose ring begins outside this one). The yard in front of
+// it is where lesson 6.3's fight is (lessons.js cabinYard).
+let CABIN=undefined;
+const CABIN_R=330,CABIN_NEAR=15000,CABIN_FAR=33000;export const YARD=480;
+export function cabinSite(){return CABIN!==undefined?CABIN:W.runGen(cabinGen());}
+function* cabinGen(){
+  if(CABIN!==undefined)return CABIN;
+  const seed=W.worldSeed(),C=[],R=CABIN_R;
+  for(let i=-9;i<9;i++)for(let j=-9;j<9;j++){
+    const x=(i+.5)*W.CHUNK,y=(j+.5)*W.CHUNK,d=Math.hypot(x,y);if(d<CABIN_NEAR||d>CABIN_FAR)continue;
+    let lo=Infinity,hi=-Infinity;for(let u=-R;u<=R;u+=R/3)for(let v=-R;v<=R;v+=R/3){const z=W.rawTerrain(x+u,y+v);if(z<lo)lo=z;if(z>hi)hi=z;}
+    C.push({x,y,i,j,relief:hi-lo});
+  }
+  C.sort((a,b)=>a.relief-b.relief||a.i-b.i||a.j-b.j);
+  for(const c of C){
+    const B={x:c.x-R,y:c.y-R,w:2*R,h:2*R},near=pts=>pts.some(p=>W.inRect(p.x,p.y,B,400));
+    if(W.settlementsNear(B,1200).length||W.highwaysNear(B,500).some(H=>near(H.pts)))continue;
+    yield;yield* W.waterPrefetch(B);if(seed!==W.worldSeed())return null;
+    if(W.windFarmsNear(B,400).length||W.railLinesNear(B,400).some(L=>near(L.pts)))continue;
+    let wet=false;for(let u=-R;u<=R&&!wet;u+=R/2)for(let v=-R;v<=R&&!wet;v+=R/2)wet=!!W.waterAt(c.x+u,c.y+v,120);if(wet)continue;
+    const front=frontFrom(c.x,c.y);return CABIN={x:c.x,y:c.y,i:c.i,j:c.j,front,box:siteRect(c.x,c.y,front,YARD,YARD),relief:c.relief};   // it faces the city
+  }
+  return CABIN=null;
+}
+function* placeCabin(B,T){
+  const d=Math.hypot(B.x+W.CHUNK/2,B.y+W.CHUNK/2);if(d<CABIN_NEAR||d>CABIN_FAR)return;
+  const A=yield* cabinGen();if(!A||A.i*W.CHUNK!==B.x||A.j*W.CHUNK!==B.y)return;
+  const S=site(A.box,A.front),api=T.api(0x6c1b);
+  api.lot(A.box,'garden',{cabin:true});
+  api.building(S.rect(180,300,120,84),{house:true,levels:1,color:'#8a6f52',front:A.front,shop:false,noProps:true,ridgeX:S.alongX,cabin:true});
+  api.building(S.rect(376,330,40,32),{model:'shed',part:true,levels:1,H:26,color:'#6c5a48',front:A.front});
+  for(const[u,v]of[[60,420],[120,450],[330,452],[440,440],[452,300],[28,300]]){const p=S.pt(u,v);api.tree(p.x,p.y,13);}
+  const p=S.pt(170,292),q=S.pt(170,291);T.lamp(p.x,p.y,q.x-p.x,q.y-p.y);
+}
+function* placeOwn(B,T){yield* placeAnnex(B,T);yield* placeCabin(B,T);}
+
 // ---------------------------------------------------------------- what the engine asks
 export const PLACES = {
-  reset() { RELAY = undefined; EXCHANGE = undefined; TOWER = CITY = null; FAREX = null; ANNEX = undefined; },
-  chunk: placeAnnex,
+  reset() { RELAY = undefined; EXCHANGE = undefined; TOWER = CITY = null; FAREX = null; ANNEX = undefined; CABIN = undefined; },
+  chunk: placeOwn,
   room: (b, kind) => kind === 'office' ? same(relaySite(), b) ? CABINET : isExchange(b) ? CARRIER : b._u?.spawn && same(towerSite(), b) ? ARCHIVE : null : kind === 'warehouse' && b.annexHall ? MACHINES : isSwitch(b) ? SERVERS : kind === 'civic' && b._u?.spawn ? RECORDS : null
 };

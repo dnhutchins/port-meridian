@@ -20,7 +20,7 @@ const cableStrength = d => clamp(1 - (d - 25) / 375, 0, 1);   // full within 2.5
 function lessonCabinetNear() {
   const C = game.status.campaign, S = lessonSitesReady(); if (!C || !S || game.me.inside || game.currentVehicle) return null;
   const site = C.fightAt && C.fightAt !== 'farx' && C.fightAt !== 'switchyard' && S[C.fightAt];
-  const c = C.mission === 'continuity-trace' ? S.cabinets.residential : C.mission === 'resistance-load' ? S.cabinets.commerce : C.mission === 'short-fence' && S.civic ? S.civic.panel : C.mission === 'interlock' ? siteOf('annexpanel') : site && C.raid === 'won' ? site.panel : null;
+  const c = C.mission === 'continuity-trace' ? S.cabinets.residential : C.mission === 'resistance-load' ? S.cabinets.commerce : C.mission === 'short-fence' && S.civic ? S.civic.panel : C.mission === 'interlock' ? siteOf('annexpanel') : C.mission === 'teach' ? siteOf('cabin')?.panel : site && C.raid === 'won' ? site.panel : null;
   return c && Math.hypot(game.me.x - c.x, game.me.y - c.y) <= 30 ? c : null;
 }
 function drawCabinet(q, live, night) {
@@ -90,9 +90,43 @@ function drawSubstation(S, night) {
   worldBox({ x: hut.x, y: hut.y - 10.2 }, 0, 8, .4, g, g + 20, '#59626b');   // the door
   if (night) { game.emitLevel = 220; worldBox({ x: hut.x, y: hut.y - 10.6 }, 0, 3, 1, g + 21, g + 22.5, '#ffe2a0'); game.emitLevel = 0; }
 }
+// (v24.12) the small machine: a cream case on a trestle, a round screen, a lead to the wall; and the chair that belongs beside it
+function drawMachine(q, g, down, ask) {
+  const t = nowS(); for (const s of [-1, 1]) worldBox(at(q, q.a, 0, s * 4.4), q.a, 6, 1, g, g + 7, '#6b4a2e'); worldBox(q, q.a, 8, 12, g + 7, g + 8, '#7d5a3a');
+  worldBox(q, q.a, 6.4, 9.4, g + 8, g + (down ? 15 : 17), '#d9d0b6', '#e6dec6'); worldBox(at(q, q.a, 3.3, -1), q.a, .4, 6, g + 10, g + 15.6, '#1a211c');
+  worldBox(at(q, q.a, 3.4, 3.4), q.a, .5, 1, g + 11, g + 12, '#6b6f75'); worldBox(at(q, q.a, -1, 2), q.a, 1, 1, g + 17, g + 21, '#6b6f75');
+  if (down) return;
+  game.emitLevel = 230; for (let i = 0; i < (ask ? 4 : 3); i++) worldBox(at(q, q.a, 3.6, -1.4 + (i % 2) * .3), q.a, .3, i === 3 ? 2.2 : 4 - i * .7, g + 14.2 - i * 1.2, g + 14.8 - i * 1.2, i === 3 && t % 1.2 < .6 ? '#ffb23e' : '#8dffb0');
+  worldBox(at(q, q.a, 3.6, 3.4), q.a, .5, .9, g + 13.4, g + 14.3, t % 2 < 1 ? '#39ff9c' : '#1a6a40'); game.emitLevel = 0;
+}
+function drawChair(q, g) {
+  worldBox(q, q.a, 5, 5, g + 5, g + 5.8, '#7a5636'); worldBox(at(q, q.a, -2.3), q.a, .7, 5, g + 5.8, g + 12, '#7a5636');
+  for (const u of [-2, 2]) for (const v of [-2, 2]) worldBox(at(q, q.a, u, v), q.a, .8, .8, g, g + 5, '#5b3f28');
+}
+const HAROLD = { who: 'harold-porch', ri: 9171, shirt: '#ff7a1a', pants: '#232a36', skin: '#c9946c', hair: '#b8bcc6', phase: 0, speed: 0, panic: 0, down: 0 };
+const OHM = { who: 'ohm-chair', ri: 9310, shirt: '#3d5fa8', pants: '#3a3226', skin: '#d6a47e', hair: '#5a4632', phase: 0, speed: 0, panic: 0, down: 0 }, GILBERT = { who: 'gilbert-yard', ri: 9907, shirt: '#8f7a52', pants: '#2f3136', skin: '#b98662', hair: '#f0ece4', phase: 0, speed: 0, panic: 0, down: 0 };
+function drawCabinYard(c, night) {
+  const C = game.status.campaign; if (!C || C.chapter !== 6) return;
+  const A = Pl.cabinSite(), near = q => Math.abs(q.x - c.x) < 2200 && Math.abs(q.y - c.y) < 2200 && inFrustum(q.x, q.y, 300);
+  if (A && near(A)) {
+    const Y = siteOf('cabin'), gone = C.done.includes('same-porch'), M = Y.machine, seat = { ...at(M, M.a, 2, -15), a: M.a };
+    drawFightSite({ ...Y, parts: Y.parts.filter(p => p.kind !== 'van' || C.mission === 'stand-by') }, 'cabin', night);
+    if (!gone && !game.cb.on) drawMachine(M, groundZ(M.x, M.y), false);
+    if (!gone) drawChair(seat, groundZ(seat.x, seat.y));
+    // Gilbert by the machine while you teach it; from the last scene on Gilbert and Harold, on the one porch
+    if (C.mission === 'teach' || C.mission === 'same-porch' || gone) drawPerson(Object.assign(GILBERT, { x: Y.meet.x, y: Y.meet.y, a: C.mission === 'teach' ? Math.atan2(M.y - Y.meet.y, M.x - Y.meet.x) : Y.meet.a + (gone ? .5 : 0) }), 2);
+    if (gone) { const h = at(Y.meet, Y.meet.a, 3, 16); drawPerson(Object.assign(HAROLD, { x: h.x, y: h.y, a: Y.meet.a - .5 }), 2); }
+  }
+  if (C.done.includes('same-porch')) {
+    const q = siteOf('street'); if (!q || !near(q)) return; const g = groundZ(q.x, q.y), s = q.chair;
+    drawMachine(q, g, false, C.done.includes('one-street')); drawChair(s, groundZ(s.x, s.y));
+    const o = at(s, s.a, 7); drawPerson(Object.assign(OHM, { x: o.x, y: o.y, a: Math.atan2(q.y - o.y, q.x - o.x) }), 2);
+  }
+}
 function drawLessonSites(c, night) {
   const S = lessonSitesReady(); if (!S) return;
   drawAnnexYard(c, night);   // (v23.7)
+  drawCabinYard(c, night);   // (v24.12)
   const near = (x, y, r) => Math.abs(x - c.x) < r && Math.abs(y - c.y) < r && inFrustum(x, y, 60);
   if (S.substation && near(S.substation.cx, S.substation.cy, 2600)) drawSubstation(S, night);
   for (const key of ['raid', 'plant', 'civic']) if (S[key] && near(S[key].cx, S[key].cy, 2600)) drawFightSite(S[key], key, night);   // (v22.2: lesson 4's plant too)
@@ -229,6 +263,9 @@ function drawFightSite(R, key, night) {
       const e = at(q, ang, L / 2 + .2); for (const s of [-1, 1]) { worldBox(at(e, ang, 0, s * Wd * .25), ang, .5, Wd * .44, g + 2, g + p.z - 1.4, '#59636b'); worldBox(at(e, ang, .5, s * Wd * .1), ang, .5, .6, g + 3, g + p.z - 2.4, '#c3cacf'); }
     }
     else if (p.kind === 'pallet') { for (const s of [-1, 0, 1]) worldBox({ x: q.x, y: q.y + s * p.h * .4 }, 0, p.w, 1.4, g, g + 1.2, '#8a6d48'); worldBox(q, 0, p.w, p.h, g + 1.2, g + 2, '#a5855a'); worldBox(q, 0, p.w * .88, p.h * .88, g + 2, g + p.z, '#8f9aa3', '#a7b1b9'); worldBox(q, 0, p.w * .92, 1, g + 2, g + p.z + .2, '#2c3138'); }
+    else if (p.kind === 'wall') { const along = p.w > p.h, n = 9, L = along ? p.w : p.h; for (let k = 0; k < n; k++) { const o = (k - (n - 1) / 2) * L / n, e = along ? { x: q.x + o, y: q.y } : { x: q.x, y: q.y + o }, v = Math.abs(k * 7 + Math.round(p.x)) % 3; worldBox(e, 0, along ? L / n - .5 : p.w - v * .5, along ? p.h - v * .5 : L / n - .5, g - 1, g + p.z - v * .8, ['#7f7d76', '#8b897f', '#74726b'][v]); } }   // (v24.12) a dry-stone wall
+    else if (p.kind === 'logs') { const along = p.w > p.h, L = along ? p.w : p.h, D2 = along ? p.h : p.w; for (let r = 0; r < 3; r++) for (let k = 0; k < 3 - (r > 1 ? 1 : 0); k++) { const o = (k - (r > 1 ? .5 : 1)) * D2 / 3.2; worldBox(along ? { x: q.x, y: q.y + o } : { x: q.x + o, y: q.y }, 0, along ? L : D2 / 3.4, along ? D2 / 3.4 : L, g + r * p.z / 3, g + (r + .92) * p.z / 3, ['#6d4f33', '#7d5d3e', '#8a6a48'][(r + k) % 3]); } }
+    else if (p.kind === 'trough') { worldBox(q, 0, p.w, p.h, g, g + p.z, '#8b897f'); worldBox(q, 0, p.w - 3, p.h - 3, g + p.z, g + p.z + .2, '#2f4a55'); }
     else if (p.kind === 'crate') worldBox(q, 0, p.w, p.h, g, g + p.z, '#7a6a4f', '#8a7a5c');
     else if (p.kind === 'drum') { prismW({ x: q.x, y: q.y, z: g }, { x: q.x, y: q.y, z: g + p.z }, p.w / 2, p.w / 2, 10, shadeN(0, 0, 1), '#7a5a3a', null, 0, true); }
   }
@@ -250,6 +287,6 @@ function drawFightSite(R, key, night) {
   }
 }
 return {
-  lessonSitesReady, cableStrength, lessonCabinetNear, drawLessonSites, GUARD_LOOK, drawFlyer, FLYERS, drawGuard, drawTender, drawHallPosts
+  lessonSitesReady, cableStrength, lessonCabinetNear, drawLessonSites, GUARD_LOOK, drawFlyer, FLYERS, drawGuard, drawTender, drawHallPosts, drawMachine
 };
 }

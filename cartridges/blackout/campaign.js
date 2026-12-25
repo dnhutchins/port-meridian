@@ -625,11 +625,61 @@ export const MISSIONS = {
     done: { toast: 'LESSON 6.2 DONE · A signature says who, and it says what. Both have to hold.' },
     next: 'somebody-beside-it'
   },
-  // Nothing in the world completes it yet: lesson 6.3 is the next release
+  // (v24.11: the open stub) Candela calls: where Gilbert went
   'somebody-beside-it': {
     chapter: 6, title: 'SOMEBODY BESIDE IT',
     brief: 'Electron Gilbert signed for 5.86 megawatts, one district, and a person standing by at all times. Afterwards a desk called Load Management moved the point two places and struck out the person. Harold has gone very quiet, in a different way than before.',
     hint: 'Candela is looking for where Gilbert went.',
+    scene: 'candela-cabin', call: 25,
+    done: { toast: 'LESSON 6.3 · A cabin in open country, {cabinkm} km {cabindir} of the city. There is no road to it.' },
+    next: 'the-cabin'
+  },
+  // (v24.12) lesson 6.3, Teach: Gilbert, the defence of the small machine, what it learns, and the end
+  'the-cabin': {
+    chapter: 6, title: 'LESSON 6.3 · TEACH',
+    brief: 'Someone has paid the water rate on a cabin in {cabinland} for years, in coins, and signed the slips with a G. It is {cabinkm} km {cabindir} of the city, by itself in a field.',
+    hint: 'Go to the cabin, {cabinkm} km {cabindir} of the city.',
+    scene: 'gilbert-door', meet: 'gilbert', meetAt: 'cabin',
+    done: { toast: 'VANS ON THE FIELD · The corporation has followed you. Stand by the machine when you are ready.' },
+    next: 'stand-by'
+  },
+  'stand-by': {
+    chapter: 6, title: 'LESSON 6.3 · TEACH',
+    brief: 'They want the small machine: it is the one ANNEX was copied from, and it remembers what the order said. They come in two waves, first from the vans, then from both sides. Some of them go for you, and some go straight for the machine. If it falls, you have lost.',
+    hint: 'Stand by the machine at Gilbert\'s door, and say when.',
+    fight: 'cabin',
+    done: { toast: 'THE FIELD IS QUIET · They have carried each other back to the vans, and gone. The machine is still running.' },
+    next: 'teach'
+  },
+  'teach': {
+    chapter: 6, title: 'LESSON 6.3 · TEACH',
+    brief: 'The machine has room for four nights, and Gilbert\'s notebook has ten. Most of them are the same mild evening, and on one the gauge lied. Choose the four it should learn from. Then it is tried on nights it has never seen.',
+    hint: 'The machine is by the cabin\'s door.',
+    console: 'teach',
+    done: { flags: ['taught'], toast: 'IT KNOWS WHAT IT WASN\'T TOLD · Right about nights it has never seen. And it asks when it isn\'t sure.' },
+    next: 'same-porch'
+  },
+  'same-porch': {
+    chapter: 6, title: 'THE SAME PORCH',
+    brief: 'Pascal\'s van is somewhere down the field, and somebody is walking the rest of the way. It has taken him twenty-odd years.',
+    hint: 'Harold is on his way to the cabin.',
+    scene: 'same-porch', comesTo: 'cabin',   // (Harold comes to you, as in the first scene, once you are there)
+    done: { toast: 'LESSON 6.3 DONE · One street, and somebody beside it.' },
+    next: 'one-street'
+  },
+  'one-street': {
+    chapter: 6, title: 'ONE STREET',
+    brief: 'The small machine has been given one street to keep, by the feeder cabinet where you once traced a cable. Not a district and not a region. Ohm has the first chair.',
+    hint: 'Go and see it keep its street.',
+    markAt: 'street',
+    done: { flags: ['one-street'], toast: 'CHAPTER 6 DONE · PURPOSE: LEARN TO KEEP THEM LIT, AND ASK.' },
+    next: 'kept-lit'
+  },
+  // the end of the story: nothing completes it, and nothing needs to
+  'kept-lit': {
+    chapter: 6, title: 'KEPT LIT',
+    brief: 'The city is lit, and people keep it that way. One street of it is kept by a small machine, and there is always somebody in the chair. Desks like Load Management go on being desks. If the lights flicker, you know who to call: it\'s you, Electron.',
+    hint: 'The story ends here. The city is yours.',
     open: true
   }
 };

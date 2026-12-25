@@ -9,6 +9,7 @@ import { createRelayPuzzle, relayCircuitComplete } from './relay-puzzle.js';
 import { continuityPuzzle, continuityCheck, loadPuzzle, loadCheck, inductionPuzzle, inductionCheck, shortPuzzle, shortCheck, splicePuzzle, spliceCheck, budgetPuzzle, budgetCheck, farSplicePuzzle, farSpliceCheck } from './lessons.js';
 import { handshakePuzzle, handshakeCheck, keyPuzzle, keyCheck, rootPuzzle, rootCheck, HOST_ANNEX } from './underlay.js';
 import { ladderPuzzle, ladderCheck, loopPuzzle, loopCheck, rundownPuzzle, rundownCheck, BLOCKS } from './control.js';
+import { teachPuzzle, teachCheck, warmth, home, megawatts } from './teach.js';
 import { queryPuzzle, queryCheck, sealPuzzle, sealCheck, CLAUSES } from './records.js';
 import { addressPuzzle, addressCheck, routePuzzle, routeCheck, routeText, ipText, servicePuzzle, serviceCheck } from './systems.js';
 
@@ -134,6 +135,16 @@ export const CONSOLES = {
       return say(r.ok, {
         filed: `AS THEY FILED IT · The seals stop holding at clause ${r.at + 1}. Somebody changed the words after it was signed.`,
         broken: `BROKEN AT ${r.at + 1} · ${r.at ? 'Everything above it holds. ' : ''}Look at ${CLAUSES[r.at]}, and at nothing below it yet: every later seal carries this one.`
+      }[r.why]);
+    } },
+  teach: { near: 'cabinet',   // (v24.12) the four nights the small machine learns from, in the notebook's order
+    check(seed, a) {
+      const P = teachPuzzle(seed), r = teachCheck(P, a);
+      if (!r) return say(false, 'NOT FULL · It has room for four nights.');
+      const t = r.at, night = `${warmth(t.c)}° with ${home(t.h)}% at home`;
+      return say(r.ok, {
+        self: 'IT CAN\'T MAKE THEM AGREE · Those four don\'t follow one rule. Gauges lie sometimes. Which night doesn\'t belong?',
+        else: `RIGHT ON ITS OWN FOUR, WRONG OUTSIDE THEM · At ${night} it said ${megawatts(r.said)} MW. The city drew ${megawatts(t.y)}. It had seen nothing like it, and it was just as sure.`
       }[r.why]);
     } },
   root: { near: 'under', at: () => HOST_ANNEX,   // (v22.20) [the three jobs to change, in order]
