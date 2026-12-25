@@ -1,5 +1,25 @@
 # Changelog
 
+## v24.10 — Query
+
+- **Chapter 6, *Records & Proof*, begins** (`docs/RECORDS-DESIGN.md`): the story's last chapter. A save at the end of chapter 5 gets a call and goes on.
+- **Lesson 6.1, *Query*.** Candela, a new Electron, keeps the city's records and has two lists: the municipal crew's roll (people, no doors) and a week of City Hall's door log (doors, no people).
+  - At the terminal you join them on a column, keep only the rows that fit what is known, and file the one person left. The page shows what the question gives after every step.
+  - Three columns hold the same kind of number, and only one of them is the badge the log means.
+  - Every wrong question is told apart: not joined, the wrong column, nobody, too many, and one person who is the wrong one.
+- **Harold comes to City Hall's steps** and says who E. Gilbert is.
+- **City Hall has a records room** in the spawn town: one of the rooms along its back, with shelves of boxes and a terminal. The rest of its inside is as it was. The engine now asks a cartridge about a city hall's rooms, as it does about an office's.
+- **Generator 43,** for that room. Nothing outdoors moves, and saves load as before.
+- The story now waits at `first-electron`: lesson 6.2 is the next release.
+- **The smoke test** gives leaving a page as long as opening one (180 seconds, was 30). Without a GPU Chrome first draws the frames it still owes: 41 seconds here. The game itself is no slower.
+- **Checked:**
+  - On 400 seeds the puzzle has its answer, and each of the three facts is needed. It is solved by keys alone and by taps alone.
+  - Played in the page: the call, the steps, the room, the terminal with a wrong column and too many people, and Harold.
+  - The records room on four seeds: reached on foot from City Hall's door, with nothing else inside it moved.
+  - The story played through in the sim beside v24.9: the same, line for line, up to `a-name`. The outdoor world's signature is the same.
+  - All 319 engine, kit, story and cartridge tests, all 180 client tests, lint, the build and the browser smoke test pass. 56 camera shots are within 0.1% of v24.9.
+- **Not checked:** a real phone or gamepad, the Docker images, and whether the question is too easy or too hard for somebody new to it.
+
 ## v24.9 — Wings
 
 - **New models for all four aircraft,** built the way the road vehicles were (`docs/AIRCRAFT-DESIGN.md`). Original designs, each in the manner of the mid 1990s:

@@ -1,10 +1,10 @@
-# Port Meridian v24.9
+# Port Meridian v24.10
 
 A procedurally generated open world in the browser with a cyberpunk blackout story: the grid is down, and you bring the power back plant by plant. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world. It is a solo game: your browser tab runs the whole world, and there is no game server.
 
-**v24.9 — Wings.** All four aircraft have new models in the manner of the mid 1990s, as detailed as the road vehicles: a four-seat light aircraft, a business jet, a turbine helicopter, and the Interceptor as a stealth demonstrator. You can see the pilot through the glass.
+**v24.10 — Query.** Chapter 6, *Records & Proof*, begins: who is E. Gilbert? Two lists in City Hall's records room, one question to put to them, and Harold on the steps.
 
-Earlier releases, from v24.8 back, are in [`CHANGELOG.md`](CHANGELOG.md).
+Earlier releases, from v24.9 back, are in [`CHANGELOG.md`](CHANGELOG.md).
 
 ```bash
 # in a fresh folder with this package extracted
@@ -157,7 +157,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_CLIENT_IMAGE` | `port-meridian-client:v24.9` | Local image tag |
+| `PM_CLIENT_IMAGE` | `port-meridian-client:v24.10` | Local image tag |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | The container is `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` | `8080` | The client's port (host mode listens on it directly) |
@@ -188,6 +188,7 @@ An `.env.docker` from an older release still works: the old server's settings (`
 - **From 20.1 to 20.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `42` (a new aircraft, and vehicle speeds in snapshots are now whole units/s): client and server must both be 20.2. Nothing to clear.
 - **From 20.2 to 20.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only (smooth camera in flight); protocol still `42`. Nothing to clear.
 - **From 21.34 to 21.35:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged.
+- **From 24.9 to 24.10:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before. A story save made in this version can't be read by an older one, which keeps a copy and starts again. Generator `43`: City Hall has a records room.
 - **From 24.8 to 24.9:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before, in both directions. Generator `42` is unchanged.
 - **From 24.7 to 24.8:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before, in both directions, and the cars in your garage keep the bodies they had. Generator `42` is unchanged.
 - **From 24.6 to 24.7:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before, in both directions. Generator `42` is unchanged.

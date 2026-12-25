@@ -83,11 +83,13 @@ function createStory(engine, saved, onSave) {
     const x = exchangeRack();
     if (x && P.inside.id === x.b.id && Math.hypot(P.ix - x.x, P.iy - x.y) <= CONSOLE_REACH) return 'rack';
     const F = farRack();   // (v22.7) the next city's exchange
-    return F && P.inside.id === F.b.id && Math.hypot(P.ix - F.x, P.iy - F.y) <= CONSOLE_REACH ? 'far-rack' : serverNear(P) ? 'server' : inHall(P) && Math.hypot(P.ix - Pl.HALL.loop.x, P.iy - Pl.HALL.loop.y) <= CONSOLE_REACH ? 'hall' : atHeart(P) ? 'heart' : null;
+    return F && P.inside.id === F.b.id && Math.hypot(P.ix - F.x, P.iy - F.y) <= CONSOLE_REACH ? 'far-rack' : serverNear(P) ? 'server' : atRecords(P) ? 'records' : inHall(P) && Math.hypot(P.ix - Pl.HALL.loop.x, P.iy - Pl.HALL.loop.y) <= CONSOLE_REACH ? 'hall' : atHeart(P) ? 'heart' : null;
   }
   // (v22.16) the switching centre's console
   const inSwitch = P => !!P.inside && P.inside.id === lessonSites().switch?.buildingId;
   function serverNear(P) { const q = inSwitch(P) && P.inside.I.utilityCloset?.interaction; return !!q && Math.hypot(P.ix - q.x, P.iy - q.y) <= CONSOLE_REACH; }
+  // (v24.10) City Hall's records room
+  function atRecords(P) { const C = P.inside?.I?.utilityCloset; return !!C?.records && Math.hypot(P.ix - C.interaction.x, P.iy - C.interaction.y) <= CONSOLE_REACH; }
   function farRack() {
     const N = nextCity(), b = N.key && Pl.farExchangeSite(N.key), I = b && W.interiorFor(b);
     return I && I.utilityCloset ? { b, x: I.utilityCloset.interaction.x, y: I.utilityCloset.interaction.y } : null;
@@ -108,6 +110,11 @@ function createStory(engine, saved, onSave) {
       const M = MISSIONS[campaign.mission];
       if (!M || M.console !== 'service') return toast(P, campaign.done.includes('service') ? 'SERVER · Your rule is in the list. The copy is still running, and nobody has noticed.' : 'SERVER · Locked. Rows of green lights, and one amber.');
       return panels.open(P, 'service');
+    }
+    if (which === 'records') {   // (v24.10) only while it is the mission's
+      const M = MISSIONS[campaign.mission];
+      if (!M || M.console !== 'query') return toast(P, campaign.done.includes('query') ? 'RECORDS · One row, as you left it. Candela has printed it twice.' : 'RECORDS · Boxes to the ceiling, every one of them labelled. The terminal wants a name.');
+      return panels.open(P, 'query');
     }
     if (which === 'heart') return panels.open(P, 'rundown');   // (v23.9; only while it is the mission's: `use`)
     if (which === 'hall') {   // (v23.8) the cooling's controller
@@ -207,6 +214,7 @@ function createStory(engine, saved, onSave) {
     if (M.console === 'relay') return relayTarget();
     if (M.console === 'far-splice') { const F = farSites(); return F ? { x: F.farex.x, y: F.farex.y, buildingId: F.farex.buildingId } : null; }   // (v22.7)
     if (M.console === 'service') { const q = lessonSites().switch; return q ? { x: Math.round(q.x), y: Math.round(q.y), buildingId: q.buildingId } : null; }   // (v22.16)
+    if (M.console === 'query') { const b = Pl.cityHall(); if (!b) return null; const p = W.doorPost(b); return { x: Math.round(p.x), y: Math.round(p.y), buildingId: b.id }; }   // (v24.10)
     if (rackLesson(M.console) || CONSOLES[M.console]?.near === 'under') { const b = Pl.exchangeSite(); if (!b) return null; const p = W.doorPost(b); return { x: Math.round(p.x), y: Math.round(p.y), buildingId: b.id }; }   // (v22.5)
     const S = lessonSites(), at = q => q ? { x: Math.round(q.x), y: Math.round(q.y) } : null;
     if (M.meet) return at(M.meetAt ? siteOf(M.meetAt) && siteOf(M.meetAt).meet : S[M.meet]);   // (v22.2) meetAt: somewhere else than their door
@@ -532,7 +540,7 @@ function createStory(engine, saved, onSave) {
     if (atHeart(P) && MISSIONS[campaign.mission]?.console !== 'rundown') { toast(P, hasFlag(campaign, 'annex-dark') ? 'The screen is dark, and the case is cold. PURPOSE: LEARN TO KEEP THEM LIT. You can still see where the letters were.' : 'A screen with no keys. PURPOSE: nothing. STATE: NOT FINISHED. The hour under it changes while you read.'); return true; }   // (v23.7)
     const c = P.inside ? consoleNear(P) : lessonConsoleNear(P); if (!c) return false; openConsole(P, c); return true;
   }
-  const doorText = (P, b, I) => b === relayBuilding() ? `${I.label} · The municipal relay is somewhere in the back rooms.` : Pl.isExchange(b) ? 'TELEPHONE EXCHANGE · The carrier rack is in the back room.' : inSwitch(P) ? 'SWITCHING CENTRE · The server room is in the back corner.' : b.annexHall ? 'ANNEX · It is warm in here, and very loud, and nobody is at any of it.' : null;
+  const doorText = (P, b, I) => b === relayBuilding() ? `${I.label} · The municipal relay is somewhere in the back rooms.` : b === Pl.cityHall() && campaign.done.includes('records') ? 'CITY HALL · The records room is one of the rooms along the back.' : Pl.isExchange(b) ? 'TELEPHONE EXCHANGE · The carrier rack is in the back room.' : inSwitch(P) ? 'SWITCHING CENTRE · The server room is in the back corner.' : b.annexHall ? 'ANNEX · It is warm in here, and very loud, and nobody is at any of it.' : null;
   const noSkip = P => P.under ? 'There is no clock down here.' : clockHeld() ? 'The night holds. Nothing moves the clock until the power comes back.' : null;
   function holdsWorld(dt) {
     if (fights.on) { fights.tick(dt); return true; }   // (v22.0) a fight freezes the world: only its turns run

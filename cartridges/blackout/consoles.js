@@ -1,7 +1,7 @@
 // Port Meridian — the consoles' answers (v22.12, docs/PANELS-DESIGN.md): one row per panel, pure.
 //
 // near: where you must stand: 'relay' (the municipal relay), 'cabinet' (a lesson's own cabinet), 'rack' (the
-// exchange's carrier rack) 'far-rack' (the next city's), 'server' (the switching centre's) or 'under' (a machine in the Underlay). check(seed, answer, key) → { ok, why }: `why` is what a
+// exchange's carrier rack) 'far-rack' (the next city's), 'server' (the switching centre's), 'records' (City Hall's) or 'under' (a machine in the Underlay). check(seed, answer, key) → { ok, why }: `why` is what a
 // wrong answer is told. sim.js's consoleSolve does the rest: the place, the mission, the save, the toast and the reply.
 // A row may name the mission it always belongs to (the relay's), and a right answer may carry a `trip` (sim.js's
 // AFTER_TRIP says what follows). A new panel: a row here, a module in panels/, and its mission.
@@ -9,6 +9,7 @@ import { createRelayPuzzle, relayCircuitComplete } from './relay-puzzle.js';
 import { continuityPuzzle, continuityCheck, loadPuzzle, loadCheck, inductionPuzzle, inductionCheck, shortPuzzle, shortCheck, splicePuzzle, spliceCheck, budgetPuzzle, budgetCheck, farSplicePuzzle, farSpliceCheck } from './lessons.js';
 import { handshakePuzzle, handshakeCheck, keyPuzzle, keyCheck, rootPuzzle, rootCheck, HOST_ANNEX } from './underlay.js';
 import { ladderPuzzle, ladderCheck, loopPuzzle, loopCheck, rundownPuzzle, rundownCheck, BLOCKS } from './control.js';
+import { queryPuzzle, queryCheck } from './records.js';
 import { addressPuzzle, addressCheck, routePuzzle, routeCheck, routeText, ipText, servicePuzzle, serviceCheck } from './systems.js';
 
 const say = (ok, why) => ok ? { ok: true } : { ok: false, why };
@@ -114,6 +115,18 @@ export const CONSOLES = {
         : r.why === 'hot' ? `TOO HOT · ${b} went at step ${n}, and it was cooling ${BLOCKS[r.block]}, which was still running.`
         : `TOO FAST · Letting ${b} go at step ${n} left the plant pushing at nothing. The frequency passed 60.5 and it tripped. Small ones give it time to catch up.`);
     } },
+  query: { near: 'records',   // (v24.10) [the column joined on, day, door, depot, status], -1 where there is none
+    check(seed, a) {
+      const r = queryCheck(queryPuzzle(seed), a);
+      if (!r) return say(false, 'NO QUERY · Join the two lists first.');
+      return say(r.ok, {
+        apart: 'TWO LISTS · The roll has people and no doors, the log has doors and no people. Join them first.',
+        column: `WRONG COLUMN · The log writes down badges. A ${r.col} number can look just like one, and it gives you rows, and they mean nothing.`,
+        none: 'NOBODY · No one fits all of that. One of your filters isn\'t something we know.',
+        many: `${r.n} PEOPLE · All of them fit what you asked. What else do we know?`,
+        other: 'ONE, AND THE WRONG ONE · They fit what you asked. Hold it against what we know: the day, the door, the stamp.'
+      }[r.why]);
+    } },
   root: { near: 'under', at: () => HOST_ANNEX,   // (v22.20) [the three jobs to change, in order]
     check(seed, a) {
       const r = rootCheck(rootPuzzle(seed), a);
@@ -148,4 +161,4 @@ export const CONSOLES = {
 // what the carrier rack opens, by the current mission's console
 export const rackLesson = id => !!CONSOLES[id] && CONSOLES[id].near === 'rack';
 // said when you've walked away from it
-export const lostText = id => CONSOLES[id]?.near === 'under' ? 'CONNECTION LOST · Stand at the machine you are talking to.' : `CONNECTION LOST · Return to the ${/rack/.test(CONSOLES[id]?.near || '') ? 'carrier rack' : CONSOLES[id]?.near === 'server' ? 'server' : CONSOLES[id]?.near === 'hall' ? 'controller' : CONSOLES[id]?.near === 'heart' ? 'last machine' : 'cabinet'}.`;
+export const lostText = id => CONSOLES[id]?.near === 'under' ? 'CONNECTION LOST · Stand at the machine you are talking to.' : `CONNECTION LOST · Return to the ${/rack/.test(CONSOLES[id]?.near || '') ? 'carrier rack' : CONSOLES[id]?.near === 'server' ? 'server' : CONSOLES[id]?.near === 'hall' ? 'controller' : CONSOLES[id]?.near === 'heart' ? 'last machine' : CONSOLES[id]?.near === 'records' ? 'records room\'s terminal' : 'cabinet'}.`;

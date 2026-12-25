@@ -48,6 +48,8 @@ async function open(ctx, hash = '') {
   await page.evaluate(() => __pm.setScale(.1));
   return page;
 }
+// (v24.10) without a GPU Chrome owes the page frames it hasn't drawn yet, and leaving waits for them: as long as opening may take
+async function leave(page) { const t = Date.now(); await page.goto('about:blank', { timeout: 180000 }); const s = Math.round((Date.now() - t) / 1000); if (s > 10) console.log(`     (leaving the page took ${s} s)`); }
 const ev = (page, f, a) => page.evaluate(f, a);
 const steps = (page, n) => ev(page, n => { for (let i = 0; i < n; i++) __pm.step(1 / 30); }, n);
 const click = (page, id) => ev(page, id => document.getElementById(id).click(), id);   // inside the page: Playwright's own click times out on a slow machine
@@ -100,7 +102,7 @@ try {
   await ev(page, () => { if (!__pm.sim.campaign.done.includes('dark-city')) __pm.sim.campaign.done.unshift('dark-city'); __pm.sim.saveCampaign(); });
 
   // 5. leave, open / : CONTINUE on that mission
-  await page.goto('about:blank'); await ctx.close();   // leaving fires pagehide (closing the context alone doesn't)
+  await leave(page); await ctx.close();   // leaving fires pagehide (closing the context alone doesn't)
   ctx = await launch(); page = await open(ctx, '');
   const title = await ev(page, () => ({ seed: __pm.W.worldSeed(), main: document.getElementById('startButton').innerText.replace(/\s+/g, ' ') }));
   ok('opening / again offers CONTINUE on that mission', title.seed === T.seed && /^CONTINUE/.test(title.main) && title.main.includes(MISSIONS[after.mission].title), JSON.stringify(title));
@@ -108,7 +110,7 @@ try {
   ok('CONTINUE plays on from there', await ev(page, () => __pm.sim.campaign.mission) === after.mission);
 
   // 6. (v23.3) the other cartridge, from its link: no story in it, and it doesn't touch the story's save
-  await page.goto('about:blank'); page = await open(ctx, '#seed=smoke-test-city&game=free-roam');
+  await leave(page); page = await open(ctx, '#seed=smoke-test-city&game=free-roam');
   await click(page, 'startButton'); await steps(page, 10);
   const free = await ev(page, () => ({ story: !!__pm.status.campaign || !!document.getElementById('gridChip') || !!document.getElementById('dialog'), games: [...document.querySelectorAll('.gamepick')].map(b => b.textContent), on: document.querySelector('.gamepick.on').textContent, cash: __pm.me.cash, saved: !!localStorage.getItem('pm.campaign.v21.smoke-test-city') }));
   ok('free roam starts, with no story in it', !free.story && /FREE ROAM/i.test(free.on) && free.games.length > 1 && free.cash > 0 && free.saved, JSON.stringify(free));
@@ -116,7 +118,7 @@ try {
   await page.keyboard.down('KeyW'); await steps(page, 60); await page.keyboard.up('KeyW'); const f1 = await ev(page, () => ({ x: __pm.me.x, y: __pm.me.y }));
   ok('and you can walk in it', Math.hypot(f1.x - f0.x, f1.y - f0.y) > 10);
   // 7. (v24.1) Cops & Robbers: it starts, stars show when something is reported, and a police car is drawn without a fault
-  await page.goto('about:blank'); page = await open(ctx, '#seed=smoke-test-city&game=cops-n-robbers');
+  await leave(page); page = await open(ctx, '#seed=smoke-test-city&game=cops-n-robbers');
   await click(page, 'startButton'); await steps(page, 10);
   ok('Cops & Robbers starts, with no stars', await ev(page, () => /COPS/.test(document.getElementById('objective').textContent) && !document.querySelector('.stars.show') && __pm.status.cash > 0));
   await ev(page, () => { const P = __pm.sim.players.values().next().value; __pm.sim.police.report(P, 130, 'Smoke', { alarm: true }); });

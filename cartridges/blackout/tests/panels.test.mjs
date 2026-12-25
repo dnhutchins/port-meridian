@@ -25,7 +25,7 @@ const judge = (id, seed, a) => CONSOLES[id].check(seed, a, KEY);
 test('every mission console has a panel and a row in the sim\'s table, and nothing is left over', () => {
   const used = new Set(Object.values(MISSIONS).map(m => m.console).filter(Boolean));
   assert.deepEqual([...used].sort(), IDS.slice().sort()); assert.deepEqual(Object.keys(CONSOLES).sort(), IDS.slice().sort());
-  for (const id of IDS) { assert.ok(PANELS[id].title && PANELS[id].hint, id); assert.equal(PANELS[id].id, id); assert.match(CONSOLES[id].near, /^(relay|cabinet|rack|far-rack|server|under|hall|heart)$/); }
+  for (const id of IDS) { assert.ok(PANELS[id].title && PANELS[id].hint, id); assert.equal(PANELS[id].id, id); assert.match(CONSOLES[id].near, /^(relay|cabinet|rack|far-rack|server|under|hall|heart|records)$/); }
   assert.deepEqual(IDS.filter(rackLesson).sort(), ['address', 'budget', 'route', 'splice']); assert.match(lostText('far-splice'), /carrier rack/); assert.match(lostText('short'), /cabinet/); assert.match(lostText('service'), /server/); assert.match(lostText('nope'), /cabinet/);
 });
 

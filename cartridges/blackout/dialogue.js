@@ -29,6 +29,8 @@ export const SPEAKERS = {
   'hartley-radio': { name: 'HARTLEY', tag: 'ON THE COMMLINK', glyph: '≈', color: '#ff7a9c' },
   pascal: { name: 'PASCAL', tag: 'ELECTRON', glyph: 'P', color: '#a9d65c' },   // (v23.7) chapter 5's teacher
   'pascal-radio': { name: 'PASCAL', tag: 'ON THE COMMLINK', glyph: '≈', color: '#a9d65c' },
+  candela: { name: 'CANDELA', tag: 'ELECTRON', glyph: 'C', color: '#f0e0a8' },   // (v24.10) chapter 6's teacher
+  'candela-radio': { name: 'CANDELA', tag: 'ON THE COMMLINK', glyph: '≈', color: '#f0e0a8' },
   sys: { name: '', tag: '', glyph: '', color: '#7f8db8' }
 };
 
@@ -723,6 +725,81 @@ export const DIALOGUES = {
       e9: { who: 'pascal-radio', text: 'Harold?', next: 'e10' },
       e10: { who: 'sys', text: 'The line clicks, and it\'s only you and Pascal on it.', next: 'e11' },
       e11: { who: 'pascal-radio', text: 'In all the years I\'ve known Harold, I\'ve never once heard Harold run out of things to say. Come out of there, {callsign}. Come and look at the stars.' }
+    }
+  },
+  // (v24.10) chapter 6, lesson 6.1
+  'candela-call': {
+    start: 's0', radio: true,
+    nodes: {
+      s0: { who: 'candela-radio', text: 'This is Candela. We haven\'t met. I keep the city\'s records, and I don\'t care for telephones, so I\'ll be quick.', next: 's1' },
+      s1: {
+        who: 'candela-radio', text: 'Pascal read me a name and a date. Harold won\'t discuss it. Harold hasn\'t discussed anything with anybody since that night.',
+        choices: [
+          { t: 'Do you know who E. Gilbert is?', next: 's2' },
+          { t: 'Is Harold all right?', next: 's3' }
+        ]
+      },
+      s2: { who: 'candela-radio', text: 'No. I know where to look, which is better. Nobody called Gilbert was ever born here, paid here or buried here. I checked while the kettle boiled.', next: 's4' },
+      s3: { who: 'candela-radio', text: 'He\'s at home with every light on. Farad walked past and saw him sitting there. Leave him be for now.', next: 's4' },
+      s4: { who: 'candela-radio', text: 'An order that size is signed by hand, at City Hall, at one counter. The counter is behind a door, and the door keeps a log. So somebody walked through it. Meet me on the steps.' }
+    }
+  },
+  'candela-query': {
+    start: 'n0',
+    nodes: {
+      n0: { who: 'candela', text: '{callsign}. Good, you\'re prompt. Candela. It\'s the unit for light thrown in one direction. That\'s also how I work.', next: 'n1' },
+      n1: { who: 'candela', text: 'I have two lists for you. The roll is everybody on the municipal lines: who they were, which depot, what became of them. The log is every badge that went through a door in this building that week.', next: 'n2' },
+      n2: {
+        who: 'candela', text: 'Neither will answer you alone. The roll has people and no doors. The log has doors and no people. So you join them, on the one thing they share. Mind which. Two columns can hold the same sort of number and have nothing to do with each other.',
+        choices: [
+          { t: 'Why the crew\'s roll?', next: 'n3' },
+          { t: 'And when they\'re joined?', next: 'n4' }
+        ]
+      },
+      n3: { who: 'candela', text: 'Because of the stamp beside the name. It\'s a depot stamp, off the crew\'s own bench. Nobody lends those.', next: 'n4' },
+      n4: {
+        who: 'candela', text: 'Then you filter. Each filter is a question, and it answers what you asked, not what you meant. Use what we know. Never add one only because it makes the list shorter.',
+        choices: [
+          { t: 'What if two people are left?', next: 'n5' },
+          { t: 'What if it\'s nobody?', next: 'n6' }
+        ]
+      },
+      n5: { who: 'candela', text: 'Then you don\'t know yet, and you say so. I\'ve seen a man lose his pension because somebody picked the likelier of two.', next: 'n7' },
+      n6: { who: 'candela', text: 'Then one of the things you know isn\'t so. That\'s worth finding out too.', next: 'n7' },
+      n7: { who: 'candela', text: 'My room is along the back, the one with the shelves. You\'ll find out who. You won\'t find out why. People mix those up all the time.' }
+    }
+  },
+  'harold-gilbert': {
+    start: 'h0',
+    nodes: {
+      h0: { who: 'harold', text: 'Candela rang. I didn\'t pick up. Then I thought, no, I\'ll go and stand there and hear it. So. Read it to me.', next: 'h1' },
+      h1: {
+        who: 'harold', text: 'Go on.',
+        choices: [
+          { t: 'T. Ashdown. Cut the same day you were.', next: 'h2' },
+          { t: 'It doesn\'t say Gilbert anywhere.', next: 'h2' }
+        ]
+      },
+      h2: { who: 'harold', text: 'No. That\'s what it says on the roll, and nobody ever called them that. What\'s a farad, {callsign}? What\'s an ohm? They\'re units. So is a gilbert.', next: 'h3' },
+      h3: { who: 'harold', text: 'It isn\'t an initial, that E. It\'s a rank. Electron Gilbert. That\'s how we signed things, back when there were two of us and it was mostly a joke.', next: 'h4' },
+      h4: {
+        who: 'harold', text: 'The first one. I picked the name myself. The best hands on the lines, and the only person who ever told me I was wrong and stayed for supper.',
+        choices: [
+          { t: 'What happened?', next: 'h5' },
+          { t: 'Is that why you hung up?', next: 'h5' }
+        ]
+      },
+      h5: { who: 'harold', text: 'They cut the crew on a Friday. On the Monday, Gilbert had a desk at the corporation. I told everybody they\'d sold us, and I went on telling them. It was easy. Gilbert never once came round to argue.', next: 'h6' },
+      h6: {
+        who: 'harold', text: 'And now it\'s under that thing in the field. So I was right all along. I never wanted anything less in my life.',
+        choices: [
+          { t: 'Did you ever ask them?', next: 'h7' },
+          { t: 'We know who signed. Not what they signed.', next: 'h8' }
+        ]
+      },
+      h7: { who: 'harold', text: '...No. No, I never did.', next: 'h9' },
+      h8: { who: 'harold', text: 'You\'ve been talking to Candela.', next: 'h9' },
+      h9: { who: 'harold', text: 'The order itself is somewhere in the corporation\'s files. Candela wants to see the paper before anybody says another word about it. Me most of all. Give us a day, {callsign}.' }
     }
   }
 };

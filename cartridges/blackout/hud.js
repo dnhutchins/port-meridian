@@ -30,7 +30,7 @@ function line(s) {
     const T = C.target;
     if (T && game.me.inside && game.me.inside.id === T.buildingId) {
       const c = game.me.inside.I && game.me.inside.I.utilityCloset;
-      return c ? `<b>${esc(C.title)}</b>&nbsp;&nbsp; ${c.carrier ? 'The carrier rack is in the back room' : c.server ? 'The server room is in the back corner' : 'The relay cabinet is in a back room'} · ${Math.round(Math.hypot(game.me.ix - c.interaction.x, game.me.iy - c.interaction.y) * WORLD_TO_METERS)} m` : `<b>${esc(C.title)}</b>&nbsp;&nbsp; ${esc(C.hint)}`;
+      return c ? `<b>${esc(C.title)}</b>&nbsp;&nbsp; ${c.carrier ? 'The carrier rack is in the back room' : c.server ? 'The server room is in the back corner' : c.records ? 'The records room is one of the rooms along the back' : 'The relay cabinet is in a back room'} · ${Math.round(Math.hypot(game.me.ix - c.interaction.x, game.me.iy - c.interaction.y) * WORLD_TO_METERS)} m` : `<b>${esc(C.title)}</b>&nbsp;&nbsp; ${esc(C.hint)}`;
     }
     const cab = game.lessonCabinetNear();
     if (cab) return `<b>${esc(C.title)}</b>&nbsp;&nbsp; <b>E: open ${C.mission === 'short-fence' ? 'the fence\'s cabinet' : C.mission === 'interlock' ? 'the door\'s panel' : C.fightAt === 'plant' ? 'the tap changer' : C.fightAt === 'raid' ? 'the switchgear' : 'the street cabinet'}</b>`;
@@ -53,8 +53,8 @@ function here() {
     if (s.heart) return { name: 'THE LAST ONE', sub: s.heart === 'open' ? 'E · OPEN IT' : 'E · READ ITS SCREEN' };   // (v23.7)
     const K = game.me.inside.I.utilityCloset; if (!K) return null;
     const cab = Math.hypot(game.me.ix - K.interaction.x, game.me.iy - K.interaction.y) <= CONSOLE_REACH;
-    return { name: K.carrier ? 'EXCHANGE' : K.server ? 'SWITCHING CENTRE' : null,
-      sub: cab && K.carrier && C && C.equipment.includes('deck') && !(C.mission === 'far-splice') ? 'E · GO UNDER' : cab ? (K.server ? (C && C.mission === 'service' ? 'E · OPEN THE SERVER' : 'THE SERVER') : K.carrier ? (C && C.mission === 'splice' ? 'E · OPEN THE SPLICE TRAY' : C && C.mission === 'budget' ? 'E · OPEN THE OPTICS' : C && ['address', 'route'].includes(C.mission) ? 'E · OPEN THE TERMINAL' : C && C.mission === 'far-splice' && C.target && game.me.inside.id === C.target.buildingId ? 'E · OPEN THE FAR END' : 'THE CARRIER RACK') : C && C.done.includes('dark-city') ? 'THE RELAY IS STABLE' : 'E · ACCESS THE MUNICIPAL RELAY') : null };
+    return { name: K.carrier ? 'EXCHANGE' : K.server ? 'SWITCHING CENTRE' : K.records ? 'CITY HALL' : null,
+      sub: cab && K.carrier && C && C.equipment.includes('deck') && !(C.mission === 'far-splice') ? 'E · GO UNDER' : cab ? (K.records ? (C && C.mission === 'query' ? 'E · OPEN THE RECORDS' : 'THE RECORDS') : K.server ? (C && C.mission === 'service' ? 'E · OPEN THE SERVER' : 'THE SERVER') : K.carrier ? (C && C.mission === 'splice' ? 'E · OPEN THE SPLICE TRAY' : C && C.mission === 'budget' ? 'E · OPEN THE OPTICS' : C && ['address', 'route'].includes(C.mission) ? 'E · OPEN THE TERMINAL' : C && C.mission === 'far-splice' && C.target && game.me.inside.id === C.target.buildingId ? 'E · OPEN THE FAR END' : 'THE CARRIER RACK') : C && C.done.includes('dark-city') ? 'THE RELAY IS STABLE' : 'E · ACCESS THE MUNICIPAL RELAY') : null };
   }
   if (s.breach) return { whole: true, name: C.fightAt === 'plant' ? 'THE PLANT' : C.fightAt === 'civic' ? 'CITY HALL PLAZA' : C.fightAt === 'farx' ? 'THE CLOSED STREET' : C.fightAt === 'switchyard' ? 'THE FORECOURT' : 'REGIONAL SUBSTATION', sub: 'E · BREACH THE GATE' };
   if (s.steelDoor) return { whole: true, name: s.steelDoor === 'open' ? 'ANNEX' : 'A STEEL DOOR', sub: s.steelDoor === 'open' ? 'E · GO INSIDE' : 'E · TRY IT' };   // (v22.20)

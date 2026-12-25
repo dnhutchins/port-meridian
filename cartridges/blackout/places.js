@@ -130,9 +130,21 @@ export function hallSite(I, key = 'hall') {
   const solid = (x, y) => { if (y > HALL.D - 4) return 2; let v = 0; for (const s of I.solids) if (hit(s, x, y)) { if (s.side || s.z1 >= TALL) return 2; v = 1; } return v; };
   return { id: 'hall', ox: O.x, oy: O.y, z: 0, solid, door: { x: 450, y: 488 }, ...HALL_POSTS[key] };
 }
+// (v24.10) City Hall's records room: the largest of the rooms along its back. Shelves of boxes along the wall and in a row of
+// their own, and Candela's terminal in the corner. Put in last, so the rest of the inside is as it was
+function installRecords(B) {
+  const R = B.rooms.filter(R => (R.kind === 'office' || R.kind === 'meeting') && R.w >= 54 && R.h >= 48).sort((a, b) => b.w * b.h - a.w * a.h || a.x - b.x)[0]; if (!R) return;
+  B.items = B.items.filter(it => !overlap(it, R)); B.people = B.people.filter(p => !inside(R, p.x, p.y)); Object.assign(R, { kind: 'utility', floor: '#7b7468', pattern: 'concrete' });
+  const deco = { solid: false }, shelf = (x, y, w) => { B.add(x, y, w, 8, 0, 40, '#6f6a5e'); for (let i = 0; i * 7 + 6 < w - 1; i++) for (let k = 0; k < 4; k++) B.add(x + 1.5 + i * 7, y + 7.6, 5.6, .8, 3 + k * 9.4, 9 + k * 9.4, ['#b89a68', '#a88a5a', '#c2ab7e'][(i * 2 + k) % 3], deco); };
+  shelf(R.x + 34, R.y + 3, R.w - 38); shelf(R.x + 38, R.y + 25, R.w - 56);
+  const x = R.x + 6, y = R.y + 4; B.add(x, y, 22, 10, 0, 13, '#8b6340'); B.add(x + 5, y + 2, 12, 5, 13, 24, '#c9c3b2'); B.add(x + 6, y + 7, 10, .5, 15, 23, '#0a1712', { ...deco, glow: '#39ff9c' }); B.add(x + 5, y + 7.6, 12, 2.2, 13, 13.8, '#d8d2c2', deco);
+  const interaction = { x: x + 11, y: y + 18 }; B.lights.push({ x: interaction.x, y: interaction.y, r: 58 }, { x: R.x + R.w * .7, y: R.y + R.h / 2, r: 54 });
+  B.utilityCloset = { x: R.x, y: R.y, w: R.w, h: R.h, cabinet: { x, y, w: 22, h: 10, z0: 0, z1: 24 }, interaction, records: true };
+}
+export const cityHall = () => W.buildings.find(b => b.hall && b._u && b._u.spawn) || null;
 export const VAN = { L: 58, W: 23, H: 27 };
 const MACHINES = { own: { label: 'ANNEX', L: HALL.L, D: HALL.D, build: installHall } };
-const CABINET = { last: B => { installUtilityCloset(B); } }, CARRIER = { last: B => { installUtilityCloset(B, true); } }, SERVERS = { first: installServerRoom };
+const CABINET = { last: B => { installUtilityCloset(B); } }, CARRIER = { last: B => { installUtilityCloset(B, true); } }, SERVERS = { first: installServerRoom }, RECORDS = { last: installRecords };
 
 // ---------------------------------------------------------------- the buildings
 // (v21.0) The Blackout's municipal relay: one downtown office near the spawn, picked by the seed,
@@ -234,5 +246,5 @@ function* placeAnnex(B,T){
 export const PLACES = {
   reset() { RELAY = undefined; EXCHANGE = undefined; FAREX = null; ANNEX = undefined; },
   chunk: placeAnnex,
-  room: (b, kind) => kind === 'office' ? relaySite() === b ? CABINET : isExchange(b) ? CARRIER : null : kind === 'warehouse' && b.annexHall ? MACHINES : isSwitch(b) ? SERVERS : null
+  room: (b, kind) => kind === 'office' ? relaySite() === b ? CABINET : isExchange(b) ? CARRIER : null : kind === 'warehouse' && b.annexHall ? MACHINES : isSwitch(b) ? SERVERS : kind === 'civic' && b._u?.spawn ? RECORDS : null
 };

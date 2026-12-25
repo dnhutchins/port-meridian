@@ -7,7 +7,7 @@ import { loadCheck, SPLICE_N } from '../lessons.js';
 import { addressSolve, ADDR_SITES, dotted, routeText, rangeText, serviceCheck } from '../systems.js';
 import { SEQ_RIGHT, ACK_RIGHT } from '../underlay.js';
 const { createKeyTerminal, opens } = await import('../terminal-key.js');
-const { createRootTerminal } = await import('../terminal-root.js');
+const { createRootTerminal } = await import('../terminal-root.js'), { createQueryTerminal } = await import('../terminal-query.js'), { JOINS, FILTERS, COLUMNS } = await import('../records.js');
 const { termSuggest, termAccept, termRun } = await import('#kits/terminal');
 const { createTerminal } = await import('../terminal-address.js'), { createRouteTerminal } = await import('../terminal-route.js'), { createServiceTerminal } = await import('../terminal-service.js');
 
@@ -32,13 +32,14 @@ function loadMoves(P) {
   return out;
 }
 // the terminal's picks: each step is an index into the suggestions, or 'run'
-const TERM = { address: createTerminal, route: createRouteTerminal, service: createServiceTerminal, key: createKeyTerminal, root: createRootTerminal };
+const TERM = { address: createTerminal, route: createRouteTerminal, service: createServiceTerminal, key: createKeyTerminal, root: createRootTerminal, query: createQueryTerminal };
 // the rule a careful player makes: both collectors' subnet, ANNEX, the relay's port, as low in the list as still works
 export const serviceAnswer = P => [5, 4, 3, 2, 1, 0].map(k => [2, 1, 1, k]).find(a => serviceCheck(P, a).ok);
 function termPicks(id, P) {
   const T = TERM[id](P), out = [];
   const pick = tok => { const i = termSuggest(T).findIndex(s => s.tok === tok); out.push({ i, n: termSuggest(T).length }); termAccept(T, i); }, run = () => { out.push('run'); termRun(T); };
   if (id === 'route') for (const h of P.hops) { pick('follow'); pick(routeText(h.routes[h.right])); run(); }
+  if (id === 'query') { pick('join'); pick(JOINS[P.right[0]]); run(); FILTERS.forEach((c, i) => { if (P.right[i + 1] < 0) return; pick('where'); pick(c); pick(COLUMNS[c][P.right[i + 1]]); run(); }); pick('file'); run(); }
   if (id === 'root') { pick('climb'); for (const j of P.right) pick(P.jobs[j].name); run(); }
   if (id === 'service') { const [s, d, p, k] = serviceAnswer(P); pick('rule'); pick(rangeText(P.src[s])); pick(rangeText(P.dst[d])); pick(String(P.ports[p])); run(); pick('move'); pick(String(k + 1)); run(); }
   // every word in turn, until one opens two; then the open one of them
