@@ -1,5 +1,27 @@
 # Changelog
 
+## v25.0 — Joins
+
+- **The city's next level begins** (`docs/CITY-DESIGN.md`): roads first (joins, overpasses and underpasses, tunnels, a raised expressway), then buildings (shapes, facades).
+- **The starting lot.** The airport's road leaves its street straight on, bends, and meets the car park square. Its kerbs end at the car park's edge, and the bays in front of it are gone. It used to come in at an angle and run on over the parked cars.
+- **Every car park has a way in,** at right angles to its road, with the kerb lowered and the paving carried through. Before, 53 of 126 had none, and the rest had a strip painted up to an unbroken kerb.
+  - One behind a building has a narrow drive past the building's corner. The few with no room for that are courtyards now, without cars.
+  - The same goes for filling stations, depots, yards and works, whose gates are as wide as their entrances, and for about 94% of house drives. The other drives keep their gravel track.
+  - On a highway through town the kerb stays, with a ramp of asphalt over it.
+- **Streets that end, end properly:** the kerb and pavement run round the end. About 70 in each city just stopped in the grass.
+- **Fixed: the airport's concrete showed through its car park** in patches. The two lay at one height.
+- **Fixed: a fight that couldn't be won.** A guard could start in a walled-off corner that nobody can walk to; it turned up at the plant (chapter 1, lesson 4) in this version's city. Everyone who walks now starts where you can reach them, in every fight.
+- **Fixed: a city could have no chemical plant,** and chapter 1 needs one to go on. The starting town always has one now.
+- **Fixed: vans and trucks parked in a row by the works** overlapped, and a city could be left with one garage, or none, when there was no room where it was wanted. It looks further out now.
+- **Generator 46: the cities look different.** The streets are the same but for the airport's road and about a dozen side streets, but most buildings stand somewhere else, though fewer downtown.
+- **Checked:**
+  - On three cities: all 105 car parks and 94% of house drives have a way in, square to the road, with no building, lamp, prop or parked car in it. Gates match. Your own car still stands in the starting lot.
+  - In the page, on two cities: the starting lot, car parks, a filling station, depots, drives, a fenced yard, a highway kerb and closed street ends.
+  - The whole story played through in the sim to its end, by the same steps as v24.12.
+  - The plant's guards on six cities can all be walked to. A tow from the starting lot arrives.
+  - All 336 engine, kit, story and cartridge tests, all 180 client tests, lint, the build and the browser smoke test pass. Five tests that had relied on where things stood in the old city were made sturdier, and one limit was raised (doors facing another building's wall, 2% to 3%: other cities already had 4 to 5%).
+- **Not checked:** driving in and out of the lots by hand, frame rate on a fast graphics card, a real phone or gamepad, and the Docker images. The picture comparison with v24.12 says little this time, because the buildings moved.
+
 ## v24.12 — Teach
 
 - **Lesson 6.3, *Teach*, and the end of the story** (`docs/RECORDS-DESIGN.md`). Candela has found Electron Gilbert: a cabin by itself in open country, 1.5 to 3.3 km out, with no road to it.

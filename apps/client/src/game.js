@@ -1570,7 +1570,9 @@ function drawFarTowns(c){
 // shows you white or red by your glide angle (day too), blue taxiway edges, green helipad rings,
 // floodlit aprons and a rotating white/green beacon on the control tower.
 function airportSurfaces(A){
-  const out=[[A.x,A.y,A.w,A.h,1.6,'#8e9696',1,'slabs',64/90]];
+  // (v25.0) not under the car park: the two were at one height, and which showed was chance. Asphalt there, for when the lot itself isn't drawn
+  const L=A.lot,out=(L?[[A.x,A.y,A.w,L.y-A.y],[A.x,L.y+L.h,A.w,A.y+A.h-L.y-L.h],[A.x,L.y,L.x-A.x,L.h],[L.x+L.w,L.y,A.x+A.w-L.x-L.w,L.h]]:[[A.x,A.y,A.w,A.h]]).filter(q=>q[2]>.5&&q[3]>.5).map(q=>[...q,1.6,'#8e9696',1,'slabs',64/90]);
+  if(L)out.push([L.x,L.y,L.w,L.h,1.5,'#3b4245',1,'asphalt',64/60]);
   for(const P of A.pads){   // helipad: concrete square, yellow border, white H
     const cx=P.x+P.w/2,cy=P.y+P.h/2;
     out.push([P.x,P.y,P.w,P.h,2.3,'#a8aba5',4,'concrete',64/40],
@@ -1849,13 +1851,13 @@ function drawJoint(pc,near,far){
   if(pc.ring){const{inn,out}=pc.ring;
     let arc=0;   // (v21.25) round a corner too: across from the kerb, along its arc
     for(let i=0;i+1<inn.length;i++){
-      const da=Math.hypot(inn[i+1].x-inn[i].x,inn[i+1].y-inn[i].y),w0=Math.hypot(out[i].x-inn[i].x,out[i].y-inn[i].y),w1=Math.hypot(out[i+1].x-inn[i+1].x,out[i+1].y-inn[i+1].y),U=(q,u,v)=>({...q,u,v});
+      const da=Math.hypot(inn[i+1].x-inn[i].x,inn[i+1].y-inn[i].y),w0=Math.hypot(out[i].x-inn[i].x,out[i].y-inn[i].y),w1=Math.hypot(out[i+1].x-inn[i+1].x,out[i+1].y-inn[i+1].y),U=pc.cap?q=>({...q,u:(q.y-C.y)*pc.cap.x-(q.x-C.x)*pc.cap.y,v:(q.x-C.x)*pc.cap.x+(q.y-C.y)*pc.cap.y-2}):(q,u,v)=>({...q,u,v});   // (v25.0: a closed end's slabs are laid square, corners too)
       worldPolyT([U(Z(inn[i],4),arc,0),U(Z(inn[i+1],4),arc+da,0),U(Z(out[i+1],4),arc+da,w1),U(Z(out[i],4),arc,w0)],SIDEWALK,mul,slab,2.5,SLAB_D,SLAB_D);arc+=da;
       if(near){
         const a=inn[i],b=inn[i+1],sd=((b.x-a.x)*(C.y-a.y)-(b.y-a.y)*(C.x-a.x))>0?-1:1;
         curbFaceW(a,b,sd,i*6,i*6+6);
         // cap and gutter at the same offsets from the kerb line as along the roads
-        const R=(q,k)=>{const dx=q.x-C.x,dy=q.y-C.y,l=Math.hypot(dx,dy)||1;return{x:q.x+dx/l*k,y:q.y+dy/l*k};};
+        const K=pc.cap?{x:C.x-pc.cap.x*1e4,y:C.y-pc.cap.y*1e4}:C,R=(q,k)=>{const dx=q.x-K.x,dy=q.y-K.y,l=Math.hypot(dx,dy)||1;return{x:q.x+dx/l*k,y:q.y+dy/l*k};};
         worldPolyT([Z(R(a,-.3),4.15),Z(R(b,-.3),4.15),Z(R(b,2.3),4.15),Z(R(a,2.3),4.15)],CURB_CAP,mul,gtex(T.concrete),7,64/40,64/40);
         worldPolyT([Z(R(a,-5.25),2.7),Z(R(b,-5.25),2.7),Z(R(b,-.75),2.7),Z(R(a,-.75),2.7)],GUTTER,mul,gtex(T.asphalt),6,ASPH_D,ASPH_D);
       }
@@ -1902,6 +1904,17 @@ const GROUND=createGroundChunks({
 });
 // a knocked-about car's paint: duller the more its body is dented (quantised, so colours cache)
 const dentCol=v=>{const b=Math.max(v.body||0,v.damage>=1?.8:0);return b<.15?v.color:shade(v.color,1-Math.round(b*4)/4*.32);};
+// (v25.0) the pavement where the kerb drops for a lot's way in: concrete, low at the road and nearly level behind; d0 and d1 say
+// how far it is down at either end (the flares go from 0 to 1)
+function drawDropped(run,a,b,na,nb,side,ha,hb,near){
+  const conc=gtex(T.concrete),len=Math.hypot(b.x-a.x,b.y-a.y)||1,A=na||{x:-(b.y-a.y)/len,y:(b.x-a.x)/len},B=nb||A,up=shadeN(0,0,1);
+  const P=(p,n,o,z)=>{const x=p.x+n.x*side*o,y=p.y+n.y*side*o;return{x,y,z:terrainHeight(x,y)+z};},w=run.w,i0=4-1.25*run.d0,i1=4-1.25*run.d1,o0=4-.3*run.d0,o1=4-.3*run.d1;
+  worldPolyT([P(a,A,ha,i0),P(b,B,hb,i1),P(b,B,hb+w,o1),P(a,A,ha+w,o0)],'#a6a89e',up,conc,3,64/40,64/40);
+  if(!near)return;
+  worldPolyT([P(a,A,ha-.3,i0+.12),P(b,B,hb-.3,i1+.12),P(b,B,hb+2.3,i1+.14),P(a,A,ha+2.3,i0+.14)],CURB_CAP,up,conc,7,64/40,64/40);
+  worldPolyT([P(a,A,ha,2.2),P(b,B,hb,2.2),P(b,B,hb,i1+.05),P(a,A,ha,i0+.05)],'#8b918a',shadeN(-A.x*side,-A.y*side,0),conc,7,64/40,64/40);
+  worldPolyT([P(a,A,ha-5.25,2.7),P(b,B,hb-5.25,2.7),P(b,B,hb-.75,2.7),P(a,A,ha-.75,2.7)],GUTTER,up,gtex(T.asphalt),6,ASPH_D,ASPH_D);
+}
 function drawRoadPiece(pc,d){
   {
     if(pc.joint){drawJoint(pc,d<1600,d>3800);return;}
@@ -1920,6 +1933,7 @@ function drawRoadPiece(pc,d){
       for(const run of pc.side[si]){
         // Sidewalk narrows where another road's asphalt begins (shallow merges taper instead of crossing).
         const ra=L(run.t0),rb=L(run.t1),w=run.w,ha=H(run.t0),hb=H(run.t1),qa=N(run.t0),qb=N(run.t1);
+        if(run.d0||run.d1){drawDropped(run,ra,rb,qa,qb,side,ha,hb,near);continue;}
         roadStrip(ra,rb,w,4.0,SIDEWALK,3,side*(ha+w/2),0,slab,SLAB_D,S(run.t0),S(run.t1),w,side*(hb+w/2),qa,qb,{side,ha,hb});
         if(near){
           roadCurbFace(ra,rb,side*ha,side,S(run.t0),S(run.t1),side*hb,qa,qb);
@@ -3316,16 +3330,17 @@ function drawRamp(r,c){
 const SIDE_N=[[0,-1],[0,1],[-1,0],[1,0]];
 function decal(pts,off,color,tex,dens,bias){worldPolyT(pts.map(p=>({x:p.x,y:p.y,z:terrainHeight(p.x,p.y)+off})),color,shadeN(0,0,1),tex?gtex(tex):null,bias,dens,dens);}
 function blob(cx,cy,rx,ry,seed,n=10){const pts=[];for(let i=0;i<n;i++){const a=i/n*Math.PI*2,k=.7+hash3(seed,i,5)*.45;pts.push({x:cx+Math.cos(a)*rx*k,y:cy+Math.sin(a)*ry*k});}return pts;}
-function lotDrive(L){
-  if(L.drive!==undefined)return L.drive;
-  const cx=L.x+L.w/2,cy=L.y+L.h/2,ns=W.nearestRoadSample(cx,cy,700);if(!ns)return L.drive=null;
-  const ex=clamp(ns.x,L.x,L.x+L.w),ey=clamp(ns.y,L.y,L.y+L.h),d=Math.hypot(ns.x-ex,ns.y-ey);
-  const nh=W.halfAt(roadPaths[ns.ri],ns.s);if(d<nh+4||d>nh+160)return L.drive=null;
-  const ux=(ns.x-ex)/d,uy=(ns.y-ey)/d;
-  return L.drive={a:{x:ex-ux*3,y:ey-uy*3},b:{x:ns.x-ux*(nh-2),y:ns.y-uy*(nh-2)}};
+// (v25.0) the paving of a lot's way in (L.mouth, world.js), from behind the pavement to the lot's edge, in pieces that follow the ground
+function drawMouth(L){
+  const Q=L.mouth.quad;if(!Q)return;
+  const gravel=L.k==='drive'&&!L.paved||L.k==='scrap'||L.k==='containers'||L.k==='site'||L.k==='lumber',conc=L.k==='drive',tex=gtex(gravel?T.gravel:conc?T.concrete:T.asphalt),col=rgbaColor(gravel?'#9a8f78':conc?'#a9aaa2':'#3b4245'),mul=shadeN(0,0,1);
+  const mix=(a,b,t)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t}),n=Math.max(1,Math.ceil(Math.hypot(Q[1].x-Q[0].x,Q[1].y-Q[0].y)/24)),m=Math.max(1,Math.ceil(L.mouth.w/30)),z0=L.mouth.kerb?3.7:2.3;
+  // over a kerb that stays up: a ramp to its top, across the pavement, and down again
+  const len=Math.hypot(Q[1].x-Q[0].x,Q[1].y-Q[0].y)||1,ts=[],over=L.mouth.over;if(over)ts.push(0,Math.min(.4,6.5/len),Math.min(.8,27/len));for(let i=over?1:0;i<=n;i++)if(!over||i/n>ts[2]+.02)ts.push(i/n);
+  const Z=t=>!over?z0+(1.65-z0)*t:t<=ts[1]?2.75+1.5*t/ts[1]:t<=ts[2]?4.25:4.25-2.6*(t-ts[2])/(1-ts[2]);
+  const at=(t,u)=>{const q=mix(mix(Q[0],Q[1],t),mix(Q[3],Q[2],t),u);return{...q,z:terrainHeight(q.x,q.y)+Z(t)};};
+  for(let i=0;i+1<ts.length;i++)for(let k=0;k<m;k++)worldPolyT([at(ts[i],k/m),at(ts[i+1],k/m),at(ts[i+1],(k+1)/m),at(ts[i],(k+1)/m)],col,mul,tex,over?7.5:3.2,ASPH_D,ASPH_D);
 }
-// which lots get a short drive across the verge to their road
-const DRIVE_IN=new Set(['parking','scrap','drive','forecourt','depot','containers','storage']);
 // ground of the parcel lots (parcels.js); returns false for kinds drawn elsewhere
 function drawParcelLot(L,d,cx,cy){
   const k=L.k,S=(col,off,tex,dens=64/36,bias=1.2,R=L)=>surfaceRect(R.x,R.y,R.w,R.h,off,col,bias,tex,dens);
@@ -3401,12 +3416,15 @@ function drawLotGround(L,d,c,cx,cy){
       }
       return;
     }
-    const dr=DRIVE_IN.has(L.k)&&lotDrive(L);
-    if(dr){const gravel=L.k==='drive'&&!L.paved||L.k==='scrap'||L.k==='containers';roadStrip(dr.a,dr.b,L.mall?54:L.k==='drive'?Math.min(L.w,L.h):L.k==='forecourt'?70:30,1.65,gravel?'#9a8f78':L.k==='drive'?'#a9aaa2':'#3b4245',3.2,0,0,gtex(gravel?T.gravel:L.k==='drive'?T.concrete:T.asphalt),ASPH_D);}
+    if(L.mouth)drawMouth(L);
     if(drawParcelLot(L,d,cx,cy))return;
     if(L.k==='parking'){
       surfaceRect(L.x,L.y,L.w,L.h,1.6,'#3b4245',3,'asphalt',ASPH_D);
-      for(const q of[[L.x-2,L.y-2,L.w+4,2.5],[L.x-2,L.y+L.h-.5,L.w+4,2.5],[L.x-2,L.y,2.5,L.h],[L.x+L.w-.5,L.y,2.5,L.h]])surfaceRect(q[0],q[1],q[2],q[3],2.4,'#a8aba0',3.4,'concrete',64/30);
+      // the edging, open where the way in comes through (v25.0)
+      const M=L.throat||L.mouth;[[L.x-2,L.y-2,L.w+4,2.5],[L.x-2,L.y+L.h-.5,L.w+4,2.5],[L.x-2,L.y,2.5,L.h],[L.x+L.w-.5,L.y,2.5,L.h]].forEach((q,i)=>{
+        const cut=M&&M.side===i,v=i<2,a=v?q[0]:q[1],e=a+(v?q[2]:q[3]),m0=cut?(v?M.x:M.y)-M.w/2:e,m1=cut?m0+M.w:e;
+        for(const[u0,u1]of[[a,m0],[m1,e]])if(u1-u0>.5)surfaceRect(v?u0:q[0],v?q[1]:u0,v?u1-u0:q[2],v?q[3]:u1-u0,2.4,'#a8aba0',3.4,'concrete',64/30);
+      });
       if(d<1100)for(const st of L.stalls){const hw=13.5,hd=25;
         if(st.alongX){surfaceRect(st.x-hw-.5,st.y-hd,1.1,2*hd,1.8,'#e2e0d4',4.2);surfaceRect(st.x+hw-.6,st.y-hd,1.1,2*hd,1.8,'#e2e0d4',4.2);}
         else{surfaceRect(st.x-hd,st.y-hw-.5,2*hd,1.1,1.8,'#e2e0d4',4.2);surfaceRect(st.x-hd,st.y+hw-.6,2*hd,1.1,1.8,'#e2e0d4',4.2);}

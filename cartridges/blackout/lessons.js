@@ -9,6 +9,7 @@ import { hash3 } from '#engine/world';
 
 import { site as plotOf } from '#engine/parcels';
 import { streetName } from '#engine/streets';
+import { groundAt, settle } from '#kits/fights';
 
 // a seeded random stream from the world seed and a tag
 function rngOf(seed, tag) {
@@ -134,6 +135,7 @@ export function lessonSites() {
   // most open first
   const PL = spawnLots().filter(L => L.k === 'plant' && L.fence !== 'none').sort(byPos).map(L => ({ L, g: lotGate(L) })).filter(o => o.g)[0] || null;
   const plant = PL ? plantSite(PL.L, PL.g) : null;
+  if (plant) plant.posts = settle(groundAt(plant.cx, plant.cy, (x, y) => raidSolid(plant, x, y), false), plant.door.x, plant.door.y, plant.posts);   // (v25.0) no guard behind a building nobody can walk round
   if (plant) {   // Farad waits outside the gate (an Electron stands 2.2 m out from `meet`, facing `a`); the plant's address
     const G = PL.g; plant.meet = { x: G.x + G.nx * 14, y: G.y + G.ny * 14, a: Math.atan2(G.ny, G.nx) };
     plant.address = addressOf(G.x, G.y);

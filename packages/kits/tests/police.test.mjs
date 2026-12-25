@@ -62,7 +62,7 @@ function onRoad(g, len = 3500) {   // at the wheel on a long road, going along i
 
 test('four stars: a roadblock on the road ahead, out of sight, with a way past it; one can be driven away', () => {
   const g = game(), { P, force, out, sim } = g, R = onRoad(g); force.report(P, 130, 'x', { alarm: true }); R.go(5); assert.equal(force.blocks.length, 0, 'not for three stars');
-  force.report(P, 80, 'x', { alarm: true }); assert.equal(force.level(P), 4); let far = 0; assert.ok(R.go(14, () => { if (force.blocks.length && !far) far = Math.hypot(force.blocks[0].x - R.v.x, force.blocks[0].y - R.v.y); return far; }), 'one is put up'); assert.ok(far > 650, `${far} away`);
+  force.report(P, 80, 'x', { alarm: true }); assert.equal(force.level(P), 4); let far = 0; assert.ok(R.go(60, () => { if (force.blocks.length && !far) far = Math.hypot(force.blocks[0].x - R.v.x, force.blocks[0].y - R.v.y); return far; }), 'one is put up'); assert.ok(far > 650, `${far} away`);
   assert.ok(out.some(m => m.k === 'roadblock')); const B = force.blocks[0]; assert.ok(B.cars.length >= 1 && B.cars.every(c => c.bar === 'on' && c.mark === 'LAW' && force.isUnit(c)));
   // the way past: a car's width clear at the gap
   const gx = B.x - B.ty * B.gap, gy = B.y + B.tx * B.gap; assert.ok(!W.hitBuilding(gx, gy, 12, 12)); for (const c of B.cars) assert.ok(W.vehCircles(c).every(q => Math.hypot(q.x - gx, q.y - gy) - q.r > 9), 'clear of the cars');

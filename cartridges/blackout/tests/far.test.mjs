@@ -80,7 +80,8 @@ function playTurn(sim) {
   let best = null; for (const o of foes) for (const tool of me.tools) { const ch = hitChance(F, me, o, tool); if (ch && (!best || ch > best.ch) && (tool !== 'arc' || me.charge >= 10)) best = { o, tool, ch }; }
   if (best) return sim.combatAct(1, { k: 'attack', target: best.o.id, tool: best.tool });
   const o = foes[0], R = reach(F, me, MOVE); let pick = null, bd = Infinity;
-  for (const [k] of R.cost) { const d = Math.hypot(k % N - o.cx, Math.floor(k / N) - o.cy); if (d < bd) { bd = d; pick = k; } }
+  const walk = reach(F, { ...o, id: me.id }, 999).cost;   // (v25.0) as one walks, not as the crow flies: that stuck behind a wall
+  for (const [k] of R.cost) { const d = walk.get(k) ?? 1e6 + Math.hypot(k % N - o.cx, Math.floor(k / N) - o.cy); if (d < bd) { bd = d; pick = k; } }
   return pick !== idx(me.cx, me.cy) && sim.combatAct(1, { k: 'move', cx: pick % N, cy: Math.floor(pick / N) }) || sim.combatAct(1, { k: 'end' });
 }
 function winFight(sim) {

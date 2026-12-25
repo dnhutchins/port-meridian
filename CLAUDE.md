@@ -72,9 +72,9 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **Who imports whom** (v23.3, lint and `cartridge.test.mjs`): the engine imports no kit and no cartridge; a kit no cartridge; a cartridge nothing of `apps/client`. A new thing the engine asks of a cartridge goes in `docs/MAKING-A-CARTRIDGE.md` (its test fails otherwise).
 - **Determinism:** nothing in `packages/engine`, or in the rules' half of a kit or cartridge, may depend on time, random numbers without the seed, or the order chunks are built in. The tests enforce this.
 
-## State at v24.12
+## State at v25.0
 
-- Generator 45. No protocol any more (v22.9).
+- Generator 46. No protocol any more (v22.9).
 - The deployed site may run an older version than `main`; it only changes when its images are rebuilt.
 - The story: chapter 1 (*Electricity*) and chapter 2 (*Data & Communications*) are done; chapter 3 (*Systems & Software*, lessons 3.1 v22.8, 3.2 v22.13, 3.3 v22.16) is done. Chapter 4 (*Hacking & Decking*, lessons 4.1 v22.18, 4.2 v22.19, 4.3 v22.20) is done. Chapter 5 (*Machines & Control*, `docs/CONTROL-DESIGN.md`, agreed) is done (lessons 5.1 v23.7, 5.2 v23.8, 5.3 v23.9); Chapter 6 (*Records & Proof*, `docs/RECORDS-DESIGN.md`, agreed), the last one, is done too (lessons 6.1 v24.10, 6.2 v24.11, 6.3 v24.12): **the story is finished**, and `kept-lit` is its open end. See `docs/NOTES-STORY.md`.
 - The build is repeatable: `node:22-slim` and `npm ci` from the committed client lockfile; nginx `1.30-alpine` (v22.11).
@@ -84,4 +84,5 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **Cops & Robbers** (v24.1, v24.2, v24.6, the same document, done): the police are a kit, the crimes and the jobs the cartridge's. A change to the police is checked with `dev-tools/chase.mjs`, to the jobs with `dev-tools/jobs.mjs`.
 - **Vehicles** (`docs/VEHICLES-DESIGN.md`): all seven have new models: the coupe (v24.3), the everyday three (v24.4), the bus and the trucks (v24.5), real insides (v24.7), and two or three bodies a type (v24.8: `BODIES` in `vehicle-shapes.js`, chosen by the engine's `bodyNumber`). All five releases of the design are built. The coupe runs well on the owner's RTX 3080 Ti; the Intel HD 4600 hasn't been measured.
 - **Aircraft** (`docs/AIRCRAFT-DESIGN.md`, v24.9): all four have models too, drawn by `drawAircraft`.
-- **Next:** nothing is agreed. Ask the owner.
+- **The city's next level** (`docs/CITY-DESIGN.md`, agreed 2026-12-25): v25.0 Joins is built.
+- **Next:** v25.1, roads over and under each other; then tunnels, the expressway, building shapes, facades.

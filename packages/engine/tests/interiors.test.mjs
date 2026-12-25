@@ -8,7 +8,7 @@ import { interiorBlocked, ISO_H, genInterior, INTERIOR_KINDS } from '#engine/int
 W.buildWorld('harbor-falcon-42', { render: false });
 W.ensureAround([{ x: 600, y: 600 }], 6000);
 const byKind = new Map();
-W.buildingsNear(600, 600, 6000, b => { const k = W.interiorKindOf(b); if (k && !byKind.has(k)) byKind.set(k, b); });
+W.buildingsNear(600, 600, 6000, b => { const k = W.interiorKindOf(b); if (k && !byKind.has(k) && W.interiorFor(b).label === INTERIOR_KINDS[k].label) byKind.set(k, b); });   // (in a row of shops the first door may be another kind of shop's)
 
 // Can you walk from the door to (x,y)? A flood on a 1-unit grid from where you come in.
 function reachable(I) {
