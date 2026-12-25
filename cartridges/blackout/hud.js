@@ -24,13 +24,13 @@ function line(s) {
   const q = viewVeh() || game.me, m = (x, y) => Math.round(Math.hypot(x - q.x, y - q.y) * WORLD_TO_METERS);
   if (s.combat) { const V = s.combat, P = V.fighters.find(f => f.side === 'player'), foes = V.fighters.filter(f => f.side === 'foe' && !f.down).length;
     return `<b>FIGHT · ROUND ${V.round}</b>&nbsp;&nbsp; ${V.mine ? `Your move · ${P ? P.ap : 0} action point${P && P.ap === 1 ? '' : 's'}` : 'Their move'} · ${foes} in sight`; }
-  if (s.breach && !game.currentVehicle) return `<b>${esc(s.campaign.title)}</b>&nbsp;&nbsp; <b>${/^(hall|racks)$/.test(s.campaign.fightAt) ? 'E: go in first' : 'E: breach the gate'}</b> · you move first`;
+  if (s.breach && !game.currentVehicle) return `<b>${esc(s.campaign.title)}</b>&nbsp;&nbsp; <b>${/^(hall|racks|tower)$/.test(s.campaign.fightAt) ? 'E: go in first' : 'E: breach the gate'}</b> · you move first`;
   const C = s.campaign;
   if (C) {
     const T = C.target;
     if (T && game.me.inside && game.me.inside.id === T.buildingId) {
       const c = game.me.inside.I && game.me.inside.I.utilityCloset;
-      return c ? `<b>${esc(C.title)}</b>&nbsp;&nbsp; ${c.carrier ? 'The carrier rack is in the back room' : c.server ? 'The server room is in the back corner' : c.records ? 'The records room is one of the rooms along the back' : 'The relay cabinet is in a back room'} · ${Math.round(Math.hypot(game.me.ix - c.interaction.x, game.me.iy - c.interaction.y) * WORLD_TO_METERS)} m` : `<b>${esc(C.title)}</b>&nbsp;&nbsp; ${esc(C.hint)}`;
+      return c ? `<b>${esc(C.title)}</b>&nbsp;&nbsp; ${c.carrier ? 'The carrier rack is in the back room' : c.server ? 'The server room is in the back corner' : C.fightAt === 'tower' && C.raid !== 'won' ? 'Two guards and a camera, between you and the rooms along the back' : c.records || c.archive ? 'The records room is one of the rooms along the back' : 'The relay cabinet is in a back room'} · ${Math.round(Math.hypot(game.me.ix - c.interaction.x, game.me.iy - c.interaction.y) * WORLD_TO_METERS)} m` : `<b>${esc(C.title)}</b>&nbsp;&nbsp; ${esc(C.hint)}`;
     }
     const cab = game.lessonCabinetNear();
     if (cab) return `<b>${esc(C.title)}</b>&nbsp;&nbsp; <b>E: open ${C.mission === 'short-fence' ? 'the fence\'s cabinet' : C.mission === 'interlock' ? 'the door\'s panel' : C.fightAt === 'plant' ? 'the tap changer' : C.fightAt === 'raid' ? 'the switchgear' : 'the street cabinet'}</b>`;
@@ -48,13 +48,13 @@ function here() {
   if (u) return s.breach ? { whole: true, name: C.fightAt === 'warden' ? 'THE WARDEN' : 'GUARDED GATE', sub: 'E · STRIKE FIRST' }
     : { whole: true, name: u.at === 'up' ? 'THE WAY UP' : u.at || 'THE UNDERLAY', sub: u.at === 'up' ? 'E · COME UP' : u.open ? C.mission === 'crack' ? 'E · OPEN THE LOGIN FILE' : C.mission === 'climb' ? 'E · SEE WHAT IT RUNS' : 'E · LISTEN TO ITS PORTS' : u.at ? 'E · LOOK' : 'WASD TO WALK' };
   if (game.me.inside && game.me.inside.I) {
-    if (s.breach) return { whole: true, name: s.campaign.fightAt === 'racks' ? 'THE RACKS' : 'THE COOLING FLOOR', sub: 'E · GO IN FIRST' };   // (v23.8)
+    if (s.breach) return { whole: true, name: s.campaign.fightAt === 'racks' ? 'THE RACKS' : s.campaign.fightAt === 'tower' ? 'THE CORPORATION' : 'THE COOLING FLOOR', sub: 'E · GO IN FIRST' };   // (v23.8)
     if (s.loop) return { name: 'THE CONTROLLER', sub: s.loop === 'open' ? 'E · OPEN IT' : 'E · LOOK' };
     if (s.heart) return { name: 'THE LAST ONE', sub: s.heart === 'open' ? 'E · OPEN IT' : 'E · READ ITS SCREEN' };   // (v23.7)
     const K = game.me.inside.I.utilityCloset; if (!K) return null;
     const cab = Math.hypot(game.me.ix - K.interaction.x, game.me.iy - K.interaction.y) <= CONSOLE_REACH;
-    return { name: K.carrier ? 'EXCHANGE' : K.server ? 'SWITCHING CENTRE' : K.records ? 'CITY HALL' : null,
-      sub: cab && K.carrier && C && C.equipment.includes('deck') && !(C.mission === 'far-splice') ? 'E · GO UNDER' : cab ? (K.records ? (C && C.mission === 'query' ? 'E · OPEN THE RECORDS' : 'THE RECORDS') : K.server ? (C && C.mission === 'service' ? 'E · OPEN THE SERVER' : 'THE SERVER') : K.carrier ? (C && C.mission === 'splice' ? 'E · OPEN THE SPLICE TRAY' : C && C.mission === 'budget' ? 'E · OPEN THE OPTICS' : C && ['address', 'route'].includes(C.mission) ? 'E · OPEN THE TERMINAL' : C && C.mission === 'far-splice' && C.target && game.me.inside.id === C.target.buildingId ? 'E · OPEN THE FAR END' : 'THE CARRIER RACK') : C && C.done.includes('dark-city') ? 'THE RELAY IS STABLE' : 'E · ACCESS THE MUNICIPAL RELAY') : null };
+    return { name: K.carrier ? 'EXCHANGE' : K.server ? 'SWITCHING CENTRE' : K.records ? 'CITY HALL' : K.archive ? 'THE CORPORATION' : null,
+      sub: cab && K.carrier && C && C.equipment.includes('deck') && !(C.mission === 'far-splice') ? 'E · GO UNDER' : cab ? (K.archive ? (C && C.mission === 'seal' ? 'E · OPEN THE ORDER' : 'THE ARCHIVE') : K.records ? (C && C.mission === 'query' ? 'E · OPEN THE RECORDS' : 'THE RECORDS') : K.server ? (C && C.mission === 'service' ? 'E · OPEN THE SERVER' : 'THE SERVER') : K.carrier ? (C && C.mission === 'splice' ? 'E · OPEN THE SPLICE TRAY' : C && C.mission === 'budget' ? 'E · OPEN THE OPTICS' : C && ['address', 'route'].includes(C.mission) ? 'E · OPEN THE TERMINAL' : C && C.mission === 'far-splice' && C.target && game.me.inside.id === C.target.buildingId ? 'E · OPEN THE FAR END' : 'THE CARRIER RACK') : C && C.done.includes('dark-city') ? 'THE RELAY IS STABLE' : 'E · ACCESS THE MUNICIPAL RELAY') : null };
   }
   if (s.breach) return { whole: true, name: C.fightAt === 'plant' ? 'THE PLANT' : C.fightAt === 'civic' ? 'CITY HALL PLAZA' : C.fightAt === 'farx' ? 'THE CLOSED STREET' : C.fightAt === 'switchyard' ? 'THE FORECOURT' : 'REGIONAL SUBSTATION', sub: 'E · BREACH THE GATE' };
   if (s.steelDoor) return { whole: true, name: s.steelDoor === 'open' ? 'ANNEX' : 'A STEEL DOOR', sub: s.steelDoor === 'open' ? 'E · GO INSIDE' : 'E · TRY IT' };   // (v22.20)

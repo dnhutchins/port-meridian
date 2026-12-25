@@ -8,7 +8,7 @@ import * as Pl from './places.js';
 import { createSim as createEngine, CLOCK_RATE } from '#engine/sim';
 import { stepPlayer, NEUTRAL_CMD, FOOT_RUN } from '#engine/physics';
 import { serviceState, setFeeder } from './grid.js';
-import { createCampaign, completeMission, campaignSummary, CONSOLE_REACH, MISSIONS, LEASE_DAYS, grantLease, tickLease, expireLease, hasFlag, setFlag, setCallsign, fillText } from './campaign.js';
+import { createCampaign, completeMission, campaignSummary, CONSOLE_REACH, MISSIONS, LEASE_DAYS, grantLease, tickLease, expireLease, hasFlag, setFlag, setCallsign, fillText, chapterOf } from './campaign.js';
 import { DIALOGUES } from './dialogue.js';
 import { lessonSites, cableDistance, raidSolid, callsignOptions, nextCity, titleCase, siteOf, farSites, annexPlace } from './lessons.js';
 import { goUnder, stepUnder, tickUnder, underAt, matSite, TRACE } from './underlay.js';   // (v22.18)
@@ -31,6 +31,7 @@ function createStory(engine, saved, onSave) {
   // (v21.0) the grid and the mission, one object, saved by whoever hosts this sim
   const campaign = createCampaign(W.worldSeed(), saved);
   if (hasFlag(campaign, 'edge-won')) Pl.annexSite();   // (v22.20) finding it can take most of a second: while the game loads, or on going under (below), not when its place is read
+  siteOf('tower'); Pl.cityHall();   // (v24.11) while the town is there: it is taken down when you are far from it
   const grid = campaign.grid;
   const saveCampaign = () => onSave?.(JSON.parse(JSON.stringify(campaign)));
   let crowd = null;   // (v22.3) the others in a scene (the ceremony): [{ id, x, y, a }]
@@ -83,13 +84,13 @@ function createStory(engine, saved, onSave) {
     const x = exchangeRack();
     if (x && P.inside.id === x.b.id && Math.hypot(P.ix - x.x, P.iy - x.y) <= CONSOLE_REACH) return 'rack';
     const F = farRack();   // (v22.7) the next city's exchange
-    return F && P.inside.id === F.b.id && Math.hypot(P.ix - F.x, P.iy - F.y) <= CONSOLE_REACH ? 'far-rack' : serverNear(P) ? 'server' : atRecords(P) ? 'records' : inHall(P) && Math.hypot(P.ix - Pl.HALL.loop.x, P.iy - Pl.HALL.loop.y) <= CONSOLE_REACH ? 'hall' : atHeart(P) ? 'heart' : null;
+    return F && P.inside.id === F.b.id && Math.hypot(P.ix - F.x, P.iy - F.y) <= CONSOLE_REACH ? 'far-rack' : serverNear(P) ? 'server' : atRecords(P) ? 'records' : atRecords(P, 'archive') ? 'archive' : inHall(P) && Math.hypot(P.ix - Pl.HALL.loop.x, P.iy - Pl.HALL.loop.y) <= CONSOLE_REACH ? 'hall' : atHeart(P) ? 'heart' : null;
   }
   // (v22.16) the switching centre's console
   const inSwitch = P => !!P.inside && P.inside.id === lessonSites().switch?.buildingId;
   function serverNear(P) { const q = inSwitch(P) && P.inside.I.utilityCloset?.interaction; return !!q && Math.hypot(P.ix - q.x, P.iy - q.y) <= CONSOLE_REACH; }
   // (v24.10) City Hall's records room
-  function atRecords(P) { const C = P.inside?.I?.utilityCloset; return !!C?.records && Math.hypot(P.ix - C.interaction.x, P.iy - C.interaction.y) <= CONSOLE_REACH; }
+  function atRecords(P, kind = 'records') { const C = P.inside?.I?.utilityCloset; return !!C?.[kind] && Math.hypot(P.ix - C.interaction.x, P.iy - C.interaction.y) <= CONSOLE_REACH; }
   function farRack() {
     const N = nextCity(), b = N.key && Pl.farExchangeSite(N.key), I = b && W.interiorFor(b);
     return I && I.utilityCloset ? { b, x: I.utilityCloset.interaction.x, y: I.utilityCloset.interaction.y } : null;
@@ -115,6 +116,11 @@ function createStory(engine, saved, onSave) {
       const M = MISSIONS[campaign.mission];
       if (!M || M.console !== 'query') return toast(P, campaign.done.includes('query') ? 'RECORDS · One row, as you left it. Candela has printed it twice.' : 'RECORDS · Boxes to the ceiling, every one of them labelled. The terminal wants a name.');
       return panels.open(P, 'query');
+    }
+    if (which === 'archive') {   // (v24.11) the corporation's
+      const M = MISSIONS[campaign.mission];
+      if (!M || M.console !== 'seal') return toast(P, campaign.done.includes('seal') ? 'ARCHIVE · The order as it was signed, and every seal on it whole.' : 'ARCHIVE · Orders, by docket number. It wants to know which, and so far you couldn\'t say.');
+      return panels.open(P, 'seal');
     }
     if (which === 'heart') return panels.open(P, 'rundown');   // (v23.9; only while it is the mission's: `use`)
     if (which === 'hall') {   // (v23.8) the cooling's controller
@@ -203,11 +209,12 @@ function createStory(engine, saved, onSave) {
   function lessonFill() {
     const S = lessonSites(), a = q => q ? q.address : 'the address Harold gave you', cs = callsignOptions(W.worldSeed());
     const A = campaign.plot.found ? annexPlace() : null;   // (v22.20)
-    return { annexkm: A ? A.km.toFixed(1) : '?', annexdir: A ? A.dir.toLowerCase() : 'out', annexland: A ? A.land : 'the country', farad: a(S.farad), ohm: a(S.ohm), henry: a(S.henry), plant: a(S.plant), civic: a(S.civic), joule: a(S.joule), exchange: a(S.exchange), switch: a(S.switch), farexchange: a(farSites() && farSites().farex), nextcity: titleCase(nextCity().name) || 'the next city', cablekm: (nextCity().km || 0).toFixed(1), callsign: campaign.callsign || 'Electron', cs0: cs[0], cs1: cs[1], cs2: cs[2] };
+    return { annexkm: A ? A.km.toFixed(1) : '?', annexdir: A ? A.dir.toLowerCase() : 'out', annexland: A ? A.land : 'the country', farad: a(S.farad), ohm: a(S.ohm), henry: a(S.henry), plant: a(S.plant), civic: a(S.civic), joule: a(S.joule), exchange: a(S.exchange), switch: a(S.switch), farexchange: a(farSites() && farSites().farex), nextcity: titleCase(nextCity().name) || 'the next city', cablekm: (nextCity().km || 0).toFixed(1), callsign: campaign.callsign || 'Electron', tower: a(chapterOf(campaign.mission) === 6 ? siteOf('tower') : null), cs0: cs[0], cs1: cs[1], cs2: cs[2] };
   }
   // the current objective's world position: the relay office's door, an Electron's door, the substation's gate, a cabinet
   function missionTarget(P) {
     const M = MISSIONS[campaign.mission]; if (!M) return null;
+    if (M.fight === 'tower' || M.console === 'seal') { const q = siteOf('tower'); return q ? { x: Math.round(q.x), y: Math.round(q.y), buildingId: q.buildingId } : null; }   // (v24.11)
     const indoors = M.console === 'feedback' || M.console === 'rundown' || !!FIGHT_SITES[M.fight]?.room; if ((M.markAt === 'annexdoor' || indoors) && inHall(P)) return null;   // (v23.7) you are through it
     if (indoors) { const q = siteOf('annexdoor'); return q ? { x: Math.round(q.x), y: Math.round(q.y) } : null; }   // (v23.8)
     if (M.markAt) { const q = siteOf(M.markAt); return q ? { x: Math.round(q.x), y: Math.round(q.y), buildingId: q.buildingId } : null; }   // (v22.13) a place to look at
@@ -310,14 +317,16 @@ function createStory(engine, saved, onSave) {
     edge: { under: 'edge', won: 'THE GATE IS QUIET.' },   // (v22.19) in the Underlay, before the corporation's gate
     hall: { room: true, wake: 'annexvan', who: 'Pascal', where: 'beside Pascal\'s van', won: 'THE FLOOR IS QUIET.' },   // (v23.8) in ANNEX's hall
     racks: { room: true, wake: 'annexvan', who: 'Pascal', where: 'beside Pascal\'s van', won: 'THE AISLE IS CLEAR.' },   // (v23.9)
+    tower: { room: true, tower: true, wake: 'steps', who: 'Candela', where: 'on City Hall\'s steps, beside Candela', won: 'THE FLOOR IS QUIET.' },   // (v24.11) the corporation's floor, among its desks
     warden: { under: 'annex', won: 'THE WARDEN IS DOWN.' }   // (v22.20) and at the end of the last route
   };
-  const TOPPED = { Henry: 'He\'s', Farad: 'She\'s', Joule: 'Joule has', Baud: 'Baud has', Pascal: 'Pascal has', Shannon: 'Shannon has' };
+  const TOPPED = { Candela: 'Candela has', Henry: 'He\'s', Farad: 'She\'s', Joule: 'Joule has', Baud: 'Baud has', Pascal: 'Pascal has', Shannon: 'Shannon has' };
   let raidCool = false, raidDown = null, chargeT = 0;   // raidDown: { key, list }
   const siteWon = key => hasFlag(campaign, key + '-won');
   const fightKey = () => { const M = MISSIONS[campaign.mission]; return M && M.fight && FIGHT_SITES[M.fight] ? M.fight : null; };
   const fightSite = () => { const k = fightKey(); return k && !siteWon(k) && !FIGHT_SITES[k].under && !FIGHT_SITES[k].room ? siteOf(k) : null; };
-  const hallFight = P => { const k = fightKey(); return k && FIGHT_SITES[k].room && !siteWon(k) && inHall(P) ? Pl.hallSite(P.inside.I, k) : null; };   // (v23.8)
+  const hallFight = P => { const k = fightKey(); return k && FIGHT_SITES[k].room && !siteWon(k) && (FIGHT_SITES[k].tower ? inTower(P) : inHall(P)) ? FIGHT_SITES[k].tower ? Pl.towerFloor(P.inside.I) : Pl.hallSite(P.inside.I, k) : null; };
+  const inTower = P => !!P.inside?.I?.utilityCloset?.archive;   // (v24.11)   // (v23.8)
   const underFight = P => { const k = fightKey(); return P.under && k && FIGHT_SITES[k].under && !siteWon(k) ? matSite(P.under.U, FIGHT_SITES[k].under) : null; };   // (v22.19)
   let raidGrid = null;   // the yard's static grid (posts and parts only), for spotting before a fight starts
   const fightGrid = (R, cars) => groundAt(R.cx, R.cy, (x, y) => raidSolid(R, x, y), cars);
@@ -341,8 +350,8 @@ function createStory(engine, saved, onSave) {
     toast(P, first === 'player' ? 'YOU GO IN FIRST · Everything else holds still.' : 'THEY SEE YOU · Everything else holds still.');
   }
   // (v23.8) a fight on the floor of ANNEX's hall: its machines and pumps are the cover, and the door is the way out
-  let hallGrid = null, hallDown = [];
-  const hallGround = R => (hallGrid ||= { ox: R.ox, oy: R.oy, z: 0, grid: buildGrid(R.ox, R.oy, R.solid) });   // (the same in every world)
+  let hallGrid = null, hallDown = [], downAt = null;   // downAt: the fight they fell in
+  const hallGround = R => R.grid ? R : (hallGrid ||= { ox: R.ox, oy: R.oy, z: 0, grid: buildGrid(R.ox, R.oy, R.solid) });   // (the same in every world)
   function startHall(P, first) {
     const R = hallFight(P); if (!R || fights.on) return;
     const G = hallGround(R), exits = []; for (let y = 0; y < FN; y++) for (let x = 0; x < FN; x++) { const c = cellCentre(G, x, y); if (G.grid[fIdx(x, y)] === 0 && Math.hypot(c.x - R.door.x, c.y - R.door.y) < 26) exits.push(fIdx(x, y)); }
@@ -368,7 +377,7 @@ function createStory(engine, saved, onSave) {
     if (!R || !X) return;
     if (res === 'won') {
       setFlag(campaign, key + '-won');
-      if (X.room) hallDown = F.fighters.filter(f => f.side === 'foe').map(f => { const c = cellCentre(F, f.cx, f.cy); return { id: f.id, kind: f.kind, x: c.x, y: c.y }; }); else raidDown = { key, list: F.fighters.filter(f => f.side === 'foe').map(f => { const c = cellCentre(F, f.cx, f.cy); return { id: f.id, kind: f.kind, x: Math.round(c.x), y: Math.round(c.y) }; }) };
+      if (X.room) downAt = key, hallDown = F.fighters.filter(f => f.side === 'foe').map(f => { const c = cellCentre(F, f.cx, f.cy); return { id: f.id, kind: f.kind, x: c.x, y: c.y }; }); else raidDown = { key, list: F.fighters.filter(f => f.side === 'foe').map(f => { const c = cellCentre(F, f.cx, f.cy); return { id: f.id, kind: f.kind, x: Math.round(c.x), y: Math.round(c.y) }; }) };
       const M = MISSIONS[campaign.mission], text = M && M.fight === key && !M.console ? completeMission(campaign, campaign.mission) : null;   // (v22.3) a fight that is the whole job
       saveCampaign(); chime(P);
       toast(P, text || X.won);
@@ -489,7 +498,7 @@ function createStory(engine, saved, onSave) {
       for (const P of players.values()) if (free(P)) { startScene(P); break; }
     }
     if (!talk.scene && M && M.call) {   // (v21.33) a commlink call, a little while after the last job: on foot, or stopped
-      if ((callT += dt) >= M.call) for (const P of players.values()) if (!P.dead && !P.rail && (!P.inside || inHall(P)) && (!P.vehicle || Math.abs(P.vehicle.speed) < 10)) { callT = 0; talk.begin(M.scene, P, { radio: true }); break; }
+      if ((callT += dt) >= M.call) for (const P of players.values()) if (!P.dead && !P.rail && (!P.inside || inHall(P) || inTower(P)) && (!P.vehicle || Math.abs(P.vehicle.speed) < 10)) { callT = 0; talk.begin(M.scene, P, { radio: true }); break; }
     } else callT = 0;
     if (!talk.scene && M && M.meet && !campaign.done.includes(campaign.mission)) meetElectron(M, free);
     if (!actor) crowd = null;
@@ -540,7 +549,7 @@ function createStory(engine, saved, onSave) {
     if (atHeart(P) && MISSIONS[campaign.mission]?.console !== 'rundown') { toast(P, hasFlag(campaign, 'annex-dark') ? 'The screen is dark, and the case is cold. PURPOSE: LEARN TO KEEP THEM LIT. You can still see where the letters were.' : 'A screen with no keys. PURPOSE: nothing. STATE: NOT FINISHED. The hour under it changes while you read.'); return true; }   // (v23.7)
     const c = P.inside ? consoleNear(P) : lessonConsoleNear(P); if (!c) return false; openConsole(P, c); return true;
   }
-  const doorText = (P, b, I) => b === relayBuilding() ? `${I.label} · The municipal relay is somewhere in the back rooms.` : b === Pl.cityHall() && campaign.done.includes('records') ? 'CITY HALL · The records room is one of the rooms along the back.' : Pl.isExchange(b) ? 'TELEPHONE EXCHANGE · The carrier rack is in the back room.' : inSwitch(P) ? 'SWITCHING CENTRE · The server room is in the back corner.' : b.annexHall ? 'ANNEX · It is warm in here, and very loud, and nobody is at any of it.' : null;
+  const doorText = (P, b, I) => Pl.same(b, relayBuilding()) ? `${I.label} · The municipal relay is somewhere in the back rooms.` : Pl.same(b, Pl.cityHall()) && campaign.done.includes('records') ? 'CITY HALL · The records room is one of the rooms along the back.' : Pl.isExchange(b) ? 'TELEPHONE EXCHANGE · The carrier rack is in the back room.' : inTower(P) && campaign.done.includes('first-electron') ? 'THE CORPORATION · Desks, and the lights turned low. The records room is one of the rooms along the back.' : inSwitch(P) ? 'SWITCHING CENTRE · The server room is in the back corner.' : b.annexHall ? 'ANNEX · It is warm in here, and very loud, and nobody is at any of it.' : null;
   const noSkip = P => P.under ? 'There is no clock down here.' : clockHeld() ? 'The night holds. Nothing moves the clock until the power comes back.' : null;
   function holdsWorld(dt) {
     if (fights.on) { fights.tick(dt); return true; }   // (v22.0) a fight freezes the world: only its turns run
@@ -559,7 +568,7 @@ function createStory(engine, saved, onSave) {
     if (campaign.plot.found) { const A = annexPlace(); if (A) st.campaign.annex = { x: A.x, y: A.y }; }   // (v22.20) for the map; the rest of the plot stays here
     if (atAnnexDoor(P)) { if (!annexOpen()) st.steelDoor = 'shut'; else if (W.doorAtPoint(P.x, P.y, 16, P.z)?.b.annexHall) st.steelDoor = 'open'; }
     if (atHeart(P)) st.heart = MISSIONS[campaign.mission]?.console === 'rundown' ? 'open' : true; else if (inHall(P) && consoleNear(P) === 'hall') st.loop = MISSIONS[campaign.mission]?.console === 'feedback' ? 'open' : 'look';   // (v23.8)
-    if (inHall(P)) { const R = hallFight(P), list = R ? R.posts : hallDown; if (list.length && !fights.on) st.hall = { up: !!R, list: list.map(q => ({ id: q.id, kind: q.kind, x: q.x, y: q.y })) }; }
+    if (inHall(P) || inTower(P)) { const R = hallFight(P), list = R ? R.posts : inTower(P) === (downAt === 'tower') ? hallDown : []; if (list.length && !fights.on) st.hall = { up: !!R, list: list.map(q => ({ id: q.id, kind: q.kind, x: q.x, y: q.y })) }; }
     if (vanHere()) st.lift = { to: liftTo(P), at: atVan(P) };   // (v23.7)
     { const M = MISSIONS[campaign.mission]; if (M && M.console === 'continuity' && hasFlag(campaign, 'fence')) st.campaign.cable = Math.round(Math.min(9999, cableDistance(P.x, P.y))); }
     if (wave) st.campaign.wave = { x: wave.x, y: wave.y, age: +wave.age.toFixed(2), speed: WAVE_SPEED, time: WAVE_TIME };

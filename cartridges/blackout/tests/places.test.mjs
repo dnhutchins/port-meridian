@@ -10,12 +10,12 @@ const insides = () => new Map(W.buildings.filter(b => b._u?.spawn && ['office', 
 const around = A => { W.ensureAround([A], 3000); return new Map(W.loadedUnits().filter(u => Math.abs(u.box.x + 2000 - A.x) < 6000 && Math.abs(u.box.y + 2000 - A.y) < 6000).map(u => [u.key, JSON.stringify([u.buildings, u.lots, u.lamps, u.trees, u.props], plain)])); };
 const differ = (a, b) => [...a.keys()].filter(k => a.get(k) !== b.get(k));
 
-test('the story adds three rooms to the town and one place to the country; everything else is the bare world', () => {
+test('the story adds its rooms to the town and one place to the country; everything else is the bare world', () => {
   W.usePlaces(Pl.PLACES); W.buildWorld(SEED, { render: false }); resetLessonSites();
-  const own = [Pl.relaySite().id, Pl.exchangeSite().id, lessonSites().switch.buildingId], A = Pl.annexSite(), at = { x: A.x, y: A.y }, full = insides(), land = around(at);
+  const own = [Pl.relaySite().id, Pl.exchangeSite().id, lessonSites().switch.buildingId, Pl.towerSite().id], A = Pl.annexSite(), at = { x: A.x, y: A.y }, full = insides(), land = around(at);
   W.usePlaces(null); W.buildWorld(SEED, { render: false });
   const bare = insides(), field = around(at);
-  assert.equal(full.size, bare.size); assert.deepEqual(differ(full, bare).sort(), own.slice().sort(), 'the three buildings, and no other');
+  assert.equal(full.size, bare.size); assert.deepEqual(differ(full, bare).sort(), own.slice().sort(), 'those buildings, and no other');
   assert.ok(land.size >= 9); assert.deepEqual([...land.keys()].sort(), [...field.keys()].sort()); assert.equal(differ(land, field).length, 1, 'one square of country, and not its neighbours');
   assert.ok(!W.buildings.some(b => b.annex || b.sealed));
 });

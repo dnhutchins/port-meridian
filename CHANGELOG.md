@@ -1,5 +1,26 @@
 # Changelog
 
+## v24.11 — Seal
+
+- **Lesson 6.2, *Seal*.** Candela has found where the corporation keeps its paper: a records floor in an office tower downtown.
+  - The order has six clauses, and each is sealed together with the seal before it. One changed word breaks that seal and every one after it.
+  - The archive keeps three drafts of every clause. You put back the ones that were signed, from the first break on; only one set of the 729 holds.
+  - Then Candela and Harold hear what was signed, and what was filed instead.
+- **The first fight inside with people in it:** two guards among the desks and a camera by the records room's door. The desks are half cover, and the door is the way out. Knocked out, you wake on City Hall's steps.
+- **The tower** is one of the largest offices downtown, chosen by the seed. One of its back rooms is the records room, and nobody works there at night. The rest of the floor is as it was.
+- **Fixed: a camera in a fight indoors was never drawn.** It stood at the street's height, not the floor's. The one in ANNEX's hall (lesson 5.3) shows now too.
+- **Fixed: City Hall's marker** (lesson 6.1) was missing while you were far from town, because the town is taken down then. It and the tower are found as the game loads. The story's buildings are told apart by id, so the relay, the exchange, City Hall and the tower keep their rooms and their words at the door when the town is built again.
+- **Generator 44,** for that floor. Nothing outdoors moves, and saves load as before: one at `first-electron` gets a call and goes on.
+- The story now waits at `somebody-beside-it`: lesson 6.3 is the next release, and the last.
+- **Checked:**
+  - On 400 seeds one set of drafts holds, and the first broken seal is the first changed clause. It is solved by keys alone and by taps alone.
+  - The tower on four seeds: the terminal reached on foot, every guard on open floor. Asked for from 6 km away, and again after coming back.
+  - The fight's odds with a simple bot on six cities: 58% to 77%. Lost, slipped away from and won, in the sim.
+  - In the page: the street, the floor, the fight, the order half mended, the call, and the camera in ANNEX's hall. The fights there were ended by script.
+  - The story played through in the sim beside v24.10: the same up to the new lesson, but for the words at the relay's and the exchange's doors after a trip out of town, which are right now. The outdoor world's signature is the same.
+  - All 325 engine, kit, story and cartridge tests, all 180 client tests, lint, the build and the browser smoke test pass. 56 camera shots are within 0.1% of v24.10.
+- **Not checked:** the fight played by hand, a real phone or gamepad, and the Docker images.
+
 ## v24.10 — Query
 
 - **Chapter 6, *Records & Proof*, begins** (`docs/RECORDS-DESIGN.md`): the story's last chapter. A save at the end of chapter 5 gets a call and goes on.

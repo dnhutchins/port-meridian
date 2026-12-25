@@ -6,6 +6,7 @@
 import * as W from '#engine/world';
 import { IN, overlap, inside } from '#engine/interiors';
 import { site, siteRect, frontFrom } from '#engine/parcels';
+import { N as FN, CELL, buildGrid } from '#kits/combat';
 
 // ---------------------------------------------------------------- the rooms
 function installUtilityCloset(B, carrier = false) {
@@ -131,20 +132,23 @@ export function hallSite(I, key = 'hall') {
   return { id: 'hall', ox: O.x, oy: O.y, z: 0, solid, door: { x: 450, y: 488 }, ...HALL_POSTS[key] };
 }
 // (v24.10) City Hall's records room: the largest of the rooms along its back. Shelves of boxes along the wall and in a row of
-// their own, and Candela's terminal in the corner. Put in last, so the rest of the inside is as it was
-function installRecords(B) {
+// their own, and Candela's terminal in the corner. Put in last, so the rest of the inside is as it was.
+// (v24.11) The corporation's (`corp`) is the same kind of room in an office tower: steel and grey boxes, and nobody on the floor at night
+function installRecords(B, corp = false) {
   const R = B.rooms.filter(R => (R.kind === 'office' || R.kind === 'meeting') && R.w >= 54 && R.h >= 48).sort((a, b) => b.w * b.h - a.w * a.h || a.x - b.x)[0]; if (!R) return;
-  B.items = B.items.filter(it => !overlap(it, R)); B.people = B.people.filter(p => !inside(R, p.x, p.y)); Object.assign(R, { kind: 'utility', floor: '#7b7468', pattern: 'concrete' });
-  const deco = { solid: false }, shelf = (x, y, w) => { B.add(x, y, w, 8, 0, 40, '#6f6a5e'); for (let i = 0; i * 7 + 6 < w - 1; i++) for (let k = 0; k < 4; k++) B.add(x + 1.5 + i * 7, y + 7.6, 5.6, .8, 3 + k * 9.4, 9 + k * 9.4, ['#b89a68', '#a88a5a', '#c2ab7e'][(i * 2 + k) % 3], deco); };
+  B.items = B.items.filter(it => !overlap(it, R)); B.people = B.people.filter(p => !inside(R, p.x, p.y)); Object.assign(R, { kind: 'utility', floor: corp ? '#5d646b' : '#7b7468', pattern: 'concrete' }); if (corp) B.people = [];
+  const deco = { solid: false }, shelf = (x, y, w) => { B.add(x, y, w, 8, 0, 40, corp ? '#4a525a' : '#6f6a5e'); for (let i = 0; i * 7 + 6 < w - 1; i++) for (let k = 0; k < 4; k++) B.add(x + 1.5 + i * 7, y + 7.6, 5.6, .8, 3 + k * 9.4, 9 + k * 9.4, (corp ? ['#8f989f', '#7e878e', '#a3abb0'] : ['#b89a68', '#a88a5a', '#c2ab7e'])[(i * 2 + k) % 3], deco); };
   shelf(R.x + 34, R.y + 3, R.w - 38); shelf(R.x + 38, R.y + 25, R.w - 56);
-  const x = R.x + 6, y = R.y + 4; B.add(x, y, 22, 10, 0, 13, '#8b6340'); B.add(x + 5, y + 2, 12, 5, 13, 24, '#c9c3b2'); B.add(x + 6, y + 7, 10, .5, 15, 23, '#0a1712', { ...deco, glow: '#39ff9c' }); B.add(x + 5, y + 7.6, 12, 2.2, 13, 13.8, '#d8d2c2', deco);
+  const x = R.x + 6, y = R.y + 4; B.add(x, y, 22, 10, 0, 13, corp ? '#3a4148' : '#8b6340'); B.add(x + 5, y + 2, 12, 5, 13, 24, corp ? '#23272e' : '#c9c3b2'); B.add(x + 6, y + 7, 10, .5, 15, 23, '#0a1712', { ...deco, glow: corp ? '#8fb4ff' : '#39ff9c' }); B.add(x + 5, y + 7.6, 12, 2.2, 13, 13.8, corp ? '#2b3038' : '#d8d2c2', deco);
   const interaction = { x: x + 11, y: y + 18 }; B.lights.push({ x: interaction.x, y: interaction.y, r: 58 }, { x: R.x + R.w * .7, y: R.y + R.h / 2, r: 54 });
-  B.utilityCloset = { x: R.x, y: R.y, w: R.w, h: R.h, cabinet: { x, y, w: 22, h: 10, z0: 0, z1: 24 }, interaction, records: true };
+  B.utilityCloset = { x: R.x, y: R.y, w: R.w, h: R.h, cabinet: { x, y, w: 22, h: 10, z0: 0, z1: 24 }, interaction, [corp ? 'archive' : 'records']: true };
 }
-export const cityHall = () => W.buildings.find(b => b.hall && b._u && b._u.spawn) || null;
+// (v24.11) kept once found: the town is taken down while you are far from it. The rules ask for it and the tower as the game loads
+let CITY=null;
+export const cityHall = () => CITY ||= W.buildings.find(b => b.hall && b._u && b._u.spawn) || null;
 export const VAN = { L: 58, W: 23, H: 27 };
 const MACHINES = { own: { label: 'ANNEX', L: HALL.L, D: HALL.D, build: installHall } };
-const CABINET = { last: B => { installUtilityCloset(B); } }, CARRIER = { last: B => { installUtilityCloset(B, true); } }, SERVERS = { first: installServerRoom }, RECORDS = { last: installRecords };
+const CABINET = { last: B => { installUtilityCloset(B); } }, CARRIER = { last: B => { installUtilityCloset(B, true); } }, SERVERS = { first: installServerRoom }, RECORDS = { last: B => installRecords(B) }, ARCHIVE = { last: B => installRecords(B, true) };
 
 // ---------------------------------------------------------------- the buildings
 // (v21.0) The Blackout's municipal relay: one downtown office near the spawn, picked by the seed,
@@ -189,7 +193,32 @@ export function farExchangeSite(key,build=false){
   let b=null;for(const q of [...down.slice(k),...down.slice(0,k),...rest])if(W.insideOf(q,CARRIER).utilityCloset){b=q;break;}
   FAREX={key,b};if(b)W.forgetInside(b);return b;
 }
-export const isExchange=b=>!!b&&(exchangeSite()===b||(!!FAREX&&FAREX.b===b));
+// (v24.11) lesson 6.2: the corporation's tower, one of the twelve largest offices downtown, picked by the seed: a floor wide
+// enough for a fight among its desks, and a records room at the back
+let TOWER=null;   // (never remembered as none: the town may only be out of reach)
+export function towerSite(){
+  if(TOWER)return TOWER;
+  const relay=relaySite(),exchange=exchangeSite(),pool=W.buildings.filter(b=>b!==relay&&b!==exchange&&b._u&&b._u.spawn&&W.interiorKindOf(b)==='office'&&!b.store&&!b.mall&&!b.bank&&!b.hall&&!b.shop&&!b.gasShop&&W.areaKind(b.x+b.w/2,b.y+b.h/2)==='downtown')
+    .sort((p,q)=>q.w*q.h-p.w*p.h||p.id-q.id),big=pool.slice(0,12),k=Math.floor(W.hash3(W.seedNumber(),61,29)*big.length);
+  for(const b of [...big.slice(k),...big.slice(0,k),...pool.slice(12)]){const I=W.insideOf(b,ARCHIVE);if(I.utilityCloset&&I.L>=300&&I.D>=240)return TOWER=b;}
+  return null;
+}
+// its floor as a fight's ground: the desks are half cover, the walls full, and the door is the way out. The guards stand among
+// the desks, the camera by the records room's door
+const FLOORS=new WeakMap();
+export function towerFloor(I){
+  if(FLOORS.has(I))return FLOORS.get(I);
+  const ox=Math.round(I.L/2-FN*CELL/2),oy=I.D-FN*CELL,hit=(s,x,y)=>x>=s.x&&x<=s.x+s.w&&y>=s.y&&y<=s.y+s.h;
+  const solid=(x,y)=>{if(x<2||y<2||x>I.L-2||y>I.D-4)return 2;let v=0;for(const s of I.solids)if(hit(s,x,y)){if(s.side||s.z1>=TALL)return 2;v=1;}return v;};
+  const grid=buildGrid(ox,oy,solid),C=I.utilityCloset,back=C.y+C.h,taken=new Set();
+  const post=(id,kind,x,y)=>{let best=null,bd=Infinity;for(let cy=0;cy<FN;cy++)for(let cx=0;cx<FN;cx++){const k=cy*FN+cx,X=ox+(cx+.5)*CELL,Y=oy+(cy+.5)*CELL,d=Math.hypot(X-x,Y-y);if(grid[k]===0&&Y>back+6&&!taken.has(k)&&d<bd){bd=d;best={k,X,Y};}}taken.add(best.k);return{id,kind,x:best.X,y:best.Y};};
+  const E=I.exits.find(e=>e.side==='front')||I.exits[0],deep=I.D-back,mid=C.x+C.w/2;
+  const F={id:'tower',ox,oy,z:0,solid,grid,door:{x:E.x,y:E.y-10},gate:{x:E.x,y:E.y-22},posts:[post('g1','guard',I.L*.3,back+deep*.34),post('g2','guard',I.L*.7,back+deep*.34),post('c1','camera',mid<I.L/2?C.x+C.w-8:C.x+8,back+16)]};
+  FLOORS.set(I,F);return F;
+}
+// (v24.11) by id: a town taken down and built again has new objects for the same buildings
+export const same=(a,b)=>!!a&&!!b&&a.id===b.id;
+export const isExchange=b=>same(exchangeSite(),b)||same(FAREX?.b,b);
 // (v22.16) the corporation's switching centre: lessons.js picks the warehouse and says so here (it reads this file, not
 // the other way), so its inside gets the server room whoever builds it first
 let switchPick=null;
@@ -244,7 +273,7 @@ function* placeAnnex(B,T){
 
 // ---------------------------------------------------------------- what the engine asks
 export const PLACES = {
-  reset() { RELAY = undefined; EXCHANGE = undefined; FAREX = null; ANNEX = undefined; },
+  reset() { RELAY = undefined; EXCHANGE = undefined; TOWER = CITY = null; FAREX = null; ANNEX = undefined; },
   chunk: placeAnnex,
-  room: (b, kind) => kind === 'office' ? relaySite() === b ? CABINET : isExchange(b) ? CARRIER : null : kind === 'warehouse' && b.annexHall ? MACHINES : isSwitch(b) ? SERVERS : kind === 'civic' && b._u?.spawn ? RECORDS : null
+  room: (b, kind) => kind === 'office' ? same(relaySite(), b) ? CABINET : isExchange(b) ? CARRIER : b._u?.spawn && same(towerSite(), b) ? ARCHIVE : null : kind === 'warehouse' && b.annexHall ? MACHINES : isSwitch(b) ? SERVERS : kind === 'civic' && b._u?.spawn ? RECORDS : null
 };

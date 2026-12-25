@@ -59,12 +59,12 @@ test('lesson 6.1 through the sim: Candela\'s call, the steps, the two lists, and
   const I = W.interiorFor(b), K = I.utilityCloset.interaction; P.inside = { id: b.id, b, I }; P.ix = K.x; P.iy = K.y; sim.interact(1); assert.equal(last(out, 'console').id, 'query');
   assert.equal(sim.consoleSolve(1, 'query', [1, ...Z.right.slice(1)]), false); assert.match(last(out, 'console-result').text, /WRONG COLUMN.*locker/); assert.equal(sim.consoleSolve(1, 'query', [0, Z.right[1], -1, -1, -1]), false); assert.match(last(out, 'console-result').text, /\d+ PEOPLE/); hidden();
   assert.equal(sim.consoleSolve(1, 'query', Z.right), true); assert.equal(sim.campaign.mission, 'harold-steps'); hidden(); sim.interact(1); assert.match(last(out, 'toast').text, /One row/);
-  stand(60); run(sim, 1); assert.equal(sim.statusFor(1).scene?.who, 'harold'); talk(sim); assert.equal(sim.campaign.mission, 'first-electron'); assert.equal(sim.statusFor(1).campaign.open, true);
+  stand(60); run(sim, 1); assert.equal(sim.statusFor(1).scene?.who, 'harold'); talk(sim); assert.equal(sim.campaign.mission, 'first-electron');
   assert.equal(createCampaign(W.worldSeed(), JSON.parse(JSON.stringify(sim.campaign))).mission, 'first-electron');
 });
 
-test('who Gilbert is, is said by Harold and not before; that the order was changed isn\'t said yet', () => {
-  for (const [k, D] of Object.entries(DIALOGUES)) if (k !== 'harold-gilbert') assert.doesNotMatch(JSON.stringify(D), /electron gilbert/i, k);
-  for (const [k, M] of Object.entries(MISSIONS)) if (k !== 'first-electron') assert.doesNotMatch(JSON.stringify(M), /electron gilbert/i, k);
-  assert.doesNotMatch(JSON.stringify([DIALOGUES, MISSIONS]), /5\.86/);
+test('who Gilbert is, is said by Harold and not before; what the order said, only once it has been read', () => {
+  for (const [k, D] of Object.entries(DIALOGUES)) if (k !== 'harold-gilbert' && k !== 'order-read') assert.doesNotMatch(JSON.stringify(D), /electron gilbert/i, k);
+  for (const [k, M] of Object.entries(MISSIONS)) if (k !== 'first-electron' && k !== 'somebody-beside-it') assert.doesNotMatch(JSON.stringify(M), /electron gilbert/i, k);
+  const { 'order-read': told, ...lines } = DIALOGUES, { 'somebody-beside-it': after, ...jobs } = MISSIONS; assert.match(JSON.stringify([told, after]), /5\.86/); assert.doesNotMatch(JSON.stringify([lines, jobs]), /5\.86|a desk called load/i);
 });

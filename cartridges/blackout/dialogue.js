@@ -801,6 +801,72 @@ export const DIALOGUES = {
       h8: { who: 'harold', text: 'You\'ve been talking to Candela.', next: 'h9' },
       h9: { who: 'harold', text: 'The order itself is somewhere in the corporation\'s files. Candela wants to see the paper before anybody says another word about it. Me most of all. Give us a day, {callsign}.' }
     }
+  },
+  // (v24.11) lesson 6.2
+  'candela-paper': {
+    start: 'p0', radio: true,
+    nodes: {
+      p0: { who: 'candela-radio', text: 'Candela. I\'ve found the paper. The corporation keeps its orders in a records room of its own, at {tower}. I\'ve seen their index. It\'s a disgrace.', next: 'p1' },
+      p1: { who: 'candela-radio', text: 'I also asked for a copy, politely. It came within the hour, already typed out, and it says what Harold thinks it says. That\'s what bothers me. Nobody sends me anything within the hour.', next: 'p2' },
+      p2: {
+        who: 'candela-radio', text: 'So I want the original. It\'s sealed, clause by clause, and seals don\'t do people favours.',
+        choices: [
+          { t: 'What\'s a seal?', next: 'p3' },
+          { t: 'What if somebody changed it?', next: 'p4' }
+        ]
+      },
+      p3: { who: 'candela-radio', text: 'A short number worked out from the words. The same words always give the same number. Change a comma and it\'s another number altogether. You can\'t get the words back from it, but you can tell if they\'re the ones.', next: 'p4' },
+      p4: { who: 'candela-radio', text: 'And they\'re chained. Each seal is worked out from its clause and from the seal before it. So nobody can change one clause and leave the rest alone. Everything after it stops matching too.', next: 'p5' },
+      p5: {
+        who: 'candela-radio', text: 'Which means you start at the first one that\'s broken. The ones after it may have nothing wrong with them. People always start at the end, where the signature is, and put right things that were never wrong.',
+        choices: [
+          { t: 'And the signature?', next: 'p6' },
+          { t: 'Who\'s in the building?', next: 'p7' }
+        ]
+      },
+      p6: { who: 'candela-radio', text: 'It\'s on the last seal. And the last seal holds all six. A signature proves who, and it proves what. Everyone remembers the first half.', next: 'p7' },
+      p7: { who: 'candela-radio', text: 'Two guards on the floor at night, and a camera by the door you want. They\'re only at work, {callsign}. Put them to sleep and leave them their hats.' }
+    }
+  },
+  'order-read': {
+    start: 'r0', radio: true,
+    nodes: {
+      r0: { who: 'candela-radio', text: 'I\'m here, and so is Harold. He asked to be. Read me the third clause, please.', next: 'r1' },
+      r1: {
+        who: 'candela-radio', text: 'As it was signed. Not as they sent it to me.',
+        choices: [
+          { t: 'It may draw 5.86 megawatts.', next: 'r2' },
+          { t: 'Somebody moved the point two places.', next: 'r2' }
+        ]
+      },
+      r2: { who: 'candela-radio', text: '5.86. Not 586. That isn\'t a region. That\'s one district, on a warm evening. And the fifth?', next: 'r3' },
+      r3: {
+        who: 'sys', text: 'You read it off the screen. The line under it, the one that was filed, says that nobody need be there.',
+        choices: [
+          { t: 'One person stands by it at all times.', next: 'r4' }
+        ]
+      },
+      r4: { who: 'harold-radio', text: '...Say that again?', next: 'r5' },
+      r5: { who: 'harold-radio', text: 'No, don\'t. I heard. That\'s ours, that is. You never left a thing running on the lines without somebody stood next to it. We used to toss a coin for who brought the chair.', next: 'r6' },
+      r6: {
+        who: 'candela-radio', text: 'The signature is good. It\'s good for this order. It was never worth anything on the other one. Is there a slip with the changes?',
+        choices: [
+          { t: 'Stamped LOAD MANAGEMENT. No name on it.', next: 'r7' }
+        ]
+      },
+      r7: { who: 'candela-radio', text: 'That\'s a desk. There\'ll have been six people round it, and each will tell you it was one of the others. I\'ll write it down as it stands.', next: 'r7b' },
+      r7b: { who: 'harold-radio', text: 'Load management. I said that to you the night we met. I thought it was only their word for it.', next: 'r8' },
+      r8: {
+        who: 'harold-radio', text: 'All those years. I told everybody. I told new people, when they joined. I told you.',
+        choices: [
+          { t: 'You didn\'t know.', next: 'r9' },
+          { t: 'Where is Gilbert now?', next: 'r10' }
+        ]
+      },
+      r9: { who: 'harold-radio', text: 'I didn\'t ask. It isn\'t the same thing, {callsign}.', next: 'r10' },
+      r10: { who: 'harold-radio', text: 'I don\'t know where they went. Somewhere with nobody in it, if I know Gilbert at all. I\'d like to find out, Candela. If you\'ve a list for that.', next: 'r11' },
+      r11: { who: 'candela-radio', text: 'I\'ve a list for everything, Harold.' }
+    }
   }
 };
 

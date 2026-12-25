@@ -591,11 +591,45 @@ export const MISSIONS = {
     done: { toast: 'LESSON 6.1 DONE · You know who signed. Nobody has seen what.' },
     next: 'first-electron'
   },
-  // Nothing in the world completes it yet: lesson 6.2 is the next release
+  // (v24.10: the open stub) Candela calls: where the paper is, and what a seal is
   'first-electron': {
     chapter: 6, title: 'THE FIRST ELECTRON',
     brief: 'E. Gilbert is Electron Gilbert: the Society\'s first, and Harold\'s friend, until the corporation cut the crew and Gilbert went to work for it. Harold says they sold everybody out. Candela says nobody has read the order yet.',
     hint: 'Candela is finding out where the corporation keeps its paper.',
+    scene: 'candela-paper', call: 25,
+    done: { toast: 'LESSON 6.2 · The corporation\'s records floor is at {tower}. Two guards and a camera at night.' },
+    next: 'paper-floor'
+  },
+  // (v24.11) lesson 6.2, Seal: the corporation's floor and who keeps it at night, the order, and what it said
+  'paper-floor': {
+    chapter: 6, title: 'LESSON 6.2 · SEAL',
+    brief: 'The order is in the corporation\'s own records room, in an office tower downtown. At night there are two guards on the floor, and a camera by the door you want. While it sees you, they shoot better. The desks are cover, and the arc caster reaches over them.',
+    hint: 'Go in at {tower}.',
+    fight: 'tower',
+    done: { toast: 'THE FLOOR IS QUIET · The guards are stunned, and the camera is down. The records room is one of the rooms along the back.' },
+    next: 'seal'
+  },
+  'seal': {
+    chapter: 6, title: 'LESSON 6.2 · SEAL',
+    brief: 'The order has six clauses, and each is sealed together with the one before. The archive keeps every draft of every clause. If the words were changed after the signature, the seals say where: at the first one that doesn\'t hold.',
+    hint: 'The archive\'s terminal is in the records room, along the back, at {tower}.',
+    console: 'seal',
+    done: { flags: ['order-read'], toast: 'EVERY SEAL HOLDS · This is what E. Gilbert signed.' },
+    next: 'order-read'
+  },
+  'order-read': {
+    chapter: 6, title: 'WHAT WAS SIGNED',
+    brief: 'You have the order as it was signed, and as it was filed. They aren\'t the same order.',
+    hint: 'Candela and Harold are on the commlink.',
+    scene: 'order-read', call: 4,
+    done: { toast: 'LESSON 6.2 DONE · A signature says who, and it says what. Both have to hold.' },
+    next: 'somebody-beside-it'
+  },
+  // Nothing in the world completes it yet: lesson 6.3 is the next release
+  'somebody-beside-it': {
+    chapter: 6, title: 'SOMEBODY BESIDE IT',
+    brief: 'Electron Gilbert signed for 5.86 megawatts, one district, and a person standing by at all times. Afterwards a desk called Load Management moved the point two places and struck out the person. Harold has gone very quiet, in a different way than before.',
+    hint: 'Candela is looking for where Gilbert went.',
     open: true
   }
 };

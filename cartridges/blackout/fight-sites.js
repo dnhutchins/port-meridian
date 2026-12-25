@@ -134,7 +134,8 @@ function drawJammer(x, y, z, a, down) {
 }
 // (v22.16) the watch camera on its mast: the head turns to you, its light red while it works
 function drawCamera(x, y, down) {
-  const q = { x, y }, g = groundZ(x, y), h = g + 34, a = down ? .4 : game.cb.on ? Math.atan2(game.me.y - y, game.me.x - x) : Math.sin(nowS() * .5) * 1.2 + x;
+  const q = { x, y }, I = game.me.inside, g = I ? 0 : groundZ(x, y), h = g + (I ? 24 : 34), a = down ? .4 : game.cb.on ? Math.atan2((I ? game.me.iy : game.me.y) - y, (I ? game.me.ix : game.me.x) - x)   // (v24.11: inside, on the floor, and under the ceiling)
+    : Math.sin(nowS() * .5) * 1.2 + x;
   worldBox(q, 0, 8, 8, g, g + 1.6, '#6f747a'); worldBox(q, 0, 2, 2, g + 1.6, h, '#8b9096'); worldBox(q, a, 3, 3, h, h + 1.4, '#3a414a');
   const c = at(q, a, 1.5); worldBox(c, a, 8, 4, h + (down ? -1.6 : 1.4), h + (down ? 2 : 5), '#d5d9dc', '#e6e9eb'); worldBox(at(c, a, 4.3), a, .8, 3, h + (down ? -1 : 2), h + (down ? 1.4 : 4.4), '#0c0f13');
   if (!down) { game.emitLevel = 255; worldBox(at(c, a, 4.4, 1.2), a, 1, .9, h + 4.2, h + 5.1, (nowS() % 1) < .6 ? '#ff3b3b' : '#7a1010'); game.emitLevel = 0; }
@@ -153,6 +154,7 @@ function drawTender(x, y, z, a, down) {
 function drawHallPosts(H) {
   const t = nowS();
   for (const q of H.list) if (q.kind === 'tender') drawTender(q.x, q.y, 0, H.up ? Math.sin(t * .3) : .4, !H.up);
+    else if (q.kind === 'guard') drawGuard(q.id, q.x, q.y, Math.PI / 2 + (H.up ? Math.sin(t * .4 + q.x) * .7 : 0), !H.up, GUARD_LOOK[q.id === 'g1' ? 0 : 1], false, 0);   // (v24.11)
     else drawFlyer(q.kind, q.x + (H.up && q.kind !== 'camera' ? Math.cos(t * .5 + q.y) * 5 : 0), q.y + (H.up && q.kind !== 'camera' ? Math.sin(t * .5 + q.x) * 5 : 0), H.up ? 18 + Math.sin(t * 2 + q.x) * 1.2 : 1, t * .3, !H.up);
 }
 const FLYERS = new Set(['drone', 'jammer', 'camera']);   // the machines: drawn here, SHORTED rather than stunned
@@ -171,11 +173,11 @@ function drawCivicSite(R, C, night) {
     if (L > 120) { const m = { x: (f.ax + f.bx) / 2 - uy * .8, y: (f.ay + f.by) / 2 + ux * .8 }; worldBox(m, ang, 8, .4, g + 11, g + 17, live ? '#ffd84a' : '#8a7a3a'); }
   }
 }
-function drawGuard(id, x, y, a, down, look, aim) {
+function drawGuard(id, x, y, a, down, look, aim, g = null) {   // g: the floor they stand on, inside
   const p = guardPeds.get(id) || { who: id, phase: 0, speed: 0, panic: 0, down: 0, ...look };
-  guardPeds.set(id, p); p.x = x; p.y = y; p.a = a; p.down = down ? 1 : 0; p.speed = 0;
+  guardPeds.set(id, p); p.x = x; p.y = y; p.a = a; p.down = down ? 1 : 0; p.speed = 0; if (g === null) { delete p.z; g = groundZ(x, y); } else p.z = g;
   if (inFrustum(x, y, 20)) drawPerson(p, 2);
-  if (!down) { const g = groundZ(x, y), h = at({ x, y }, a, 2.5, 2.2); worldBox(h, a, 6, .9, g + 11, g + 12, '#2c3138'); game.emitLevel = aim ? 255 : 120; worldBox(at(h, a, 3), a, .5, .5, g + 11.2, g + 11.8, '#ff7a1a'); game.emitLevel = 0; }
+  if (!down) { const h = at({ x, y }, a, 2.5, 2.2); worldBox(h, a, 6, .9, g + 11, g + 12, '#2c3138'); game.emitLevel = aim ? 255 : 120; worldBox(at(h, a, 3), a, .5, .5, g + 11.2, g + 11.8, '#ff7a1a'); game.emitLevel = 0; }
 }
 const guardPeds = new Map();
 // a fight's site (lesson 3's yard, lesson 4's plant): what lessons.js adds to it (parts the world already draws are
