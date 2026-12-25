@@ -151,6 +151,10 @@ test('drive-up places: gas station patch-up and dealer test drives', () => {
   assert.ok(sim.statusFor('local').sale?.price > 0, 'the HUD knows it’s for sale');
   const g0 = P.garage.length, price = sale.sale; sim.garage('local', { op: 'buy' });
   assert.ok(P.garage.length === g0 + 1 && sale.owner === 'local' && !sale.sale, `bought it for $${price}`);
+  // (v24.8) and it is the same car when it is brought out again: its body goes by its place in the world, and the garage keeps it
+  const body = W.bodyNumber(sale), bring = () => { P.vehicle = null; sale.driver = null; P.deliverT = 0; sim.garage('local', { op: 'deliver', i: g0 }); return W.vehicleById.get(P.ownedCarId); };
+  assert.equal(P.garage[g0].shape, body); const out = bring(); assert.ok(out !== sale && out.type === sale.type); assert.equal(W.bodyNumber(out), body, 'the same body');
+  delete P.garage[g0].shape; assert.equal(W.bodyNumber(bring()), 0, 'one bought before v24.8 has the first body of its type');
   // stunt yards have ramps of their own
   W.ensureAround([{ x: 0, y: 0 }], 14000);
   assert.ok(W.RAMPS.some(r => r.style === 'container') && W.RAMPS.some(r => r.style === 'planks'), 'container and plank ramps in the yards');

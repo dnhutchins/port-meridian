@@ -33,6 +33,12 @@ Read before changing `apps/client/src/game.js`'s drawing, `gl-renderer.js`, `mes
   - Parts that turn are named `wheel_steering`, `wheel_speed`, `wheel_revs` and `door_card`: the reader keeps an origin only for names that start with `wheel` or `door`.
   - In first person the car you drive (`inCab`) is drawn with a near limit of 5 cm into the first thousandth of the depth range (`own` in `GLR.model`, `uNear`), so that it stands before the whole world. Anything of the world that should show inside it (a passenger, say) would need the same.
   - From the seat the glass isn't drawn, since it is tinted for looking in.
+- A type has two or three bodies (v24.8, `BODIES` in `vehicle-shapes.js`): `<type>.glb` is the first, `<type>-<body>.glb` the others, `modelOf(v)` the one a vehicle is drawn with.
+  - Which one comes from the engine's `bodyNumber`: the vehicle's place in the world (`pk`), or its id in traffic, or `shape` if it was given one (a car from the garage). Never pick by anything that changes while it is in view.
+  - Anything with a cartridge's light bar or word on it (`v.bar`, `v.mark`) has the first body: those are placed by the profile.
+  - A type's bodies share its profile, door, wheels, driver and headlamps, and a test holds them to it. A body that needs its own is a new type.
+  - Order and `share` decide who has what: a new body changes which one many vehicles have, and cars in saved garages with them. Add new ones at the end, and expect that.
+  - `__pm.bodies = false` gives every vehicle the first body, for comparing.
 - The pickup has an open bed in `liner` and every vehicle shaped mirrors (v21.11).
 - Seats follow the models' roofs, not the profile's: `seat` in a profile (`vehicle-shapes.js`) lowers them or reclines them (v21.12), and `cars.test.mjs` checks every model's roof against the headrests and the tallest driver's head. A model change that lowers a roof must pass it.
 - Untextured and textured model parts are drawn with two programs (`MDP`, `MDT`): one shared program cost 15 ms a frame on an Intel HD 4600 (v21.11). Keep the untextured one free of the texture branch.

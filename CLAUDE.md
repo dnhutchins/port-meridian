@@ -72,7 +72,7 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **Who imports whom** (v23.3, lint and `cartridge.test.mjs`): the engine imports no kit and no cartridge; a kit no cartridge; a cartridge nothing of `apps/client`. A new thing the engine asks of a cartridge goes in `docs/MAKING-A-CARTRIDGE.md` (its test fails otherwise).
 - **Determinism:** nothing in `packages/engine`, or in the rules' half of a kit or cartridge, may depend on time, random numbers without the seed, or the order chunks are built in. The tests enforce this.
 
-## State at v24.7
+## State at v24.8
 
 - Generator 42. No protocol any more (v22.9).
 - The deployed site may run an older version than `main`; it only changes when its images are rebuilt.
@@ -82,5 +82,5 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **The engine and the story are separate** (`docs/CARTRIDGE-DESIGN.md`, v23.0 to v23.3, done). A change that should alter nothing in play is checked with `dev-tools/story-record.mjs`, `places-sig.mjs` and `page-record.mjs`.
 - **The look belongs to the cartridge** (v24.0, `docs/LOOKS-AND-ROBBERS-DESIGN.md`, agreed): the engine's own is the gritty city, the neon is `cartridges/blackout/look.js`.
 - **Cops & Robbers** (v24.1, v24.2, v24.6, the same document, done): the police are a kit, the crimes and the jobs the cartridge's. A change to the police is checked with `dev-tools/chase.mjs`, to the jobs with `dev-tools/jobs.mjs`.
-- **Vehicles** (`docs/VEHICLES-DESIGN.md`): all seven have new models: the coupe (v24.3), the everyday three (v24.4), the bus and the trucks (v24.5), and real insides (v24.7). Variety (release 5: two or three bodies a type, agreed 2026-12-24) is next. The coupe runs well on the owner's RTX 3080 Ti; the Intel HD 4600 hasn't been measured.
+- **Vehicles** (`docs/VEHICLES-DESIGN.md`): all seven have new models: the coupe (v24.3), the everyday three (v24.4), the bus and the trucks (v24.5), real insides (v24.7), and two or three bodies a type (v24.8: `BODIES` in `vehicle-shapes.js`, chosen by the engine's `bodyNumber`). All five releases of the design are built. The coupe runs well on the owner's RTX 3080 Ti; the Intel HD 4600 hasn't been measured.
 - **Next:** chapter 6. It isn't designed; it starts from the name in ANNEX's records, E. Gilbert.

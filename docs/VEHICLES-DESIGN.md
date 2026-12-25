@@ -1,6 +1,6 @@
 # Vehicles: a new set of detailed models
 
-Status: **releases 1 (the coupe, v24.3), 2 (the compact, the pickup and the van, v24.4) and 3 (the bus and the trucks, v24.5) are built; see "As built" at the end. The owner judged the coupe and then the everyday three on 2026-12-24 and asked for the rest.** Release 4, the insides, is built too (v24.7). Release 5, variety, was agreed on 2026-12-24 and is next. The measurements below were made against v23.6.
+Status: **releases 1 (the coupe, v24.3), 2 (the compact, the pickup and the van, v24.4) and 3 (the bus and the trucks, v24.5) are built; see "As built" at the end. The owner judged the coupe and then the everyday three on 2026-12-24 and asked for the rest.** Release 4, the insides, is built too (v24.7). So is release 5, two or three bodies a type (v24.8). The measurements below were made against v23.6.
 
 ## The look (the owner, 2026-12-23)
 
@@ -149,3 +149,49 @@ Aircraft are drawn by separate code and are not included.
 - **The lining is the body's own skin turned inward,** cut at the same windows. Only the furniture is described, and it is placed from the driver's spots.
 - **A test shuts it in:** from each point inside, most directions must meet the body.
 - **Not done:** the mirrors don't reflect, the radio and the pedals don't do anything, and the driver's hands don't follow the wheel as it turns.
+
+## Release 5: variety (v24.8, agreed 2026-12-24)
+
+Two or three bodies for each type, so a street isn't one saloon in many colours.
+
+| Type | As now | Beside it |
+| --- | --- | --- |
+| Compact | saloon | hatchback; estate |
+| Coupe | hard top | roadster, its roof off |
+| Pickup | extended cab | regular cab with a long bed; extended cab with a canopy over the bed |
+| Van | panel van | window van with rows of seats; panel van with a roof rack and ladders |
+| Bus | city bus | coach: one door, lockers low down, dark glass |
+| Box truck | dry box | refrigerated box; stake-sided flatbed |
+| Tow truck | wrecker with a boom | carrier with a flat deck and a wheel lift |
+
+**What they share.** A type's length, width, wheels, axles, driver's door, driver's place and headlamps. The simulation knows types only, so nothing in it changes: the same speeds, the same collisions, the same prices. The world generator doesn't know of bodies either (it stays at 42).
+
+**Which one a vehicle is.** From its own number, so it is the same each time it is seen: a parked car's from its place in the world, a car in traffic from its id. A car that is bought keeps its body in the garage. Cars saved before this release, and police cars, have the first body of their type.
+
+**How they are made.** The same builder with a different upper body, not a copy of it. The lining inside follows each roof by itself (release 4). Where two bodies have the same cab they share the same interior file.
+
+**What it costs.** About twice the models to download. The first body of every type loads as before; the others load after them, and until one is in, the first stands in for it.
+
+**As built**
+
+| | Close | Middle | Far | Inside |
+| --- | --- | --- | --- | --- |
+| Compact: hatchback | 23,573 | 8,346 | 1,677 | 10,656 |
+| Compact: estate | 23,883 | 8,510 | 1,599 | 10,824 |
+| Coupe: roadster | 23,484 | 7,627 | 1,682 | 8,250 |
+| Pickup: regular cab | 23,599 | 9,410 | 1,870 | 9,483 |
+| Pickup: canopy | 26,527 | 10,198 | 1,998 | the extended cab's |
+| Van: window van | 27,677 | 9,159 | 1,842 | 13,965 |
+| Van: ladder rack | 28,055 | 9,311 | 1,872 | the panel van's |
+| Bus: coach | 26,222 | 8,616 | 1,594 | 7,178 |
+| Truck: refrigerated box | 26,460 | 9,270 | 1,838 | the box's |
+| Truck: stake bed | 27,394 | 10,346 | 1,982 | the box's |
+| Tow truck: car carrier | 21,962 | 8,019 | 1,482 | the wrecker's |
+
+- **The first bodies' files didn't change** by a byte.
+- **Download:** 4.1 MB more as served, on top of 3.3 MB for every model there was, people included.
+- **No more draw calls:** each part of each vehicle was a draw of its own already. The car park at the start takes 2,079 with the bodies and 2,072 without.
+- **The roadster** is drawn with its inside as far off as an occupied car (60 m): there is no roof to hide an empty shell. Beyond that a dark cockpit and the seats' tops are part of its far model.
+- **The middle level** may have 10,500 triangles now (10,000 before): the canopy and the stake bed need a little more. The window van's inside is the largest, for its three rows of seats.
+- **Shade and thin things:** posts, boards and door bars close to a flat panel blacken it when the shade is worked out at its few corners. They are added after the shade.
+- **Not done:** no body has a different length, height or weight, a bought car can't change its body, and the messages still say "Box Truck" when you get into a stake truck. The garage's list does name the body.

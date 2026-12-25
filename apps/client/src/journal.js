@@ -3,6 +3,7 @@
 import { PAINT_SHOP, WHEEL_STYLES, GARAGE_LIMIT } from '#engine/sim';
 import { QUICK } from './gamepad.js';
 import * as W from '#engine/world';
+import { BODIES, bodyIndex } from './vehicle-shapes.js';
 const { clamp, TYPES, groundZ } = W;
 
 export function createJournal(game) {
@@ -26,7 +27,7 @@ function menuItems() {
   }
   if (game.menuOpen === 'garage') {
     const g = s.garage || [];
-    g.forEach((c, i) => items.push({ key: String(i + 1), label: `DELIVER · ${TYPES[c.type]?.label || c.type}`, sub: `<i class="sw" style="background:${esc(c.color)}"></i> ${WHEEL_STYLES[c.wheel | 0]} wheels`, run: () => sendAction({ t: 'garage', op: 'deliver', i }) }));
+    g.forEach((c, i) => items.push({ key: String(i + 1), label: `DELIVER · ${TYPES[c.type]?.label || c.type}${bodyIndex(c.type, c.shape) ? ', ' + BODIES[c.type][bodyIndex(c.type, c.shape)].label : ''}`, sub: `<i class="sw" style="background:${esc(c.color)}"></i> ${WHEEL_STYLES[c.wheel | 0]} wheels`, run: () => sendAction({ t: 'garage', op: 'deliver', i }) }));
     if (!g.length) items.push({ key: '–', label: 'GARAGE EMPTY', sub: 'Buy a car at a dealer or any mechanic’s pad (green wrench)', run: null });
     if (s.sale) items.push({ key: 'B', label: `BUY THIS ${s.sale.label.toUpperCase()} · $${s.sale.price}`, sub: `From the dealer · ${g.length}/${GARAGE_LIMIT} slots used`, run: () => sendAction({ t: 'garage', op: 'buy' }) });
     if (s.mech && s.mech.canGarage) {

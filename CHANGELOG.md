@@ -1,5 +1,27 @@
 # Changelog
 
+## v24.8 — Variety
+
+- **Two or three bodies for every road vehicle,** where there was one:
+  - Compact: the saloon, now with a hatchback and an estate beside it.
+  - Coupe: a roadster, with its roof off and a fairing behind each seat.
+  - Pickup: a regular cab with a longer bed, and one with a canopy over the bed.
+  - Van: a window van with three rows of seats, and a panel van with ladders on a roof rack.
+  - Bus: a coach, with one door, lockers under the floor and dark glass.
+  - Box truck: a refrigerated box, and a stake bed with crates and drums on it.
+  - Tow truck: a car carrier with a flat deck, a winch and a wheel lift.
+- **A vehicle always has the same body.** A parked car's goes by its place in the world. The car you buy keeps its body in the garage, and the garage's list names it. Cars you already own stay as they are, and so do police cars.
+- They drive, cost and crash as their type does: a type's length, width, door, wheels and headlamps are the same for all its bodies.
+- **How:** each is built by its type's own builder with a different upper part (`BODIES` in `vehicle-shapes.js`, `docs/VEHICLES-DESIGN.md`). They load after the first bodies, which stand in until then. About 4.1 MB more to download.
+- `__pm.bodies = false` gives every vehicle the first body, for comparing.
+- Generator 42 is unchanged.
+- **Checked:**
+  - Photos of all eleven new bodies at the close, middle and far levels by day, six of them at night, and the insides of the hatchback, estate, roadster, regular cab, window van and coach.
+  - The car park at the start takes 2,079 model draws with them and 2,072 without.
+  - The first bodies' files are the same, byte for byte.
+  - Every test of a model or an inside now covers every body. Two new tests: a type's bodies share their door, wheels and lamps; and which body a vehicle has never changes, with each about as common as its share. The garage test buys a car and has it brought out again. All 312 engine, kit, story and cartridge tests, all 172 client tests, lint, the build and the browser smoke test pass.
+- **Not checked:** the frame time and the load time on a real machine; the 56 camera shots, which will differ wherever a vehicle stands.
+
 ## v24.7 — Behind the Wheel
 
 - **Every road vehicle has a real inside.** Seats with side rolls and headrests, a dash with vents, radio and glovebox, door panels with armrests and window winders, pedals, sun visors, a mirror, a lined roof. Each suits its vehicle:
@@ -17,8 +39,9 @@
 - **Checked:**
   - From the driver's seat in all seven: ahead, down at the dash, to the right and behind; from outside through the glass, with the door open, and further off; the compact, the coupe and the bus at night.
   - The steering wheel turns the way the car does, and the needles rise with speed.
-  - Five new tests: among them, that nothing inside comes out through a body, and that nothing stands where the driver sits. All 170 client tests, lint, the build and the browser smoke test pass.
+  - Five new tests: among them, that nothing inside comes out through a body, and that nothing stands where the driver sits. All 170 client tests, lint, the build and the browser smoke test pass. The 312 engine, kit, story and cartridge tests were run once for this and v24.8 together, on v24.8.
 - **Not checked:** the frame time on a real graphics card; a phone or a gamepad in the new view; the 56 camera shots.
+
 ## v24.6 — Odd Jobs
 
 - **Cops & Robbers has jobs.** The journal (J) has the list; one at a time, and nobody hands you anything while the police are after you.

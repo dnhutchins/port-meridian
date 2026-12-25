@@ -2654,6 +2654,10 @@ function addVehicle(type,x,y,a=0,color=null){
   const v={id:vehIdAlloc?vehIdAlloc():nextVehicleId++,type,x,y,a,speed:0,vx:0,vy:0,steer:0,throttle:0,alt:0,occupied:false,color:color||TYPES[type].color,wheel:0,damage:0,ai:null,bumpCooldown:0};
   vehicles.push(v);vehicleById.set(v.id,v);return v;
 }
+// (v24.8) Which body a vehicle has, as a number from 0 to 255 for the client to choose by (bodyIndex, vehicle-shapes.js): one it
+// was given (v.shape: a car from the garage), or worked out from what it is, so that it is the same whenever it is looked at.
+// 0 is the first body of its type. Nothing here depends on it.
+function bodyNumber(v){if(v.shape!==undefined)return v.shape&255;let h=Math.imul((v.pk??v.id)+1,0x9e3779b1);h^=h>>>15;h=Math.imul(h,0x85ebca6b);h^=h>>>13;return h&255;}
 // Parked cars belong to a unit: every side knows where they are from the seed. They become
 // real vehicles (dormant until touched) when the unit loads.
 function parkCar(type,x,y,a,color,extra){const c={pk:idBase(UNIT.num)*ID_SPAN+PARKED.length,type,x,y,a,color:color||TYPES[type].color,...extra};PARKED.push(c);return c;}
@@ -4122,6 +4126,6 @@ export {
   randomSeedName,terrainHeight,districtFor,sampleRoad,halfAt,rectClearOfRoads,onOtherRoad,nearestRoadSample,
   AIR,WINGS,AIR_SPEC,ALT_MAX,highwaysNear,hitBuilding,surfaceOffset,surfZ,MECHANICS,RAMPS,rampHeight,rampAt,physGround,groundZ,BGRID,bgrid,roofAt,playerGround,
   deckUV,deckXY,deckLevels,deckSurface,deckBlocked,solidAt,DECK_FH,DECK_T,DECK_WALL,DECK_CORE,DECK_SLAB,DECK_STEP,
-  districtAt,townAt,regionName,TYPES,PAINT,addVehicle,vehCircles,findRoute,PROPS,propsNear,areaKind,LOTS,
+  districtAt,townAt,regionName,TYPES,PAINT,addVehicle,bodyNumber,vehCircles,findRoute,PROPS,propsNear,areaKind,LOTS,
   SIGNALS,signalState,routePoints,settlement,highway,settlementsNear,moistureAt,roadSpotNear,layoutAt,areasAt,LANES,onLane
 };

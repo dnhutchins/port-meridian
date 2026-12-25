@@ -140,6 +140,8 @@ export class Shell {
     return T;
   }
   // the half width of the wall at a side-view place (for parts fitted to it)
+  // the deck's height at a place on it (between the ends of its spine)
+  roofZ(x, y) { let lo = .001, hi = .999; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (this.at(m, 1)[0] > x) lo = m; else hi = m; } const u = lo; lo = 1; hi = 2; for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (this.at(u, m)[1] > Math.abs(y)) lo = m; else hi = m; } return this.at(u, lo)[2]; }
   sideY(x, z) { let lo = .001, hi = .999; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (this.plan(m, z)[0] > x) lo = m; else hi = m; } return this.plan(lo, z)[1]; }
 }
 Shell.ids = 1;

@@ -27,6 +27,26 @@ export const PROFILES={
   plane:{belt:13,bottom:3,taper:.75,chamfer:.8,pts:[[-.5,9],[-.5,12],[-.36,12.5],[-.06,13],[.08,17],[.22,17],[.32,13.2],[.45,11.5],[.5,9.5]],glass:[3,5],side:[4],gb:.3,gt:.6}
 };
 
+// (v24.8) The bodies of each type, the first the one it has always had. id: its files' name (compact-hatch.glb; the first's is
+// compact.glb) and what the generator builds; label: what the garage calls it; share: how many of them there are, against the
+// others'; inside: the body whose interior it has, where that isn't its own; open: it has no roof, so its inside is drawn as
+// far off as an occupied one's (parked cars' go sooner). All share PROFILES and HEADLAMPS: a type's
+// length, wheels, door, driver and lamps are one set (models.test.mjs)
+export const BODIES={
+  compact:[{id:'saloon',label:'saloon',share:5},{id:'hatch',label:'hatchback',share:4},{id:'estate',label:'estate',share:3}],
+  sport:[{id:'coupe',label:'coupe',share:3},{id:'roadster',label:'roadster',share:2,open:true}],
+  pickup:[{id:'extended',label:'extended cab',share:3},{id:'regular',label:'regular cab',share:3},{id:'canopy',label:'canopy',share:2,inside:'extended'}],
+  van:[{id:'panel',label:'panel van',share:3},{id:'window',label:'window van',share:3},{id:'rack',label:'ladder rack',share:2,inside:'panel'}],
+  bus:[{id:'city',label:'city bus',share:3},{id:'coach',label:'coach',share:2}],
+  truck:[{id:'box',label:'box',share:3},{id:'reefer',label:'refrigerated box',share:2,inside:'box'},{id:'stake',label:'stake bed',share:2,inside:'box'}],
+  tow:[{id:'wrecker',label:'wrecker',share:3},{id:'carrier',label:'car carrier',share:2,inside:'wrecker'}]
+};
+// which of them a vehicle has: n is its body number, 0 to 255 (the engine's bodyNumber: always the same for the same vehicle); 0 is the first
+export function bodyIndex(type,n){
+  const B=BODIES[type];if(!B)return 0;let t=0;for(const b of B)t+=b.share;
+  let at=((n|0)&255)/256*t;for(let i=0;i<B.length;i++)if((at-=B[i].share)<0)return i;return 0;
+}
+
 // The driver's door along the length, [back edge, front edge (the hinge)]: between the front wheel arch and the
 // B-pillar (a coupe's runs further back); a cab's under its glass. cx0 is where the cabin starts at the back.
 export function doorSpan(type, P, L, cx0) {

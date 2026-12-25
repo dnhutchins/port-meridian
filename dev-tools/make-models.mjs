@@ -1,7 +1,8 @@
 // Generates the vehicle model files (binary glTF 2.0) from the same profiles the built-in drawing uses:
 //   node dev-tools/make-models.mjs            writes apps/client/public/models/*.glb and index.json
 // Each vehicle is written three times: <type>.glb; <type>-mid.glb, for those beyond MID_FROM metres; and <type>-far.glb,
-// beyond FAR_FROM metres (index.json: mid, far). See docs/VEHICLES-DESIGN.md. The builders are coupe.mjs, everyday.mjs and
+// beyond FAR_FROM metres (index.json: mid, far); and its inside twice. (v24.8) A type's other bodies (BODIES, vehicle-shapes.js)
+// are <type>-<body>.glb and so on. `node dev-tools/make-models.mjs van,compact-hatch` writes only those. See docs/VEHICLES-DESIGN.md. The builders are coupe.mjs, everyday.mjs and
 // heavy.mjs, on fittings.mjs and shell.mjs; this file has the materials, the parts and the file writer.
 // The models are made by code so they can be regenerated and improved here; the game only ever reads the
 // files (apps/client/src/gltf.js), so a hand-made .glb with the same node and material names drops in.
@@ -18,7 +19,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PROFILES, doorSpan, cabinSpots } from '../apps/client/src/vehicle-shapes.js';
+import { PROFILES, BODIES, doorSpan, cabinSpots } from '../apps/client/src/vehicle-shapes.js';
 import { specOf } from '../packages/engine/src/world.js';
 import { KINDS } from '../apps/client/src/gltf.js';
 import { coupe } from './coupe.mjs';
@@ -43,6 +44,7 @@ const MATERIALS = {
   carbon: { c: hex('#15181a'), m: 0, r: .4 }, lens_dark: { c: hex('#0b0d0f'), m: 0, r: .1 }, reflector: { c: hex('#dfe5e8'), m: 1, r: .1 },   // (v24.3) the coupe's
   lamp_amber: { c: hex('#ffa22e'), m: 0, r: .2 }, lamp_house: { c: hex('#aab4b8'), m: 1, r: .2 }, lamp_clear: { c: hex('#c9cfd0'), m: 0, r: .2 },   // (v24.4) indicators, the bright back of a headlamp, a reversing lamp
   seat: { c: hex('#31506b'), m: 0, r: .8 },   // (v24.5) the bus's
+  panel: { c: hex('#dfe4e4'), m: 0, r: .4 }, wood: { c: hex('#8b6d48'), m: 0, r: .9 }, drum: { c: hex('#2f5f86'), m: 0, r: .5 },   // (v24.8) the refrigerated box; the stake bed and its load
   // (v24.7) the cabins'; cloth takes the vehicle's own upholstery colour
   cloth: { c: [1, 1, 1], m: 0, r: .95 }, dash: { c: hex('#3c4043'), m: 0, r: .85 }, dash_face: { c: hex('#54585b'), m: 0, r: .8 }, cabin_trim: { c: hex('#63676a'), m: 0, r: .85 }, cabin_steel: { c: hex('#8d9496'), m: 0, r: .6 }, headliner: { c: hex('#c4c1b8'), m: 0, r: 1 }, carpet: { c: hex('#404346'), m: 0, r: 1 }, belt: { c: hex('#17191a'), m: 0, r: .9 },
   gauge: { c: hex('#e6ecd8'), m: 0, r: .5, e: hex('#b8ffb0') }, gauge_red: { c: hex('#ff6a2a'), m: 0, r: .5, e: hex('#ff6a2a') },
@@ -85,9 +87,9 @@ class Part {
 // Every vehicle has its own builder, of one description for all three levels: coupe.mjs (v24.3), everyday.mjs (v24.4: the
 // compact, the pickup, the van) and heavy.mjs (v24.5: the bus, the box truck, the tow truck).
 const BUILD = { sport: coupe, compact: everyday.compact, pickup: everyday.pickup, van: everyday.van, bus: heavy.bus, truck: heavy.truck, tow: heavy.tow };
-function vehicle(type, level = 'close') {
-  const sp = specOf({ type }), P = PROFILES[type], L = sp.length, cab0 = Math.min(...P.pts.filter((p, i) => i < P.pts.length - 1 && Math.max(p[1], P.pts[i + 1][1]) > P.belt + .01).map(p => p[0] * L));
-  return BUILD[type]({ Part, norm, profile: P, L, W: sp.width, door: doorSpan(type, P, L, cab0), ...(level.startsWith('cabin') ? { level: 'mid', inside: { fine: level === 'cabin', spots: cabinSpots(type, P, L, sp.width) } } : { level }) });
+function vehicle(name, level = 'close') {
+  const type = typeOf(name), body = name === type ? BODIES[type][0].id : name.slice(type.length + 1), sp = specOf({ type }), P = PROFILES[type], L = sp.length, cab0 = Math.min(...P.pts.filter((p, i) => i < P.pts.length - 1 && Math.max(p[1], P.pts[i + 1][1]) > P.belt + .01).map(p => p[0] * L));
+  return BUILD[type]({ Part, norm, body, profile: P, L, W: sp.width, door: doorSpan(type, P, L, cab0), ...(level.startsWith('cabin') ? { level: 'mid', inside: { fine: level === 'cabin', spots: cabinSpots(type, P, L, sp.width) } } : { level }) });
 }
 
 // ---- binary glTF ----
@@ -148,6 +150,11 @@ function glb(parts, name, level = 'close') {
 }
 
 export const MODEL_TYPES = ['compact', 'sport', 'pickup', 'van', 'bus', 'truck', 'tow'];
+// (v24.8) every model's name: a type's first body goes by the type's own; and the one whose inside each has
+export const typeOf = name => name.split('-')[0];
+export const nameOf = (type, body) => body.id === BODIES[type][0].id ? type : `${type}-${body.id}`;
+export const MODEL_NAMES = MODEL_TYPES.flatMap(t => BODIES[t].map(b => nameOf(t, b)));
+export const insideOf = name => { const type = typeOf(name), b = BODIES[type].find(b => nameOf(type, b) === name); return b.inside ? nameOf(type, BODIES[type].find(o => o.id === b.inside)) : name; };
 export const FAR_FROM = 40;   // metres: where the far model takes over (a car is then about 150 px long at 1600×900)
 // (v24.3; v24.5: every type) where the middle model takes over: in reach of the camera a vehicle has up to 30,000
 // triangles, which a car park full of them can't all have. Beyond this a lamp's bowl is a few pixels.
@@ -157,14 +164,19 @@ export function buildModel(type, level = 'close') { return glb(vehicle(type, lev
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   fs.mkdirSync(OUT, { recursive: true });
-  const index = { version: 1, about: 'Vehicle models by type. Generated by dev-tools/make-models.mjs; see CREDITS.md.', vehicles: {} };
+  const only = process.argv[2]?.split(','), index = { version: 2, about: 'Vehicle models by type. Generated by dev-tools/make-models.mjs; see CREDITS.md.', vehicles: {} };
   const tri = parts => parts.reduce((a, p) => a + [...p.prims.values()].reduce((b, q) => b + q.pos.length / 9, 0), 0);
+  const files = name => {
+    const write = level => { const file = level === 'close' ? `${name}.glb` : `${name}-${level}.glb`; if (only && !only.includes(name)) return file; const parts = vehicle(name, level), data = glb(parts, name, level); fs.writeFileSync(path.join(OUT, file), data); console.log(`${file.padEnd(26)} ${(data.length / 1024).toFixed(0).padStart(4)} KB  ${tri(parts)} triangles  ${parts.length} nodes`); return file; };
+    const own = insideOf(name) === name;
+    return { file: write('close'), mid: { file: write('mid'), from: MID_FROM }, inside: { file: own ? write('cabin') : `${insideOf(name)}-cabin.glb`, from: 0, far: own ? write('cabin-far') : `${insideOf(name)}-cabin-far.glb`, farFrom: CABIN_FAR }, far: { file: write('far'), from: FAR_FROM } };
+  };
   for (const type of MODEL_TYPES) {
-    const write = level => { const parts = vehicle(type, level), file = level === 'close' ? `${type}.glb` : `${type}-${level}.glb`, data = glb(parts, type, level); fs.writeFileSync(path.join(OUT, file), data); console.log(`${file.padEnd(16)} ${(data.length / 1024).toFixed(0).padStart(4)} KB  ${tri(parts)} triangles  ${parts.length} nodes`); return file; };
     // cabin: how the built-in cabin (drawn inside the model up close) is fitted: its width as a share of the
     // vehicle's, how far its ends are drawn in, and whether its rear bench is drawn, so it stays inside a body that narrows
-    index.vehicles[type] = { file: write('close'), length: specOf({ type }).length / 10, cabin: type === 'bus' ? { width: .93, inset: 1.5 } : { width: .84, inset: 2.5, rear: false },
-      mid: { file: write('mid'), from: MID_FROM }, inside: { file: write('cabin'), from: 0, far: write('cabin-far'), farFrom: CABIN_FAR }, far: { file: write('far'), from: FAR_FROM } };
+    const { file, ...rest } = files(type);
+    index.vehicles[type] = { file, length: specOf({ type }).length / 10, cabin: type === 'bus' ? { width: .93, inset: 1.5 } : { width: .84, inset: 2.5, rear: false }, ...rest,
+      bodies: BODIES[type].slice(1).map(b => ({ body: b.id, ...(b.open ? { open: true } : {}), ...files(nameOf(type, b)) })) };
   }
   fs.writeFileSync(path.join(OUT, 'index.json'), JSON.stringify(index, null, 2) + '\n');
 }
