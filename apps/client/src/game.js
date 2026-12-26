@@ -1092,8 +1092,8 @@ function drawExpressLamps(c){
   for(const r of roadPaths)if(r&&r.masts)for(const M of r.masts){
     const d=Math.hypot(M.x-c.x,M.y-c.y);if(d>7000||(d>2400&&!night)||!inFrustum(M.x,M.y,60))continue;
     const nx=-Math.sin(M.a),ny=Math.cos(M.a),P=(l,z)=>({x:M.x+nx*l,y:M.y+ny*l,z:M.z+z}),ax=[Math.cos(M.a),Math.sin(M.a),0];
-    if(d<2400){prismW(P(0,8),P(0,76),1.5,.9,d<900?8:4,ax,'#4a5357');for(const sd of[-1,1])prismW(P(0,75),P(sd*24,79),.7,.55,d<900?7:4,ax,'#4a5357');}
-    for(const sd of[-1,1]){if(d<2400){emitLevel=night?255:0;worldBox(P(sd*28,0),M.a,6,11,M.z+77.6,M.z+80,night?EXP_LAMP:'#c9cfc9');emitLevel=0;}else farLight(P(sd*28,0).x,P(sd*28,0).y,M.z+78,8,EXP_LAMP,c,1.6,255);}
+    if(d<2400){prismW(P(0,8),P(0,76),1.5,.9,d<900?8:4,ax,'#4a5357');for(const sd of M.one?[1]:[-1,1])prismW(P(0,75),P(sd*24,79),.7,.55,d<900?7:4,ax,'#4a5357');}
+    for(const sd of M.one?[1]:[-1,1]){if(d<2400){emitLevel=night?255:0;worldBox(P(sd*28,0),M.a,6,11,M.z+77.6,M.z+80,night?EXP_LAMP:'#c9cfc9');emitLevel=0;}else farLight(P(sd*28,0).x,P(sd*28,0).y,M.z+78,8,EXP_LAMP,c,1.6,255);}
   }
 }
 // ---- rail: viaducts, stations, trains ---------------------------------------------------
@@ -2029,19 +2029,19 @@ function drawRaisedPiece(pc,d){
   const N=t=>({x:na.x+(nb.x-na.x)*t,y:na.y+(nb.y-na.y)*t}),L=t=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t});
   if(d<3600){   // yellow along the left, white along the right, dashes between the two lanes
     const e=h-9;if(!R.open[1]&&!R.on)roadStrip(a,b,1.6,3.1,'rgba(236,238,228,.9)',9,e,0,null,0,U,U,1.6,e,na,nb);if(!R.open[0]&&!R.on)roadStrip(a,b,1.6,3.1,YELLOW,9,-e,0,null,0,U,U,1.6,-e,na,nb);
-    if(r.loop)for(let q=Math.ceil(pc.s0/120)*120;q<pc.s1;q+=120){const T0=t=>(t-pc.s0)/(pc.s1-pc.s0),t0=T0(q),t1=T0(Math.min(pc.s1,q+30));roadStrip(L(t0),L(t1),1.4,3.1,'rgba(236,238,228,.85)',9,0,0,null,0,U,U,1.4,0,N(t0),N(t1));}
+    if(r.loop||r.link)for(let q=Math.ceil(pc.s0/120)*120;q<pc.s1;q+=120){const T0=t=>(t-pc.s0)/(pc.s1-pc.s0),t0=T0(q),t1=T0(Math.min(pc.s1,q+30));roadStrip(L(t0),L(t1),1.4,3.1,'rgba(236,238,228,.85)',9,0,0,null,0,U,U,1.4,0,N(t0),N(t1));}
   }
   const len=pc.s1-pc.s0,s0=pc.s0%6400,s1=s0+len,at=(e,l,z,u,v)=>{const p=e?b:a,n=e?nb:na;return{x:p.x+n.x*l,y:p.y+n.y*l,z,u,v};},ra=R.za-R.g[0][1],rb=R.zb-R.g[1][1],ka=Math.min(kb,Math.max(0,ra)*1.5),kc=Math.min(kb,Math.max(0,rb)*1.5),solid=R.solid[0]&&R.solid[1];
   for(const sd of[-1,1]){
     if(R.open[sd>0?1:0]||(R.on&&!r.loop&&sd!==0&&onDeckSide(pc,sd))||(ra<1&&rb<1))continue;
-    const mid=r.loop&&sd<0,o=sd*(h+(mid?8:w)),i=sd*h,nx=na.x*sd,ny=na.y*sd,gi=sd>0?2:0,z0=solid?R.g[0][gi]-3:R.za-sl,z1=solid?R.g[1][gi]-3:R.zb-sl,ta=R.za+2.6+ka,tb=R.zb+2.6+kc;
-    if(!mid)worldPolyT([at(0,o,z0,s0,z0),at(1,o,z1,s1,z1),at(1,o,tb,s1,tb),at(0,o,ta,s0,ta)],BR_COL,shadeN(nx,ny,0),conc,2,D,D);
+    const mid=R.beside&&sd<0,o=sd*(h+(mid?8:w)),i=sd*h,nx=na.x*sd,ny=na.y*sd,gi=sd>0?2:0,z0=solid?R.g[0][gi]-3:R.za-sl,z1=solid?R.g[1][gi]-3:R.zb-sl,ta=R.za+2.6+ka,tb=R.zb+2.6+kc;
+    if(!mid||R.beside===2)worldPolyT([at(0,o,z0,s0,z0),at(1,o,z1,s1,z1),at(1,o,tb,s1,tb),at(0,o,ta,s0,ta)],BR_COL,shadeN(nx,ny,0),conc,2,D,D);
     worldPolyT([at(0,o,ta,s0,0),at(1,o,tb,s1,0),at(1,i,tb,s1,3),at(0,i,ta,s0,3)],BR_TOP,shadeN(0,0,1),conc,2,D,D);
     worldPolyT([at(0,i,ta,s0,ta),at(1,i,tb,s1,tb),at(1,i,R.zb+2,s1,R.zb),at(0,i,R.za+2,s0,R.za)],BR_COL,shadeN(-nx,-ny,0),conc,2,D,D);
   }
   // the shade under it, on the ground
-  if(d<3600&&!R.on&&ra>6)for(const[k,l0,l1]of[[.2,-(r.loop?h+8:h+w),h+w],[.16,-(r.loop?h+8:h-14),h-14]]){const G=(e,l,u)=>{const q=at(e,l,0);q.z=terrainHeight(q.x,q.y)+.45;return q;};worldPolyT([G(0,l0),G(1,l0),G(1,l1),G(0,l1)],`rgba(14,20,28,${k})`,1,null,1.6);}
-  if(!solid){const l=h+w,m=r.loop?h+8:l;worldPolyT([at(0,-m,R.za-sl,s0,0),at(1,-m,R.zb-sl,s1,0),at(1,l,R.zb-sl,s1,2*l),at(0,l,R.za-sl,s0,2*l)],BR_DARK,shadeN(0,0,-1),conc,1,D,D);
+  if(d<3600&&!R.on&&ra>6)for(const[k,l0,l1]of[[.2,-(R.beside?h+8:h+w),h+w],[.16,-(R.beside?h+8:h-14),h-14]]){const G=(e,l,u)=>{const q=at(e,l,0);q.z=terrainHeight(q.x,q.y)+.45;return q;};worldPolyT([G(0,l0),G(1,l0),G(1,l1),G(0,l1)],`rgba(14,20,28,${k})`,1,null,1.6);}
+  if(!solid){const l=h+w,m=R.beside?h+8:l;worldPolyT([at(0,-m,R.za-sl,s0,0),at(1,-m,R.zb-sl,s1,0),at(1,l,R.zb-sl,s1,2*l),at(0,l,R.za-sl,s0,2*l)],BR_DARK,shadeN(0,0,-1),conc,1,D,D);
     if(R.solid[0]!==R.solid[1]){const e=R.solid[0]?0:1,sg=e?-1:1,z=e?R.zb:R.za,l=h+w,g=R.g[e];worldPolyT([at(e,-l,g[0]-3,-l,g[0]),at(e,l,g[2]-3,l,g[2]),at(e,l,z-1,l,z),at(e,-l,z-1,-l,z)],BR_COL,shadeN((b.x-a.x)/len*sg,(b.y-a.y)/len*sg,0),conc,1,D,D);}}   // the abutment
   const hd=Math.atan2(b.y-a.y,b.x-a.x);
   if(d<9000)for(const p of R.piers){const g=terrainHeight(p.x,p.y);worldBox(p,hd,15,15,g-2,p.top-7,BR_COL,null,conc,D);if(d<4200)worldBox(p,hd,24,40,p.top-8,p.top+.5,BR_COL,null,conc,D);}
@@ -4392,7 +4392,7 @@ function gatherLights(c,night){
     for(const l of vl){if(l.pid!==undefined&&knockOf(l.pid))continue;const x=l.x+l.dx*12.75,y=l.y+l.dy*12.75;if(d2(x,y)>(LL_R+S.reach)**2||(below&&W.tunnelAt(x,y,60)?.lid))continue;
       const C=LAMP_LIGHT[lampTypeOf(l)];out.push({x,y,z:terrainHeight(l.x,l.y)+4+57,reach:S.reach,fall:S.fall,r:C[0]*k,g:C[1]*k,b:C[2]*k,cone:{dx:l.dx*.26,dy:l.dy*.26,dz:-.966,cos:S.cos}});}}   // a lamp's head faces down, leaning out over the street
   if(gridK>.05)for(const r of roadPaths)if(r&&r.masts){const S=LL.mast,k=S.k*night*gridK;   // (v25.4) up there only: they would shine through the deck
-    for(const M of r.masts){if(c.z<M.z-10||d2(M.x,M.y)>(LL_R+S.reach)**2)continue;for(const sd of[-1,1])out.push({x:M.x-Math.sin(M.a)*sd*34,y:M.y+Math.cos(M.a)*sd*34,z:M.z+74,reach:S.reach,fall:S.fall,r:1*k,g:.86*k,b:.62*k,cone:{dx:0,dy:0,dz:-1,cos:S.cos}});}}
+    for(const M of r.masts){if(c.z<M.z-10||d2(M.x,M.y)>(LL_R+S.reach)**2)continue;for(const sd of M.one?[1]:[-1,1])out.push({x:M.x-Math.sin(M.a)*sd*34,y:M.y+Math.cos(M.a)*sd*34,z:M.z+74,reach:S.reach,fall:S.fall,r:1*k,g:.86*k,b:.62*k,cone:{dx:0,dy:0,dz:-1,cos:S.cos}});}}
   const flash=Math.sin(elapsed*11)>0;
   for(const v of vehicles){
     if(v.spot&&!v.hidden&&d2(v.spot.x,v.spot.y)<R2){   // (v24.2) the light is up in the beam, just above where it falls: one that reached down from the helicopter would take a street lamp's place in every cell

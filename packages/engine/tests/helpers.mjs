@@ -65,3 +65,23 @@ export function deckLap(sim, run, P, b) {
 export const unitHashes = () => new Map(W.loadedUnits().map(u => [u.key, u.hash]));
 
 export function segD(p, a, b) { const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L2)); return Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t); }
+// Driving along the expressway: `drive` steers the player's car along points, `line` is a line along a road.
+export function driver(P, run) {
+  const clear = () => { for (const v of W.vehicles) if (v !== P.vehicle && Math.hypot(v.x - P.vehicle.x, v.y - P.vehicle.y) < 1500) { v.x += 40000; v.ai = null; } };
+  // drive along points {x, y}, slower into bends; returns how far it got, and the most it was off its height
+  function drive(pts, zAt, top = 260) {
+    let k = 0, off = 0, still = 0, hits = 0; const v = P.vehicle;
+    for (let i = 0; i < 30 * 200 && k < pts.length - 2; i++) {
+      if (i % 60 === 0) clear();
+      while (k < pts.length - 1 && Math.hypot(pts[k].x - v.x, pts[k].y - v.y) < 45 + Math.abs(v.speed) * .22) k++;
+      const T = pts[k], e = W.angleWrap(Math.atan2(T.y - v.y, T.x - v.x) - v.a), was = v.speed;
+      run({ f: v.speed < top * (Math.abs(e) > .3 ? .45 : 1) ? 1 : 0, s: Math.max(-1, Math.min(1, e * 2.6)) }, 1);
+      if (was - v.speed > 40) hits++;
+      still = Math.abs(v.speed) < 5 && i > 60 ? still + 1 : 0; if (still > 90) break;
+      const z = zAt(v); if (z !== null) off = Math.max(off, Math.abs(v.z - z));
+    }
+    return { k, n: pts.length, off, hits };
+  }
+  const line = (r, s0, s1, lat = 0) => { const o = []; for (let s = s0; s <= s1; s += 30) { const p = W.sampleRoad(r, r.loop ? s % r.len : s); o.push({ x: p.x - p.ty * lat, y: p.y + p.tx * lat }); } return o; };
+  return { drive, line };
+}

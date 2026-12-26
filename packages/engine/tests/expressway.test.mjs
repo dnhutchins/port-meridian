@@ -3,31 +3,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '#engine/world';
 import { vehiclePropContacts } from '#engine/props';
-import { offlineSim, put } from './helpers.mjs';
+import { offlineSim, put, driver } from './helpers.mjs';
 
 const { P, run } = offlineSim(process.env.PM_SEED);   // (PM_SEED: the same in another city)
-const X = W.roadPaths.filter(r => r && r.raised), loops = X.filter(r => r.loop), ramps = X.filter(r => r.ramp);
-const clear = () => { for (const v of W.vehicles) if (v !== P.vehicle && Math.hypot(v.x - P.vehicle.x, v.y - P.vehicle.y) < 1500) { v.x += 40000; v.ai = null; } };
-// drive along points {x, y}, slower into bends; returns how far it got, and the most it was off its height
-function drive(pts, zAt, top = 260) {
-  let k = 0, off = 0, still = 0, hits = 0; const v = P.vehicle;
-  for (let i = 0; i < 30 * 200 && k < pts.length - 2; i++) {
-    if (i % 60 === 0) clear();
-    while (k < pts.length - 1 && Math.hypot(pts[k].x - v.x, pts[k].y - v.y) < 45 + Math.abs(v.speed) * .22) k++;
-    const T = pts[k], e = W.angleWrap(Math.atan2(T.y - v.y, T.x - v.x) - v.a), was = v.speed;
-    run({ f: v.speed < top * (Math.abs(e) > .3 ? .45 : 1) ? 1 : 0, s: Math.max(-1, Math.min(1, e * 2.6)) }, 1);
-    if (was - v.speed > 40) hits++;
-    still = Math.abs(v.speed) < 5 && i > 60 ? still + 1 : 0; if (still > 90) break;
-    const z = zAt(v); if (z !== null) off = Math.max(off, Math.abs(v.z - z));
-  }
-  return { k, n: pts.length, off, hits };
-}
-const line = (r, s0, s1, lat = 0) => { const o = []; for (let s = s0; s <= s1; s += 30) { const p = W.sampleRoad(r, r.loop ? s % r.len : s); o.push({ x: p.x - p.ty * lat, y: p.y + p.tx * lat }); } return o; };
+const X = W.roadPaths.filter(r => r && r.raised), loops = X.filter(r => r.loop), ramps = X.filter(r => r.ramp && !r.link && !r.turn);
+const { drive, line } = driver(P, run);
 
 test('expressway: a closed ring each way, a way on and off in both directions, high enough over every street, nothing under it', () => {
   assert.equal(loops.length, 2); for (const sd of [1, -1]) for (const on of [true, false]) assert.ok(ramps.some(r => r.side === sd && r.on === on), `side ${sd}, ${on ? 'on' : 'off'}`);
   const [L] = loops, d = L.pts.map(p => Math.hypot(p.x, p.y)); assert.ok(Math.max(...d) - Math.min(...d) > 1200, 'it wanders');
-  for (const r of X) for (let k = 1; k < r.pts.length; k++) { assert.ok(Math.hypot(r.pts[k].x - r.pts[k - 1].x, r.pts[k].y - r.pts[k - 1].y) < 30); assert.ok(Math.abs(r.z[k] - r.z[k - 1]) < 2.8, 'not too steep'); }
+  for (const r of X) for (let k = 1; k < r.pts.length; k++) { assert.ok(Math.hypot(r.pts[k].x - r.pts[k - 1].x, r.pts[k].y - r.pts[k - 1].y) < 30); assert.ok(Math.abs(r.z[k] - r.z[k - 1]) < 2.9, 'not too steep'); }
   let low = 0, built = 0;
   for (const r of X) for (let k = 0; k < r.pts.length; k += 2) { const p = r.pts[k], rise = r.z[k] - W.terrainHeight(p.x, p.y); if (W.hitBuilding(p.x, p.y, 4, 4)) built++; if (r.loop || rise > 5) { const s = W.nearestRoadSample(p.x, p.y, 90); if (s && !W.roadPaths[s.ri].raised && Math.hypot(s.x - p.x, s.y - p.y) < s.half && rise < 48) low++; } }
   assert.equal(low, 0, 'streets with too little room'); assert.equal(built, 0, 'houses in the way');

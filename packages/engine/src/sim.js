@@ -477,7 +477,7 @@ export function createSim(opts = {}) {
       }
       for (const P of players.values()) if (!P.vehicle && !P.riding && !P.inside && Math.abs(P.x - v.x) < look + 40 && Math.abs(P.y - v.y) < look + 40) probe(P.x, P.y, 15, sp.length * .5 + 6, true);
       for (const p of peds) { if (p.hidden) continue; const dx = p.x - v.x, dy = p.y - v.y; if (dx * dx + dy * dy > (look + 40) ** 2) continue; probe(p.x, p.y, sp.width * .5 + 5, sp.length * .5 + 5, false); }
-      const cruise = ai.cruise * (road.ist || road.loop ? 2.1 : road.ramp ? 1.25 : road.kind === 'highway' ? 1.6 : road.kind === 'country' ? 1.3 : 1);
+      const cruise = ai.cruise * (road.ist || road.loop ? 2.1 : road.link ? 1.7 : road.ramp ? 1.25 : road.kind === 'highway' ? 1.6 : road.kind === 'country' ? 1.3 : 1);
       let target = cruise; if (gap < look) target = cruise * clamp((gap - 10) / look, 0, 1);
       const halted = !!cart.trafficStops?.(v); if (halted) target = 0;
       const aside = !!cart.yields?.(v); if (aside) target = Math.min(target, ai.cruise * .3);   // (v24.1) over to the kerb, slowly

@@ -1861,7 +1861,7 @@ function measureRoad(r,ri){
   r.len=r.cum[r.cum.length-1];
 }
 function hashRoad(r,ri){
-  if(r.raised&&!r.ramp)return;   // (v25.4: only a ramp's foot is among the streets)
+  if(r.raised&&!r.foot)return;   // (v25.4: only a ramp's foot is among the streets)
   const rural=r.kind==='highway'||r.kind==='country'||r.ist||r.ramp;let verge=false;
   for(let s=0;s<=r.len;s+=SAMPLE_STEP){
     if(r.raised&&(r.on?s>r.foot:s<r.len-r.foot))continue;
@@ -2031,10 +2031,11 @@ function raisedPieces(r){
   const nr=k=>{const a=r.pts[k?k-1:r.loop?n-1:0],b=r.pts[k<n?k+1:r.loop?1:n],l=Math.hypot(b.x-a.x,b.y-a.y)||1;return{x:-(b.y-a.y)/l,y:(b.x-a.x)/l};};
   for(let i=0;i+1<ks.length;i++){
     const k0=ks[i],k1=ks[i+1],a=r.pts[k0],b=r.pts[k1],na=nr(k0),nb=nr(k1),km=(k0+k1)>>1,m=r.pts[km],q=nr(km),mx=(a.x+b.x)/2,my=(a.y+b.y)/2;
-    const open=[-1,1].map(sd=>raisedHits(m.x+q.x*sd*(r.half+7),m.y+q.y*sd*(r.half+7)).some(h=>h.r!==r&&Math.abs(h.z-r.z[km])<12&&!(r.loop&&h.r.loop))),on=raisedHits(m.x,m.y).some(h=>h.r!==r&&!r.loop&&Math.abs(h.z-r.z[km])<3);
+    const open=[-1,1].map(sd=>raisedHits(m.x+q.x*sd*(r.half+7),m.y+q.y*sd*(r.half+7)).some(h=>h.r!==r&&Math.abs(h.z-r.z[km])<12&&h.r!==r.twin)),on=raisedHits(m.x,m.y).some(h=>h.r!==r&&!r.loop&&Math.abs(h.z-r.z[km])<3);
+    const tw=r.twin&&raisedHits(m.x-q.x*(r.half+18),m.y-q.y*(r.half+18)).find(h=>h.r===r.twin&&Math.abs(h.z-r.z[km])<5),beside=!tw?0:Math.abs(tw.z-r.z[km])<.2?1:2;   // the other carriageway on its level: one barrier between them (2: with a small step in it)
     const g=[a,b].map((p,e)=>{const v=e?nb:na;return[-1,0,1].map(l=>terrainHeight(p.x+v.x*l*(r.half+EXP.wall),p.y+v.y*l*(r.half+EXP.wall)));});
     roadPieces.push({road:r,a:{x:a.x,y:a.y},b:{x:b.x,y:b.y},mx,my,s0:r.cum[k0],s1:r.cum[k1],h0:r.half,h1:r.half,na,nb,side:[[],[]],walk:[false,false],major:true,verge:false,markRuns:[{t0:0,t1:1,w:1}],mark:true,dash:false,wear:false,
-      raised:{za:r.z[k0],zb:r.z[k1],g,open,on,solid:[r.z[k0]-g[0][1]<EXP.clear,r.z[k1]-g[1][1]<EXP.clear],piers:(r.piers||[]).filter(p=>!p.taken&&Math.hypot(p.x-mx,p.y-my)<260&&(p.taken=true))}});
+      raised:{za:r.z[k0],zb:r.z[k1],g,open,on,beside,solid:[r.z[k0]-g[0][1]<EXP.clear,r.z[k1]-g[1][1]<EXP.clear],piers:(r.piers||[]).filter(p=>!p.taken&&Math.hypot(p.x-mx,p.y-my)<260&&(p.taken=true))}});
   }
 }
 function* buildRoadPieces(){
@@ -2681,9 +2682,17 @@ const nearlyClear=p=>!inRect(p.x,p.y,airport,150)&&!inRect(p.x,p.y,civic,115)&&!
 Object.assign(EXP,{cw:116,off:66,wall:4,kerb:9,clear:48,slab:9,grade:.045,rampW:60,lane:166,foot:70,merge:280,steep:.105,cell:200,pier:260,most:8});
 function* buildRing(S){
   // the first wandering that has a way on and a way off in both directions; none in six, and the city has no expressway
-  for(let t=0;t<6;t++){const route=ringRoute(t);yield 'ring';if(!route)continue;const plan=planRing(route);yield 'ring';if(plan){layRing(S,plan);return;}}
+  // (v25.5) and a place for the stack; if none has that, the first ring without one
+  let plain=null;
+  for(let t=0;t<6;t++){
+    const route=ringRoute(t);yield 'ring';if(!route)continue;const G=ringLine(route);yield 'ring';
+    const ramps=ringRamps(G);yield 'ring';const got=ramps(null);if(!got)continue;plain=plain||{...G,got};
+    const K=yield* planStack(S,G,ramps);if(K){layRing(S,{...G,got:K.got,K});return;}
+  }
+  if(plain)layRing(S,plain);
 }
-function planRing(route){
+// the ring's middle line, 2 m a station, and its height
+function ringLine(route){
   const E=EXP;
   const wrap=Q=>Q.concat([Q[0]]),n0=route.pts.length;let C=resample(wrap(route.pts),20);C.pop();   // evenly, 2 m apart, and rounded
   for(let t=0;t<4;t++)C=C.map((p,i)=>{let x=0,y=0,w=0;for(let k=-4;k<=4;k++){const q=C[(i+k+C.length)%C.length],f=5-Math.abs(k);x+=q.x*f;y+=q.y*f;w+=f;}return{x:x/w,y:y/w};});
@@ -2694,8 +2703,11 @@ function planRing(route){
   const W0=16;z=z.map((_,i)=>{let h=-Infinity;for(let k=-W0;k<=W0;k++)h=Math.max(h,z[m(i+k)]);return h;});
   for(let t=0;t<2;t++){for(let i=0;i<2*N;i++)z[m(i)]=Math.max(z[m(i)],z[m(i-1)]-E.grade*20);for(let i=2*N;i>0;i--)z[m(i)]=Math.max(z[m(i)],z[m(i+1)]-E.grade*20);}
   const box=z.slice();z=z.map((_,i)=>{let h=0;for(let k=-W0;k<=W0;k++)h+=box[m(i+k)];return h/(2*W0+1);});
-  // ---- ramps. Each ends at a street that passes under; it lies beside the deck, off the outer edge of its carriageway.
-  const crossings=[];
+  return{C,z,N,m,at};
+}
+// ---- the street ramps, clear of the stack (K). Each ends at a street that passes under; it lies beside the deck, off the outer edge of its carriageway.
+function ringRamps({C,z,N,m,at}){
+  const E=EXP,crossings=[],all=[];
   for(let i=0;i<N;i+=2){const p=C[i];forSamplesNear(p.x,p.y,30,q=>{const o=roadPaths[q.ri];if(o.raised||o.foreign||o.ring||o.len<500||Math.abs(q.tx*p.tx+q.ty*p.ty)>.35||crossings.some(c=>c.o===o&&Math.min(Math.abs(c.i-i),N-Math.abs(c.i-i))<20))return;crossings.push({i,o});});}
   const cand=[];
   for(const c of crossings)for(const side of[1,-1])for(const on of[0,1]){
@@ -2714,10 +2726,12 @@ function planRing(route){
       if(inRect(q.x,q.y,airport,60)||inRect(q.x,q.y,civic,60)||parks.some(p=>inRect(q.x,q.y,p,60))||railBlocked(q.x-50,q.y-50,100,100))ok=false;
     }
     if(!ok||zs.some((h,k)=>k&&Math.abs(h-zs[k-1])>.13*20))continue;
-    cand.push({c,side,on,f,i0,n,nm,pts,zs,ts:s.s,lo:Math.min(i0,i0+f*n)-6,hi:Math.max(i0,i0+f*n)+6,h:hash3(Math.round(F.x),Math.round(F.y),SEED_NUM%99991+0x77)});
+    all.push({c,side,on,f,i0,n,nm,pts,zs,ts:s.s,lo:Math.min(i0,i0+f*n)-6,hi:Math.max(i0,i0+f*n)+6,h:hash3(Math.round(F.x),Math.round(F.y),SEED_NUM%99991+0x77)});
   }
+  return K=>{
   // one of each kind first (on and off, each way), the rarest first; then more, spread round the ring
   const clash=(a,b)=>a.side===b.side&&[-N,0,N].some(w=>a.lo<b.hi+w&&a.hi>b.lo+w),gapTo=(a,b)=>{const d=Math.abs(a.i0-b.i0)%N;return Math.min(d,N-d);};
+  const cand=K?all.filter(a=>!clash(a,{side:a.side,...K.span[a.side]})):all;
   const kinds=[[1,0],[1,1],[-1,0],[-1,1]].map(([sd,on])=>cand.filter(a=>a.side===sd&&a.on===on).sort((a,b)=>a.h-b.h)).sort((a,b)=>a.length-b.length);
   const first=(k,got)=>{if(k===4)return got;for(const a of kinds[k]){if(got.some(b=>clash(a,b)))continue;const g=first(k+1,[...got,a]);if(g)return g;}return null;};
   const got=first(0,[]);if(!got)return null;
@@ -2726,14 +2740,159 @@ function planRing(route){
     for(const a of cand){if(got.some(b=>b===a||clash(a,b)))continue;const same=got.filter(b=>b.side===a.side&&b.on===a.on);if(same.length>1)continue;let v=a.h*8;for(const b of same)v+=Math.min(gapTo(a,b),N/2);for(const b of got)v+=Math.min(gapTo(a,b),N/8)*.3;if(v>bv){bv=v;best=a;}}
     if(!best)break;got.push(best);
   }
-  return{C,z,N,m,at,got};
+  return got;
+  };
 }
-function layRing(S,{C,z,N,m,at,got}){
+// ---- the stack and the link (v25.5) -----------------------------------------------------------------
+// A second raised road leaves the ring and winds out to an avenue by the highway that meets the interstate. All four ways
+// between the two are free: the right turns outside the ring, the left turns off its inner side and over it, one over the
+// other. Everything is worked out here as lines with heights, before anything is laid; null if there is no room.
+Object.assign(EXP,{over:62,lane2:192,axis:66,Rside:520,merge2:480,climb:.09});
+function* planStack(S,{C,z,N,m,at},ramps){
+  const E=EXP,D=dtBox,mid={x:D.x+D.w/2,y:D.y+D.h/2},M=metroAt(Math.floor((S.i+1)/METRO_B),Math.floor((S.j+1)/METRO_B));
+  const barred=(x,y,c)=>inRect(x,y,airport,c)||inRect(x,y,civic,c)||inRect(x,y,yard,c)||parks.some(p=>inRect(x,y,p,c))||railBlocked(x-c,y-c,2*c,2*c)||!inRect(x,y,UNIT.box,-300);
+  // the ways out of town: first the highway with an interchange just outside, last one that only leads to the next part of the city
+  const ists=interstatesNear(S.box,3000),outs=[];
+  highwaysOf(S).forEach((H,h)=>{
+    const P=H.A.key===S.key||(H.A.i===S.i&&H.A.j===S.j)?H.pts:H.pts.slice().reverse(),k=P.findIndex(p=>!inRect(p.x,p.y,S.box,-300));if(k<0)return;
+    const I=ists.find(I=>I.exit&&I.exit.T.key===H.key&&rectDist(S.box,I.exit.x,I.exit.y)<3000),o=h===0?[1,0]:h===1?[0,1]:h===2?[-1,0]:[0,-1];
+    outs.push({H,Q:P[k],P:P.slice(Math.max(0,k-140),k+1),I,rank:I?0:inMetro(M,S.i+o[0],S.j+o[1])?2:1,h});
+  });
+  outs.sort((a,b)=>a.rank-b.rank||a.h-b.h);
+  // where the ring is straight enough for the junction, and which way is out
+  const spots=[];for(let i=0;i<N;i+=5){const p=C[i];let bend=0;for(let k=-50;k<=50;k+=5)bend=Math.max(bend,Math.abs(angleWrap(Math.atan2(C[m(i+k)].ty,C[m(i+k)].tx)-Math.atan2(p.ty,p.tx))));if(bend>.6)continue;
+    const J={i,bend,x:p.x,y:p.y,ox:p.ty,oy:-p.tx},A=[];for(let k=0;k<70;k++)A.push({x:p.x+J.ox*20*k,y:p.y+J.oy*20*k,tx:J.ox,ty:J.oy});
+    J.R=[700,800,900,620].find(R=>[1,-1].every(q=>tightest(resample(stackBend({C,m,at},i,A,q,E.off-2,E.lane2,q*E.axis,E.merge2,30,R).pts,20))>=470));J.A=withTangents(A);if(J.R)spots.push(J);}
+  for(const W of outs){
+    // ---- where it can come down: an avenue near the highway, with room for both carriageways between two junctions
+    const feet=[];
+    for(const o of roadPaths){
+      if(o.raised||o.foreign||o.ring||(o.kind!=='avenue'&&o.kind!=='boulevard'))continue;
+      for(let s=260;s<=o.len-260;s+=40){
+        const p=sampleRoad(o,s),far=Math.hypot(p.x-W.Q.x,p.y-W.Q.y);if(far>5600||o.junctions.some(j=>Math.abs(j.s-s)<o.half+E.axis+E.cw/2+50))continue;
+        let hw=Infinity;for(const q of W.P)hw=Math.min(hw,Math.hypot(q.x-p.x,q.y-p.y));if(hw<260||hw>2700)continue;
+        const sg=(-p.ty*(p.x-mid.x)+p.tx*(p.y-mid.y))>0?1:-1,nx=-p.ty*sg,ny=p.tx*sg,F={x:p.x-nx*(o.half+1),y:p.y-ny*(o.half+1)};   // nx,ny: the way it arrives
+        const g0=terrainHeight(F.x,F.y);let ok=true;
+        for(let k=0;ok&&k<=46;k++){const x=F.x-nx*20*k,y=F.y-ny*20*k;if(barred(x,y,150)||(k<5&&[-124,124].some(l=>Math.abs(terrainHeight(x-ny*l,y+nx*l)-g0)>5)))ok=false;
+          else if(k<36&&forSamplesNear(x,y,230,q=>(q.ri!==o.index||k>9)&&Math.hypot(q.x-x,q.y-y)<q.half+E.axis+E.cw/2+16))ok=false;}
+        if(ok)feet.push({o,s,x:F.x,y:F.y,nx,ny,g0,v:far+hw*.6});
+      }
+    }
+    yield 'ring';
+    // the likeliest pairs of a place on the ring and a place to land, then a route for each
+    const pairs=[];for(const F of feet)for(const J of spots){
+      const dx=F.x-J.x,dy=F.y-J.y,d=Math.hypot(dx,dy),c0=(dx*J.ox+dy*J.oy)/d,c1=(dx*F.nx+dy*F.ny)/d;if(d<4200||c0<.72||c1<.72)continue;
+      pairs.push({F,J,v:d*.5+F.v+J.bend*3000+(2-c0-c1)*4000});}
+    pairs.sort((a,b)=>a.v-b.v);const used=[];let n=0;
+    for(const p of pairs){
+      if(used.some(q=>Math.hypot(q.F.x-p.F.x,q.F.y-p.F.y)<240&&Math.abs(q.J.i-p.J.i)<24))continue;used.push(p);
+      if(p.J.lead===undefined)p.J.lead=stackRoads(p.J,p.J.A,null,{C,z,N,m,at},barred);if(!p.J.lead)continue;if(++n>24)break;
+      const A=linkLine(p.J,p.F,barred);yield 'ring';if(!A||A.some((q,j)=>j>40&&C.some((c,k)=>k%6===0&&Math.hypot(c.x-q.x,c.y-q.y)<420)))continue;
+      const K=stackRoads(p.J,A,p.F,{C,z,N,m,at},barred);yield 'ring';const got=K&&ramps(K);if(got)return{...K,got,W,F:p.F};
+    }
+  }
+  return null;
+}
+// The link's middle line from the ring (J, square to it) to its landing (F): straight at both ends and searched for between,
+// as the ring is: 2 m a station, or null
+function linkLine(J,F,barred){
+  const E=EXP,a={x:J.x+J.ox*1500,y:J.y+J.oy*1500},b={x:F.x-F.nx*1000,y:F.y-F.ny*1000},L=Math.hypot(b.x-a.x,b.y-a.y),K=Math.round(L/E.gap);if(K<6)return null;
+  const ux=(b.x-a.x)/L,uy=(b.y-a.y)/L,H=24,W=2*H+1,ph=k=>hash3(k,Math.round(J.x),Math.round(F.y)+0x51c)*Math.PI*2,want=k=>260*Math.sin(k/K*Math.PI)*Math.sin(k/K*7+ph(1));
+  const pt=(k,w)=>({x:a.x+ux*L*k/K-uy*(w-H)*E.step,y:a.y+uy*L*k/K+ux*(w-H)*E.step});
+  let c=new Float64Array(W*3).fill(Infinity);c[H*3+1]=0;const from=[];
+  for(let k=1;k<=K;k++){
+    const n=new Float64Array(W*3).fill(Infinity),f=new Int16Array(W*3).fill(-1);
+    for(let w=0;w<W;w++){
+      if(Math.abs(w-H)>Math.min(k,K-k))continue;const p=pt(k,w),bad=barred(p.x,p.y,E.clearOf+40),q=((w-H)*E.step-want(k))/700;if(bad)continue;
+      for(let d=0;d<3;d++){
+        const w0=w-(d-1);if(w0<0||w0>=W)continue;let tx=ux-uy*(d-1)*E.step/E.gap,ty=uy+ux*(d-1)*E.step/E.gap,along=0;const l=Math.hypot(tx,ty);tx/=l;ty/=l;
+        forSamplesNear(p.x,p.y,190,o=>{if(Math.hypot(o.x-p.x,o.y-p.y)<o.half+100){const s=Math.abs(o.tx*tx+o.ty*ty);if(s>.45)along=Math.max(along,(s-.45)*(roadPaths[o.ri].kind==='local'?3:6));}});
+        for(let e=0;e<3;e++){const v=c[w0*3+e]+q*q+along+(d-e)*(d-e)*.55+(d!==1?.05:0);if(v<n[w*3+d]){n[w*3+d]=v;f[w*3+d]=w0*3+e;}}
+      }
+    }
+    from.push(f);c=n;
+  }
+  let q=-1;for(const d of[0,1,2])if(Number.isFinite(c[H*3+d])&&(q<0||c[H*3+d]<c[q]))q=H*3+d;if(q<0)return null;
+  const mid=[];for(let k=K;k>=0;k--){mid.unshift(pt(k,Math.floor(q/3)));if(k)q=from[k-1][q];}
+  let P=resample([{x:J.x,y:J.y},...mid,{x:F.x,y:F.y}],100);
+  const tight=Q=>{let r=Infinity;for(let i=3;i<Q.length-3;i++){const a=Q[i-3],b=Q[i],c=Q[i+3],t=Math.abs(angleWrap(Math.atan2(c.y-b.y,c.x-b.x)-Math.atan2(b.y-a.y,b.x-a.x)));r=Math.min(r,Math.hypot(c.x-a.x,c.y-a.y)/2/Math.max(t,1e-6));}return r;};
+  const round=(Q,w)=>Q.map((p,i)=>{const r=Math.min(w,i,Q.length-1-i);let x=0,y=0,s=0;for(let k=-r;k<=r;k++){const f=r+1-Math.abs(k);x+=Q[i+k].x*f;y+=Q[i+k].y*f;s+=f;}return{x:x/s,y:y/s};});
+  for(let t=0;t<14&&(t<2||tight(P)<E.minR+140);t++)P=round(P,3);if(tight(P)<E.minR+140)return null;
+  P=round(round(resample(P,20),5),5);if(P.some(p=>barred(p.x,p.y,125)))return null;
+  return withTangents(P);
+}
+function withTangents(P){const n=P.length;for(let i=0;i<n;i++){const a=P[Math.max(0,i-1)],b=P[Math.min(n-1,i+1)],l=Math.hypot(b.x-a.x,b.y-a.y)||1;P[i].tx=(b.x-a.x)/l;P[i].ty=(b.y-a.y)/l;}return P;}
+// From the ring's lane l0 out to l1 beside it, `lead` stations along, round a bend of radius R and on to l2 beside the link's
+// line A. q: which way along the ring it starts from. Its points as far as the link, and the link's station there (je).
+function stackBend({C,m,at},i,A,q,l0,l1,l2,merge,lead,R){
+  const dir=l1>0?-1:1,nm=Math.round(merge/20),kb=Math.round((R+dir*Math.abs(l2))/20),pts=[],k0=q*dir;   // kb: stations from the middle where the bend starts
+  for(let k=nm+lead;k>=0;k--)pts.push(at(i+k0*(kb+k),l0+(l1-l0)*smooth01((nm+lead-k)/nm)));
+  const e=C[m(i+k0*kb)],je=Math.round((R-l1)/20),T=A[je],b={x:T.x-T.ty*l2,y:T.y+T.tx*l2},a=pts[pts.length-1],h=Math.hypot(b.x-a.x,b.y-a.y)/Math.SQRT2*.5523;
+  const p1={x:a.x-e.tx*k0*h,y:a.y-e.ty*k0*h},p2={x:b.x-T.tx*h,y:b.y-T.ty*h};
+  for(let t=1;t<40;t++){const u=t/40,v=1-u,f0=v*v*v,f1=3*v*v*u,f2=3*v*u*u,f3=u*u*u;pts.push({x:a.x*f0+p1.x*f1+p2.x*f2+b.x*f3,y:a.y*f0+p1.y*f1+p2.y*f2+b.y*f3});}
+  return{pts,je,nm,reach:kb+lead+nm};
+}
+// the tightest bend of a line with points 2 m apart
+function tightest(P){let r=Infinity;for(let k=6;k<P.length-6;k++){const a=P[k-6],b=P[k],c=P[k+6];r=Math.min(r,120/Math.max(1e-6,Math.abs(angleWrap(Math.atan2(c.y-b.y,c.x-b.x)-Math.atan2(b.y-a.y,b.x-a.x)))));}return r;}
+// The four roads of the stack at station i of the ring, for the link's line A: {out, back, right, left, span}, each {pts, z},
+// or null. All are worked out going outward from the ring; those that come in are turned round at the end.
+function stackRoads(J,A,F,{C,z,N,m,at},barred){   // (without a landing F: only whether the flyovers can climb here, and from how far)
+  const E=EXP,{i,R}=J,G=E.climb*20,ax=(j,l)=>{const p=A[clamp(Math.round(j),0,A.length-1)];return{x:p.x-p.ty*l,y:p.y+p.tx*l};};
+  const line=[];for(let k=-190;k<=190;k++)line.push({...C[m(i+k)],z:z[m(i+k)]});
+  const near=(P,x,y)=>{let j=0,bd=Infinity;const n=P.length,see=k=>{const p=P[k],d=(p.x-x)**2+(p.y-y)**2;if(d<bd){bd=d;j=k;}};for(let k=0;k<n;k+=6)see(k);for(let k=Math.max(0,j-5),e=Math.min(n-1,j+5);k<=e;k++)see(k);return{p:P[j],d:Math.sqrt(bd)};};
+  // heights: never under `low`, given at both ends, no steeper than a flyover may be; null if that can't be
+  const heights=(low,n0,z0,n1,z1)=>{
+    const n=low.length,W=8,pin=k=>k<n0?z0(k):k>=n-n1?z1(k):null,wide=low.map((_,k)=>{let h=-Infinity;for(let a=Math.max(0,k-W);a<=Math.min(n-1,k+W);a++)if(pin(a)===null)h=Math.max(h,low[a]);return h;});
+    const h=wide.map((v,k)=>pin(k)??v);for(let k=1;k<n;k++)h[k]=Math.max(h[k],h[k-1]-G);for(let k=n-2;k>=0;k--)h[k]=Math.max(h[k],h[k+1]-G);
+    for(let k=0;k<n;k++){const p=pin(k);if(p!==null&&h[k]>p+.5)return null;}
+    const o=h.map((_,k)=>{const w=Math.max(0,Math.min(W,k-n0+1,n-n1-k));let s=0;for(let a=-w;a<=w;a++)s+=h[k+a];return s/(2*w+1);});
+    for(let k=1;k<n;k++)if(Math.abs(o[k]-o[k-1])>.118*20)return null;return o;
+  };
+  const land=(P,w)=>P.map((p,k)=>{const a=P[Math.max(0,k-1)],b=P[Math.min(P.length-1,k+1)],l=Math.hypot(b.x-a.x,b.y-a.y)||1,nx=-(b.y-a.y)/l,ny=(b.x-a.x)/l;let h=-Infinity;for(const s of[-w-30,-w,0,w,w+30])h=Math.max(h,terrainHeight(p.x+nx*s,p.y+ny*s));return h+E.clear+E.slab+5;});
+  const free=(P,c)=>!P.some(p=>barred(p.x,p.y,c)),W=E.cw/2;
+  // the two carriageways of the link: the one coming in crosses the ring first, the one going out over both
+  const main=(q,under)=>{
+    for(let lead=F?J.lead[q]:q<0?30:60;lead<=140;lead+=8){
+      const B=stackBend({C,m,at},i,A,q,E.off-2,E.lane2,q*E.axis,E.merge2,lead,R);let pts=B.pts.slice();for(let j=B.je;j<A.length;j++)pts.push(ax(j,q*E.axis));pts=resample(pts,20);if(tightest(pts)<400)return null;
+      const over=land(pts,W),n=pts.length,free0=B.nm+4;let left=false;
+      pts.forEach((p,k)=>{const r=near(line,p.x,p.y),c=r.p,l=-(p.x-c.x)*c.ty+(p.y-c.y)*c.tx;if(k<free0+lead-4)return;if(Math.abs(l)<E.lane2-1)left=true;
+        if(left&&r.d<E.lane2+20)over[k]=Math.max(over[k],c.z+E.over);
+        if(under){const u=near(under,p.x,p.y);if(u.d<2*W+12)over[k]=Math.max(over[k],u.p.z+E.over);}});
+      if(!F){const h=heights(over,free0,k=>near(line,pts[k].x,pts[k].y).p.z,0);if(!h)continue;if(!free(pts,95))return null;pts.forEach((p,k)=>p.z=h[k]);return{pts,z:h,lead};}
+      for(let nd=34;nd<=54;nd+=4){
+        const low=over.map((v,k)=>k>n-5-nd?-Infinity:v),h=heights(low,free0,k=>near(line,pts[k].x,pts[k].y).p.z,4,k=>terrainHeight(pts[k].x,pts[k].y));if(!h)continue;
+        // nothing may cross where there is no room under it
+        if(pts.some((p,k)=>k<n-9&&k>n-60&&h[k]-terrainHeight(p.x,p.y)<E.clear+E.slab+2&&forSamplesNear(p.x,p.y,190,o=>Math.hypot(o.x-p.x,o.y-p.y)<o.half+W+16)))break;
+        if(!free(pts,95))return null;
+        pts.forEach((p,k)=>p.z=h[k]);return{pts,z:h,reach:B.reach};
+      }
+    }
+    return null;
+  };
+  const back=main(-1);if(!back)return null;const out=main(1,back.pts);if(!out)return null;if(!F)return{[-1]:back.lead,1:out.lead};
+  // the right turns: off the ring's outer lane, and into the link where the heights meet
+  const side=(q,M)=>{
+    const lane=E.lane,l0=-(E.off+W-E.rampW/2-2),nm=Math.round(E.merge/20);
+    for(let j1=60;j1<A.length-70;j1+=5){
+      const B=stackBend({C,m,at},i,A,q,l0,-lane,q*lane,E.merge,4,E.Rside);if(B.je+4>j1)continue;let pts=B.pts.slice();
+      for(let j=B.je;j<=j1+nm;j++)pts.push(ax(j,q*(lane+(E.axis+W-E.rampW/2-2-lane)*smooth01((j-j1)/nm))));pts=resample(pts,20);if(tightest(pts)<380)return null;
+      const h=heights(land(pts,E.rampW/2),nm+3,k=>near(line,pts[k].x,pts[k].y).p.z,nm+3,k=>near(M.pts,pts[k].x,pts[k].y).p.z);if(!h||!free(pts,60))continue;
+      return{pts,z:h,reach:B.reach};
+    }
+    return null;
+  };
+  const right=side(1,out),left=right&&side(-1,back);if(!left)return null;
+  // the ring's stations taken up, on each side of it
+  const span={1:{lo:i-out.reach-20,hi:i+back.reach+20},[-1]:{lo:i-left.reach-20,hi:i+right.reach+20}};
+  for(const r of[back,left]){r.pts.reverse();r.z.reverse();}
+  return{out,back,right,left,span};
+}
+function layRing(S,{C,z,N,m,at,got,K}){
   const E=EXP;
   const name=(S.name||'CITY')+' LOOP',put=(pts,zs,o)=>{const r={pts,z:zs,width:E.cw,kind:'expressway',raised:true,oneway:true,name,...o};measureRoad(r,roadPaths.length);r.signals=[];roadPaths.push(r);return r;};
   // side 1 is the inner carriageway, which goes the way the line does; -1 the outer, which goes back
   const ringOf=side=>{const pts=[],zs=[];for(let i=0;i<=N;i++){const k=side>0?i:N-i;pts.push(at(k,side*E.off));zs.push(z[m(k)]);}return put(pts,zs,{loop:true,side});};
-  const cw={1:ringOf(1),[-1]:ringOf(-1)};for(const r of Object.values(cw))r.junctions.push({s:r.len,to:r.index,ts:0,end:true,gap:0});
+  const cw={1:ringOf(1),[-1]:ringOf(-1)};cw[1].twin=cw[-1];cw[-1].twin=cw[1];for(const r of Object.values(cw))r.junctions.push({s:r.len,to:r.index,ts:0,end:true,gap:0});
   for(const a of got){
     const R=put(a.on?a.pts:a.pts.slice().reverse(),a.on?a.zs:a.zs.slice().reverse(),{kind:'ramp',ramp:true,width:E.rampW,loop:false,on:!!a.on,side:a.side,name:a.on?name:name+' EXIT',foot:E.foot}),road=cw[a.side],o=a.c.o;
     const top=a.on?R.len:0,ft=a.on?0:R.len,e=sampleRoad(R,top);let ts=0,bd=Infinity;for(let k=0;k<road.pts.length;k++){const d=Math.hypot(road.pts[k].x-e.x,road.pts[k].y-e.y);if(d<bd){bd=d;ts=road.cum[k];}}
@@ -2741,6 +2900,7 @@ function layRing(S,{C,z,N,m,at,got}){
     road.junctions.push({s:ts,to:R.index,ts:top,end:false,gap:bd});o.junctions.push({s:a.ts,to:R.index,ts:ft,end:false,gap:o.half});o.junctions.sort((p,q)=>p.s-q.s);
     hashRoad(R,R.index);
   }
+  if(K)layStack(K,{put,cw,S});
   for(const r of Object.values(cw))r.junctions.sort((p,q)=>p.s-q.s);
   totalRoadLen=roadPaths.reduce((a,r)=>a+(r.foreign||r.raised?0:r.len),0);
   // ---- where it is, by cells
@@ -2749,9 +2909,28 @@ function layRing(S,{C,z,N,m,at,got}){
   cw[1].masts=[];for(let i=10;i<N-8;i+=20)cw[1].masts.push({x:C[i].x,y:C[i].y,z:z[i],a:Math.atan2(C[i].ty,C[i].tx)});   // lamps on the barrier between the carriageways, every 40 m
   // ---- columns: a pair every 26 m, each moved outward or left out where a street runs under
   const ring=cw[1];ring.piers=[];const step=Math.round(E.pier/20);
-  const stand=(x,y,top)=>{if(forSamplesNear(x,y,140,q=>!roadPaths[q.ri].raised&&Math.hypot(q.x-x,q.y-y)<q.half+30))return false;for(const h of raisedHits(x,y,12))if(h.rise<E.clear&&h.z<top-6)return false;const P={pier:true,x,y,top:top-E.slab,r:9};ring.piers.push(P);for(const dx of[-20,20])for(const dy of[-20,20]){const k=hkey(Math.floor((x+dx)/E.cell),Math.floor((y+dy)/E.cell)),l=XGRID.get(k);if(!l||!l.includes(P))add(k,P);}return true;};
+  const stand=(x,y,top,own=ring)=>{if(forSamplesNear(x,y,140,q=>!roadPaths[q.ri].raised&&Math.hypot(q.x-x,q.y-y)<q.half+30))return false;for(const h of raisedHits(x,y,14))if((h.rise<E.clear&&h.z<top-6)||(own!==ring&&h.r!==own&&h.z<top+12))return false;const P={pier:true,x,y,top:top-E.slab,r:9};own.piers.push(P);for(const dx of[-20,20])for(const dy of[-20,20]){const k=hkey(Math.floor((x+dx)/E.cell),Math.floor((y+dy)/E.cell)),l=XGRID.get(k);if(!l||!l.includes(P))add(k,P);}return true;};
   for(let i=0;i<N-step/2;i+=step)for(const sd of[-1,1])for(const[di,l]of[[0,72],[0,104],[0,40],[-3,72],[3,72],[-5,72],[5,72]]){const q=at(i+di,sd*l);if(stand(q.x,q.y,z[m(i+di)]))break;}
   for(const a of got)for(let k=a.n-a.nm-1;k>4;k-=step){const q=a.pts[k];if(a.zs[k]-terrainHeight(q.x,q.y)>E.clear+E.slab+4)stand(q.x,q.y,a.zs[k]);}
+  // (v25.5) under the link and the stack, clear of whatever passes below; lamps on the link's barrier
+  for(const r of roadPaths)if(r.link||r.turn){r.piers=[];
+    for(let k=6;k<r.pts.length-6;k+=step)for(const[dk,l]of r.link?[[0,0],[0,28],[0,-28],[-3,0],[3,0],[-5,0],[5,0]]:[[0,0],[-3,0],[3,0],[-5,0],[5,0]]){const j=clamp(k+dk,1,r.pts.length-2),a=r.pts[j-1],b=r.pts[j+1],p=r.pts[j],L=Math.hypot(b.x-a.x,b.y-a.y)||1,x=p.x-(b.y-a.y)/L*l,y=p.y+(b.x-a.x)/L*l;if(r.z[j]-terrainHeight(x,y)>E.clear+E.slab+4&&stand(x,y,r.z[j],r))break;}
+    // (where a flyover is on its own, on its left parapet with one arm)
+    if(r.link){r.masts=[];for(let k=24;k<r.pts.length-14;k+=20){const p=r.pts[k],b=r.pts[k+1],a=Math.atan2(b.y-p.y,b.x-p.x),x=p.x+Math.sin(a)*(r.half+2),y=p.y-Math.cos(a)*(r.half+2);if(r.z[k]-terrainHeight(x,y)>E.clear&&!raisedHits(x+Math.sin(a)*16,y-Math.cos(a)*16).some(h=>h.r!==r&&Math.abs(h.z-r.z[k])<14)&&!raisedHits(x,y,8).some(h=>h.r!==r&&h.z>r.z[k]-14&&h.z<r.z[k]+100))r.masts.push({x,y,z:r.z[k],a,one:true});}}
+    if(r.link&&!r.on){for(let k=30;k<r.pts.length-14;k+=20){const p=r.pts[k],b=r.pts[k+1],a=Math.atan2(b.y-p.y,b.x-p.x),x=p.x+Math.sin(a)*E.axis,y=p.y-Math.cos(a)*E.axis,w=raisedHits(x+Math.sin(a)*E.axis,y-Math.cos(a)*E.axis).find(h=>h.r===r.twin);if(w&&Math.abs(w.z-r.z[k])<5&&!raisedHits(x,y,8).some(h=>h.r!==r&&h.r!==r.twin))r.masts.push({x,y,z:r.z[k],a});}}
+  }
+}
+// (v25.5) the link's two carriageways and the two right turns as roads, joined to the ring, to each other and to the avenue
+function layStack({out,back,right,left,F,W},{put,cw,S}){
+  const E=EXP,name=(W.I?W.I.name:W.H.name)+' LINK',ring=(S.name||'CITY')+' LOOP',near=(r,x,y)=>{let s=0,d=Infinity;for(let k=0;k<r.pts.length;k++){const q=Math.hypot(r.pts[k].x-x,r.pts[k].y-y);if(q<d){d=q;s=r.cum[k];}}return{s,d};};
+  const O=put(out.pts,out.z,{ramp:true,link:true,on:false,side:1,foot:E.foot,name}),B=put(back.pts,back.z,{ramp:true,link:true,on:true,side:-1,foot:E.foot,name:ring});
+  const turn={kind:'ramp',ramp:true,turn:true,width:E.rampW,foot:0},R=put(right.pts,right.z,{...turn,on:false,side:1,name}),L=put(left.pts,left.z,{...turn,on:true,side:-1,name:ring});
+  O.twin=B;B.twin=O;
+  const meet=(r,s,o,ts,gap)=>{r.junctions.push({s,to:o.index,ts,end:true,gap});o.junctions.push({s:ts,to:r.index,ts:s,end:false,gap});r.junctions.sort((p,q)=>p.s-q.s);o.junctions.sort((p,q)=>p.s-q.s);};
+  const onto=(r,end,o)=>{const e=sampleRoad(r,end?r.len:0),n=near(o,e.x,e.y);meet(r,end?r.len:0,o,n.s,n.d);};
+  onto(O,0,cw[1]);onto(B,1,cw[1]);onto(R,0,cw[-1]);onto(R,1,O);onto(L,0,B);onto(L,1,cw[-1]);
+  for(const[r,end]of[[O,1],[B,0]]){const e=sampleRoad(r,end?r.len:0),o=F.o,q=nearestRoadSample(e.x,e.y,o.half+60,o.index);meet(r,end?r.len:0,o,q?q.s:F.s,o.half);}
+  for(const r of[O,B])hashRoad(r,r.index);
 }
 // The raised roads at a point: [{r, s, l (across), z (its road bed), g (the land), rise, solid (nothing passes under)}]
 function raisedHits(x,y,pad=0){
@@ -2759,20 +2938,20 @@ function raisedHits(x,y,pad=0){
   for(const it of L){if(it.pier)continue;const{r,k}=it,a=r.pts[k],b=r.pts[k+1],dx=b.x-a.x,dy=b.y-a.y,L2=dx*dx+dy*dy||1,t=((x-a.x)*dx+(y-a.y)*dy)/L2;if(t<-.12||t>1.12)continue;
     const len=Math.sqrt(L2),l=(-(x-a.x)*dy+(y-a.y)*dx)/len;if(Math.abs(l)>r.half+pad)continue;
     const u=clamp(t,0,1),z=r.z[k]+(r.z[k+1]-r.z[k])*u,h=out&&out.find(o=>o.r===r);
-    if(h){if(Math.abs(l)<Math.abs(h.l)){h.l=l;h.z=z;h.s=r.cum[k]+len*u;}}else(out||(out=[])).push({r,s:r.cum[k]+len*u,l,z});}
+    if(h){if(Math.abs(l)<Math.abs(h.l)){h.l=l;h.z=z;h.s=r.cum[k]+len*u;h.k=k;}}else(out||(out=[])).push({r,s:r.cum[k]+len*u,l,z,k});}
   if(!out)return NONE;const g=terrainHeight(x,y);for(const h of out){h.g=g;h.rise=h.z-g;h.solid=h.rise<EXP.clear;}return out;
 }
 const NONE=[];
 // the one you are on at height z; without a height, only a ramp's solid part (there is nothing under it)
 function raisedAt(x,y,z){
-  let best=null;for(const h of raisedHits(x,y,EXP.wall)){if(h.r.kind==='ramp'&&h.rise<1.5&&h.s>h.r.len-h.r.foot===!h.r.on)continue;if(z===undefined?h.solid:(h.solid||z>h.z-16))if((z===undefined||h.z<z+16||h.solid)&&(!best||h.z>best.z))best=h;}
+  let best=null;for(const h of raisedHits(x,y,EXP.wall)){if(h.r.foot&&h.rise<1.5&&h.s>h.r.len-h.r.foot===!h.r.on)continue;if(z===undefined?h.solid:(h.solid||z>h.z-16))if((z===undefined||h.z<z+16||h.solid)&&(!best||h.z>best.z))best=h;}
   return best;
 }
 // its bed at s along it; and a place on one near a point, for traffic (as roadSpotNear, which only knows the streets)
 export function raisedZ(r,s){s=clamp(s,0,r.len);const c=r.cum;let lo=0,hi=c.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(c[m]<=s)lo=m;else hi=m;}return r.z[lo]+(r.z[hi]-r.z[lo])*(s-c[lo])/(c[hi]-c[lo]||1);}
 export function raisedSpotNear(x,y,minD,maxD,rng,tries,filter){
-  if(!XGRID.size)return null;const R=roadPaths.filter(r=>r&&r.loop&&r.raised);if(!R.length)return null;
-  for(let i=0;i<tries;i++){const r=R[Math.floor(rng()*R.length)],s=rng()*r.len,p=sampleRoad(r,s),d=Math.hypot(p.x-x,p.y-y);if(d>minD&&d<maxD&&(!filter||filter(r,p,s)))return{r,s,p};}
+  if(!XGRID.size)return null;const R=roadPaths.filter(r=>r&&r.raised&&(r.loop||r.link));if(!R.length)return null;
+  for(let i=0;i<tries;i++){const r=R[Math.floor(rng()*R.length)],e=r.loop?0:900,s=e+rng()*(r.len-2*e),p=sampleRoad(r,s),d=Math.hypot(p.x-x,p.y-y);if(d>minD&&d<maxD&&(!filter||filter(r,p,s)))return{r,s,p};}
   return null;
 }
 // The road somebody at (x,y,z) is on or nearest to: the raised one if they are up there, else a street. {ri, s, x, y}
@@ -2797,7 +2976,7 @@ function raisedBlocked(x,y,r,z){
     if(z<=h.z-16){if(h.solid&&z<h.z-7)return true;continue;}
     const edge=Math.abs(h.l)-h.r.half;if(edge<-r)continue;
     // past the edge: is there road there? (a car is as wide as r; look that far out)
-    const a=h.r.pts[Math.max(0,Math.min(h.r.pts.length-2,Math.floor(h.s/20)))],b=h.r.pts[Math.max(0,Math.min(h.r.pts.length-2,Math.floor(h.s/20)))+1],len=Math.hypot(b.x-a.x,b.y-a.y)||1,sg=Math.sign(h.l),d=Math.max(2,r+edge+1);
+    const a=h.r.pts[h.k],b=h.r.pts[h.k+1],len=Math.hypot(b.x-a.x,b.y-a.y)||1,sg=Math.sign(h.l),d=Math.max(2,r+edge+1);
     const ox=x-(b.y-a.y)/len*sg*Math.max(2,d-Math.max(0,edge)),oy=y+(b.x-a.x)/len*sg*Math.max(2,d-Math.max(0,edge));
     if(H.some(o=>o!==h&&Math.abs(o.z-h.z)<12&&Math.abs(o.l)<=o.r.half)&&raisedHits(ox,oy,0).some(o=>o.r!==h.r&&Math.abs(o.z-h.z)<12))continue;
     if(H.some(o=>o!==h&&Math.abs(o.z-h.z)<12&&Math.abs(o.l)<=o.r.half-r))continue;

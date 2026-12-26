@@ -35,4 +35,9 @@ Read before changing `packages/engine/src/world.js`, `interiors.js`, `physics.js
   - Which level: `playerGround(x,y,z)`. Where `h.solid` (less than 4.8 m under the bed) nothing passes beneath; elsewhere `physGround` gives the street, and whatever is on the deck uses its own `z`. `spawnVehicle` keeps a `z` it is given.
   - Props stand on the ground: `props.js` leaves out those more than 3 m above or below you.
   - One way: the route finder only goes onward on it, and a loop's end joins its start.
-  - `PM_SEED=g7 node --test packages/engine/tests/expressway.test.mjs` runs its tests in another city.
+  - `PM_SEED=g7 node --test packages/engine/tests/expressway.test.mjs` runs its tests in another city (`stack.test.mjs` too).
+- **The stack and the link** (v25.5, generator 50): `planStack` in world.js, before the street ramps, which keep out of its `span`. `stackRoads` works out the four roads as lines with heights, `layStack` lays them; a ring with no room for both a stack and ramps is searched for again, up to six times.
+  - `r.link` marks the link's two carriageways (each runs on as a left-turn flyover), `r.turn` the two right turns. All have `r.ramp`. Only the link has a `foot` in a street; a turn joins raised roads at both ends, so don't look for its street.
+  - `r.twin` is the other carriageway. A piece's `raised.beside` says whether it is alongside and level there (one barrier between them), which on the link changes along the way.
+  - Decks can lie over decks: never take the first of `raisedHits`; pick by height or by road.
+  - A place on the ring is tried for its bends and climbs first (`J.R`, `J.lead`), once; only then is a route searched for. Without that, planning took up to 40 s.
