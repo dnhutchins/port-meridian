@@ -2,14 +2,15 @@
 // lamps hang and where its streets run. Built from a loaded unit, either in the page (a town you
 // have been to) or in the far worker (a town on the horizon, generated in the background with the
 // same generator, so its skyline is the real one). Pure data: structured-clone safe.
-// world.js's hash3, copied (this file also runs in node's tests, without the package alias; far.test.mjs checks they agree)
-export function hash3(a,b,c){let h=(Math.imul(a|0,374761393)+Math.imul(b|0,668265263)+Math.imul(c|0,1442695041))|0;h=Math.imul(h^(h>>>13),1274126177);return((h^(h>>>16))>>>0)/4294967296;}
+import { hash3, dress } from './facades.js';
+export { hash3 };
 import { tonesOf } from './look.js';
 const LAMP_HEAD = 63.6;   // drawLamp: head at ground + 4 + 59.6, 12.5 out from the post
 
 // look: { windows, lamps } of the look being worn (look.js), for the town's glow
 export function farTownData(W, u, look) {
   const buildings = u.buildings.filter(b => b.kind !== 'pier').map(b => ({   // (viaduct piers: drawRail draws them far)
+    fac: dress(b, W),   // (v25.7) first: it settles the colour
     id: b.id, x: b.x, y: b.y, w: b.w, h: b.h, base: b.base, top: b.top, color: b.color, cols: b.cols || null,
     kind: b.kind, levels: b.levels, H: b.H, house: !!b.house, model: b.model || null, deck: !!b.deck, part: !!b.part,
     litRatio: b.litRatio ?? .3, fou: b.fou || 0, fov: b.fov || 0, ridgeX: b.ridgeX, wings: b.wings || null, smoke: b.smoke === false ? 0 : 1

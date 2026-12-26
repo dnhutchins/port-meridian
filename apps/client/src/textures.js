@@ -3,6 +3,7 @@
 //   colour multiplier (≈1.0 average, applied over the polygon's own colour),
 //   height (→ tangent-space normal map), gloss, and an optional cutout/emission mask.
 // The GPU renderer uploads colour + "material" (normal.xy, gloss, cavity AO) arrays.
+import { WALLS, neutral } from './facades.js';
 const SIZE = 256;
 
 function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
@@ -51,6 +52,7 @@ export const WALL = {
 // facade (game.js splits the wall there) and the far one (the far shader drops the windows above it, with the
 // same numbers). A floor is 29 units (2.9 m), 64 texels; a row spans [ROWS[style][0], ROWS[style][1]) texels.
 export const ROWS = Object.fromEntries(['brick', 'house', 'shed'].map(k => [k, [Math.min(...WALL[k].cut.map(r => r[2])), Math.max(...WALL[k].cut.map(r => r[3]))]]));
+ROWS.stucco = WALLS.stucco.frame.slice(2);   // (v25.7) the one new facade that stands on walls cut like that (facades.js)
 export const FLOOR = 29, LINE_GAP = 4;   // the split sits 4 texels (18 cm) under the row, in plain wall, so filtering never reaches the sill
 export function windowLine(H, style) {
   const R = ROWS[style]; if (!R || !(H > 0)) return null;
@@ -375,6 +377,68 @@ export function buildMaterials() {
     };
     T.facadeIndustrial = material(shed(false), { emit: true, bump: 1.2 });
     T.facadeIndustrialPlain = material(shed(true), { emit: true, bump: 1.2 });
+  }
+  // ---- (v25.7) eight more facades, their windows where facades.js says; in this order, one after another: the shader counts
+  // from the first -------------------------------------------------------------------------------------------------------
+  {
+    const dirt = F([4, 8, 16], 401), fine = F([64, 128], 402), broad = F([2, 4, 8], 403), refl = F([2, 4], 404);
+    const lift = (m, h, g = .06, t = 0) => [m * (1 + t), m, m * (1 - t), h, g, 0];
+    // the glass and what is behind it: sky higher up, a blind half down, a curtain, a net
+    const pane = (x, y, W, wi, fl, cx, cy, home) => {
+      const [x0, x1, y0, y1] = W.win, gy = (cy - y0) / (y1 - y0), cur = hash(wi, fl, 412), k = .23 + .2 * gy + .06 * (refl(x, y) - .5), lit = hash(x >> 6, fl, 11) < W.lit ? 1 : 0;
+      let c = [k * .8, k * .96, k * 1.24], g = .92;
+      if (cur < .26 && gy > .62) { c = [.76, .71, .6]; g = .25; } else if (home && cur > .84 && (cx - x0 < 5 || x1 - cx < 6)) c = [.6, .5, .43]; else if (cur > .6 && cur < .67) c = [.52, .54, .55];
+      if (cx <= x0 + 2 || cy >= y1 - 3) c = c.map(v => v * .7);   // the shadow of the wall's edge
+      return [...c, .1, g, lit];
+    };
+    const brickTone = (x, y) => { const n = .03 * (fine(x, y) - .5) + .07 * (dirt(x, y) - .5); return [.959 + n, .935 + n, .896 + n, .5, .05, 0]; };   // the shader draws the courses, as on the brick facade
+    // which of a bay's windows (or their surrounds) a texel is at: its column in the first one, or -1
+    const at = (W, R, cx, cy) => { if (cy < R[2] || cy >= R[3]) return -1; if (cx >= R[0] && cx < R[1]) return 0; return W.off && cx >= R[0] + W.off && cx < R[1] + W.off ? 1 : -1; };
+    const facade = (name, wall, trim, bars, home = false, plain = false) => {
+      const W = WALLS[name], N = neutral(name), own = o => { o[0] *= N[0]; o[1] *= N[1]; o[2] *= N[2]; return o; };   // glass, frames and stone keep their own colour on a coloured wall
+      return material((x, y) => {
+        const cx = x & 63, cy = y & 63, fl = y >> 6, k = plain ? -1 : at(W, W.frame, cx, cy); if (k < 0) return wall(x, y, cx, cy, fl);
+        const lx = cx - k * W.off, j = at(W, W.win, cx, cy), wi = (x >> 6) * 2 + k; if (j < 0) return own(trim(x, y, lx, cy, fl));
+        return own(bars(lx - W.win[0], cy - W.win[2], W.win[1] - W.win[0], W.win[3] - W.win[2], x, y) || pane(x, y, W, wi, fl, lx, cy, home));
+      }, { emit: true, bump: .9 });
+    };
+    // stone: courses of cut blocks, tall sashes in a dressed surround with a keystone
+    T.facadeStone = facade('stone', (x, y, cx, cy) => {
+      const row = y >> 3, bx = x + (row & 1) * 8, joint = (y & 7) === 0 || (bx & 15) === 0, m = .98 + .07 * (hash((bx >> 4) & 15, row, 421) - .5) + .08 * (dirt(x, y) - .5) + .04 * (fine(x, y) - .5);
+      return joint ? lift(m * .87, .35, .05, .01) : lift(m, .6, .07, .015);
+    }, (x, y, lx, cy) => {
+      const g = .05 * (dirt(x, y) - .5); if (cy < 16) return lift(1.2 + g, .95, .1, .01); if (cy >= 53) return lift(Math.abs(lx - 18.5) < 2.6 ? 1.24 : cy === 53 ? .9 : 1.12 + g, Math.abs(lx - 18.5) < 2.6 ? .98 : .85, .08, .01); return lift(1.1 + g, .8, .08, .01);
+    }, (u, v, w, h) => u < 1 || u >= w - 1 || v < 1 || v >= h - 1 || v === 18 || u === 8 && v > 18 ? lift(1.14, .5, .3) : null, true);
+    // stucco: smooth render, a little stained, one wide window in a moulded frame
+    const render = (x, y, cx, cy) => { const st = clamp((broad(x, y) - .55) * 1.6, 0, .5), dr = cx >= 20 && cx < 44 && cy < 13 ? .035 * (cy / 13) : 0; return lift(1 - .16 * st + .06 * (dirt(x, y) - .5) + .03 * (fine(x, y) - .5) - dr, .5 + .1 * fine(x, y), .05, .008); };
+    const stuccoTrim = (x, y, lx, cy) => cy < 17 ? lift(1.2, .95, .1) : cy >= 50 ? lift(cy === 50 ? .95 : 1.18, .92, .08) : lx < 18 + 1 || lx >= 45 ? lift(1.08, .7, .07) : lift(1.16, .82, .08);
+    const casement = (u, v, w, h) => u < 2 || u >= w - 2 || v < 1 || v >= h - 1 || Math.abs(u - w / 2 + .5) < 1 || v === 21 ? lift(1.2, .5, .3) : null;
+    T.facadeStucco = facade('stucco', render, stuccoTrim, casement, true);
+    // concrete frame: columns and floor slabs left bare, a dark panel and a wide window between them
+    T.facadeFrame = facade('frame', (x, y, cx, cy) => {
+      const slab = cy < 7 || cy >= 57, m = (slab ? 1.03 : .97) + .08 * (dirt(x, y) - .5) + .05 * (fine(x, y) - .5) - (hash(x >> 6, y >> 6, 431) < .3 && cy < 7 ? .06 : 0); return lift(slab && (cy === 6 || cy === 57) ? m * .9 : m, .85, .06, .008);
+    }, (x, y, lx, cy) => cy < 21 ? lift(.52 + .05 * (fine(x, y) - .5) - (((lx - 5) % 18) === 0 ? .1 : 0), .3, .25) : lift(.72, .4, .4),
+    (u, v, w, h) => u < 1 || u >= w - 1 || v < 1 || v >= h - 1 || Math.abs(u % 17 - 8.5) > 8 && u > 3 && u < w - 3 ? lift(.72, .35, .45) : null);
+    // ribbon windows: bands of glass from end to end between smooth panels
+    T.facadeRibbon = facade('ribbon', (x, y, cx, cy) => { const m = 1 + .06 * (dirt(x, y) - .5) + .02 * (fine(x, y) - .5); return (x & 31) === 0 || cy === 6 ? lift(m * .86, .4, .15) : lift(m, .6, .18); },
+      () => lift(.8, .75, .5), (u, v, w, h, x) => (x & 15) === 0 ? lift(.55, .4, .5) : v === 21 && (x >> 4) % 3 !== 0 ? lift(.6, .35, .5) : null);
+    // art deco: fluted piers all the way up, the windows and patterned spandrels set back between them
+    T.facadeDeco = facade('deco', (x, y, cx) => {
+      const d = cx >= 48 ? cx - 48 : cx + 16, m = 1.01 + .06 * (dirt(x, y) - .5) + .03 * (fine(x, y) - .5), flute = d === 9 || d === 10 || d === 15 || d === 16 || d === 21 || d === 22; return lift(flute ? m * .86 : m, flute ? .45 : .8, .1, .01);
+    }, (x, y, lx, cy) => {
+      if (lx < 18 || lx >= 46) return lift(.5, .5, .2); const v = cy >= 56 ? cy - 56 : cy + 8, z = Math.abs((lx - 18) % 14 - 7);   // the spandrel, 28 up across the floor line
+      if (v < 1 || v > 26) return lift(.8, .7, .3); const c = (v + 28 - z) % 9; return c < 3 ? lift(.78, .7, .3, .05) : lift(.42, .35, .25, .03);
+    }, (u, v, w, h) => u < 1 || u >= w - 1 || u === 9 || u === 18 || v % 12 === 0 ? lift(.5, .4, .45, .06) : null);
+    // loft: brick piers and big steel windows of many small panes
+    T.facadeLoft = facade('loft', brickTone, (x, y, lx, cy) => cy < 14 ? lift(1.12 + .05 * (dirt(x, y) - .5), .9, .08) : cy >= 56 ? lift(cy === 56 ? .6 : .96 + .05 * (dirt(x, y) - .5), .75, .1) : lift(.78, .5, .05, .03),
+      (u, v, w, h, x, y) => u < 1 || u >= w - 1 || v < 1 || v >= h - 1 || u % 13 === 0 || v % 10 === 0 ? lift(.42, .5, .3) : hash((x >> 6) * 4 + Math.floor(u / 13), (y >> 6) * 5 + Math.floor(v / 10), 441) < .07 ? lift(.6, .15, .5) : null);
+    // mid-century panel: a coloured panel under each pair of windows, in a bright metal grid
+    T.facadePanel = facade('panel', (x, y, cx, cy) => { const e = (cx & 31) < 1 || (cx & 31) > 30 || cy < 1 || cy > 24, m = 1 + .05 * (dirt(x, y) - .5) + .05 * (hash(x >> 5, y >> 6, 451) - .5); return e ? lift(m * .8, .3, .3) : lift(m, .5, .4); },
+      () => lift(1.45, .85, .5), (u, v, w, h) => u === 29 || u === 30 ? lift(1.45, .85, .5) : v === 9 && u < 29 ? lift(1.1, .15, .3) : null);
+    // shopfront row: brick, pairs of tall windows under shallow arches with a stone hood
+    T.facadeRow = facade('row', brickTone, (x, y, lx, cy) => cy < 13 ? lift(1.18, .95, .1) : cy >= 55 ? (lift(Math.abs(lx - 17.5) < 2 ? 1.28 : 1.15, .95, .1)) : lift(.86, .55, .05, .03),
+      (u, v, w, h) => { const d = Math.abs(u - 8.5) / 9, top = h - 9 * (1 - Math.sqrt(1 - d * d)); if (v >= top) return lift(1.12, .85, .1); return u < 1 || u >= w - 1 || v < 1 || v >= top - 1.5 || v === 20 || v === 21 || u === 8 ? lift(1.12, .5, .3) : null; }, true);
+    T.facadeStuccoPlain = facade('stucco', (x, y, cx, cy) => render(x, y, 0, cy), stuccoTrim, casement, true, true);
   }
   // Shopfront (v17.8): one tile is 4.8 m of frontage by 2.4 m: a polished stall riser, two big
   // display panes on slim mullions with the shop's goods behind, a transom bar and clerestory.
