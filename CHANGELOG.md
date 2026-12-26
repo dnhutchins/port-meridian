@@ -1,5 +1,20 @@
 # Changelog
 
+## v25.5 — The Stack
+
+- **The expressway has a stacked junction** (`docs/CITY-DESIGN.md`): a second raised road leaves the ring there, and all four ways between the two are free, without a stop. The two right turns stay outside the ring; the two left turns climb beside it and fly over, one above the other. Street, ring, first flyover, second flyover.
+- **The link** runs from the stack out to the edge of the city, 710 to 1,070 m long, two lanes each way. It winds round parks and squares like the ring, and comes down on an avenue beside a highway. In four of the six cities checked that is beside the highway that meets the interstate, 330 to 590 m short of the interchange. In the other two it lands by another highway. It doesn't join the interstate itself.
+- Lamps on the link and the flyovers, columns clear of the streets and of the decks below, traffic, police, both maps and the route line, as on the ring.
+- **Generator 50:** the streets stay. The ring is where it was in all six cities checked, with four to seven street ramps now (some made room for the stack). In the big cities nearly every building stands somewhere else again: in the two counted, 6 and 7% are where they were.
+- **Checked:**
+  - On six cities, in the sim: all four ways through the stack and the link both ways driven without touching a wall, at least 5.7 m between any two decks, no column in a street or through a deck, and routes that use it. The ring's own tests pass on all six too (a lap each way, every ramp, traffic on its own level).
+  - Chases, on one city: somebody stopped on the ring or on the link is arrested by officers who came up, and somebody driving on is followed.
+  - In the page: from the air, on the flyovers, underneath and at the landing, on two cities by day and one by night, and the big map.
+  - The whole story played through in the sim to its end, by the same steps as before.
+  - Lint, the build and the quick check pass (540 tests: 523 pass, 17 long ones skipped). The browser smoke test passes, on this machine's graphics chip and drawn in software (which took seven and a half minutes here).
+  - Frame time on an Intel HD 4600 against v25.4, three views of the stack by day and night: one to two ms more, and four from the air at night (the mean of two runs, which themselves differ by up to 6).
+- **Not checked:** driving it by hand, all the camera shots against v25.4's, frame rate on a fast graphics card, aircraft flying under it or landing on it, a real phone or gamepad, and the Docker images. The 17 long tests were left to GitHub.
+
 ## v25.4 — Expressway
 
 - **Every big city has an expressway** (`docs/CITY-DESIGN.md`): a raised road all the way round downtown, 3.3 to 4.1 km long. It isn't a circle. The route is searched for, so it bends round parks, squares, the station and the airport, and wanders where nothing is in the way.

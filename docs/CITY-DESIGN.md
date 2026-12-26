@@ -1,6 +1,6 @@
 # The city, next level: joins, layers, buildings
 
-Status: **agreed 2026-12-25. v25.0, v25.1, v25.2 and v25.4 are built.** (v25.3 went to the aircraft's cockpits, so the later ones moved up a number.)
+Status: **agreed 2026-12-25. v25.0, v25.1, v25.2, v25.4 and v25.5 are built.** (v25.3 went to the aircraft's cockpits, so the later ones moved up a number.)
 
 ## What the owner asked for
 
@@ -51,12 +51,16 @@ Status: **agreed 2026-12-25. v25.0, v25.1, v25.2 and v25.4 are built.** (v25.3 w
 - Metro cities get a raised expressway round the downtown, joined to the city's roads by ramps, with one stacked junction where ramps cross at three levels.
 - The biggest of these, and the one most likely to be split in two.
 
-### v25.5, Shapes
+### v25.5, The stack
+
+- The stacked junction on the expressway, with a raised link out toward the interstate.
+
+### v25.6, Shapes
 
 - Buildings of more than one box: L and U plans, courtyards, a tower on a base, stepped tops, corner cuts, wings of different heights. Solid as drawn, with doors and insides as now.
 - Roof gear, fire escapes, balconies, canopies and loading docks by kind.
 
-### v25.6, Facades
+### v25.7, Facades
 
 - From four facades to about twelve: stone, stucco, concrete frame, ribbon windows, art deco, loft with big panes, mid-century panel, shopfront row, and others. No real building is copied.
 - Each district leans to its own few, so parts of town look different.
@@ -84,7 +88,7 @@ Status: **agreed 2026-12-25. v25.0, v25.1, v25.2 and v25.4 are built.** (v25.3 w
 - **Cost:** a big city takes about 8% longer to build, in the same small steps.
 - **Sharp junctions** (3 to 11 a city) are as they were.
 - **Buildings move:** the airport's new road changes one early choice, and most buildings after it are placed anew. Streets stay, but for about a dozen a city.
-- **Left for v25.5:** 2 to 5% of doors face another building's wall a metre or so away, as before.
+- **Left for the building shapes (v25.6):** 2 to 5% of doors face another building's wall a metre or so away, as before.
 
 ## v25.1, Over: how it is to be built
 
@@ -147,3 +151,22 @@ Status: **agreed 2026-12-25,** as two releases, and with a ring that meanders (o
   - In a big city most buildings moved, not only those in the strip: lots are filled in turn from one row of random numbers.
   - Lamps stand on the barrier. There are no exit signs yet.
 - **Checked by:** a lap each way and every ramp driven in the sim on several cities, traffic on it and under it, a chase, the story played through, and pictures from the street, the deck and the air, by day and night, with the frame time before and after.
+
+## v25.5, The stack: how it is to be built
+
+Measured first: the interstate runs 130 to 215 m outside three of the four starting cities looked at, about 1 km from the ring, and one of the city's own highways meets it there at an interchange. In the fourth it is 3 km further out.
+
+- **The link** is a raised road like the ring: two carriageways, two lanes each. It leaves the ring at the stack, winds out through the suburbs by the ring's own rules (round parks and squares, not along above a street), and comes down on an avenue beside the highway that has the interchange. The interstate itself is not touched: it belongs to another part of the world, which loads on its own.
+- **Where no interstate is near,** the link goes to a highway that leaves the city.
+- **The stack:** all four ways between the ring and the link, without a stop. The two right turns stay outside the ring. The two left turns leave or join on the ring's inner side and fly over it, one over the other: street, ring, first flyover, second flyover.
+- **Room it needs:** the flyovers climb beside the ring for about 200 m each way, so no street ramp stands there on the inner side.
+- **Order of choice:** ring, then stack and link, then the street ramps round them. If a ring has no place for a stack another ring is tried; a city where none has keeps its plain ring.
+- **Checked by:** every way through the stack and both ways along the link driven in the sim on several cities, the clear height wherever two roads cross, traffic, routes, a chase, the story, and pictures.
+
+### As built: v25.5
+
+- **In all six cities checked.** The link is 710 to 1,070 m long and the top flyover 19 to 21 m up. In four it lands 330 to 590 m short of the interstate's interchange; in misty-comet-81 no interstate is near, and in a1 no landing by the right highway left room for the ramps.
+- Planning takes 0.1 to 2 s when a city is built.
+- The highway with the interchange comes first; if no landing beside it can be reached, another highway is used, even one that only leads to the next part of the city.
+- Lamps have one arm on the flyovers and two on the link. The two right turns have none.
+- **Not done:** exit signs, and slip roads straight onto the interstate.

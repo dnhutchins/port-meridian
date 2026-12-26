@@ -34,9 +34,9 @@ function renderMapTile(tx, ty) {
   for (const r of roads) if (!r.raised) { g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.strokeStyle = r.kind === 'highway' || r.ist ? '#4a4f52' : '#3f474a'; g.lineWidth = r.width; g.stroke(); }
   for (const r of roads) if (!r.raised) { g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.strokeStyle = r.ist || r.ramp ? 'rgba(90,150,230,.75)' : r.kind === 'highway' ? 'rgba(240,200,110,.55)' : 'rgba(225,221,196,.35)'; g.lineWidth = r.ist ? 16 : r.kind === 'highway' ? 9 : 5; g.stroke(); }
   // (v25.4) the expressway and its ramps, over everything
-  const up = roads.filter(r => r.raised).sort((a, b) => (b.ramp ? 1 : 0) - (a.ramp ? 1 : 0)), path = r => { g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); };
+  const up = roads.filter(r => r.raised).sort((a, b) => (b.ramp && !b.link ? 1 : 0) - (a.ramp && !a.link ? 1 : 0)), path = r => { g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); };
   for (const [w, col] of [[12, '#c9cbbf'], [0, '#3f474a']]) for (const r of up) { path(r); g.lineWidth = r.width + w; g.strokeStyle = col; g.stroke(); }
-  for (const r of up) { path(r); g.lineWidth = r.ramp ? 9 : 16; g.strokeStyle = 'rgba(90,150,230,.85)'; g.stroke(); }
+  for (const r of up) { path(r); g.lineWidth = r.ramp && !r.link ? 9 : 16; g.strokeStyle = 'rgba(90,150,230,.85)'; g.stroke(); }
   // (v25.1) a road over another: its deck drawn again over the street below, with its two parapets
   for (const r of roads) for (const F of r.overs || []) {
     const P = F.pts.filter((q, i) => Math.abs(i * F.step + F.s0 - F.sc) < F.flat + 60), line = (l, w, col) => { g.beginPath(); P.forEach((q, i) => { const x = q.x - q.ty * l, y = q.y + q.tx * l; i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.lineWidth = w; g.strokeStyle = col; g.stroke(); };
@@ -170,8 +170,8 @@ function drawBigMap() {
     if (s < .1) { g.strokeStyle = '#4f8fd9'; g.lineWidth = wide(2 * W.IST.half, 3); bmStroke(g, H.pts, 4); }
     else for (const side of [1, -1]) { g.strokeStyle = '#4f8fd9'; g.lineWidth = wide(W.IST.cw, 2); bmStroke(g, W.istCarriage(H, side), 4); }
   }
-  for (const r of roadPaths) if (r && r.raised) { g.strokeStyle = '#13202c'; g.lineWidth = wide(r.width + 30, r.ramp ? 2 : 4); bmStroke(g, r.pts, 3); }   // (v25.4) a city's expressway, once it is built
-  for (const r of roadPaths) if (r && r.raised) { g.strokeStyle = r.ramp ? '#6fa3e6' : '#4f8fd9'; g.lineWidth = wide(r.width - 20, r.ramp ? 1 : 2.4); bmStroke(g, r.pts, 3); }
+  for (const r of roadPaths) if (r && r.raised) { g.strokeStyle = '#13202c'; g.lineWidth = wide(r.width + 30, r.ramp && !r.link ? 2 : 4); bmStroke(g, r.pts, 3); }   // (v25.4) a city's expressway, once it is built
+  for (const r of roadPaths) if (r && r.raised) { g.strokeStyle = r.ramp && !r.link ? '#6fa3e6' : '#4f8fd9'; g.lineWidth = wide(r.width - 20, r.ramp && !r.link ? 1 : 2.4); bmStroke(g, r.pts, 3); }
   // closer in, where the world is built: the radar's tiles over the plan (they're opaque, and show the real roads, lots and fields)
   if (s >= .12) {
     let made = 0;

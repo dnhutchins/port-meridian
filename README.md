@@ -1,10 +1,10 @@
-# Port Meridian v25.4
+# Port Meridian v25.5
 
 A procedurally generated open world in the browser with a cyberpunk blackout story: the grid is down, and you bring the power back plant by plant. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world. It is a solo game: your browser tab runs the whole world, and there is no game server.
 
-**v25.4 — Expressway.** Every big city has a raised expressway that winds round its downtown, on columns over the streets, with ramps down to them, traffic of its own and lamps at night.
+**v25.5 — The Stack.** The expressway round each big city has a stacked junction, with flyovers one above the other, and a raised link from it out to the edge of town, toward the interstate.
 
-Earlier releases, from v25.2 back, are in [`CHANGELOG.md`](CHANGELOG.md).
+Earlier releases, from v25.4 back, are in [`CHANGELOG.md`](CHANGELOG.md).
 
 ```bash
 # in a fresh folder with this package extracted
@@ -157,7 +157,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_CLIENT_IMAGE` | `port-meridian-client:v25.4` | Local image tag |
+| `PM_CLIENT_IMAGE` | `port-meridian-client:v25.5` | Local image tag |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | The container is `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` | `8080` | The client's port (host mode listens on it directly) |
@@ -188,6 +188,7 @@ An `.env.docker` from an older release still works: the old server's settings (`
 - **From 20.1 to 20.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `42` (a new aircraft, and vehicle speeds in snapshots are now whole units/s): client and server must both be 20.2. Nothing to clear.
 - **From 20.2 to 20.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only (smooth camera in flight); protocol still `42`. Nothing to clear.
 - **From 21.34 to 21.35:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged.
+- **From 25.4 to 25.5:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before. Generator `50`: the streets stay, but in the big cities many buildings stand somewhere else.
 - **From 25.3 to 25.4:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before. Generator `49`: the streets stay, but in the big cities most buildings stand somewhere else.
 - **From 25.2 to 25.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before, and this release doesn't change the world.
 - **From 25.1 to 25.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before. Generator `48`: the streets and about 95% of the buildings stay.
