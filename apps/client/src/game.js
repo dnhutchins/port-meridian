@@ -34,6 +34,7 @@ import { pedPose, heroPose, VS, WS, BONES, SLOTS, restJoints, boneJoints, boneMa
 import { buildLights, LL_MAX, LG_N } from './local-lights.js';
 import { lightToneOf } from './far-data.js';
 import { farTownData } from './far-data.js';
+import { dress, WALLS, WALL_NAMES, STYLE_NO, NEW } from './facades.js';
 import { lookOf, dressPage } from './look.js';
 import { packFarItems, countAtLeast } from './far-instances.js';
 import { TREE_SHAPES, TREE_SHADOW_PTS, TREE_SHADOW_RGBA, packTrees } from './tree-instances.js';
@@ -596,16 +597,16 @@ const gtex=t=>highQuality?t:null;   // ground textures can be switched off with 
 // keep working. Optional cutout alpha (foliage) and emission (lit windows).
 // High-resolution procedural materials (colour, bump, gloss, cavity) — see textures.js.
 const T=buildMaterials();
-const FACADE={block:T.facadeBrick,tower:T.facadeTower,warehouse:T.facadeIndustrial,garage:T.facadeIndustrial};
-// a house in painted siding (terraces stay brick)
-const facadeOf=b=>b.house&&!b.terrace?T.facadeHouse:FACADE[b.kind]||T.facadeBrick;
+// (v25.7) which one a building wears is facades.js's to say (dress), by its place; a car park's walls, where it has any, are brick
+const FACADE={brick:T.facadeBrick,deck:T.facadeBrick,tower:T.facadeTower,shed:T.facadeIndustrial,house:T.facadeHouse,stone:T.facadeStone,stucco:T.facadeStucco,frame:T.facadeFrame,ribbon:T.facadeRibbon,deco:T.facadeDeco,loft:T.facadeLoft,panel:T.facadePanel,row:T.facadeRow};
+const facadeOf=b=>FACADE[b.fac||dress(b,W)];
 // (v21.24) The height where a wall goes plain (windowLine in textures.js), as a z, or null; and the plain layer
-const FACADE_STYLE=t=>t===T.facadeBrick?'brick':t===T.facadeHouse?'house':t===T.facadeIndustrial?'shed':null;
-const plainOf=t=>t===T.facadeBrick?T.facadeBrickPlain:t===T.facadeHouse?T.facadeHousePlain:t===T.facadeIndustrial?T.facadeIndustrialPlain:null;
+const FACADE_STYLE=t=>t===T.facadeBrick?'brick':t===T.facadeHouse?'house':t===T.facadeIndustrial?'shed':t===T.facadeStucco?'stucco':null;
+const plainOf=t=>t===T.facadeBrick?T.facadeBrickPlain:t===T.facadeHouse?T.facadeHousePlain:t===T.facadeIndustrial?T.facadeIndustrialPlain:t===T.facadeStucco?T.facadeStuccoPlain:null;
 function plainZ(base,top,style){const h=windowLine(top-base,style);return h===null?null:base+h;}
 // far facade "textures": drawn procedurally on the GPU (mode 4) in the style of 1 brick, 2 tower, 3 shed, 4 car park, 5 house siding
-const FAR_TEX=[0,1,2,3,4,5].map(sty=>({proc:true,glIndex:0,sty}));
-const FAR_STYLE=[null,'brick',null,'shed',null,'house'];   // (v21.24) far style → windowLine's
+const FAR_TEX=Array.from({length:NEW+WALL_NAMES.length},(_,i)=>i).map(sty=>({proc:true,glIndex:0,sty}));
+const FAR_STYLE=[null,'brick',null,'shed',null,'house'];FAR_STYLE[STYLE_NO.stucco]='stucco';   // (v21.24) far style → windowLine's
 // ---- city lights --------------------------------------------------------------------------
 // Every building has its own tone of light (the shader's TONES palette): incandescent, warm or
 // soft white, neutral, cool white, daylight LED, office fluorescent, bluish. Each area of a town
@@ -1377,13 +1378,13 @@ function farItemsOf(b){
 }
 function farItemOf(b){
   if(b._far)return b._far;
-  const sty=b.deck?4:b.kind==='tower'?2:(b.kind==='warehouse'||b.kind==='garage')?3:b.house&&!b.terrace?5:1,fh=sty===2?38:29,cx=b.x+b.w/2,cy=b.y+b.h/2;
+  const sty=STYLE_NO[b.fac||dress(b,W)],fh=b.kind==='tower'?38:29,cx=b.x+b.w/2,cy=b.y+b.h/2;
   const pitch=b.house?Math.min(b.w,b.h)*(.32+hash3(b.id,3,71)*.12):0,base=b.cols?b.cols[0]:b.color;
   const roof=b.house?ROOF_COLS[Math.floor(hash3(b.id,2,71)*ROOF_COLS.length)]:shade(b.cols?b.cols[b.cols.length-1]:b.color,.82);
   const quiet=b.model==='church'||b.model==='steeple'||b.model==='tank'||b.model==='silo'||INDUSTRY_MODELS.has(b.model)||!!cart.models?.[b.model];
   return b._far={x:b.x,y:b.y,w:b.w,h:b.h,base:b.base,top:b.top,cx,cy,rad:Math.hypot(b.w,b.h)/2,col:rgbaColor(base),roof:rgbaColor(roof),sty,
     fsv:64/(4*fh),em:quiet?.12:clamp((b.litRatio??.3)*2,0,1),fou:b.fou||0,fov:b.fov||0,pitch,ridgeX:b.ridgeX??(b.w>=b.h),
-    m:Math.max(b.top-b.base+pitch*.5,Math.sqrt(b.w*b.h)*.5),prism:b.model==='tank'||b.model==='silo'||FAR_ROUND.has(b.model),tower:b.kind==='tower',part:!!b.part,house:!!b.house,id:b.id,tone:lightToneOf(b)};
+    m:Math.max(b.top-b.base+pitch*.5,Math.sqrt(b.w*b.h)*.5),prism:b.model==='tank'||b.model==='silo'||FAR_ROUND.has(b.model),tower:b.kind==='tower',tall:b.kind==='tower',part:!!b.part,house:!!b.house,id:b.id,tone:lightToneOf(b)};
 }
 const FW_Q=[{x:0,y:0,z:0,u:0,v:0},{x:0,y:0,z:0,u:0,v:0},{x:0,y:0,z:0,u:0,v:0},{x:0,y:0,z:0,u:0,v:0}];
 const fwSet=(o,x,y,z,u,v)=>{o.x=x;o.y=y;o.z=z;o.u=u;o.v=v;};
@@ -2143,6 +2144,7 @@ const ROOF_COLS=['#8a4a3a','#7b4536','#5f4c44','#4a4f55','#5b6670','#6e5a4a','#7
 // Per-building presentation choices, derived from the building id (same city, same look).
 function buildingStyle(b){
   if(b.style)return b.style;
+  dress(b,W);
   const cx=b.x+b.w/2,cy=b.y+b.h/2,d=W.districtFor(cx,cy),hh=k=>hash3(b.id,k,71);
   const pitched=W.isPitched(b,d);   // (v20.0: the shared rule, so the doors you can use are where they're drawn)
   return b.style={pitched,roofCol:ROOF_COLS[Math.floor(hh(2)*ROOF_COLS.length)],ridgeH:Math.min(b.w,b.h)*(.32+hh(3)*.12),crown:hh(4),shops:W.shopSides(b,pitched,d)};
@@ -2168,10 +2170,11 @@ const DEEP={
   shed:{floors:3,open:[[6,58]],y:[40,55],depth:1.5,sill:null},
   tower:{floors:2,fins:[0,2,1.2],span:[0,17,.6]},
 };
-const deepStyleOf=ftex=>ftex===T.facadeBrick?DEEP.brick:ftex===T.facadeHouse?DEEP.house:ftex===T.facadeIndustrial?DEEP.shed:ftex===T.facadeTower?DEEP.tower:null;
+for(const k of WALL_NAMES){const w=WALLS[k],[x0,x1,y0,y1]=w.win;DEEP[k]={floors:3,open:w.deep.tall||w.off===0?[[w.deep.tall?w.frame[0]:x0,w.deep.tall?w.frame[1]:x1]]:[[x0,x1],[x0+w.off,x1+w.off]],y:[y0,y1],...w.deep};}   // (v25.7)
+const deepStyleOf=b=>DEEP[b.fac];
 // draws the wall from zf up to the top of the deep floors; returns where the plain wall resumes
 function deepWall(b,D,c,P0,ux,uy,nx,ny,u0,u1,Lf,floorH,zf,z1,col,mul,ftex,fsu,fsv,emitMul){
-  const base=b.base,f0=Math.ceil((zf-base)/floorH-1e-6),f1=Math.min(D.floors,Math.floor((z1-base)/floorH+1e-6));
+  const base=b.base,f0=Math.ceil((zf-base)/floorH-1e-6),f1=Math.min(b.kind==='tower'?2:D.floors,Math.floor((z1-base)/floorH+1e-6));
   if(f1<=f0)return zf;
   const rec=camFree&&recTag,tag0=recTag;
   if(!rec&&Math.hypot(b.x+b.w/2-c.x,b.y+b.h/2-c.y)>=DEEP_R)return zf;
@@ -2185,8 +2188,8 @@ function deepWall(b,D,c,P0,ux,uy,nx,ny,u0,u1,Lf,floorH,zf,z1,col,mul,ftex,fsu,fs
   toneLevel=lightToneOf(b);
   if(rec){recTag=(tag0&~3)|OBJ_FAR|OBJ_DEEP;quad(at(u0,zf),at(u1,zf),at(u1,zTop),at(u0,zTop),mul);recTag=(tag0&~3)|OBJ_NEAR|OBJ_DEEP;}   // the flat wall, for farther off
   if(zs>zf+.01)quad(at(u0,zf),at(u1,zf),at(u1,zs),at(u0,zs),mul);   // a part floor under the first deep one (over a shopfront)
-  for(let f=f0;f<f1;f++){
-    const z0=Vz(f,0),z9=Vz(f+1,0);
+  for(let f=f0;f<f1;f+=D.tall?f1-f0:1){
+    const z0=Vz(f,0),z9=D.tall?zTop:Vz(f+1,0);
     if(D.fins){   // a tower: the curtain wall flush, a spandrel ledge and mullion fins standing out from it
       quad(at(u0,z0),at(u1,z0),at(u1,z9),at(u0,z9),mul);
       const[sa,sb,so]=D.span,za=Vz(f,sa),zb=Vz(f,sb);
@@ -2204,8 +2207,8 @@ function deepWall(b,D,c,P0,ux,uy,nx,ny,u0,u1,Lf,floorH,zf,z1,col,mul,ftex,fsu,fs
       continue;
     }
     // the openings on this floor, in u along the wall (one too near the wall's end stays painted)
-    const za=Vz(f,D.y[0]),zb=Vz(f,D.y[1]),O=[];
-    for(let j=0;j<nb;j++)for(const[a,e]of D.open){const ua=U(j*64+a),ue=U(j*64+e);if(ua>u0+.3&&ue<u1-.3)O.push([ua,ue]);}
+    const za=D.tall?Vz(f0,5):Vz(f,D.y[0]),zb=D.tall?Vz(f1-1,59):Vz(f,D.y[1]),O=[];   // (v25.7) tall: one recess up all of them, its windows and spandrels painted on its back
+    if(D.band)O.push([Math.max(u0,0)+2,Math.min(u1,Lf)-2]);else for(let j=0;j<nb;j++)for(const[a,e]of D.open){const ua=U(j*64+a),ue=U(j*64+e);if(ua>u0+.3&&ue<u1-.3)O.push([ua,ue]);}
     quad(at(u0,z0),at(u1,z0),at(u1,za),at(u0,za),mul);   // the strip under the openings
     quad(at(u0,zb),at(u1,zb),at(u1,z9),at(u0,z9),mul);   // and over them
     let u=u0;for(const[ua,ue]of O){if(ua>u+.01)quad(at(u,za),at(ua,za),at(ua,zb),at(u,zb),mul);u=ue;}
@@ -2233,6 +2236,8 @@ function deepWall(b,D,c,P0,ux,uy,nx,ny,u0,u1,Lf,floorH,zf,z1,col,mul,ftex,fsu,fs
   toneLevel=0;if(rec)recTag=tag0;
   return zTop;
 }
+// a ledge at each floor: brick, and what facades.js says so of
+const coursed=b=>WALLS[b.fac]?WALLS[b.fac].course:b.fac==='brick'||b.fac==='deck';
 // One chamfered corner: (cx,cy) where two walls would meet, (sx,sy) which way it points, k how much of each wall it takes.
 function facadeCorner(b,c,cx,cy,sx,sy,g,k,z0,z1,lowest,plinth){
   const{base}=b,col=rgbaColor(b.color),stone=b.house?'#a19d94':shade(b.color,.7),qcol=rgbaColor(shade(b.color,.95));
@@ -2243,7 +2248,7 @@ function facadeCorner(b,c,cx,cy,sx,sy,g,k,z0,z1,lowest,plinth){
   worldPolyT([{...A,z:z0,u:0,v:z0},{...B,z:z0,u:k*1.41,v:z0},{...B,z:z1,u:k*1.41,v:z1},{...A,z:z1,u:0,v:z1}],qcol,mul,T.concrete,0,64/60,64/60);
   if(plinth){const o=.7,PA=zz=>({x:A.x+sx*o,y:A.y+sy*o*.41,z:zz}),PB=zz=>({x:B.x+sx*o*.41,y:B.y+sy*o,z:zz});
     worldPolyT([PA(base-.5),PB(base-.5),PB(base+4.5),PA(base+4.5)],stone,shadeK(mul,.95),T.concrete,0,64/40,64/40);}
-  if((lowest||b.wings)&&b.kind==='block'&&!b.house)for(let fl=1;fl<b.levels;fl++){   // the string courses, round the corner
+  if((lowest||b.wings)&&b.kind==='block'&&!b.house&&coursed(b))for(let fl=1;fl<b.levels;fl++){   // the string courses, round the corner
     // the walls' courses stand 1.1 out; the corner piece joins them where their outer lines meet its own
     const z=base+fl*29-.6;if(b.wings&&(z<z0||z>z1-6))continue;const PA=zz=>({x:A.x+sx*1.1,y:A.y+sy*.456,z:zz}),PB=zz=>({x:B.x+sx*.456,y:B.y+sy*1.1,z:zz});
     fp([PA(z),PB(z),PB(z+1.8),PA(z+1.8)],b.cornice,shadeK(mul,1.06),.4);
@@ -2257,7 +2262,7 @@ function facadeWall(b,c,night,near,{x0,y0,x1,y1,nx,ny,u0,u1,Lf,ga,gb,z0,z1,lowes
   const mul=shadeN(nx,ny,0),zf=shop?Math.max(z0,base+29):z0;
   if(lowest&&base-Math.min(ga,gb)>.4)worldPolyT([{x:x0,y:y0,z:ga,u:u0,v:ga},{x:x1,y:y1,z:gb,u:u1,v:gb},{x:x1,y:y1,z:base,u:u1,v:base},{x:x0,y:y0,z:base,u:u0,v:base}],col,shadeK(mul,.72),T.concrete,0,64/60,64/60);
   // (v21.14) near, the lowest floors have real windows (deepWall); the plain wall resumes above them
-  const DS=near&&lowest&&deepOn?deepStyleOf(ftex):null,wl0=Math.hypot(x1-x0,y1-y0)||1;
+  const DS=near&&lowest&&deepOn?deepStyleOf(b):null,wl0=Math.hypot(x1-x0,y1-y0)||1;
   const zw=DS?deepWall(b,DS,c,{x:x0,y:y0},(x1-x0)/wl0,(y1-y0)/wl0,nx,ny,u0,u1,Lf,floorH,zf,z1,col,mul,ftex,fsu,fsv,emitMul):zf;
   if(z1>zw+.01){toneLevel=lightToneOf(b);
     // (v21.24) above a row of windows the building's top cuts, plain wall (the same texture without its windows)
@@ -2266,7 +2271,7 @@ function facadeWall(b,c,night,near,{x0,y0,x1,y1,nx,ny,u0,u1,Lf,ga,gb,z0,z1,lowes
     wq(zw,zc,ftex);if(zc<z1)wq(zc,z1,plainOf(ftex));toneLevel=0;}
   if(!lowest&&!b.wings)return;
   const wl=Math.hypot(x1-x0,y1-y0)||1,ux=(x1-x0)/wl,uy=(y1-y0)/wl;
-  if(near&&b.kind==='block'&&!b.house){
+  if(near&&b.kind==='block'&&!b.house&&coursed(b)){
     // projecting string courses between floors break up the flat box silhouette
     const ee=k?.46:1.1,ex=ux*ee,ey=uy*ee,ox=nx*1.1,oy=ny*1.1;   // (chamfered: meet the corner piece's course)
     for(let fl=shop?2:1;fl<b.levels;fl++){
@@ -2407,7 +2412,7 @@ function roofUnder(b,x,y,r){const z=W.wingOver(b,x,y);if(!z)return null;for(cons
 // of it lower than a person's head but the loading doors, which are flat to the wall. Worked out once a building.
 function gearOf(b,st){
   if(b._gear)return b._gear;
-  const h=k=>hash3(b.id,k,8311),G={walls:[],roofs:[]},use=W.interiorKindOf(b),brick=facadeOf(b)===T.facadeBrick,E=W.entranceOf(b),{walls}=wallsOf(b),fh=29;
+  const h=k=>hash3(b.id,k,8311),G={walls:[],roofs:[]},use=W.interiorKindOf(b),brick=!!facadeOf(b)&&b.fac!=='house'&&b.fac!=='shed',E=W.entranceOf(b),{walls}=wallsOf(b),fh=29;
   const clear=(w,a,o)=>{const ux=(w.x1-w.x0)/w.len,uy=(w.y1-w.y0)/w.len;return !W.hitBuilding(w.x0+ux*a+w.nx*o,w.y0+uy*a+w.ny*o,2,2);},door=w=>{const ux=(w.x1-w.x0)/w.len,uy=(w.y1-w.y0)/w.len,a=(E.x-w.x0)*ux+(E.y-w.y0)*uy;return w.si===E.si&&Math.abs((E.x-w.x0)*w.nx+(E.y-w.y0)*w.ny)<2?a:null;};
   const plain=walls.filter(w=>w.ground&&w.len>=60&&!(st.shops&&w.edge&&st.shops[w.si]));
   if(b.kind==='block'&&brick&&!st.pitched&&!b.house&&b.levels>=2&&!b.bank&&!b.mall&&!b.hall&&!b.store){
@@ -6274,7 +6279,7 @@ function setupRenderer() {
     document.body.innerHTML = '<div style="position:fixed;inset:0;display:grid;place-items:center;background:#0a111a;color:#dff1f5;font:14px/1.6 system-ui,sans-serif;text-align:center;padding:24px"><div><b style="letter-spacing:.2em">GRID OFFLINE // WEBGL2 REQUIRED</b><br><br>Port Meridian needs a browser with WebGL2 and hardware acceleration enabled.<br>Try a current Chrome, Edge, Firefox or Safari.</div></div>';
     throw new Error('WebGL2 is required');
   }
-  GLR.setFacadeLayers(T.facadeBrick.glIndex, T.facadeTower.glIndex, T.facadeIndustrial.glIndex, T.facadeHouse.glIndex, [T.facadeBrickPlain.glIndex, T.facadeIndustrialPlain.glIndex, T.facadeHousePlain.glIndex]);
+  GLR.setFacadeLayers(T.facadeBrick.glIndex, T.facadeTower.glIndex, T.facadeIndustrial.glIndex, T.facadeHouse.glIndex, [T.facadeBrickPlain.glIndex, T.facadeIndustrialPlain.glIndex, T.facadeHousePlain.glIndex], T.facadeStone.glIndex);
   GLR.setWallLayers(T.dStone.glIndex, T.dWood.glIndex, T.dMetal.glIndex);   // (v21.23) grain on near walls
   GLR.setGroundLayers(T.grass.glIndex, T.gravel.glIndex, [T.grass, T.gravel, T.rock, T.asphalt, T.concrete, T.slabs, T.tiles].reduce((m, t) => m | (1 << t.glIndex), 0),
     [[T.asphalt, T.dAsphalt], [T.concrete, T.dStone], [T.slabs, T.dStone], [T.tiles, T.dStone], [T.rock, T.dStone], [T.grass, T.dGrass], [T.gravel, T.dStone]].map(([l, d]) => [l.glIndex, d.glIndex]));   // (v21.13) near detail
@@ -7267,6 +7272,7 @@ window.__pm = { meshCheck: bldMeshCheck, meshAudit: bldMeshAudit, meshRewire: ()
   // v21.22, which draw a triangle with hidden corners as a sheet (since v21.22 such a triangle is dropped)
   get sunShadows() { return sunShadowsOn; }, set sunShadows(v) { sunShadowsOn = !!v; }, get shadowMap() { return GLR ? GLR.shadowDebug : 0; }, set shadowMap(v) { if (GLR) GLR.shadowDebug = v; }, get shadowInfo() { return GLR ? { ...GLR.shadowInfo, centres: SHK.n } : null; },
   get localLights() { return localLightsOn; }, set localLights(v) { localLightsOn = !!v; }, get lightGrid() { return lightGridDbg; }, set lightGrid(v) { lightGridDbg = +v || 0; }, get lights() { return LL_LIST.length; }, get glowColours() { return [...GLOW_COL]; }, get lightData() { return { list: LL_LIST.slice(), out: { n: LL_OUT.n, ox: LL_OUT.ox, oy: LL_OUT.oy, ll: Array.from(LL_OUT.ll), grid: Array.from(LL_OUT.grid) } }; },
+  dress: b => dress(b, W),   // (v25.7) which facade a building wears
   get objDebug() { return GLR ? GLR.objDebug : 0; }, set objDebug(v) { if (GLR) GLR.objDebug = v; }, get paused() { return paused; }, get bldTodo() { return bldTodo; }, get litterTodo() { return LITTER_Q.length; }, get deep() { return deepOn; }, set deep(v) { deepOn = !!v; for (const L of BLD_UNITS.values()) for (const C of L) bldDrop(C); }, get groundDetail() { return GLR.groundDetail; }, set groundDetail(v) { GLR.groundDetail = v; }, get wallDetail() { return GLR.wallDetail; }, set wallDetail(v) { GLR.wallDetail = v; }, get wallJoints() { return GLR.wallJoints; }, set wallJoints(v) { GLR.wallJoints = v; }, get bm() { return { x: bm.x, y: bm.y, s: bm.s, sel: bm.sel && bm.sel.name }; }, get waveU() { return waveU; }, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR.postInfo; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, set meshes(v) { groundMeshes = !!v; }, set farInst(v) { farInst = !!v; }, set treeInst(v) { treeInst = !!v; }, set bldMeshes(v) { bldMeshes = !!v; }, get propMeshes() { return propMeshes; }, set propMeshes(v) { propMeshes = !!v; }, get pixelLight() { return pixelLight; }, set pixelLight(v) { pixelLight = !!v; lightKey = ''; }, get propGPU() { let chunks = 0, done = 0, bytes = 0, tris = 0; for (const L of PROP_UNITS.values()) for (const C of L) { chunks++; for (const B of [C.near, C.far]) if (B && B.done) { done++; for (const M of [B.ground, B.solid]) if (M) { bytes += M.bytes; tris += (M.opaque + M.trans) / 3; } } } return { chunks, done, pending: propTodo, mb: +(bytes / 1048576).toFixed(1), tris, drawn: GLR ? GLR.propInfo.drawn : 0, hidden: GLR ? GLR.propInfo.hidden : 0 }; }, get models() { return modelsOn; }, set models(v) { modelsOn = !!v; }, get bodies() { return bodiesOn; }, set bodies(v) { bodiesOn = !!v; }, get peopleModels() { return peopleOn; }, set peopleModels(v) { peopleOn = !!v; }, get stagePeople() { return stagePeople; }, set stagePeople(v) { stagePeople = Array.isArray(v) ? v : []; }, get people() { return { files: Object.keys(PEOPLE), notes: PEOPLE_NOTES.slice(), drawn: GLR ? GLR.personInfo.drawn : 0 }; }, set door(v) { doorHold = +v || 0; }, get farModels() { return farModels; }, set farModels(v) { farModels = !!v; }, get midModels() { return midModels; }, set midModels(v) { midModels = !!v; }, get modelShine() { return GLR ? GLR.modelShine : false; }, set modelShine(v) { if (GLR) GLR.modelShine = !!v; }, get cabinModels() { return cabinModels; }, set cabinModels(v) { cabinModels = !!v; }, get modelInfo() { return { inside: Object.keys(MODELS).filter(t => MODELS[t].inside?.gpu && MODELS[t].insideFar?.gpu), loaded: Object.keys(MODELS).filter(t => MODELS[t].gpu), mid: Object.keys(MODELS).filter(t => MODELS[t].mid && MODELS[t].mid.gpu), far: Object.keys(MODELS).filter(t => MODELS[t].far && MODELS[t].far.gpu), notes: MODEL_NOTES, ...GLR.modelInfo }; }, get bldGPU() { let chunks = 0, far = 0, near = 0, bytes = 0; for (const L of BLD_UNITS.values()) for (const C of L) { chunks++; for (const k of ['far', 'near']) { const B = C[k]; if (B && B.done) { if (k === 'far') far++; else near++; if (B.mesh) bytes += B.mesh.bytes; } } } return { chunks, far, near, pending: bldTodo, mb: +(bytes / 1048576).toFixed(1) }; }, get treeGPU() { const I = GLR.treeInfo; let tiles = 0, packed = 0; for (const L of TREE_UNITS.values()) for (const T of L) { tiles++; if (T.pk) packed++; } return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, trees: I.trees, tiles, packed, pending: treeTodo }; }, get ground() { return { ...GROUND.info, buffers: GLR.meshes.n, drawn: GLR.meshes.drawn, mb: +(GLR.meshes.bytes / 1048576).toFixed(1) }; }, clearGroundWorst() { GROUND.clearWorst(); }, get farGPU() { const I = GLR.instances; return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, blocks: I.blocks, records: FAR_GPU.size }; }, loseContext() { GLR.loseContext(); }, get gfxLost() { return gfxLost; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; lookIdle = 0; if (!currentVehicle) me.a = a; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR.triangles; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, look(yaw, pitch) { lookYaw = yaw; viewPitch = pitch; lookIdle = 0; }, get view() { return cameraMode; },   // (v24.7) look: which way you face, from the seat or on foot
   cam(x, y, z, yaw, pitch) { debugCam = x === undefined ? null : { x, y, z: z ?? groundZ(x, y) + 40, yaw: yaw ?? 0, pitch: pitch ?? -.2 }; }, get me() { return me; }, get status() { return status; }, get sim() { return sim; }, W, get renderer() { return 'gpu'; }, sendAction, get vehicles() { return vehicles; }, weather(k) { wxForce = WEATHER_KINDS[k] ? k : null; }, get wx() { return wx; }, get flash() { return wxFlash; }, get shadowDbg() { return { sunShadowCol, shadowDir, sunDir: env.sunDir, shadowK: env.shadowK }; } };
 Object.defineProperties(window.__pm, Object.getOwnPropertyDescriptors(cart.debug || {}));

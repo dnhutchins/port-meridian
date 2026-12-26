@@ -50,6 +50,6 @@ test('facade depth: the deep tag survives packing, and the shader shows depth or
   assert.match(game, /if\(rec\)\{recTag=\(tag0&~3\)\|OBJ_FAR\|OBJ_DEEP;quad\(at\(u0,zf\),at\(u1,zf\),at\(u1,zTop\),at\(u0,zTop\),mul\);recTag=\(tag0&~3\)\|OBJ_NEAR\|OBJ_DEEP;\}/);
   assert.match(game, /if\(!rec&&Math\.hypot\(b\.x\+b\.w\/2-c\.x,b\.y\+b\.h\/2-c\.y\)>=DEEP_R\)return zf;/);
   // only near, only the lowest section, and the switch
-  assert.match(game, /const DS=near&&lowest&&deepOn\?deepStyleOf\(ftex\):null/);
+  assert.match(game, /const DS=near&&lowest&&deepOn\?deepStyleOf\(b\):null/);
   assert.match(game, /get deep\(\) \{ return deepOn; \}, set deep\(v\) \{ deepOn = !!v; for \(const L of BLD_UNITS\.values\(\)\) for \(const C of L\) bldDrop\(C\); \}/);
 });

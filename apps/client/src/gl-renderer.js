@@ -12,7 +12,11 @@
 // levels of detail can cross-fade with opaque geometry (no sorting, no double-blended seams).
 import { MESH_STRIDE, MESH_OBJ_STRIDE, DEEP_R, n8 } from './mesh.js';
 import { WALL, ROWS, FLOOR, LINE_GAP } from './textures.js';
+import { WALLS, WALL_NAMES, STYLE_NO, NEW } from './facades.js';
 const glf = v => Number(v).toFixed(1);   // a number as a GLSL float
+// (v25.7) facades.js's table as GLSL constants, one entry a facade
+const NF = WALL_NAMES.length, facArr = (type, name, f) => `const ${type} ${name}[${NF}]=${type}[${NF}](${WALL_NAMES.map(k => { const v = f(WALLS[k]); return Array.isArray(v) ? `${type}(${v.map(q => q.toFixed(4)).join(',')})` : v.toFixed(4); }).join(',')});\n`;
+const in64 = r => r.map(v => v / 64);
 const cuts = rs => '(' + rs.map(r => `inR(q,vec4(${r.map(glf).join(',')}))`).join('||') + ')';   // (v21.23) any of WALL's rectangles
 import { MODEL_STRIDE, PERSON_STRIDE } from './gltf.js';
 import { SHAPE_DATA, SHAPE_FLOATS, INST_STRIDE } from './far-instances.js';
@@ -214,7 +218,7 @@ const float N=4.0, F=70000.0, ZA=(F+N)/(F-N), ZB=2.0*F*N/(F-N), FAR_PX=3.0, BAY1
 // (v21.24) windowLine of textures.js: the height over the base where a wall of this height goes plain (-1: none);
 // far styles 1 brick, 3 shed, 5 house
 float windowLine(float H,int s){
-  vec2 R=s==1?vec2(${glf(ROWS.brick[0])},${glf(ROWS.brick[1])}):s==3?vec2(${glf(ROWS.shed[0])},${glf(ROWS.shed[1])}):s==5?vec2(${glf(ROWS.house[0])},${glf(ROWS.house[1])}):vec2(-1.0);
+  vec2 R=s==1?vec2(${glf(ROWS.brick[0])},${glf(ROWS.brick[1])}):s==3?vec2(${glf(ROWS.shed[0])},${glf(ROWS.shed[1])}):s==5?vec2(${glf(ROWS.house[0])},${glf(ROWS.house[1])}):s==${STYLE_NO.stucco}?vec2(${glf(ROWS.stucco[0])},${glf(ROWS.stucco[1])}):vec2(-1.0);
   if(R.x<0.0||H<=0.0) return -1.0;
   float fl=floor(H/${glf(FLOOR)}+1e-6), t=(H-fl*${glf(FLOOR)})/${glf(FLOOR)}*64.0;
   return t>R.x+0.01&&t<R.y-0.01 ? fl*${glf(FLOOR)}+(R.x-${glf(LINE_GAP)})/64.0*${glf(FLOOR)} : -1.0;
@@ -237,9 +241,9 @@ void main(){
   if(face<7) p=vec3(iBox.xy+aShp.xy*iBox.zw, zt);
   else p=vec3(iBox.xy+0.5*iBox.zw+aShp.xy*(0.5*min(iBox.z,iBox.w)), zt);
   if(face<4){
-    mode=4; float len=face<2?iBox.z:iBox.w, bays=max(1.0,floor(len/BAY1+0.5)), fsv=64.0/(4.0*((sty&7)==2?38.0:29.0));
+    mode=4; float len=face<2?iBox.z:iBox.w, bays=max(1.0,floor(len/BAY1+0.5)), fsv=64.0/(4.0*((fl&2)!=0?38.0:29.0));
     vUV=vec2((aSN.w*16.0*bays+iFx.z)/64.0, ((p.z-iZ.z)*fsv+iFx.w)/64.0);
-    float hl=windowLine(iZ.y-iZ.z, sty&7); if(hl>0.0) wl=(hl*fsv+iFx.w)/16.0;   // (v21.24) plain above a row the top cuts, in floors
+    float hl=windowLine(iZ.y-iZ.z, sty); if(hl>0.0) wl=(hl*fsv+iFx.w)/16.0;   // (v21.24) plain above a row the top cuts, in floors
   }else if(face==4||face==5){
     col=iRoof.rgb;
     if(face==5) n=normalize(vec3(aSN.xy*pitch, dot(abs(aSN.xy),0.5*iBox.zw)));
@@ -249,8 +253,8 @@ void main(){
   gl_Position=vec4(2.0*uProj.x*r/uScreen.x, (1.0-2.0*uProj.y/uScreen.y)*d+2.0*uProj.x*zc/uScreen.y, ZA*d-ZB, d);
   float k=uAmbDif.x+uAmbDif.y*max(dot(n,uSun),0.0);
   vP=q; vD=d; vCol=vec4(col*k*0.5,1.0);
-  vEx=vec4(wl, float(mode)/255.0, 0.0, mode==4?iFlag.x*uNightE:0.0);
-  vMat=vec4(0.0, mode==4?float(sty+int(iRoof.a*255.0+0.5)):0.0, A, B);
+  vEx=vec4(wl, float(mode==4?4+((sty>>3)<<4):mode)/255.0, 0.0, mode==4?iFlag.x*uNightE:0.0);
+  vMat=vec4(0.0, mode==4?float((sty&7)+int(iRoof.a*255.0+0.5)):0.0, A, B);
 }`;
 // (v21.5) Far street lamps as instances: a point of light facing the camera, at least lamp px across (uLampB.x;
 // uLampB.y is the drawing distance), thinned out past 6 km (iL.w: the lamp's own hash) and fading as the
@@ -350,7 +354,7 @@ const mat2 DROT=mat2(0.6,0.8,-0.8,0.6);   // (v21.13) the near detail sample is 
 uniform vec3 uLight; uniform vec3 uFog; uniform vec2 uFogRange; uniform vec3 uWarm; uniform int uGlow;
 uniform vec3 uSun; uniform vec2 uAmbDif; uniform vec3 uSky; uniform vec3 uHor; uniform vec3 uSunCol; uniform vec2 uCamXY; uniform vec4 uWave; uniform float uTime; uniform float uDetail;
 uniform int uGrassL; uniform int uDirtL; uniform int uAnti; uniform float uGDet; uniform int uDetL[32]; uniform vec2 uWet; uniform float uFogLin; uniform ivec4 uFacL;
-uniform float uWDet, uWJnt; uniform ivec4 uWDetL, uFacP;
+uniform float uWDet, uWJnt; uniform ivec4 uWDetL, uFacP; uniform int uFacN;
 // (v21.26) local lights: up to LL_MAX (uLT, a row each of 3 texels: position from the camera and reach; colour times strength and
 // the distance its light halves over twice; a cone's direction and the cosine of its edge, -2 none; the direction longer than 1 by h: two lamps, h to each side), found per pixel through a
 // grid over the ground round the camera (uLGo: its corner from the camera and the cell's size; LG_N by LG_N
@@ -424,6 +428,13 @@ int wallPart(int fk,vec2 g,bool plain){
     ivec2 cl=ivec2(floor(mod(g,4.0))); if(hi3(cl.x>>1,cl.y,${WALL.house.shutSeed})<${WALL.house.shutP}) return 0; }   // a bay pair's shutters, as the texture picks them
   return 3;
 }
+${facArr('vec4','F_WIN',w=>in64(w.win))}${facArr('vec4','F_FRM',w=>in64(w.frame))}${facArr('vec3','F_GLS',w=>w.glass)}${facArr('vec3','F_TRM',w=>w.trim)}${facArr('vec4','F_VAL',w=>[w.wall,w.lit,w.off/64,w.part])}
+// (v25.7) the same for the newer facades: plain wall is whatever is outside the table's frames
+int newPart(int k,vec2 g){
+  if(k>=${NF}) return 2;   // stucco without windows
+  vec2 q=fract(g); vec4 r=F_FRM[k]; if(inR(q,r)||F_VAL[k].z>0.0&&inR(q-vec2(F_VAL[k].z,0.0),r)) return 0;
+  return int(F_VAL[k].w+0.5);
+}
 // Bricks at true size: 37 courses a floor above the band (7.6 cm), 19 stretchers a bay (22.6 cm), joints 1 cm.
 // JF is the share of the wall in joints; the brick's shade is chosen so that bricks and joints average 1.
 const float BJH=0.133, BJV=0.044, BJF=BJH+(1.0-BJH)*BJV; const vec3 MORT=vec3(1.12,1.14,1.16);
@@ -456,7 +467,7 @@ void main(){
   float wm=1.0, wring=0.0;
   if(uWave.z>=0.0){ float wd=length(vP.xy+uCamXY-uWave.xy); wm=mix(uWave.w,1.0,1.0-smoothstep(uWave.z-70.0,uWave.z+70.0,wd));
     float q=(wd-uWave.z)/60.0; wring=exp(-q*q)*(1.0-smoothstep(14000.0,24000.0,uWave.z)); emit*=wm; }
-  int mode=int(vEx.y*255.0+0.5), mat=int(vMat.x+0.5);
+  int mb=int(vEx.y*255.0+0.5), mode=mb&15, mat=int(vMat.x+0.5);   // (v25.7) the far facade's fourth style bit is above the mode
   float fog=clamp((vD-uFogRange.x)/(uFogRange.y-uFogRange.x),0.0,1.0); fog=mix(fog*(2.0-fog),fog,uFogLin);   // high up: an even haze, so the far horizon reads
   if(uGlow==1){
     vec3 L=max(uLight,vec3(0.08));
@@ -481,31 +492,34 @@ void main(){
   vec3 N=Ns; float gloss=0.04, cav=1.0, wetK=1.0;
   if(mode==4){
     // uv are the facade textures' own coordinates (tiles of 4 floors; 4 bays, a tower 8 columns)
-    int tb=int(vMat.y+0.5), sty=tb&7, tone=(tb>>3)&15; bool mixed=(tb&128)!=0;
+    int tb=int(vMat.y+0.5), sty=(tb&7)|((mb>>4)<<3), tone=(tb>>3)&15; bool mixed=(tb&128)!=0;
     vec2 g=vUV*vec2(sty==2?8.0:4.0,4.0), w=min(fwidth(g),vec2(64.0));
     ivec2 ci=ivec2(floor(g));
     float px=max(w.x,w.y);   // cells per pixel: past ~1 the windows are a texture of light, not windows
-    vec4 gl4, fr4; vec3 gc; float wallV, frameV, lit, pm;
+    vec4 gl4, fr4; vec3 gc, frameV; float wallV, lit, pm, off=sty==1?27.0/64.0:0.0;
     if(sty==2){        // tower: mullions, spandrel panels, full-height glass; lit in pairs of columns
-      gl4=vec4(2.0/32.0,1.0,17.0/64.0,1.0); fr4=gl4; gc=vec3(0.35,0.44,0.54); wallV=0.78; frameV=1.16;
+      gl4=vec4(2.0/32.0,1.0,17.0/64.0,1.0); fr4=gl4; gc=vec3(0.35,0.44,0.54); wallV=0.78; frameV=vec3(1.16);
       pm=0.5; lit=step(hi3(((ci.x&7)>>1),ci.y&3,21),0.5)*winOn(ci);
     }else if(sty==3){  // shed: a band of high windows
-      gl4=vec4(7.0/64.0,57.0/64.0,41.0/64.0,54.0/64.0); fr4=vec4(6.0/64.0,58.0/64.0,40.0/64.0,55.0/64.0); gc=vec3(0.3,0.36,0.42); wallV=0.95; frameV=1.1;
+      gl4=vec4(7.0/64.0,57.0/64.0,41.0/64.0,54.0/64.0); fr4=vec4(6.0/64.0,58.0/64.0,40.0/64.0,55.0/64.0); gc=vec3(0.3,0.36,0.42); wallV=0.95; frameV=vec3(1.1);
       pm=0.25; lit=step(hi3(ci.x&3,ci.y&3,31),0.25)*winOn(ci);
     }else if(sty==4){  // car park deck: open floors, lit evenly
-      gl4=vec4(0.0,1.0,0.36,0.86); fr4=gl4; gc=vec3(0.2,0.21,0.23); wallV=0.92; frameV=0.92; pm=0.55; lit=0.55;
+      gl4=vec4(0.0,1.0,0.36,0.86); fr4=gl4; gc=vec3(0.2,0.21,0.23); wallV=0.92; frameV=vec3(0.92); pm=0.55; lit=0.55;
     }else if(sty==5){  // house siding: one trimmed window to a bay
-      gl4=vec4(24.0/64.0,40.0/64.0,19.0/64.0,48.0/64.0); fr4=vec4(21.0/64.0,43.0/64.0,15.0/64.0,51.0/64.0); gc=vec3(0.3,0.36,0.46); wallV=0.97; frameV=1.26;
+      gl4=vec4(24.0/64.0,40.0/64.0,19.0/64.0,48.0/64.0); fr4=vec4(21.0/64.0,43.0/64.0,15.0/64.0,51.0/64.0); gc=vec3(0.3,0.36,0.46); wallV=0.97; frameV=vec3(1.26);
       pm=0.42; lit=step(hi3(ci.x&3,ci.y&3,11),0.42)*winOn(ci);
+    }else if(sty>=${NEW}){   // (v25.7) the newer ones, from facades.js's table
+      int k=sty-${NEW}; gl4=F_WIN[k]; fr4=F_FRM[k]; gc=F_GLS[k]; wallV=F_VAL[k].x; pm=F_VAL[k].y; frameV=F_TRM[k]; off=F_VAL[k].z;
+      lit=step(hi3(ci.x&3,ci.y&3,11),pm)*winOn(ci);
     }else{             // brick (v17.8): a pair of tall sash windows to a bay, sills and lintels
-      gl4=vec4(10.0/64.0,28.0/64.0,16.0/64.0,53.0/64.0); fr4=vec4(7.0/64.0,30.0/64.0,12.0/64.0,58.0/64.0); gc=vec3(0.28,0.34,0.45); wallV=0.92; frameV=1.14;
+      gl4=vec4(10.0/64.0,28.0/64.0,16.0/64.0,53.0/64.0); fr4=vec4(7.0/64.0,30.0/64.0,12.0/64.0,58.0/64.0); gc=vec3(0.28,0.34,0.45); wallV=0.92; frameV=vec3(1.14);
       pm=0.42; lit=step(hi3(ci.x&3,ci.y&3,11),0.42)*winOn(ci);
     }
     float glass=pulse(g.x,w.x,gl4.x,gl4.y)*pulse(g.y,w.y,gl4.z,gl4.w);
     float frame=max(0.0,pulse(g.x,w.x,fr4.x,fr4.y)*pulse(g.y,w.y,fr4.z,fr4.w)-glass);
-    if(sty==1){        // the second window of the pair, 27 texels along
-      float g2=pulse(g.x-27.0/64.0,w.x,gl4.x,gl4.y)*pulse(g.y,w.y,gl4.z,gl4.w);
-      frame=max(frame,max(0.0,pulse(g.x-27.0/64.0,w.x,fr4.x,fr4.y)*pulse(g.y,w.y,fr4.z,fr4.w)-g2)); glass+=g2;
+    if(off>0.0){       // the second window of the pair, 27 texels along on brick
+      float g2=pulse(g.x-off,w.x,gl4.x,gl4.y)*pulse(g.y,w.y,gl4.z,gl4.w);
+      frame=max(frame,max(0.0,pulse(g.x-off,w.x,fr4.x,fr4.y)*pulse(g.y,w.y,fr4.z,fr4.w)-g2)); glass+=g2;
     }
     if(mat==5 || (vEx.x>0.0 && g.y>=vEx.x)){ glass=0.0; frame=0.0; }   // (v21.24) plain wall above a row the top cuts (material 5: a polygon of it)
     c*=wallV*(1.0-glass-frame)+frameV*frame+gc*glass;
@@ -541,11 +555,11 @@ void main(){
     // so they fade to their mean where they shrink below a pixel), and fine grain on the wall between the
     // windows within 25 m (uWDetL: stone, wood, metal)
     bool fpl=mode==3&&(li==uFacP.x||li==uFacP.z||li==uFacP.w);   // (v21.24) the plain brick, shed and house layers
-    int fk=mode!=3?-1:li==uFacL.x||li==uFacP.x?0:li==uFacL.y?1:li==uFacL.z||li==uFacP.z?2:li==uFacL.w||li==uFacP.w?3:-1;
+    int fk=mode!=3?-1:li==uFacL.x||li==uFacP.x?0:li==uFacL.y?1:li==uFacL.z||li==uFacP.z?2:li==uFacL.w||li==uFacP.w?3:uFacN>=0&&li>=uFacN&&li<=uFacN+${NF}?4:-1;   // (v25.7) 4: the newer ones, then stucco's plain one
     if(fk>=0){
       vec2 g=vUV*vec2(fk==1?8.0:4.0,4.0), gw=fwidth(g);
       vec2 uvW=vUV*vec2(12.0,8.0)+vec2(0.37,0.61), wdx=dFdx(uvW), wdy=dFdy(uvW);
-      int wp=wallPart(fk,g,fpl);
+      int wp=fk==4?newPart(li-uFacN,g):wallPart(fk,g,fpl);
       if(wp==1 && uWJnt>0.5){
         float cu=(fract(g.y)*64.0-${glf(WALL.brick.band)})*(37.0/${glf(64 - WALL.brick.band)}), kf=floor(g.y)*37.0+floor(cu), cs=kf+fract(cu);   // courses from the tile's bottom
         float wcs=gw.y*(64.0*37.0/${glf(64 - WALL.brick.band)});
@@ -592,7 +606,7 @@ void main(){
     if(mx>1e-24){ float im=inversesqrt(mx); N=normalize(Tg*im*nm.x+Bg*im*nm.y+Ns*nm.z); if(dot(N,Ns)<0.2) N=Ns; }
     gloss=m.b; cav=mix(1.0,m.a,uDetail);
     if(mode==3){ float ev=t.a*vEx.w; int tb=int(vMat.y+0.5); vec3 wc=TONES[min((tb>>3)&15,11)];
-      if(li==uFacL.x||li==uFacL.y||li==uFacL.z||li==uFacL.w){ ivec2 wi=ivec2(floor(vUV*vec2(li==uFacL.y?8.0:4.0,4.0)));
+      if(li==uFacL.x||li==uFacL.y||li==uFacL.z||li==uFacL.w||uFacN>=0&&li>=uFacN&&li<=uFacN+${NF}){ ivec2 wi=ivec2(floor(vUV*vec2(li==uFacL.y?8.0:4.0,4.0)));
         ev*=winOn(wi)*(0.8+0.2*hi3(wi.x,wi.y,139)); wc=winCol((tb>>3)&15,(tb&128)!=0,wi); }
       ev*=wm; if(ev>0.003){ c=mix(c,wc,ev); emit=max(emit,ev); } }
   }
@@ -881,7 +895,7 @@ export function createGLBackend(textureList, look) {
   const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: true, stencil: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
   if (!gl) return null;
   const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
-  const UNIFORMS = ['uDbg', 'uShine', 'uFacL', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uPitch', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uWave', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uGDet', 'uDetL', 'uWDet', 'uWJnt', 'uWDetL', 'uFacP', 'uAnti', 'uWet', 'uFogLin', 'uOff', 'uNightE', 'uReach', 'uFarA', 'uFarB', 'uInner', 'uDoor', 'uLampA', 'uLampB', 'uTreeL', 'uTreeT', 'uObj', 'uHide', 'uAxF', 'uAxR', 'uAxU', 'uTint', 'uMP', 'uLN', 'uLGo', 'uLDbg', 'uShOn', 'uShA', 'uShB', 'uShK', 'uBones', 'uPal', 'uHideP', 'uHideN', 'uPixL', 'uCut', 'uFogG', 'uNear'];
+  const UNIFORMS = ['uDbg', 'uShine', 'uFacL', 'uFacN', 'uScreen', 'uBiasOn', 'uYaw', 'uProj', 'uPitch', 'uLight', 'uFog', 'uFogRange', 'uWarm', 'uGlow', 'uSun', 'uAmbDif', 'uSky', 'uHor', 'uSunCol', 'uCamXY', 'uWave', 'uTime', 'uDetail', 'uGrassL', 'uDirtL', 'uGDet', 'uDetL', 'uWDet', 'uWJnt', 'uWDetL', 'uFacP', 'uAnti', 'uWet', 'uFogLin', 'uOff', 'uNightE', 'uReach', 'uFarA', 'uFarB', 'uInner', 'uDoor', 'uLampA', 'uLampB', 'uTreeL', 'uTreeT', 'uObj', 'uHide', 'uAxF', 'uAxR', 'uAxU', 'uTint', 'uMP', 'uLN', 'uLGo', 'uLDbg', 'uShOn', 'uShA', 'uShB', 'uShK', 'uBones', 'uPal', 'uHideP', 'uHideN', 'uPixL', 'uCut', 'uFogG', 'uNear'];
   // one scene program: its uniforms, with the settings that hardly change given their defaults
   function sceneProgram(vs, fs, defs = []) {
     if ((vs === VS || vs === MESH_VS) && fs === FS) defs = [...defs, 'SMOOTHN'];   // (v21.31) the world's smooth surfaces
@@ -890,7 +904,7 @@ export function createGLBackend(textureList, look) {
     gl.attachShader(p, sh(gl.VERTEX_SHADER, head + vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, head + fs)); gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
     const U = {}; for (const n of UNIFORMS) U[n] = gl.getUniformLocation(p, n);
-    gl.useProgram(p); gl.uniform1i(U.uGrassL, -1); gl.uniform1i(U.uDirtL, 0); gl.uniform1i(U.uAnti, 0); gl.uniform4i(U.uFacL, -1, -1, -1, -1); if (U.uWDetL) gl.uniform4i(U.uWDetL, -1, -1, -1, -1); if (U.uFacP) gl.uniform4i(U.uFacP, -1, -1, -1, -1); if (U.uDetL) gl.uniform1iv(U.uDetL, new Int32Array(32).fill(-1));
+    gl.useProgram(p); gl.uniform1i(U.uGrassL, -1); gl.uniform1i(U.uDirtL, 0); gl.uniform1i(U.uAnti, 0); gl.uniform4i(U.uFacL, -1, -1, -1, -1); if (U.uFacN) gl.uniform1i(U.uFacN, -1); if (U.uWDetL) gl.uniform4i(U.uWDetL, -1, -1, -1, -1); if (U.uFacP) gl.uniform4i(U.uFacP, -1, -1, -1, -1); if (U.uDetL) gl.uniform1iv(U.uDetL, new Int32Array(32).fill(-1));
     gl.uniform1i(gl.getUniformLocation(p, 'uTex'), 0); gl.uniform1i(gl.getUniformLocation(p, 'uMatTex'), 1); gl.uniform1i(gl.getUniformLocation(p, 'uLG'), 5); gl.uniform1i(gl.getUniformLocation(p, 'uLT'), 6); gl.uniform1i(gl.getUniformLocation(p, 'uShM'), 7); gl.uniform1i(gl.getUniformLocation(p, 'uFogM'), 8);
     return { p, U };
   }
@@ -1060,7 +1074,7 @@ export function createGLBackend(textureList, look) {
     const L = lists[layer][shadow ? 3 : glow ? 2 : opaque ? 0 : 1];
     L.ensure(3);
     const r = c8(R), g = c8(G), b = c8(Bc), a = opaque ? 255 : Math.max(0, Math.min(255, Math.round(alpha * 255)));
-    const li = t ? t.glIndex : 0, mode = t ? (t.proc ? 4 : t.cutout ? 2 : t.emit ? 3 : 1) : 0, sty = (t && t.proc ? t.sty : 0) | tone, ne = Math.max(0, Math.min(255, Math.round(nightE * 255))), em = Math.max(0, Math.min(255, emit | 0));
+    const li = t ? t.glIndex : 0, mode = t ? (t.proc ? 4 | t.sty >> 3 << 4 : t.cutout ? 2 : t.emit ? 3 : 1) : 0, sty = (t && t.proc ? t.sty & 7 : 0) | tone, ne = Math.max(0, Math.min(255, Math.round(nightE * 255))), em = Math.max(0, Math.min(255, emit | 0));
     put(L, A, r, g, b, a, li, mode, em, ne, bias, mat, sty, d0, d1); put(L, B, r, g, b, a, li, mode, em, ne, bias, mat, sty, d0, d1); put(L, C, r, g, b, a, li, mode, em, ne, bias, mat, sty, d0, d1);
     tris++;
   }
@@ -1601,7 +1615,7 @@ export function createGLBackend(textureList, look) {
     setGroundLayers(grass, dirt, anti, detail = []) { const dm = new Int32Array(32).fill(-1); for (const [l, d] of detail) dm[l] = d;
       for (const { p, U } of [main, ...meshPrograms]) { gl.useProgram(p); gl.uniform1i(U.uGrassL, grass); gl.uniform1i(U.uDirtL, dirt); gl.uniform1i(U.uAnti, anti); if (U.uDetL) gl.uniform1iv(U.uDetL, dm); } },
     // texture layers of the brick, tower and shed facades (their lit windows get winOn)
-    setFacadeLayers(brick, tower, shed, house = -1, plain = [-1, -1, -1]) { for (const { p, U } of [main, ...meshPrograms]) { gl.useProgram(p); gl.uniform4i(U.uFacL, brick, tower, shed, house); if (U.uFacP) gl.uniform4i(U.uFacP, plain[0], -1, plain[1], plain[2]); } },   // plain: brick, shed, house (v21.24)
+    setFacadeLayers(brick, tower, shed, house = -1, plain = [-1, -1, -1], newer = -1) { for (const { p, U } of [main, ...meshPrograms]) { gl.useProgram(p); gl.uniform4i(U.uFacL, brick, tower, shed, house); if (U.uFacN) gl.uniform1i(U.uFacN, newer); if (U.uFacP) gl.uniform4i(U.uFacP, plain[0], -1, plain[1], plain[2]); } },   // plain: brick, shed, house (v21.24)
     // (v21.27) the sun's shadow map: whether it could be made, the kept part's redraws, __pm.shadowMap
     get shadowsOK() { return SH.ok; }, get shadowInfo() { return { ok: SH.ok, on: shOn, kept: SH.drawn, size: SHN, extra: squeue.length / 5 }; },
     set shadowDebug(v) { shDbg = v ? 1 : 0; }, get shadowDebug() { return shDbg; }, objShadow,

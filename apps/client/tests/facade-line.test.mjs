@@ -12,7 +12,7 @@ const T = buildMaterials();
 const at = (m, x, y) => { const i = (y * m.gl.size + x) * 4; return [m.gl.color[i], m.gl.color[i + 1], m.gl.color[i + 2], m.gl.color[i + 3], m.gl.mat[i + 2]]; };
 
 test('the rows come from WALL, and each row holds every texel of its windows', () => {
-  assert.deepEqual(ROWS, { brick: [12, 59], house: [15, 52], shed: [40, 55] });
+  assert.deepEqual(ROWS, { brick: [12, 59], house: [15, 52], shed: [40, 55], stucco: [13, 55] });
   for (const k of ['brick', 'house', 'shed']) for (const r of WALL[k].cut) assert.ok(r[2] >= ROWS[k][0] && r[3] <= ROWS[k][1], `${k} ${r}`);
   assert.equal(FLOOR, 29); assert.equal(LINE_GAP, 4);
   for (const k of ['brick', 'house', 'shed']) assert.ok(ROWS[k][0] - LINE_GAP > (k === 'brick' ? WALL.brick.band : k === 'house' ? WALL.house.trim : 0) + 2, `${k}: the split stays in plain wall`);
@@ -51,16 +51,16 @@ test('near and far use the same line', () => {
   for (const [n, k] of [[1, 'brick'], [3, 'shed'], [5, 'house']]) assert.ok(gl.includes(`s==${n}?vec2(\${glf(ROWS.${k}[0])},\${glf(ROWS.${k}[1])})`) || gl.includes(`s==${n}?vec2(\${glf(ROWS.${k}[0])},\${glf(ROWS.${k}[1])}):`), `INST_VS has ${k}'s row`);
   assert.match(gl, /float fl=floor\(H\/\$\{glf\(FLOOR\)\}\+1e-6\), t=\(H-fl\*\$\{glf\(FLOOR\)\}\)\/\$\{glf\(FLOOR\)\}\*64\.0;/);
   assert.ok(gl.includes('return t>R.x+0.01&&t<R.y-0.01 ? fl*${glf(FLOOR)}+(R.x-${glf(LINE_GAP)})/64.0*${glf(FLOOR)} : -1.0;'));
-  assert.match(gl, /float hl=windowLine\(iZ\.y-iZ\.z, sty&7\); if\(hl>0\.0\) wl=\(hl\*fsv\+iFx\.w\)\/16\.0;/);
+  assert.ok(gl.includes('s==${STYLE_NO.stucco}?vec2(${glf(ROWS.stucco[0])},${glf(ROWS.stucco[1])})'));
+  assert.match(gl, /float hl=windowLine\(iZ\.y-iZ\.z, sty\); if\(hl>0\.0\) wl=\(hl\*fsv\+iFx\.w\)\/16\.0;/);
   assert.match(gl, /if\(mat==5 \|\| \(vEx\.x>0\.0 && g\.y>=vEx\.x\)\)\{ glass=0\.0; frame=0\.0; \}/);
   assert.ok(gl.includes('return fk==0?(q.y<${glf(WALL.brick.band)}?2:1):fk==2?4:q.y<${glf(WALL.house.trim)}?0:3;'), 'a plain layer is all wall to the grain and joints');
   assert.match(game, /wq\(zw,zc,ftex\);if\(zc<z1\)wq\(zc,z1,plainOf\(ftex\)\);/);
   assert.match(game, /matLevel=5;worldPolyT/);
-  assert.match(game, /const FAR_STYLE=\[null,'brick',null,'shed',null,'house'\];/);
-  assert.match(game, /T\.facadeBrickPlain\.glIndex, T\.facadeIndustrialPlain\.glIndex, T\.facadeHousePlain\.glIndex\]/);
-  // the far styles agree with the near textures: farItemOf picks 1 brick, 3 shed (warehouse, garage), 5 house
-  assert.match(game, /sty=b\.deck\?4:b\.kind==='tower'\?2:\(b\.kind==='warehouse'\|\|b\.kind==='garage'\)\?3:b\.house&&!b\.terrace\?5:1/);
-  assert.match(game, /const FACADE=\{block:T\.facadeBrick,tower:T\.facadeTower,warehouse:T\.facadeIndustrial,garage:T\.facadeIndustrial\};/);
+  assert.match(game, /const FAR_STYLE=\[null,'brick',null,'shed',null,'house'\];FAR_STYLE\[STYLE_NO\.stucco\]='stucco';/);
+  assert.match(game, /T\.facadeBrickPlain\.glIndex, T\.facadeIndustrialPlain\.glIndex, T\.facadeHousePlain\.glIndex\], T\.facadeStone\.glIndex\)/);
+  // the far styles agree with the near textures: both go by what dress says (facades.test.mjs)
+  assert.match(game, /const sty=STYLE_NO\[b\.fac\|\|dress\(b,W\)\]/); assert.match(game, /const facadeOf=b=>FACADE\[b\.fac\|\|dress\(b,W\)\];/);
 });
 
 test('towers get an entrance', () => {

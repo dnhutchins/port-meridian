@@ -1,5 +1,27 @@
 # Changelog
 
+## v25.7 — Facades
+
+- **Twelve kinds of wall instead of four** (`docs/CITY-DESIGN.md`). A third of a city's buildings wear one of the eight new ones, each in a few colours of its own:
+  - **Stone:** cut blocks, and tall windows with a keystone.
+  - **Stucco:** smooth render and moulded window frames, on houses too.
+  - **Concrete frame:** bare columns and floors with wide windows between.
+  - **Ribbon windows:** bands of glass from end to end.
+  - **Art deco:** fluted piers all the way up, with patterned panels set back between them.
+  - **Loft:** brick, with big steel windows of many panes. Some sheds are lofts.
+  - **Panel:** mid-century, a coloured panel under each pair of windows in a bright grid.
+  - **Shop row:** brick, with pairs of arched windows. Terraces can wear it.
+- **Parts of town look different.** Each district leans to its own first, second and third choice, and downtown to different ones every 160 m.
+- **Real depth close by,** as before: windows set back, sills standing out, and the deco piers in relief. Lit windows at night are the same ones near and far.
+- **The world is the same** (generator `51`): no building, street or door moved. Banks, malls, schools, stores, the airport and buildings with a model of their own look as they did.
+- **Checked:**
+  - New tests, on six cities: each wall painted where its table says, the page and the far worker choosing the same wall and colour, and districts that lean to a few.
+  - In the page: each new wall from the street by day, six of them at 142 and 162 m by day and night, and the city from the air by day. One town drawn from its far record and then loaded: the same walls and lit windows.
+  - Far towns and near buildings drawn both ways in one frame: the same to 0.13% of pixels or less, as in v25.6.
+  - Lint and the build pass, and the quick check (548 tests, 17 long ones skipped): two failed first, for where a debug entry stood in the code, and pass since, with all the client's tests run again. The browser smoke test passes on this machine's graphics chip; it wasn't run drawn in software.
+  - Frame time on an Intel HD 4600 against v25.6, two runs each: the same in a suburb, 2 to 4 ms less in a downtown street and from the air. Building meshes in view take 49 MB instead of 63. The start takes about a quarter of a second longer.
+- **Not checked:** playing it by hand, all the camera shots against v25.6's, frame rate on a fast graphics card, a real phone or gamepad, and the Docker images. The story wasn't replayed, as nothing it runs on changed. The 17 long tests were left to GitHub.
+
 ## v25.6 — Shapes
 
 - **Buildings are no longer all plain boxes** (`docs/CITY-DESIGN.md`). Nearly half have a shape of their own now:

@@ -11,7 +11,7 @@
 // For the round shape, corner x and y are the cosine and sine around the centre.
 export const SHAPE_FLOATS = 8;
 export const INST_STRIDE = 64;   // box 4f · heights 4f · size/fit 4f · wall rgb+style · roof rgb+tone · light, flags
-export const FLAG_PART = 1, FLAG_HOUSE = 4;
+export const FLAG_PART = 1, FLAG_TALL = 2, FLAG_HOUSE = 4;   // tall: a tower's storeys (3.8 m)
 
 function shape(quads, tris = []) {
   const v = [], idx = [];
@@ -55,7 +55,7 @@ export const shapeOf = f => f.prism ? 3 : f.pitch > 0 ? (f.ridgeX ? 1 : 2) : 0;
 export function packFarItems(items, ox, oy) {
   const lists = [[], [], [], []];
   for (const f of items) {
-    const s = shapeOf(f), part = f.part ? FLAG_PART : 0;
+    const s = shapeOf(f), part = (f.part ? FLAG_PART : 0) | (f.tower || f.tall ? FLAG_TALL : 0);
     if (s === 3) lists[3].push([f, f.x, f.y, f.w, f.h, f.base, f.top, 0, part]);
     else if (s > 0) lists[s].push([f, f.x, f.y, f.w, f.h, f.z0 ?? f.base - 4, f.top, f.pitch, part | FLAG_HOUSE]);
     else lists[0].push([f, f.x, f.y, f.w, f.h, f.z0 ?? f.base - 4, f.top, f.top, part]);

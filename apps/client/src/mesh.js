@@ -64,9 +64,9 @@ export function packMesh(rec, normals, ox, oy, parse, factors = null, objs = nul
     const col = rgbaColor(rec[i + 1]), mul = rec[i + 2], tex = rec[i + 3], su = rec[i + 5], sv = rec[i + 6], ou = rec[i + 7], ov = rec[i + 8];
     let k = 1, nrm = 127 << 24;   // w = 1: not shaded
     if (mul < 0) { const q = (-mul - 1) * 3; if (!(q + 2 < normals.length) || q % 3) throw new Error('mesh: a shade was changed after it was taken'); nrm = n8(normals[q]) | n8(normals[q + 1]) << 8 | n8(normals[q + 2]) << 16; if (factors && factors[q / 3] !== undefined) k = factors[q / 3]; } else k = mul;
-    const c8 = q => Math.max(0, Math.min(255, Math.round(q * k))), mode = tex ? (tex.proc ? 4 : tex.cutout ? 2 : tex.emit ? 3 : 1) : 0;
+    const c8 = q => Math.max(0, Math.min(255, Math.round(q * k))), mode = tex ? (tex.proc ? 4 | tex.sty >> 3 << 4 : tex.cutout ? 2 : tex.emit ? 3 : 1) : 0;
     const tr = trans(i), a = tr ? Math.round(col[3] * 255) : 255, r = c8(col[0]), g = c8(col[1]), b = c8(col[2]), ne = tex ? Math.max(0, Math.min(255, Math.round(rec[i + 9] * 255))) : 0, base = v;
-    const st = rec[i + 10] | 0, sty = (tex && tex.proc ? tex.sty : 0) | (st >> 8 & 255), tag = rec[i + 11] | 0, ob0 = objs ? objs[tag >> 8] : null, face = ranges ? 0 : tag >> 4 & 7, po = ob0 && face >= 5 ? planeOct(pts, face === 5) : null;
+    const st = rec[i + 10] | 0, sty = (tex && tex.proc ? tex.sty & 7 : 0) | (st >> 8 & 255), tag = rec[i + 11] | 0, ob0 = objs ? objs[tag >> 8] : null, face = ranges ? 0 : tag >> 4 & 7, po = ob0 && face >= 5 ? planeOct(pts, face === 5) : null;
     // (v21.15) one-sided: the plane's offset along the normal the shader uses, at the polygon's centre. Deciding the side
     // from each corner's own position split a polygon whose plane the camera was within a few centimetres of (the normal
     // is two bytes, not exact): the hidden corners went behind the camera and the rest drew a sheet out to the middle

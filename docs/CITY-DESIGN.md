@@ -1,6 +1,6 @@
 # The city, next level: joins, layers, buildings
 
-Status: **agreed 2026-12-25. v25.0, v25.1, v25.2, v25.4, v25.5 and v25.6 are built.** (v25.3 went to the aircraft's cockpits, so the later ones moved up a number.)
+Status: **agreed 2026-12-25. v25.0, v25.1, v25.2, v25.4, v25.5, v25.6 and v25.7 are built: the design is finished.** (v25.3 went to the aircraft's cockpits, so the later ones moved up a number.)
 
 ## What the owner asked for
 
@@ -190,3 +190,23 @@ Measured first (harbor-falcon-42, 6,879 buildings): about 1,350 plain blocks ave
 - **Canopies** are the ones over the doors, as before, and a roof over loading doors.
 - **Garden sheds** turn to a free side. A church is entered at the foot of its steeple.
 - **Cost:** 3 to 8 ms a frame on an Intel HD 4600, where a frame takes 72 to 101 ms, and 63 MB of building meshes in view instead of 45.
+
+## v25.7, Facades: how it is to be built
+
+- **Drawing only.** What a building wears changes nothing it does, so it is the client's: worked out from the building's place, its kind and its district (`apps/client/src/facades.js`). No building moves, the generator's number stays, and the page and the far worker get the same answer.
+- **Eight new walls,** which makes twelve: stone, stucco, concrete frame, ribbon windows, art deco, loft, mid-century panel and shopfront row. Each brings its own few colours; brick, siding, sheds and glass towers keep theirs.
+- **By district:** each kind of area has a pool, and each district leans to its own first, second and third choice from it. Downtown and the industrial yard do so by areas of 160 m. A row of terraced houses is alike all along.
+- **One table for near and far.** Where a wall's windows are is written once, and the texture, the real openings close by, the fine grain and the far shader all read it. Before, the same numbers stood in four places.
+- **Whole storeys only:** a top that cuts a row of windows needs a second texture without windows. Only stucco gets one, as many small blocks end so; the others go on buildings of whole storeys.
+- **The far shader** had three bits for the style. A fourth goes in the texture mode's byte.
+- **Left as they are:** banks, malls, schools, stores, the airport, car parks and every building with a model of its own.
+- **Checked by:** a test that every wall's texture, openings and far windows agree; pictures near and far of each; the change from near to far; six cities' spread of styles; frame time against v25.6.
+
+### As built: v25.7
+
+- **Districts lean, they don't repeat:** about 44% of a district's buildings take its first choice, 26% its second, 16% its third, and the rest any of the pool.
+- **Houses** wear siding, brick or stucco; about one shed in seven is a brick loft.
+- **A third of the starting city's buildings** wear one of the new eight (2,266 of 6,879 in harbor-falcon-42).
+- **Near and far agree:** the far shader's colours are the textures' measured means, and a test holds them to it. A town drawn from its far record and the same town loaded differ by no more than 3 levels of 255 in average colour.
+- **Cost:** none measured on an Intel HD 4600. Frames are as fast as v25.6's or up to 4 ms faster, and building meshes in view take 49 MB instead of 63, because six of the eight need no ledge at each floor. Making the eight textures adds about a quarter of a second to the start.
+- **Not done:** heavier cornices on the rows, and facades for the buildings left as they are.

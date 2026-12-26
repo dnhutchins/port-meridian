@@ -25,7 +25,8 @@ A browser game in plain JavaScript: a procedurally generated open world (WebGL2)
 | `apps/client/src/mesh.js`, `ground-chunks.js`, `far-instances.js`, `tree-instances.js`, `far-worker.js` | Packing recorded polygons into GPU meshes and instance tables. |
 | `apps/client/src/gltf.js`, `vehicle-shapes.js`, `aircraft-shapes.js`, `public/models/` | The model reader, the vehicle body profiles, where things are in the aircraft (seats, dials, doors), and the generated vehicle models (`dev-tools/make-models.mjs` writes them, the coupe with `coupe.mjs`, the compact, pickup and van with `everyday.mjs`, the bus and the trucks with `heavy.mjs`, the four aircraft with `aircraft.mjs` and `airframe.mjs`, their cockpits with `cockpit.mjs`, all on `fittings.mjs` and `shell.mjs`, the insides of the road ones with `cabin.mjs`; never edit a `.glb` by hand without updating `CREDITS.md`). |
 | `apps/client/src/people.js`, `dev-tools/make-people.mjs` | People's poses and skeleton, and the generator of the people's skinned models. |
-| `apps/client/src/textures.js` | The 35 procedural materials (256 by 256, with bump, gloss and crevice maps). Models use them by name. |
+| `apps/client/src/textures.js` | The 44 procedural materials (256 by 256, with bump, gloss and crevice maps). Models use them by name. |
+| `apps/client/src/facades.js` | Which of the twelve facades a building wears, by kind, district and place, and where the windows of the eight newer ones are (v25.7). |
 | `apps/client/src/saves.js`, `gamepad.js`, `touch.js`; the kits' `terminal.js`, `scene-camera.js`, `combat-ui.js` | Client logic with no DOM, each driven by its own test. |
 | `apps/client/tests-browser/smoke.mjs` | The browser smoke test: the built client, played a little in headless Chromium. |
 | `dev-tools/` | Review scripts: camera shots, UI and panel shots and their comparison, picture checks, CPU profile, story run-through, lint config. Each file's header says how to run it. |
@@ -74,7 +75,7 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **Who imports whom** (v23.3, lint and `cartridge.test.mjs`): the engine imports no kit and no cartridge; a kit no cartridge; a cartridge nothing of `apps/client`. A new thing the engine asks of a cartridge goes in `docs/MAKING-A-CARTRIDGE.md` (its test fails otherwise).
 - **Determinism:** nothing in `packages/engine`, or in the rules' half of a kit or cartridge, may depend on time, random numbers without the seed, or the order chunks are built in. The tests enforce this.
 
-## State at v25.6
+## State at v25.7
 
 - Generator 51. No protocol any more (v22.9).
 - The deployed site may run an older version than `main`; it only changes when its images are rebuilt.
@@ -86,5 +87,5 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **Cops & Robbers** (v24.1, v24.2, v24.6, the same document, done): the police are a kit, the crimes and the jobs the cartridge's. A change to the police is checked with `dev-tools/chase.mjs`, to the jobs with `dev-tools/jobs.mjs`.
 - **Vehicles** (`docs/VEHICLES-DESIGN.md`): all seven have new models: the coupe (v24.3), the everyday three (v24.4), the bus and the trucks (v24.5), real insides (v24.7), and two or three bodies a type (v24.8: `BODIES` in `vehicle-shapes.js`, chosen by the engine's `bodyNumber`). All five releases of the design are built. The coupe runs well on the owner's RTX 3080 Ti; the Intel HD 4600 hasn't been measured.
 - **Aircraft** (`docs/AIRCRAFT-DESIGN.md`): all four have models too (v24.9), drawn by `drawAircraft`, and cockpits, moving control surfaces and doors (v25.3).
-- **The city's next level** (`docs/CITY-DESIGN.md`, agreed 2026-12-25): v25.0 Joins, v25.1 Over, v25.2 Tunnels, v25.4 Expressway, v25.5 The Stack and v25.6 Shapes (`packages/engine/src/shapes.js`) are built.
-- **Next:** v25.7, facades, the last of that design.
+- **The city's next level** (`docs/CITY-DESIGN.md`, agreed 2026-12-25): v25.0 Joins, v25.1 Over, v25.2 Tunnels, v25.4 Expressway, v25.5 The Stack, v25.6 Shapes (`packages/engine/src/shapes.js`) and v25.7 Facades are built: **the design is finished.**
+- **Next:** nothing is agreed.

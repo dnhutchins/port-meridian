@@ -84,7 +84,7 @@ test('the far facade matches the facade textures window for window', () => {
   assert.match(game, /GLR\.setFacadeLayers\(T\.facadeBrick\.glIndex, T\.facadeTower\.glIndex, T\.facadeIndustrial\.glIndex, T\.facadeHouse\.glIndex[,)]/);
   assert.match(gl, /li==uFacL\.x\|\|li==uFacL\.y\|\|li==uFacL\.z\|\|li==uFacL\.w/, 'house siding is a facade layer too');
   // v17.8: houses wear siding near and far (style 5); both fit whole bays to each wall from its corner
-  assert.match(game, /b\.house&&!b\.terrace\?5:1/); assert.match(gl, /sty==5/);
+  assert.match(game, /const sty=STYLE_NO\[b\.fac\|\|dress\(b,W\)\]/); assert.match(gl, /sty==5/);
   assert.match(game, /const su=bayFit\(nx===0\?w:h\),u0=0,u1=nx===0\?w:h;/);
   assert.match(game, /const Lf=si<2\?w:h,/); assert.match(game, /fsu=bayFit\(Lf\)/);
 });
