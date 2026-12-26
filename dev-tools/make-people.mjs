@@ -1,7 +1,7 @@
 // Generates the people's model files (binary glTF 2.0 with a skin) (v21.28):
 //   node dev-tools/make-people.mjs            writes apps/client/public/models/person-*.glb, player*.glb and people.json
 // Two bodies (a: narrower shoulders, fuller hips; b: broader shoulders, straighter) and the player's own figure
-// (the open jacket over a tee, jeans and boots of v17.5), each with a far file (FAR_FROM metres on: no face,
+// (player.mjs since v25.8: docs/PEOPLE-DESIGN.md), each with a far file (FAR_FROM metres on: no face,
 // no fingers, fewer sides). See docs/RENDERER-DESIGN.md, step 8.
 //
 // Conventions the game reads (apps/client/src/gltf.js readPerson, game.js drawPersonModel):
@@ -20,6 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BONES, BONE, SLOTS, restJoints } from '../apps/client/src/people.js';
+import { playerParts } from './player.mjs';
 
 const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../apps/client/public/models');
 export const FAR_FROM = 36;   // metres: where the far file takes over (where the built-in drawing drops to its simpler figure; a person is then about 60 px tall at 1600×900)
@@ -36,7 +37,7 @@ const W2 = (a, b, t) => t <= 0 ? W1(a) : t >= 1 ? W1(b) : [[BONE[a], 1 - t], [BO
 // A node: triangles per slot, each corner with its normal, colour (a multiplier) and up to four bone weights.
 class Part {
   constructor(name) { this.name = name; this.prims = new Map(); }
-  prim(slot) { if (!SLOTS.includes(slot)) throw new Error('no slot ' + slot); let p = this.prims.get(slot); if (!p) this.prims.set(slot, p = { pos: [], nrm: [], col: [], jw: [] }); return p; }
+  prim(slot) { if (!SLOTS.includes(slot)) throw new Error('no slot ' + slot); let p = this.prims.get(slot); if (!p) this.prims.set(slot, p = { pos: [], nrm: [], col: [], jw: [], fin: [] }); return p; }
   tri(slot, P, N, C, Wt) {
     const p = this.prim(slot);
     for (let j = 0; j < 3; j++) {
@@ -144,7 +145,7 @@ function limb(part, pts, sd, n, look, opts, keep = null) {
 }
 
 // ---- the parts ------------------------------------------------------------------------------------
-const OWN = { eye: hex('#efece6'), iris: hex('#3b2c22'), sole: hex('#2a2522'), button: hex('#2a2a2c'), lace: hex('#e8e4da'), shaft: hex('#26282b'), tee: hex('#ebe8e1'), jeans: hex('#2e4062'), jeansDark: hex('#253552'), boot: hex('#7d5634'), belt: hex('#3a2a1e'), buckle: hex('#b9b3a4') };
+const OWN = { eye: hex('#efece6'), iris: hex('#3b2c22'), sole: hex('#2a2522'), button: hex('#2a2a2c'), lace: hex('#e8e4da'), shaft: hex('#26282b') };
 const LIPS = [.88, .68, .66];
 
 // arms: one sleeve style. sleeve: 'short' (the top's colour to mid upper arm, then the 'sleeve' slot), 'long'
@@ -182,13 +183,13 @@ function hands(part, m, D) {
   }
 }
 // the neck, head and face
-function head(part, m, D, rig) {
+function head(part, m, D) {
   const H = m.head, wtH = W1('head');
   limb(part, [[lerp3(m.neck0, m.neck1, -.25), .56, .52, W2('chest', 'neck', .5)], [m.neck0, .52, .5, W1('neck')], [m.neck1, .5, .48, W2('neck', 'head', .5)], [[H[0] - .1, 0, H[2] - .55], .46, .44, wtH]], [0, 1, 0], D.n, () => ({ slot: 'skin' }));
-  const rx = rig === 'hero' ? 1.16 : 1.14, ry = rig === 'hero' ? 1.0 : .98, rz = 1.36;
+  const rx = 1.14, ry = .98, rz = 1.36;
   ellip(part, 'skin', H, FR, rx, ry, rz, D.near ? 16 : 7, D.near ? 10 : 4, wtH);
   if (!D.near) return;
-  ellip(part, 'skin', [H[0] + .3, 0, H[2] - .72], FR, .72, .74, .5, 12, 6, wtH, rig === 'hero' ? .9 : 1);   // jaw and chin (the player's: a shadow of stubble)
+  ellip(part, 'skin', [H[0] + .3, 0, H[2] - .72], FR, .72, .74, .5, 12, 6, wtH, 1);   // jaw and chin
   for (const s of [-1, 1]) ellip(part, 'skin', [H[0] - .02, s * (ry - .02), H[2] - .02], FR, .24, .12, .36, 8, 4, wtH, .9);   // ears
   // the face, on the skull's front: eyes (whites and irises), brows, nose, lips
   const front = (lo, la, out = 0) => { const cl = Math.cos(la); return [H[0] + (rx + out) * cl * Math.cos(lo), H[1] + (ry + out) * cl * Math.sin(lo), H[2] + (rz + out) * Math.sin(la)]; };
@@ -201,13 +202,13 @@ function head(part, m, D, rig) {
   ellip(part, 'skin', [H[0] + rx - .02, 0, H[2] - .62], FR, .12, .34, .09, 8, 3, wtH, LIPS);   // lips
 }
 // hips, legs and shoes. look: the hips and thighs in 'bottom', below mid-thigh 'legs' (trousers: the same colour)
-function legs(part, m, D, body, rig) {
-  const hero = rig === 'hero', pel = hero ? 'own' : 'bottom';
-  const kP = hero ? OWN.jeans : 1;
+function legs(part, m, D, body) {
   // the hips: a short tube under the torso's lowest rings, closed underneath
   const T = TORSO[body], zf = f => m.zHip + f * (m.zSh - m.zHip);
-  const hipRings = [[.18, T[2][1] * .98, T[2][2] * .98], [-.12, T[1][1], T[1][2]], [-.3, T[0][1], T[0][2]], [-.42, T[0][1] * .7, T[0][2] * .8]].map(([f, w, h]) => ({ c: [0, 0, zf(f)], d: [0, 0, -1], s: [0, 1, 0], w, h, wt: f > .1 ? W2('pelvis', 'chest', .2) : W1('pelvis') }));
-  tube(part, hipRings, D.n + 2, () => ({ slot: pel, k: kP }), { cap1: .3 });
+  // (v25.8) it ends at the crotch and gives way to the thighs below the joints; it used to hang 23 cm lower, on the pelvis alone
+  const wtHip = p => { const t = sstep((m.zHip + .35 - p[2]) / 1.1) * .7, r = sstep(.5 + p[1] / 1.2); return [[BONE.pelvis, 1 - t], [BONE.thigh_l, t * (1 - r)], [BONE.thigh_r, t * r]]; };
+  const hipRings = [[.18, T[2][1] * .98, T[2][2] * .98], [.02, T[1][1], T[1][2]], [-.08, T[1][1] * .97, T[1][2] * .96], [-.15, T[0][1] * .8, T[0][2] * .82]].map(([f, w, h]) => ({ c: [0, 0, zf(f)], d: [0, 0, -1], s: [0, 1, 0], w, h, wt: f > .1 ? W2('pelvis', 'chest', .2) : wtHip }));
+  tube(part, hipRings, D.n + 2, () => ({ slot: 'bottom' }), { cap1: .12 });
   for (const k of ['l', 'r']) {
     const Th = m.at('thigh_' + k), Sh = m.at('shin_' + k), hip = v3(Th[0]), knee = v3(Th[1]), ank = v3(Sh[1]), sgn = k === 'l' ? -1 : 1;
     const th = 'thigh_' + k, sn = 'shin_' + k, ft = 'foot_' + k;
@@ -222,23 +223,14 @@ function legs(part, m, D, body, rig) {
       [lerp3(knee, ank, .92), .4, .4, W1(sn)],
       [[ank[0], ank[1], ank[2] + .1], .42, .42, W2(sn, ft, .4)],
     ];
-    // trousers: the hips' colour down to mid-thigh, then 'legs'; the player's jeans throughout with a darker hem
-    const look = j => hero ? { slot: 'own', k: j >= 7 ? OWN.jeansDark : OWN.jeans } : { slot: j < 2 ? 'bottom' : 'legs' };
+    // trousers: the hips' colour down to mid-thigh, then 'legs'
+    const look = j => ({ slot: j < 2 ? 'bottom' : 'legs' });
     limb(part, pts, [0, 1, 0], D.n, look, {}, D.near ? null : [0, 1, 2, 4, 6, 8]);
-    // a shoe (the player's: a boot): heel to toe, sole beneath
-    const F = m.at('foot_' + k), a = v3(F[0]), fwd = norm([F[1].x - a[0], 0, F[1].z - a[2]]), hl = hero ? .86 : .8;
+    // a shoe: heel to toe, sole beneath
+    const F = m.at('foot_' + k), a = v3(F[0]), fwd = norm([F[1].x - a[0], 0, F[1].z - a[2]]), hl = .8;
     const sp = [[-.75, .42, .38, .2], [-.4, .5, .5, .45], [.3, .5, .48, .55], [1.2, .48, .34, .45], [1.9, .4, .24, .3], [2.2, .22, .14, .24]];
-    const sole = hero ? OWN.sole : null;
-    const shoe = (D.near ? sp : [sp[0], sp[2], sp[5]]).map(([x, w, h, z]) => ({ c: [a[0] + fwd[0] * x * hl, a[1], a[2] - .62 + z + (hero ? .05 : 0)], d: fwd, s: [0, 1, 0], w, h: h + (hero ? .06 : 0), wt: x < -.2 ? W2(ft, sn, .25) : W1(ft) }));
-    tube(part, shoe, D.near ? 10 : 6, (j, t) => (Math.sin(t) < -.55 && sole ? { slot: 'own', k: sole } : hero ? { slot: 'own', k: OWN.boot } : Math.sin(t) < -.55 ? { slot: 'own', k: OWN.sole } : { slot: 'shoe' }), { cap0: .25, cap1: .1 });
-    if (hero) {   // the boot's shaft above the ankle
-      limb(part, [[[a[0] - .05, a[1], a[2] - .3], .5, .5, W1(ft)], [[a[0] - .05, a[1], a[2] + .55], .5, .5, W2(ft, sn, .6)], [[a[0] - .04, a[1], a[2] + .95], .48, .48, W1(sn)]], [0, 1, 0], D.n, () => ({ slot: 'own', k: OWN.boot }));
-    }
-  }
-  if (hero) {   // the belt and buckle
-    const z = m.zHip + .12 * (m.zSh - m.zHip) + .45, T2 = TORSO[body][2];
-    tube(part, [{ c: [0, 0, z - .22], d: [0, 0, 1], s: [0, 1, 0], w: T2[1] * 1.02, h: T2[2] * 1.05, wt: W1('pelvis') }, { c: [0, 0, z + .22], d: [0, 0, 1], s: [0, 1, 0], w: T2[1] * 1.02, h: T2[2] * 1.05, wt: W1('pelvis') }], D.n + 4, () => ({ slot: 'own', k: OWN.belt }));
-    if (D.near) ellip(part, 'own', [T2[2] * 1.05 + .02, 0, z], FR, .06, .3, .22, 6, 2, W1('pelvis'), OWN.buckle);
+    const shoe = (D.near ? sp : [sp[0], sp[2], sp[5]]).map(([x, w, h, z]) => ({ c: [a[0] + fwd[0] * x * hl, a[1], a[2] - .62 + z], d: fwd, s: [0, 1, 0], w, h, wt: x < -.2 ? W2(ft, sn, .25) : W1(ft) }));
+    tube(part, shoe, D.near ? 10 : 6, (j, t) => (Math.sin(t) < -.55 ? { slot: 'own', k: OWN.sole } : { slot: 'shoe' }), { cap0: .25, cap1: .1 });
   }
 }
 // the coat's and skirts' hang: weights from the hips to the thighs by height and side
@@ -325,30 +317,18 @@ function umbrella(m, D) {
   }
   return P;
 }
-// the player's jacket: open over the tee, a ribbed hem, the collar turned up, shoulders, cuffs (v17.5's look)
-function jacket(m, D, body) {
-  const P = new Part('top'), R = torsoRings(m, body, .16, -.05, 1, !D.near);
-  const front = t => { const a = Math.atan2(Math.sin(t + Math.PI / 2), Math.cos(t + Math.PI / 2)); return Math.abs(a); };   // 0 at the front (-u is forward)
-  tube(P, R, D.n + 6, (j, t) => {
-    const fa = front(t);
-    if (j >= 1 && j < R.length - 3 && fa < .5) return { slot: 'own', k: OWN.tee };   // the tee in the opening
-    if (j >= 1 && j < R.length - 3 && fa < .62) return { slot: 'top', k: .82 };      // the jacket's open edges
-    return { slot: 'top', k: j === 0 ? .82 : 1 };
-  });
-  arms(P, m, D, { grow: .16, slot: 'top', cuff: true });
-  const zc = m.neck0[2] - .15;   // the collar, turned up
-  tube(P, [{ c: [0, 0, zc - .2], d: [0, 0, 1], s: [0, 1, 0], w: .95, h: .82, wt: W1('chest') }, { c: [-.08, 0, zc + .6], d: [0, 0, 1], s: [0, 1, 0], w: .82, h: .72, wt: W2('chest', 'neck', .5) }], D.n + 2, () => ({ slot: 'top', k: .82 }));
-  return P;
-}
-
 // ---- a file ---------------------------------------------------------------------------------------
 const DETAIL = { near: { near: true, n: 12 }, far: { near: false, n: 5 } };
 export const PERSON_FILES = ['person-a', 'person-b', 'player'];
 export function personParts(file, far = false) {
-  const D = DETAIL[far ? 'far' : 'near'], rig = file === 'player' ? 'hero' : 'ped', body = file === 'person-a' ? 'a' : 'b', m = measures(rig);
-  const base = new Part('base'); head(base, m, D, rig); hands(base, m, D);
-  const lg = new Part('legs'); legs(lg, m, D, body, rig);
-  if (rig === 'hero') return [base, lg, jacket(m, D, body), hair('hair_crop', m, D)];
+  if (file === 'player') {   // (v25.8) one body of solid forms, dressed (player.mjs)
+    const by = new Map(['base', 'legs', 'top', 'hair_crop'].map(n => [n, new Part(n)]));
+    for (const [part, slot, { V, T }] of playerParts(far ? 1 : 0)) { const p = by.get(part).prim(slot); for (let t = 0; t < T.length; t += 3) { by.get(part).tri(slot, ...['p', 'n', 'c', 'w'].map(k => [0, 1, 2].map(q => V[T[t + q]][k]))); for (let q = 0; q < 3; q++) p.fin.push(V[T[t + q]].f); } }
+    return [...by.values()];
+  }
+  const D = DETAIL[far ? 'far' : 'near'], body = file === 'person-a' ? 'a' : 'b', m = measures('ped');
+  const base = new Part('base'); head(base, m, D); hands(base, m, D);
+  const lg = new Part('legs'); legs(lg, m, D, body);
   return [base, lg, ...['top', 'hoodie', 'coat', 'skirt', 'dress'].map(n => upper(n, m, D, body)), ...['hair_crop', 'hair_short', 'hair_long', 'hair_tied', 'hood_up'].map(n => hair(n, m, D)), umbrella(m, D)];
 }
 
@@ -377,9 +357,9 @@ function glb(parts, name, rig) {
         const c = [0, 1, 2].map(k => Math.round(lin(clamp(p.col[i * 3 + k], 0, 1)) * 255));
         const jw = p.jw.slice(i * 8, i * 8 + 8), j4 = [jw[0], jw[2], jw[4], jw[6]], w = [jw[1], jw[3], jw[5], jw[7]].map(v => Math.round(v * 255));
         const fix = 255 - w.reduce((a, v) => a + v, 0); w[0] += fix;   // the weights add up to exactly one
-        const key = q.join() + '|' + nn.join() + '|' + c.join() + '|' + j4.join() + '|' + w.join();
+        const key = q.join() + '|' + nn.join() + '|' + c.join() + '|' + (p.fin[i] || 0) + '|' + j4.join() + '|' + w.join();
         let v = seen.get(key);
-        if (v === undefined) { v = P3.length / 3; seen.set(key, v); P3.push(...q); N3.push(...nn); C4.push(...c, 255); J4.push(...j4); W4.push(...w); for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], q[k]); mx[k] = Math.max(mx[k], q[k]); } }
+        if (v === undefined) { v = P3.length / 3; seen.set(key, v); P3.push(...q); N3.push(...nn); C4.push(...c, 255 - (p.fin[i] || 0)); J4.push(...j4); W4.push(...w); for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], q[k]); mx[k] = Math.max(mx[k], q[k]); } }
         raw[i] = v;
       }
       const nv = P3.length / 3, pos = new Float32Array(P3), nrm = new Float32Array(N3.map((v, i) => v)), idx = nv > 65535 ? new Uint32Array(nt) : new Uint16Array(nt);

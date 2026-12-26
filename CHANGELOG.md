@@ -1,5 +1,23 @@
 # Changelog
 
+## v25.8 — The Player
+
+- **The player is a new figure** (`docs/PEOPLE-DESIGN.md`): the same open teal jacket, white tee, jeans, tan boots and short dark hair, on a real body.
+  - **One body** instead of about fifteen tubes pushed into each other. Shoulders, seat and knees bend as one surface.
+  - **Real clothes:** folds at the elbow, wrist, knee and ankle, a ribbed hem and cuffs, a turned-up collar, a belt and buckle, laced boots with a sole and heel.
+  - **A sculpted face** with eyes behind lids, brows, lips and ears, hair with locks, and hands with fingers.
+  - **Each surface has its own finish:** skin, hair, knit, denim, leather and metal, with a weave you can see close to.
+  - Truer proportions: narrower, higher shoulders and a smaller head.
+- **The "diaper" is gone, on everybody.** The hips were a shell that hung 23 cm below the hip joints and followed the pelvis alone, so the legs swung past it. It now ends at the crotch and goes with the thighs.
+- **The world is the same** (generator `51`), and so are the story and saves.
+- **Checked:**
+  - New tests: nothing below the crotch hangs on the pelvis alone, in every people file (v25.7's files break this rule); the triangle limits; a finish on every surface; and the builder's surfaces closed and facing out. The people, vehicle, model, door and foot-camera tests pass.
+  - Pictures: the player from four sides, walking, sprinting, seated, the face close to, in play by day and night, and at the wheel of an open car beside v25.7. Passers-by in six outfits.
+  - Frame time on an Intel HD 4600: about 2 to 3 ms more with the player in view, close to the noise of the measurement.
+  - Lint passes. The quick check was still running here when this was pushed; GitHub runs the full set.
+- **Not checked:** playing it by hand, a fast graphics card, all the camera shots, the story replayed, a phone or gamepad, and the Docker images. The 17 long tests were left to GitHub.
+- **Known:** standing still can leave the legs where the last step stopped, as before. The walk is the next release of the design. Passers-by are otherwise as they were: their turn is the one after.
+
 ## v25.7 — Facades
 
 - **Twelve kinds of wall instead of four** (`docs/CITY-DESIGN.md`). A third of a city's buildings wear one of the eight new ones, each in a few colours of its own:
