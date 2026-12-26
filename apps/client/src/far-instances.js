@@ -11,7 +11,7 @@
 // For the round shape, corner x and y are the cosine and sine around the centre.
 export const SHAPE_FLOATS = 8;
 export const INST_STRIDE = 64;   // box 4f · heights 4f · size/fit 4f · wall rgb+style · roof rgb+tone · light, flags
-export const FLAG_PART = 1, FLAG_HIDE_TINY = 2, FLAG_HOUSE = 4;
+export const FLAG_PART = 1, FLAG_HOUSE = 4;
 
 function shape(quads, tris = []) {
   const v = [], idx = [];
@@ -47,23 +47,18 @@ function round() {
 export const SHAPE_DATA = [shape([...walls(), flatRoof]), house(true), house(false), round()];
 
 // Which shape a far item (farItemOf) is, as drawFarBox decides it.
-export const shapeOf = f => f.prism ? 3 : !f.sb && f.pitch > 0 ? (f.ridgeX ? 1 : 2) : 0;
+export const shapeOf = f => f.prism ? 3 : f.pitch > 0 ? (f.ridgeX ? 1 : 2) : 0;
 
 // Pack a far record tile's items (sorted largest first, as farRecord keeps them) into instance data,
 // grouped by shape, each group still largest first so the caller can draw just the first n that are
-// big enough to see from where it stands. A setback tower is two boxes, the lower one standing in for
-// the whole when tiny. ox, oy: the tile's corner; positions are stored relative to it.
+// big enough to see from where it stands. A building of several wings has an item for each (farItemsOf). ox, oy: the tile's corner; positions are stored relative to it.
 export function packFarItems(items, ox, oy) {
   const lists = [[], [], [], []];
   for (const f of items) {
     const s = shapeOf(f), part = f.part ? FLAG_PART : 0;
     if (s === 3) lists[3].push([f, f.x, f.y, f.w, f.h, f.base, f.top, 0, part]);
-    else if (s > 0) lists[s].push([f, f.x, f.y, f.w, f.h, f.base - 4, f.top, f.pitch, part | FLAG_HOUSE]);
-    else if (f.sb) {
-      const { zs, ins } = f.sb;
-      lists[0].push([f, f.x, f.y, f.w, f.h, f.base - 4, zs, f.top, part]);
-      lists[0].push([f, f.x + ins, f.y + ins, f.w - 2 * ins, f.h - 2 * ins, zs, f.top, f.top, part | FLAG_HIDE_TINY]);
-    } else lists[0].push([f, f.x, f.y, f.w, f.h, f.base - 4, f.top, f.top, part]);
+    else if (s > 0) lists[s].push([f, f.x, f.y, f.w, f.h, f.z0 ?? f.base - 4, f.top, f.pitch, part | FLAG_HOUSE]);
+    else lists[0].push([f, f.x, f.y, f.w, f.h, f.z0 ?? f.base - 4, f.top, f.top, part]);
   }
   const n = lists.reduce((s, l) => s + l.length, 0), buf = new ArrayBuffer(n * INST_STRIDE), F = new Float32Array(buf), U = new Uint8Array(buf);
   const groups = [];

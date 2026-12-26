@@ -107,7 +107,7 @@ test('finishing pass: smoothed edges, shape from depth, distance softening that 
 });
 
 test('near buildings have chamfered corners, and the ledges wrap round them', () => {
-  const f = fn('facadeSection');
+  const f = fn('facadeSection') + fn('facadeCorner') + fn('facadeWall');
   assert.match(f, /const k=near\?clamp\(Math\.min\(w,h\)\*\.03,2,5\.5\):0;/);
   assert.match(f, /\[0,-1,x\+k,y,x\+w-k,y,b\.g00,b\.g10\]/, 'walls stop k short of the corners');
   // the corner pieces' courses meet the walls' courses (1.1 out, ends extended .456) on their outer lines

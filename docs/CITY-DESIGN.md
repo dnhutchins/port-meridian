@@ -1,6 +1,6 @@
 # The city, next level: joins, layers, buildings
 
-Status: **agreed 2026-12-25. v25.0, v25.1, v25.2, v25.4 and v25.5 are built.** (v25.3 went to the aircraft's cockpits, so the later ones moved up a number.)
+Status: **agreed 2026-12-25. v25.0, v25.1, v25.2, v25.4, v25.5 and v25.6 are built.** (v25.3 went to the aircraft's cockpits, so the later ones moved up a number.)
 
 ## What the owner asked for
 
@@ -170,3 +170,23 @@ Measured first: the interstate runs 130 to 215 m outside three of the four start
 - The highway with the interchange comes first; if no landing beside it can be reached, another highway is used, even one that only leads to the next part of the city.
 - Lamps have one arm on the flyovers and two on the link. The two right turns have none.
 - **Not done:** exit signs, and slip roads straight onto the interstate.
+
+## v25.6, Shapes: how it is to be built
+
+Measured first (harbor-falcon-42, 6,879 buildings): about 1,350 plain blocks averaging 17 by 16 m, 1,840 small ones with a pitched roof, 1,300 houses, 260 sheds and 60 towers. All are one box; a tall tower is drawn with a setback, but is solid as one box to its full height. Of 5,983 doors, 88 face a wall: 85 are garden sheds and three are churches, whose steeple stands before the door.
+
+- **A building keeps its plot.** Its shape is worked out last, from its place and the seed, and fills the same rectangle to the same height. So no street, lot or tree moves, and whatever asks only for the rectangle goes on working.
+- **Wings:** a building may have a list of boxes. Walls, roofs, landing aircraft, the camera, sight lines, shadows, maps and the far view all go by that list, so it is solid as drawn.
+- **The front wall stays,** whole and on the plot's edge, and so does every wall with shopfronts. The two exceptions are a forecourt in front of flats and a house's recess beside a front wing: the door moves in with the wall.
+- **By kind:** towers get a base, steps, two shafts or cut corners. Blocks get an L, a U, a courtyard with a way through, a lower end or set-back top storeys, and shops on a corner may have it cut off. Sheds get a lower part. Houses get a wing with its own gable.
+- **Fixed to them,** drawn only near: fire escapes, balconies, loading doors and roof plant.
+- **Checked by:** the same plots, roads and lots as v25.5; every wing inside its plot and standing on something; solid and open where it should be; every door reachable; courtyards entered; the story; pictures and frame time.
+
+### As built: v25.6
+
+- **Nearly half of all buildings** have a shape (3,026 of 6,879 in harbor-falcon-42).
+- **Left plain:** the airport's buildings but its tower, shops that stand alone, banks, malls, schools, terraces, and every building with a model of its own.
+- **Insides are as before.** They are laid out for the whole plot, so a U's rooms can be larger than its wings.
+- **Canopies** are the ones over the doors, as before, and a roof over loading doors.
+- **Garden sheds** turn to a free side. A church is entered at the foot of its steeple.
+- **Cost:** 3 to 8 ms a frame on an Intel HD 4600, where a frame takes 72 to 101 ms, and 63 MB of building meshes in view instead of 45.

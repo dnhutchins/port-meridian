@@ -1368,6 +1368,13 @@ function drawCar(f,b,L,head,tail,night,moving,d){
 // the far worker, which builds towns on the horizon in the background. Until one arrives a
 // stand-in from the street grid fills in, and the real one fades over it.
 const FAR_REC=new Map(),FAR_REC_MAX=48,FAR_PX=3;   // blocks under ~3 px tall are left out (fading out from 4.2 px)
+// (v25.6) one block for each wing of a building; the first is the highest, which carries what is on its roof
+function farItemsOf(b){
+  if(!b.wings)return[farItemOf(b)];if(b._farW)return b._farW;
+  const f=farItemOf(b),k=.32+hash3(b.id,3,71)*.12,T=topWing(b);
+  return b._farW=[T,...b.wings.filter(w=>w!==T)].map((w,i)=>({...f,x:w.x,y:w.y,w:w.w,h:w.h,z0:w.z0>b.base+1?w.z0:undefined,top:w.top,cx:w.x+w.w/2,cy:w.y+w.h/2,rad:Math.hypot(w.w,w.h)/2,
+    pitch:w.ridgeX!==undefined&&b.house?(w.ridgeX?w.h:w.w)*k:0,ridgeX:w.ridgeX??f.ridgeX,tower:f.tower&&i===0,cut:w.cut?Math.max(...w.cut):0,m:Math.max(w.top-b.base,Math.sqrt(w.w*w.h)*.5)}));
+}
 function farItemOf(b){
   if(b._far)return b._far;
   const sty=b.deck?4:b.kind==='tower'?2:(b.kind==='warehouse'||b.kind==='garage')?3:b.house&&!b.terrace?5:1,fh=sty===2?38:29,cx=b.x+b.w/2,cy=b.y+b.h/2;
@@ -1376,9 +1383,7 @@ function farItemOf(b){
   const quiet=b.model==='church'||b.model==='steeple'||b.model==='tank'||b.model==='silo'||INDUSTRY_MODELS.has(b.model)||!!cart.models?.[b.model];
   return b._far={x:b.x,y:b.y,w:b.w,h:b.h,base:b.base,top:b.top,cx,cy,rad:Math.hypot(b.w,b.h)/2,col:rgbaColor(base),roof:rgbaColor(roof),sty,
     fsv:64/(4*fh),em:quiet?.12:clamp((b.litRatio??.3)*2,0,1),fou:b.fou||0,fov:b.fov||0,pitch,ridgeX:b.ridgeX??(b.w>=b.h),
-    m:Math.max(b.top-b.base+pitch*.5,Math.sqrt(b.w*b.h)*.5),prism:b.model==='tank'||b.model==='silo'||FAR_ROUND.has(b.model),tower:b.kind==='tower',part:!!b.part,house:!!b.house,
-    // tall towers step in at about two thirds of their height, as buildingStyle's setback does
-    sb:b.kind==='tower'&&b.levels>=9&&b.H?{zs:b.base+Math.round(b.H*.68/38)*38,ins:Math.min(b.w,b.h)*.13}:null,id:b.id,tone:lightToneOf(b)};
+    m:Math.max(b.top-b.base+pitch*.5,Math.sqrt(b.w*b.h)*.5),prism:b.model==='tank'||b.model==='silo'||FAR_ROUND.has(b.model),tower:b.kind==='tower',part:!!b.part,house:!!b.house,id:b.id,tone:lightToneOf(b)};
 }
 const FW_Q=[{x:0,y:0,z:0,u:0,v:0},{x:0,y:0,z:0,u:0,v:0},{x:0,y:0,z:0,u:0,v:0},{x:0,y:0,z:0,u:0,v:0}];
 const fwSet=(o,x,y,z,u,v)=>{o.x=x;o.y=y;o.z=z;o.u=u;o.v=v;};
@@ -1400,20 +1405,13 @@ function farWalls(f,c,x,y,w,h,z0,z1){
   }
 }
 // One far block: four walls in the far facade, a flat roof or, for a house, a gable. `tiny`
-// (a few pixels): no gable or setback, just the block to about the same height.
+// (a few pixels): no gable, just the block to about the same height.
 function drawFarBox(f,c,tiny=false){
   const{x,y,w,h,base}=f;let top=f.top;
-  if(tiny&&!f.prism){if(f.pitch>0)top+=f.pitch*.5;farWalls(f,c,x,y,w,h,base-4,top);
+  if(tiny&&!f.prism){if(f.pitch>0)top+=f.pitch*.5;farWalls(f,c,x,y,w,h,f.z0??base-4,top);
     if(c.z>top)worldPolyT([{x,y,z:top},{x:x+w,y,z:top},{x:x+w,y:y+h,z:top},{x,y:y+h,z:top}],f.roof,shadeN(0,0,1),null,0);return;}
   if(f.prism){const r=Math.min(w,h)/2;prismW({x:f.cx,y:f.cy,z:base},{x:f.cx,y:f.cy,z:top},r,r,6,[1,0,0],f.col,null,0,true);return;}
-  if(f.sb){
-    const{zs,ins}=f.sb;farWalls(f,c,x,y,w,h,base-4,zs);
-    if(c.z>zs)worldPolyT([{x,y,z:zs},{x:x+w,y,z:zs},{x:x+w,y:y+h,z:zs},{x,y:y+h,z:zs}],f.roof,shadeN(0,0,1),null,0);
-    farWalls(f,c,x+ins,y+ins,w-2*ins,h-2*ins,zs,top);
-    if(c.z>top)worldPolyT([{x:x+ins,y:y+ins,z:top},{x:x+w-ins,y:y+ins,z:top},{x:x+w-ins,y:y+h-ins,z:top},{x:x+ins,y:y+h-ins,z:top}],f.roof,shadeN(0,0,1),null,0);
-    return;
-  }
-  farWalls(f,c,x,y,w,h,base-4,top);
+  farWalls(f,c,x,y,w,h,f.z0??base-4,top);
   if(f.pitch>0){
     const zr=top+f.pitch;
     if(f.ridgeX){const ym=y+h/2,l=Math.hypot(h/2,f.pitch),nz=h/2/l,ny=f.pitch/l;
@@ -1429,7 +1427,7 @@ function drawFarBox(f,c,tiny=false){
 }
 const FAR_ROUND=new Set(['stack','column','sphere','flare','gsilo']);
 function farRecord(data,at){
-  const items=data.buildings.map(farItemOf).sort((a,b)=>b.m-a.m);
+  const items=data.buildings.flatMap(farItemsOf).sort((a,b)=>b.m-a.m);
   // its smokestacks and flares, for their plumes and flames at a distance
   const stacks=[];for(const b of data.buildings)if(b.model==='stack'||b.model==='flare')stacks.push({x:b.x+b.w/2,y:b.y+b.h/2,z:b.top+2,mid:b.base+(b.top-b.base)*.55,r:Math.min(b.w,b.h)/2*(b.model==='flare'?.45:.6),id:b.id,k:b.model==='flare'?'flame':b.smoke===0?'none':'smoke'});
   let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
@@ -1437,14 +1435,14 @@ function farRecord(data,at){
   for(let i=0;i<data.lamps.length;i+=4){x0=Math.min(x0,data.lamps[i]);y0=Math.min(y0,data.lamps[i+1]);x1=Math.max(x1,data.lamps[i]);y1=Math.max(y1,data.lamps[i+1]);}
   if(!(x1>x0)){x0=y0=-1;x1=y1=1;}
   // the beacon on each tower's mast (as drawBuilding puts it), lights on the roof corners of the
-  // tallest, and the lit crown band of a setback tower with a penthouse
+  // tallest, and the lit crown band of a tower with a penthouse
   const beacons=[],crowns=[];
   for(const f of items){
     if(!f.tower)continue;
-    const spire=f.sb&&hash3(f.id,4,71)>=.5;
+    const spire=hash3(f.id,4,71)>=.5;
     beacons.push({x:f.cx,y:f.cy,z:f.top+(spire?61.5:27.5),id:f.id,s:3.4});
-    if(f.top-f.base>900){const i=(f.sb?f.sb.ins:0)+3;for(const[ax,ay]of[[f.x+i,f.y+i],[f.x+f.w-i,f.y+i],[f.x+i,f.y+f.h-i],[f.x+f.w-i,f.y+f.h-i]])beacons.push({x:ax,y:ay,z:f.top+3,id:f.id,s:2.4});}
-    if(f.sb&&!spire)crowns.push({x:f.cx,y:f.cy,z:f.top+13,w:(f.w-2*f.sb.ins)*.45+.6,h:(f.h-2*f.sb.ins)*.45+.6,col:rgbaColor(crownCol(f.id))});
+    if(f.top-f.base>900){const i=(f.cut||0)*.5+3;for(const[ax,ay]of[[f.x+i,f.y+i],[f.x+f.w-i,f.y+i],[f.x+i,f.y+f.h-i],[f.x+f.w-i,f.y+f.h-i]])beacons.push({x:ax,y:ay,z:f.top+3,id:f.id,s:2.4});}
+    if(!spire)crowns.push({x:f.cx,y:f.cy,z:f.top+13,w:f.w*.45+.6,h:f.h*.45+.6,col:rgbaColor(crownCol(f.id))});
   }
   const ap=data.airport?airportOf(data.airport,items):null;
   // 4 km tiles (each with its own items, still sorted by size, lamps and streets) so the far layer
@@ -2147,8 +2145,7 @@ function buildingStyle(b){
   if(b.style)return b.style;
   const cx=b.x+b.w/2,cy=b.y+b.h/2,d=W.districtFor(cx,cy),hh=k=>hash3(b.id,k,71);
   const pitched=W.isPitched(b,d);   // (v20.0: the shared rule, so the doors you can use are where they're drawn)
-  const setback=b.kind==='tower'&&b.levels>=9;
-  return b.style={pitched,setback,roofCol:ROOF_COLS[Math.floor(hh(2)*ROOF_COLS.length)],ridgeH:Math.min(b.w,b.h)*(.32+hh(3)*.12),crown:hh(4),shops:W.shopSides(b,pitched,d)};
+  return b.style={pitched,roofCol:ROOF_COLS[Math.floor(hh(2)*ROOF_COLS.length)],ridgeH:Math.min(b.w,b.h)*(.32+hh(3)*.12),crown:hh(4),shops:W.shopSides(b,pitched,d)};
 }
 // Which walls have shopfronts (v17.8): W.shopSides (shared since v20.0).
 // Fit whole bays to a wall (v17.8): the facade's 4.3 m bays (a texture tile, BAY, is four of them)
@@ -2236,77 +2233,243 @@ function deepWall(b,D,c,P0,ux,uy,nx,ny,u0,u1,Lf,floorH,zf,z1,col,mul,ftex,fsu,fs
   toneLevel=0;if(rec)recTag=tag0;
   return zTop;
 }
+// One chamfered corner: (cx,cy) where two walls would meet, (sx,sy) which way it points, k how much of each wall it takes.
+function facadeCorner(b,c,cx,cy,sx,sy,g,k,z0,z1,lowest,plinth){
+  const{base}=b,col=rgbaColor(b.color),stone=b.house?'#a19d94':shade(b.color,.7),qcol=rgbaColor(shade(b.color,.95));
+  const A={x:cx,y:cy-sy*k},B={x:cx-sx*k,y:cy},nx=sx*Math.SQRT1_2,ny=sy*Math.SQRT1_2;   // from the side wall's end to the front wall's start
+  if(!camFree&&(c.x-A.x)*nx+(c.y-A.y)*ny<=0)return;
+  const mul=shadeN(nx,ny,0);
+  if(lowest&&base-g>.4)worldPolyT([{...A,z:g,u:0,v:g},{...B,z:g,u:k,v:g},{...B,z:base,u:k,v:base},{...A,z:base,u:0,v:base}],col,shadeK(mul,.72),T.concrete,0,64/60,64/60);
+  worldPolyT([{...A,z:z0,u:0,v:z0},{...B,z:z0,u:k*1.41,v:z0},{...B,z:z1,u:k*1.41,v:z1},{...A,z:z1,u:0,v:z1}],qcol,mul,T.concrete,0,64/60,64/60);
+  if(plinth){const o=.7,PA=zz=>({x:A.x+sx*o,y:A.y+sy*o*.41,z:zz}),PB=zz=>({x:B.x+sx*o*.41,y:B.y+sy*o,z:zz});
+    worldPolyT([PA(base-.5),PB(base-.5),PB(base+4.5),PA(base+4.5)],stone,shadeK(mul,.95),T.concrete,0,64/40,64/40);}
+  if((lowest||b.wings)&&b.kind==='block'&&!b.house)for(let fl=1;fl<b.levels;fl++){   // the string courses, round the corner
+    // the walls' courses stand 1.1 out; the corner piece joins them where their outer lines meet its own
+    const z=base+fl*29-.6;if(b.wings&&(z<z0||z>z1-6))continue;const PA=zz=>({x:A.x+sx*1.1,y:A.y+sy*.456,z:zz}),PB=zz=>({x:B.x+sx*.456,y:B.y+sy*1.1,z:zz});
+    fp([PA(z),PB(z),PB(z+1.8),PA(z+1.8)],b.cornice,shadeK(mul,1.06),.4);
+    if(camAbove(c,z+1.8))fp([{...A,z:z+1.8},{...B,z:z+1.8},PB(z+1.8),PA(z+1.8)],b.cornice,shadeN(0,0,1),.4);
+  }
+}
+// One wall from (x0,y0) to (x1,y1), facing (nx,ny), z0 to z1; u0 and u1 its ends along the whole of it (Lf, which its bays
+// are fitted to); ga, gb the ground at its ends; k: its corners are chamfered; si: which side of the plot it is on.
+function facadeWall(b,c,night,near,{x0,y0,x1,y1,nx,ny,u0,u1,Lf,ga,gb,z0,z1,lowest,k,si,shop,plinth}){
+  const{base}=b,col=rgbaColor(b.color),ftex=facadeOf(b),floorH=b.kind==='tower'?38:29,fsv=64/(4*floorH),emitMul=clamp(b.litRatio*2,0,1),fsu=bayFit(Lf),stone=b.house?'#a19d94':shade(b.color,.7);
+  const mul=shadeN(nx,ny,0),zf=shop?Math.max(z0,base+29):z0;
+  if(lowest&&base-Math.min(ga,gb)>.4)worldPolyT([{x:x0,y:y0,z:ga,u:u0,v:ga},{x:x1,y:y1,z:gb,u:u1,v:gb},{x:x1,y:y1,z:base,u:u1,v:base},{x:x0,y:y0,z:base,u:u0,v:base}],col,shadeK(mul,.72),T.concrete,0,64/60,64/60);
+  // (v21.14) near, the lowest floors have real windows (deepWall); the plain wall resumes above them
+  const DS=near&&lowest&&deepOn?deepStyleOf(ftex):null,wl0=Math.hypot(x1-x0,y1-y0)||1;
+  const zw=DS?deepWall(b,DS,c,{x:x0,y:y0},(x1-x0)/wl0,(y1-y0)/wl0,nx,ny,u0,u1,Lf,floorH,zf,z1,col,mul,ftex,fsu,fsv,emitMul):zf;
+  if(z1>zw+.01){toneLevel=lightToneOf(b);
+    // (v21.24) above a row of windows the building's top cuts, plain wall (the same texture without its windows)
+    const zl=plainZ(base,b.wings?z1:b.top,FACADE_STYLE(ftex)),zc=zl!==null&&zl>zw+.01&&zl<z1-.01?zl:z1;
+    const wq=(za,zb,t)=>worldPolyT([{x:x0,y:y0,z:za,u:u0,v:za-base},{x:x1,y:y1,z:za,u:u1,v:za-base},{x:x1,y:y1,z:zb,u:u1,v:zb-base},{x:x0,y:y0,z:zb,u:u0,v:zb-base}],col,mul,t,0,fsu,fsv,b.fou,b.fov,emitMul);
+    wq(zw,zc,ftex);if(zc<z1)wq(zc,z1,plainOf(ftex));toneLevel=0;}
+  if(!lowest&&!b.wings)return;
+  const wl=Math.hypot(x1-x0,y1-y0)||1,ux=(x1-x0)/wl,uy=(y1-y0)/wl;
+  if(near&&b.kind==='block'&&!b.house){
+    // projecting string courses between floors break up the flat box silhouette
+    const ee=k?.46:1.1,ex=ux*ee,ey=uy*ee,ox=nx*1.1,oy=ny*1.1;   // (chamfered: meet the corner piece's course)
+    for(let fl=shop?2:1;fl<b.levels;fl++){
+      const z=base+fl*29-.6;if(b.wings&&(z<z0||z>z1-6))continue;const A={x:x0-ex+ox,y:y0-ey+oy},Bp={x:x1+ex+ox,y:y1+ey+oy};
+      fp([{...A,z},{...Bp,z},{...Bp,z:z+1.8},{...A,z:z+1.8}],b.cornice,shadeK(mul,1.06),.4);
+      if(camAbove(c,z+1.8))fp([{x:x0-ex,y:y0-ey,z:z+1.8},{x:x1+ex,y:y1+ey,z:z+1.8},{...Bp,z:z+1.8},{...A,z:z+1.8}],b.cornice,shadeN(0,0,1),.4);
+      if(camBelow(c,z))fp([{x:x0-ex,y:y0-ey,z},{x:x1+ex,y:y1+ey,z},{...Bp,z},{...A,z}],b.cornice,shadeK(mul,.55),.4);
+    }
+  }
+  // a stone plinth along the foot of the wall (a shopfront has its own stall riser)
+  if(plinth&&!shop){const o=.7,P=(px,py,z)=>({x:px+nx*o,y:py+ny*o,z,u:px*Math.abs(ny)+py*Math.abs(nx),v:z});
+    worldPolyT([P(x0,y0,base-.5),P(x1,y1,base-.5),P(x1,y1,base+4.5),P(x0,y0,base+4.5)],stone,shadeK(mul,.95),T.concrete,0,64/40,64/40);
+    if(camAbove(c,base+4.5))fp([{x:x0,y:y0,z:base+4.5},{x:x1,y:y1,z:base+4.5},P(x1,y1,base+4.5),P(x0,y0,base+4.5)],stone,shadeN(0,0,1),.3);}
+  if(b.kind==='garage'&&b.mech&&si===b.mech.doorSide){
+    const ox=nx*.5,oy=ny*.5;
+    const P=(a,z,o=1)=>({x:x0+ux*a+ox*o,y:y0+uy*a+oy*o,z,u:a,v:z-base});
+    for(const[a0,a1]of[[wl*.12,wl*.45],[wl*.55,wl*.88]]){
+      emitLevel=night?140:0;fp([P(a0,base),P(a1,base),P(a1,base+18),P(a0,base+18)],'#17191c',1,1);emitLevel=0;
+      matLevel=4;worldPolyT([P(a0,base+18),P(a1,base+18),P(a1,base+26),P(a0,base+26)],'#9aa3a6',mul,T.metal,1,64/60,64/12);matLevel=0;
+      fp([P(a0-1,base),P(a0,base),P(a0,base+27),P(a0-1,base+27)],'#d6a531',mul,1.2);fp([P(a1,base),P(a1+1,base),P(a1+1,base+27),P(a1,base+27)],'#d6a531',mul,1.2);
+    }
+    emitLevel=night?220:0;fp([P(wl*.3,base+31,2),P(wl*.7,base+31,2),P(wl*.7,base+40,2),P(wl*.3,base+40,2)],'#2f7d52',mul,1.5);
+    fp([P(wl*.47,base+33,3),P(wl*.53,base+33,3),P(wl*.53,base+38,3),P(wl*.47,base+38,3)],'#f2f2ea',mul,2);
+    fp([P(wl*.44,base+34.8,3),P(wl*.56,base+34.8,3),P(wl*.56,base+36.2,3),P(wl*.44,base+36.2,3)],'#f2f2ea',mul,2);emitLevel=0;
+  }
+  if(shop)shopfront(b,c,night,x0,y0,ux,uy,wl,nx,ny,mul,si);
+}
+// A building that fills its plot: four walls and, near, the chamfers between them.
 function facadeSection(b,c,night,near,sec,lowest){
-  const{x,y,w,h,z0,z1}=sec,{base}=b,col=rgbaColor(b.color),st=b.style||buildingStyle(b);
-  const ftex=facadeOf(b),floorH=b.kind==='tower'?38:29,fsv=64/(4*floorH),emitMul=clamp(b.litRatio*2,0,1);
-  const shops=lowest&&near?st.shops:null;
+  const{x,y,w,h,z0,z1}=sec,st=b.style||buildingStyle(b),shops=lowest&&near?st.shops:null;
   // near buildings get chamfered vertical corners: each wall stops k short of the corner and an
   // angled face (in the wall colour, plain) closes the gap, so corners catch the light as a strip
   // instead of meeting on a knife edge; ledges wrap round them
   const k=near?clamp(Math.min(w,h)*.03,2,5.5):0;
   const sides=[[0,-1,x+k,y,x+w-k,y,b.g00,b.g10],[0,1,x+w-k,y+h,x+k,y+h,b.g11,b.g01],[-1,0,x,y+h-k,x,y+k,b.g01,b.g00],[1,0,x+w,y+k,x+w,y+h-k,b.g10,b.g11]];
-  const plinth=lowest&&near&&(b.kind==='block'),stone=b.house?'#a19d94':shade(b.color,.7);
-  if(k){
-    const qcol=rgbaColor(shade(b.color,.95)),corners=[[x,y,-1,-1,b.g00],[x+w,y,1,-1,b.g10],[x+w,y+h,1,1,b.g11],[x,y+h,-1,1,b.g01]];
-    for(const[cx,cy,sx,sy,g]of corners){
-      const A={x:cx,y:cy-sy*k},B={x:cx-sx*k,y:cy},nx=sx*Math.SQRT1_2,ny=sy*Math.SQRT1_2;   // from the side wall's end to the front wall's start
-      if(!camFree&&(c.x-A.x)*nx+(c.y-A.y)*ny<=0)continue;
-      const mul=shadeN(nx,ny,0);
-      if(lowest&&base-g>.4)worldPolyT([{...A,z:g,u:0,v:g},{...B,z:g,u:k,v:g},{...B,z:base,u:k,v:base},{...A,z:base,u:0,v:base}],col,shadeK(mul,.72),T.concrete,0,64/60,64/60);
-      worldPolyT([{...A,z:z0,u:0,v:z0},{...B,z:z0,u:k*1.41,v:z0},{...B,z:z1,u:k*1.41,v:z1},{...A,z:z1,u:0,v:z1}],qcol,mul,T.concrete,0,64/60,64/60);
-      if(plinth){const o=.7,PA=zz=>({x:A.x+sx*o,y:A.y+sy*o*.41,z:zz}),PB=zz=>({x:B.x+sx*o*.41,y:B.y+sy*o,z:zz});
-        worldPolyT([PA(base-.5),PB(base-.5),PB(base+4.5),PA(base+4.5)],stone,shadeK(mul,.95),T.concrete,0,64/40,64/40);}
-      if(lowest&&b.kind==='block'&&!b.house)for(let fl=1;fl<b.levels;fl++){   // the string courses, round the corner
-        // the walls' courses stand 1.1 out; the corner piece joins them where their outer lines meet its own
-        const z=base+fl*29-.6,PA=zz=>({x:A.x+sx*1.1,y:A.y+sy*.456,z:zz}),PB=zz=>({x:B.x+sx*.456,y:B.y+sy*1.1,z:zz});
-        fp([PA(z),PB(z),PB(z+1.8),PA(z+1.8)],b.cornice,shadeK(mul,1.06),.4);
-        if(camAbove(c,z+1.8))fp([{...A,z:z+1.8},{...B,z:z+1.8},PB(z+1.8),PA(z+1.8)],b.cornice,shadeN(0,0,1),.4);
-      }
-    }
-  }
+  const plinth=lowest&&near&&(b.kind==='block');
+  if(k)for(const[cx,cy,sx,sy,g]of[[x,y,-1,-1,b.g00],[x+w,y,1,-1,b.g10],[x+w,y+h,1,1,b.g11],[x,y+h,-1,1,b.g01]])facadeCorner(b,c,cx,cy,sx,sy,g,k,z0,z1,lowest,plinth);
   for(let si=0;si<4;si++){const sd=sides[si],[nx,ny,x0,y0,x1,y1,ga,gb]=sd;
     if(!camFree&&(c.x-x0)*nx+(c.y-y0)*ny<=0)continue;
     // u runs from the wall's own corner, and the bays are fitted to the wall
-    const Lf=si<2?w:h,fsu=bayFit(Lf),u0=si===0?x0-x:si===1?x+w-x0:si===2?y+h-y0:y0-y,u1=si===0?x1-x:si===1?x+w-x1:si===2?y+h-y1:y1-y;
-    const mul=shadeN(nx,ny,0),shop=!!(shops&&shops[si]),zf=shop?Math.max(z0,base+29):z0;
-    if(lowest&&base-Math.min(ga,gb)>.4)worldPolyT([{x:x0,y:y0,z:ga,u:u0,v:ga},{x:x1,y:y1,z:gb,u:u1,v:gb},{x:x1,y:y1,z:base,u:u1,v:base},{x:x0,y:y0,z:base,u:u0,v:base}],col,shadeK(mul,.72),T.concrete,0,64/60,64/60);
-    // (v21.14) near, the lowest floors have real windows (deepWall); the plain wall resumes above them
-    const DS=near&&lowest&&deepOn?deepStyleOf(ftex):null,wl0=Math.hypot(x1-x0,y1-y0)||1;
-    const zw=DS?deepWall(b,DS,c,{x:x0,y:y0},(x1-x0)/wl0,(y1-y0)/wl0,nx,ny,u0,u1,Lf,floorH,zf,z1,col,mul,ftex,fsu,fsv,emitMul):zf;
-    if(z1>zw+.01){toneLevel=lightToneOf(b);
-      // (v21.24) above a row of windows the building's top cuts, plain wall (the same texture without its windows)
-      const zl=plainZ(base,b.top,FACADE_STYLE(ftex)),zc=zl!==null&&zl>zw+.01&&zl<z1-.01?zl:z1;
-      const wq=(za,zb,t)=>worldPolyT([{x:x0,y:y0,z:za,u:u0,v:za-base},{x:x1,y:y1,z:za,u:u1,v:za-base},{x:x1,y:y1,z:zb,u:u1,v:zb-base},{x:x0,y:y0,z:zb,u:u0,v:zb-base}],col,mul,t,0,fsu,fsv,b.fou,b.fov,emitMul);
-      wq(zw,zc,ftex);if(zc<z1)wq(zc,z1,plainOf(ftex));toneLevel=0;}
-    if(!lowest)continue;
-    const wl=Math.hypot(x1-x0,y1-y0)||1,ux=(x1-x0)/wl,uy=(y1-y0)/wl;
-    if(near&&b.kind==='block'&&!b.house){
-      // projecting string courses between floors break up the flat box silhouette
-      const ee=k?.46:1.1,ex=ux*ee,ey=uy*ee,ox=nx*1.1,oy=ny*1.1;   // (chamfered: meet the corner piece's course)
-      for(let fl=shop?2:1;fl<b.levels;fl++){
-        const z=base+fl*29-.6,A={x:x0-ex+ox,y:y0-ey+oy},Bp={x:x1+ex+ox,y:y1+ey+oy};
-        fp([{...A,z},{...Bp,z},{...Bp,z:z+1.8},{...A,z:z+1.8}],b.cornice,shadeK(mul,1.06),.4);
-        if(camAbove(c,z+1.8))fp([{x:x0-ex,y:y0-ey,z:z+1.8},{x:x1+ex,y:y1+ey,z:z+1.8},{...Bp,z:z+1.8},{...A,z:z+1.8}],b.cornice,shadeN(0,0,1),.4);
-        if(camBelow(c,z))fp([{x:x0-ex,y:y0-ey,z},{x:x1+ex,y:y1+ey,z},{...Bp,z},{...A,z}],b.cornice,shadeK(mul,.55),.4);
+    const Lf=si<2?w:h,u0=si===0?x0-x:si===1?x+w-x0:si===2?y+h-y0:y0-y,u1=si===0?x1-x:si===1?x+w-x1:si===2?y+h-y1:y1-y;
+    facadeWall(b,c,night,near,{x0,y0,x1,y1,nx,ny,u0,u1,Lf,ga,gb,z0,z1,lowest,k,si,shop:!!(shops&&shops[si]),plinth});
+  }
+}
+// ---- wings (v25.6, shapes.js) ------------------------------------------------------------------------------
+// the outline of a wing's plan, its cut corners with it
+function wingPlan(w){
+  const c=w.cut||[0,0,0,0],X=w.x+w.w,Y=w.y+w.h,out=[],put=(k,a,b)=>k?out.push(a,b):out.push(a);
+  put(c[0],{x:w.x,y:w.y+c[0]},{x:w.x+c[0],y:w.y});put(c[1],{x:X-c[1],y:w.y},{x:X,y:w.y+c[1]});put(c[2],{x:X,y:Y-c[2]},{x:X-c[2],y:Y});put(c[3],{x:w.x+c[3],y:Y},{x:w.x,y:Y-c[3]});
+  return out;
+}
+// the wing whose roof is the building's top (the largest of them), and how far its corners are cut
+function topWing(b){if(!b.wings)return b;let t=null;for(const w of b.wings)if(w.top>b.top-.5&&(!t||w.w*w.h>t.w*t.h))t=w;return t||b.wings[0];}
+const cutTop=b=>{const w=topWing(b);return b.wings&&w.cut?Math.max(...w.cut)*.5:0;};
+// The walls you can see: the plan is laid on the grid of its wings' edges, and a wall stands wherever one square is higher
+// (or, at a passage, starts lower) than the next. Neighbouring pieces with the same foot and top are one wall, so its bays are
+// fitted to the whole of it. corners: where two walls of one height meet outward.
+function wallsOf(b){
+  if(b._walls)return b._walls;
+  const W0=W.wingsOf(b),near=(L,v)=>L.some(q=>Math.abs(q-v)<.05),axis=f=>{const L=[];for(const w of W0)for(const v of f(w))if(!near(L,v))L.push(v);return L.sort((p,q)=>p-q);};
+  const xs=axis(w=>[w.x,w.x+w.w]),ys=axis(w=>[w.y,w.y+w.h]),nx=xs.length-1,ny=ys.length-1;
+  const cell=(i,j)=>{if(i<0||j<0||i>=nx||j>=ny)return null;const x=(xs[i]+xs[i+1])/2,y=(ys[j]+ys[j+1])/2;let c=null;for(const w of W0)if(x>w.x&&x<w.x+w.w&&y>w.y&&y<w.y+w.h){c=c||{lo:Infinity,top:-Infinity};c.lo=Math.min(c.lo,w.z0);c.top=Math.max(c.top,w.top);}return c;};
+  const C=[];for(let i=0;i<nx;i++){C.push([]);for(let j=0;j<ny;j++)C[i].push(cell(i,j));}
+  const at=(i,j)=>i<0||j<0||i>=nx||j>=ny?null:C[i][j],walls=[];
+  const faces=(A,B)=>!A?[]:!B?[[A.lo,A.top]]:[[A.lo,Math.min(B.lo,A.top)],[Math.max(A.lo,B.top),A.top]].filter(([p,q])=>q>p+.1);
+  for(let si=0;si<4;si++){
+    const X=si<2,[dx,dy]=SIDE_N[si],n=X?nx:ny,m=X?ny:nx,V=X?xs:ys,F=X?ys:xs;
+    for(let j=0;j<m;j++){let open=[];
+      for(let i=0;i<=n;i++){
+        const f=i<n?faces(X?at(i,j):at(j,i),X?at(i,j+dy):at(j+dx,i)):[],next=[];
+        for(const[p,q]of f){const o=open.find(r=>Math.abs(r.z0-p)<.1&&Math.abs(r.z1-q)<.1);if(o){o.b=V[i+1];next.push(o);}else next.push({a:V[i],b:V[i+1],z0:p,z1:q});}
+        for(const r of open)if(!next.includes(r))walls.push(mk(r));
+        open=next;
       }
+      function mk(r){const g=F[j+(si&1)],P=X?[r.a,g,r.b,g]:[g,r.a,g,r.b],fl=si===1||si===2;return{si,nx:dx,ny:dy,x0:fl?P[2]:P[0],y0:fl?P[3]:P[1],x1:fl?P[0]:P[2],y1:fl?P[1]:P[3],z0:r.z0,z1:r.z1,c0:0,c1:0};}
     }
-    // a stone plinth along the foot of the wall (a shopfront has its own stall riser)
-    if(plinth&&!shop){const o=.7,P=(px,py,z)=>({x:px+nx*o,y:py+ny*o,z,u:px*Math.abs(ny)+py*Math.abs(nx),v:z});
-      worldPolyT([P(x0,y0,base-.5),P(x1,y1,base-.5),P(x1,y1,base+4.5),P(x0,y0,base+4.5)],stone,shadeK(mul,.95),T.concrete,0,64/40,64/40);
-      if(camAbove(c,base+4.5))fp([{x:x0,y:y0,z:base+4.5},{x:x1,y:y1,z:base+4.5},P(x1,y1,base+4.5),P(x0,y0,base+4.5)],stone,shadeN(0,0,1),.3);}
-    if(b.kind==='garage'&&b.mech&&si===b.mech.doorSide){
-      const ox=nx*.5,oy=ny*.5;
-      const P=(a,z,o=1)=>({x:x0+ux*a+ox*o,y:y0+uy*a+oy*o,z,u:a,v:z-base});
-      for(const[a0,a1]of[[wl*.12,wl*.45],[wl*.55,wl*.88]]){
-        emitLevel=night?140:0;fp([P(a0,base),P(a1,base),P(a1,base+18),P(a0,base+18)],'#17191c',1,1);emitLevel=0;
-        matLevel=4;worldPolyT([P(a0,base+18),P(a1,base+18),P(a1,base+26),P(a0,base+26)],'#9aa3a6',mul,T.metal,1,64/60,64/12);matLevel=0;
-        fp([P(a0-1,base),P(a0,base),P(a0,base+27),P(a0-1,base+27)],'#d6a531',mul,1.2);fp([P(a1,base),P(a1+1,base),P(a1+1,base+27),P(a1,base+27)],'#d6a531',mul,1.2);
+  }
+  // the corners: two walls of one height meeting outward
+  const corners=[],key=(x,y,w)=>`${Math.round(x*8)},${Math.round(y*8)},${Math.round(w.z0)},${Math.round(w.z1)}`,E=new Map();
+  for(const w of walls)for(const e of[0,1]){const x=e?w.x1:w.x0,y=e?w.y1:w.y0,k=key(x,y,w);let l=E.get(k);if(!l)E.set(k,l=[]);l.push({w,e,x,y});}
+  const cutAt=(x,y,w)=>{for(const q of W0)if(q.cut&&w.z0>=q.z0-1&&w.z1<=q.top+1)for(let k=0;k<4;k++)if(q.cut[k]&&Math.abs(q.x+(k===1||k===2?q.w:0)-x)<.05&&Math.abs(q.y+(k>1?q.h:0)-y)<.05)return q.cut[k];return 0;};
+  for(const l of E.values()){
+    if(l.length!==2||l[0].w.nx*l[1].w.nx+l[0].w.ny*l[1].w.ny)continue;
+    const[p,q]=l,s=p.e?-1:1,L=Math.hypot(p.w.x1-p.w.x0,p.w.y1-p.w.y0)||1;
+    if(((p.w.x1-p.w.x0)*q.w.nx+(p.w.y1-p.w.y0)*q.w.ny)*s/L>-.5)continue;   // inward
+    const cut=cutAt(p.x,p.y,p.w),C={x:p.x,y:p.y,sx:p.w.nx+q.w.nx,sy:p.w.ny+q.w.ny,z0:p.w.z0,z1:p.w.z1,cut};corners.push(C);
+    for(const o of l)o.w[o.e?'c1':'c0']=cut||-1;   // -1: a chamfer, near
+  }
+  const g=(x,y)=>terrainHeight(x,y);
+  for(const w of walls){w.len=Math.hypot(w.x1-w.x0,w.y1-w.y0);w.ground=w.z0<b.base+.1;w.ga=w.ground?g(w.x0,w.y0):0;w.gb=w.ground?Math.min(g(w.x1,w.y1),g((w.x0+w.x1)/2,(w.y0+w.y1)/2)):0;
+    const e=si=>si===0?b.y:si===1?b.y+b.h:si===2?b.x:b.x+b.w;w.edge=Math.abs((w.si<2?w.y0:w.x0)-e(w.si))<.05;}
+  return b._walls={walls,corners};
+}
+// how high a flat roof's parapet stands above it
+const parapetOf=b=>hash3(b.id,21,71)<.55?4+hash3(b.id,22,71)*4:0;
+// the cornice along the top of one wall, a0 to a1 along it, and the parapet it carries: only the faces that can be seen
+function roofEdge(b,c,w,ux,uy,a0,a1,z,par,near){
+  const P=(a,o,zz)=>({x:w.x0+ux*a+w.nx*o,y:w.y0+uy*a+w.ny*o,z:zz}),m=shadeN(w.nx,w.ny,0),t=z+1.2+par,q=(A,B,C,D,k)=>worldPolyT([A,B,C,D],b.cornice,k,null,0);
+  if(camFree||(c.x-w.x0)*w.nx+(c.y-w.y0)*w.ny>0)q(P(a0,1.5,z-3),P(a1,1.5,z-3),P(a1,1.5,t),P(a0,1.5,t),m);
+  if(camAbove(c,t))q(P(a0,1.5,t),P(a1,1.5,t),P(a1,-2,t),P(a0,-2,t),shadeN(0,0,1));
+  if(near&&camBelow(c,z-3))q(P(a0,0,z-3),P(a1,0,z-3),P(a1,1.5,z-3),P(a0,1.5,z-3),shadeK(m,.55));
+  if(par&&(camFree||(c.x-w.x0)*w.nx+(c.y-w.y0)*w.ny<-2))q(P(a1,-2,z+1.2),P(a0,-2,z+1.2),P(a0,-2,t),P(a1,-2,t),shadeN(-w.nx,-w.ny,0));
+}
+function drawWings(b,st,c,night,near){
+  const{base}=b,k0=near?clamp(Math.min(b.w,b.h)*.03,2,5.5):0,{walls,corners}=wallsOf(b),plinth0=near&&b.kind==='block',flat=!st.pitched,par=flat&&near?parapetOf(b):0;
+  for(const w of walls){
+    if(!camFree&&(c.x-w.x0)*w.nx+(c.y-w.y0)*w.ny<=0)continue;
+    const ux=(w.x1-w.x0)/w.len,uy=(w.y1-w.y0)/w.len,t0=w.c0<0?k0:w.c0,t1=w.c1<0?k0:w.c1,shop=near&&w.ground&&w.edge&&!!(st.shops&&st.shops[w.si]);
+    facadeWall(b,c,night,near,{x0:w.x0+ux*t0,y0:w.y0+uy*t0,x1:w.x1-ux*t1,y1:w.y1-uy*t1,nx:w.nx,ny:w.ny,u0:t0,u1:w.len-t1,Lf:w.len,ga:w.ga,gb:w.gb,z0:w.z0,z1:w.z1,lowest:w.ground,k:k0,si:w.si,shop,plinth:plinth0&&w.ground});
+    if(near&&w.ground){const g=6.5,P=(a,o)=>({x:w.x0+ux*a+w.nx*o,y:w.y0+uy*a+w.ny*o});groundPoly([P(0,0),P(w.len,0),P(w.len+(w.c1?g:0),g),P(w.c0?-g:0,g)],.45,'rgba(10,14,18,.24)',2);}
+  }
+  for(const q of corners){
+    const ground=q.z0<base+.1,g=ground?terrainHeight(q.x,q.y):0;
+    if(!q.cut){if(k0)facadeCorner(b,c,q.x,q.y,q.sx,q.sy,g,k0,q.z0,q.z1,ground,plinth0&&ground);continue;}
+    // a corner cut off is a wall of its own, with windows; it runs the way the walls beside it do
+    const r=Math.SQRT1_2,nx=q.sx*r,ny=q.sy*r,A={x:q.x-q.sx*q.cut,y:q.y},B={x:q.x,y:q.y-q.sy*q.cut},fwd=(B.x-A.x)*-ny+(B.y-A.y)*nx>0,P=fwd?A:B,Q=fwd?B:A,Lf=q.cut*Math.SQRT2;
+    if(!camFree&&(c.x-P.x)*nx+(c.y-P.y)*ny<=0)continue;
+    facadeWall(b,c,night,near,{x0:P.x,y0:P.y,x1:Q.x,y1:Q.y,nx,ny,u0:0,u1:Lf,Lf,ga:g,gb:g,z0:q.z0,z1:q.z1,lowest:ground,k:0,si:-1,shop:false,plinth:plinth0&&ground});
+    if(flat)roofEdge(b,c,{x0:P.x,y0:P.y,nx,ny},(Q.x-P.x)/Lf,(Q.y-P.y)/Lf,-.7,Lf+.7,q.z1,par,near);
+  }
+  for(const w of b.wings)if(w.over&&camBelow(c,w.z0)){const m=shadeN(0,0,-1);worldPolyT([{x:w.x,y:w.y,z:w.z0,u:w.x,v:w.y},{x:w.x+w.w,y:w.y,z:w.z0,u:w.x+w.w,v:w.y},{x:w.x+w.w,y:w.y+w.h,z:w.z0,u:w.x+w.w,v:w.y+w.h},{x:w.x,y:w.y+w.h,z:w.z0,u:w.x,v:w.y+w.h}],b.cornice,m,T.concrete,0,64/60,64/60);}   // over a passage
+  if(st.pitched){
+    const k=.32+hash3(b.id,3,71)*.12,ridge=w=>(w.ridgeX?w.h:w.w)*k,M=b.wings.find(w=>w.into===undefined);
+    for(const w of b.wings)pitchedRoof(b,st,c,{...w,rh:ridge(w),ext:w.into===undefined?0:w.top<M.top-1?0:ridge(w)/k/2});   // both slopes are alike, so the ridge meets the main roof half its own width in
+    return;
+  }
+  // roofs, and the cornice (with a parapet on some) along every edge that is open
+  for(const w of b.wings)worldPolyT(wingPlan(w).map(p=>({...p,z:w.top+1.3})),b.roofCol,shadeN(0,0,1),T.roof,1,64/60,64/60);
+  for(const w of walls){if(w.z1<w.z0+3||!b.wings.some(q=>Math.abs(q.top-w.z1)<.1))continue;
+    const ux=(w.x1-w.x0)/w.len,uy=(w.y1-w.y0)/w.len,t0=w.c0>0?w.c0:w.c0?-1.5:0,t1=w.c1>0?w.c1:w.c1?-1.5:0;
+    roofEdge(b,c,w,ux,uy,t0,w.len-t1,w.z1,par,near);}
+  if(near){for(const p of b.props){const r=(p.w||p.r*2||12)/2,z=roofUnder(b,p.x,p.y,r);if(z!==null)drawRoofProp(p,z+1.3,c);}}
+}
+// the roof under something r across: null where it would hang over an edge or stand in a higher wing's wall
+function roofUnder(b,x,y,r){const z=W.wingOver(b,x,y);if(!z)return null;for(const[p,q]of[[-r,-r],[r,-r],[r,r],[-r,r]]){const o=W.wingOver(b,x+p,y+q);if(!o||Math.abs(o.top-z.top)>.1)return null;}return z.top;}
+// ---- what is fixed to them (v25.6) ---------------------------------------------------------------------------
+// Balconies on flats, a fire escape down a back wall, loading doors on sheds, and plant on flat roofs: near only, and none
+// of it lower than a person's head but the loading doors, which are flat to the wall. Worked out once a building.
+function gearOf(b,st){
+  if(b._gear)return b._gear;
+  const h=k=>hash3(b.id,k,8311),G={walls:[],roofs:[]},use=W.interiorKindOf(b),brick=facadeOf(b)===T.facadeBrick,E=W.entranceOf(b),{walls}=wallsOf(b),fh=29;
+  const clear=(w,a,o)=>{const ux=(w.x1-w.x0)/w.len,uy=(w.y1-w.y0)/w.len;return !W.hitBuilding(w.x0+ux*a+w.nx*o,w.y0+uy*a+w.ny*o,2,2);},door=w=>{const ux=(w.x1-w.x0)/w.len,uy=(w.y1-w.y0)/w.len,a=(E.x-w.x0)*ux+(E.y-w.y0)*uy;return w.si===E.si&&Math.abs((E.x-w.x0)*w.nx+(E.y-w.y0)*w.ny)<2?a:null;};
+  const plain=walls.filter(w=>w.ground&&w.len>=60&&!(st.shops&&w.edge&&st.shops[w.si]));
+  if(b.kind==='block'&&brick&&!st.pitched&&!b.house&&b.levels>=2&&!b.bank&&!b.mall&&!b.hall&&!b.store){
+    if(use==='apartment'&&h(1)<.65){   // balconies: every other bay, from the first floor up
+      const odd=h(2)<.5?0:1,bw=[],rail=['#3a4046','#d8dad4','#6a4a3a'][Math.floor(h(3)*3)];let n=0;
+      for(const w of walls){if(w.len<80||n>54||!clear(w,w.len/2,22))continue;const nb=baysOf(w.len),bay=w.len/nb;
+        for(let f=Math.max(1,Math.round((w.z0-b.base)/fh)+(w.ground?1:0));b.base+(f+1)*fh<=w.z1+2;f++)for(let j=odd;j<nb;j+=2){if(n>54||w.len>160&&(j===0||j===nb-1))continue;bw.push([w,(j+.5)*bay,b.base+f*fh,bay*.86]);n++;}}
+      if(bw.length)G.walls.push({k:'balcony',at:bw,rail});
+    }else if(b.levels>=3&&h(1)<.8){   // a fire escape, never on the front
+      const w=plain.filter(q=>q.si!==b.front&&q.z1-q.z0>=fh*3-2&&q.len>=70).find(q=>clear(q,q.len/2,16)&&clear(q,q.len/2-22,16)&&clear(q,q.len/2+22,16));
+      if(w)G.walls.push({k:'escape',w,a:w.len/2,n:Math.floor((w.z1-b.base)/fh+.05)-1});
+    }
+  }
+  if(b.kind==='warehouse'&&(b.docks||h(4)<.7)){   // loading doors: a depot's on its front, others' at the back or the end
+    const w=b.docks?plain.find(q=>q.si===b.front&&q.edge):plain.filter(q=>q.si!==b.front&&q.len>=110&&clear(q,q.len/2,60)).sort((p,q)=>q.len-p.len)[0];
+    if(w){const n=Math.max(1,Math.min(8,Math.floor((w.len-30)/62))),gap=(w.len-30)/n,d=door(w),at=[];for(let i=0;i<n;i++){const a=15+gap*(i+.5);if(d===null||Math.abs(a-d)>32)at.push(a);}G.walls.push({k:'dock',w,at,col:['#c9ccc8','#8fa0a8','#b8a37a'][Math.floor(h(5)*3)]});}
+  }
+  if(!st.pitched)b.wings||b.kind!=='garage'?W.wingsOf(b).forEach((w,i)=>{   // on the roofs
+    const area=w.w*w.h,s=k=>h(100+i*40+k);if(area<9000||b.wings&&b.wings.some(q=>q!==w&&q.z0>=w.top-1&&q.w*q.h>area*.5))return;
+    const put=(t,x,y,pw,ph,hz,col)=>{const z=roofUnder(b,x,y,Math.max(pw,ph)/2+3);if(z===null||Math.abs(z-w.top)>.1||b.props.some(p=>Math.abs(p.x-x)<(p.w||18)/2+pw/2+3&&Math.abs(p.y-y)<(p.h||18)/2+ph/2+3))return;G.roofs.push({t,x,y,w:pw,h:ph,z:z+1.3,hz,col});};
+    if(b.kind==='warehouse'){const X=w.w>=w.h,n=Math.min(6,Math.floor((X?w.w:w.h)/70));for(let j=0;j<n;j++){const u=(j+.5)/n;X?put('light',w.x+w.w*u,w.y+w.h*.5,20,Math.min(110,w.h*.55),2.4):put('light',w.x+w.w*.5,w.y+w.h*u,Math.min(110,w.w*.55),20,2.4);}
+      for(let j=0;j<3;j++)put('vent',w.x+w.w*(.15+.7*s(j)),w.y+w.h*(s(j+9)<.5?.1:.9),7,7,8);return;}
+    const n=Math.min(4,1+Math.floor(area/22000)),x0=w.x+w.w*(.25+.3*s(1)),y0=w.y+w.h*(.25+.4*s(2));
+    if(use==='office'||b.kind==='tower'){for(let j=0;j<n;j++)put('plant',x0+j*24,y0,18,26,11);if(n>1)put('duct',x0+(n-1)*12,y0+18,(n-1)*24+8,5,5);}
+    else{put('stairs',x0,y0,22,16,24);for(let j=0;j<2;j++)put('dish',w.x+w.w*(.12+.76*s(5+j)),w.y+w.h*(.12+.76*s(7+j)),7,7,8);}
+    for(let j=0;j<n+1;j++)put('pipe',w.x+w.w*(.1+.8*s(11+j)),w.y+w.h*(.1+.8*s(21+j)),2.4,2.4,6+4*s(31+j));
+  }):0;
+  return b._gear=G;
+}
+function drawGear(b,st,c,night){
+  const G=gearOf(b,st);
+  for(const g of G.walls){
+    if(g.k==='balcony'){for(const[w,a,z,bw]of g.at){const rot=Math.atan2(w.y1-w.y0,w.x1-w.x0),ux=Math.cos(rot),uy=Math.sin(rot);
+      const V=(d,o,zz)=>({x:w.x0+ux*(a+d)+w.nx*o,y:w.y0+uy*(a+d)+w.ny*o,z:zz}),h=bw/2,q=(A,B,C,D,col,k)=>fp([A,B,C,D],col,k,.3),t=z+9.6,m=shadeN(w.nx,w.ny,0);   // a slab with a solid rail round it
+      q(V(-h,12,z-1),V(h,12,z-1),V(h,12,t),V(-h,12,t),g.rail,m);q(V(h,11.6,z),V(-h,11.6,z),V(-h,11.6,t),V(h,11.6,t),g.rail,shadeN(-w.nx,-w.ny,0));
+      for(const e of[-1,1]){const n=shadeN(ux*e,uy*e,0);e<0?q(V(-h,0,z-1),V(-h,12,z-1),V(-h,12,t),V(-h,0,t),g.rail,n):q(V(h,12,z-1),V(h,0,z-1),V(h,0,t),V(h,12,t),g.rail,n);}
+      q(V(-h,12,z+.6),V(h,12,z+.6),V(h,0,z+.6),V(-h,0,z+.6),b.cornice,shadeN(0,0,1));q(V(-h,0,z-1),V(h,0,z-1),V(h,12,z-1),V(-h,12,z-1),b.cornice,shadeN(0,0,-1));}
+    }else if(g.k==='escape'){const w=g.w,rot=Math.atan2(w.y1-w.y0,w.x1-w.x0),ux=Math.cos(rot),uy=Math.sin(rot),P=(a,o,z)=>({x:w.x0+ux*(g.a+a)+w.nx*o,y:w.y0+uy*(g.a+a)+w.ny*o,z}),iron='#2c3034',m=shadeN(w.nx,w.ny,0),mb=shadeN(-w.nx,-w.ny,0);matLevel=4;
+      const bar=(a0,a1,o,z0,z1)=>{fp([P(a0,o,z0),P(a1,o,z0),P(a1,o,z1),P(a0,o,z1)],iron,m,.3);fp([P(a1,o,z0),P(a0,o,z0),P(a0,o,z1),P(a1,o,z1)],iron,mb,.3);};
+      for(let f=1;f<=g.n;f++){const z=b.base+f*29,up=f%2?1:-1;
+        worldBox(P(0,5.5),rot,44,11,z-.8,z,iron);for(const r of[4.6,9.2])bar(-22,22,10.8,z+r-.5,z+r);
+        for(const e of[-22,-7,7,22])bar(e-.3,e+.3,10.8,z,z+9.2);for(const e of[-21.8,21.8])worldBox(P(e,5.5),rot,.5,11,z+8.7,z+9.2,iron);
+        if(f<g.n){const A=P(-16*up,8,z),B=P(12*up,8,z+28.4);for(const o of[-2.6,2.6]){const p={x:A.x+w.nx*o,y:A.y+w.ny*o},q={x:B.x+w.nx*o,y:B.y+w.ny*o};for(const F of[0,1]){const L=[{...p,z:A.z},{...q,z:B.z},{...q,z:B.z+1.6},{...p,z:A.z+1.6}];fp(F?L.reverse():L,iron,F?shadeN(-w.nx,-w.ny,0):m,.3);}}
+          for(let i=1;i<8;i++){const t=i/8,a=(-16+28*t)*up,zz=z+28.4*t+.5;fp([P(a-1.2,10.6,zz),P(a+1.2,10.6,zz),P(a+1.2,5.4,zz),P(a-1.2,5.4,zz)],iron,shadeN(0,0,1),.3);fp([P(a-1.2,5.4,zz),P(a+1.2,5.4,zz),P(a+1.2,10.6,zz),P(a-1.2,10.6,zz)],iron,.5,.3);}}
       }
-      emitLevel=night?220:0;fp([P(wl*.3,base+31,2),P(wl*.7,base+31,2),P(wl*.7,base+40,2),P(wl*.3,base+40,2)],'#2f7d52',mul,1.5);
-      fp([P(wl*.47,base+33,3),P(wl*.53,base+33,3),P(wl*.53,base+38,3),P(wl*.47,base+38,3)],'#f2f2ea',mul,2);
-      fp([P(wl*.44,base+34.8,3),P(wl*.56,base+34.8,3),P(wl*.56,base+36.2,3),P(wl*.44,base+36.2,3)],'#f2f2ea',mul,2);emitLevel=0;
+      for(const e of[-1.8,1.8])bar(15.75+e,16.25+e,9,b.base+21,b.base+36);for(let i=0;i<5;i++)bar(14.2,17.8,9,b.base+22+i*2.8,b.base+22.4+i*2.8);matLevel=0;   // the drop ladder, drawn up
+    }else{const w=g.w,rot=Math.atan2(w.y1-w.y0,w.x1-w.x0),ux=Math.cos(rot),uy=Math.sin(rot),z=b.base,m=shadeN(w.nx,w.ny,0),P=(a,o,zz)=>({x:w.x0+ux*a+w.nx*o,y:w.y0+uy*a+w.ny*o,z:zz});
+      for(const a of g.at){const Q=(e,o,z0,z1,col,bias)=>fp([P(a-e,o,z0),P(a+e,o,z0),P(a+e,o,z1),P(a-e,o,z1)],col,m,bias);
+        Q(17,.5,z+8,z+41,'#2a2d30',1);matLevel=4;worldPolyT([{...P(a-14.5,.8,z+11),u:0,v:0},{...P(a+14.5,.8,z+11),u:29,v:0},{...P(a+14.5,.8,z+38.5),u:29,v:27},{...P(a-14.5,.8,z+38.5),u:0,v:27}],g.col,m,T.metal,1.4,64/60,64/10);matLevel=0;
+        for(const e of[-12,12])worldBox(P(a+e,1.6),rot,4,3.2,z+5,z+11,'#1d1f21');Q(15,.9,z+8.2,z+10.6,'#d6a531',1.6);
+        emitLevel=night?200:0;Q(1.6,1.2,z+42.5,z+45,night?'#ffe7b0':'#d8d8d0',1.6);emitLevel=0;}
+      if(g.at.length)worldBox(P((g.at[0]+g.at[g.at.length-1])/2,8),rot,g.at[g.at.length-1]-g.at[0]+44,16,z+47,z+49,'#7a8286','#8b9397',T.metal,64/30);   // a roof over them all
     }
-    if(shop)shopfront(b,c,night,x0,y0,ux,uy,wl,nx,ny,mul,si);
+  }
+  for(const g of G.roofs){const{x,y,w,h,z,hz}=g;
+    if(g.t==='light'){worldBox(g,0,w,h,z,z+hz,'#8f979a');emitLevel=night?70:0;worldPolyT([{x:x-w/2+1.5,y:y-h/2+1.5,z:z+hz+.1},{x:x+w/2-1.5,y:y-h/2+1.5,z:z+hz+.1},{x:x+w/2-1.5,y:y+h/2-1.5,z:z+hz+.1},{x:x-w/2+1.5,y:y+h/2-1.5,z:z+hz+.1}],night?'#d8c890':'#a9c0c8',shadeN(0,0,1),null,.5);emitLevel=0;}
+    else if(g.t==='plant'){worldBox(g,0,w,h,z+1.5,z+hz,'#a7aeaf','#8b9294',T.metal,64/20);for(const e of[-1,1])prismW({x,y:y+e*h*.24,z:z+hz},{x,y:y+e*h*.24,z:z+hz+1.6},w*.34,w*.34,10,[1,0,0],'#3a3f43',null,0,true);worldBox(g,0,w-3,h-3,z,z+1.5,'#4a4f53');}
+    else if(g.t==='duct')worldBox(g,0,w,h,z+2,z+2+hz,'#b4babb',null,T.metal,64/20);
+    else if(g.t==='stairs'){worldBox(g,0,w,h,z,z+hz,shade(b.color,.92),b.roofCol,T.concrete,64/40);worldBox({x:x+w/2+.3,y},0,.8,9,z,z+20,'#4a5156');}
+    else if(g.t==='dish'){worldBox(g,0,.8,.8,z,z+hz,'#8b9194');ellipsoidW({x:x+1.5,y,z:z+hz},[1,0,0],[0,1,0],1.2,3.4,3.4,8,5,'#d9dcd9');}
+    else if(g.t==='vent'){prismW({x,y,z},{x,y,z:z+hz*.6},2,2,8,[1,0,0],'#8b9497');ellipsoidW({x,y,z:z+hz*.75},[1,0,0],[0,1,0],3.2,3.2,2.6,8,5,'#b6bdbf');}
+    else prismW({x,y,z},{x,y,z:z+hz},w/2,w/2,6,[1,0,0],'#6f777a',null,0,true);
   }
 }
 // Shop signs that stand out from the wall (v18.1): the barber's pole, the pharmacy's lit green
@@ -2389,7 +2552,7 @@ function drawTags(b,c){
   for(const g of tagsOf(b)){
     const[nx,ny]=SIDE_N[g.si],sx=g.si===0?b.x:g.si===1?b.x+b.w:g.si===2?b.x:b.x+b.w,sy=g.si===0?b.y:g.si===1?b.y+b.h:g.si===2?b.y+b.h:b.y;
     const tx=g.si===0?1:g.si===1?-1:0,ty=g.si===2?-1:g.si===3?1:0,cx=sx+tx*g.u+nx*.45,cy=sy+ty*g.u+ny*.45;
-    if((c.x-cx)*nx+(c.y-cy)*ny<=0)continue;
+    if((c.x-cx)*nx+(c.y-cy)*ny<=0||b.wings&&[-1,1].some(e=>!W.wingOver(b,cx-nx*3+tx*e*g.w/2,cy-ny*3+ty*e*g.w/2)))continue;
     const rx=ny,ry=-nx,hh=g.w/2,z0=b.base+g.z,u0=(g.t&1)*32,v0=(g.t>>1)*16,P=(u,z)=>({x:cx+rx*u,y:cy+ry*u,z});
     worldPolyT([{...P(-g.w/2,z0),u:u0,v:v0},{...P(g.w/2,z0),u:u0+32,v:v0},{...P(g.w/2,z0+hh),u:u0+32,v:v0+16},{...P(-g.w/2,z0+hh),u:u0,v:v0+16}],g.col,shadeN(nx,ny,0),T.graffiti,1.4,1,1,0,0,1);
   }
@@ -2402,12 +2565,11 @@ const SHOP_DOOR='#3b4044',FASCIA_TRIM='#2a2d30',SHOP_TONES=[0,2,3,4,11,0,3,2,5];
 // shopExtrasPass: only the shops' close-up extras (shopExtras), for a building drawn from its mesh
 let shopExtrasPass=false;
 function shopExtrasOf(b,c,night){
-  const{x,y,w,h}=b,st=b.style||buildingStyle(b),k=clamp(Math.min(w,h)*.03,2,5.5);   // (near: chamfered, as facadeSection)
-  const sides=[[0,-1,x+k,y,x+w-k,y],[0,1,x+w-k,y+h,x+k,y+h],[-1,0,x,y+h-k,x,y+k],[1,0,x+w,y+k,x+w,y+h-k]];
+  const st=b.style||buildingStyle(b);
   shopExtrasPass=true;
-  try{for(let si=0;si<4;si++){if(!st.shops[si])continue;const[nx,ny,x0,y0,x1,y1]=sides[si];
+  try{for(let si=0;si<4;si++){if(!st.shops[si])continue;const{x0,y0,ux,uy,nx,ny,wl}=W.shopWall(b,si);   // (near: chamfered, as facadeSection)
     if((c.x-x0)*nx+(c.y-y0)*ny<=0)continue;
-    const wl=Math.hypot(x1-x0,y1-y0)||1;shopfront(b,c,night,x0,y0,(x1-x0)/wl,(y1-y0)/wl,wl,nx,ny,shadeN(nx,ny,0),si);}}
+    shopfront(b,c,night,x0,y0,ux,uy,wl,nx,ny,shadeN(nx,ny,0),si);}}
   finally{shopExtrasPass=false;}
 }
 function shopfront(b,c,night,x0,y0,ux,uy,wl,nx,ny,mul,si){
@@ -2455,26 +2617,27 @@ function shopfront(b,c,night,x0,y0,ux,uy,wl,nx,ny,mul,si){
   if(camBelow(c,base+28.6))fp([P(-e,0,base+28.6),P(wl+e,0,base+28.6),P(wl+e,2.2,base+28.6),P(-e,2.2,base+28.6)],b.cornice,shadeK(mul,.5),1.2);
 }
 // Gable roof along the longer side: two tiled slopes, two gable ends in the wall colour, deep eaves.
-function pitchedRoof(b,st,c){
-  const{x,y,w,h,top}=b,o=4,rh=st.ridgeH,alongX=b.ridgeX??(w>=h),col=rgbaColor(st.roofCol),wall=rgbaColor(b.color);
-  const X0=x-o,X1=x+w+o,Y0=y-o,Y1=y+h+o,z=top+.2,zr=top+rh;
+// R: a wing with a gable of its own (v25.6): its ridge, and the end where it runs into the main roof, ext in from the wall
+function pitchedRoof(b,st,c,R=null){
+  const{x,y,w,h,top}=R||b,o=4,rh=R?R.rh:st.ridgeH,alongX=R?R.ridgeX:b.ridgeX??(w>=h),col=rgbaColor(st.roofCol),wall=rgbaColor(b.color);
+  const into=R?R.into??-1:-1,oo=i=>i===into?R.ext:o,X0=x-oo(2),X1=x+w+oo(3),Y0=y-oo(0),Y1=y+h+oo(1),z=top+.2,zr=top+rh,ends=[0,1].filter(e=>(alongX?2:0)+e!==into);
   const td=64/42;
   if(alongX){
     const ym=y+h/2,sl=Math.hypot(h/2+o,rh),n1=[0,-rh/sl,(h/2+o)/sl],n2=[0,rh/sl,(h/2+o)/sl];
     worldPolyT([{x:X0,y:Y0,z,u:X0,v:0},{x:X1,y:Y0,z,u:X1,v:0},{x:X1,y:ym,z:zr,u:X1,v:sl},{x:X0,y:ym,z:zr,u:X0,v:sl}],col,shadeN(...n1),T.roofTiles,0,td,td);
     worldPolyT([{x:X1,y:Y1,z,u:X1,v:0},{x:X0,y:Y1,z,u:X0,v:0},{x:X0,y:ym,z:zr,u:X0,v:sl},{x:X1,y:ym,z:zr,u:X1,v:sl}],col,shadeN(...n2),T.roofTiles,0,td,td);
-    for(const[gx,nx]of[[x,-1],[x+w,1]])if(camFree||(c.x-gx)*nx>0)worldPolyT([{x:gx,y,z:top},{x:gx,y:y+h,z:top},{x:gx,y:ym,z:zr-.5}],wall,shadeN(nx,0,0),null,0);
+    for(const e of ends){const gx=e?x+w:x,nx=e?1:-1;if(camFree||(c.x-gx)*nx>0)worldPolyT([{x:gx,y,z:top},{x:gx,y:y+h,z:top},{x:gx,y:ym,z:zr-.5}],wall,shadeN(nx,0,0),null,0);}
   }else{
     const xm=x+w/2,sl=Math.hypot(w/2+o,rh),n1=[-rh/sl,0,(w/2+o)/sl],n2=[rh/sl,0,(w/2+o)/sl];
     worldPolyT([{x:X0,y:Y1,z,u:Y1,v:0},{x:X0,y:Y0,z,u:Y0,v:0},{x:xm,y:Y0,z:zr,u:Y0,v:sl},{x:xm,y:Y1,z:zr,u:Y1,v:sl}],col,shadeN(...n1),T.roofTiles,0,td,td);
     worldPolyT([{x:X1,y:Y0,z,u:Y0,v:0},{x:X1,y:Y1,z,u:Y1,v:0},{x:xm,y:Y1,z:zr,u:Y1,v:sl},{x:xm,y:Y0,z:zr,u:Y0,v:sl}],col,shadeN(...n2),T.roofTiles,0,td,td);
-    for(const[gy,ny]of[[y,-1],[y+h,1]])if(camFree||(c.y-gy)*ny>0)worldPolyT([{x,y:gy,z:top},{x:x+w,y:gy,z:top},{x:xm,y:gy,z:zr-.5}],wall,shadeN(0,ny,0),null,0);
+    for(const e of ends){const gy=e?y+h:y,ny=e?1:-1;if(camFree||(c.y-gy)*ny>0)worldPolyT([{x,y:gy,z:top},{x:x+w,y:gy,z:top},{x:xm,y:gy,z:zr-.5}],wall,shadeN(0,ny,0),null,0);}
   }
   // fascia under the eaves
   if(camBelow(c,z))worldPolyT([{x:X0,y:Y0,z},{x:X1,y:Y0,z},{x:X1,y:Y1,z},{x:X0,y:Y1,z}],shade(b.color,.55),.6,null,0);
   // (v17.8) each gable end: rake boards up both slopes and a louvred vent under the apex
-  const trim=b.house&&!b.terrace?'#ecebe6':shade(b.color,.86),hb=hash3(b.id,12,71);
-  for(const e of[0,1]){
+  const trim=b.house&&!b.terrace?'#ecebe6':shade(b.color,.86),hb=R&&R.into!==undefined?1:hash3(b.id,12,71);
+  for(const e of ends){
     const nx=alongX?(e?1:-1):0,ny=alongX?0:(e?1:-1),gx=alongX?(e?x+w:x):0,gy=alongX?0:(e?y+h:y);
     if(!camFree&&(c.x-(alongX?gx:x+w/2))*nx+(c.y-(alongX?y+h/2:gy))*ny<=0)continue;
     recFace=nx>0?1:nx<0?2:ny>0?3:4;   // (its rake boards stand proud of the roof: from behind they'd show over it)
@@ -2494,7 +2657,7 @@ function pitchedRoof(b,st,c){
 }
 // A building far off: one block in the far facade (its windows where the near facade has them),
 // a gable for a house. The same block the far layer draws, so handing over is seamless.
-function drawFarBlock(b){drawFarBox(farItemOf(b),activeCamera);}
+function drawFarBlock(b){for(const f of farItemsOf(b))drawFarBox(f,activeCamera);}
 function drawBuilding(b,c,night,near){
   const{x,y,w,h,top,H,base}=b,st=buildingStyle(b);
   if(b.deck){drawDeck(b,c,night,near);return;}
@@ -2504,22 +2667,11 @@ function drawBuilding(b,c,night,near){
     if(near&&Math.hypot(x+w/2-c.x,y+h/2-c.y)<420)drawTags(b,c);
   }
   // contact darkening where the walls meet the ground
-  if(near){const g=6.5,P=(px,py)=>({x:px,y:py});
+  if(near&&!b.wings){const g=6.5,P=(px,py)=>({x:px,y:py});
     for(const q of[[P(x-g,y-g),P(x+w+g,y-g),P(x+w,y),P(x,y)],[P(x+w,y),P(x+w+g,y-g),P(x+w+g,y+h+g),P(x+w,y+h)],[P(x,y+h),P(x+w,y+h),P(x+w+g,y+h+g),P(x-g,y+h+g)],[P(x-g,y-g),P(x,y),P(x,y+h),P(x-g,y+h+g)]])groundPoly(q,.45,'rgba(10,14,18,.24)',2);}
-  if(st.setback){
-    const zs=base+Math.round(H*.68/38)*38,ins=Math.min(w,h)*.13;
-    facadeSection(b,c,night,near,{x,y,w,h,z0:base,z1:zs},true);
-    worldBox({x:x+w/2,y:y+h/2},0,w+2.4,h+2.4,zs-2,zs+1,b.cornice);
-    const ux=x+ins,uy=y+ins,uw=w-2*ins,uh=h-2*ins;
-    worldPolyT([{x:x+1,y:y+1,z:zs+1.05},{x:x+w-1,y:y+1,z:zs+1.05},{x:x+w-1,y:y+h-1,z:zs+1.05},{x:x+1,y:y+h-1,z:zs+1.05}],b.roofCol,shadeN(0,0,1),T.roof,1,64/60,64/60);
-    facadeSection(b,c,night,near,{x:ux,y:uy,w:uw,h:uh,z0:zs+1,z1:top},false);
-    worldBox({x:x+w/2,y:y+h/2},0,uw+3,uh+3,top-3,top+1.2,b.cornice);
-    worldPolyT([{x:ux+2,y:uy+2,z:top+1.3},{x:ux+uw-2,y:uy+2,z:top+1.3},{x:ux+uw-2,y:uy+uh-2,z:top+1.3},{x:ux+2,y:uy+uh-2,z:top+1.3}],b.roofCol,shadeN(0,0,1),T.roof,1,64/60,64/60);
-    if(near)for(const p of b.props)drawRoofProp(p,inRect(p.x,p.y,{x:ux,y:uy,w:uw,h:uh})?top+1.3:zs+1.1,c);
-    if(!camFree&&near&&W.areaKind(x+w/2,y+h/2)==='downtown')drawRoofSign(b,c,night,{x:ux,y:uy,w:uw,h:uh});
-    // crown: a mechanical penthouse with a lit band, or a slim spire
-    if(st.crown<.5){worldBox({x:x+w/2,y:y+h/2},0,uw*.45,uh*.45,top+1,top+16,shade(b.color,.75),null,T.metal,64/30);emitLevel=night?200:0;worldBox({x:x+w/2,y:y+h/2},0,uw*.45+.6,uh*.45+.6,top+12,top+14,night?crownCol(b.id):'#8fa2ad');emitLevel=0;}
-  }else{
+  if(near&&(b.wings||b.kind!=='garage'))drawGear(b,st,c,night);
+  if(b.wings)drawWings(b,st,c,night,near);
+  else{
     facadeSection(b,c,night,near,{x,y,w,h,z0:base,z1:top},true);
     if(st.pitched){pitchedRoof(b,st,c);return;}
     worldBox({x:x+w/2,y:y+h/2},0,w+3,h+3,top-3,top+1.2,b.cornice);
@@ -2527,16 +2679,18 @@ function drawBuilding(b,c,night,near){
     if(near)for(const p of b.props)drawRoofProp(p,top+1.3,c);
     if(!camFree&&near&&(b.kind==='tower'||b.levels>=5&&!b.house)&&W.areaKind(x+w/2,y+h/2)==='downtown')drawRoofSign(b,c,night);
   }
-  if(b.kind==='tower'){
-    worldBox({x:x+w/2,y:y+h/2},0,2,2,top+(st.setback&&st.crown<.5?16:1),top+(st.setback&&st.crown>=.5?60:26),'#596266');
+  if(b.kind==='tower'){   // the crown: a mechanical penthouse with a lit band, or a slim spire
+    const R=topWing(b),C={x:R.x+R.w/2,y:R.y+R.h/2};
+    if(st.crown<.5){worldBox(C,0,R.w*.45,R.h*.45,top+1,top+16,shade(b.color,.75),null,T.metal,64/30);emitLevel=night?200:0;worldBox(C,0,R.w*.45+.6,R.h*.45+.6,top+12,top+14,night?crownCol(b.id):'#8fa2ad');emitLevel=0;}
+    worldBox(C,0,2,2,top+(st.crown<.5?16:1),top+(st.crown>=.5?60:26),'#596266');
     if(!camFree)towerBeacons(b,st,night);
   }
 }
 // a tower's red warning lights (they blink, so they are never part of a mesh)
 function towerBeacons(b,st,night){
-  const{x,y,w,h,top,base}=b,tz=top+(st.setback&&st.crown>=.5?60:26),on=night&&beaconOn(b.id,performance.now());
+  const{top,base}=b,{x,y,w,h}=topWing(b),tz=top+(st.crown>=.5?60:26),on=night&&beaconOn(b.id,performance.now());
   emitLevel=on?255:0;worldBox({x:x+w/2,y:y+h/2},0,3.4,3.4,tz,tz+3,on?'#ff5a48':'#7a2c24');
-  if(top-base>900){const i=(st.setback?Math.min(w,h)*.13:0)+3;   // the tallest also mark their roof corners
+  if(top-base>900){const i=cutTop(b)+3;   // the tallest also mark their roof corners
     for(const[ax,ay]of[[x+i,y+i],[x+w-i,y+i],[x+i,y+h-i],[x+w-i,y+h-i]])worldBox({x:ax,y:ay},0,2.4,2.4,top+1.5,top+4,on?'#ff5a48':'#7a2c24');}
   emitLevel=0;
 }
@@ -2548,12 +2702,8 @@ function drawBuildingExtras(b,c,night,near){
   if(near&&b.kind!=='garage'&&dc<900)drawEntrance(b,c,night);
   if(near&&dc<420)drawTags(b,c);
   if(near&&st.shops&&dc<400+Math.hypot(w,h)/2)shopExtrasOf(b,c,night);
-  if(st.setback){
-    if(near&&W.areaKind(x+w/2,y+h/2)==='downtown'){const ins=Math.min(w,h)*.13;drawRoofSign(b,c,night,{x:x+ins,y:y+ins,w:w-2*ins,h:h-2*ins});}
-  }else{
-    if(st.pitched)return;
-    if(near&&(b.kind==='tower'||b.levels>=5&&!b.house)&&W.areaKind(x+w/2,y+h/2)==='downtown')drawRoofSign(b,c,night);
-  }
+  if(st.pitched)return;
+  if(near&&(b.kind==='tower'||b.levels>=5&&!b.house)&&W.areaKind(x+w/2,y+h/2)==='downtown')drawRoofSign(b,c,night,topWing(b));
   if(b.kind==='tower')towerBeacons(b,st,night);
 }
 
@@ -3956,6 +4106,9 @@ function drawModel(b,c,night,near){
   if(m==='steeple'){
     const tb=base+(top-base)*.6,sp=top+(top-base)*.25;
     worldBox(C,0,w,h,base,tb,b.color,shade(b.color,.85),T.concrete,64/30);
+    if(near&&b.front!==undefined){const sd=bSide(b,b.front),m=sd.len/2;if(sd.facing(c)){   // (v25.6) the church's door, under a pointed arch
+      sidePanel(sd,m-9.5,m+9.5,base,base+23,'#cfc8b8');fp([sd.P(m-9.5,base+23),sd.P(m+9.5,base+23),sd.P(m,base+33)],'#cfc8b8',sd.mul,1);
+      sidePanel(sd,m-8,m+8,base,base+23,'#4a3423',.8,1.4);fp([sd.P(m-8,base+23,.8),sd.P(m+8,base+23,.8),sd.P(m,base+31,.8)],'#4a3423',sd.mul,1.4);sidePanel(sd,m-.4,m+.4,base,base+28,'#2a1d13',1,1.8);}}
     if(near)for(let s=0;s<4;s++){const sd=bSide(b,s);if(!sd.facing(c))continue;sidePanel(sd,sd.len*.3,sd.len*.7,tb-26,tb-8,'#1f2226');fp([sd.P(sd.len*.3,tb-8),sd.P(sd.len*.7,tb-8),sd.P(sd.len*.5,tb-3)],'#1f2226',sd.mul,1);
       emitLevel=night?140:0;const cc=sd.P(sd.len/2,tb-40,.7);prismW({x:cc.x,y:cc.y,z:cc.z},{x:cc.x+sd.nx*.3,y:cc.y+sd.ny*.3,z:cc.z},7,7,12,[0,0,1],night?'#f0e0b0':'#e8e4d8');emitLevel=0;}
     const P=[{x,y},{x:x+w,y},{x:x+w,y:y+h},{x,y:y+h}];
@@ -4180,8 +4333,7 @@ function drawEntrance(b,c,night){
   const shopFront=!!(st.shops&&st.shops[si]);
   if(shopFront&&!b.mall&&!b.bank&&!b.store)return;   // the shopfront has its own doors
   // (v17.8) the door goes between two bays of windows, not over one: the bays are fitted to the wall
-  const nb=baysOf(along),shift=b.mall||b.bank||nb%2===0?0:(along/nb)*.5*(hash3(b.id,9,71)<.5?-1:1);
-  const ux=si<2?1:0,uy=si<2?0:1,ex=(si<2?x+w/2:(si===2?x:x+w))+ux*shift,ey=(si<2?(si===0?y:y+h):y+h/2)+uy*shift,mul=shadeN(nx,ny,0);
+  const ux=si<2?1:0,uy=si<2?0:1,{x:ex,y:ey}=W.entranceOf(b),mul=shadeN(nx,ny,0);
   const P=(a,o,z)=>({x:ex+ux*a+nx*o,y:ey+uy*a+ny*o,z});
   if(b.kind==='tower'){towerEntrance(b,c,night,P,si,nx,ny,ex,ey,mul);return;}
   const EP=W.entranceParts(b);if(!EP)return;   // (v21.25) the steps you walk up, and the posts and columns you can't walk through, from world.js
@@ -4466,8 +4618,9 @@ function drawBuildingShadows(c){
     if(!inFrustum(cx+ox/2,cy+oy/2,Math.max(b.w,b.h)*.75+len/2))continue;
     let sh=SHADOW_REC.get(b);
     if(!sh||((sh.kx!==kx||sh.ky!==ky)&&budget-->0)){
-      const q=[{x:b.x,y:b.y},{x:b.x+b.w,y:b.y},{x:b.x+b.w,y:b.y+b.h},{x:b.x,y:b.y+b.h}];
-      sh={kx,ky,L:recDraw(()=>groundFill(hull2(q.concat(q.map(p=>({x:p.x+ox,y:p.y+oy})))),.35,color,9.6))};SHADOW_REC.set(b,sh);
+      sh={kx,ky,L:recDraw(()=>{for(const w of W.wingsOf(b)){   // (v25.6) each wing its own
+        const q=wingPlan(w),k=(w.top-b.top+Hh)/Hh,z=w.z0>b.base+1?(w.z0-gmin)/Hh:0;
+        groundFill(hull2(q.map(p=>({x:p.x+ox*z,y:p.y+oy*z})).concat(q.map(p=>({x:p.x+ox*k,y:p.y+oy*k})))),.35,color,9.6);}})};SHADOW_REC.set(b,sh);
     }
     recReplay(sh.L,color);
   }
@@ -5897,6 +6050,7 @@ function cameraBuildingAt(x,y,z){
   if(!bucket)return false;
   for(const b of bucket)if(x>b.x-5&&x<b.x+b.w+5&&y>b.y-5&&y<b.y+b.h+5&&z<b.top+7){
     if(b.hollow)continue;   // a station hall: you're meant to be inside it
+    if(b.wings){if(b.wings.some(w=>z<w.top+7&&(!w.over||z>w.z0-4)&&W.wingDist(w,x,y)<5))return true;continue;}   // (v25.6)
     if(!b.deck)return true;
     // a car park is open between its floors: only the walls, core and slabs stop the camera
     if(W.deckBlocked(b,x,y,z,3,true))return true;

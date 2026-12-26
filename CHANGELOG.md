@@ -1,5 +1,27 @@
 # Changelog
 
+## v25.6 — Shapes
+
+- **Buildings are no longer all plain boxes** (`docs/CITY-DESIGN.md`). Nearly half have a shape of their own now:
+  - **Towers:** on a wider base, stepped, two shafts of different heights, or with all four corners cut off.
+  - **Blocks:** L and U plans, one end lower, or the top storeys set back. Some large ones stand round a courtyard, with a passage you can walk or drive through. Some flats have a forecourt with the door at the back of it. Where shops turn a street corner, the corner may be cut off.
+  - **Houses** and small pitched blocks: a wing with a gable of its own, at the back or toward the street with the door beside it.
+  - **Sheds:** a lower part along the back or one end, or an L.
+- **They are solid as drawn.** You can walk into a courtyard or a notch, stand on a lower roof, and land on it. Before, a tower with a setback was solid as one box to its full height.
+- **Fixed to them:** fire escapes, balconies on flats, loading doors on sheds and depots, and plant, skylights, vents and dishes on the roofs. Some roofs have a parapet. You can't climb the fire escapes.
+- **Doors that opened against a wall:** garden sheds turn to a free side, and a church is entered through its steeple, which has a door now.
+- Shadows, both maps, the camera and the far skyline follow the shapes.
+- **Generator 51:** every street, lot, street prop and building plot is where it was in v25.5. Only the shapes are new, with some doors a few steps further in.
+- **Checked:**
+  - Against v25.5 in two cities: every plot, road, lot and street prop is the same, and a city takes as long to build. 3,026 of 6,879 buildings have a shape in one and 3,115 of 6,732 in the other.
+  - New tests, on six cities: each part inside its plot and standing on something, solid and open where it should be, doors reachable, courtyards entered. The expressway's and the stack's tests pass on all six too.
+  - The whole story played through in the sim to its end, by the same steps as before.
+  - In the page: each kind of building from the street and from the air by day, the city from the air at night, and a second city by day.
+  - Lint, the build and the quick check pass (545 tests: 528 pass, 17 long ones skipped). The browser smoke test passes on this machine's graphics chip; it wasn't run drawn in software.
+  - Frame time on an Intel HD 4600 against v25.5, the mean of three runs: 4 to 5 ms more in a downtown street (84 ms before), 3 by day and 8 by night in a suburb (72 to 74 before), 6 to 7 from the air (97 to 101 before). Building meshes in the view measured take 63 MB instead of 45.
+- **Not checked:** playing it by hand, all the camera shots against v25.5's, frame rate on a fast graphics card, a real phone or gamepad, and the Docker images. The 17 long tests were left to GitHub. Insides are laid out for the whole plot as before, so the rooms of an L or a U can be larger than the building looks.
+- **Correction:** the frame times given for v25.4 and v25.5 were measured without waiting for the graphics chip, so they show little more than the time the page's own code takes. What those two releases cost the chip has not been measured.
+
 ## v25.5 — The Stack
 
 - **The expressway has a stacked junction** (`docs/CITY-DESIGN.md`): a second raised road leaves the ring there, and all four ways between the two are free, without a stop. The two right turns stay outside the ring; the two left turns climb beside it and fly over, one above the other. Street, ring, first flyover, second flyover.
@@ -12,7 +34,7 @@
   - In the page: from the air, on the flyovers, underneath and at the landing, on two cities by day and one by night, and the big map.
   - The whole story played through in the sim to its end, by the same steps as before.
   - Lint, the build and the quick check pass (540 tests: 523 pass, 17 long ones skipped). The browser smoke test passes, on this machine's graphics chip and drawn in software (which took seven and a half minutes here).
-  - Frame time on an Intel HD 4600 against v25.4, three views of the stack by day and night: one to two ms more, and four from the air at night (the mean of two runs, which themselves differ by up to 6).
+  - Frame time on an Intel HD 4600 against v25.4, three views of the stack by day and night: one to two ms more, and four from the air at night (the mean of two runs, which themselves differ by up to 6). (Corrected in v25.6: this left out most of the graphics chip's time.)
 - **Not checked:** driving it by hand, all the camera shots against v25.4's, frame rate on a fast graphics card, aircraft flying under it or landing on it, a real phone or gamepad, and the Docker images. The 17 long tests were left to GitHub.
 
 ## v25.4 — Expressway
@@ -30,7 +52,7 @@
   - Police, on one city: somebody driving on the ring is followed along it, somebody stopped there is arrested by officers who came up, and an officer in the street underneath neither sees nor holds you (this has a test).
   - Routes: 119 of 120 random trips onto, off and round the ring were found within the length the police search, in 13 ms at worst.
   - In the page, on one city: from the air, the deck, a ramp, its foot and underneath, by day and night and in a storm, and both maps.
-  - Frame time on an Intel HD 4600 against v25.2, four views by day and night: up to 2 ms more in most, 6 ms more at night from the air.
+  - Frame time on an Intel HD 4600 against v25.2, four views by day and night: up to 2 ms more in most, 6 ms more at night from the air. (Corrected in v25.6: this left out most of the graphics chip's time.)
   - The whole story played through in the sim to its end, by the same steps as v25.2. That, the six cities and the frame time were done before the move onto v25.3, which changed only the version number in the engine, the kits and the cartridges.
   - On top of v25.3: lint, the build, the browser smoke test and the quick check (520 tests). Four tests failed in its full run because they used the first jet, car, shop or office they found, and those are others now; the tests were corrected and pass, and the game wasn't changed for them.
 - **Not checked:** driving it by hand, all the camera shots against v25.3's, frame rate on a fast graphics card, a real phone or gamepad, and the Docker images. The long tests were left to GitHub.

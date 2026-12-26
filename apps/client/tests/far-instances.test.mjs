@@ -1,29 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { packFarItems, countAtLeast, shapeOf, SHAPE_DATA, SHAPE_FLOATS, INST_STRIDE, FLAG_PART, FLAG_HIDE_TINY, FLAG_HOUSE } from '../src/far-instances.js';
+import { packFarItems, countAtLeast, shapeOf, SHAPE_DATA, SHAPE_FLOATS, INST_STRIDE, FLAG_PART, FLAG_HOUSE } from '../src/far-instances.js';
 
 // a far item as farItemOf makes it (only what the packer reads)
 const item = (o = {}) => ({ x: 1000, y: 2000, w: 80, h: 60, base: 10, top: 200, cx: 1040, cy: 2030, rad: 50, m: 190, col: [10, 20, 30, 1], roof: [40, 50, 60, 1],
-  sty: 1, tone: 3 << 3, em: .5, fou: 16, fov: 32, pitch: 0, ridgeX: true, prism: false, sb: null, part: false, ...o });
+  sty: 1, tone: 3 << 3, em: .5, fou: 16, fov: 32, pitch: 0, ridgeX: true, prism: false, part: false, ...o });
 
 test('each far item gets the shape drawFarBox would draw', () => {
   assert.equal(shapeOf(item()), 0);
   assert.equal(shapeOf(item({ pitch: 20, ridgeX: true })), 1);
   assert.equal(shapeOf(item({ pitch: 20, ridgeX: false })), 2);
   assert.equal(shapeOf(item({ prism: true, pitch: 20 })), 3);
-  assert.equal(shapeOf(item({ sb: { zs: 120, ins: 8 }, pitch: 20 })), 0);   // a setback is boxes whatever else
 });
 
 test('packing groups by shape, keeps largest first and stores places relative to the tile', () => {
-  const items = [item({ m: 900, sb: { zs: 600, ins: 10 } }), item({ m: 500, pitch: 20 }), item({ m: 300 }), item({ m: 200, prism: true }), item({ m: 100, part: true })];
+  const items = [item({ m: 900 }), item({ m: 900, x: 1010, y: 2010, w: 60, h: 40, z0: 200, top: 600 }), item({ m: 500, pitch: 20 }), item({ m: 300 }), item({ m: 200, prism: true }), item({ m: 100, part: true })];
   const P = packFarItems(items, 900, 1900), F = new Float32Array(P.data.buffer), U = P.data;
   assert.equal(P.data.byteLength, P.n * INST_STRIDE);
   assert.deepEqual(P.groups.map(g => [g.shape, g.first, g.count]), [[0, 0, 4], [1, 4, 1], [3, 5, 1]]);
   assert.deepEqual([...P.groups[0].ms], [900, 900, 300, 100]);
   const at = k => ({ box: [...F.subarray(k * 16, k * 16 + 4)], z: [...F.subarray(k * 16 + 4, k * 16 + 8)], flags: U[k * INST_STRIDE + 57], styTone: U[k * INST_STRIDE + 51] | U[k * INST_STRIDE + 55] });
-  // the setback tower: the lower box stands in for the whole when tiny; the upper one then goes
-  assert.deepEqual(at(0).box, [100, 100, 80, 60]); assert.deepEqual(at(0).z, [6, 600, 10, 200]); assert.equal(at(0).flags, 0);
-  assert.deepEqual(at(1).box, [110, 110, 60, 40]); assert.deepEqual(at(1).z, [600, 200, 10, 200]); assert.equal(at(1).flags, FLAG_HIDE_TINY);
+  // a building of two wings (v25.6): the upper one starts where it stands on the lower
+  assert.deepEqual(at(0).box, [100, 100, 80, 60]); assert.deepEqual(at(0).z, [6, 200, 10, 200]); assert.equal(at(0).flags, 0);
+  assert.deepEqual(at(1).box, [110, 110, 60, 40]); assert.deepEqual(at(1).z, [200, 600, 10, 600]); assert.equal(at(1).flags, 0);
   assert.equal(at(3).flags, FLAG_PART);
   assert.deepEqual(at(4).z, [6, 200, 10, 20]); assert.equal(at(4).flags, FLAG_HOUSE);   // the house carries its pitch
   assert.deepEqual(at(5).z, [10, 200, 10, 0]);   // round: from the base, as prismW
