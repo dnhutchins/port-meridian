@@ -21,3 +21,8 @@ Read before changing `packages/engine/src/world.js`, `interiors.js`, `physics.js
 - Removing a parked car renumbers the rest (`pk` is its place in `PARKED`), and `SPAWN.pk` must follow. `buildMouths` does both; do the same anywhere else.
 - The airport's drive ends at its car park's edge, and `airport.lot` is left out of the airport's concrete (`airportSurfaces`). A street end that meets nothing gets a `cap` joint in `buildJointsG`.
 - The starting town always has a plant (`buildFill`, v25.0): lots are placed by chance, and the story's lesson 4 has nowhere to go without one. Anything else the story comes to need by lot kind has to be guaranteed there too.
+- **Overpasses** (v25.1, generator 47): `placeOvers` in world.js, after the road network is pruned. `r.overs` is on the road that rises (`F`: from `s0` to `s1`, `pts` with the bed's height `z`), `r.apart` on both roads. `overAt(x,y)` finds one.
+  - Which level: `playerGround(x,y,z)`. On a ramp there is nothing underneath, so `physGround` and `groundZ` give its road there too; **under the open deck they give the street**, and whatever is on the deck must use its own `z`. `terrainHeight` never knows about overpasses.
+  - Walls and parapets are `overBlocked`, not buildings: `solidAt` and `hitBuilding` don't see them.
+  - **A street that only ends at another road is in its own `junctions`, not in the other road's.** To know what joins a road, look for asphalt beside it (`forSamplesNear`).
+  - No height in the ground: it is worked out from the seed before a town is built, so a town's roads may not change it.

@@ -28,7 +28,8 @@ test('sites: every one is found, the same for a seed and different between seeds
   }
   assert.notDeepEqual(sites.substation, other.substation); assert.notEqual(sites.farad.address + sites.ohm.address, other.farad.address + other.ohm.address);
   // built again from scratch, with more of the world streamed in first: the same places
-  W.buildWorld(SEED, { render: false }); W.streamWorld([W.SPAWN, { x: W.SPAWN.x + 20000, y: W.SPAWN.y + 8000 }], { load: 2, keep: 3, budget: 99 }); assert.ok(W.unitStats().ready > 1, 'more than the spawn town is loaded'); resetLessonSites();
+  W.buildWorld(SEED, { render: false }); for (let i = 0; i < 100 && W.unitStats().ready < 2; i++) W.streamWorld([W.SPAWN, { x: W.SPAWN.x + 20000, y: W.SPAWN.y + 8000 }], { load: 2, keep: 3, budget: 99 });   // (as many goes as a busy machine needs: the budget is in milliseconds)
+  assert.ok(W.unitStats().ready > 1, 'more than the spawn town is loaded'); resetLessonSites();
   assert.deepEqual(strip(lessonSites()), sites);
 });
 

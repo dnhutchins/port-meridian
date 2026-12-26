@@ -1,5 +1,26 @@
 # Changelog
 
+## v25.1 — Over
+
+- **Roads go over one another** (`docs/CITY-DESIGN.md`). A big city has six or seven overpasses, where one avenue or boulevard is carried over another: ramps between concrete walls, parapets, and a deck on columns with about 4.5 m clear beneath. A smaller city has up to five, a town one.
+  - You can drive over and under, and walk under. The walls and parapets are solid.
+  - The two roads don't meet there, so there are no lights and no turning. The route finder knows.
+  - The pavements stay in the street beside the walls, so every building keeps its door.
+- **Traffic knows its level.** Cars on the deck and cars in the street below don't stop for each other.
+- **The camera** stays under the deck when you do, and over it when you're on it.
+- **Both maps** show which road is on top.
+- **Fixed: an address in the story could change** with how much of the world was loaded, where a highway runs past the building.
+- **Fixed: a shopping centre's car park could be left with no way in.** It gets a second, narrower try now, as the others do.
+- **Generator 47:** the streets stay, and about 95% of the buildings.
+- **Checked:**
+  - On four cities: six or seven overpasses each, no street through a ramp, and every car park still with a way in.
+  - In the sim: a car driven over and under three of them, someone on foot against the parapet, against a ramp's wall and through underneath, and traffic past one for 50 seconds with none on the wrong level. A route from each deck to the street below.
+  - In the page, on two cities: from the air, the street, underneath and the deck, by day and by night, in a car and on foot, and both maps.
+  - 56 pictures against v25.0's: 29 the same within 0.1%. The largest differences are an overpass where a crossing was, and buildings that moved.
+  - The whole story played through in the sim to its end, by the same steps as v25.0.
+  - All 339 engine, kit, story and cartridge tests, all 180 client tests, lint, the build and the browser smoke test pass. One test that gave a busy machine 99 ms to load the next area now waits for it.
+- **Not checked:** driving them by hand, a police chase over one, frame rate on a fast graphics card, a real phone or gamepad, and the Docker images.
+
 ## v25.0 — Joins
 
 - **The city's next level begins** (`docs/CITY-DESIGN.md`): roads first (joins, overpasses and underpasses, tunnels, a raised expressway), then buildings (shapes, facades).

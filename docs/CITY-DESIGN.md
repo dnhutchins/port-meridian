@@ -85,3 +85,22 @@ Status: **agreed 2026-12-25. v25.0 is being built.**
 - **Sharp junctions** (3 to 11 a city) are as they were.
 - **Buildings move:** the airport's new road changes one early choice, and most buildings after it are placed anew. Streets stay, but for about a dozen a city.
 - **Left for v25.4:** 2 to 5% of doors face another building's wall a metre or so away, as before.
+
+## v25.1, Over: how it is to be built
+
+**One change from the design above:** no road is sunk. The ground's height is worked out from the seed alone, before any town is built; a town's streets cutting into it would make heights depend on which towns are loaded. A full rise fits: 84 to 109 near-square crossings a city have 80 m clear each way.
+
+- **The shape:** the upper road rises at up to 12%, eased at both ends, to a level deck with about 4.5 m clear over the lower road's carriageway and pavements. The ramps are closed embankments with retaining walls; the deck over the street is open, with parapets all along.
+- **Which crossings:** chosen from the place and the seed, a few a city, main roads only, far from one another and from the airport, downtown's core and the starting lot. No other road may join on a ramp.
+- **They don't meet:** the two roads have no junction, so no signal, no crossing and no turning there. Both must still be reachable another way.
+- **One rule for height:** `playerGround(x, y, z)` answers for the deck when you're on it and for the street when you're under it, as it does for the interstates. Ramp walls are solid from the side.
+- **Only the carriageway rises.** The pavements stay at street level beside the retaining walls, so buildings keep their places and their doors. No drive, car-park entrance or kerbside parking opens on a ramp.
+- **Who must know the level:** cars, people on foot, traffic (only cars on its own level are in its way), parked cars, police and roadblocks, camera, shadows, headlights, both maps, the far view.
+- **Checked by:** driving over and walking under each one in the sim, in several cities; traffic on both levels at once; pictures from the deck, the street and the air.
+
+### As built: v25.1
+
+- Six or seven in each of the four big cities counted, 26 in all, none with a street through its ramps.
+- **People** walking along the upper road's pavement cross the street below without a crossing, as they do at a side street.
+- **No lamps on the ramps or the deck:** those in the street would have stuck up through it.
+- **Not done:** things underneath besides the street (a market, storage), and slip roads between the two levels; the expressway (v25.3) brings those.

@@ -3,7 +3,7 @@
 // same code authoritatively. Input commands carry their own dt so a client can
 // replay unacknowledged commands after a correction and land in the same place.
 import {
-  TYPES, WORLD_LIMIT, clamp, angleWrap, hitBuilding, playerGround, groundZ, physGround,
+  TYPES, WORLD_LIMIT, clamp, angleWrap, hitBuilding, overBlocked, playerGround, groundZ, physGround,
   surfaceOffset, vehCircles, rampAt, roofAt, solidAt, AIR, WINGS, AIR_SPEC, specOf, ALT_MAX, waterAt
 } from './world.js';
 
@@ -130,7 +130,7 @@ function bodyBlocked(v, s, x, y, a, touching = null) {
   if (c && (v.air || c.deck || c.st)) return true;
   let hit = false;
   if (!v.air) for (const q of vehCircles({ type: v.type, x, y, a })) {
-    if (solidAt(q.x, q.y, q.r / .78, 0, v.z, 2, false, true)) { hit = true; if (!touching) break; touching.push(q); }
+    if (solidAt(q.x, q.y, q.r / .78, 0, v.z, 2, false, true) || overBlocked(q.x, q.y, q.r, v.z)) { hit = true; if (!touching) break; touching.push(q); }
   }
   return hit || playerGround(x, y, v.z).g - v.z > 7;   // side or back of a ramp
 }
@@ -329,7 +329,7 @@ export function stepFoot(P, cmd, dt, hooks) {
   // roofline a building is a wall; walk off an edge and you drop. P.z undefined = on the ground.
   const nx = P.x + P.vx * dt, ny = P.y + P.vy * dt, z0 = footZ(P);
   const under = (x, y) => { const G = playerGround(x, y, z0); return G.g + G.surf; };
-  const wall = (x, y) => !!solidAt(x, y, 10, 9, z0, 6);
+  const wall = (x, y) => !!solidAt(x, y, 10, 9, z0, 6) || overBlocked(x, y, 5, z0);
   if (!wall(nx, P.y) && under(nx, P.y) - z0 < 7) P.x = clamp(nx, -LIM, LIM); else P.vx = 0;
   if (!wall(P.x, ny) && under(P.x, ny) - z0 < 7) P.y = clamp(ny, -LIM, LIM); else P.vy = 0;
   { const C = playerGround(P.x, P.y, z0).conv;   // an escalator carries you along

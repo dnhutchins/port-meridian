@@ -10,7 +10,7 @@ for (const seed of SEEDS) {
   test(`${seed}: lots, the airport's drive and street ends`, () => {
     W.buildWorld(seed, { render: true }); W.ensureAround([{ x: 0, y: 0 }], 15000);   // (with the highways through town)
     const U = W.unitOf('S:0:0'), lots = U.lots, parks = lots.filter(l => l.k === 'parking' && !l.airport), drives = lots.filter(l => l.k === 'drive');
-    assert.ok(parks.length > 15); assert.deepEqual(parks.filter(l => !l.mouth), [], 'every car park has a way in');
+    assert.ok(parks.length > 15); assert.equal(parks.filter(l => !l.mouth).map(l => `${Math.round(l.x)},${Math.round(l.y)}`).join(' '), '', 'every car park has a way in');   // (never a lot itself in an assert: a failure prints it, and it leads to the whole city: 4 GB)
     assert.ok(drives.filter(l => l.mouth).length > drives.length * .88, 'and nearly every house drive');
     for (const L of lots) {
       const M = L.mouth; if (!M) continue;

@@ -66,17 +66,17 @@ function shade(color,amount){
 // unit never sees, or depends on, whatever else happens to be loaded); the rest
 // of the time they point at the loaded world, which the renderer and the sim use.
 // ===========================================================================
-let buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,PROPS,SIGNALS,parks,RUNWAYS,LANES;
+let OGRID,buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,PROPS,SIGNALS,parks,RUNWAYS,LANES;
 let roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,surfCache;
 let airport,civic,yard,dtBox,roadXs,roadYs,DISTRICTS,totalRoadLen,roadGraph,PARKED_FILL,FILL_N,rand,UNIT,PARKED;
 function newCtx(u){
-  return {buildings:[],trees:[],lamps:[],roadPaths:[],roadPieces:[],MECHANICS:[],RAMPS:[],RACES:[],LOTS:[],PROPS:[],SIGNALS:[],parks:[],RUNWAYS:[],LANES:[],
+  return {OGRID:new Map(),buildings:[],trees:[],lamps:[],roadPaths:[],roadPieces:[],MECHANICS:[],RAMPS:[],RACES:[],LOTS:[],PROPS:[],SIGNALS:[],parks:[],RUNWAYS:[],LANES:[],
     roadHash:new Map(),bgrid:new Map(),PGRID:new Map(),AGRID:new Map(),RGRID:new Map(),LGRID:new Map(),surfCache:new Map(),
     airport:{...FAR_RECT(),name:'',pads:[],lot:null,lotEnd:null,lotGate:null},civic:FAR_RECT(),yard:FAR_RECT(),dtBox:FAR_RECT(),roadXs:[],roadYs:[],DISTRICTS:[],
     totalRoadLen:0,roadGraph:null,PARKED_FILL:0,FILL_N:{},rand:rngFactory(20261130),UNIT:u,PARKED:[]};
 }
-function getCtx(){return{buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,PROPS,SIGNALS,parks,RUNWAYS,LANES,roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,surfCache,airport,civic,yard,dtBox,roadXs,roadYs,DISTRICTS,totalRoadLen,roadGraph,PARKED_FILL,FILL_N,rand,UNIT,PARKED};}
-function setCtx(C){({buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,PROPS,SIGNALS,parks,RUNWAYS,LANES,roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,surfCache,airport,civic,yard,dtBox,roadXs,roadYs,DISTRICTS,totalRoadLen,roadGraph,PARKED_FILL,FILL_N,rand,UNIT,PARKED}=C);}
+function getCtx(){return{OGRID,buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,PROPS,SIGNALS,parks,RUNWAYS,LANES,roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,surfCache,airport,civic,yard,dtBox,roadXs,roadYs,DISTRICTS,totalRoadLen,roadGraph,PARKED_FILL,FILL_N,rand,UNIT,PARKED};}
+function setCtx(C){({OGRID,buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,PROPS,SIGNALS,parks,RUNWAYS,LANES,roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,surfCache,airport,civic,yard,dtBox,roadXs,roadYs,DISTRICTS,totalRoadLen,roadGraph,PARKED_FILL,FILL_N,rand,UNIT,PARKED}=C);}
 const GLOBAL=newCtx(null);setCtx(GLOBAL);
 const GEN=()=>UNIT!==null;   // generating a unit right now?
 
@@ -1950,9 +1950,9 @@ function onOtherRoad(x,y,ri,pad,tx=0,ty=0){
     const dx=s.x-x,dy=s.y-y;return dx*dx+dy*dy<(s.half+pad)**2;
   });
 }
-function nearestRoadSample(x,y,rad=500,ri=-1){
+function nearestRoadSample(x,y,rad=500,ri=-1,ok=null){
   let best=null,bd=Infinity;
-  forSamplesNear(x,y,rad,s=>{if(ri>=0&&s.ri!==ri)return;const d=(s.x-x)**2+(s.y-y)**2;if(d<bd){bd=d;best=s;}});
+  forSamplesNear(x,y,rad,s=>{if(ri>=0&&s.ri!==ri)return;const d=(s.x-x)**2+(s.y-y)**2;if(d<bd&&(!ok||ok(roadPaths[s.ri]))){bd=d;best=s;}});
   return best;
 }
 // Is (x,y) on another road's asphalt? The true lateral/along distance to the nearest centreline sample (no angle
@@ -1961,7 +1961,7 @@ function nearestRoadSample(x,y,rad=500,ri=-1){
 // samples around them once (rad must reach 90 past every point), and onAsphaltIn tests a point against them,
 // keeping to the hash cells a 90-unit search round the point would have scanned.
 const ASPH_C=[];
-function asphaltCands(x,y,rad,ri){ASPH_C.length=0;forSamplesNear(x,y,rad,o=>{if(o.ri!==ri)ASPH_C.push(o);});return ASPH_C;}
+function asphaltCands(x,y,rad,ri){ASPH_C.length=0;const me=roadPaths[ri];forSamplesNear(x,y,rad,o=>{if(o.ri!==ri&&!(me&&me.apart&&me.apart.some(q=>q.under&&q.o===roadPaths[o.ri]&&Math.hypot(q.x-o.x,q.y-o.y)<q.R)))ASPH_C.push(o);});return ASPH_C;}
 function onAsphaltIn(C,x,y,tx=0,ty=0,collinear=false){
   const c0=Math.floor((x-90)/HASH),c1=Math.floor((x+90)/HASH),r0=Math.floor((y-90)/HASH),r1=Math.floor((y+90)/HASH);
   for(let i=0;i<C.length;i++){
@@ -2052,7 +2052,7 @@ function* buildRoadPieces(){
             }
             walks[si].push(w);
           }
-          marks.push(!onAsphaltIn(C,px,py,tx,ty,true));
+          marks.push(onRamp(r,sa+len*(j+t)/n)||!onAsphaltIn(C,px,py,tx,ty,true));
         }
         const runs=arr=>{const out=[];let st=0;for(let k=1;k<=arr.length;k++)if(k===arr.length||arr[k]!==arr[st]){if(arr[st])out.push({t0:st/m,t1:k/m,w:arr[st]===true?1:arr[st]});st=k;}return out;};
         const side=walks.map(runs),markRuns=runs(marks);
@@ -2430,7 +2430,7 @@ function placeLamps(){
     for(let s=60;s<r.len-30;s+=240){
       const p=sampleRoad(r,s),nx=-p.ty,ny=p.tx,used=side;side=-side;
       const hh=halfAt(r,s),x=p.x+nx*used*(hh+6),y=p.y+ny*used*(hh+6);
-      if(!inRect(x,y,B,-30)||onOtherRoad(x,y,r.index,4)||overlapsBuilding(x-4,y-4,8,8,4)||inRect(x,y,airport))continue;
+      if(!inRect(x,y,B,-30)||onRamp(r,s,10)||onOtherRoad(x,y,r.index,4)||overlapsBuilding(x-4,y-4,8,8,4)||inRect(x,y,airport))continue;
       lamps.push({x,y,dx:-nx*used,dy:-ny*used});
     }
   }
@@ -2557,7 +2557,69 @@ function rampHeight(x,y){
     if(h>best)best=h;}
   return best;
 }
-const physGround=(x,y)=>terrainHeight(x,y)+rampHeight(x,y);
+// ---- overpasses (v25.1): a main road carried over another where they cross ------------------------
+// Only the carriageway rises: the pavements stay at street level beside the retaining walls. The ramps are solid
+// (whoever is at that spot is on top); the deck between them is open, so there z says which level you're on.
+// r.overs: on the road that rises. r.apart: on both roads, where they pass without meeting.
+export const OVER={clear:48,slab:8,steep:.12,ease:.2,wall:4,kerb:9,step:20,room:730,cell:200,apart:2600};
+const eased=u=>{const f=OVER.ease,k=1/(1-f);return u<=0?0:u>=1?1:u<f?k*u*u/(2*f):u>1-f?1-k*(1-u)*(1-u)/(2*f):k*(u-f/2);};
+const onRamp=(r,s,pad=0)=>!!r.overs&&r.overs.some(F=>s>F.s0-pad&&s<F.s1+pad);
+function placeOvers(S){
+  const most=S.metro?7:S.kind==='city'?5:S.kind==='town'?1:0;if(!most)return;
+  const main=r=>!r.foreign&&(r.kind==='avenue'||r.kind==='boulevard'),cand=[];
+  for(const r of roadPaths)if(main(r))for(const j of r.junctions){
+    const o=roadPaths[j.to];if(j.end||!main(o)||j.ts<200||j.ts>o.len-200)continue;
+    const p=sampleRoad(r,j.s),q=sampleRoad(o,j.ts);if(Math.abs(p.tx*q.ty-p.ty*q.tx)<.94)continue;
+    if(inRect(p.x,p.y,dtBox,-250)||inRect(p.x,p.y,airport,1200)||!inRect(p.x,p.y,UNIT.box,-900))continue;
+    let run=Math.min(j.s,r.len-j.s)-60;
+    for(const k of r.junctions)if(k!==j)run=Math.min(run,Math.abs(k.s-j.s)<60?0:Math.abs(k.s-j.s)-(roadPaths[k.to]?roadPaths[k.to].half:40)-30);
+    if(o.junctions.some(k=>k.to!==r.index&&Math.abs(k.s-j.ts)<r.half+60))continue;
+    const flat=o.half+30,L=Math.min(run,900)-flat;if(run<OVER.room||L<560)continue;
+    // straight, on nearly level ground, with no railway over it
+    let ok=true,lo=Infinity,hi=-Infinity;
+    for(let t=-flat-L-30;ok&&t<=flat+L+30;t+=30){const c=sampleRoad(r,j.s+t),z=terrainHeight(c.x,c.y);lo=Math.min(lo,z);hi=Math.max(hi,z);if(Math.abs(c.tx*p.ty-c.ty*p.tx)>.2||railBlocked(c.x-r.half-40,c.y-r.half-40,2*r.half+80,2*r.half+80))ok=false;
+      // no other street's asphalt on the ramps or by them (a street that ends here is in its own list of junctions, not in r's)
+      if(ok&&forSamplesNear(c.x,c.y,r.half+90,q=>q.ri!==r.index&&q.ri!==o.index&&Math.hypot(q.x-c.x,q.y-c.y)<r.half+q.half+30))ok=false;}
+    if(ok&&hi-lo<16)cand.push({r,o,s:j.s,ts:j.ts,x:p.x,y:p.y,flat,L,h:hash3(Math.round(p.x),Math.round(p.y),SEED_NUM%99991+0x51)});
+  }
+  cand.sort((a,b)=>a.h-b.h||a.x-b.x||a.y-b.y);const got=[];
+  for(const c of cand){
+    if(got.length>=most)break;if(got.some(g=>Math.hypot(g.x-c.x,g.y-c.y)<OVER.apart))continue;
+    got.push(c);const{r,o,flat,L}=c;let top=-Infinity;
+    for(let t=-flat;t<=flat;t+=OVER.step)for(const l of[-r.half,0,r.half]){const q=sampleRoad(r,c.s+t);top=Math.max(top,terrainHeight(q.x-q.ty*l,q.y+q.tx*l));}
+    top+=OVER.clear+OVER.slab;   // (the two roads' own surfaces, 2.9 each, cancel out)
+    const F={s0:c.s-flat-L,s1:c.s+flat+L,sc:c.s,flat,L,half:r.half,hw:r.half+OVER.wall,top,x:c.x,y:c.y,pts:[],rad:flat+L+r.half+10,id:UNIT.num*16+got.length-1};
+    const n=Math.round((F.s1-F.s0)/OVER.step);F.step=(F.s1-F.s0)/n;
+    for(let k=0;k<=n;k++){const s=F.s0+F.step*k,q=sampleRoad(r,s),g=terrainHeight(q.x,q.y);F.pts.push({x:q.x,y:q.y,tx:q.tx,ty:q.ty,g,z:g+(top-g)*eased((flat+L-Math.abs(s-c.s))/L)});}
+    if(F.pts.some((q,k)=>k&&Math.abs(q.z-F.pts[k-1].z)>OVER.steep*F.step)){got.pop();continue;}
+    (r.overs||(r.overs=[])).push(F);
+    (r.apart||(r.apart=[])).push({o,x:c.x,y:c.y,R:o.half+r.half+80});(o.apart||(o.apart=[])).push({o:r,under:true,x:c.x,y:c.y,R:o.half+r.half+80});
+    r.junctions=r.junctions.filter(j=>!(j.to===o.index&&Math.abs(j.s-c.s)<120));o.junctions=o.junctions.filter(j=>!(j.to===r.index&&Math.abs(j.s-c.ts)<120));
+    const cells=new Set();for(const q of F.pts)for(const i of[-1,0,1])for(const k of[-1,0,1])cells.add(hkey(Math.floor((q.x+i*F.hw)/OVER.cell),Math.floor((q.y+k*F.hw)/OVER.cell)));
+    for(const k of cells){let l=OGRID.get(k);if(!l)OGRID.set(k,l=[]);l.push(F);}
+  }
+}
+// The overpass over or under a point: {F, s (from its foot), l (across), z (its road bed), rise, open (you can be under it)}
+function overAt(x,y,pad=0){
+  const L=OGRID.get(hkey(Math.floor(x/OVER.cell),Math.floor(y/OVER.cell)));if(!L)return null;
+  for(const F of L){
+    const P=F.pts,m=P[P.length>>1];let k=clamp(Math.round((P.length-1)/2+((x-m.x)*m.tx+(y-m.y)*m.ty)/F.step),0,P.length-1),al=0;
+    for(let i=0;i<4;i++){al=(x-P[k].x)*P[k].tx+(y-P[k].y)*P[k].ty;const d=Math.round(al/F.step);if(!d||k+d<0||k+d>=P.length)break;k+=d;}
+    const a=P[k],l=-(x-a.x)*a.ty+(y-a.y)*a.tx;if(Math.abs(l)>F.hw+pad)continue;
+    const s=k*F.step+al;if(s<0||s>F.s1-F.s0)continue;
+    const i=Math.min(P.length-2,Math.floor(s/F.step)),t=s/F.step-i,z=P[i].z+(P[i+1].z-P[i].z)*t,g=P[i].g+(P[i+1].g-P[i].g)*t;
+    return{F,s,l,z,rise:z-g,open:Math.abs(s+F.s0-F.sc)<F.flat-6};
+  }
+  return null;
+}
+// Walls: the parapets, for whoever is up there; the ramps' sides, for whoever is in the street
+function overBlocked(x,y,r,z){
+  const O=overAt(x,y,r);if(!O||O.rise<4||z>O.z+OVER.kerb+1)return false;
+  const e=Math.abs(O.l)-O.F.hw;if(O.open&&z<=O.z-16)return false;
+  return Math.abs(e)<r||(e<0&&z<O.z-7);
+}
+// (on an overpass's ramp there's nothing underneath: the ground there is its road; under the open deck it is the street)
+const physGround=(x,y)=>{const O=overAt(x,y);return O&&!O.open&&O.rise>0?O.z:terrainHeight(x,y)+rampHeight(x,y);};
 const groundZ=(x,y)=>physGround(x,y)+surfaceOffset(x,y);
 // Rooftops count as ground for a car that is already up there (or arriving from above).
 const BGRID=200;
@@ -2576,6 +2638,8 @@ function roofAt(x,y){const a=bgrid.get(hkey(Math.floor(x/BGRID),Math.floor(y/BGR
 function playerGround(x,y,z){
   const T=stationSurface(x,y,z);if(T)return{g:T.g,surf:0,roof:null,ceil:T.ceil,conv:T.conv,station:T};
   if(z!==undefined){const D=istDeckZ(x,y);if(D!==null&&z>D-16)return{g:D,surf:0,roof:null};}   // on an interstate bridge (under it, the road below)
+  { const O=overAt(x,y);if(O&&O.rise>0){if(!O.open||z===undefined||z>O.z-16)return{g:O.z,surf:2.26+.68*clamp(1-Math.abs(O.l)/O.F.half,0,1),roof:null,over:true};
+    return{g:physGround(x,y),surf:surfaceOffset(x,y),roof:null,ceil:O.z-OVER.slab}; } }   // (v25.1) on an overpass, or in the street under it
   const b=roofAt(x,y);
   if(b&&b.deck){const S=deckSurface(b,x,y,z);return{g:S.g,surf:0,roof:S.g>b.base+1?b:null,ceil:S.ceil};}
   if(b&&z>b.top-6)return{g:b.top+1.3,surf:0,roof:b};
@@ -2689,7 +2753,7 @@ function seedParked(S){
   const kerb=S.kind==='city'?22:S.kind==='town'?10:S.kind==='village'?4:3;
   let placed=0,tries=0;
   while(placed<kerb&&tries<kerb*40){
-    tries++;const rp=randomRoadPoint();if(!rp)break;const{r,s}=rp;if(r.width<90||s<50||s>r.len-50)continue;
+    tries++;const rp=randomRoadPoint();if(!rp)break;const{r,s}=rp;if(r.width<90||s<50||s>r.len-50||onRamp(r,s,40))continue;
     const type=pick(['compact','compact','sport','pickup','van']),p=sampleRoad(r,s),side=rand()<.5?1:-1,off=(halfAt(r,s)-TYPES[type].width/2-3)*side,x=p.x-p.ty*off,y=p.y+p.tx*off;
     if(onOtherRoad(x,y,r.index,16)||hitBuilding(x,y,26,14)||inRect(x,y,airport,30)||PARKED.some(o=>Math.hypot(o.x-x,o.y-y)<70))continue;
     parkCar(type,x,y,side>0?Math.atan2(p.ty,p.tx):Math.atan2(-p.ty,-p.tx),pick(PAINT));placed++;
@@ -3136,13 +3200,13 @@ function* buildMouths(){
       else for(let n=Math.max(1,Math.min(9,Math.round(len/60))),k=0;k<n;k++)side(i,(k+.5)/n,L.k==='parking'?25:0);}}
     let best=null;
     // a car park behind a building may have a narrow drive (3.2 m) past the building's corner; if there's no room for one, it's a yard for people
-    for(const slim of L.k==='parking'&&!L.mall?[false,true]:[false]){if(best)break;
+    for(const slim of L.k==='parking'?[false,true]:[false]){if(best)break;   // (v25.1: a mall's too, 4.8 m wide)
     if(slim){E.length=0;for(let i=0;i<4;i++){const len=i<2?R.w:R.h;for(let u=20;u<=len-20;u+=16)side(i,u/len,25);}}
     for(const e of E){
-      const w=slim?32:Math.min(drive?Math.min(R.w,R.h):L.mall?MOUTH_W.mall:MOUTH_W[L.k]||48,e.len-6),sm=nearestRoadSample(e.x,e.y,Math.min(D0,reach+90));if(!sm)continue;
+      const w=slim?(L.mall?48:32):Math.min(drive?Math.min(R.w,R.h):L.mall?MOUTH_W.mall:MOUTH_W[L.k]||48,e.len-6),sm=nearestRoadSample(e.x,e.y,Math.min(D0,reach+90));if(!sm)continue;
       const al=(e.x-sm.x)*sm.tx+(e.y-sm.y)*sm.ty,r=roadPaths[sm.ri],m=w/2+MOUTH_FLARE;if(r.ist||r.ramp||(r.foreign&&UNIT.S&&r.kind!=='highway'&&r.kind!=='country'))continue;   // (a street of the next district: its kerb isn't ours to open)
       const lat0=-sm.ty*(e.x-sm.x)+sm.tx*(e.y-sm.y),sd=lat0>0?1:-1;
-      const bad=q=>(q<(r.foreign?0:m+4)||q>r.len-(r.foreign?0:m+4))||r.junctions.some(v=>Math.abs(v.s-q)<m+(roadPaths[v.to]?roadPaths[v.to].half:40)+(drive?2:16));
+      const bad=q=>onRamp(r,q,m)||(q<(r.foreign?0:m+4)||q>r.len-(r.foreign?0:m+4))||r.junctions.some(v=>Math.abs(v.s-q)<m+(roadPaths[v.to]?roadPaths[v.to].half:40)+(drive?2:16));
       // the nearest point of the road; by its end or a junction, the nearest one along it that will do (the paving then runs a little aslant)
       let s=sm.s+clamp(al,-SAMPLE_STEP,SAMPLE_STEP);if(bad(s)){let f=null;for(let k=1;k<=12&&f===null;k++)for(const q of[s+k*12,s-k*12])if(!bad(q)){f=q;break;}if(f===null)continue;s=f;}
       const P=sampleRoad(r,s),px=P.x,py=P.y,nx=-P.ty*sd,ny=P.tx*sd,hk=halfAt(r,clamp(s,0,r.len)),d=(e.x-px)*nx+(e.y-py)*ny,sh=(e.x-px)*P.tx*sd+(e.y-py)*P.ty*sd;
@@ -3525,6 +3589,8 @@ function* genSettlement(u){
   yield 'prepare';
   pruneDisconnected();
   yield 'prune';
+  placeOvers(S);
+  yield 'overs';
   buildBuildingGrid();
   yield 'bgrid1';
   yield* buildCityG(S);
@@ -3853,7 +3919,7 @@ function commitUnit(u){
   for(const S of C.SIGNALS)S.roads=S.roads.map(i=>map[i]);
   for(const m of C.MECHANICS)m.ri=map[m.ri];
   for(const R of C.RACES)R.ri=map[R.ri];
-  u.cells={road:[],b:[],p:[],a:[],r:[],l:[],f:[]};
+  u.cells={road:[],b:[],p:[],a:[],r:[],l:[],f:[],o:[]};
   for(const[k,l]of C.roadHash){let d=null;for(const smp of l){if(map[smp.ri]<0)continue;smp.ri=map[smp.ri];smp._u=u;if(!d){d=roadHash.get(k);if(!d)roadHash.set(k,d=[]);u.cells.road.push(k);}d.push(smp);}}
   linkUnit(u);
   tag(C.buildings,u,buildings);for(const b of C.buildings)gridBuilding(bgrid,b);
@@ -3861,7 +3927,7 @@ function commitUnit(u){
   tag(C.trees,u,trees);tag(C.lamps,u,lamps);tag(C.roadPieces,u,roadPieces);tag(C.LOTS,u,LOTS);tag(C.LANES,u,LANES);
   tag(C.RAMPS,u,RAMPS);tag(C.MECHANICS,u,MECHANICS);tag(C.RACES,u,RACES);tag(C.SIGNALS,u,SIGNALS);tag(C.PROPS,u,PROPS);
   for(const p of C.PROPS)propById.set(p.id,p);for(const r of C.RAMPS)rampById.set(r.id,r);for(const R of C.RACES)raceById.set(R.id,R);for(const S of C.SIGNALS)signalById.set(S.id,S);
-  mergeGrid(C.PGRID,PGRID,u,u.cells.p);mergeGrid(C.AGRID,AGRID,u,u.cells.a);mergeGrid(C.RGRID,RGRID,u,u.cells.r);mergeGrid(C.LGRID,LGRID,u,u.cells.l);gridFences(u,C.LOTS);
+  mergeGrid(C.PGRID,PGRID,u,u.cells.p);mergeGrid(C.AGRID,AGRID,u,u.cells.a);mergeGrid(C.RGRID,RGRID,u,u.cells.r);mergeGrid(C.OGRID,OGRID,u,u.cells.o);mergeGrid(C.LGRID,LGRID,u,u.cells.l);gridFences(u,C.LOTS);
   u.parked=C.PARKED;u.lanes=C.LANES;u.trees=C.trees;u.lamps=C.lamps;u.lots=C.LOTS;u.buildings=C.buildings;u.props=C.PROPS;u.pieces=C.roadPieces;u.ramps=C.RAMPS;u.races=C.RACES;u.mechanics=C.MECHANICS;
   if(u.S)LAYOUTS.set(u.key,u.layout);
   surfDirty(u);roadGraph=null;u.ctx=null;u.gen=null;
@@ -3902,7 +3968,7 @@ function unloadUnits(us){
   for(const a of[buildings,trees,lamps,roadPieces,LOTS,RAMPS,MECHANICS,RACES,SIGNALS,PROPS,LANES])filterInPlace(a,mine);
   const clean=(G,keys)=>{for(const k of new Set(keys)){const l=G.get(k);if(!l)continue;filterInPlace(l,mine);if(!l.length)G.delete(k);}};
   for(const u of us){
-    clean(roadHash,u.cells.road);clean(bgrid,u.cells.b);clean(PGRID,u.cells.p);clean(AGRID,u.cells.a);clean(RGRID,u.cells.r);clean(LGRID,u.cells.l);clean(FGRID,u.cells.f);for(const L of u.lots||[])if(L.uid)fenceByKey.delete(L.uid);
+    clean(roadHash,u.cells.road);clean(bgrid,u.cells.b);clean(PGRID,u.cells.p);clean(AGRID,u.cells.a);clean(RGRID,u.cells.r);clean(OGRID,u.cells.o);clean(LGRID,u.cells.l);clean(FGRID,u.cells.f);for(const L of u.lots||[])if(L.uid)fenceByKey.delete(L.uid);
     for(const p of u.props)propById.delete(p.id);for(const r of u.ramps)rampById.delete(r.id);for(const R of u.races)raceById.delete(R.id);
   }
   for(const[id,S]of signalById)if(dead.has(S._u))signalById.delete(id);
@@ -4250,7 +4316,7 @@ export function layouts(){return LAYOUTS;}
 export {
   railPrefetch as __railPrefetch,rgbaColor,shade,buildings,trees,lamps,roadPaths,roadPieces,RUNWAYS,RACES,
   randomSeedName,terrainHeight,districtFor,sampleRoad,halfAt,rectClearOfRoads,onOtherRoad,nearestRoadSample,
-  AIR,WINGS,AIR_SPEC,ALT_MAX,highwaysNear,hitBuilding,surfaceOffset,surfZ,MECHANICS,RAMPS,rampHeight,rampAt,physGround,groundZ,BGRID,bgrid,roofAt,playerGround,
+  AIR,WINGS,AIR_SPEC,ALT_MAX,highwaysNear,hitBuilding,surfaceOffset,surfZ,MECHANICS,RAMPS,rampHeight,rampAt,physGround,groundZ,overAt,overBlocked,onRamp,BGRID,bgrid,roofAt,playerGround,
   deckUV,deckXY,deckLevels,deckSurface,deckBlocked,solidAt,DECK_FH,DECK_T,DECK_WALL,DECK_CORE,DECK_SLAB,DECK_STEP,
   districtAt,townAt,regionName,TYPES,PAINT,addVehicle,bodyNumber,vehCircles,findRoute,PROPS,propsNear,areaKind,LOTS,
   SIGNALS,signalState,routePoints,settlement,highway,settlementsNear,moistureAt,roadSpotNear,layoutAt,areasAt,LANES,onLane
