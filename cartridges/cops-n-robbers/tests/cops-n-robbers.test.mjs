@@ -29,7 +29,7 @@ test('a till: money and an alarm, once; the shutters come down; whoever waits is
 
 test('cars: a parked one is nobody’s business, one with a driver is a crime when it is seen, a police car always is', () => {
   const { sim, P, put, police } = game(); nobody(); const parked = W.vehicles.find(v => v.dormant && v.type === 'compact' && !v.sale); put({ x: parked.x + 22, y: parked.y }); sim.interact(1); assert.ok(P.vehicle); assert.equal(police.level(P), 0);
-  const take = mark => { const c = W.vehicles.find(v => v.ai && !v.mark && !v.ai.exit && Math.hypot(v.x - P.x, v.y - P.y) > 200); put({ x: c.x + 500, y: c.y }); nobody(); Object.assign(P, { x: c.x - Math.sin(c.a) * 18, y: c.y + Math.cos(c.a) * 18, z: undefined }); if (mark) c.mark = 'POLICE'; sim.interact(1); assert.equal(P.vehicle?.type, c.type); };
+  const take = mark => { const c = W.vehicles.find(v => v.ai && !v.mark && !v.ai.exit && !W.roadPaths[v.ai.ri].raised && Math.hypot(v.x - P.x, v.y - P.y) > 200); put({ x: c.x + 500, y: c.y }); nobody(); Object.assign(P, { x: c.x - Math.sin(c.a) * 18, y: c.y + Math.cos(c.a) * 18, z: undefined }); if (mark) c.mark = 'POLICE'; sim.interact(1); assert.equal(P.vehicle?.type, c.type); };
   police.units.splice(0); take(false); assert.equal(police.level(P), 0, 'nobody saw'); police.forget(P); take(true); assert.equal(police.level(P), 2);
   police.forget(P); const c = P.vehicle; c.bar = 'off'; sim.horn(1); assert.equal(c.bar, 'on', 'its siren (v24.2)'); sim.horn(1); c.speed = 0; c.vx = c.vy = 0; sim.interact(1); assert.equal(P.vehicle, null); sim.interact(1); assert.equal(P.vehicle, c); assert.equal(police.level(P), 0, 'stolen once, not each time you get in');
 });

@@ -14,7 +14,7 @@ export function createHeli({ random, spawnVehicle, dropVehicle, farFromPlayers, 
   let H = null;
   const above = (x, y) => { const b = W.roofAt(x, y); return Math.max(groundZ(x, y) + 230, b ? b.top + 120 : 0); };
   const heightOf = P => { const q = posOf(P); return q.alt !== undefined && W.AIR.has(q.type) ? groundZ(q.x, q.y) + q.alt : q.z ?? groundZ(q.x, q.y); };
-  function covered(x, y, z) { const b = W.roofAt(x, y); if (b && b.top > z + 14) return true; const D = W.istDeckZ(x, y); if (D !== null && D > z + 14) return true; const T = W.tunnelAt(x, y); if (T && T.lid && z < T.g - 18) return true; const O = W.overAt(x, y); return !!O && O.open && O.z > z + 14; }
+  function covered(x, y, z) { const b = W.roofAt(x, y); if (b && b.top > z + 14) return true; const D = W.istDeckZ(x, y); if (D !== null && D > z + 14) return true; if (W.raisedHits(x, y).some(h => !h.solid && h.z > z + 14)) return true; const T = W.tunnelAt(x, y); if (T && T.lid && z < T.g - 18) return true; const O = W.overAt(x, y); return !!O && O.open && O.z > z + 14; }
   function sees(P) {
     if (P.inside || H.leaving) return false;
     const q = posOf(P); return Math.hypot(q.x - H.v.spot.x, q.y - H.v.spot.y) < SPOT_R && !covered(q.x, q.y, heightOf(P));

@@ -14,7 +14,7 @@ export function createDriving({ random }) {
     const v = u.v; u.pathT -= dt;
     if (u.pathT <= 0 || !u.path.length) {
       u.pathT = 1.4 + random() * .5;
-      const near = q => nearestRoadSample(q.x, q.y, 160) || nearestRoadSample(q.x, q.y, 600), a = near(v), b = near(T), route = a && b ? findRoute(a.ri, a.s, b.ri, b.s, 9000) : null;
+      const near = q => W.roadHere(q.x, q.y, q.z, 160) || nearestRoadSample(q.x, q.y, 600), a = near(v), b = near(T), route = a && b ? findRoute(a.ri, a.s, b.ri, b.s, W.roadPaths[a.ri].raised || W.roadPaths[b.ri].raised ? 60000 : 9000) : null;
       u.path = route ? W.routePoints(route, 60) : []; u.pi = 0;
     }
     const pts = u.path; while (u.pi < pts.length - 1 && Math.hypot(pts[u.pi].x - v.x, pts[u.pi].y - v.y) < 90 + Math.abs(v.speed) * .2) u.pi++;

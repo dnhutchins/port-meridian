@@ -47,10 +47,16 @@ export function createPolice(engine, { car = {}, caught }) {
     const low = (T, z) => !!T && (!T.lid || z < T.g - 18), a = low(A, vehicleFloorZ(v)), b = low(B, P.vehicle ? vehicleFloorZ(P.vehicle) : footZ(P));
     return (a && A.lid && !b) || (b && B.lid && !a);
   }
+  // (v25.4) the expressway between them: one is up on it, and the other underneath
+  const floorOf = q => q.type ? vehicleFloorZ(q) : q.z ?? footZ(q), upOn = q => { const h = W.raisedAt(q.x, q.y, floorOf(q)); return !!h && !h.solid && h; };
+  const under = q => { const z = floorOf(q); return W.raisedHits(q.x, q.y).some(h => !h.solid && h.z > z + 20); };
+  const deckBetween = (v, q) => { const a = upOn(v), b = upOn(q); return a ? !b && under(q) : !!b && under(v); };
+  // on different levels: one up, the other not (a ramp's low part joins the two)
+  const apart = (v, q) => Math.abs(floorOf(v) - floorOf(q)) > 24 && !!upOn(v) !== !!upOn(q);
   function sees(v, P, range) {
     if (P.inside || v.towed || v.damage >= 1) return false;
     const q = posOf(P); if ((q.alt || 0) > 200) return false;   // up and away in an aircraft
-    return Math.abs(q.x - v.x) < range && Math.abs(q.y - v.y) < range && Math.hypot(q.x - v.x, q.y - v.y) < range && !lidBetween(v, P, q) && clear(v.x, v.y, q.x, q.y);
+    return Math.abs(q.x - v.x) < range && Math.abs(q.y - v.y) < range && Math.hypot(q.x - v.x, q.y - v.y) < range && !lidBetween(v, P, q) && !deckBetween(v, q) && clear(v.x, v.y, q.x, q.y);
   }
   const passerBy = q => peds.some(p => !p.hidden && !(p.down > 0) && Math.abs(p.x - q.x) < WITNESS && Math.abs(p.y - q.y) < WITNESS);
 
@@ -70,7 +76,7 @@ export function createPolice(engine, { car = {}, caught }) {
     if (!alarm && !units.some(u => sees(u.v, P, SIGHT(w.level))) && (police || !passerBy(q))) return false;
     const before = w.level;
     w.heat = Math.min(HEAT_MAX, w.heat + heat); w.level = Math.max(w.level, starsFor(w.heat));
-    w.last = { x: q.x, y: q.y }; w.unseen = 0;
+    w.last = lastOf(q); w.unseen = 0;
     if (w.level && !before) w.spawnT = 1.5;
     if (w.level > before) emit(P.id, { t: 'fx', k: 'stars', level: w.level, up: true, what });
     // whoever is on patrol nearby comes along
@@ -80,6 +86,7 @@ export function createPolice(engine, { car = {}, caught }) {
   function forget(P) { const w = of(P), had = w.level; Object.assign(w, W0()); if (had) emit(P.id, { t: 'fx', k: 'stars', level: 0, quiet: true }); }
 
   // ---- the cars
+  const lastOf = q => { const h = upOn(q); return h ? { x: q.x, y: q.y, z: h.z } : { x: q.x, y: q.y }; };   // z: only up on the expressway
   function newCar(type, x, y, a, extra) {
     const v = spawnVehicle(type, x, y, a, paint, { transient: true, mark, crew: car.crew, bar: 'off', ...extra });
     const u = { ...driverOf(v), state: 'patrol', look: random() * .15, sees: false, at: null };
@@ -93,7 +100,7 @@ export function createPolice(engine, { car = {}, caught }) {
   const asTraffic = (r, s, dir, type) => ({ ri: r.index, s, dir, lat: r.width * .2 * dir, speed: 40, cruise: TYPES[type].cruise * .85, wait: 0, stun: 0, cool: 0, honk: 0 });
   // back into the traffic, once it is on a road and pointing along it
   function rejoin(u) {
-    const v = u.v, ns = nearestRoadSample(v.x, v.y, 60); if (!ns) return false;
+    const v = u.v, ns = W.roadHere(v.x, v.y, vehicleFloorZ(v), 60); if (!ns) return false;
     const r = roadPaths[ns.ri], p = sampleRoad(r, ns.s), along = Math.cos(v.a) * p.tx + Math.sin(v.a) * p.ty;
     if (Math.abs(along) < .9 || r.oneway && along < 0) return false;
     v.driver = null; v.occupied = false; v.ai = { ...asTraffic(r, ns.s, along > 0 ? 1 : -1, v.type), speed: Math.max(0, v.speed) }; v.ai.lat = (v.y - p.y) * p.tx - (v.x - p.x) * p.ty;
@@ -101,7 +108,8 @@ export function createPolice(engine, { car = {}, caught }) {
   }
   // from out of sight: well away, and further still when it would be in front of you
   function spotFor(q, lo, hi, from = q) {
-    const S = roadSpotNear(from.x, from.y, lo, hi, 60); if (!S || Math.hypot(S.p.x - q.x, S.p.y - q.y) < lo) return null;
+    // after somebody up on the expressway, some come along it
+    const S = (from.z !== undefined && random() < .7 && W.raisedSpotNear(from.x, from.y, lo, hi, random, 30)) || roadSpotNear(from.x, from.y, lo, hi, 60); if (!S || Math.hypot(S.p.x - q.x, S.p.y - q.y) < lo) return null;
     const { r, s, p } = S; if (inView(q, p.x, p.y)) return null;
     if (vehicles.some(o => Math.abs(o.x - p.x) < 70 && Math.abs(o.y - p.y) < 70)) return null;
     return { r, s, p };
@@ -110,8 +118,8 @@ export function createPolice(engine, { car = {}, caught }) {
     // to where they last saw you, which may not be where you are
     const you = posOf(P), q = w.last; if (Math.hypot(you.x - q.x, you.y - q.y) > GONE - 800) return false;
     const S = spotFor(you, 1100, 2300, q); if (!S) return false;
-    const { r, p } = S, dir = r.oneway || (q.x - p.x) * p.tx + (q.y - p.y) * p.ty > 0 ? 1 : -1, lat = r.width * .2 * dir;
-    giveChase(newCar(w.level >= 3 && random() < .5 ? 'sport' : 'compact', p.x - p.ty * lat, p.y + p.tx * lat, Math.atan2(p.ty * dir, p.tx * dir)));
+    const { r, s, p } = S, dir = r.oneway || (q.x - p.x) * p.tx + (q.y - p.y) * p.ty > 0 ? 1 : -1, lat = r.width * .2 * dir;
+    giveChase(newCar(w.level >= 3 && random() < .5 ? 'sport' : 'compact', p.x - p.ty * lat, p.y + p.tx * lat, Math.atan2(p.ty * dir, p.tx * dir), r.raised ? { z: W.raisedZ(r, s) } : undefined));
     return true;
   }
   function patrols(dt) {
@@ -140,8 +148,8 @@ export function createPolice(engine, { car = {}, caught }) {
     const v = u.v, T = goal(u, P, w); if (!T) return command(u, v.x, v.y, 0, dt);
     const d = Math.hypot(T.x - v.x, T.y - v.y), car = w.seen ? P.vehicle : null, moving = car ? Math.abs(car.speed) : 0;
     const by = road.through(v, T); if (by) return command(u, by.x, by.y, by.cap, dt);
-    const direct = d < 420 && clear(v.x, v.y, T.x, T.y);
-    if (!direct) { const R = byRoad(u, T, dt); if (R && !(R.last && d < 260)) return command(u, R.x, R.y, R.cap, dt); }
+    const level = !apart(v, T), direct = d < 420 && level && clear(v.x, v.y, T.x, T.y);
+    if (!direct) { const R = byRoad(u, T, dt); if (R && !(R.last && d < 260 && level)) return command(u, R.x, R.y, R.cap, dt); }
     else u.pathT = 0;
     if (car && moving > 45) {   // on the move: up beside them and a little ahead, and lean on them
       const n = k % 2 ? 1 : -1, near = clamp(1 - d / 300, 0, 1), side = 15 * n * near, x = T.x + (car.vx || 0) * .35 - Math.sin(car.a) * side, y = T.y + (car.vy || 0) * .35 + Math.cos(car.a) * side;
@@ -168,7 +176,7 @@ export function createPolice(engine, { car = {}, caught }) {
     const mine = chasing(), q = placeOf(P, w);
     w.spawnT -= dt; if (mine.length < UNITS[w.level] && w.spawnT <= 0) w.spawnT = sendUnit(P, w) ? 1.6 : .4;
     w.seen = !P.inside && (units.some(u => u.sees) || w.level >= BLOCK_STARS && road.blocks.some(B => B.sees) || w.level >= AIR_STARS && air.seen);
-    if (w.seen) { w.last = { x: q.x, y: q.y }; w.unseen = 0; }
+    if (w.seen) { w.last = lastOf(q); w.unseen = 0; }
     else if (P.inside && Math.hypot(q.x - w.last.x, q.y - w.last.y) < 200 && mine.some(u => Math.hypot(u.v.x - q.x, u.v.y - q.y) < 600)) { /* they are outside, and they know: the clock stands still */ }
     else w.unseen += dt * (mine.some(u => Math.hypot(u.v.x - w.last.x, u.v.y - w.last.y) < 900) ? 1 : .5);   // half speed until somebody is there to look
     if (w.unseen > hideTime(w.level)) {

@@ -1,6 +1,6 @@
 # The city, next level: joins, layers, buildings
 
-Status: **agreed 2026-12-25. v25.0, v25.1 and v25.2 are built.**
+Status: **agreed 2026-12-25. v25.0, v25.1, v25.2 and v25.4 are built.** (v25.3 went to the aircraft's cockpits, so the later ones moved up a number.)
 
 ## What the owner asked for
 
@@ -46,17 +46,17 @@ Status: **agreed 2026-12-25. v25.0, v25.1 and v25.2 are built.**
 - The ground is a sheet of heights, with no room for a hole through it. So a tunnel is a **covered cutting**: the road goes down in a walled trench, and a lid carries the street, park or square above.
 - Lamps, tiled walls, portals, and echo on the engine sound. Two or three in a big city, none in a village.
 
-### v25.3, The expressway
+### v25.4, The expressway
 
 - Metro cities get a raised expressway round the downtown, joined to the city's roads by ramps, with one stacked junction where ramps cross at three levels.
 - The biggest of these, and the one most likely to be split in two.
 
-### v25.4, Shapes
+### v25.5, Shapes
 
 - Buildings of more than one box: L and U plans, courtyards, a tower on a base, stepped tops, corner cuts, wings of different heights. Solid as drawn, with doors and insides as now.
 - Roof gear, fire escapes, balconies, canopies and loading docks by kind.
 
-### v25.5, Facades
+### v25.6, Facades
 
 - From four facades to about twelve: stone, stucco, concrete frame, ribbon windows, art deco, loft with big panes, mid-century panel, shopfront row, and others. No real building is copied.
 - Each district leans to its own few, so parts of town look different.
@@ -84,7 +84,7 @@ Status: **agreed 2026-12-25. v25.0, v25.1 and v25.2 are built.**
 - **Cost:** a big city takes about 8% longer to build, in the same small steps.
 - **Sharp junctions** (3 to 11 a city) are as they were.
 - **Buildings move:** the airport's new road changes one early choice, and most buildings after it are placed anew. Streets stay, but for about a dozen a city.
-- **Left for v25.4:** 2 to 5% of doors face another building's wall a metre or so away, as before.
+- **Left for v25.5:** 2 to 5% of doors face another building's wall a metre or so away, as before.
 
 ## v25.1, Over: how it is to be built
 
@@ -103,7 +103,7 @@ Status: **agreed 2026-12-25. v25.0, v25.1 and v25.2 are built.**
 - Six or seven in each of the four big cities counted, 26 in all, none with a street through its ramps.
 - **People** walking along the upper road's pavement cross the street below without a crossing, as they do at a side street.
 - **No lamps on the ramps or the deck:** those in the street would have stuck up through it.
-- **Not done:** things underneath besides the street (a market, storage), and slip roads between the two levels; the expressway (v25.3) brings those.
+- **Not done:** things underneath besides the street (a market, storage), and slip roads between the two levels; the expressway (v25.4) brings those.
 
 ## v25.2, Tunnels: how it is to be built
 
@@ -125,3 +125,25 @@ Status: **agreed 2026-12-25. v25.0, v25.1 and v25.2 are built.**
 - **Police** come down the ramps after you, and one on the street above can't see you through the lid; nor can the helicopter.
 - **Shadows and headlight pools** are laid on the level the car is on. On overpass decks they used to fall on the street below.
 - **Not done:** marking them on the maps, real tiles on the walls (they are painted concrete), junctions or slip roads below ground, and tunnels through hills. Highways do cut through hills, but only for 5 to 80 m at a time.
+
+## v25.4, The expressway: how it is to be built
+
+Status: **agreed 2026-12-25,** as two releases, and with a ring that meanders (owner: "not a circle, the ring should meander and curve around things, like they do when being built in existing cities"). Measured on four cities (harbor-falcon-42, misty-comet-81, foggy-falcon-44, g7).
+
+- **Split in two,** as allowed for above. v25.4 is the ring and its ramps. The stacked junction needs a second raised road to cross, so it comes next, with a link from the ring out to the interstate; shapes and facades move back one number.
+- **Where it runs:** once round downtown, but not at one distance from it. The route is searched for: each step outward or inward has a cost, and it is dear to go through a park, a square, the station, the airport or the railway, or to run along above a street; a slow drift, from the seed, makes it wander where nothing is in the way. So it swings out round what was there before it, and in again. No bend is tighter than a car can take at speed.
+- **The road:** two carriageways side by side, one way each, two lanes each, with a barrier between and parapets outside, on columns. The deck follows a smoothed line over the land, with at least 4.5 m clear over every street.
+- **Underneath** the streets run on as they are. Columns stand clear of the asphalt. The strip has no houses in it.
+- **Ramps:** four to eight, on and off in both directions where they fit, spread round the ring. Each comes down beside the deck and ends at a street. The lower 60 m or so has solid ground under it, so nothing may cross there: 7 to 16 stretches in each city are long enough once dead-end streets are shortened, and 4 to 10 without that. (Some of the longer ones could take two.)
+- **What it costs the city:** 110 to 230 buildings stand in the strip today, nearly all houses. They go, and some dead-end streets get shorter. Avenues, through streets and downtown stay.
+- **Which cities:** the metros only, the starting town among them.
+- **Next, v25.5:** the stacked junction, with the link to the interstate. Then shapes (v25.6) and facades (v25.7).
+- **How it is known:** the raised roads have an index of their own, beside the streets' one. Whatever asks about streets (pavements, doors, lamps, story addresses) doesn't see them; only a ramp's last metres are in the streets' index, and join there. Level is found by height, as on overpasses.
+- **Order:** laid after the streets and before overpasses and tunnels, which keep clear of it, and before any building.
+- **Traffic, the route finder, police, the camera, shadows and both maps** have to know it, by v25.1's list. Traffic goes about twice as fast there, as on an interstate.
+- **As built (v25.4):** as above, but for these:
+  - No dead-end street had to be shortened: there are enough places for ramps without it. Five to eight are built, the rarest kind (on or off, each way) chosen first.
+  - If a route has no way on and off in both directions, another is tried, up to six; a city where none has would get no expressway. All six cities checked got one.
+  - In a big city most buildings moved, not only those in the strip: lots are filled in turn from one row of random numbers.
+  - Lamps stand on the barrier. There are no exit signs yet.
+- **Checked by:** a lap each way and every ramp driven in the sim on several cities, traffic on it and under it, a chase, the story played through, and pictures from the street, the deck and the air, by day and night, with the frame time before and after.

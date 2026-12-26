@@ -42,7 +42,7 @@ test('out of sight long enough, the stars go one at a time; inside with them at 
   // far off, on a road of its own: they look where it was
   const S = W.roadSpotNear(P.x, P.y, 4500, 7000, W.rngFactory(3), 200); Object.assign(P, { x: S.p.x, y: S.p.y, z: undefined }); w.unseen = 0; for (const u of force.units) { u.sees = false; u.look = .2; }
   const first = run(40, () => force.level(P) < 2); assert.ok(first > hideTime(2) * .9, `the first star after ${first} s`); assert.ok(run(40, () => !force.level(P)) !== null); assert.ok(out.some(m => m.k === 'stars' && m.level === 0));
-  const b = W.buildings.find(q => W.interiorKindOf(q) === 'office' && W.doorsOf(q).length), d = W.doorPost(b); Object.assign(P, { x: d.x, y: d.y, z: undefined }); run(.1); force.report(P, 62, 'x', { alarm: true }); P.inside = { id: b.id, b, I: W.interiorFor(b, W.doorsOf(b)[0]) };
+  const b = W.buildings.find(q => W.interiorKindOf(q) === 'office' && W.doorsOf(q).length && W.nearestRoadSample(W.doorPost(q).x, W.doorPost(q).y, 300)), d = W.doorPost(b); Object.assign(P, { x: d.x, y: d.y, z: undefined }); run(.1); force.report(P, 62, 'x', { alarm: true }); P.inside = { id: b.id, b, I: W.interiorFor(b, W.doorsOf(b)[0]) };
   Object.assign(P, { ix: 0, iy: 0 }); assert.ok(run(40, () => force.units.some(u => Math.hypot(u.v.x - d.x, u.v.y - d.y) < 500)) !== null); const at = w.unseen; run(1); assert.ok(Math.abs(w.unseen - at) < .05 || !w.level, 'the clock stands still');
 });
 
@@ -104,4 +104,15 @@ test('a tunnel hides you from the street above it, not from a car down there wit
     for (const o of force.units) if (o !== u) { o.v.x += 3e5; o.sees = false; o.look = 9; } Object.assign(u.v, { x: q.x, y: q.y, z, vx: 0, vy: 0, speed: 0 }); u.look = 0; sim.tick(STEP); return u.sees;
   };
   assert.equal(look(q.g), false, 'not through the lid'); assert.equal(look(q.z), true, 'in the tunnel');
+});
+
+test('the expressway hides you from the street under it, and nobody arrests you through it (v25.4)', () => {
+  const { P, force, run, sim } = game(), L = W.roadPaths.find(r => r && r.raised && r.loop && r.side === 1); assert.ok(L, 'an expressway in this city'); alone();
+  force.report(P, 62, 'x', { alarm: true }); assert.ok(run(20, () => force.units.length) !== null, 'a unit'); const u = force.units[0], w = force.wantedOf(P);
+  let s = L.len * .3; while (W.raisedZ(L, s) - W.terrainHeight(W.sampleRoad(L, s).x, W.sampleRoad(L, s).y) < 56) s += 40; const m = W.sampleRoad(L, s), q = W.sampleRoad(L, s + 60), top = W.raisedZ(L, s), low = W.groundZ(q.x, q.y);
+  const look = (pz, uz, n = 1) => { for (let i = 0; i < n; i++) {
+    if (P.vehicle) { P.vehicle.driver = null; P.vehicle = null; } P.inside = null; Object.assign(P, { x: m.x, y: m.y, z: pz, vx: 0, vy: 0 });
+    for (const o of force.units) if (o !== u) { o.v.x += 3e5; o.sees = false; o.look = 9; } Object.assign(u.v, { x: q.x, y: q.y, z: uz, vx: 0, vy: 0, speed: 0 }); u.look = 0; sim.tick(STEP); } return u.sees; };
+  assert.equal(look(top, low), false, 'you up, them under it'); assert.equal(look(W.groundZ(m.x, m.y), W.raisedZ(L, s + 60)), false, 'you under it, them up'); assert.equal(look(top, W.raisedZ(L, s + 60)), true, 'both up'); assert.equal(w.last.z !== undefined, true, 'and they know you are up there');
+  w.hold = 0; look(top, low, 30); assert.equal(w.hold, 0, 'not held from below');
 });

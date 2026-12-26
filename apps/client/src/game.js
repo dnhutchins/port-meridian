@@ -1085,6 +1085,17 @@ function drawTunnels(c){
     }
   }}
 }
+// (v25.4) the expressway's lamps: a mast on the barrier with an arm over each carriageway; lit with the city's power
+const EXP_LAMP=rgbaColor('#ffdca0');
+function drawExpressLamps(c){
+  const night=env.night>.3&&gridK>.4;
+  for(const r of roadPaths)if(r&&r.masts)for(const M of r.masts){
+    const d=Math.hypot(M.x-c.x,M.y-c.y);if(d>7000||(d>2400&&!night)||!inFrustum(M.x,M.y,60))continue;
+    const nx=-Math.sin(M.a),ny=Math.cos(M.a),P=(l,z)=>({x:M.x+nx*l,y:M.y+ny*l,z:M.z+z}),ax=[Math.cos(M.a),Math.sin(M.a),0];
+    if(d<2400){prismW(P(0,8),P(0,76),1.5,.9,d<900?8:4,ax,'#4a5357');for(const sd of[-1,1])prismW(P(0,75),P(sd*24,79),.7,.55,d<900?7:4,ax,'#4a5357');}
+    for(const sd of[-1,1]){if(d<2400){emitLevel=night?255:0;worldBox(P(sd*28,0),M.a,6,11,M.z+77.6,M.z+80,night?EXP_LAMP:'#c9cfc9');emitLevel=0;}else farLight(P(sd*28,0).x,P(sd*28,0).y,M.z+78,8,EXP_LAMP,c,1.6,255);}
+  }
+}
 // ---- rail: viaducts, stations, trains ---------------------------------------------------
 // Everything here is drawn from the skeleton (W.railLinesNear, W.stationsNear) and the timetable
 // (W.railTrains at the shared clock): the deck with its two tracks and catenary near you, a plain
@@ -1963,7 +1974,8 @@ const ROAD_REC=new WeakMap();
 // (v25.1) on an overpass the carriageway is laid at its own height; the pavements beside it stay in the street
 let overRoad=null;
 const overH=(x,y)=>{const U=W.tunnelAt(x,y,2);if(U&&overRoad.tunnels&&overRoad.tunnels.includes(U.F))return U.z;const O=W.overAt(x,y,2);return O&&O.rise>0&&overRoad.overs&&overRoad.overs.includes(O.F)?O.z:terrainHeight(x,y);};
-function recordPiece(pc,d){overRoad=pc.road.overs||pc.road.tunnels?pc.road:null;RH=pc.road.ist?deckH:overRoad?overH:terrainHeight;deckDir=pc.road.dir;try{drawRoadPiece(pc,d);}finally{RH=terrainHeight;}}
+const raisedH=(x,y)=>{const h=W.raisedHits(x,y,30).find(o=>o.r===raisedRoad);return h?h.z:terrainHeight(x,y);};let raisedRoad=null;
+function recordPiece(pc,d){if(pc.raised){raisedRoad=pc.road;RH=raisedH;overRoad=null;try{drawRaisedPiece(pc,d);}finally{RH=terrainHeight;raisedRoad=null;}return;}overRoad=pc.road.overs||pc.road.tunnels?pc.road:null;RH=pc.road.ist?deckH:overRoad?overH:terrainHeight;deckDir=pc.road.dir;try{drawRoadPiece(pc,d);}finally{RH=terrainHeight;}}
 function drawRoads(c){
   if(groundMeshes&&GLR){for(const C of groundMissing.roads)drawRoadList(c,C.pieces);return;}
   drawRoadList(c,visible('pieces',roadPieces,DRAW_FAR,posPiece));
@@ -2009,6 +2021,33 @@ function drawDropped(run,a,b,na,nb,side,ha,hb,near){
   worldPolyT([P(a,A,ha,2.2),P(b,B,hb,2.2),P(b,B,hb,i1+.05),P(a,A,ha,i0+.05)],'#8b918a',shadeN(-A.x*side,-A.y*side,0),conc,7,64/40,64/40);
   worldPolyT([P(a,A,ha-5.25,2.7),P(b,B,hb-5.25,2.7),P(b,B,hb-.75,2.7),P(a,A,ha-.75,2.7)],GUTTER,up,gtex(T.asphalt),6,ASPH_D,ASPH_D);
 }
+// (v25.4) A piece of the expressway or a ramp: asphalt and lines, the parapets, the deck's sides and underside (or, low on a
+// ramp, walls to the ground) and the columns. In the retained meshes, like any road.
+function drawRaisedPiece(pc,d){
+  const r=pc.road,R=pc.raised,{a,b,na,nb}=pc,h=r.half,near=d<1600,U=undefined,asph=gtex(T.asphalt),conc=d<2600?gtex(T.concrete):null,D=64/60,w=W.EXP.wall,kb=W.EXP.kerb,sl=W.EXP.slab;
+  if(near){const p=h-1;for(const sd of[1,-1])roadStrip(a,b,p,2.6,ASPHALT,5,sd*p*.5,sd*.2,asph,ASPH_D,U,U,p,sd*p*.5,na,nb);}else roadStrip(a,b,2*h-2,2.6,ASPHALT,5,0,0,asph,ASPH_D,U,U,2*h-2,0,na,nb);
+  const N=t=>({x:na.x+(nb.x-na.x)*t,y:na.y+(nb.y-na.y)*t}),L=t=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t});
+  if(d<3600){   // yellow along the left, white along the right, dashes between the two lanes
+    const e=h-9;if(!R.open[1]&&!R.on)roadStrip(a,b,1.6,3.1,'rgba(236,238,228,.9)',9,e,0,null,0,U,U,1.6,e,na,nb);if(!R.open[0]&&!R.on)roadStrip(a,b,1.6,3.1,YELLOW,9,-e,0,null,0,U,U,1.6,-e,na,nb);
+    if(r.loop)for(let q=Math.ceil(pc.s0/120)*120;q<pc.s1;q+=120){const T0=t=>(t-pc.s0)/(pc.s1-pc.s0),t0=T0(q),t1=T0(Math.min(pc.s1,q+30));roadStrip(L(t0),L(t1),1.4,3.1,'rgba(236,238,228,.85)',9,0,0,null,0,U,U,1.4,0,N(t0),N(t1));}
+  }
+  const len=pc.s1-pc.s0,s0=pc.s0%6400,s1=s0+len,at=(e,l,z,u,v)=>{const p=e?b:a,n=e?nb:na;return{x:p.x+n.x*l,y:p.y+n.y*l,z,u,v};},ra=R.za-R.g[0][1],rb=R.zb-R.g[1][1],ka=Math.min(kb,Math.max(0,ra)*1.5),kc=Math.min(kb,Math.max(0,rb)*1.5),solid=R.solid[0]&&R.solid[1];
+  for(const sd of[-1,1]){
+    if(R.open[sd>0?1:0]||(R.on&&!r.loop&&sd!==0&&onDeckSide(pc,sd))||(ra<1&&rb<1))continue;
+    const mid=r.loop&&sd<0,o=sd*(h+(mid?8:w)),i=sd*h,nx=na.x*sd,ny=na.y*sd,gi=sd>0?2:0,z0=solid?R.g[0][gi]-3:R.za-sl,z1=solid?R.g[1][gi]-3:R.zb-sl,ta=R.za+2.6+ka,tb=R.zb+2.6+kc;
+    if(!mid)worldPolyT([at(0,o,z0,s0,z0),at(1,o,z1,s1,z1),at(1,o,tb,s1,tb),at(0,o,ta,s0,ta)],BR_COL,shadeN(nx,ny,0),conc,2,D,D);
+    worldPolyT([at(0,o,ta,s0,0),at(1,o,tb,s1,0),at(1,i,tb,s1,3),at(0,i,ta,s0,3)],BR_TOP,shadeN(0,0,1),conc,2,D,D);
+    worldPolyT([at(0,i,ta,s0,ta),at(1,i,tb,s1,tb),at(1,i,R.zb+2,s1,R.zb),at(0,i,R.za+2,s0,R.za)],BR_COL,shadeN(-nx,-ny,0),conc,2,D,D);
+  }
+  // the shade under it, on the ground
+  if(d<3600&&!R.on&&ra>6)for(const[k,l0,l1]of[[.2,-(r.loop?h+8:h+w),h+w],[.16,-(r.loop?h+8:h-14),h-14]]){const G=(e,l,u)=>{const q=at(e,l,0);q.z=terrainHeight(q.x,q.y)+.45;return q;};worldPolyT([G(0,l0),G(1,l0),G(1,l1),G(0,l1)],`rgba(14,20,28,${k})`,1,null,1.6);}
+  if(!solid){const l=h+w,m=r.loop?h+8:l;worldPolyT([at(0,-m,R.za-sl,s0,0),at(1,-m,R.zb-sl,s1,0),at(1,l,R.zb-sl,s1,2*l),at(0,l,R.za-sl,s0,2*l)],BR_DARK,shadeN(0,0,-1),conc,1,D,D);
+    if(R.solid[0]!==R.solid[1]){const e=R.solid[0]?0:1,sg=e?-1:1,z=e?R.zb:R.za,l=h+w,g=R.g[e];worldPolyT([at(e,-l,g[0]-3,-l,g[0]),at(e,l,g[2]-3,l,g[2]),at(e,l,z-1,l,z),at(e,-l,z-1,-l,z)],BR_COL,shadeN((b.x-a.x)/len*sg,(b.y-a.y)/len*sg,0),conc,1,D,D);}}   // the abutment
+  const hd=Math.atan2(b.y-a.y,b.x-a.x);
+  if(d<9000)for(const p of R.piers){const g=terrainHeight(p.x,p.y);worldBox(p,hd,15,15,g-2,p.top-7,BR_COL,null,conc,D);if(d<4200)worldBox(p,hd,24,40,p.top-8,p.top+.5,BR_COL,null,conc,D);}
+}
+// a ramp on its way off the deck: the side that lies over the carriageway has no wall
+function onDeckSide(pc,sd){const r=pc.road,x=(pc.a.x+pc.b.x)/2+pc.na.x*sd*r.half,y=(pc.a.y+pc.b.y)/2+pc.na.y*sd*r.half;return W.raisedHits(x,y).some(h=>h.r!==r&&Math.abs(h.z-pc.raised.za)<14);}
 function drawRoadPiece(pc,d){
   {
     if(pc.joint){drawJoint(pc,d<1600,d>3800);return;}
@@ -4320,7 +4359,7 @@ function drawHero(p){
 }
 // (v25.2) What lies on the ground lies on the level of what it belongs to: in a tunnel, or up on a deck. polyZ is that height, or undefined.
 let polyZ;
-const levelOf=(x,y,z)=>W.tunnelAt(x,y)||W.overAt(x,y)?z:undefined,underLid=(x,y,z)=>{const T=W.tunnelAt(x,y);return !!T&&T.lid&&z<T.g-18;};
+const levelOf=(x,y,z)=>W.tunnelAt(x,y)||W.overAt(x,y)||W.raisedHits(x,y,12).length?z:undefined,underLid=(x,y,z)=>{const T=W.tunnelAt(x,y);return !!T&&T.lid&&z<T.g-18;};
 function groundPoly(pts2,offset,color,bias){worldPoly(pts2.map(p=>({x:p.x,y:p.y,z:(polyZ===undefined?groundZ(p.x,p.y):W.playerGround(p.x,p.y,polyZ).g)+offset})),color,null,1,bias);}
 function lightPool(x,y,r,level){
   const pts=[];for(let i=0;i<16;i++){const a=i/16*Math.PI*2;pts.push({x:x+Math.cos(a)*r,y:y+Math.sin(a)*r});}
@@ -4341,7 +4380,7 @@ let localLightsOn=true,lightGridDbg=0;   // lightGrid: 1 each cell's count of li
 const PROP_R=1200,POOL_R=3000,LL_FADE=[1000,1200],LL_R=1250,LL_OUT={ll:new Float32Array(LL_MAX*12),grid:new Uint8Array(LG_N*LG_N*4)},LL_LIST=[];   // (v21.27: out to 120 m, from 80)
 const LAMP_LIGHT=LOOK.lamps.map(l=>l.light),HEAD_LIGHT=[1,.95,.84],BAR_LIGHT=[1,.62,.14],SIREN_LIGHT=[[.16,.34,1],[1,.13,.1]],ROOM_LIGHT=[1,.92,.8];
 const TUN_LIGHT=[1,.86,.62],tunnelPower=()=>.3+.7*gridK;   // (with the grid down, the emergency lamps)
-const LL={tun:{k:2.6,reach:230,fall:80,cos:Math.cos(1.45)},spot:{k:5,reach:260,fall:90,back:130},lamp:{k:8,reach:200,fall:40,cos:Math.cos(1.15)},head:{k:11,reach:380,fall:120,cos:Math.cos(.44)},bar:{k:.9,reach:140,fall:40},siren:{k:1.6,reach:220,fall:60},room:{k:1.5,base:.62,cos:Math.cos(1.35)}};
+const LL={mast:{k:7,reach:230,fall:60,cos:Math.cos(1.2)},tun:{k:2.6,reach:230,fall:80,cos:Math.cos(1.45)},spot:{k:5,reach:260,fall:90,back:130},lamp:{k:8,reach:200,fall:40,cos:Math.cos(1.15)},head:{k:11,reach:380,fall:120,cos:Math.cos(.44)},bar:{k:.9,reach:140,fall:40},siren:{k:1.6,reach:220,fall:60},room:{k:1.5,base:.62,cos:Math.cos(1.35)}};
 function gatherLights(c,night){
   const out=LL_LIST;out.length=0;const d2=(x,y)=>(x-c.x)**2+(y-c.y)**2,R2=(LL_R+LL.head.reach)**2;
   // (v25.2) a lid between: from below no street lamp over it, from above none of the tunnel's own
@@ -4352,6 +4391,8 @@ function gatherLights(c,night){
   if(gridK>.05){const vl=visible('lamps',lamps,LL_R+LL.lamp.reach,posXY),S=LL.lamp,k=S.k*night*gridK;
     for(const l of vl){if(l.pid!==undefined&&knockOf(l.pid))continue;const x=l.x+l.dx*12.75,y=l.y+l.dy*12.75;if(d2(x,y)>(LL_R+S.reach)**2||(below&&W.tunnelAt(x,y,60)?.lid))continue;
       const C=LAMP_LIGHT[lampTypeOf(l)];out.push({x,y,z:terrainHeight(l.x,l.y)+4+57,reach:S.reach,fall:S.fall,r:C[0]*k,g:C[1]*k,b:C[2]*k,cone:{dx:l.dx*.26,dy:l.dy*.26,dz:-.966,cos:S.cos}});}}   // a lamp's head faces down, leaning out over the street
+  if(gridK>.05)for(const r of roadPaths)if(r&&r.masts){const S=LL.mast,k=S.k*night*gridK;   // (v25.4) up there only: they would shine through the deck
+    for(const M of r.masts){if(c.z<M.z-10||d2(M.x,M.y)>(LL_R+S.reach)**2)continue;for(const sd of[-1,1])out.push({x:M.x-Math.sin(M.a)*sd*34,y:M.y+Math.cos(M.a)*sd*34,z:M.z+74,reach:S.reach,fall:S.fall,r:1*k,g:.86*k,b:.62*k,cone:{dx:0,dy:0,dz:-1,cos:S.cos}});}}
   const flash=Math.sin(elapsed*11)>0;
   for(const v of vehicles){
     if(v.spot&&!v.hidden&&d2(v.spot.x,v.spot.y)<R2){   // (v24.2) the light is up in the beam, just above where it falls: one that reached down from the helicopter would take a street lamp's place in every cell
@@ -4629,7 +4670,7 @@ function addSigns(u){
   const findSpot=(r,ss,offs,put,dir=1)=>{for(const s0 of ss){if(s0<0||s0>r.len)continue;const P=sampleRoad(r,s0),[rx,ry]=right(P.tx*dir,P.ty*dir),hr=W.halfAt(r,s0);
     for(const o of offs){const x=P.x+rx*(hr+o),y=P.y+ry*(hr+o);if(spot(x,y,3)){put(P,x,y);return true;}}}return false;};
   for(const r of u.roads){
-    if(!r||r.foreign||r.kind==='highway'||r.kind==='country'||r.ist||r.ramp)continue;
+    if(!r||r.foreign||r.kind==='highway'||r.kind==='country'||r.ist||r.ramp||r.raised)continue;
     const sig=r.signals||[];
     for(const j of r.junctions||[]){
       const o=R(j.to);if(!o||o.kind==='highway'||o===r)continue;
@@ -4849,7 +4890,7 @@ function addStreetDetail(u){
   const rr=unitRng(u,0x51ab7);
   for(const r of u.roads){
     for(const k of r.crossings||[]){const q=sampleRoad(r,k.s);STREET.crossings.push({x:q.x,y:q.y,tx:q.tx,ty:q.ty,half:W.halfAt(r,k.s),_u:u});}
-    if(r.kind==='highway'||r.kind==='country'||r.ist||r.ramp)continue;
+    if(r.kind==='highway'||r.kind==='country'||r.ist||r.ramp||r.raised)continue;
     for(let s0=90+rr()*200;s0<r.len-40;s0+=300+rr()*320){const p=sampleRoad(r,s0),l=(rr()<.5?-1:1)*r.width*.2;STREET.manholes.push({x:p.x-p.ty*l,y:p.y+p.tx*l,_u:u});}
   }
   addSigns(u);
@@ -5850,7 +5891,7 @@ function cameraTarget(){
   return{x:me.x,y:me.y,z:(me.z??groundZ(me.x,me.y))+16.5};
 }
 // the floor for a camera at that height (v25.1): an overpass's deck, or the street when it is under one
-function cameraFloor(x,y,z){const U=W.tunnelAt(x,y,3);if(U&&(!U.lid||z<U.g-W.TUN.slab+4))return U.z+3;const O=W.overAt(x,y,3);return O&&O.rise>0&&(!O.open||z>O.z-W.OVER.slab-4)?O.z+3:groundZ(x,y);}
+function cameraFloor(x,y,z){{let f=-Infinity;for(const h of W.raisedHits(x,y,3))if(h.solid||z>h.z-W.EXP.slab-4)f=Math.max(f,h.z+3);if(f>-Infinity)return f;}const U=W.tunnelAt(x,y,3);if(U&&(!U.lid||z<U.g-W.TUN.slab+4))return U.z+3;const O=W.overAt(x,y,3);return O&&O.rise>0&&(!O.open||z>O.z-W.OVER.slab-4)?O.z+3:groundZ(x,y);}
 function cameraBuildingAt(x,y,z){
   const bucket=bgrid.get(hkey(Math.floor(x/BGRID),Math.floor(y/BGRID)));
   if(!bucket)return false;
@@ -5908,6 +5949,7 @@ function desiredCameraPose(){
   if(db&&db.deck){const S=W.deckSurface(db,focus.x,focus.y,focus.z-10);
     if(S.ceil<Infinity){height=clamp(S.ceil-focus.z-6,4,height);distance=Math.min(distance,v?100:80);shoulder*=.5;}}
   else if(W.tunnelAt(focus.x,focus.y)){const U=W.tunnelAt(focus.x,focus.y);if(U.lid&&focus.z<U.g-12)height=clamp(U.z+W.TUN.clear-focus.z-6,4,height);}   // (v25.2) in a tunnel
+  else if(W.raisedHits(focus.x,focus.y).some(h=>!h.solid&&focus.z<h.z-12)){let c=Infinity;for(const h of W.raisedHits(focus.x,focus.y))if(focus.z<h.z-12)c=Math.min(c,h.z);height=clamp(c-W.EXP.slab-focus.z-6,4,height);}   // (v25.4) under the expressway
   else if(W.overAt(focus.x,focus.y)){const O=W.overAt(focus.x,focus.y);if(O.open&&focus.z<O.z-12)height=clamp(O.z-W.OVER.slab-focus.z-6,4,height);}   // (v25.1) under an overpass
   else{const S=W.stationSurface(focus.x,focus.y,focus.z-10);   // in a station hall or under a platform canopy: below the ceiling
     if(S&&S.ceil&&(S.level==='ground'?inRect(focus.x,focus.y,S.G.hall,40):true)){height=clamp(S.ceil-focus.z-6,4,height);distance=Math.min(distance,v?110:90);}}
@@ -6265,7 +6307,7 @@ function render(dt) {
   GLR.setLayer(1);
   let rt1 = performance.now(); perfParts.ground = rt1 - rt; rt = rt1;
   STACKS_DRAWN.length = 0; FAR_STACKS.length = 0;
-  { const t0 = performance.now(); drawFarTowns(c); drawFarTurbines(c); drawRail(c); drawIstBridges(c); drawOvers(c); drawTunnels(c); drawGpsRibbon(c); farMs += (performance.now() - t0 - farMs) * .1; } drawAirportLights(c);
+  { const t0 = performance.now(); drawFarTowns(c); drawFarTurbines(c); drawRail(c); drawIstBridges(c); drawOvers(c); drawTunnels(c); drawExpressLamps(c); drawGpsRibbon(c); farMs += (performance.now() - t0 - farMs) * .1; } drawAirportLights(c);
   rt1 = performance.now(); perfParts.far = rt1 - rt; rt = rt1;
   drawObjects(c);
   drawTranslucent(c);
@@ -6311,7 +6353,7 @@ function clutterCell(gx,gy){
   if(cellLots.some(L=>L.k==='field'&&inRect(cx,cy,L)))n=4;
   const vac=cellLots.some(L=>L.k==='vacant'||L.k==='yard');if(vac)n+=10;
   for(let i=0;i<n;i++){
-    const h1=hash3(gx,gy,i*3+1),h2=hash3(gx,gy,i*3+2),h3=hash3(gy,gx,i*7+5),x=gx*GCELL+h1*GCELL,y=gy*GCELL+h2*GCELL;
+    const h1=hash3(gx,gy,i*3+1),h2=hash3(gx,gy,i*3+2),h3=hash3(gy,gx,i*7+5),x=gx*GCELL+h1*GCELL,y=gy*GCELL+h2*GCELL;if(W.raisedHits(x,y,8).some(h=>h.solid))continue;
     if(!clutterOK(x,y))continue;
     let r=h3,k='tuft';for(const[t,w]of mix){if(r<w){k=t;break;}r-=w;}
     if(vac&&k==='flower')k='weed';

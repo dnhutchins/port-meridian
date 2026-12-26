@@ -84,3 +84,6 @@ Read before changing `apps/client/src/game.js`'s drawing, `gl-renderer.js`, `mes
 - **Tunnels** (v25.2): the ground mesh has holes over the ramps (`rampHoles`, `cutOut` in `terrainCell`), so `ground-chunks.js` records the ground again when a road with a tunnel is added or removed (`holes`). `drawTunnels` draws walls, lining, roof, lamps and portals each frame.
   - What lies on the ground (blob shadows, headlight pools, a car's sun shadow) is laid with `groundPoly`, which uses the street's height unless `polyZ` is set. Set it with `levelOf` for anything that can be in a tunnel or on a deck, and clear it afterwards.
   - Local lights have no walls: `gatherLights` leaves out the street lamps over the lid when the camera is below, and the tunnel's own when it is above. With the grid down they burn at 30% (`tunnelPower`).
+- **The expressway** (v25.4): its pieces are road pieces with `pc.raised`, drawn by `drawRaisedPiece` into the retained ground meshes (asphalt, lines, parapets, underside, ramp walls, columns, and a shade on the ground). Only the lamps are drawn each frame (`drawExpressLamps`).
+  - Their light (`LL.mast`) is left out when the camera is below the deck: local lights have no walls, so it would shine through.
+  - `levelOf` and `cameraFloor` know the deck; under it the camera is kept below the slab.

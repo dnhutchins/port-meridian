@@ -124,11 +124,11 @@ export function createSim(opts = {}) {
       const hidden = (r, p) => warm ? !vehicles.some(o => Math.abs(o.x - p.x) < 90 && Math.abs(o.y - p.y) < 90) : hiddenFar(r, p);
       const hiddenFar = (r, p) => { const dx = p.x - q.x, dy = p.y - q.y, d = Math.hypot(dx, dy); return (d > 3300 || dx * hx + dy * hy < 0) && !vehicles.some(o => Math.abs(o.x - p.x) < 90 && Math.abs(o.y - p.y) < 90); };
       for (let k = 0; k < (warm ? want : 3) && cars < want; k++) {
-        const spot = W.roadSpotNear(q.x, q.y, warm ? 250 : 2300, 3800, rnd, 30, (r, p) => hidden(r, p) && !(r.lane && rnd() < .7)); if (!spot) break;   // country lanes stay quiet
+        const spot = (kind === 'city' && rnd() < .3 && W.raisedSpotNear(q.x, q.y, warm ? 250 : 2300, 3800, rnd, 12, hidden)) || W.roadSpotNear(q.x, q.y, warm ? 250 : 2300, 3800, rnd, 30, (r, p) => hidden(r, p) && !(r.lane && rnd() < .7)); if (!spot) break;   // country lanes stay quiet
         const { r, s, p } = spot, rk = r.kind === 'highway' || r.kind === 'country' || r.ist || r.ramp ? 'country' : (kind === 'city' ? 'city' : 'town');
         const type = TRAFFIC_MIX[rk][Math.floor(rnd() * TRAFFIC_MIX[rk].length)], dir = r.oneway ? 1 : rnd() < .5 ? 1 : -1, lat = r.width * .2 * dir, spec = TYPES[type];
         spawnVehicle(type, p.x - p.ty * lat, p.y + p.tx * lat, Math.atan2(p.ty * dir, p.tx * dir), type === 'bus' || type === 'truck' ? null : W.PAINT[Math.floor(rnd() * W.PAINT.length)],
-          { ai: { ri: r.index, s, dir, lat, speed: spec.cruise * .6, cruise: spec.cruise * (.85 + rnd() * .3), wait: 0, stun: 0, cool: 0, honk: 0 } });
+          { ai: { ri: r.index, s, dir, lat, speed: spec.cruise * .6, cruise: spec.cruise * (.85 + rnd() * .3), wait: 0, stun: 0, cool: 0, honk: 0 }, ...(r.raised ? { z: W.raisedZ(r, s) } : {}) });
         cars++;
       }
       for (let k = 0; k < (warm ? wantPeds * 2 : 4) && people < wantPeds; k++) {
@@ -150,7 +150,7 @@ export function createSim(opts = {}) {
   function spawnVehicle(type, x, y, a, color, extra = {}) {
     const v = W.addVehicle(type, x, y, a, color);
     Object.assign(v, extra);
-    initVehicleZ(v);
+    initVehicleZ(v); if (extra.z !== undefined) v.z = extra.z;   // (v25.4) up on the expressway
     broadcast(spawnMsg(v));
     return v;
   }
@@ -453,7 +453,7 @@ export function createSim(opts = {}) {
       if (ai.exit) { driveOut(v, ai, dt); continue; }
       if (ai.stun > 0) {
         ai.stun -= dt; moveAgainstWalls(v, dt); const f = Math.exp(-dt * 3); v.vx *= f; v.vy *= f;
-        if (ai.stun <= 0) { v.spin = 0; const ns = nearestRoadSample(v.x, v.y, 220, ai.ri) || nearestRoadSample(v.x, v.y, 320); if (ns) { ai.ri = ns.ri; ai.s = ns.s; ai.speed = 0; } else v.ai = null; }
+        if (ai.stun <= 0) { v.spin = 0; const up = roadPaths[ai.ri]?.raised && W.roadHere(v.x, v.y, W.raisedZ(roadPaths[ai.ri], ai.s)), ns = up || nearestRoadSample(v.x, v.y, 220, ai.ri) || nearestRoadSample(v.x, v.y, 320); if (ns) { ai.ri = ns.ri; ai.s = ns.s; ai.speed = 0; } else v.ai = null; }
         continue;
       }
       const road = roadPaths[ai.ri]; if (!road) { v.ai = null; continue; }
@@ -477,7 +477,7 @@ export function createSim(opts = {}) {
       }
       for (const P of players.values()) if (!P.vehicle && !P.riding && !P.inside && Math.abs(P.x - v.x) < look + 40 && Math.abs(P.y - v.y) < look + 40) probe(P.x, P.y, 15, sp.length * .5 + 6, true);
       for (const p of peds) { if (p.hidden) continue; const dx = p.x - v.x, dy = p.y - v.y; if (dx * dx + dy * dy > (look + 40) ** 2) continue; probe(p.x, p.y, sp.width * .5 + 5, sp.length * .5 + 5, false); }
-      const cruise = ai.cruise * (road.ist ? 2.1 : road.ramp ? 1.25 : road.kind === 'highway' ? 1.6 : road.kind === 'country' ? 1.3 : 1);
+      const cruise = ai.cruise * (road.ist || road.loop ? 2.1 : road.ramp ? 1.25 : road.kind === 'highway' ? 1.6 : road.kind === 'country' ? 1.3 : 1);
       let target = cruise; if (gap < look) target = cruise * clamp((gap - 10) / look, 0, 1);
       const halted = !!cart.trafficStops?.(v); if (halted) target = 0;
       const aside = !!cart.yields?.(v); if (aside) target = Math.min(target, ai.cruise * .3);   // (v24.1) over to the kerb, slowly
@@ -498,6 +498,7 @@ export function createSim(opts = {}) {
         break;
       }
       r = roadPaths[ai.ri];
+      if (r.loop && ai.s >= r.len) ai.s -= r.len;   // (v25.4) round and round
       if (!switched && (ai.s < 0 || ai.s > r.len)) { ai.s = clamp(ai.s, 0, r.len); if (!r.oneway) ai.dir *= -1; else ai.speed = 0; }
       const p = sampleRoad(r, ai.s), latT = r.width * (aside ? .37 : .2) * ai.dir;
       ai.lat = switched ? latT : ai.lat + (latT - ai.lat) * (1 - Math.exp(-dt * 2.2));
@@ -507,8 +508,8 @@ export function createSim(opts = {}) {
       const mv = Math.hypot(v.vx, v.vy), desired = mv > 4 ? Math.atan2(v.vy, v.vx) : Math.atan2(p.ty * ai.dir, p.tx * ai.dir);
       v.a = angleWrap(v.a + angleWrap(desired - v.a) * (1 - Math.exp(-dt * (mv > 4 ? 10 : 3))));
       v.speed = ai.speed;
-      if (r.ist) { const dz = W.istDeckZ(v.x, v.y, r.dir); v.z = dz === null ? undefined : dz; } else if (r.ramp) v.z = undefined;   // up on a bridge
-      else if (r.overs) { const O = W.overAt(v.x, v.y); if (O && O.rise > 0 && r.overs.includes(O.F)) v.z = O.z; }
+      if (r.ist) { const dz = W.istDeckZ(v.x, v.y, r.dir); v.z = dz === null ? undefined : dz; } else v.z = r.raised ? W.raisedZ(r, ai.s) : undefined;   // up on a bridge, or on the expressway
+      if (r.overs) { const O = W.overAt(v.x, v.y); if (O && O.rise > 0 && r.overs.includes(O.F)) v.z = O.z; }
       if (r.tunnels) { const T = W.tunnelAt(v.x, v.y); if (T && r.tunnels.includes(T.F)) v.z = T.z; }   // (v25.1, v25.2) up on an overpass, down in a tunnel
     }
   }
@@ -541,7 +542,7 @@ export function createSim(opts = {}) {
       if (p.s < 0 || p.s > r.len) {
         const endS = p.s < 0 ? 0 : r.len, j = r.junctions.find(j => j.end && j.s === endS && j.gap < 40);
         const nr = j && roadPaths[j.to];
-        if (nr && nr.kind !== 'highway' && nr.kind !== 'country') { p.ri = j.to; p.s = j.ts; p.dir = j.ts < 20 ? 1 : (j.ts > nr.len - 20 ? -1 : (rnd() < .5 ? 1 : -1)); }
+        if (nr && nr.kind !== 'highway' && nr.kind !== 'country' && !nr.ramp) { p.ri = j.to; p.s = j.ts; p.dir = j.ts < 20 ? 1 : (j.ts > nr.len - 20 ? -1 : (rnd() < .5 ? 1 : -1)); }
         else { p.s = endS; p.dir *= -1; }
         r = roadPaths[p.ri];
       }
