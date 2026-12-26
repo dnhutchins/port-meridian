@@ -16,6 +16,7 @@ export function createBlocks({ random, dropVehicle, farFromPlayers }, { car, inV
     const ns = nearestRoadSample(q.x + Math.cos(h) * d, q.y + Math.sin(h) * d, 320); return ns && { r: roadPaths[ns.ri], s: ns.s };
   }
   function place(P) {
+    if (W.raisedAt(P.vehicle.x, P.vehicle.y, P.vehicle.z)) return null;   // (v25.4) none on the expressway or for somebody up there
     const v = P.vehicle, h = Math.atan2(v.vy, v.vx), S = spot(v, h, clamp(1000 + Math.abs(v.speed) * 2.2, 1000, 1900) * (.8 + random() * .4)); if (!S) return null;
     const { r, s } = S; if (r.ist || r.ramp || r.len < 200 || s < 60 || s > r.len - 60 || r.junctions.some(j => Math.abs(j.s - s) < (roadPaths[j.to]?.half || 30) + 50)) return null;
     const p = sampleRoad(r, s), a = Math.atan2(p.ty, p.tx);

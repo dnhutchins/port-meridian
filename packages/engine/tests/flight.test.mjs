@@ -23,7 +23,7 @@ test('aviation: planes, jets and helicopters at the airport; throttle lever, hov
   const parked = W.unitOf('S:0:0').parked.filter(c => W.AIR.has(c.type)), kinds = new Set(parked.map(c => c.type));
   assert.ok(kinds.has('plane') && kinds.has('jet') && kinds.has('heli'), `the airport has ${[...kinds].join(', ')}`);
   assert.ok(W.layoutAt(0, 0).airport.pads.length >= 1, 'helipads');
-  const board = type => { if (P.vehicle) { P.vehicle.speed = 0; P.vehicle.alt = 0; sim.interact('local'); } const c = parked.find(q => q.type === type); P.x = c.x + 5; P.y = c.y; P.z = undefined; P.chute = false; run({}, 5); sim.interact('local'); assert.ok(P.vehicle && P.vehicle.type === type, `boarded the ${type}`); return P.vehicle; };
+  const board = type => { if (P.vehicle) { P.vehicle.speed = 0; P.vehicle.alt = 0; sim.interact('local'); } const c = parked.find(q => q.type === type && W.specOf(q) === W.TYPES[type]); P.x = c.x + 5; P.y = c.y; P.z = undefined; P.chute = false; run({}, 5); sim.interact('local'); assert.ok(P.vehicle && P.vehicle.type === type, `boarded the ${type}`); return P.vehicle; };
   // the jet: W moves the lever and it stays; the speed follows the lever without holding anything
   const jet = board('jet'), R = W.layoutAt(0, 0).RUNWAYS[0]; Object.assign(jet, { x: R.x + 1500, y: R.y + R.h / 2, a: 0 });
   run({ f: 1 }, 45); const lever = jet.thr; assert.ok(lever > .4 && lever < .7, `lever at ${lever.toFixed(2)} after 1.5 s of W`);

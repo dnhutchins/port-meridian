@@ -30,3 +30,9 @@ Read before changing `packages/engine/src/world.js`, `interiors.js`, `physics.js
   - Which level: `playerGround(x,y,z)`, as for overpasses. On an open ramp `physGround` and `groundZ` give the road below; **under the lid they give the street above**, and whatever is in the tunnel must use its own `z`. `terrainHeight` never knows about tunnels.
   - Walls, parapets and portals are `tunnelBlocked`, asked by `overBlocked`. `onRamp` is true all along a tunnel, so nothing is put on the ramps; `greenLids` plants the trees on top.
   - Traffic, police cars and the helicopter's sight (`covered`) know the level.
+- **The expressway** (v25.4, generator 49): `buildRing` in world.js, metros only, after the streets and before overpasses and tunnels. Its roads are in `roadPaths` with `r.raised`, the bed's height `r.z` at each point, `r.loop` for the two carriageways and `r.ramp` for ramps.
+  - **It is not in the streets' index.** `forSamplesNear` and `nearestRoadSample` see only a ramp's last metres. Ask `raisedHits(x,y)`, `raisedAt(x,y,z)` or `raisedOver(rect)`; for the road somebody is on, `roadHere(x,y,z)`. A new `for(const r of roadPaths)` that puts things by a street must skip `r.raised`.
+  - Which level: `playerGround(x,y,z)`. Where `h.solid` (less than 4.8 m under the bed) nothing passes beneath; elsewhere `physGround` gives the street, and whatever is on the deck uses its own `z`. `spawnVehicle` keeps a `z` it is given.
+  - Props stand on the ground: `props.js` leaves out those more than 3 m above or below you.
+  - One way: the route finder only goes onward on it, and a loop's end joins its start.
+  - `PM_SEED=g7 node --test packages/engine/tests/expressway.test.mjs` runs its tests in another city.

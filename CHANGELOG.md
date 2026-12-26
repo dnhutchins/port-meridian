@@ -1,5 +1,25 @@
 # Changelog
 
+## v25.4 — Expressway
+
+- **Every big city has an expressway** (`docs/CITY-DESIGN.md`): a raised road all the way round downtown, 3.3 to 4.1 km long. It isn't a circle. The route is searched for, so it bends round parks, squares, the station and the airport, and wanders where nothing is in the way.
+  - Two lanes each way, with a barrier between, parapets outside, lamps on the barrier, and columns that stand clear of the streets. The streets run on underneath, with at least 4.8 m of room.
+  - Five to eight ramps lead down to the streets. In every city checked there is a way on and a way off in both directions.
+  - You can drive on it, and drive or walk under it. Walls, parapets and columns are solid.
+- **Traffic uses it,** about twice as fast as in the streets, and so do the police: they come along it after you, and nobody sees or arrests you through the deck. There are no roadblocks up there.
+- **The maps and the route line know it.** On the radar and the big map it is blue, as an interstate is.
+- **Fixed:** a car on a deck was slowed by lamps and bins in the street underneath, as if it had hit them. A car that left a raised road or a tunnel could keep its old height.
+- **Generator 49:** the streets stay. In the big cities most buildings stand somewhere else, because the strip under the expressway is cleared before any are placed (in the starting town there are 180 fewer, of about 7,000).
+- **Checked:**
+  - On six cities, in the sim: a lap each way without touching a wall, every ramp driven, no street with too little room, no house or column in the way, and traffic for a minute with every car on its own level. The first real run in the other five cities found the lamps and a wrong height for new traffic; both are fixed.
+  - Police, on one city: somebody driving on the ring is followed along it, somebody stopped there is arrested by officers who came up, and an officer in the street underneath neither sees nor holds you (this has a test).
+  - Routes: 119 of 120 random trips onto, off and round the ring were found within the length the police search, in 13 ms at worst.
+  - In the page, on one city: from the air, the deck, a ramp, its foot and underneath, by day and night and in a storm, and both maps.
+  - Frame time on an Intel HD 4600 against v25.2, four views by day and night: up to 2 ms more in most, 6 ms more at night from the air.
+  - The whole story played through in the sim to its end, by the same steps as v25.2. That, the six cities and the frame time were done before the move onto v25.3, which changed only the version number in the engine, the kits and the cartridges.
+  - On top of v25.3: lint, the build, the browser smoke test and the quick check (520 tests). Four tests failed in its full run because they used the first jet, car, shop or office they found, and those are others now; the tests were corrected and pass, and the game wasn't changed for them.
+- **Not checked:** driving it by hand, all the camera shots against v25.3's, frame rate on a fast graphics card, a real phone or gamepad, and the Docker images. The long tests were left to GitHub.
+
 ## v25.3 — Cockpits
 
 - **A real cockpit in all four aircraft** (`docs/AIRCRAFT-DESIGN.md`, release 2). Press V: the panel, seats, controls and glass are round you, in place of the two painted bars and the strip of text.

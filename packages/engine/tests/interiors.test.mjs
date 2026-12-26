@@ -49,7 +49,8 @@ test('interiors: what is inside follows what the building is, and you can get ev
   }
   const house = W.interiorFor(byKind.get('house')), kinds = new Set(house.rooms.map(R => R.kind));
   assert.ok(kinds.has('living') || kinds.has('hall') || kinds.has('studio'), 'a house has a living room');
-  assert.ok(W.interiorFor(byKind.get('store')).items.length > 20, 'a store is stocked');
+  const stock = []; W.buildingsNear(600, 600, 6000, b => { if (W.interiorKindOf(b) === 'store' && W.interiorFor(b).label === INTERIOR_KINDS.store.label) stock.push(W.interiorFor(b).items.length); });
+  stock.sort((a, b) => a - b); assert.ok(stock[0] > 0 && stock[stock.length >> 1] > 20, `stores are stocked, the smallest a little: ${stock}`);
   assert.ok(W.interiorFor(byKind.get('office')).people.length >= 1, 'someone is at work');
 });
 

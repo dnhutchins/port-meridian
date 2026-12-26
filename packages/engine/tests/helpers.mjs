@@ -7,8 +7,8 @@ import { createSim } from '../src/sim.js';
 // A standalone copy of the spawn coupe (tests without a sim).
 export function spawnCar() { const c = W.unitOf('S:0:0').parked.find(q => q.pk === W.SPAWN.pk), v = W.addVehicle(c.type, c.x, c.y, c.a, c.color); initVehicleZ(v); return v; }
 
-export function offlineSim() {
-  W.buildWorld('harbor-falcon-42', { render: false });
+export function offlineSim(seed = 'harbor-falcon-42') {
+  W.buildWorld(seed, { render: false });
   const log = [];
   const sim = createSim({ emit: (to, m) => log.push(m), random: W.rngFactory(1234) });
   const P = sim.addPlayer({ id: 'local', name: 'Tester' });
