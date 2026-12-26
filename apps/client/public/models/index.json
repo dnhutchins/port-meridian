@@ -385,6 +385,11 @@
       "far": {
         "file": "plane-far.glb",
         "from": 70
+      },
+      "inside": {
+        "file": "plane-cockpit.glb",
+        "from": 0,
+        "reach": 30
       }
     },
     "jet": {
@@ -397,6 +402,11 @@
       "far": {
         "file": "jet-far.glb",
         "from": 70
+      },
+      "inside": {
+        "file": "jet-cockpit.glb",
+        "from": 0,
+        "reach": 30
       }
     },
     "heli": {
@@ -409,6 +419,11 @@
       "far": {
         "file": "heli-far.glb",
         "from": 70
+      },
+      "inside": {
+        "file": "heli-cockpit.glb",
+        "from": 0,
+        "reach": 30
       }
     },
     "interceptor": {
@@ -421,6 +436,11 @@
       "far": {
         "file": "interceptor-far.glb",
         "from": 70
+      },
+      "inside": {
+        "file": "interceptor-cockpit.glb",
+        "from": 0,
+        "reach": 30
       }
     }
   }

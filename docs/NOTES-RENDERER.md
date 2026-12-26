@@ -39,11 +39,18 @@ Read before changing `apps/client/src/game.js`'s drawing, `gl-renderer.js`, `mes
   - A type's bodies share its profile, door, wheels, driver and headlamps, and a test holds them to it. A body that needs its own is a new type.
   - Order and `share` decide who has what: a new body changes which one many vehicles have, and cars in saved garages with them. Add new ones at the end, and expect that.
   - `__pm.bodies = false` gives every vehicle the first body, for comparing.
-- The four aircraft (v24.9) are in `dev-tools/aircraft.mjs`, on `airframe.mjs`: `Hull` (a fuselage that answers what `fittings.mjs` asks of a shell), `surface` (a wing or fin with an aerofoil section), `turned` and `blades`. The game draws them with `drawAircraft`, apart from the road vehicles: no profile, cabin or door.
+- The four aircraft (v24.9) are in `dev-tools/aircraft.mjs`, on `airframe.mjs`: `Hull` (a fuselage that answers what `fittings.mjs` asks of a shell), `surface` (a wing or fin with an aerofoil section), `turned` and `blades`. The game draws them with `drawAircraft`, apart from the road vehicles: no profile.
   - Nodes `prop`, `rotor_main` and `rotor_tail` turn about their own origins (`gltf.js` keeps those); `gear` and the wheels are left out above 2.5 m, but not the light aircraft's. A wheel's radius is its origin's height.
   - Lamps are materials (`lamp_red` … `lamp_drive`), each with its own kind; `accent` is a second colour from the game (`AIR_ACCENT`).
   - A stripe on a hull needs its edges in `lines` (`edges`), or it comes out in teeth. A cabin needs its `lining`, or the paint shows inside.
-  - The pilot's seat is in `AIR_SEAT` (`game.js`); `aircraft.test.mjs` checks the roof over it.
+  - What the game and the generator must agree on is in `AIR` (`apps/client/src/aircraft-shapes.js`): the pilot's seat and eye, the panel's plane, where each dial and figure is, the door, the way in, the outline from above. Move it there, never in the generator, and run `make-models.mjs`. `aircraft.test.mjs` checks the roof, the view over the panel and that nothing of the cockpit comes through the hull.
+- **Cockpits (v25.3)** are files of their own, `<type>-cockpit.glb` (`dev-tools/cockpit.mjs`), drawn by `drawCockpit` round you in first person and inside any aircraft within `reach` (30 m).
+  - `cabin` stands still. `ctl_*` are the yokes, sticks, levers and pedals (`controlPose`). `glyph_*` (needles, figures 0 to 9, the compass card, the horizon ball, the ladder) are in the file once, one unit big, and drawn wherever `AIR` has a dial or a figure.
+  - Control surfaces are nodes of the close model, `surf_<what>_l` and `_r`, with their hinge line in the file (`pmAxis`): a positive angle is the trailing edge down, a rudder's to the left. Which way they go comes from how the aircraft is flying (`flightState`), never from keys, so it holds for one flown by the police too.
+  - Doors are nodes too (`door_pilot`, `door_stair`, `door_canopy`), and so is the `ladder`, left out while the canopy is shut. Only the close model has any of these, so an aircraft whose door is open is drawn with it at any distance.
+  - What you sit in is drawn into its own slice of the depth range, 0 to .01 (`gl-renderer.js`; .001 until v25.3). A wing reaches far enough that the thinner slice made its surfaces flicker.
+  - The canopy is two materials, `canopy` and `canopy_r`, one a side, so the game can draw the nearer first. In one piece it came out in stripes.
+  - The painted overlay and dark glass are still there for a file that doesn't load. `dev-tools/cockpit-shots.mjs` photographs all of it.
 - The pickup has an open bed in `liner` and every vehicle shaped mirrors (v21.11).
 - Seats follow the models' roofs, not the profile's: `seat` in a profile (`vehicle-shapes.js`) lowers them or reclines them (v21.12), and `cars.test.mjs` checks every model's roof against the headrests and the tallest driver's head. A model change that lowers a roof must pass it.
 - Untextured and textured model parts are drawn with two programs (`MDP`, `MDT`): one shared program cost 15 ms a frame on an Intel HD 4600 (v21.11). Keep the untextured one free of the texture branch.

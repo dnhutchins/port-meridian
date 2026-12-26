@@ -27,6 +27,7 @@ import { packMesh, uvShift, propSteps, stepRuns, MESH_OBJ_STRIDE, REC_SLOTS, OBJ
 import { createGroundChunks, CHUNK } from './ground-chunks.js';
 import { buildMaterials, windowLine } from './textures.js';
 import { BODIES, HEADLAMPS, PROFILES, bodyIndex, cabinSpots } from './vehicle-shapes.js';
+import { AIR, controlPose, flightState, needle, readout, surfaceAngle } from './aircraft-shapes.js';
 import { BTN, PLAY, deadZone, padDrive, padEdges, padNav, padText } from './gamepad.js';
 import { readModel, readPerson } from './gltf.js';
 import { pedPose, heroPose, VS, WS, BONES, SLOTS, restJoints, boneJoints, boneMatrices } from './people.js';
@@ -2865,6 +2866,7 @@ function poseFigure(look,F,c,lx,ly,sit,a,speed=0,phase=0){
 }
 const ease=t=>t<=0?0:t>=1?1:t*t*(3-2*t);
 function boardAnim(who,kind,v,from){
+  if(v&&isAir(v.type)){if(MODELS[v.type]?.inside&&planeHeight(v)<3&&Math.abs(v.speed||0)<20)BOARD.set(who,{kind,v,t0:nowS(),from});return;}   // (v25.3; not when you jump)
   const c=v&&cabinOf(v.type);if(!c||!c.door)return;
   if(kind==='out')v.left=true;else v.left=false;
   BOARD.set(who,{kind,v,t0:nowS(),from});
@@ -2875,8 +2877,27 @@ function doorAngleOf(v){
     const k=B.kind==='in'?ease((t-.12)/.3)*(1-ease((t-.78)/.32)):ease(t/.25)*(1-ease((t-.62)/.33));ang=Math.max(ang,open*k);}
   return ang;
 }
+// (v25.3) An aircraft's door, airstair or canopy, open while somebody gets in or out; and that somebody, along the way its
+// table gives from the ground to the seat (AIR: way): up a wing, a step, the stair or a ladder
+const AIR_BOARD={in:2.3,out:2.2};
+function airDoor(v){
+  let q=0;for(const B of BOARD.values())if(B.v===v){const t=(nowS()-B.t0)/AIR_BOARD[B.kind];q=Math.max(q,ease(t/.2)*(1-ease((t-(B.kind==='in'?.8:.66))/(B.kind==='in'?.2:.34))));}
+  return q*AIR[v.type].door.open;
+}
+function drawAirBoarding(who,B){
+  const v=B.v,A=AIR[v.type],t=(nowS()-B.t0)/AIR_BOARD[B.kind];if(t>1||v.alt===undefined||Math.abs(v.speed||0)>60){BOARD.delete(who);return;}
+  const F=vehicleFrame(v,vehBaseRaw(v)),look=who.hero?who:npcLook(v),loc=(x,y)=>{const dx=x-v.x,dy=y-v.y;return[dx*F.f[0]+dy*F.f[1],dx*F.r[0]+dy*F.r[1],0];};
+  const inn=B.kind==='in',end=inn?B.from&&loc(B.from.x,B.from.y):loc(who.x,who.y),way=[...(end?[end]:[]),...A.way],seat=[A.seat.x,A.seat.y,0],len=[0];
+  for(let i=1;i<way.length;i++)len.push(len[i-1]+Math.hypot(...[0,1,2].map(k=>way[i][k]-way[i-1][k])));
+  const last=way[way.length-1],k=clamp(inn?(t-.04)/.86:1-t/.92,0,1),walk=.72,L=len[len.length-1],s=Math.min(1,k/walk)*L,sit=ease((k-walk)/(1-walk));
+  let i=1;while(i<way.length-1&&len[i]<s)i++;const a=way[i-1],b=way[i],q=clamp((s-len[i-1])/Math.max(.01,len[i]-len[i-1]),0,1);
+  const at=k<=walk?[0,1,2].map(j=>a[j]+(b[j]-a[j])*q):[0,1,2].map(j=>last[j]+(seat[j]-last[j])*sit),dir=inn?1:-1,dx=k<=walk?(b[0]-a[0])*dir:0,dy=k<=walk?(b[1]-a[1])*dir:0,far=Math.hypot(dx,dy)>.5;
+  const fig=poseFigure(look,F,A.seat,at[0],at[1],k<=walk?0:Math.min(1,sit*1.5),far?Math.atan2(dx*F.f[1]+dy*F.r[1],dx*F.f[0]+dy*F.r[0]):v.a,k<walk?48:0,t*AIR_BOARD[B.kind]*strideRate(48));
+  fig.z+=k<=walk?at[2]:last[2]*(1-Math.min(1,sit*1.5));drawPerson(fig,2);
+}
 // the figure partway in or out: walking to (or from) the door, then lowering into (or rising out of) the seat
 function drawBoarding(who,B,c0){
+  if(isAir(B.v.type)){drawAirBoarding(who,B);return;}
   const t=nowS()-B.t0,v=B.v,c=cabinOf(v.type),T=BOARD_T[B.kind];
   if(t>T||!c){BOARD.delete(who);return;}
   const F=carFrame(v),dl=c.d0+(c.d1-c.d0)*.35,doorL={x:dl,y:-(c.W/2+7)},seatL={x:c.hipX,y:c.drvY};
@@ -3083,7 +3104,7 @@ function drawTowTruck(v,F,L,W,night){
 // failed, the far shape, aircraft, the driver and cabin) stays on the drawing below. __pm.models = false
 // turns the models off for comparison.
 const MODELS={},MODEL_NOTES=[];let modelsOn=true,doorHold=0,farModels=true,midModels=true;   // midModels: __pm.midModels; doorHold: __pm.door, holds every model's driver's door at that angle (for review shots); farModels: __pm.farModels
-const MODEL_MAT={paint:2,hub:4,metal:4,glass:1};
+const MODEL_MAT={paint:2,hub:4,metal:4,glass:1,canopy:4,canopy_r:4};
 // (v21.10) a primitive that names one of the game's materials (index: textures.js) samples it; an unknown name is noted
 function modelTextures(type,data){for(const pt of data.parts)for(const pr of pt.draws){pr.tex=pr.texture?T[pr.texture]||null:null;if(pr.texture&&!pr.tex)MODEL_NOTES.push(type+': no material '+pr.texture+', drawn untextured');}return data;}
 // (v24.8) a type's other bodies (index.json: bodies) are models of their own, MODELS['compact-hatch'], fetched once every type
@@ -3101,7 +3122,7 @@ function loadModels(){
       // (v21.9) the same body at lower detail for distant vehicles, and (v24.3) between the two where the index
       // names one; without them the full model is drawn at every distance
       // (v24.7) and what is inside it: the furnished cabin, and a plain one for those further off
-      const lesser=(level,from,file=e[level]&&e[level].file)=>!file?null:get(type,name,file,scale).then(m=>{M[level]={...m,from:(+e[level]?.from||from)*10};
+      const lesser=(level,from,file=e[level]&&e[level].file)=>!file?null:get(type,name,file,scale).then(m=>{M[level]={...m,from:(+e[level]?.from||from)*10,reach:(+e[level]?.reach||60)*10};
       }).catch(err=>{MODEL_NOTES.push(name+' ('+level+'): '+err.message);console.warn('[models] '+name+' '+level+' model not loaded: '+err.message);});
       return Promise.all([lesser('far',40),lesser('mid',12),lesser('inside',0),lesser('insideFar',+e.inside?.farFrom||14,e.inside?.far)]).then(()=>{MODELS[name]=M;if(GLR&&!gfxLost&&modelResets!==was)modelsGPU();});   // (another body only whole: the first stands in until then)
     }).catch(err=>{MODEL_NOTES.push(name+': '+err.message);console.warn('[models] '+name+' not loaded: '+err.message);});
@@ -3246,26 +3267,62 @@ function drawVehicleModel(v,F,night,M,see,door=0){
 }
 // (v24.9) An aircraft from its model (dev-tools/aircraft.mjs). The game turns the propeller and the rotors, puts the gear away
 // and works the lamps; false: no model, and the built-in drawing stands in.
-const AIR_ACCENT={plane:'#c0473b',jet:'#2f5d8a'},AIR_SEAT={plane:{x:3.4,y:-2.9,hipZ:10,shin:.45},heli:{x:8,y:-4.6,hipZ:10.6,shin:.45}};
+const AIR_ACCENT={plane:'#c0473b',jet:'#2f5d8a'};
+// (v25.3) what each is doing, kept from frame to frame for its surfaces, controls and instruments (aircraft-shapes.js)
+const airState=new WeakMap();
+function airNow(v,run){
+  let S=airState.get(v);if(!S)airState.set(v,S={t:elapsed});const dt=clamp(elapsed-S.t,0,.1);S.t=elapsed;
+  const low=planeHeight(v),A=W.AIR_SPEC[v.type],sp=Math.abs(v.speed||0),wings=W.WINGS.has(v.type);
+  return flightState(S,v,{dt,low:low*WORLD_TO_METERS,heli:!wings,running:run,landing:wings&&low<700&&sp<A.lift*1.7&&(low>2||sp>12||(v.thr||0)>.02)?1:0});
+}
+// the cockpit, from its own file: what stands still, the controls, and the needles, figures, card and ball of its instruments
+function drawCockpit(v,F,S,M,own){
+  const{f,r,u}=F,ax=[...f,...r,...u],A=AIR[v.type],cl=rgbaColor(CLOTH[(v.id>>>0)%CLOTH.length]),lit=env.night>.3&&A.digits.length>0,kmh=Math.abs(v.speed||0)*KMH_PER_WORLD_SPEED,P=M.data.byName||(M.data.byName=new Map(M.data.parts.map(p=>[p.name,p])));
+  const put=(part,at,axes)=>{for(const pr of part.draws){let R=1,G=1,B=1,emit=0,alpha=1;if(pr.kind==='cloth'){R=cl[0]/255;G=cl[1]/255;B=cl[2]/255;}else if(pr.kind==='gauge')emit=env.night>.3?.85:0;else if(pr.kind==='screen')emit=.9;else if(lit&&part===P.get('glyph_ball'))emit=.45;else if(pr.kind==='glass')alpha=.1;GLR.model(M.gpu,pr.first,pr.count,at,axes,R,G,B,emit,MODEL_MAT[pr.kind]||0,alpha,pr.tex,own);}};
+  for(const part of M.data.parts){const n=part.name;if(n.startsWith('glyph'))continue;let o=part.origin,axes=ax;
+    if(n.startsWith('ctl_')){const C=controlPose(A.controls[n],n,S);o=o.map((q,i)=>q+C.move[i]);let G=F;for(const[l,t]of C.turn){const q=turnedAxes(G,l,t);G={f:q.slice(0,3),r:q.slice(3,6),u:q.slice(6)};}axes=[...G.f,...G.r,...G.u];}
+    const q=F.at(o[0],o[1],o[2]);put(part,[q.x,q.y,q.z],axes);}
+  // on the panel: n out of it to the pilot, r to the right, U up it
+  const co=Math.cos(A.face.lean),si=Math.sin(A.face.lean),mix=(a,b,p,q)=>a.map((x,i)=>x*p+b[i]*q),n=mix(f,u,-co,si),U=mix(f,u,si,co);
+  const on=(y,z,d,q=F.at(A.face.x+Math.tan(A.face.lean)*(z-A.face.z),y,z))=>[q.x+n[0]*d,q.y+n[1]*d,q.z+n[2]*d],scaled=(a,b,c,k)=>[...a.map(x=>x*k),...b.map(x=>x*k),...c.map(x=>x*k)];
+  const glyph=(id,at,k,t=0,N=n,Up=U)=>{const c=Math.cos(t),s=Math.sin(t);put(P.get('glyph_'+id),at,scaled(N,mix(r,Up,c,-s),mix(Up,r,c,s),k));};
+  // the world's up as it lies on the panel: the horizon stays level when you bank
+  const level=N=>{const d=N[2],q=[-N[0]*d,-N[1]*d,1-N[2]*d],l=Math.hypot(...q)||1;return q.map(x=>x/l);};
+  for(const D of A.dials){
+    if(D.k==='ball'){const p=clamp((v.pitch||0)*2,-1.2,1.2),b=level(n),c=Math.cos(p),s=Math.sin(p),up=mix(b,n,c,s),fr=mix(n,b,c,-s),rt=[fr[1]*up[2]-fr[2]*up[1],fr[2]*up[0]-fr[0]*up[2],fr[0]*up[1]-fr[1]*up[0]];put(P.get('glyph_ball'),on(D.y,D.z,-D.r*.35),scaled(fr,rt,up,D.r*.88));}
+    else if(D.k==='card')glyph('card',on(D.y,D.z,.05+(A.digits.length?.1:0)),D.r,-readout('heading',S,v,kmh)*Math.PI/180);
+    else if(D.k==='bank')glyph('plane',on(D.y,D.z,.06),D.r,clamp(S.ail*.5-(v.roll||0)*.8,-1,1));
+    else{const t=needle(D.k,S,v,v.type,kmh);if(t[1]!==undefined)glyph('short',on(D.y,D.z,.05),D.r,t[1]);glyph('needle',on(D.y,D.z,.08+(A.digits.length?.08:0)),D.r,t[0]);}
+  }
+  const H=A.hud,hl=Math.hypot(1,.366),hN=mix(f,u,-1/hl,-.366/hl),hU=mix(f,u,-.366/hl,1/hl),glass=(y,z)=>{const q=F.at(H.x+.75-(z-21.15)*.366-.06,y,z);return[q.x,q.y,q.z];};
+  for(const D of A.digits){const str=String(readout(D.k,S,v,kmh)).padStart(D.k==='heading'?3:1,'0'),w=D.h*.8,hud=D.on==='hud';
+    for(let i=0;i<str.length;i++){const y=D.y+(i-(str.length-1)/2)*w;if(hud)glyph(str[i],glass(y,D.z),D.h,0,hN,hU);else glyph(str[i],on(y,D.z,.15),D.h);}}
+  if(H){const e=A.seat.hipZ+A.eye[2],z=clamp(e-(H.x-A.seat.x-A.eye[0])*Math.tan(v.pitch||0),21.7,24.3),b=level(hN);glyph('ladder',glass(0,z),1,Math.atan2(b[0]*r[0]+b[1]*r[1]+b[2]*r[2],b[0]*hU[0]+b[1]*hU[1]+b[2]*hU[2]),hN,hU);}
+}
 const PROP_AT=[45,0,11.2],ROTOR_AT=[3,0,31.9];
 function drawAircraft(v,night){
   const MD=modelsOn?MODELS[v.type]:null;if(!MD||!MD.gpu)return false;
   const c=activeCamera,z=groundZ(v.x,v.y)+(v.alt||0),F=vehicleFrame(v,z),{f,r,u}=F,mine=v===currentVehicle,d2=(v.x-c.x)**2+(v.y-c.y)**2+(z-c.z)**2;
-  const past=L=>L&&L.gpu&&d2>L.from*L.from,M=farModels&&past(MD.far)?MD.far:midModels&&!mine&&past(MD.mid)?MD.mid:MD,see=M!==MD.far&&!!AIR_SEAT[v.type];
+  const past=L=>L&&L.gpu&&d2>L.from*L.from,door=airDoor(v),own=inCab(v)?1:0,M=farModels&&past(MD.far)&&!mine?MD.far:midModels&&!mine&&!door&&past(MD.mid)?MD.mid:MD;
+  // the cockpit is drawn inside it close by, and round you; then all four can be seen into, else only the two with a cabin of their own
+  const inside=cabinModels&&M===MD&&MD.inside&&MD.inside.gpu&&(own||d2<MD.inside.reach**2)?MD.inside:null,see=!!inside||M!==MD.far&&(v.type==='plane'||v.type==='heli');
   const flying=planeHeight(v)>2,low=planeHeight(v)<25,run=mine||!!v.pilotless||(v.throttle||0)>0||flying||Math.abs(v.speed)>2;
   const body=rgbaColor(dentCol(v)),acc=rgbaColor(v.color===W.JET_DARK?'#c9a54a':AIR_ACCENT[v.type]||'#c0473b'),thr=v.thr||0,pulse=.5+.5*Math.sin(elapsed*(6+18*thr));
   const ax=[f[0],f[1],f[2],r[0],r[1],r[2],u[0],u[1],u[2]],turn=(p,q,a)=>{const k=Math.cos(a),s=Math.sin(a);return[p.map((x,i)=>x*k+q[i]*s),q.map((x,i)=>x*k-p[i]*s)];};
   let w=wheelTurn.get(v);if(!w)wheelTurn.set(v,w={x:v.x,y:v.y,d:0});if(!flying)w.d=((w.d||0)+(v.x-w.x)*f[0]+(v.y-w.y)*f[1])%1e4;w.x=v.x;w.y=v.y;
+  const S=airNow(v,run);if(inside)drawCockpit(v,F,S,inside,own);
   const spin=run?elapsed*31:(v.id%7)*.45,open=planeHeight(v)>=W.AIR_SPEC.interceptor.low.h?1:.55;
   for(const part of M.data.parts){
     const n=part.name,o=part.origin,q=F.at(o[0],o[1],o[2]);let pax=ax,blade=false;
-    if(!low&&v.type!=='plane'&&(n==='gear'||n.startsWith('wheel')))continue;
-    if(n.startsWith('wheel')){const[a,b]=turn(f,u,-(w.d||0)/o[2]);pax=[...a,...r,...b];}
+    if(!low&&v.type!=='plane'&&(n==='gear'||n.startsWith('wheel'))||n==='cabin'&&inside||n==='ladder'&&door<.12)continue;
+    if(n.startsWith('surf_'))pax=turnedAxes(F,part.axis,surfaceAngle(n,S));
+    else if(n.startsWith('door_')){if(door)pax=turnedAxes(F,part.axis,door);}
+    else if(n.startsWith('wheel')){const[a,b]=turn(f,u,-(w.d||0)/o[2]);pax=[...a,...r,...b];}
     else if(n==='prop'){const[a,b]=turn(r,u,run?elapsed*43:(v.id%5)*.3);pax=[...f,...a,...b];blade=run;}
     else if(n==='rotor_main'){const[a,b]=turn(f,r,spin);pax=[...a,...b,...u];blade=run;}
     else if(n==='rotor_tail'){const[a,b]=turn(f,u,spin*2.3);pax=[...a,...r,...b];}
-    for(const pr of part.draws){
-      const k=pr.kind;let R=1,G=1,B=1,emit=0,alpha=1;
+    for(const pr of n==='door_canopy'&&F.cly>0?part.draws.slice().reverse():part.draws){   // (the nearer side of the canopy first)
+      const k=pr.kind;let R=1,G=1,B=1,emit=0,alpha=1;if(own&&(k==='glass'||k.startsWith('canopy')))continue;   // (it is tinted for being looked into)
       const hue=(x,y,t)=>{R=x;G=y;B=t;};
       if(k==='paint')hue(body[0]/255,body[1]/255,body[2]/255);
       else if(k==='accent')hue(acc[0]/255,acc[1]/255,acc[2]/255);
@@ -3276,8 +3333,9 @@ function drawAircraft(v,night){
       else if(k==='glow')emit=(night?.75:.6)+.25*thr;
       else if(k==='drive'){emit=clamp((.35+.65*(.35+.65*thr)*(.75+.25*pulse))*open,0,1);if(thr<=.02)hue(1.2,.8,.79);}
       else if(k==='glass'&&see){R=1.72;G=1.4;B=1.36;alpha=.6;}
+      else if(k.startsWith('canopy')&&inside)alpha=.55;
       if(blade&&(n==='prop'?pr.kind!=='accent':true))alpha=n==='prop'?.5:.62;   // (turning too fast to be solid)
-      GLR.model(M.gpu,pr.first,pr.count,[q.x,q.y,q.z],pax,R,G,B,emit,k==='accent'?2:MODEL_MAT[k]||0,alpha,pr.tex);
+      GLR.model(M.gpu,pr.first,pr.count,[q.x,q.y,q.z],pax,R,G,B,emit,k==='accent'?2:MODEL_MAT[k]||0,alpha,pr.tex,own);
     }
   }
   if(run&&d2<4000*4000){   // the blur of what turns
@@ -3285,7 +3343,7 @@ function drawAircraft(v,night){
     if(C){const ring=[];for(let k=0;k<N;k++){const a=k/N*Math.PI*2,p=Math.cos(a)*R,q=Math.sin(a)*R;ring.push(d==='x'?F.at(C[0],p,C[2]+q):F.at(C[0]+p,q,C[2]));}deferredTrans.push(()=>fp(ring,col));}
   }
   // who flies it: you, or a cartridge's pilot
-  const S=AIR_SEAT[v.type];if(S&&see&&(mine?cameraMode!=='first':!!v.driver&&!v.pilotless)&&!(mine&&riding))SEATED.push(poseFigure(mine?localAvatar:npcLook(v),F,S,S.x,S.y,1,v.a));
+  const P=AIR[v.type].seat;if(see&&(mine?cameraMode!=='first'&&!boardingOf(localAvatar,'in'):!!v.driver&&!v.pilotless)&&!(mine&&riding))SEATED.push(poseFigure(mine?localAvatar:npcLook(v),F,P,P.x,P.y,1,v.a));
   if(v.type==='interceptor')drawWarp(v,F);
   if(v.mark&&v.type==='heli')for(const s of[-1,1]){if(s*F.cly<0)continue;const q=F.at(-32,s*2.75,20.2);drawText(v.mark,q.x,q.y,q.z,[f[0]*s,f[1]*s,f[2]*s],u,2.8,'#e8ecef',0,1.2);}   // (v24.2) a cartridge's word along the tail boom
   return true;
@@ -4319,6 +4377,16 @@ function blobShadow(x,y,a,L,W,color){
   groundPoly(pts,.35,color,1.5);
 }
 
+// (v25.3) an aircraft's outline from above, on the ground, in convex pieces: the hull, each wing, each side of the tail
+function airPlan(v){
+  const ca=Math.cos(v.a),sa=Math.sin(v.a),at=(m,s)=>m.map(([x,y])=>({x:v.x+ca*x-sa*y*s,y:v.y+sa*x+ca*y*s}));
+  return AIR[v.type].plan.flatMap(p=>p.some(q=>q[1]<0)?[at(p,1)]:[at(p,1),at(p,-1)]);
+}
+function airBlob(v){
+  const k=1-smooth01((v.alt||0)/120);if(k<=.02)return;
+  for(const P of airPlan(v))groundPoly(P,.35,`rgba(8,12,14,${(.3*k).toFixed(3)})`,1.5);
+}
+
 // ---- sun-projected building shadows -------------------------------------
 let shadowDir={x:0,y:0,k:0};
 function hull2(pts){
@@ -4390,7 +4458,7 @@ function drawSunShadows(c){
     if(v.hidden||d2(v.x,v.y)>1300*1300||!inFrustum(v.x,v.y,120+reach))continue;
     const sp=TYPES[v.type],lift=isAir(v.type)?(v.alt||0):(v.air?Math.max(0,(v.z??0)-groundZ(v.x,v.y)):0);
     if(lift>400)continue;
-    if(isAir(v.type))sunShadow(rectFoot(v.x,v.y,v.a,sp.length*.9,sp.width*.85),lift+6,lift+12);
+    if(isAir(v.type))for(const P of airPlan(v))sunShadow(P,lift+6,lift+12);
     else if(!underLid(v.x,v.y,vehicleFloorZ(v))){polyZ=levelOf(v.x,v.y,vehicleFloorZ(v));sunShadow(rectFoot(v.x,v.y,v.a,sp.length*.94,sp.width*.9),lift+2,lift+VEH_H[v.type]);polyZ=undefined;}
   }
   const ped=(p,h)=>{if(onHigh(p)||(p.z!==undefined&&underLid(p.x,p.y,p.z)))return;if(d2(p.x,p.y)<700*700&&inFrustum(p.x,p.y,20+reach))sunShadow(discFoot(p.x,p.y,2.6),0,h);};
@@ -5465,7 +5533,7 @@ function drawTranslucent(c) {
   for (const v of vehicles) {
     if (v.hidden || dist2(v.x, v.y) > 1500 * 1500 || !inFrustum(v.x, v.y, 120)) continue;
     const sp = TYPES[v.type];
-    if (isAir(v.type)) { if (v.alt < 120) blobShadow(v.x, v.y, v.a, 54, v.alt < 20 ? 80 : 50, v.alt < 20 ? 'rgba(8,12,14,.26)' : 'rgba(8,12,14,.14)'); }
+    if (isAir(v.type)) airBlob(v);
     else { polyZ = levelOf(v.x, v.y, vehicleFloorZ(v)); blobShadow(v.x, v.y, v.a, sp.length, sp.width, v.air ? 'rgba(8,12,14,.18)' : 'rgba(8,12,14,.34)'); polyZ = undefined; }
   }
   for (const p of peds) if (!p.hidden && dist2(p.x, p.y) < 800 * 800 && inFrustum(p.x, p.y, 20)) blobShadow(p.x, p.y, p.a, 4, 5, 'rgba(8,12,14,.26)');
@@ -5768,8 +5836,9 @@ function drawFirstPersonOverlay(c){
 function eyeHeight(v){const t=v.type;return t==='interceptor'?26:t==='jet'?40:t==='heli'?20:t==='plane'?26:t==='bus'?23.5:t==='truck'?24.5:t==='van'?19.5:t==='pickup'?18.5:15.5;}
 // (v24.7) are you looking out from the driver's seat of this road vehicle? Then its cabin is drawn round you, and the camera is
 // fixed to the seat. (Not when you ride beside the tow truck's driver: the cabin stands before the whole world, him included.)
-const inCab=v=>cameraMode==='first'&&!!v&&v===currentVehicle&&!debugCam&&!isAir(v.type)&&cabinIn(v);
+const inCab=v=>cameraMode==='first'&&!!v&&v===currentVehicle&&!debugCam&&cabinIn(v);   // (v25.3: and the cockpit of an aircraft)
 function seatPoint(v,passenger=false){
+  if(inCab(v)&&isAir(v.type)){const{seat:s,eye:e}=AIR[v.type],{f,r,u}=vehAxes(v),b=vehBaseRaw(v),x=s.x+e[0],y=s.y+e[1],z=s.hipZ+e[2];return{x:v.x+f[0]*x+r[0]*y+u[0]*z,y:v.y+f[1]*x+r[1]*y+u[1]*z,z:b+f[2]*x+r[2]*y+u[2]*z};}
   if(inCab(v)){const c=cabinOf(v.type),{f,r,u}=vehAxes(v),b=vehBaseRaw(v),x=c.hipX-.9-c.recline*5.5,y=c.drvY*.86,z=c.hipZ+7.7-c.recline*1.5;return{x:v.x+f[0]*x+r[0]*y+u[0]*z,y:v.y+f[1]*x+r[1]*y+u[1]*z,z:b+f[2]*x+r[2]*y+u[2]*z};}
   const s=TYPES[v.type],fwd=v.type==='interceptor'?40:v.type==='jet'?52:v.type==='heli'?22:isAir(v.type)?8:(v.type==='bus'?s.length*.38:v.type==='tow'?s.length*.2:s.length*.06),seat=isAir(v.type)?(v.type==='heli'?-5:0):s.width*(v.type==='bus'?.22:.18)*(passenger?1:-1);
   const{f,r,u}=vehAxes(v),eye=eyeHeight(v),base=vehBaseRaw(v);

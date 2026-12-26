@@ -1,5 +1,24 @@
 # Changelog
 
+## v25.3 — Cockpits
+
+- **A real cockpit in all four aircraft** (`docs/AIRCRAFT-DESIGN.md`, release 2). Press V: the panel, seats, controls and glass are round you, in place of the two painted bars and the strip of text.
+  - The Skyhopper has round dials, a radio stack and two yokes. The Swift and the Shadow have a two-seat flight deck with four screens and thrust levers. The Kestrel has a pod with six dials and glass down to your feet. The Interceptor has a glass with the horizon and the figures on it, two screens and a side stick.
+  - The instruments work: speed, height, heading, climb, bank, throttle, and a horizon ball that turns. They are lit at night.
+  - The yoke or stick, the pedals, the throttle and the helicopter's collective move as you fly.
+- **You can see into all four from outside,** and see who's flying. The jet's and the Interceptor's glass was solid before.
+- **Control surfaces move:** ailerons, elevators, rudders, the Interceptor's elevons and canards. Flaps go down by themselves when you are low and slow.
+- **Doors open when you get in or out,** and you're seen doing it: the Skyhopper's door from its wing, the Kestrel's, the Swift's airstair, and the Interceptor's canopy with a ladder.
+- **Shadows have the aircraft's shape,** both the soft one under a parked aircraft and the one from the sun. They were an eight-sided patch and an oblong.
+- About 206 KB more to download, compressed. Handling, speeds, sizes, the world and saves are as they were.
+- `dev-tools/cockpit-shots.mjs` photographs the cockpits, doors and control surfaces.
+- **Checked:**
+  - By eye, each aircraft: from the seat on the ground and turning in the air, by day and at night; from behind with everything deflected; getting in and out; shadows from above.
+  - By test: the files are what the generator writes; from the seat you see ahead over the panel, and every dial; nothing of a cockpit comes out through the hull; each surface turns the right way; the stair and the ladder reach the ground.
+  - 56 pictures of the city, air, weather and a room against v25.1's: all the same within 0.1%.
+  - The quick check (lint and 514 tests, among them every client test), the build and the browser smoke test pass on top of v25.2. The picture comparison was made on v25.1; it wasn't repeated after the move. The 17 longest tests are left to GitHub: they passed here on v25.0, and in `packages/` and `cartridges/` only the version number differs from v25.2.
+- **Not checked:** the frame time on any graphics card, a real phone or gamepad, how flying from the seat feels, landing on or flying under an overpass or into a tunnel, and the Docker images.
+
 ## v25.2 — Tunnels
 
 - **Some main roads go under the streets they used to cross** (`docs/CITY-DESIGN.md`): down an open ramp between walls, through a portal, 70 to 300 m under a lid, and up again. A big city has one to three.

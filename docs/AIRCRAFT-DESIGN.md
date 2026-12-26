@@ -1,6 +1,6 @@
 # Aircraft: models to match the vehicles
 
-Status: **asked for by the owner on 2026-12-24** ("the same level of detail, with mid 1990s references"), after all seven road vehicles were done (`docs/VEHICLES-DESIGN.md`). **Built in v24.9; see "As built" at the end.** One release, all four aircraft.
+Status: **asked for by the owner on 2026-12-24** ("the same level of detail, with mid 1990s references"), after all seven road vehicles were done (`docs/VEHICLES-DESIGN.md`). **Built in v24.9; see "As built".** One release, all four aircraft. Release 2, below, was asked for on 2026-12-25 and **built in v25.3**.
 
 ## What there was
 
@@ -57,3 +57,56 @@ Levels: up to 30,000 triangles close, 10,000 in the middle, 2,000 far. The chang
 - **The jet's and the Interceptor's glass is dark:** nobody is seen in them. Only the light aircraft and the helicopter have a cabin inside.
 - **The light aircraft's gear stays in sight** in flight. It used to vanish above 2.5 m, though it is fixed gear.
 - **Not done:** doors that open, control surfaces that move, and new views from the cockpit, which is still the game's own overlay. The soft dark patch under a parked aircraft is still the old eight-sided one.
+
+# Release 2: cockpits and moving parts (v25.3)
+
+Asked for by the owner on 2026-12-25: "the rest of the wings enhancements", the four things v24.9 left undone. Release 25.1 is another piece of work, so this keeps out of the roads, the world and the simulation.
+
+## From the pilot's seat
+
+Press V and the real cockpit is drawn round you, as in the road vehicles since v24.7. It replaces the two painted bars and the strip of text.
+
+| | What is in it |
+| --- | --- |
+| Skyhopper | a panel with six round dials for the pilot, an engine dial and a radio stack in the middle; two yokes, a throttle, pedals; the cowling and the turning propeller ahead |
+| Swift, Shadow | a two-seat flight deck: four screens, a console with two thrust levers, two yokes, a bulkhead behind |
+| Kestrel | a small pod in the middle with six dials, a stick between the pilot's knees, a collective lever, pedals, glass down to the feet |
+| Interceptor | one seat under the gold canopy: a glass with the horizon and the figures on it, two screens, a side stick and a throttle |
+
+- **The instruments are live:** speed, height, heading, climb, bank and nose, throttle. The horizon is a ball that turns, as they were in the 1990s.
+- **The controls follow yours:** yoke or stick, pedals, throttle, collective.
+- **One file each,** `<type>-cockpit.glb`. Needles, figures and the compass card are in it once and the game puts them where `AIR` (`aircraft-shapes.js`) says each dial and screen is. The generator reads the same table.
+- **From outside** the same file is what you see through the glass close by, in all four. The jet's and the Interceptor's glass was solid until now.
+
+## What moves
+
+- **Control surfaces:** ailerons, flaps, elevator, rudder; the Interceptor's elevons, canards and rudders. They are nodes of the close model with their hinge line in the file. Which way they go comes from how the aircraft is flying, so nothing in the simulation changes, and it holds for an aircraft without a pilot too.
+- **Doors:** the light aircraft's and the helicopter's front door, the jet's airstair, the Interceptor's canopy with a ladder. They open while you get in and out, and you are seen doing it, as with cars.
+- **The soft shadow** under a parked aircraft has the aircraft's outline, and so has the sun's flat one, where there were an eight-sided patch and an oblong.
+
+## What must not change
+
+- Nothing in `packages/`: speeds, handling, sizes, where you can board.
+- The middle and far models keep their shape: only the close ones are cut.
+- The old overlay and dark glass stay for a file that doesn't load.
+
+## Done when
+
+- Tests: the files match the generator; the pilot's eye is inside, sees out over the panel, and nothing of the cockpit comes through the hull; a surface moves the way it should.
+- By eye: each from the seat by day and night, on the ground, climbing and banking; doors halfway; surfaces from behind; shadows from above.
+
+## As built (v25.3)
+
+| | close model | cockpit | cockpit's file |
+| --- | --- | --- | --- |
+| Skyhopper | 21,851 triangles | 8,193 | 194 KB |
+| Swift, Shadow | 27,740 | 7,038 | 178 KB |
+| Kestrel | 24,106 | 6,451 | 156 KB |
+| Interceptor | 21,904 | 3,147 | 104 KB |
+
+- The cockpits are read when the game starts, like the cabins: about 206 KB more to download, compressed.
+- **The flaps** go down by themselves when a winged aircraft is low and slow, since the game has no key for them.
+- **Getting in or out** takes 2.3 and 2.2 seconds to look at, up from nothing. As with cars, you have the controls from the first moment. Nothing is shown if you jump, or if the aircraft is moving fast.
+- **The middle and far files changed a little:** the same shapes and triangles, with slightly different baked shade.
+- **The Shadow** has the Swift's cockpit, colours and all.
+- **Not done:** the passenger cabin of the jet behind its bulkhead (its side windows stay dark), rain or reflections on the glass, and switches that do anything.

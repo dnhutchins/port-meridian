@@ -1211,9 +1211,9 @@ export function createGLBackend(textureList, look) {
     for (let i = 0; i < Q.length; i += 24) {
       if ((Q[i + 22] > 0) !== tex) continue;
       if (!used) { gl.useProgram(P.p); gl.uniform1f(P.U.uShine, modelShine ? 1 : 0); gl.uniform1f(P.U.uNear, 0); used = true; }
-      // (v24.7) the vehicle round you, drawn from 5 cm on into the first thousandth of the depth range: it stands before
+      // (v24.7) the vehicle round you, drawn from 5 cm on into the first hundredth of the depth range (nothing of the world is nearer than 40 cm, which is where that ends; v25.3: a thousandth was too coarse for a wing 7 m off): it stands before
       // the whole world, and the world keeps its own near limit and all its precision
-      if (Q[i + 23] !== near) { near = Q[i + 23]; gl.uniform1f(P.U.uNear, near ? .5 : 0); gl.depthRange(0, near ? .001 : 1); }
+      if (Q[i + 23] !== near) { near = Q[i + 23]; gl.uniform1f(P.U.uNear, near ? .5 : 0); gl.depthRange(0, near ? .01 : 1); }
       const M = Q[i]; if (M !== cur) { gl.bindVertexArray(M.vao); cur = M; }
       gl.uniform3f(P.U.uOff, Q[i + 3] - f.x, Q[i + 4] - f.y, Q[i + 5] - f.z);
       gl.uniform3f(P.U.uAxF, Q[i + 6], Q[i + 7], Q[i + 8]); gl.uniform3f(P.U.uAxR, Q[i + 9], Q[i + 10], Q[i + 11]); gl.uniform3f(P.U.uAxU, Q[i + 12], Q[i + 13], Q[i + 14]);
