@@ -213,7 +213,7 @@ export function readPerson(buffer, { bones, slots, scale = 1 } = {}) {
         const g = toGame(P.data[k * 3], P.data[k * 3 + 1], P.data[k * 3 + 2]), m = toGame(Nn[k * 3], Nn[k * 3 + 1], Nn[k * 3 + 2]), l = Math.hypot(m[0], m[1], m[2]) || 1;
         const col = [0, 1, 2].map(q => srgb(bc[q] * (C ? C.data[k * C.width + q] : 1)));
         const jw = [0, 1, 2, 3].map(q => [map[Jn[k * 4 + q]] ?? 0, Wn[k * 4 + q]]), ws = jw.reduce((a, q) => a + q[1], 0) || 1;
-        V.push(g[0], g[1], g[2], m[0] / l, m[1] / l, m[2] / l, slot, col[0], col[1], col[2], ...jw.flatMap(q => [q[0], q[1] / ws]));
+        V.push(g[0], g[1], g[2], m[0] / l, m[1] / l, m[2] / l, slot, col[0], col[1], col[2], ...jw.flatMap(q => [q[0], q[1] / ws]), C && C.width === 4 ? Math.round(C.data[k * 4 + 3] * 255) : 255);
       }
       for (let t = 0; t < ix.length; t++) { if (ix[t] >= n) fail('an index points past its vertices'); I.push(nv + ix[t]); }
       nv += n;
@@ -221,12 +221,12 @@ export function readPerson(buffer, { bones, slots, scale = 1 } = {}) {
     parts[node.name || mesh.name || 'part' + Object.keys(parts).length] = { first, count: I.length - first };
   }
   if (!nv) fail('no triangles');
-  const S = 18, verts = new ArrayBuffer(nv * PERSON_STRIDE), f32 = new Float32Array(verts), i8 = new Int8Array(verts), u8 = new Uint8Array(verts);
+  const S = 19, verts = new ArrayBuffer(nv * PERSON_STRIDE), f32 = new Float32Array(verts), i8 = new Int8Array(verts), u8 = new Uint8Array(verts);
   for (let k = 0; k < nv; k++) {
     const s = k * S, o = k * PERSON_STRIDE;
     f32[o / 4] = V[s]; f32[o / 4 + 1] = V[s + 1]; f32[o / 4 + 2] = V[s + 2];
     i8[o + 12] = Math.round(V[s + 3] * 127); i8[o + 13] = Math.round(V[s + 4] * 127); i8[o + 14] = Math.round(V[s + 5] * 127); i8[o + 15] = V[s + 6];
-    u8[o + 16] = Math.round(V[s + 7] * 255); u8[o + 17] = Math.round(V[s + 8] * 255); u8[o + 18] = Math.round(V[s + 9] * 255); u8[o + 19] = 255;
+    u8[o + 16] = Math.round(V[s + 7] * 255); u8[o + 17] = Math.round(V[s + 8] * 255); u8[o + 18] = Math.round(V[s + 9] * 255); u8[o + 19] = V[s + 18];   // (v25.8) 255 less the finish (gl-renderer.js, SKIN): cloth, skin, hair and so on
     const w = [V[s + 11], V[s + 13], V[s + 15], V[s + 17]].map(v => Math.round(v * 255)); w[0] += 255 - w.reduce((a, v) => a + v, 0);
     for (let q = 0; q < 4; q++) { u8[o + 20 + q] = V[s + 10 + q * 2]; u8[o + 24 + q] = w[q]; }
   }

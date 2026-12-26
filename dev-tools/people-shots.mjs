@@ -4,7 +4,7 @@
 // camera near the start (__pm.stagePeople) at 1 pm in clear weather; each sheet is shot with the models and, as
 // "<sheet>-old", with the built-in drawing. Sheets: outfits (each upper and lower garment and hair), turn (both
 // bodies and the player from four sides), poses (walking, running, the player sprinting, seated, knocked down),
-// face (close up), night, rain (hoods and umbrellas), far (36 m on: the far file, and the full one).
+// face (close up), night, rain (hoods and umbrellas), player (close, v25.8), far (36 m on: the far file, and the full one).
 const { chromium } = await import(process.env.PLAYWRIGHT || 'playwright').catch(() => import('/opt/npm-tools/node_modules/playwright/index.mjs'));
 import fs from 'node:fs';
 const [port, out, only] = process.argv.slice(2);
@@ -52,6 +52,13 @@ const sheets = {
       await stage([who(1, { fit: { body: 'person-a', up: 'top', low: 'skirt', hair: 'hair_long' } }), who(2, { fit: { body: 'person-b', up: 'coat', low: null, hair: 'hair_short' } }), who(3, { fit: { body: 'person-a', up: 'hoodie', low: null, hair: 'hair_tied' } }), who(4, { hero: true, player: true, shirt: '#397d88' })], { ahead: 5, gap: 1.0, ang: Math.PI + a });
       await shoot('turn-' + k);
     }
+  },
+  // (v25.8) the player close to: four sides, walking, running, seated, and the face from the front and the side
+  async player() {
+    const me = o => who(4, { hero: true, player: true, shirt: '#397d88', skin: '#d9a982', hair: '#29231f', ...o });
+    await stage([0, -.8, Math.PI / 2, Math.PI].map(a => me({ a })), { ahead: 3.4, gap: 1.05, h: 1.05, pitch: -.02 }); await shoot('player');
+    await stage([{ a: -Math.PI / 2, speed: 26, phase: .9 }, { a: -.9, speed: 26, phase: 2.4 }, { a: -Math.PI / 2, speed: 110, phase: 1.1 }, { a: -1, sit: 1, shin: .25, reach: .8 }].map(me), { ahead: 4.2, gap: 1.3, h: 1.05, pitch: -.02 }); await shoot('player-moves');
+    await stage([0, -.8, -Math.PI / 2].map(a => me({ a })), { ahead: 1.25, gap: .52, h: 1.6, pitch: -.02 }); await shoot('player-face');
   },
   async poses() {
     const L = [who(1, { speed: 11, phase: .9 }), who(2, { speed: 11, phase: 2.4, fit: { low: 'skirt' } }), who(3, { speed: 40, phase: 1.2 }), who(4, { panic: 2, phase: .5, fit: { up: 'coat' } }), who(5, { hero: true, player: true, speed: 110, phase: 1.1 }), who(6, { hero: true, sit: 1, shin: .25, reach: .8 }), who(7, { down: 1, dx: -6 })];

@@ -4,6 +4,7 @@
 // VS and WS shrink it to 1.75 m) and mapped into the world by L. The skeleton is read off the same joints:
 // each bone runs from one joint to the next, and its sideways direction is the figure's own.
 export const VS = .86, WS = .7;
+const PL_SH = .45, ARM_OUT = .5;   // (v25.8) the player's shoulders: how much higher when standing; how far the arms are held out in the rest pose
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
 // drawPed's pedestrian (levels 1 and 2): p.x, p.y, base (ground height), p.a, p.scale, p.build, p.speed,
@@ -47,8 +48,8 @@ export function heroPose(p, base) {
     legs.push({ s, a, b, lift, toe, hip, knee, ank });
   }
   for (const s of [-1, 1]) {
-    const a = -s * sw * (1.05 + .35 * spr) * ns + (p.reach ?? 1.05) * sit, e = (.35 + .75 * jog + .35 * spr) * ns + .45 * sit, sh = [.05 + s * twist * .8, s * 3.4 * bw, 14.85 + bob];
-    const el = [sh[0] + Math.sin(a) * 3.55, sh[1] + s * .35, sh[2] - Math.cos(a) * 3.55], wr = [el[0] + Math.sin(a + e) * 3.1, el[1] + s * .05, el[2] - Math.cos(a + e) * 3.1];
+    const a = -s * sw * (1.05 + .35 * spr) * ns + (p.reach ?? 1.05) * sit, e = (.35 + .75 * jog + .35 * spr) * ns + .45 * sit, sh = [.05 + s * twist * .8, s * (p.player ? 2.78 : 3.4) * bw, 14.85 + bob + (p.player ? PL_SH * ns : 0)];   // (v25.8) the player's own model: a real shoulder's width and height
+    const el = [sh[0] + Math.sin(a) * 3.55, sh[1] + s * (p.player ? .5 : .35), sh[2] - Math.cos(a) * 3.55], wr = [el[0] + Math.sin(a + e) * 3.1, el[1] + s * .05, el[2] - Math.cos(a + e) * 3.1];
     arms.push({ s, a, e, sh, el, wr });
   }
   return { L, Lu, sc, bw, jog, spr, run: jog + spr * .75, sit, ns, ph, sw, bob, hb: bob * .85 - .15, lean, twist, rc, legs, arms, fw: [ca, sa, 0], rt: [-sa, ca, 0] };
@@ -82,7 +83,7 @@ export function boneJoints(P, hero) {
       const k = g.s < 0 ? 'l' : 'r', ys = (q) => Lu(q[0], q[1] + 1, q[2]), d = g.a + g.e;
       put('upperarm_' + k, P3(Lu, g.sh), P3(Lu, g.el), ys(g.sh));
       put('forearm_' + k, P3(Lu, g.el), P3(Lu, g.wr), ys(g.el));
-      put('hand_' + k, P3(Lu, g.wr), Lu(g.wr[0] + Math.sin(d), g.wr[1], g.wr[2] - Math.cos(d)), ys(g.wr));
+      put('hand_' + k, P3(Lu, g.wr), g.tip ? P3(Lu, g.tip) : Lu(g.wr[0] + Math.sin(d), g.wr[1], g.wr[2] - Math.cos(d)), ys(g.wr));
     }
   } else {
     const hipL = P3(L, P.legs[0].hip), hipR = P3(L, P.legs[1].hip), shL = P3(L, P.arms[0].sh), shR = P3(L, P.arms[1].sh);
@@ -112,7 +113,7 @@ function side2(A, l, r) { return { x: A.x + (r.x - l.x), y: A.y + (r.y - l.y), z
 // legs straight and arms hanging with the elbows a little bent ('ped': pedestrians and everyone else; 'hero':
 // the player's own figure).
 export function restPose(rig) {
-  const p = { x: 0, y: 0, a: 0, scale: 1, build: 1, speed: 0, phase: 0, panic: 0, down: 0, sit: 0 }, hero = rig === 'hero';
+  const p = { x: 0, y: 0, a: 0, scale: 1, build: 1, speed: 0, phase: 0, panic: 0, down: 0, sit: 0, player: rig === 'hero' }, hero = rig === 'hero';
   const P = hero ? heroPose(p, 0) : pedPose(p, 0), e = .15;
   for (const g of P.legs) {
     const hip = g.hip, kn = 4.4, sh = hero ? 4.3 : 4.4;
@@ -121,6 +122,12 @@ export function restPose(rig) {
   }
   for (const g of P.arms) {
     const s = g.s, sh = g.sh, u = hero ? 3.55 : 3.6, f = hero ? 3.1 : 3.3, el = [sh[0], sh[1] + s * (hero ? .35 : .3), sh[2] - u], w = [el[0] + Math.sin(e) * f, el[1] + s * (hero ? .05 : .1), el[2] - Math.cos(e) * f];
+    if (hero) {   // (v25.8) the player's model is made with the arms held out from the sides, so that a sleeve and the jacket's side are apart
+      const u1 = Math.hypot(3.55 * VS, .5 * WS), f1 = Math.hypot(3.1 * VS, .05 * WS), so = Math.sin(ARM_OUT), co = Math.cos(ARM_OUT);
+      el[0] = sh[0]; el[1] = sh[1] + s * u1 * so / WS; el[2] = sh[2] - u1 * co / VS;
+      w[0] = el[0] + Math.sin(e) * f1 / VS; w[1] = el[1] + s * Math.cos(e) * f1 * so / WS; w[2] = el[2] - Math.cos(e) * f1 * co / VS;
+      g.tip = [w[0] + Math.sin(e), w[1] + s * Math.cos(e) * VS * so / WS, w[2] - Math.cos(e) * co];
+    }
     g.a = 0; g.e = e; g.el = el; if (hero) g.wr = w; else g.ha = w;
   }
   return P;

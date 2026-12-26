@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import { readPerson, PERSON_STRIDE } from '../src/gltf.js';
 import { BONES, BONE, SLOTS, pedPose, heroPose, boneJoints, boneMatrices, restJoints, VS } from '../src/people.js';
 import { buildPerson, PERSON_FILES, FAR_FROM } from '../../../dev-tools/make-people.mjs';
+import { surface, simplify, egg, limb, join } from '../../../dev-tools/figure.mjs';
 
 const dir = new URL('../public/models/', import.meta.url);
 const ab = b => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
@@ -98,4 +99,41 @@ test('the skinned program: the bones are placed before the projection, and the s
   const game = fs.readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
   assert.match(game, /drawPeople|GLR\.person\(/);
   assert.match(fs.readFileSync(new URL('../src/gl-renderer.js', import.meta.url), 'utf8'), /drawPeople\(f, SP\.skin\)/);
+});
+
+test('(v25.8) the hips go with the legs: nothing under the hip joints hangs on the pelvis alone', () => {
+  for (const f of PERSON_FILES) for (const far of ['', '-far']) {
+    const m = read(f + far + '.glb'), fv = new Float32Array(m.verts), u8 = new Uint8Array(m.verts), hip = restJoints(f === 'player' ? 'hero' : 'ped')[BONE.thigh_l][0].z, q = m.parts.legs;
+    let low = 0;
+    for (let t = q.first; t < q.first + q.count; t++) {
+      const v = m.idx[t], o = v * PERSON_STRIDE, z = fv[o / 4 + 2]; if (z > hip - 1) continue;
+      let pel = 0; for (let k = 0; k < 4; k++) if (u8[o + 20 + k] === BONE.pelvis) pel += u8[o + 24 + k] / 255;
+      low = Math.max(low, pel);
+    }
+    assert.ok(low < .62, `${f}${far}: a corner 10 cm under the hip joint follows the pelvis by ${low.toFixed(2)}`);
+  }
+});
+
+test('(v25.8) the player: within the triangle limits, every surface has a finish, the others are plain', () => {
+  const tri = m => Object.values(m.parts).reduce((a, p) => a + p.count / 3, 0), n = tri(read('player.glb')), far = tri(read('player-far.glb'));
+  assert.ok(n > 10000 && n <= 15500, 'close: ' + n); assert.ok(far <= 950, 'far: ' + far);
+  for (const f of PERSON_FILES) {
+    const m = read(f + '.glb'), u8 = new Uint8Array(m.verts), seen = new Set(); for (let o = 19; o < u8.length; o += PERSON_STRIDE) seen.add(255 - u8[o]);
+    assert.deepEqual([...seen].sort(), f === 'player' ? [1, 2, 3, 4, 5, 6, 7, 8] : [0], f);
+  }
+});
+
+test('(v25.8) the figure builder: a joined form gives one closed surface that faces out, thinned or not', () => {
+  const f = (a => (x, y, z) => join(a[0](x, y, z), a[1](x, y, z), .3))([egg([0, 0, 0], [1, .8, 1.2]), limb([0, 0, 0], [0, 2, .4], .4, .3)]);
+  const M = surface(f, [-1.6, -1.4, -1.6], [1.6, 2.8, 1.6], .1);
+  for (const { P, T } of [M, simplify(M, 400)]) {
+    const E = new Map(); let vol = 0;   // (y is to the right, so the game's frame is mirrored: a surface facing out counts negative)
+    for (let t = 0; t < T.length; t += 3) {
+      const [a, b, c] = [0, 1, 2].map(k => P.slice(T[t + k] * 3, T[t + k] * 3 + 3)); vol -= (a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6;
+      for (let k = 0; k < 3; k++) { const e = T[t + k] + '>' + T[t + (k + 1) % 3]; E.set(e, (E.get(e) || 0) + 1); }
+    }
+    for (const [e, n] of E) { assert.equal(n, 1, 'an edge used twice the same way'); assert.ok(E.has(e.split('>').reverse().join('>')), 'an open edge'); }
+    assert.ok(vol > 3.8 && vol < 5.6, 'volume ' + vol);   // (the egg alone: 4.0)
+  }
+  assert.ok(simplify(M, 400).T.length / 3 <= 400);
 });

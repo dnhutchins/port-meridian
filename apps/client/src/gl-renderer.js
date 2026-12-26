@@ -162,6 +162,7 @@ uniform float uNear;   // (v24.7) over 0: the vehicle you sit in, whose dash and
 // vertex colour alone (slot 9, 'own').
 layout(location=4) in vec4 aJ; layout(location=5) in vec4 aW;
 uniform vec4 uBones[48]; uniform vec3 uPal[9];
+out vec3 vR;   // (v25.8) the place on the rest model, for the weave of a cloth or the run of hair
 #endif
 #ifdef SHADOW
 // (v21.27) the sun's shadow map: a point is slid along the sun's direction onto the ground plane (uShA.xy, the
@@ -191,7 +192,7 @@ void main(){
   // every model, frames at the starting car park were 15 ms slower on an Intel HD 4600.
 #if defined(SKIN)
   int sl=int(aNrm.w*127.0+0.5);
-  vP=p; vUV=vec2(0.0); vCol=vec4(aCol.rgb*(sl<9?uPal[min(sl,8)]:vec3(1.0))*0.5,1.0); vEx=vec4(0.0,0.0,uMP.x,0.0); vMat=vec4(uMP.y,0.0,0.0,0.0); vD=d;
+  vR=aPos; vP=p; vUV=vec2(0.0); vCol=vec4(aCol.rgb*(sl<9?uPal[min(sl,8)]:vec3(1.0))*0.5,1.0); vEx=vec4(0.0,0.0,uMP.x,0.0); vMat=vec4(uMP.y,floor(255.5-aCol.a*255.0),0.0,0.0); vD=d;
 #elif defined(MODEL_TEX)
   vP=p; vUV=aUV; vCol=vec4(aCol.rgb*uTint.rgb*0.5,uTint.a); vEx=vec4(uMP.z/255.0,uMP.w/255.0,uMP.x,0.0); vMat=vec4(uMP.y,0.0,0.0,0.0); vD=d;
 #else
@@ -377,6 +378,9 @@ flat in float vB;
 #endif
 #ifdef MODEL
 in vec3 vN;
+#endif
+#ifdef SKIN
+in vec3 vR;
 #endif
 #ifdef SMOOTHN
 in vec4 vNs; uniform int uPixL;
@@ -613,6 +617,24 @@ void main(){
   if(wring>0.003){ c=mix(c,vec3(0.25,0.95,1.0),min(wring*0.7,0.8)); emit=max(emit,wring*0.9); }
   vec2 wp=vP.xy+uCamXY;
   float refl=gloss*gloss*0.5;
+#ifdef SKIN
+  // (v25.8) what a person's surface is made of (player.mjs FINISH; 0: the older bodies, plain). The weave fades out where a
+  // pixel would hold several threads.
+  { int fin=int(vMat.y+0.5);
+    if(fin>0){
+      float nr=1.0-smoothstep(18.0,60.0,vD), md=1.0-smoothstep(60.0,220.0,vD), fz=pow(1.0-max(dot(N,normalize(-vP)),0.0),3.0);
+      vec2 q=vec2(vR.x+vR.y,vR.z);
+      if(fin==1||fin==8){ float w=vn(q*vec2(34.0,34.0))-0.5, b=vn(q*3.1)-0.5; c*=1.0+0.10*w*nr+0.07*b*md; gloss=0.10; c+=c*fz*0.25;   // cloth, and a rib
+        if(fin==8){ float r=cos(abs(vR.y)<2.1?atan(vR.y,vR.x)*70.0:vR.x*46.0); c*=1.0-0.13*(0.5-0.5*r)*(1.0-smoothstep(30.0,90.0,vD)); } }
+      else if(fin==2){ float t=clamp(dot(N,uSun)*0.5+0.5,0.0,1.0); c*=mix(vec3(1.07,0.93,0.88),vec3(1.0),smoothstep(0.35,0.8,t))*(1.0+0.05*(vn(q*24.0)-0.5)*nr); gloss=0.29; }   // skin: light bleeds red into its shadow
+      else if(fin==3){ float s=vn(vec2(atan(vR.y,vR.x)*22.0+vR.y*13.0,vR.z*2.2+vR.x*1.6))-0.5, f=vn(vec2(vR.y*46.0+vR.x*7.0,vR.z*5.0+vR.x*4.0))-0.5; c*=1.0+(0.5*s+0.45*f*nr)*md; N=normalize(N+vec3(s,f,s)*0.35*md); gloss=0.42; }
+      else if(fin==4){ float w=vn(vec2(q.x*30.0,q.y*4.5))-0.5, tw=sin((q.x+q.y)*150.0); c*=1.0+(0.20*w+0.05*tw*nr)*md; gloss=0.07; }   // denim: long slubs, a slanting twill up close
+      else if(fin==5){ c*=1.0+0.16*(vn(q*9.0)-0.5)*md; gloss=0.30; }
+      else if(fin==6){ gloss=0.92; }
+      else { gloss=0.82; }
+      refl=fin==6?0.16:fin==7?0.45:gloss*gloss*0.22;
+    } }
+#endif
   if(mat==1){ gloss=0.93; refl=0.55; }
   else if(mat==2){ gloss=max(gloss,0.86); refl=0.36; }
   else if(mat==3){
