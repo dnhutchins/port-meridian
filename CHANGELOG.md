@@ -1,5 +1,26 @@
 # Changelog
 
+## v25.9 — Passers-by
+
+- **Everybody on the street has a new body** (`docs/PEOPLE-DESIGN.md`), made the way the player's was in v25.8:
+  - **Four bodies:** a younger and an older, heavier woman and man, each with two faces. Some men have a beard, some women glasses.
+  - **The whole wardrobe again,** with real cloth: T-shirts and long sleeves with bare arms or cuffs, hoodies with a pocket and a hood that goes up in the rain, buttoned coats with lapels, skirts, dresses, trousers and shoes.
+  - **Four kinds of hair,** with locks. Children have a child's larger head.
+  - **Drivers, people in rooms and the story's people** wear the new bodies too. Harold, Ohm and Henry are men and Farad is a woman, as the story has always said.
+- **Three levels of detail:** close, from 8 m and from 36 m.
+- **Clothes and colours still come from each person's seed.** Only the body goes with them now: a skirt or a dress is on a woman.
+- **Ready for the walk:** every figure, the player's too, has a waist, collarbones and toes. They move with their neighbours for now.
+- **The world is the same** (generator `51`), and so are the story and saves.
+- **Checked:**
+  - New tests: every outfit within its level's triangles; no thigh through a skirt or a dress at eight points of a stride; the files made from the generator as it is now.
+  - Pictures: twelve passers-by, all eight faces from two sides, children, rain, walking, running, seated and lying down, the far level, and the story's named people.
+  - Lint, the build and the smoke test pass. The quick check: 554 tests, 536 passed, 0 failed, 18 long ones skipped; the long comparison of the people's files was run too, and passes.
+  - The player at the wheel of an open car.
+  - Frame time on an Intel HD 4600 against v25.8: 12 to 14 ms more with eight people within 6 m, about 8 ms more with 24 people 14 m away, the same with 24 people 50 m away.
+  - The people's files are 4.9 MB instead of 1.1, before compression.
+- **Not checked:** playing it by hand, pictures of the new bodies as drivers or at night, a fast graphics card, all the camera shots, the story replayed, a phone or gamepad, and the Docker images. The other 17 long tests were left to GitHub.
+- **Known:** the movement is as stiff as before, and standing still can leave the legs in mid-step. The walk comes after the models.
+
 ## v25.8 — The Player
 
 - **The player is a new figure** (`docs/PEOPLE-DESIGN.md`): the same open teal jacket, white tee, jeans, tan boots and short dark hair, on a real body.
@@ -14,7 +35,7 @@
   - New tests: nothing below the crotch hangs on the pelvis alone, in every people file (v25.7's files break this rule); the triangle limits; a finish on every surface; and the builder's surfaces closed and facing out. The people, vehicle, model, door and foot-camera tests pass.
   - Pictures: the player from four sides, walking, sprinting, seated, the face close to, in play by day and night, and at the wheel of an open car beside v25.7. Passers-by in six outfits.
   - Frame time on an Intel HD 4600: about 2 to 3 ms more with the player in view, close to the noise of the measurement.
-  - Lint passes. The quick check was still running here when this was pushed; GitHub runs the full set.
+  - Lint, the build and the smoke test pass. The quick check: 551 tests, 534 passed, 0 failed, 17 long ones skipped.
 - **Not checked:** playing it by hand, a fast graphics card, all the camera shots, the story replayed, a phone or gamepad, and the Docker images. The 17 long tests were left to GitHub.
 - **Known:** standing still can leave the legs where the last step stopped, as before. The walk is the next release of the design. Passers-by are otherwise as they were: their turn is the one after.
 

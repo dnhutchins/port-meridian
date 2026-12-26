@@ -30,7 +30,7 @@ import { BODIES, HEADLAMPS, PROFILES, bodyIndex, cabinSpots } from './vehicle-sh
 import { AIR, controlPose, flightState, needle, readout, surfaceAngle } from './aircraft-shapes.js';
 import { BTN, PLAY, deadZone, padDrive, padEdges, padNav, padText } from './gamepad.js';
 import { readModel, readPerson } from './gltf.js';
-import { pedPose, heroPose, VS, WS, BONES, SLOTS, restJoints, boneJoints, boneMatrices } from './people.js';
+import { pedPose, heroPose, VS, WS, BONES, SLOTS, FIGS, restJoints, boneJoints, boneMatrices } from './people.js';
 import { buildLights, LL_MAX, LG_N } from './local-lights.js';
 import { lightToneOf } from './far-data.js';
 import { farTownData } from './far-data.js';
@@ -3056,7 +3056,7 @@ function carFrame(v){const fresh=v.z!==undefined||isAir(v.type);return vehicleFr
 // a figure posed at local (lx,ly) of the car, standing (sit 0) or seated (sit 1), facing a
 function poseFigure(look,F,c,lx,ly,sit,a,speed=0,phase=0){
   const sc=look.scale||1.02,hip=9.4*.86*sc,P0=F.at(lx,ly,0),Ps=F.at(lx,ly,c.hipZ);
-  return{player:look.player,pants:look.pants,shoe:look.shoe,sleeve:look.sleeve,longHair:look.longHair,shirt:look.shirt,skin:look.skin,hair:look.hair,scale:look.scale,build:look.build,ri:look.ri,recline:c.recline||0,x:P0.x+(Ps.x-P0.x)*sit,y:P0.y+(Ps.y-P0.y)*sit,z:P0.z+(Ps.z-hip-P0.z)*sit,a,sit,shin:c.shin,speed,phase,panic:0,down:0,hero:true};
+  return{player:look.player,body:look.body,face:look.face,fit:look.fit,pants:look.pants,shoe:look.shoe,sleeve:look.sleeve,longHair:look.longHair,shirt:look.shirt,skin:look.skin,hair:look.hair,scale:look.scale,build:look.build,ri:look.ri,recline:c.recline||0,x:P0.x+(Ps.x-P0.x)*sit,y:P0.y+(Ps.y-P0.y)*sit,z:P0.z+(Ps.z-hip-P0.z)*sit,a,sit,shin:c.shin,speed,phase,panic:0,down:0,hero:true};
 }
 const ease=t=>t<=0?0:t>=1?1:t*t*(3-2*t);
 function boardAnim(who,kind,v,from){
@@ -3336,25 +3336,28 @@ function modelOf(v){
   const i=bodyIndex(v.type,W.bodyNumber(v)),E=i?MODELS[v.type+'-'+B[i].id]:M;return E&&E.gpu?E:M;
 }
 // ---- (v21.28) people from model files ------------------------------------------------------------
-// public/models/people.json names each body's file and far file (dev-tools/make-people.mjs writes them). A person
+// public/models/people.json names each body's file, middle file and far file (dev-tools/make-people.mjs writes them). A person
 // is posed by people.js from the same formulas as the built-in drawing (drawPed, drawHero), which stays as the
 // fallback until the files are in; __pm.peopleModels = false turns the files off for comparison. What a person
 // wears comes from their seed (outfitOf): a fitted top, a hoodie or a long coat; trousers, a skirt or a dress;
 // cropped, short, long or tied-back hair; a hoodie's hood goes up in the rain, where others may carry an umbrella.
 const PEOPLE={},PEOPLE_NOTES=[];let peopleOn=true;
-const REST={ped:restJoints('ped'),hero:restJoints('hero')};
+const REST={hero:restJoints('hero'),man:restJoints('man'),woman:restJoints('woman')};
 function loadPeople(){
   const get=f=>fetch('/models/'+f).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.arrayBuffer();}).then(b=>readPerson(b,{bones:BONES,slots:SLOTS}));
   return fetch('/models/people.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(ix=>{
     if(!ix||!ix.people)return;
-    return Promise.all(Object.entries(ix.people).map(([name,e])=>Promise.all([get(e.file),e.far&&e.far.file?get(e.far.file).catch(err=>{PEOPLE_NOTES.push(name+' (far): '+err.message);return null;}):null]).then(([d,fd])=>{
-      for(const n of d.notes)PEOPLE_NOTES.push(name+': '+n);
-      const up=x=>x&&GLR&&!gfxLost?GLR.personCreate(x):null;
-      PEOPLE[name]={data:d,rig:e.rig==='hero'?'hero':'ped',gpu:up(d),far:fd?{data:fd,from:(+e.far.from||36)*10,gpu:up(fd)}:null};
-    }).catch(err=>{PEOPLE_NOTES.push(name+': '+err.message);console.warn('[people] '+name+' not loaded: '+err.message);})));
+    const up=x=>x&&GLR&&!gfxLost?GLR.personCreate(x):null;
+    return Promise.all(Object.entries(ix.people).map(async([name,e])=>{
+      try{
+        const less=['mid','far'].filter(k=>e[k]&&e[k].file),[d,...L]=await Promise.all([get(e.file),...less.map(k=>get(e[k].file).catch(err=>{PEOPLE_NOTES.push(name+' ('+k+'): '+err.message);return null;}))]);
+        for(const n of d.notes)PEOPLE_NOTES.push(name+': '+n);
+        PEOPLE[name]={data:d,rig:REST[e.rig]?e.rig:'man',gpu:up(d),less:L.map((x,i)=>x&&{data:x,from:(+e[less[i]].from||36)*10,gpu:up(x)}).filter(Boolean)};   // (v25.9) nearest first
+      }catch(err){PEOPLE_NOTES.push(name+': '+err.message);console.warn('[people] '+name+' not loaded: '+err.message);}
+    }));
   }).catch(err=>console.warn('[people] no index: '+err.message));
 }
-function peopleGPU(){for(const n in PEOPLE){const M=PEOPLE[n];M.gpu=GLR.personCreate(M.data);if(M.far)M.far.gpu=GLR.personCreate(M.far.data);}}   // (after a graphics reset)
+function peopleGPU(){for(const n in PEOPLE){const M=PEOPLE[n];M.gpu=GLR.personCreate(M.data);for(const q of M.less)q.gpu=GLR.personCreate(q.data);}}   // (after a graphics reset)
 const COATS=['#2b2f36','#5a4636','#7a6a55','#3d4a5c','#6b2f2f','#8a8f94','#2f4a3a','#b9a88a','#1f2a3a'];
 const TIGHTS=['#1d1e22','#3a2f2a','#2a2c3a'];
 const TROUSERS=['#27333d','#3a3a3f','#2e4062','#4a4036','#1f2326'];
@@ -3366,15 +3369,18 @@ function outfitOf(p){
   const h=k=>hash3((p.ri|0)*7+k,91,6067),kid=(p.scale||1)<.8;
   const u=h(1),up=u<.18&&!kid?'coat':u<.4?'hoodie':'top',l=h(2);
   const low=up==='top'&&l<.13?'dress':up!=='hoodie'&&l<.28?'skirt':null;
+  // (v25.9) the body: a skirt or a dress on a woman's, the rest so that about half of all are; a third are older and heavier. A child
+  // is the lighter one, with a larger head. A look may name its body and face (`body`, `face`).
+  const she=kid||(low?true:h(5)<.4),old=!kid&&h(11)<.34;
   const long=p.longHair!==undefined?p.longHair:h(3)<.38;
-  F={body:p.player?'player':h(5)<.5?'person-a':'person-b',up,low,hair:long?(h(4)<.6?'hair_long':'hair_tied'):(h(4)<.5?'hair_crop':'hair_short'),
+  F={body:p.player?'player':p.body||(she?(old?'person-d':'person-a'):old?'person-c':'person-b'),face:p.face||(h(12)<.5?1:2),kid,up,low,hair:long?(h(4)<.6?'hair_long':'hair_tied'):(h(4)<.5?'hair_crop':'hair_short'),
     coat:COATS[Math.floor(h(6)*COATS.length)],tights:h(7)<.45?TIGHTS[Math.floor(h(8)*TIGHTS.length)]:null,trousers:TROUSERS[Math.floor(h(9)*TROUSERS.length)],sleeve:h(10)<.55};
   FITS.set(key,F);return F;
 }
 // (review) people stood in front of the camera by dev-tools/model-shots.mjs: __pm.stagePeople = [...]; fit: an outfit to wear
 let stagePeople=[];
 const outfitFor=p=>p.fit?{...outfitOf(p),...p.fit}:outfitOf(p);
-const PAL=new Float32Array(27),BONEBUF=new Float32Array(192);
+const PAL=new Float32Array(27),BONEBUF=new Float32Array(BONES.length*12);
 function palSet(i,c){const n=parseInt((c||'#808080').slice(1),16);PAL[i*3]=(n>>16)/255;PAL[i*3+1]=(n>>8&255)/255;PAL[i*3+2]=(n&255)/255;}
 // a person from their file: false if there is none (the caller draws the built-in figure). lod as drawPed's: under 2,
 // beyond the far file's distance, the far file.
@@ -3382,24 +3388,26 @@ function drawPersonModel(p,lod){
   if(!peopleOn||!GLR)return false;
   const F=outfitFor(p),E=PEOPLE[F.body];if(!E||!E.gpu)return false;
   if(p.scale===undefined)pedInit(p);
-  const hero=!!p.hero&&!(p.down>0),base=p.z!==undefined?p.z:groundZ(p.x,p.y),c=activeCamera;
-  const far=lod<2&&E.far&&E.far.gpu&&(p.x-c.x)**2+(p.y-c.y)**2>E.far.from**2,M=far?E.far:E,D=M.data.parts,parts=[];
+  const hero=!!p.hero&&!(p.down>0),base=p.z!==undefined?p.z:groundZ(p.x,p.y),c=activeCamera,d2=(p.x-c.x)**2+(p.y-c.y)**2+(base+10-c.z)**2;
+  let M=E;for(const q of E.less)if(q.gpu&&d2>q.from**2&&(lod<2||q.from<360))M=q;
+  const D=M.data.parts,parts=[];
   const add=n=>{const q=D[n];if(q)parts.push(q.first,q.count);};
-  add('base');add('legs');
+  add('base');
   const sk=p.skin||'#c99a76';
   palSet(0,sk);palSet(1,p.hair||'#29231f');palSet(2,p.shirt||'#3a3d42');palSet(6,p.shoe||'#24282b');
-  if(F.body==='player'){add('top');add('hair_crop');}
+  if(F.body==='player'){add('legs');add('top');add('hair_crop');}
   else{
     const rain=wx.rain>.2&&!(p.down>0)&&!(p.panic>0)&&!p.sit,hood=rain&&F.up==='hoodie',pants=p.pants||F.trousers;
-    add(F.up);if(F.low)add(F.low);add(hood?'hood_up':F.hair);
+    add('head_'+F.face);add('shoes');add(F.low?'legs_bare':'legs');
+    if(F.up==='top'){add(F.low==='dress'?'dress':'top');if(F.low==='skirt')add('skirt');add((p.sleeve??F.sleeve)?'sleeve_long':'sleeve_short');}else add(F.up);   // (a coat covers a skirt)
+    if(hood){add('hood_up');add('hair_crop');}else add(F.hair);
     if(rain&&!hood&&!hero&&typeof p.ri==='number'&&hash3(p.ri,7,3)<.42){add('umbrella');palSet(8,UMBRELLAS[Math.floor(hash3(p.ri,8,3)*UMBRELLAS.length)]);}
-    palSet(3,(p.sleeve??F.sleeve)?p.shirt:sk);
     palSet(4,F.low==='dress'?p.shirt:pants);
     palSet(5,F.low?(F.tights||sk):pants);
     palSet(7,F.coat);
   }
-  const P=hero?heroPose(p,base):pedPose(p,base);
-  boneMatrices(REST[E.rig],boneJoints(P,hero),hero?P.sc:p.scale,hero?P.bw:p.build,p.x,p.y,base,BONEBUF);
+  const fig=FIGS[E.rig],P=hero?heroPose(p,base,fig):pedPose(p,base,fig);
+  boneMatrices(REST[E.rig],boneJoints(P,hero),hero?P.sc:p.scale,hero?P.bw:p.build,p.x,p.y,base,BONEBUF,F.kid?1.2:1);
   GLR.person(M.gpu,parts,[p.x,p.y,base],BONEBUF,PAL);
   return true;
 }

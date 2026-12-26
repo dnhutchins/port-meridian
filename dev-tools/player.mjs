@@ -170,16 +170,16 @@ function wHips(p) {   // the pelvis, giving way to the thighs along the groin; t
   const [x, y, z] = p, out = Math.abs(y), g = z - (8.2 + .3 * (out - .98)) + (x < 0 ? .35 : -.05), dn = 1 - ss(-.95, .55, g), rt = ss(-.5, .5, y), thighs = dn <= 0 ? null : blend(wLeg([x, -1, z]), wLeg([x, 1, z]), z > 6.9 ? rt : y > 0 ? 1 : 0);
   return thighs ? blend(W1('pelvis'), thighs, dn) : W1('pelvis');
 }
-const wTrunk = p => { const c = blend(W1('pelvis'), W1('chest'), ss(9.0, 11.2, p[2])); return blend(c, W1('neck'), ss(13.9, 14.7, p[2]) * .7); };
+const wTrunk = p => { const c = blend(blend(W1('pelvis'), W1('waist'), ss(8.7, 9.9, p[2])), W1('chest'), ss(10.0, 11.6, p[2])); return blend(c, W1('neck'), ss(13.9, 14.7, p[2]) * .7); };
 function wJacket(p) {
   const Y = Math.abs(p[1]), q = [p[0], Y, p[2]], k = K(p[1]), ua = along(q, SH, UA), fa = along(q, EL, FA);
   const body = oval(p[0] - .03, p[1], JW(clamp(p[2], 8.4, 14.6)), JF(clamp(p[2], 8.4, 14.6)), JB(clamp(p[2], 8.4, 14.6))) * .93, slv = Math.min(upperArm(...q), foreA(...q), foreB(...q)) - .15;
-  const a = ss(-.45, .4, body - slv) * ss(-.6, .75, ua), A = blend(blend(W1('upperarm_' + k), W1('forearm_' + k), ss(-.55, .55, fa)), W1('hand_' + k), ss(LF - .3, LF + .3, fa) * .5);
-  return blend(wTrunk(p), A, a);
+  const a = ss(-.45, .4, body - slv) * ss(-.6, .75, ua), T = blend(wTrunk(p), W1('clavicle_' + k), .75 * ss(.5, 1.5, Y) * ss(11.6, 13.4, p[2])), A = blend(blend(W1('upperarm_' + k), W1('forearm_' + k), ss(-.55, .55, fa)), W1('hand_' + k), ss(LF - .3, LF + .3, fa) * .5);
+  return blend(T, A, a);
 }
 const wHand = p => { const k = K(p[1]), u = along([p[0], Math.abs(p[1]), p[2]], WR, HD0); return blend(W1('forearm_' + k), W1('hand_' + k), ss(-.3, .25, u)); };
 const wNeck = p => { const z = p[2] - H0[2] - .35 * clamp(p[0] - H0[0], -.6, .6); return blend(blend(W1('chest'), W1('neck'), ss(-2.3, -1.6, z)), W1('head'), ss(-1.45, -.85, z)); };
-const wBoot = p => { const k = K(p[1]); return blend(W1('foot_' + k), W1('shin_' + k), ss(.85, 1.35, p[2])); };
+const wBoot = p => { const k = K(p[1]); return blend(blend(W1('foot_' + k), W1('toe_' + k), ss(.75, 1.35, p[0] - AN[0])), W1('shin_' + k), ss(.85, 1.35, p[2])); };
 
 // ---- the pieces ----
 const COL = { tee: hex('#e6e3db'), jeans: hex('#34496b'), belt: hex('#3a2a1e'), metal: hex('#b9b3a4'), boot: hex('#8a5f3a'), sole: hex('#2b2521'), lace: hex('#cdb98d'), white: hex('#e9e5df'), iris: hex('#5b4632'), pupil: hex('#0c0a09') };

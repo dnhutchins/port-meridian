@@ -4,12 +4,15 @@
 // VS and WS shrink it to 1.75 m) and mapped into the world by L. The skeleton is read off the same joints:
 // each bone runs from one joint to the next, and its sideways direction is the figure's own.
 export const VS = .86, WS = .7;
-const PL_SH = .45, ARM_OUT = .5;   // (v25.8) the player's shoulders: how much higher when standing; how far the arms are held out in the rest pose
+const ARM_OUT = .5;   // (v25.8) how far the arms are held out from the sides in the rest pose
+// (v25.8, v25.9) the model files' own shoulders, by rig (in the figure's units): sy how far out, sz how much higher than the
+// built-in figure's when standing, el how far the elbow stands off. The poses take one as `fig`; without it they are the built-in figure's.
+export const FIGS = { hero: { sy: 2.78, sz: .45, el: .5 }, man: { sy: 2.62, sz: .45, el: .5 }, woman: { sy: 2.27, sz: .3, el: .42 } };
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
 // drawPed's pedestrian (levels 1 and 2): p.x, p.y, base (ground height), p.a, p.scale, p.build, p.speed,
 // p.phase, p.panic, p.down. Legs: hip, knee, foot; arms: shoulder, elbow, hand (ha), with their angles.
-export function pedPose(p, base) {
+export function pedPose(p, base, fig = null) {
   const ca = Math.cos(p.a), sa = Math.sin(p.a), sc = p.scale, bw = p.build;
   const down = p.down > 0;
   const spd = p.panic > 0 ? 58 : (p.speed || 0), ra = down ? 0 : clamp((spd - 24) / 32, 0, 1), lean = ra * 1.6;
@@ -23,8 +26,8 @@ export function pedPose(p, base) {
     legs.push({ s, a, b, hip, knee, foot });
   }
   for (const s of [-1, 1]) {
-    const a = -s * sw * .85, e = .3 + .25 * run, sh = [0, s * 3.45 * bw, 14.9 + bob];
-    const el = [Math.sin(a) * 3.6, sh[1] + s * .3, sh[2] - Math.cos(a) * 3.6], ha = [el[0] + Math.sin(a + e) * 3.3, el[1] + s * .1, el[2] - Math.cos(a + e) * 3.3];
+    const a = -s * sw * .85, e = .3 + .25 * run, sh = [0, s * (fig ? fig.sy : 3.45) * bw, 14.9 + bob + (fig ? fig.sz : 0)];
+    const el = [Math.sin(a) * 3.6, sh[1] + s * (fig ? fig.el : .3), sh[2] - Math.cos(a) * 3.6], ha = [el[0] + Math.sin(a + e) * 3.3, el[1] + s * .1, el[2] - Math.cos(a + e) * 3.3];
     arms.push({ s, a, e, sh, el, ha });
   }
   return { L, Lu: L, down, ra, run, ph, sw, bob, legs, arms, fw: [ca, sa, 0], rt: [-sa, ca, 0] };
@@ -32,7 +35,7 @@ export function pedPose(p, base) {
 
 // drawHero's figure (the player; anyone seated): adds p.sit (blends into the seated pose), p.shin, p.reach,
 // p.recline. L carries the legs; Lu, the body above them, tilted back with a reclined seat.
-export function heroPose(p, base) {
+export function heroPose(p, base, fig = null) {
   const ca = Math.cos(p.a), sa = Math.sin(p.a), sc = (p.scale || 1.02), bw = (p.build || 1.02);
   const spd = p.panic > 0 ? 58 : (p.speed || 0), jog = clamp((spd - 14) / 40, 0, 1), spr = clamp((spd - 66) / 45, 0, 1);
   const sit = clamp(p.sit || 0, 0, 1), ns = 1 - sit, ph = p.phase || 0, sw = Math.sin(ph) * (.3 + .34 * jog + .26 * spr) * ns, bob = Math.abs(Math.cos(ph)) * (.25 + .7 * jog + .5 * spr) * ns, lean = (jog * 1.1 + spr * 2.4) * ns - 1.3 * sit, twist = sw * .35;
@@ -48,17 +51,18 @@ export function heroPose(p, base) {
     legs.push({ s, a, b, lift, toe, hip, knee, ank });
   }
   for (const s of [-1, 1]) {
-    const a = -s * sw * (1.05 + .35 * spr) * ns + (p.reach ?? 1.05) * sit, e = (.35 + .75 * jog + .35 * spr) * ns + .45 * sit, sh = [.05 + s * twist * .8, s * (p.player ? 2.78 : 3.4) * bw, 14.85 + bob + (p.player ? PL_SH * ns : 0)];   // (v25.8) the player's own model: a real shoulder's width and height
-    const el = [sh[0] + Math.sin(a) * 3.55, sh[1] + s * (p.player ? .5 : .35), sh[2] - Math.cos(a) * 3.55], wr = [el[0] + Math.sin(a + e) * 3.1, el[1] + s * .05, el[2] - Math.cos(a + e) * 3.1];
+    const a = -s * sw * (1.05 + .35 * spr) * ns + (p.reach ?? 1.05) * sit, e = (.35 + .75 * jog + .35 * spr) * ns + .45 * sit, sh = [.05 + s * twist * .8, s * (fig ? fig.sy : 3.4) * bw, 14.85 + bob + (fig ? fig.sz * ns : 0)];
+    const el = [sh[0] + Math.sin(a) * 3.55, sh[1] + s * (fig ? fig.el : .35), sh[2] - Math.cos(a) * 3.55], wr = [el[0] + Math.sin(a + e) * 3.1, el[1] + s * .05, el[2] - Math.cos(a + e) * 3.1];
     arms.push({ s, a, e, sh, el, wr });
   }
   return { L, Lu, sc, bw, jog, spr, run: jog + spr * .75, sit, ns, ph, sw, bob, hb: bob * .85 - .15, lean, twist, rc, legs, arms, fw: [ca, sa, 0], rt: [-sa, ca, 0] };
 }
 
 // ---- the skeleton ----------------------------------------------------------------------------------
-// 16 bones. A model file names its joints with these names (make-people.mjs writes them); the game maps
+// 21 bones. A model file names its joints with these names (make-people.mjs writes them); the game maps
 // the file's joint numbers to these by name.
-export const BONES = ['pelvis', 'chest', 'neck', 'head', 'upperarm_l', 'upperarm_r', 'forearm_l', 'forearm_r', 'hand_l', 'hand_r', 'thigh_l', 'thigh_r', 'shin_l', 'shin_r', 'foot_l', 'foot_r'];
+export const BONES = ['pelvis', 'chest', 'neck', 'head', 'upperarm_l', 'upperarm_r', 'forearm_l', 'forearm_r', 'hand_l', 'hand_r', 'thigh_l', 'thigh_r', 'shin_l', 'shin_r', 'foot_l', 'foot_r',
+  'waist', 'clavicle_l', 'clavicle_r', 'toe_l', 'toe_r'];   // (v25.9) the last five move with their neighbours until the walk is made
 export const BONE = Object.fromEntries(BONES.map((n, i) => [n, i]));
 const sub = (a, b) => [a.x - b.x, a.y - b.y, a.z - b.z];
 const P3 = (L, q) => L(q[0], q[1], q[2]);
@@ -101,34 +105,36 @@ export function boneJoints(P, hero) {
       const k = g.s < 0 ? 'l' : 'r', ys = (q) => L(q[0], q[1] + 1, q[2]), d = g.a + g.e;
       put('upperarm_' + k, P3(L, g.sh), P3(L, g.el), ys(g.sh));
       put('forearm_' + k, P3(L, g.el), P3(L, g.ha), ys(g.el));
-      put('hand_' + k, P3(L, g.ha), L(g.ha[0] + Math.sin(d), g.ha[1], g.ha[2] - Math.cos(d)), ys(g.ha));
+      put('hand_' + k, P3(L, g.ha), g.tip ? P3(L, g.tip) : L(g.ha[0] + Math.sin(d), g.ha[1], g.ha[2] - Math.cos(d)), ys(g.ha));
     }
   }
+  // (v25.9) the waist between the pelvis and the chest; a collarbone from beside the neck to each shoulder; the toes
+  const U = hero ? Lu : L, sum = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 });
+  const wa = U(0, 0, 10.6 + bob), hl = P3(L, P.legs[0].hip), hr = P3(L, P.legs[1].hip), sl = P3(U, P.arms[0].sh), sr = P3(U, P.arms[1].sh);
+  put('waist', wa, U(.05, 0, 11.9 + bob), side2(wa, sum(hl, sl), sum(hr, sr)));
+  for (const g of P.arms) { const c = [.05, g.s * .5, g.sh[2] + .1]; put('clavicle_' + (g.s < 0 ? 'l' : 'r'), P3(U, c), P3(U, g.sh), U(c[0] + 1, c[1], c[2])); }
+  for (const g of P.legs) { const f = hero ? g.ank : g.foot, t = hero ? g.toe : 0; put('toe_' + (g.s < 0 ? 'l' : 'r'), L(f[0] + 1.3, f[1], f[2] + t * 1.3 / 3.2), L(f[0] + 3.2, f[1], f[2] + t), L(f[0] + 1.3, f[1] + 1, f[2] + t * 1.3 / 3.2)); }
   return out;
 }
 // a side point for a bone starting at A, from the line between a pair of joints (hips, shoulders): turns with them
 function side2(A, l, r) { return { x: A.x + (r.x - l.x), y: A.y + (r.y - l.y), z: A.z + (r.z - l.z) }; }
 
 // The rest skeleton a rig's files are built in: standing still, facing +x, at the origin, scale and build 1,
-// legs straight and arms hanging with the elbows a little bent ('ped': pedestrians and everyone else; 'hero':
-// the player's own figure).
+// legs straight, the elbows a little bent ('man' and 'woman': pedestrians and everyone else; 'hero': the player).
 export function restPose(rig) {
-  const p = { x: 0, y: 0, a: 0, scale: 1, build: 1, speed: 0, phase: 0, panic: 0, down: 0, sit: 0, player: rig === 'hero' }, hero = rig === 'hero';
-  const P = hero ? heroPose(p, 0) : pedPose(p, 0), e = .15;
+  const p = { x: 0, y: 0, a: 0, scale: 1, build: 1, speed: 0, phase: 0, panic: 0, down: 0, sit: 0 }, hero = rig === 'hero', fig = FIGS[rig];
+  if (!fig) throw new Error('no rig ' + rig);
+  const P = hero ? heroPose(p, 0, fig) : pedPose(p, 0, fig), e = .15, so = Math.sin(ARM_OUT), co = Math.cos(ARM_OUT);
   for (const g of P.legs) {
     const hip = g.hip, kn = 4.4, sh = hero ? 4.3 : 4.4;
     g.a = g.b = 0; g.lift = 0; g.toe = 0; g.knee = [hip[0], hip[1], hip[2] - kn];
     if (hero) g.ank = [hip[0], hip[1], hip[2] - kn - sh]; else g.foot = [hip[0], hip[1], hip[2] - kn - sh];
   }
-  for (const g of P.arms) {
-    const s = g.s, sh = g.sh, u = hero ? 3.55 : 3.6, f = hero ? 3.1 : 3.3, el = [sh[0], sh[1] + s * (hero ? .35 : .3), sh[2] - u], w = [el[0] + Math.sin(e) * f, el[1] + s * (hero ? .05 : .1), el[2] - Math.cos(e) * f];
-    if (hero) {   // (v25.8) the player's model is made with the arms held out from the sides, so that a sleeve and the jacket's side are apart
-      const u1 = Math.hypot(3.55 * VS, .5 * WS), f1 = Math.hypot(3.1 * VS, .05 * WS), so = Math.sin(ARM_OUT), co = Math.cos(ARM_OUT);
-      el[0] = sh[0]; el[1] = sh[1] + s * u1 * so / WS; el[2] = sh[2] - u1 * co / VS;
-      w[0] = el[0] + Math.sin(e) * f1 / VS; w[1] = el[1] + s * Math.cos(e) * f1 * so / WS; w[2] = el[2] - Math.cos(e) * f1 * co / VS;
-      g.tip = [w[0] + Math.sin(e), w[1] + s * Math.cos(e) * VS * so / WS, w[2] - Math.cos(e) * co];
-    }
+  for (const g of P.arms) {   // held out from the sides, so that a sleeve and the body's side are apart
+    const s = g.s, sh = g.sh, u = Math.hypot((hero ? 3.55 : 3.6) * VS, fig.el * WS), f = Math.hypot((hero ? 3.1 : 3.3) * VS, (hero ? .05 : .1) * WS);
+    const el = [sh[0], sh[1] + s * u * so / WS, sh[2] - u * co / VS], w = [el[0] + Math.sin(e) * f / VS, el[1] + s * Math.cos(e) * f * so / WS, el[2] - Math.cos(e) * f * co / VS];
     g.a = 0; g.e = e; g.el = el; if (hero) g.wr = w; else g.ha = w;
+    g.tip = [w[0] + Math.sin(e), w[1] + s * Math.cos(e) * VS * so / WS, w[2] - Math.cos(e) * co];
   }
   return P;
 }
@@ -143,15 +149,15 @@ const frameOf = (A, B, S) => {
   return { d, s, u: [d[1] * s[2] - d[2] * s[1], d[2] * s[0] - d[0] * s[2], d[0] * s[1] - d[1] * s[0]], l };
 };
 // Wide bones: their sideways size follows the person's build (the rest is the person's scale).
-const WIDE = new Set([BONE.pelvis, BONE.chest, BONE.thigh_l, BONE.thigh_r]);
+const WIDE = new Set([BONE.pelvis, BONE.waist, BONE.chest, BONE.thigh_l, BONE.thigh_r]);
 // The bone matrices for one person: for each bone, three rows (x, y, z) of [m0, m1, m2, t], taking a point of
-// the rest model to the world, less (ox, oy, oz). rest: restJoints(rig); joints: boneJoints of the pose.
-export function boneMatrices(rest, joints, sc, bw, ox, oy, oz, out = new Float32Array(BONES.length * 12)) {
+// the rest model to the world, less (ox, oy, oz). headK: a child's larger head. rest: restJoints(rig); joints: boneJoints of the pose.
+export function boneMatrices(rest, joints, sc, bw, ox, oy, oz, out = new Float32Array(BONES.length * 12), headK = 1) {
   for (let i = 0; i < BONES.length; i++) {
     const r = rest[i], j = joints[i], E0 = frameOf(r[0], r[1], r[2]), E = frameOf(j[0], j[1], j[2]);
-    const kd = E.l / E0.l, ks = WIDE.has(i) ? sc * bw : sc, ku = sc;
+    const kd = E.l / E0.l, hk = i === BONE.head ? headK : 1, ks = (WIDE.has(i) ? sc * bw : sc) * hk, ku = sc * hk;
     // M = E · diag(kd, ks, ku) · E0ᵀ
-    const a = [E.d.map(v => v * kd), E.s.map(v => v * ks), E.u.map(v => v * ku)];
+    const a = [E.d.map(v => v * kd * hk), E.s.map(v => v * ks), E.u.map(v => v * ku)];
     const o = i * 12, A0 = r[0], A = j[0];
     for (let row = 0; row < 3; row++) {
       const m0 = a[0][row] * E0.d[0] + a[1][row] * E0.s[0] + a[2][row] * E0.u[0];

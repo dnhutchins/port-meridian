@@ -1,10 +1,10 @@
-# Port Meridian v25.8
+# Port Meridian v25.9
 
 A procedurally generated open world in the browser with a cyberpunk blackout story: the grid is down, and you bring the power back plant by plant. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world. It is a solo game: your browser tab runs the whole world, and there is no game server.
 
-**v25.8 — The Player.** The player is a new, realistic figure: one body in real clothes, with a sculpted face, hair, hands with fingers, and a finish for each material. Everybody's hips now move with their legs.
+**v25.9 — Passers-by.** Everybody on the street has a realistic body now, as the player has: four bodies with two faces each, real clothes and hair, children, and three levels of detail.
 
-Earlier releases, from v25.7 back, are in [`CHANGELOG.md`](CHANGELOG.md).
+Earlier releases, from v25.8 back, are in [`CHANGELOG.md`](CHANGELOG.md).
 
 ```bash
 # in a fresh folder with this package extracted
@@ -157,7 +157,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_CLIENT_IMAGE` | `port-meridian-client:v25.8` | Local image tag |
+| `PM_CLIENT_IMAGE` | `port-meridian-client:v25.9` | Local image tag |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | The container is `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` | `8080` | The client's port (host mode listens on it directly) |
@@ -188,6 +188,7 @@ An `.env.docker` from an older release still works: the old server's settings (`
 - **From 20.1 to 20.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `42` (a new aircraft, and vehicle speeds in snapshots are now whole units/s): client and server must both be 20.2. Nothing to clear.
 - **From 20.2 to 20.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only (smooth camera in flight); protocol still `42`. Nothing to clear.
 - **From 21.34 to 21.35:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged.
+- **From 25.8 to 25.9:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before. The world is the same (generator `51`); only the people's models changed.
 - **From 25.7 to 25.8:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before. The world is the same (generator `51`); only the people's models and how they are drawn changed.
 - **From 25.6 to 25.7:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before. The world is the same (generator `51`); only what the buildings wear is new.
 - **From 25.5 to 25.6:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before. Generator `51`: every street and building stays where it was; nearly half the buildings have another shape, and some houses' doors are a few steps further in.

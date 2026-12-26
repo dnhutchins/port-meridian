@@ -52,9 +52,9 @@ These are targets. How many people are usually near still has to be counted in a
 ## Releases
 
 1. **v25.8 The Player.** The builder, the new body, the player's head, hands and clothes, the finish, and the hip repair for everybody. **Stop here for the owner to judge the look and the frame time.**
-2. **v25.9 The Walk.** The extra bones, and standing, walking, running, turning and sitting.
-3. **v25.10 Passers-by.** Several bodies and faces, ages and builds, every garment and hair, middle and far levels.
-4. **v25.11 The Cast** (if wanted). Harold and the other named people get faces and clothes of their own; police uniforms with no real force's badge.
+2. **v25.9 Passers-by.** Several bodies and faces, ages and builds, every garment and hair, middle and far levels. (The owner, 2026-12-26: the models first, then the movement. The new joints went in here, so no model has to be made twice.)
+3. **v25.10 The Cast.** Harold and the other named people get faces and clothes of their own; police uniforms with no real force's badge.
+4. **v25.11 The Walk.** Standing, walking, running, turning and sitting: weight, less stiffness.
 
 ## Done when (each release)
 
@@ -76,3 +76,17 @@ These are targets. How many people are usually near still has to be counted in a
 - **The finish** travels in the vertex colour's alpha (255 less its number; `FINISH` in `player.mjs`). 0 is plain, which the older bodies are.
 - **What it costs,** on an Intel HD 4600: about 2 to 3 ms with the player in view, near the noise of the measurement, and about 22 ms with ten of them. Passers-by therefore need the middle level.
 - **Everybody's hips** end at the crotch and give way to the thighs. A test holds this for every file.
+
+## As built: v25.9, passers-by
+
+- `dev-tools/passersby.mjs`: four bodies as measures (`BODIES`), eight faces (`FACES`), and one table of pieces. `make-people.mjs` runs a process a body; all of it takes about 40 s. `people.json` keeps a mark of what the files were made from, so the quick check sees at once that they are out of date; the full comparison is a long test.
+
+| As worn | Close | From 8 m | From 36 m |
+| --- | --- | --- | --- |
+| Triangles, the largest outfit | about 12,000 | under 3,800 | under 950 |
+
+- **Over the design's targets for the lesser levels** in some outfits only.
+- **A shirt is one form taken in two pieces,** the trunk and the sleeves, because sleeves may be skin or cloth. The bare legs stop just inside a skirt, which follows the thighs almost wholly.
+- **Shoulders are the model's own** (`FIGS` in `people.js`, passed to the poses as `fig`). The built-in figures keep theirs.
+- **21 bones** instead of 16: `waist`, `clavicle_l/r`, `toe_l/r` are placed from their neighbours until the walk is made.
+- **A look may name its `body` and `face`** (the story does for the four people its text calls he or she).

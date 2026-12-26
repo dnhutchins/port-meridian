@@ -24,7 +24,7 @@ A browser game in plain JavaScript: a procedurally generated open world (WebGL2)
 | `apps/client/src/gl-renderer.js` | The WebGL2 renderer: shaders, retained meshes, instances, the finishing pass. |
 | `apps/client/src/mesh.js`, `ground-chunks.js`, `far-instances.js`, `tree-instances.js`, `far-worker.js` | Packing recorded polygons into GPU meshes and instance tables. |
 | `apps/client/src/gltf.js`, `vehicle-shapes.js`, `aircraft-shapes.js`, `public/models/` | The model reader, the vehicle body profiles, where things are in the aircraft (seats, dials, doors), and the generated vehicle models (`dev-tools/make-models.mjs` writes them, the coupe with `coupe.mjs`, the compact, pickup and van with `everyday.mjs`, the bus and the trucks with `heavy.mjs`, the four aircraft with `aircraft.mjs` and `airframe.mjs`, their cockpits with `cockpit.mjs`, all on `fittings.mjs` and `shell.mjs`, the insides of the road ones with `cabin.mjs`; never edit a `.glb` by hand without updating `CREDITS.md`). |
-| `apps/client/src/people.js`, `dev-tools/make-people.mjs`, `player.mjs`, `figure.mjs` | People's poses and skeleton, and the generator of the people's skinned models; the player's figure; the builder it uses (solid forms joined into one surface, v25.8). |
+| `apps/client/src/people.js`, `dev-tools/make-people.mjs`, `player.mjs`, `passersby.mjs`, `figure.mjs` | People's poses and skeleton, and the generator of the people's skinned models; the player's figure, everyone else's; the builder it uses (solid forms joined into one surface, v25.8). |
 | `apps/client/src/textures.js` | The 44 procedural materials (256 by 256, with bump, gloss and crevice maps). Models use them by name. |
 | `apps/client/src/facades.js` | Which of the twelve facades a building wears, by kind, district and place, and where the windows of the eight newer ones are (v25.7). |
 | `apps/client/src/saves.js`, `gamepad.js`, `touch.js`; the kits' `terminal.js`, `scene-camera.js`, `combat-ui.js` | Client logic with no DOM, each driven by its own test. |
@@ -75,7 +75,7 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **Who imports whom** (v23.3, lint and `cartridge.test.mjs`): the engine imports no kit and no cartridge; a kit no cartridge; a cartridge nothing of `apps/client`. A new thing the engine asks of a cartridge goes in `docs/MAKING-A-CARTRIDGE.md` (its test fails otherwise).
 - **Determinism:** nothing in `packages/engine`, or in the rules' half of a kit or cartridge, may depend on time, random numbers without the seed, or the order chunks are built in. The tests enforce this.
 
-## State at v25.8
+## State at v25.9
 
 - Generator 51. No protocol any more (v22.9).
 - The deployed site may run an older version than `main`; it only changes when its images are rebuilt.
@@ -88,5 +88,5 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **Vehicles** (`docs/VEHICLES-DESIGN.md`): all seven have new models: the coupe (v24.3), the everyday three (v24.4), the bus and the trucks (v24.5), real insides (v24.7), and two or three bodies a type (v24.8: `BODIES` in `vehicle-shapes.js`, chosen by the engine's `bodyNumber`). All five releases of the design are built. The coupe runs well on the owner's RTX 3080 Ti; the Intel HD 4600 hasn't been measured.
 - **Aircraft** (`docs/AIRCRAFT-DESIGN.md`): all four have models too (v24.9), drawn by `drawAircraft`, and cockpits, moving control surfaces and doors (v25.3).
 - **The city's next level** (`docs/CITY-DESIGN.md`, agreed 2026-12-25): v25.0 Joins, v25.1 Over, v25.2 Tunnels, v25.4 Expressway, v25.5 The Stack, v25.6 Shapes (`packages/engine/src/shapes.js`) and v25.7 Facades are built: **the design is finished.**
-- **People** (`docs/PEOPLE-DESIGN.md`, agreed 2026-12-26): v25.8 The Player is built. The owner judges its look and frame time before anything more.
-- **Next:** v25.9 The Walk, then v25.10 Passers-by and v25.11 The Cast, once the owner has judged the player.
+- **People** (`docs/PEOPLE-DESIGN.md`, agreed 2026-12-26): v25.8 The Player (the owner likes the look) and v25.9 Passers-by are built. The owner wants the models finished first, then the animations made less stiff.
+- **Next:** v25.10 The Cast (faces and clothes of their own, police uniforms), then v25.11 The Walk.
