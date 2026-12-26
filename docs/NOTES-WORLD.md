@@ -26,3 +26,7 @@ Read before changing `packages/engine/src/world.js`, `interiors.js`, `physics.js
   - Walls and parapets are `overBlocked`, not buildings: `solidAt` and `hitBuilding` don't see them.
   - **A street that only ends at another road is in its own `junctions`, not in the other road's.** To know what joins a road, look for asphalt beside it (`forSamplesNear`).
   - No height in the ground: it is worked out from the seed before a town is built, so a town's roads may not change it.
+- **Tunnels** (v25.2, generator 48): `placeTunnels` in world.js, after the overpasses. `r.tunnels` is on the road that goes down (`F`: from `s0` to `s1`, covered from `sa` to `sb`, `pts` with the bed's height `z` and the ground's `g`). `tunnelAt(x,y)` finds one: `lid` is true where there is a street above.
+  - Which level: `playerGround(x,y,z)`, as for overpasses. On an open ramp `physGround` and `groundZ` give the road below; **under the lid they give the street above**, and whatever is in the tunnel must use its own `z`. `terrainHeight` never knows about tunnels.
+  - Walls, parapets and portals are `tunnelBlocked`, asked by `overBlocked`. `onRamp` is true all along a tunnel, so nothing is put on the ramps; `greenLids` plants the trees on top.
+  - Traffic, police cars and the helicopter's sight (`covered`) know the level.

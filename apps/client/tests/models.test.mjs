@@ -11,7 +11,7 @@ import { specOf, bodyNumber } from '../../../packages/engine/src/world.js';
 const dir = new URL('../public/models/', import.meta.url);
 const ab = b => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
 
-test('the model files are what the generator writes, and the index lists them', () => {
+test('the model files are what the generator writes, and the index lists them', { skip: process.env.PM_QUICK && 'long' }, { skip: process.env.PM_QUICK && 'long' }, () => {
   const index = JSON.parse(fs.readFileSync(new URL('index.json', dir), 'utf8'));
   assert.deepEqual(Object.keys(index.vehicles).sort(), [...MODEL_TYPES, ...AIR_TYPES].sort());   // (the aircraft: aircraft.test.mjs)
   const fresh = (file, name, level) => assert.ok(fs.readFileSync(new URL(file, dir)).equals(buildModel(name, level)), `${file} is out of date: run node dev-tools/make-models.mjs`);

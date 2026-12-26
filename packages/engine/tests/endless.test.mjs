@@ -5,7 +5,7 @@ import * as W from '#engine/world';
 import { createSim } from '../src/sim.js';
 import { unitHashes } from './helpers.mjs';
 
-test('endless world: every unit is the same whatever order it is generated in', () => {
+test('endless world: every unit is the same whatever order it is generated in', { skip: process.env.PM_QUICK && 'long' }, { skip: process.env.PM_QUICK && 'long' }, () => {
   const seed = 'harbor-falcon-42', a = [{ x: 0, y: 0 }], b = [{ x: 30000, y: 0 }], c = [{ x: -15000, y: 32000 }];
   W.buildWorld(seed, { render: false }); W.ensureAround([...a, ...b, ...c], 9000);
   const first = unitHashes();

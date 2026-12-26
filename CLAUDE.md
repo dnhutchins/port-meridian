@@ -48,11 +48,13 @@ The details and warnings that used to fill this file, release by release. Each i
 
 ```
 npm ci                          # once: ESLint and Playwright (root lockfile)
+npm run check:quick             # lint, and every test but the 17 longest (each 30 s or more): before every push
 npm run check                   # lint, then every test: engine, kits, cartridges, client
 npm ci --prefix apps/client && npm run build && npm run smoke   # the built client in a browser
 ```
 
 - The engine's and the story's tests (`npm run check:shared`) are heavy: about 3 minutes on a 16-core machine, about 7 to 10 on two to four cores, around 2 GB per test process. Do not run a browser beside them on a small machine. On a machine with 8 GB run them capped (`node --max-old-space-size=2600 --test --test-concurrency=2 …`). Never give an assert a lot, a building or a road itself: a failure prints it, and it leads to the whole city (4 GB).
+- **Which, when** (owner, 2026-12-25): `check:quick` before a push. The full `check` is GitHub's on every pull request; here it runs for a major version (X.0), with the whole story recorded and all the camera shots. For a smaller release those two and the smoke test run here only when the change could affect them. A test that takes 30 s or more is marked `{ skip: process.env.PM_QUICK && 'long' }`.
 - Every pull request runs `npm run check` and, as a second job, the build and the smoke test (`.github/workflows/check.yml`). The client tests mostly read `game.js` as text; only the smoke test fails when the game doesn't start.
 - The smoke test uses Playwright's Chromium; `CHROME=/usr/bin/google-chrome` uses another. It runs without a GPU (SwiftShader, a 480 by 270 window at a tenth of its size).
 - Anything that changes the picture needs a before-and-after comparison: `dev-tools/camera-shots.mjs` with `shots-diff.py`, or the picture checks (`ground-check.mjs`, `far-check.mjs`). Vehicle models are judged from `dev-tools/model-shots.mjs`, aircraft from `dev-tools/aircraft-shots.mjs`. A change that should not alter the picture stays within 0.1% of pixels. `dev-tools/world-sig.mjs <absolute root>` must print the same lines when the world shouldn't change.
@@ -72,9 +74,9 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **Who imports whom** (v23.3, lint and `cartridge.test.mjs`): the engine imports no kit and no cartridge; a kit no cartridge; a cartridge nothing of `apps/client`. A new thing the engine asks of a cartridge goes in `docs/MAKING-A-CARTRIDGE.md` (its test fails otherwise).
 - **Determinism:** nothing in `packages/engine`, or in the rules' half of a kit or cartridge, may depend on time, random numbers without the seed, or the order chunks are built in. The tests enforce this.
 
-## State at v25.1
+## State at v25.2
 
-- Generator 47. No protocol any more (v22.9).
+- Generator 48. No protocol any more (v22.9).
 - The deployed site may run an older version than `main`; it only changes when its images are rebuilt.
 - The story: chapter 1 (*Electricity*) and chapter 2 (*Data & Communications*) are done; chapter 3 (*Systems & Software*, lessons 3.1 v22.8, 3.2 v22.13, 3.3 v22.16) is done. Chapter 4 (*Hacking & Decking*, lessons 4.1 v22.18, 4.2 v22.19, 4.3 v22.20) is done. Chapter 5 (*Machines & Control*, `docs/CONTROL-DESIGN.md`, agreed) is done (lessons 5.1 v23.7, 5.2 v23.8, 5.3 v23.9); Chapter 6 (*Records & Proof*, `docs/RECORDS-DESIGN.md`, agreed), the last one, is done too (lessons 6.1 v24.10, 6.2 v24.11, 6.3 v24.12): **the story is finished**, and `kept-lit` is its open end. See `docs/NOTES-STORY.md`.
 - The build is repeatable: `node:22-slim` and `npm ci` from the committed client lockfile; nginx `1.30-alpine` (v22.11).
@@ -84,5 +86,5 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **Cops & Robbers** (v24.1, v24.2, v24.6, the same document, done): the police are a kit, the crimes and the jobs the cartridge's. A change to the police is checked with `dev-tools/chase.mjs`, to the jobs with `dev-tools/jobs.mjs`.
 - **Vehicles** (`docs/VEHICLES-DESIGN.md`): all seven have new models: the coupe (v24.3), the everyday three (v24.4), the bus and the trucks (v24.5), real insides (v24.7), and two or three bodies a type (v24.8: `BODIES` in `vehicle-shapes.js`, chosen by the engine's `bodyNumber`). All five releases of the design are built. The coupe runs well on the owner's RTX 3080 Ti; the Intel HD 4600 hasn't been measured.
 - **Aircraft** (`docs/AIRCRAFT-DESIGN.md`, v24.9): all four have models too, drawn by `drawAircraft`.
-- **The city's next level** (`docs/CITY-DESIGN.md`, agreed 2026-12-25): v25.0 Joins and v25.1 Over are built.
-- **Next:** v25.2, tunnels; then the expressway, building shapes, facades.
+- **The city's next level** (`docs/CITY-DESIGN.md`, agreed 2026-12-25): v25.0 Joins, v25.1 Over and v25.2 Tunnels are built.
+- **Next:** v25.3, the expressway; then building shapes, facades.

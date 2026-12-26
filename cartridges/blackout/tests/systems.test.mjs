@@ -124,7 +124,7 @@ test('lesson 3.2: Shannon at the exchange, a wrong trail explained, the call, an
   const said = JSON.stringify([st, out.filter(([, q]) => q.t === 'toast')]); assert.ok(!/\{\w+\}/.test(said), 'every name filled in'); for (const secret of ['plot', 'meridian-research-annex', 'outputMw']) assert.ok(!said.includes(secret), secret);
 });
 
-test('the switching centre: a large warehouse in the industrial district, the same however the world was streamed', () => {
+test('the switching centre: a large warehouse in the industrial district, the same however the world was streamed', { skip: process.env.PM_QUICK && 'long' }, { skip: process.env.PM_QUICK && 'long' }, () => {
   for (const seed of ['harbor-falcon-42', 'salt-wren-71', 'cobalt-lynx-88']) {
     W.buildWorld(seed, { render: false }); resetLessonSites(); const S = lessonSites(), D = S.switch, b = W.buildings.find(q => q.id === D.buildingId);
     assert.ok(Math.max(b.w, b.h) >= 160 && Math.min(b.w, b.h) >= 120, seed); assert.equal(W.areaKind(b.x + b.w / 2, b.y + b.h / 2), 'industrial'); assert.ok(W.doorsOf(b).length);

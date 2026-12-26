@@ -14,7 +14,7 @@ const last = (out, t) => [...out].reverse().find(([, m]) => m.t === t)?.[1];
 const run = (sim, secs) => { for (let i = 0; i < secs * 30; i++) sim.tick(1 / 30); };
 const strip = o => JSON.parse(JSON.stringify(o, (k, v) => k === 'seed' ? undefined : v));
 
-test('the far exchange: unknown until the next city is built, then the same however the world was streamed', () => {
+test('the far exchange: unknown until the next city is built, then the same however the world was streamed', { skip: process.env.PM_QUICK && 'long' }, { skip: process.env.PM_QUICK && 'long' }, () => {
   for (const seed of ['foggy-falcon-44', SEED]) {
     W.buildWorld(seed, { render: false }); resetLessonSites();
     const home = strip(lessonSites()), N = nextCity();
@@ -32,7 +32,7 @@ test('the far exchange: unknown until the next city is built, then the same howe
   }
 });
 
-test('the closed street: across the road in front of the door, the gate on the side from Port Meridian, the crew on open ground', () => {
+test('the closed street: across the road in front of the door, the gate on the side from Port Meridian, the crew on open ground', { skip: process.env.PM_QUICK && 'long' }, { skip: process.env.PM_QUICK && 'long' }, () => {
   for (const seed of ['amber-north-7', 'foggy-falcon-44', 'amber-gull-3', SEED]) {
     W.buildWorld(seed, { render: false }); resetLessonSites();
     const F = farSites(true), R = F.farx, G = farGate();

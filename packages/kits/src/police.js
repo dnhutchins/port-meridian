@@ -41,10 +41,16 @@ export function createPolice(engine, { car = {}, caught }) {
     for (let i = 1; i < n; i++) { const t = i / n; if (hitBuilding(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, 3, 3)) return false; }
     return true;
   }
+  // (v25.2) a tunnel's lid between them: one is under it, and the other is neither in that tunnel nor on its ramps
+  function lidBetween(v, P, q) {
+    const A = W.tunnelAt(v.x, v.y), B = W.tunnelAt(q.x, q.y); if (!A?.lid && !B?.lid) return false;
+    const low = (T, z) => !!T && (!T.lid || z < T.g - 18), a = low(A, vehicleFloorZ(v)), b = low(B, P.vehicle ? vehicleFloorZ(P.vehicle) : footZ(P));
+    return (a && A.lid && !b) || (b && B.lid && !a);
+  }
   function sees(v, P, range) {
     if (P.inside || v.towed || v.damage >= 1) return false;
     const q = posOf(P); if ((q.alt || 0) > 200) return false;   // up and away in an aircraft
-    return Math.abs(q.x - v.x) < range && Math.abs(q.y - v.y) < range && Math.hypot(q.x - v.x, q.y - v.y) < range && clear(v.x, v.y, q.x, q.y);
+    return Math.abs(q.x - v.x) < range && Math.abs(q.y - v.y) < range && Math.hypot(q.x - v.x, q.y - v.y) < range && !lidBetween(v, P, q) && clear(v.x, v.y, q.x, q.y);
   }
   const passerBy = q => peds.some(p => !p.hidden && !(p.down > 0) && Math.abs(p.x - q.x) < WITNESS && Math.abs(p.y - q.y) < WITNESS);
 

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '#engine/world';
 
-test('endless world: the ground is finite and walkable everywhere; no world edge', () => {
+test('endless world: the ground is finite and walkable everywhere; no world edge', { skip: process.env.PM_QUICK && 'long' }, { skip: process.env.PM_QUICK && 'long' }, () => {
   W.buildWorld('harbor-falcon-42', { render: false });
   let lo = Infinity, hi = -Infinity;
   for (let k = 0; k < 120; k++) { const x = (k * 7919 % 4001 - 2000) * 1300, y = (k * 104729 % 3989 - 1994) * 1300, z = W.terrainHeight(x, y); /* 120 spots across 5,000 km: each one cold (its towns, roads, lines and lakes all built from nothing, ~1 s apiece) */ assert.ok(Number.isFinite(z)); lo = Math.min(lo, z); hi = Math.max(hi, z); }

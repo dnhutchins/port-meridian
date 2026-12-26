@@ -66,17 +66,17 @@ function shade(color,amount){
 // unit never sees, or depends on, whatever else happens to be loaded); the rest
 // of the time they point at the loaded world, which the renderer and the sim use.
 // ===========================================================================
-let OGRID,buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,PROPS,SIGNALS,parks,RUNWAYS,LANES;
+let OGRID,TGRID,buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,PROPS,SIGNALS,parks,RUNWAYS,LANES;
 let roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,surfCache;
 let airport,civic,yard,dtBox,roadXs,roadYs,DISTRICTS,totalRoadLen,roadGraph,PARKED_FILL,FILL_N,rand,UNIT,PARKED;
 function newCtx(u){
-  return {OGRID:new Map(),buildings:[],trees:[],lamps:[],roadPaths:[],roadPieces:[],MECHANICS:[],RAMPS:[],RACES:[],LOTS:[],PROPS:[],SIGNALS:[],parks:[],RUNWAYS:[],LANES:[],
+  return {OGRID:new Map(),TGRID:new Map(),buildings:[],trees:[],lamps:[],roadPaths:[],roadPieces:[],MECHANICS:[],RAMPS:[],RACES:[],LOTS:[],PROPS:[],SIGNALS:[],parks:[],RUNWAYS:[],LANES:[],
     roadHash:new Map(),bgrid:new Map(),PGRID:new Map(),AGRID:new Map(),RGRID:new Map(),LGRID:new Map(),surfCache:new Map(),
     airport:{...FAR_RECT(),name:'',pads:[],lot:null,lotEnd:null,lotGate:null},civic:FAR_RECT(),yard:FAR_RECT(),dtBox:FAR_RECT(),roadXs:[],roadYs:[],DISTRICTS:[],
     totalRoadLen:0,roadGraph:null,PARKED_FILL:0,FILL_N:{},rand:rngFactory(20261130),UNIT:u,PARKED:[]};
 }
-function getCtx(){return{OGRID,buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,PROPS,SIGNALS,parks,RUNWAYS,LANES,roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,surfCache,airport,civic,yard,dtBox,roadXs,roadYs,DISTRICTS,totalRoadLen,roadGraph,PARKED_FILL,FILL_N,rand,UNIT,PARKED};}
-function setCtx(C){({OGRID,buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,PROPS,SIGNALS,parks,RUNWAYS,LANES,roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,surfCache,airport,civic,yard,dtBox,roadXs,roadYs,DISTRICTS,totalRoadLen,roadGraph,PARKED_FILL,FILL_N,rand,UNIT,PARKED}=C);}
+function getCtx(){return{OGRID,TGRID,buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,PROPS,SIGNALS,parks,RUNWAYS,LANES,roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,surfCache,airport,civic,yard,dtBox,roadXs,roadYs,DISTRICTS,totalRoadLen,roadGraph,PARKED_FILL,FILL_N,rand,UNIT,PARKED};}
+function setCtx(C){({OGRID,TGRID,buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,PROPS,SIGNALS,parks,RUNWAYS,LANES,roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,surfCache,airport,civic,yard,dtBox,roadXs,roadYs,DISTRICTS,totalRoadLen,roadGraph,PARKED_FILL,FILL_N,rand,UNIT,PARKED}=C);}
 const GLOBAL=newCtx(null);setCtx(GLOBAL);
 const GEN=()=>UNIT!==null;   // generating a unit right now?
 
@@ -2563,7 +2563,7 @@ function rampHeight(x,y){
 // r.overs: on the road that rises. r.apart: on both roads, where they pass without meeting.
 export const OVER={clear:48,slab:8,steep:.12,ease:.2,wall:4,kerb:9,step:20,room:730,cell:200,apart:2600};
 const eased=u=>{const f=OVER.ease,k=1/(1-f);return u<=0?0:u>=1?1:u<f?k*u*u/(2*f):u>1-f?1-k*(1-u)*(1-u)/(2*f):k*(u-f/2);};
-const onRamp=(r,s,pad=0)=>!!r.overs&&r.overs.some(F=>s>F.s0-pad&&s<F.s1+pad);
+const onRamp=(r,s,pad=0)=>(!!r.overs&&r.overs.some(F=>s>F.s0-pad&&s<F.s1+pad))||(!!r.tunnels&&r.tunnels.some(F=>s>F.s0-pad&&s<F.s1+pad));   // (or anywhere along a tunnel)
 function placeOvers(S){
   const most=S.metro?7:S.kind==='city'?5:S.kind==='town'?1:0;if(!most)return;
   const main=r=>!r.foreign&&(r.kind==='avenue'||r.kind==='boulevard'),cand=[];
@@ -2612,14 +2612,83 @@ function overAt(x,y,pad=0){
   }
   return null;
 }
+// ---- tunnels (v25.2): an overpass upside down ------------------------------------------------------
+// A main road goes down an open ramp, under the streets that crossed it, and up again. The ground's own height never
+// changes: the road has a level of its own below it. On a ramp the road is all there is; over the covered part (`lid`,
+// from sa to sb) z says whether you are in the tunnel or in the street above. r.tunnels: on the road that goes down.
+export const TUN={clear:48,slab:9,ramp:640,steep:.125,lids:[3000,2400,1800,1200,700],wall:4,kerb:9,step:20,cell:200,apart:2600};
+function placeTunnels(S){
+  const most=S.metro?3:S.kind==='city'?2:0;if(!most)return;const cand=[];
+  for(const r of roadPaths){
+    if(r.foreign||(r.kind!=='avenue'&&r.kind!=='boulevard')||r.len<2*TUN.ramp+900)continue;
+    // what touches it, and where along it: {o, lo, hi, end}
+    const hits=new Map();for(let s=0;s<=r.len;s+=20){const p=sampleRoad(r,s);forSamplesNear(p.x,p.y,r.half+95,q=>{if(q.ri===r.index)return;const o=roadPaths[q.ri];if(Math.hypot(q.x-p.x,q.y-p.y)>r.half+q.half+30)return;
+      let l=hits.get(q.ri);if(!l)hits.set(q.ri,l=[]);let h=l.find(e=>s-e.hi<200);if(!h)l.push(h={o,lo:s,hi:s,t:q.s,end:false});h.hi=s;if(q.s<120||q.s>o.len-120)h.end=true;});}
+    const at=[...hits.values()].flat();
+    // (found as far as both roads' halves reach; a street that crosses about square is only as wide as itself)
+    for(const h of at){const w=h.hi-h.lo;if(w<2*(r.half+h.o.half)+100){const c=(h.lo+h.hi)/2,k=h.o.half+30;h.lo=Math.max(h.lo,c-k);h.hi=Math.min(h.hi,c+k);}}
+    const free=(s,e)=>!at.some(h=>h.hi>s-40&&h.lo<e+40)&&!(r.overs||[]).some(F=>F.s0-80<e&&F.s1+80>s);
+    let made=-1e9;for(let s=80;s<r.len-2*TUN.ramp-780;s+=100){if(!free(s,s+TUN.ramp))continue;
+      for(const lid of TUN.lids){const a=s+TUN.ramp,b=a+lid,e=b+TUN.ramp;if(e>r.len-80||!free(b,e)||(r.overs||[]).some(F=>F.s0<b&&F.s1>a))continue;
+        const X=at.filter(h=>h.hi>a&&h.lo<b);if(!X.length||X.some(h=>h.end||h.o.foreign||onRamp(h.o,h.t,200)||h.lo<a+30||h.hi>b-30||h.hi-h.lo>320))continue;
+        const m=sampleRoad(r,(a+b)/2),p0=sampleRoad(r,a);if(inRect(m.x,m.y,airport,1400)||!inRect(m.x,m.y,UNIT.box,-1400))continue;
+        let ok=true,lo=Infinity,hi=-Infinity;for(let t=s;ok&&t<=e;t+=50){const c=sampleRoad(r,t),z=terrainHeight(c.x,c.y);lo=Math.min(lo,z);hi=Math.max(hi,z);if(Math.abs(c.tx*p0.ty-c.ty*p0.tx)>.14||railBlocked(c.x-r.half-40,c.y-r.half-40,2*r.half+80,2*r.half+80))ok=false;}
+        if(!ok||hi-lo>30)continue;
+        cand.push({r,s,a,b,e,X,x:m.x,y:m.y,town:inRect(m.x,m.y,dtBox,0),h:hash3(Math.round(m.x),Math.round(m.y),SEED_NUM%99991+0x7e)});break;}}
+  }
+  cand.sort((p,q)=>q.town-p.town||q.X.length-p.X.length||p.h-q.h||p.x-q.x||p.y-q.y);const got=[];
+  for(const c of cand){
+    if(got.length>=most)break;const{r,s,a,b,e}=c;
+    if(got.some(g=>Math.hypot(g.x-c.x,g.y-c.y)<TUN.apart||g.r===r||g.X.some(h=>h.o===r||c.X.some(k=>k.o===h.o))||c.X.some(h=>h.o===g.r)))continue;
+    const n=Math.round((e-s)/TUN.step),step=(e-s)/n,F={s0:s,s1:e,sa:a,sb:b,half:r.half,hw:r.half+TUN.wall,x:c.x,y:c.y,step,pts:[],rad:(e-s)/2+r.half+10,id:UNIT.num*16+got.length};
+    for(let k=0;k<=n;k++){const q=sampleRoad(r,s+step*k);let g=terrainHeight(q.x,q.y),low=g;for(const l of[-r.half,r.half])low=Math.min(low,terrainHeight(q.x-q.ty*l,q.y+q.tx*l));F.pts.push({x:q.x,y:q.y,tx:q.tx,ty:q.ty,g,low,z:g});}
+    // under the lid the bed is one even slope, low enough everywhere; the ramps come up from it
+    const P=F.pts,ka=Math.round(TUN.ramp/step),kb=n-ka,line=k=>P[ka].low+(P[kb].low-P[ka].low)*(k-ka)/(kb-ka);let drop=0;for(let k=ka;k<=kb;k++)drop=Math.max(drop,line(k)-P[k].low);
+    drop+=TUN.clear+TUN.slab;for(let k=0;k<=n;k++){const u=k<ka?k/ka:k>kb?(n-k)/ka:1;P[k].z=P[k].g+(line(k)-drop-P[k].g)*eased(u);}
+    if(P.some((q,k)=>k&&Math.abs(q.z-P[k-1].z)>TUN.steep*step))continue;
+    F.ka=ka;F.kb=kb;got.push(c);(r.tunnels||(r.tunnels=[])).push(F);
+    for(const h of c.X){const o=h.o,q=sampleRoad(r,(h.lo+h.hi)/2),R=o.half+r.half+80;(o.apart||(o.apart=[])).push({o:r,x:q.x,y:q.y,R,under:true});
+      r.junctions=r.junctions.filter(j=>!(j.to===o.index&&j.s>a&&j.s<b));o.junctions=o.junctions.filter(j=>!(j.to===r.index&&j.ts>a&&j.ts<b));}
+    const cells=new Set();for(const q of P)for(const i of[-1,0,1])for(const k of[-1,0,1])cells.add(hkey(Math.floor((q.x+i*F.hw)/TUN.cell),Math.floor((q.y+k*F.hw)/TUN.cell)));
+    for(const k of cells){let l=TGRID.get(k);if(!l)TGRID.set(k,l=[]);l.push(F);}
+  }
+}
+// The strip of green over a tunnel, where the carriageway was: trees down the middle, clear of the streets that cross
+function greenLids(){
+  for(const r of roadPaths)for(const F of r.tunnels||[]){const g=rngFactory(seedOf(UNIT.num,0x6a11+(F.id&15)));
+    for(let s=F.sa+70;s<F.sb-50;s+=95+g()*50){const p=sampleRoad(r,s),l=(g()-.5)*r.half,x=p.x-p.ty*l,y=p.y+p.tx*l,rad=10+g()*7;if(!onOtherRoad(x,y,r.index,34))trees.push({x,y,r:rad});}}
+}
+// The tunnel at a point: {F, s (from its mouth), l (across), z (its road bed), g (the ground), deep, lid (there is a street above)}
+function tunnelAt(x,y,pad=0){
+  const L=TGRID.get(hkey(Math.floor(x/TUN.cell),Math.floor(y/TUN.cell)));if(!L)return null;
+  for(const F of L){
+    const P=F.pts,m=P[P.length>>1];let k=clamp(Math.round((P.length-1)/2+((x-m.x)*m.tx+(y-m.y)*m.ty)/F.step),0,P.length-1),al=0;
+    for(let i=0;i<4;i++){al=(x-P[k].x)*P[k].tx+(y-P[k].y)*P[k].ty;const d=Math.round(al/F.step);if(!d||k+d<0||k+d>=P.length)break;k+=d;}
+    const a=P[k],l=-(x-a.x)*a.ty+(y-a.y)*a.tx;if(Math.abs(l)>F.hw+pad)continue;
+    const s=k*F.step+al;if(s<0||s>F.s1-F.s0)continue;
+    const i=Math.min(P.length-2,Math.floor(s/F.step)),t=s/F.step-i,z=P[i].z+(P[i+1].z-P[i].z)*t,g=P[i].g+(P[i+1].g-P[i].g)*t;
+    return{F,s,l,z,g,deep:g-z,lid:s>=F.ka*F.step&&s<=F.kb*F.step};
+  }
+  return null;
+}
+const inTunnel=(T,z)=>!T.lid||(z!==undefined&&z<T.g-18);
+// Walls: a ramp's sides from below, the parapet round it from the street, and the tunnel's own
+function tunnelBlocked(x,y,r,z){
+  const T=tunnelAt(x,y,r);if(!T||T.deep<4)return false;const e=Math.abs(T.l)-T.F.hw;
+  if(z<T.g-6||(!T.lid&&z<T.z+7))return e>-r;                                  // down there
+  if(z>T.g+TUN.kerb+8)return false;
+  if(!T.lid)return true;                                                    // over a ramp: the parapet stops you at its edge
+  return Math.min(Math.abs(T.s-T.F.ka*T.F.step),Math.abs(T.s-T.F.kb*T.F.step))<r&&e<0;   // over a portal
+}
 // Walls: the parapets, for whoever is up there; the ramps' sides, for whoever is in the street
 function overBlocked(x,y,r,z){
+  if(tunnelBlocked(x,y,r,z))return true;
   const O=overAt(x,y,r);if(!O||O.rise<4||z>O.z+OVER.kerb+1)return false;
   const e=Math.abs(O.l)-O.F.hw;if(O.open&&z<=O.z-16)return false;
   return Math.abs(e)<r||(e<0&&z<O.z-7);
 }
 // (on an overpass's ramp there's nothing underneath: the ground there is its road; under the open deck it is the street)
-const physGround=(x,y)=>{const O=overAt(x,y);return O&&!O.open&&O.rise>0?O.z:terrainHeight(x,y)+rampHeight(x,y);};
+const physGround=(x,y)=>{const T=tunnelAt(x,y);if(T&&!T.lid)return T.z;const O=overAt(x,y);return O&&!O.open&&O.rise>0?O.z:terrainHeight(x,y)+rampHeight(x,y);};
 const groundZ=(x,y)=>physGround(x,y)+surfaceOffset(x,y);
 // Rooftops count as ground for a car that is already up there (or arriving from above).
 const BGRID=200;
@@ -2638,6 +2707,7 @@ function roofAt(x,y){const a=bgrid.get(hkey(Math.floor(x/BGRID),Math.floor(y/BGR
 function playerGround(x,y,z){
   const T=stationSurface(x,y,z);if(T)return{g:T.g,surf:0,roof:null,ceil:T.ceil,conv:T.conv,station:T};
   if(z!==undefined){const D=istDeckZ(x,y);if(D!==null&&z>D-16)return{g:D,surf:0,roof:null};}   // on an interstate bridge (under it, the road below)
+  { const T=tunnelAt(x,y);if(T&&inTunnel(T,z))return{g:T.z,surf:2.26+.68*clamp(1-Math.abs(T.l)/T.F.half,0,1),roof:null,tunnel:true,...(T.lid?{ceil:T.z+TUN.clear}:{})}; }   // (v25.2)
   { const O=overAt(x,y);if(O&&O.rise>0){if(!O.open||z===undefined||z>O.z-16)return{g:O.z,surf:2.26+.68*clamp(1-Math.abs(O.l)/O.F.half,0,1),roof:null,over:true};
     return{g:physGround(x,y),surf:surfaceOffset(x,y),roof:null,ceil:O.z-OVER.slab}; } }   // (v25.1) on an overpass, or in the street under it
   const b=roofAt(x,y);
@@ -3590,6 +3660,7 @@ function* genSettlement(u){
   pruneDisconnected();
   yield 'prune';
   placeOvers(S);
+  placeTunnels(S);
   yield 'overs';
   buildBuildingGrid();
   yield 'bgrid1';
@@ -3598,6 +3669,7 @@ function* genSettlement(u){
   yield* addOrganicDistricts();
   yield 'organic-end';
   placeLamps();
+  greenLids();
   yield 'lamps';
   if(RENDER)yield* buildRoadPieces();
   yield 'pieces-end';
@@ -3919,7 +3991,7 @@ function commitUnit(u){
   for(const S of C.SIGNALS)S.roads=S.roads.map(i=>map[i]);
   for(const m of C.MECHANICS)m.ri=map[m.ri];
   for(const R of C.RACES)R.ri=map[R.ri];
-  u.cells={road:[],b:[],p:[],a:[],r:[],l:[],f:[],o:[]};
+  u.cells={road:[],b:[],p:[],a:[],r:[],l:[],f:[],o:[],t:[]};
   for(const[k,l]of C.roadHash){let d=null;for(const smp of l){if(map[smp.ri]<0)continue;smp.ri=map[smp.ri];smp._u=u;if(!d){d=roadHash.get(k);if(!d)roadHash.set(k,d=[]);u.cells.road.push(k);}d.push(smp);}}
   linkUnit(u);
   tag(C.buildings,u,buildings);for(const b of C.buildings)gridBuilding(bgrid,b);
@@ -3927,7 +3999,7 @@ function commitUnit(u){
   tag(C.trees,u,trees);tag(C.lamps,u,lamps);tag(C.roadPieces,u,roadPieces);tag(C.LOTS,u,LOTS);tag(C.LANES,u,LANES);
   tag(C.RAMPS,u,RAMPS);tag(C.MECHANICS,u,MECHANICS);tag(C.RACES,u,RACES);tag(C.SIGNALS,u,SIGNALS);tag(C.PROPS,u,PROPS);
   for(const p of C.PROPS)propById.set(p.id,p);for(const r of C.RAMPS)rampById.set(r.id,r);for(const R of C.RACES)raceById.set(R.id,R);for(const S of C.SIGNALS)signalById.set(S.id,S);
-  mergeGrid(C.PGRID,PGRID,u,u.cells.p);mergeGrid(C.AGRID,AGRID,u,u.cells.a);mergeGrid(C.RGRID,RGRID,u,u.cells.r);mergeGrid(C.OGRID,OGRID,u,u.cells.o);mergeGrid(C.LGRID,LGRID,u,u.cells.l);gridFences(u,C.LOTS);
+  mergeGrid(C.PGRID,PGRID,u,u.cells.p);mergeGrid(C.AGRID,AGRID,u,u.cells.a);mergeGrid(C.RGRID,RGRID,u,u.cells.r);mergeGrid(C.OGRID,OGRID,u,u.cells.o);mergeGrid(C.TGRID,TGRID,u,u.cells.t);mergeGrid(C.LGRID,LGRID,u,u.cells.l);gridFences(u,C.LOTS);
   u.parked=C.PARKED;u.lanes=C.LANES;u.trees=C.trees;u.lamps=C.lamps;u.lots=C.LOTS;u.buildings=C.buildings;u.props=C.PROPS;u.pieces=C.roadPieces;u.ramps=C.RAMPS;u.races=C.RACES;u.mechanics=C.MECHANICS;
   if(u.S)LAYOUTS.set(u.key,u.layout);
   surfDirty(u);roadGraph=null;u.ctx=null;u.gen=null;
@@ -3968,7 +4040,7 @@ function unloadUnits(us){
   for(const a of[buildings,trees,lamps,roadPieces,LOTS,RAMPS,MECHANICS,RACES,SIGNALS,PROPS,LANES])filterInPlace(a,mine);
   const clean=(G,keys)=>{for(const k of new Set(keys)){const l=G.get(k);if(!l)continue;filterInPlace(l,mine);if(!l.length)G.delete(k);}};
   for(const u of us){
-    clean(roadHash,u.cells.road);clean(bgrid,u.cells.b);clean(PGRID,u.cells.p);clean(AGRID,u.cells.a);clean(RGRID,u.cells.r);clean(OGRID,u.cells.o);clean(LGRID,u.cells.l);clean(FGRID,u.cells.f);for(const L of u.lots||[])if(L.uid)fenceByKey.delete(L.uid);
+    clean(roadHash,u.cells.road);clean(bgrid,u.cells.b);clean(PGRID,u.cells.p);clean(AGRID,u.cells.a);clean(RGRID,u.cells.r);clean(OGRID,u.cells.o);clean(TGRID,u.cells.t);clean(LGRID,u.cells.l);clean(FGRID,u.cells.f);for(const L of u.lots||[])if(L.uid)fenceByKey.delete(L.uid);
     for(const p of u.props)propById.delete(p.id);for(const r of u.ramps)rampById.delete(r.id);for(const R of u.races)raceById.delete(R.id);
   }
   for(const[id,S]of signalById)if(dead.has(S._u))signalById.delete(id);
@@ -4316,7 +4388,7 @@ export function layouts(){return LAYOUTS;}
 export {
   railPrefetch as __railPrefetch,rgbaColor,shade,buildings,trees,lamps,roadPaths,roadPieces,RUNWAYS,RACES,
   randomSeedName,terrainHeight,districtFor,sampleRoad,halfAt,rectClearOfRoads,onOtherRoad,nearestRoadSample,
-  AIR,WINGS,AIR_SPEC,ALT_MAX,highwaysNear,hitBuilding,surfaceOffset,surfZ,MECHANICS,RAMPS,rampHeight,rampAt,physGround,groundZ,overAt,overBlocked,onRamp,BGRID,bgrid,roofAt,playerGround,
+  AIR,WINGS,AIR_SPEC,ALT_MAX,highwaysNear,hitBuilding,surfaceOffset,surfZ,MECHANICS,RAMPS,rampHeight,rampAt,physGround,groundZ,tunnelAt,overAt,overBlocked,onRamp,BGRID,bgrid,roofAt,playerGround,
   deckUV,deckXY,deckLevels,deckSurface,deckBlocked,solidAt,DECK_FH,DECK_T,DECK_WALL,DECK_CORE,DECK_SLAB,DECK_STEP,
   districtAt,townAt,regionName,TYPES,PAINT,addVehicle,bodyNumber,vehCircles,findRoute,PROPS,propsNear,areaKind,LOTS,
   SIGNALS,signalState,routePoints,settlement,highway,settlementsNear,moistureAt,roadSpotNear,layoutAt,areasAt,LANES,onLane

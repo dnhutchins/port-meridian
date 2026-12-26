@@ -1,6 +1,6 @@
 # The city, next level: joins, layers, buildings
 
-Status: **agreed 2026-12-25. v25.0 is being built.**
+Status: **agreed 2026-12-25. v25.0, v25.1 and v25.2 are built.**
 
 ## What the owner asked for
 
@@ -104,3 +104,24 @@ Status: **agreed 2026-12-25. v25.0 is being built.**
 - **People** walking along the upper road's pavement cross the street below without a crossing, as they do at a side street.
 - **No lamps on the ramps or the deck:** those in the street would have stuck up through it.
 - **Not done:** things underneath besides the street (a market, storage), and slip roads between the two levels; the expressway (v25.3) brings those.
+
+## v25.2, Tunnels: how it is to be built
+
+**One change from the design above:** nothing is dug out of the ground's heights, for the reason given under v25.1. A tunnel is an overpass upside down: the road has a level of its own *below* the ground, and the drawn ground has a hole where the ramps are open.
+
+- **The shape:** a main road goes down an open ramp between walls, 64 m long, through a portal, under one to three streets, and up again. 70 to 300 m of it is covered, about 4.8 m clear.
+- **Above it** the streets it used to cross run straight on, and between the pavements there is a strip of green with trees instead of a carriageway. The pavements and every door stay.
+- **Which roads:** avenues and boulevards, straight and nearly level, where nothing joins on the ramps and other streets only cross the covered part. 9 to 20 such places in the cities measured; two or three are used, one of them downtown where there is room. Never on a road's overpass.
+- **Who must know the level:** the same list as v25.1. On a ramp the road is the only level; over the covered part, the height you are at says which.
+- **Inside:** tiled walls, lamps along both sides that burn by day too, and the engine's echo.
+- **Checked by:** driving through and walking over in several cities, the walls, traffic on both levels, and pictures by day and night.
+
+### As built: v25.2
+
+- **Three in each of three cities counted, one in each of two others,** 70 to 300 m of it covered and about 6 m down. The ramps are 64 m, not 75: the streets are too close together for longer ones, and the slope stays under 12.5%, as on the overpasses.
+- **None is downtown** in those five cities. The blocks there are too short for two ramps and a crossing between them.
+- **Streets stay, and about 95% of buildings:** only the trees and what is placed after them differ.
+- **The lamps** burn by day too, and at 30% while the city's power is out.
+- **Police** come down the ramps after you, and one on the street above can't see you through the lid; nor can the helicopter.
+- **Shadows and headlight pools** are laid on the level the car is on. On overpass decks they used to fall on the street below.
+- **Not done:** marking them on the maps, real tiles on the walls (they are painted concrete), junctions or slip roads below ground, and tunnels through hills. Highways do cut through hills, but only for 5 to 80 m at a time.

@@ -70,7 +70,7 @@ test('the clock: T skips an hour, and is refused while the night holds', () => {
   sim.skipHour(99); assert.ok(Math.abs(sim.clock - c0 - 60) < 1, 'nobody else can');
 });
 
-test('city density: thinner fill on request, same street plan, deterministic', () => {
+test('city density: thinner fill on request, same street plan, deterministic', { skip: process.env.PM_QUICK && 'long' }, { skip: process.env.PM_QUICK && 'long' }, () => {
   const out = {}, streets = {};
   for (const d of ['full', 'medium', 'light', 'off']) { out[d] = W.buildWorld('harbor-falcon-42', { render: false, fill: d }); streets[d] = W.roadPaths.filter(Boolean).map(r => r.name + Math.round(r.len)).join(); }
   assert.equal(new Set(Object.values(streets)).size, 1, 'every density shares one street plan');

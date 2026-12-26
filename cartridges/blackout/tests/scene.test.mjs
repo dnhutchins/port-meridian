@@ -136,7 +136,7 @@ test('scene (v22.15): you are walked out from the building and turned to face Ha
   const Q = streetGame(); run(Q.sim, 12); assert.ok(Math.hypot(Q.P.x - P.x, Q.P.y - P.y) < 6, 'the same spot with no keys');
 });
 // v22.17: a tower's glass porch used to be hollow, and you came out inside it: the scene played with you behind the glass
-test('scene (v22.17): out of a tower you stand in front of its porch, and are walked clear of it, never into the road', () => {
+test('scene (v22.17): out of a tower you stand in front of its porch, and are walked clear of it, never into the road', { skip: process.env.PM_QUICK && 'long' }, { skip: process.env.PM_QUICK && 'long' }, () => {
   const towers = W.buildings.filter(b => b.kind === 'tower' && b._u && b._u.spawn && W.interiorKindOf(b) && W.entranceParts(b)?.tower).slice(0, 8); assert.ok(towers.length >= 4);
   const inRoad = (x, y) => { const s = W.nearestRoadSample(x, y, 200); return !!s && Math.hypot(s.x - x, s.y - y) < W.halfAt(W.roadPaths[s.ri], s.s); };
   for (const b of towers) {

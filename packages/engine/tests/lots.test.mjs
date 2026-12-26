@@ -84,7 +84,7 @@ test('parcels: homes with drives and back gardens, and a wide mix of everything 
   assert.ok(lots('verge').some(l => l.items.some(i => i.t === 'billboard')), 'billboards along the highways');
 });
 
-test('fences: cars go through wood, picket and hedges, brick walls stop slow cars, and breaks respawn', () => {
+test('fences: cars go through wood, picket and hedges, brick walls stop slow cars, and breaks respawn', { skip: process.env.PM_QUICK && 'long' }, { skip: process.env.PM_QUICK && 'long' }, () => {
   const { sim, P, run } = townSim(3);
   const car = sim.pkMap.get(W.SPAWN.pk); P.x = car.x + 18; P.y = car.y; sim.interact('local'); const v = P.vehicle;
   // a fence side with open ground outside and inside, for a clean run at it

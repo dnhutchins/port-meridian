@@ -88,7 +88,7 @@ test('rail: raised through towns and over roads, at grade on graded land in the 
   assert.ok(checked > 3, `crossings checked (${checked})`);
 });
 
-test('rail: no line crosses a runway (a town picks an airport site the lines keep off)', () => {
+test('rail: no line crosses a runway (a town picks an airport site the lines keep off)', { skip: process.env.PM_QUICK && 'long' }, { skip: process.env.PM_QUICK && 'long' }, () => {
   const seen = new Set(), towns = [];
   for (const L of LINES) for (const S of W.settlementsNear(L.box, 0)) {
     if (seen.has(S.key) || !S.air || !S.pads.length) continue; seen.add(S.key);

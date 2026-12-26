@@ -26,7 +26,7 @@ export function engineFrequency(type, speedRatio, throttle) {
 }
 
 export function createSfx() {
-  let ctx = null, master = null, bus = null, noiseBuf = null;
+  let ctx = null, master = null, bus = null, echo = null, noiseBuf = null;
   let own = null, squeal = null, rain = null, wind = null, rotor = null, warp = null;
   const voices = [];
 
@@ -52,6 +52,13 @@ export function createSfx() {
     try { ctx = new AC(); } catch { return false; }
     master = ctx.createGain(); master.gain.value = .9; master.connect(ctx.destination);
     bus = ctx.createGain(); bus.connect(master);
+    // (v25.2) a tunnel's echo: everything but the radio, twice over, dying away, duller each time; shut until you are in one
+    echo = ctx.createGain(); echo.gain.value = 0; bus.connect(echo);
+    for (const [time, back] of [[.071, .5], [.113, .42]]) {
+      const d = ctx.createDelay(.5), f = ctx.createBiquadFilter(), g = ctx.createGain();
+      d.delayTime.value = time; f.type = 'lowpass'; f.frequency.value = 1500; g.gain.value = back;
+      echo.connect(d); d.connect(f); f.connect(g); g.connect(d); f.connect(master);
+    }
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     own = voice(bus);
@@ -160,6 +167,7 @@ export function createSfx() {
     smash(vol = 1) { if (!ctx) return; noise(.5, .22 * vol, 9000); for (let i = 0; i < 6; i++) tone(2400 + Math.random() * 3600, .08 + Math.random() * .2, 'sine', .025 * vol, i * .035); },
     knock(vol = 1, pitch = 1, panV = 0) { if (!ctx) return; tone(170 * pitch, .12, 'triangle', .08 * vol, 0, panV); noise(.09, .08 * vol, 1400 * pitch); },
     spray(vol = 1) { if (!ctx) return; noise(1.6, .05 * vol, 5200); },
+    echo(amount) { if (ctx) echo.gain.setTargetAtTime(Math.max(0, Math.min(1, amount)) * .55, ctx.currentTime, .12); },
     // weather: rain hiss (0..1; muffled = inside a vehicle), wind (0..1), thunder (distance 0 near .. 1 far)
     weather(rainAmt, windAmt, muffled) {
       if (!ctx) return; const t = ctx.currentTime;

@@ -258,7 +258,7 @@ function drawGpsRibbon(c) {
   for (let k = gps.k0 || 0; k < P.length - 1 && run < 15000; k++) {
     const a = P[k], b = P[k + 1], L = Math.hypot(b.x - a.x, b.y - a.y); if (L < 1) continue; run += L;
     if (Math.hypot(a.x - c.x, a.y - c.y) > 2600) continue;
-    const nx = -(b.y - a.y) / L * 4.5, ny = (b.x - a.x) / L * 4.5, R = roadPaths[a.ri], z = (x, y) => { const t = terrainHeight(x, y); if (R && R.ist) { const d = W.istDeckZ(x, y, R.dir); if (d !== null && d > t) return d + 3.8; } if (R && R.overs) { const O = W.overAt(x, y); if (O && R.overs.includes(O.F)) return O.z + 3.8; } return t + 3.8; };
+    const nx = -(b.y - a.y) / L * 4.5, ny = (b.x - a.x) / L * 4.5, R = roadPaths[a.ri], z = (x, y) => { const t = terrainHeight(x, y); if (R && R.ist) { const d = W.istDeckZ(x, y, R.dir); if (d !== null && d > t) return d + 3.8; } if (R && R.tunnels) { const U = W.tunnelAt(x, y); if (U && R.tunnels.includes(U.F)) return U.z + 3.8; } if (R && R.overs) { const O = W.overAt(x, y); if (O && R.overs.includes(O.F)) return O.z + 3.8; } return t + 3.8; };
     for (let u = 0; u < L; u += 20) { if ((dash++ % 3) === 2) continue; const t0 = u / L, t1 = Math.min(1, (u + 20) / L), x0 = a.x + (b.x - a.x) * t0, y0 = a.y + (b.y - a.y) * t0, x1 = a.x + (b.x - a.x) * t1, y1 = a.y + (b.y - a.y) * t1;
       worldPolyT([{ x: x0 + nx, y: y0 + ny, z: z(x0, y0) }, { x: x1 + nx, y: y1 + ny, z: z(x1, y1) }, { x: x1 - nx, y: y1 - ny, z: z(x1, y1) }, { x: x0 - nx, y: y0 - ny, z: z(x0, y0) }], GPS_COL, mul, null, 6); }
   }

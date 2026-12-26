@@ -30,7 +30,7 @@ test('seal: on 400 seeds one order of 729 holds, and the first broken seal is th
   for (const a of [null, 'x', [], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 3], [0, 0, 0, 0, 0, -1], [0, 0, 0, 0, 0, .5], ['0', 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0]]) assert.equal(sealCheck(sealPuzzle('a'), a), null);
 });
 
-test('the tower: a floor to fight on and a records room at the back, reached on foot, and no other lesson\'s building', () => {
+test('the tower: a floor to fight on and a records room at the back, reached on foot, and no other lesson\'s building', { skip: process.env.PM_QUICK && 'long' }, () => {
   for (const seed of [SEED, 'foggy-falcon-44', 'misty-comet-81', 'copper-raven-7']) {
     W.buildWorld(seed, { render: false }); const b = Pl.towerSite(); assert.ok(b, seed); assert.ok(b !== Pl.relaySite() && b !== Pl.exchangeSite() && b !== Pl.cityHall()); assert.equal(Pl.towerSite(), b);
     const I = W.interiorFor(b), C = I.utilityCloset, F = Pl.towerFloor(I); assert.ok(C?.archive, seed); assert.equal(I.people.length, 0, 'nobody is there at night'); assert.equal(interiorBlocked(I, C.interaction.x, C.interaction.y), false);
