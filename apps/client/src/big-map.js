@@ -47,7 +47,7 @@ function renderMapTile(tx, ty) {
     g.fillStyle = LOT_MAP[L.k]; g.fillRect(L.x, L.y, L.w, L.h);
     if (L.mouth && L.mouth.quad) { g.beginPath(); L.mouth.quad.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.fill(); }   // (v25.0) its way in
   }
-  for (const b of buildings) if (hit(b.x, b.y, b.w, b.h)) { g.fillStyle = b.deck ? '#5b6266' : b.mall ? 'rgba(60,52,44,.85)' : b.barn ? 'rgba(110,52,40,.85)' : 'rgba(30,43,47,.72)'; g.fillRect(b.x, b.y, b.w, b.h); }
+  for (const b of buildings) if (hit(b.x, b.y, b.w, b.h)) { g.fillStyle = b.deck ? '#5b6266' : b.mall ? 'rgba(60,52,44,.85)' : b.barn ? 'rgba(110,52,40,.85)' : 'rgba(30,43,47,.72)'; for (const w of W.wingsOf(b)) g.fillRect(w.x, w.y, w.w, w.h); }
   for (const m of MECHANICS) if (hit(m.cx - 60, m.cy - 60, 120, 120)) { g.fillStyle = '#2f9e62'; g.fillRect(m.cx - 55, m.cy - 55, 110, 110); g.fillStyle = '#fff'; g.fillRect(m.cx - 36, m.cy - 10, 72, 20); g.fillRect(m.cx - 10, m.cy - 36, 20, 72); }
   return { x: x0, y: y0, cv, used: game.frameNo };
 }
@@ -184,7 +184,7 @@ function drawBigMap() {
   }
   for (const L of W.railLinesNear(box, 0, true)) { g.strokeStyle = 'rgba(10,14,18,.85)'; g.lineWidth = wide(60, 3.5); bmStroke(g, L.pts, 5); g.strokeStyle = L.col; g.lineWidth = wide(30, 2); bmStroke(g, L.pts, 5); }
   // close in: every building, crisp
-  if (s >= .3) for (const b of buildings) { if (b.x > box.x + box.w || b.x + b.w < box.x || b.y > box.y + box.h || b.y + b.h < box.y || b.turbine) continue; g.fillStyle = b.deck ? '#5b6266' : b.barn ? '#6e3428' : '#26353a'; g.fillRect(b.x, b.y, b.w, b.h); }
+  if (s >= .3) for (const b of buildings) { if (b.x > box.x + box.w || b.x + b.w < box.x || b.y > box.y + box.h || b.y + b.h < box.y || b.turbine) continue; g.fillStyle = b.deck ? '#5b6266' : b.barn ? '#6e3428' : '#26353a'; for (const w of W.wingsOf(b)) g.fillRect(w.x, w.y, w.w, w.h); }
   // the route
   if (gps && gps.pts) { g.strokeStyle = 'rgba(8,20,30,.9)'; g.lineWidth = wide(60, 7); bmStroke(g, gps.pts); g.strokeStyle = '#46d2ff'; g.lineWidth = wide(34, 4); bmStroke(g, gps.pts); }
   else if (gps) { const o = viewVeh() || game.me; g.setLineDash([12 * px, 9 * px]); g.strokeStyle = '#46d2ff'; g.lineWidth = 3 * px; g.beginPath(); g.moveTo(o.x, o.y); g.lineTo(gps.x, gps.y); g.stroke(); g.setLineDash([]); }

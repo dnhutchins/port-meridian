@@ -598,8 +598,7 @@ export function createSim(opts = {}) {
     v.vx = Math.cos(v.a) * v.speed; v.vy = Math.sin(v.a) * v.speed;
     v.pitch += ((heli ? -.1 : -.22) - (v.pitch || 0)) * (1 - Math.exp(-dt * 1.5));
     v.roll += ((heli ? .15 : .35 * Math.sin(elapsed * .4 + v.id)) - (v.roll || 0)) * (1 - Math.exp(-dt * 1.2));
-    const nx = v.x + v.vx * dt, ny = v.y + v.vy * dt, b = W.hitBuilding(nx, ny, W.AIR_SPEC[v.type].r, 25);
-    let hit = !!b && W.groundZ(nx, ny) + v.alt < b.top - 2;
+    const nx = v.x + v.vx * dt, ny = v.y + v.vy * dt, hit = !!W.wallAt(nx, ny, Math.max(W.AIR_SPEC[v.type].r, 25) * .78, W.groundZ(nx, ny) + v.alt);
     if (!hit) { v.x = clamp(nx, -LIM, LIM); v.y = clamp(ny, -LIM, LIM); }
     v.alt += g0 - W.groundZ(v.x, v.y) - q.sink * dt;
     const f = planeFloor(v.x, v.y);

@@ -165,7 +165,7 @@ function drawCombat(c, night) {
   }
   // a dark lid on every building the cut goes through, so it reads as a block from above
   if (!V.under && !V.room) { const cz = z0 + 30, cx = V.ox + n * CB_CELL / 2, cy = V.oy + n * CB_CELL / 2;
-    W.buildingsNear(cx, cy, n * CB_CELL, b => { if (b.top <= cz + 1 || b.hollow) return; if (b.x > V.ox + n * CB_CELL || b.x + b.w < V.ox || b.y > V.oy + n * CB_CELL || b.y + b.h < V.oy) return; fp([{ x: b.x, y: b.y, z: cz }, { x: b.x + b.w, y: b.y, z: cz }, { x: b.x + b.w, y: b.y + b.h, z: cz }, { x: b.x, y: b.y + b.h, z: cz }], '#0b0d10'); }); }
+    W.buildingsNear(cx, cy, n * CB_CELL, b => { if (b.top <= cz + 1 || b.hollow) return; if (b.x > V.ox + n * CB_CELL || b.x + b.w < V.ox || b.y > V.oy + n * CB_CELL || b.y + b.h < V.oy) return; for (const w of W.wingsOf(b)) if (w.top > cz + 1 && w.z0 < cz) fp([{ x: w.x, y: w.y, z: cz }, { x: w.x + w.w, y: w.y, z: cz }, { x: w.x + w.w, y: w.y + w.h, z: cz }, { x: w.x, y: w.y + w.h, z: cz }], '#0b0d10'); }); }
 }
 const CB_MOVE = 6, TOOL_PULSE_R = 3.2;
 const hash2 = (a, b) => { let h = Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };

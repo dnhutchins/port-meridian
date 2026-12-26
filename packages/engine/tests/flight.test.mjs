@@ -59,7 +59,7 @@ test('the plane banks into its turns: the wing on the inside of the turn drops',
 
 test('roofs are solid for the plane: land on one, taxi, take off again, or roll off the edge', () => {
   W.buildWorld('harbor-falcon-42', { render: false });
-  const b = W.buildings.filter(q => !q.fill && q.kind === 'block' && q.w > 250 && q.h > 180 && q.H < 300 && alone(q)).sort((p, q) => q.w * q.h - p.w * p.h)[0];
+  const b = W.buildings.filter(q => !q.fill && !q.wings && !q.deck && !q.model && /block|warehouse/.test(q.kind) && q.w > 250 && q.h > 180 && q.H < 300 && alone(q)).sort((p, q) => q.w * q.h - p.w * p.h)[0];
   assert.ok(b, 'a big flat roof to land on');
   const cx = b.x + b.w / 2, cy = b.y + b.h / 2, roofAlt = b.top + 1.3 - W.groundZ(cx, cy);
   const pl = W.addVehicle('plane', cx - b.w / 2 + 60, cy, 0), P = createPlayerState({ id: 1 }); P.vehicle = pl;
@@ -89,7 +89,7 @@ test('people on roofs: get out of the plane up there, walk about, step off the e
   const P = sim.addPlayer({ id: 'local', name: 'T' }); let q = 0;
   const run = (c, n) => { for (let i = 0; i < n; i++) { sim.queueCmds('local', [{ q: ++q, dt: 1 / 30, f: 0, s: 0, h: 0, ...c }]); sim.tick(1 / 30); } };
   run({}, 2);
-  const b = W.buildings.filter(o => !o.fill && !o.deck && o.kind === 'block' && o.w > 250 && o.h > 180 && o.H > 80 && o.H < 300 && alone(o)).sort((m, n) => n.w * n.h - m.w * m.h)[0];
+  const b = W.buildings.filter(o => !o.fill && !o.wings && !o.deck && !o.model && /block|warehouse/.test(o.kind) && o.w > 250 && o.h > 180 && o.H > 80 && o.H < 300 && alone(o)).sort((m, n) => n.w * n.h - m.w * m.h)[0];
   const pl = W.vehicles.find(v => v.type === 'plane'), cx = b.x + b.w / 2, cy = b.y + b.h / 2;
   Object.assign(pl, { x: cx, y: cy, a: 0, alt: b.top + 1.3 - W.groundZ(cx, cy), speed: 0, vx: 0, vy: 0 });
   P.vehicle = null; P.x = cx; P.y = cy; P.z = b.top + 1.3; sim.interact('local');

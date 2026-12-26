@@ -41,3 +41,9 @@ Read before changing `packages/engine/src/world.js`, `interiors.js`, `physics.js
   - `r.twin` is the other carriageway. A piece's `raised.beside` says whether it is alongside and level there (one barrier between them), which on the link changes along the way.
   - Decks can lie over decks: never take the first of `raisedHits`; pick by height or by road.
   - A place on the ring is tried for its bends and climbs first (`J.R`, `J.lead`), once; only then is a route searched for. Without that, planning took up to 40 s.
+- **A building may have wings** (v25.6, generator 51, `shapes.js`): `b.wings`, boxes inside its plot, given by `shapeBuildings` when the unit is finished (`finalize`). `b.x, b.y, b.w, b.h` and `b.top` are still the box round them all.
+  - **Don't use `b.top` for the roof under a point, or the rectangle for a wall.** Ask `roofTop(x,y)`, `wingOver(b,x,y)`, `solidAt`, `hitBuilding` or, for aircraft, `wallAt(x,y,r,z)`. To go through the boxes: `wingsOf(b)`, which works for a plain building too.
+  - A wing with `over` spans the passage to a courtyard: open below its `z0`. `cut` is how much its corners are cut off (`wingDist` knows).
+  - `b.door` is set when the front door stands back from the plot's edge. Always take a door's place from `entranceOf` or `doorsOf`.
+  - While a town is being built nothing has wings yet, so placing goes by whole plots; a courtyard stays empty.
+  - `PM_SEED=g7 node --test packages/engine/tests/shapes.test.mjs` runs its tests in another city.

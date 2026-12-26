@@ -223,7 +223,7 @@ void main(){
   vec2 C=iBox.xy+0.5*iBox.zw+uOff.xy;
   float dc=length(C), px=iFx.x*uProj.x/max(dc,1e-3), a=uFarA.x;
   int fl=int(iFlag.y*255.0+0.5), face=int(aShp.w+0.5);
-  bool tiny=px<6.0, hide=dc>uFarB.x+iFx.y || px<FAR_PX || (tiny && (fl&2)!=0);
+  bool tiny=px<6.0, hide=dc>uFarB.x+iFx.y || px<FAR_PX;
   if(uFarA.w>0.5){ if((fl&1)!=0 && dc<uFarB.y+iFx.y) hide=true; a=max(a,uFarA.z*(1.0-smoothstep(uFarB.y-900.0,uFarB.y-100.0,dc))); }
   float b=uFarA.x+uFarA.y*smoothstep(FAR_PX,FAR_PX*1.4,px);
   float A=floor(clamp(a,0.0,1.0)*255.0+0.5), B=floor(clamp(b,0.0,1.0)*255.0+0.5);

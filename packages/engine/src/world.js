@@ -11,6 +11,7 @@
 // Units stream in around players and are forgotten again when nobody is near.
 import { CITY_LAYOUT_SCALE, hashSeed, normalizeCitySeed } from './index.js';
 import { PARCELS, site, siteRect, frontFrom, farmExtras } from './parcels.js';
+import { planShape, wingDist, PASSAGE } from './shapes.js';
 import { genInterior, INTERIOR_KINDS, atExit, atTill, exitAt, exitOut } from './interiors.js';
 
 export const WORLD_LIMIT = 3e8;                       // ±30,000 km in each direction (v22.4; it was 300 km)
@@ -2460,16 +2461,50 @@ function hitBuilding(x,y,halfL=12,halfW=10){
   if(bgrid.size){
     const g0=Math.floor((x-r-5)/BGRID),g1=Math.floor((x+r+5)/BGRID),h0=Math.floor((y-r-5)/BGRID),h1=Math.floor((y+r+5)/BGRID);
     for(let gx=g0;gx<=g1;gx++)for(let gy=h0;gy<=h1;gy++){const a=bgrid.get(hkey(gx,gy));if(!a)continue;
-      for(const b of a){if(x<b.x-r-5||x>b.x+b.w+r+5||y<b.y-r-5||y>b.y+b.h+r+5)continue;const cx=clamp(x,b.x,b.x+b.w),cy=clamp(y,b.y,b.y+b.h);if(Math.hypot(x-cx,y-cy)<r)return b;}}
+      for(const b of a){if(x<b.x-r-5||x>b.x+b.w+r+5||y<b.y-r-5||y>b.y+b.h+r+5)continue;if(nearWalls(b,x,y,r))return b;}}
     return null;
   }
   if(!GEN())return null;
   for(const b of buildings){
     if(x<b.x-r-5||x>b.x+b.w+r+5||y<b.y-r-5||y>b.y+b.h+r+5)continue;
-    const cx=clamp(x,b.x,b.x+b.w),cy=clamp(y,b.y,b.y+b.h);
-    if(Math.hypot(x-cx,y-cy)<r)return b;
+    if(nearWalls(b,x,y,r))return b;
   }
   return null;
+}
+// ---- a building's wings (v25.6, shapes.js) --------------------------------------------------------
+// b.wings, given when its unit is finished: the boxes it is made of. A building without them fills its plot.
+const PLOT=b=>[{x:b.x,y:b.y,w:b.w,h:b.h,z0:b.base,top:b.top}];
+export const wingsOf=b=>b.wings||PLOT(b);
+// is (x,y) within r of a wall or inside, at any height (a passage through counts as open)
+function nearWalls(b,x,y,r){
+  if(b.wings){for(const w of b.wings)if(!w.over&&wingDist(w,x,y)<r)return true;return false;}
+  return Math.hypot(x-clamp(x,b.x,b.x+b.w),y-clamp(y,b.y,b.y+b.h))<r;
+}
+// the highest wing of b over (x,y), or null (its courtyard, a corner it leaves open)
+function wingOver(b,x,y,r=0){let best=null;if(b.wings){for(const w of b.wings)if(wingDist(w,x,y)<=r&&(!best||w.top>best.top))best=w;}else if(x>=b.x-r&&x<=b.x+b.w+r&&y>=b.y-r&&y<=b.y+b.h+r)best=b;return best;}
+// the height of the roof at (x,y), or -Infinity where there is none
+function roofTop(x,y){const b=roofAt(x,y);return b?wingOver(b,x,y).top:-Infinity;}
+// a wall in the way of an aircraft of radius r at height z (above its roof there is none)
+function wallAt(x,y,r,z){let hit=null;buildingsNear(x,y,r+5,b=>{if(hit||z>=b.top-2)return;if(b.wings){for(const w of b.wings)if(z<w.top-2&&wingDist(w,x,y)<r){hit=b;return;}}else if(nearWalls(b,x,y,r))hit=b;});return hit;}
+// Every building of a finished unit gets its wings, and those that open against a wall a door elsewhere. Nothing else
+// in the unit depends on them: a building keeps its plot.
+function* shapeBuildings(){
+  for(const b of buildings){if(sliceDue())yield 'shapes';
+    if(b.model||b.deck||b.part||b.hall||b.mall||b.bank||b.store||b.gasShop||b.school||b.mech||b.kind==='garage'||b.hollow||b.front===undefined||b.kind!=='tower'&&inRect(b.x+b.w/2,b.y+b.h/2,airport,0))continue;
+    const cx=b.x+b.w/2,cy=b.y+b.h/2,d=districtFor(cx,cy),pitched=isPitched(b,d),keep=shopSides(b,pitched,d)||[false,false,false,false],seed=Math.floor(hash3(Math.round(cx),Math.round(cy),SEED_NUM)*2147483647);
+    const open=si=>{const[nx,ny]=SIDE_N[si],x=cx+nx*(b.w/2+24),y=cy+ny*(b.h/2+24);return !buildingsAt(x,y,20,b);};
+    const S=planShape(b,{si:b.front,keep,pitched,use:interiorKindOf(b),floor:b.kind==='tower'?38:29,docks:b.docks,open},k=>hash3(seed,k,83));
+    if(S){b.shape=S.kind;b.wings=S.wings;if(S.door)b.door=S.door;}
+  }
+  for(const b of buildings){if((b.model==='shed'||b.model==='church')&&b.front!==undefined)turnDoor(b);b._entP=b._doors=undefined;}   // (worked out before the shapes were)
+}
+const buildingsAt=(x,y,r,not)=>{let hit=false;buildingsNear(x,y,r,q=>{if(q!==not&&x+r>q.x&&x-r<q.x+q.w&&y+r>q.y&&y-r<q.y+q.h)hit=true;});return hit;};
+// a garden shed whose door is up against something faces another way; a church's door is in the foot of its steeple
+function turnDoor(b){
+  const free=si=>{const[nx,ny]=SIDE_N[si],x=b.x+b.w/2+nx*(b.w/2+11),y=b.y+b.h/2+ny*(b.h/2+11);return !buildingsAt(x,y,5,b);};
+  if(b.model==='shed'){if(!free(b.front)){const s=[b.front^1,(b.front+2)%4,((b.front+2)%4)^1].find(free);if(s!==undefined)b.front=s;}return;}
+  const[nx,ny]=SIDE_N[b.front],x=b.x+b.w/2+nx*(b.w/2+11),y=b.y+b.h/2+ny*(b.h/2+11);
+  buildingsNear(x,y,10,q=>{if(q.model==='steeple'&&inRect(x,y,q))b.porch=b.front<2?q.h+1:q.w+1;});
 }
 // Areas that lift the walkable surface (parks, plazas, the airfield, car parks, garage pads)
 // live in a coarse grid so the surface query stays cheap in a world of any size.
@@ -3075,7 +3110,7 @@ export const isShop=b=>!!(b.store||b.gasShop||b.model==='diner');
 export function shopDoor(b,x,y){const s=b.front??0,cl=(v,a,l)=>Math.max(a+6,Math.min(a+l-6,v));
   return s===0?{x:cl(x,b.x,b.w),y:b.y-8}:s===1?{x:cl(x,b.x,b.w),y:b.y+b.h+8}:s===2?{x:b.x-8,y:cl(y,b.y,b.h)}:{x:b.x+b.w+8,y:cl(y,b.y,b.h)};}
 // the shop whose door is within reach of a point
-function roofAt(x,y){const a=bgrid.get(hkey(Math.floor(x/BGRID),Math.floor(y/BGRID)));if(a)for(const b of a)if(x>b.x&&x<b.x+b.w&&y>b.y&&y<b.y+b.h)return b;return null;}
+function roofAt(x,y){const a=bgrid.get(hkey(Math.floor(x/BGRID),Math.floor(y/BGRID)));if(a)for(const b of a)if(x>b.x&&x<b.x+b.w&&y>b.y&&y<b.y+b.h&&(!b.wings||wingOver(b,x,y)))return b;return null;}
 function playerGround(x,y,z){
   const T=stationSurface(x,y,z);if(T)return{g:T.g,surf:0,roof:null,ceil:T.ceil,conv:T.conv,station:T};
   if(z!==undefined){const D=istDeckZ(x,y);if(D!==null&&z>D-16)return{g:D,surf:0,roof:null};}   // on an interstate bridge (under it, the road below)
@@ -3086,7 +3121,8 @@ function playerGround(x,y,z){
     return{g:physGround(x,y),surf:surfaceOffset(x,y),roof:null,ceil:O.z-OVER.slab}; } }   // (v25.1) on an overpass, or in the street under it
   const b=roofAt(x,y);
   if(b&&b.deck){const S=deckSurface(b,x,y,z);return{g:S.g,surf:0,roof:S.g>b.base+1?b:null,ceil:S.ceil};}
-  if(b&&z>b.top-6)return{g:b.top+1.3,surf:0,roof:b};
+  if(b){const w=wingOver(b,x,y);if(z>w.top-6)return{g:w.top+1.3,surf:0,roof:b};
+    if(w.over&&z!==undefined&&z<w.z0)return{g:physGround(x,y),surf:surfaceOffset(x,y),roof:null,ceil:w.z0};}   // (v25.6) in the passage to a courtyard
   { const t=stepTop(x,y);if(t!==null){const g=physGround(x,y),sf=surfaceOffset(x,y);if(t>g+sf)return{g:t,surf:0,roof:null,step:true};return{g,surf:sf,roof:null};} }   // (v21.25) up an entrance's steps (above the sidewalk)
   return{g:physGround(x,y),surf:surfaceOffset(x,y),roof:null};
 }
@@ -3130,6 +3166,7 @@ function solidAt(x,y,hl,hw,z,margin=2,big=false,plain=false){
   for(let gx=a0;gx<=a1;gx++)for(let gy=c0;gy<=c1;gy++){const l=bgrid.get(hkey(gx,gy));if(!l)continue;
     for(const b of l){if(x<b.x-r-25||x>b.x+b.w+r+25||y<b.y-r-25||y>b.y+b.h+r+25)continue;
       if(entranceBlocked(b,x,y,r,z,margin))return b;   // (v21.25) a porch's glass, columns, posts
+      if(b.wings){for(const w of b.wings)if(z<w.top-margin&&(!w.over||z>w.z0-35)&&wingDist(w,x,y)<r)return b;continue;}
       const cx=clamp(x,b.x,b.x+b.w),cy=clamp(y,b.y,b.y+b.h);if(Math.hypot(x-cx,y-cy)>=r)continue;
       if(b.hollow||(plain&&b.deck))continue;   // (a station hall: its walls are the station's)
       if(b.deck?deckBlocked(b,x,y,z,r,big):z<b.top-margin)return b;}}
@@ -4079,7 +4116,7 @@ function* genSettlement(u){
   yield 'crossings';
   yield* buildPropsG();
   yield 'props';
-  finalize(u);
+  yield* finalize(u);
 }
 function* genHighway(u){
   const H=u.H;rand=rngFactory(seedOf(u.num,1));
@@ -4097,7 +4134,7 @@ function* genHighway(u){
   }
   yield* prepareRoadsG();
   if(RENDER)yield* buildRoadPieces();
-  finalize(u);
+  yield* finalize(u);
 }
 // An interstate stretch: both carriageways (one way each, the forward one on the right of the
 // line), its ramps, the first of the next stretches' carriageways either end (so they join up) and
@@ -4113,7 +4150,7 @@ function* genInterstate(u){
   if(H.exit)for(const run of clipRuns(H.exit.T.pts,{x:H.exit.x-1100,y:H.exit.y-1100,w:2200,h:2200},0))roadPaths.push({pts:run,width:H.exit.T.width,kind:H.exit.T.kind,foreign:true,name:H.exit.T.name});
   yield* prepareRoadsG();
   if(RENDER)yield* buildRoadPieces();
-  finalize(u);
+  yield* finalize(u);
 }
 // wind turbines standing in a chunk: a slim tower each (the rotor is drawn, not solid)
 function placeTurbines(B){
@@ -4145,7 +4182,7 @@ function* genChunk(u){
   indexRoads();
   const sets=settlementsNear(B,400),inTown=(x,y,pad)=>sets.some(S=>inRect(x,y,S.box,pad));
   railReserve(B);
-  if(sets.some(S=>inRect(B.x,B.y,S.box)&&inRect(B.x+B.w,B.y+B.h,S.box))){placeTurbines(B);buildBuildingGrid();placePoles(B);finalize(u);return;}   // wholly inside a town: the town owns it (but the turbines and the poles along a lane in its rural margin are ours)
+  if(sets.some(S=>inRect(B.x,B.y,S.box)&&inRect(B.x+B.w,B.y+B.h,S.box))){placeTurbines(B);buildBuildingGrid();placePoles(B);yield* finalize(u);return;}   // wholly inside a town: the town owns it (but the turbines and the poles along a lane in its rural margin are ours)
   const s=SEED_NUM|0,cx=B.x+B.w/2,cy=B.y+B.h/2,moist=moistureAt(cx,cy),farm=vnz(cx/15000,cy/15000,s^0x44)*(moist<.22?.3:moist<.42?.8:1);
   // land, not water: fields, farms, trees and ramps keep off lakes, playas and rivers
   const wet=(x,y,pad)=>!!waterAt(x,y,pad),wetR=(R,pad)=>wet(R.x+R.w/2,R.y+R.h/2,Math.max(R.w,R.h)/2+pad);
@@ -4265,11 +4302,12 @@ function* genChunk(u){
   railBuild(B,(x,y)=>!sets.some(S=>inRect(x,y,S.box,0)));
   const rng=rngFactory(seedOf(u.num,0x7a11ce)),used=new Set();for(const r of RAMPS)r.name=genName(rng,used,JUMP_WORDS);
   buildBuildingGrid();
-  finalize(u);
+  yield* finalize(u);
 }
 // lots with a hard surface a little above the ground (cars ride on it)
 const PAVED_LOTS=new Set(['parking','plaza','scrap','forecourt','court','storage','depot','containers','drive']);
-function finalize(u){
+function* finalize(u){
+  yield* shapeBuildings();
   for(const p of parks)addArea(p,1.6,'park');
   if(civic.w>0){addArea(civic,1.6,'civic');addArea({x:civic.x+60,y:civic.y+60,w:civic.w-120,h:civic.h-120},1.9,'civic');}
   if(airport.w>0){addArea(airport,1.6,'airport');for(const r of RUNWAYS)addArea(r,2.6,'runway');}
@@ -4278,7 +4316,7 @@ function finalize(u){
   for(const m of MECHANICS)addArea(m.pad,1.7,'mech');
   for(const r of RAMPS)addRampCell(r);
   let h=2166136261;const mix=v=>{h=Math.imul(h^(Math.round(v*4)|0),16777619);};
-  for(const b of buildings){mix(b.x);mix(b.y);mix(b.w);mix(b.h);mix(b.top);}
+  for(const b of buildings){mix(b.x);mix(b.y);mix(b.w);mix(b.h);mix(b.top);for(const w of b.wings||[]){mix(w.x);mix(w.y);mix(w.w);mix(w.top);}}
   for(const r of roadPaths)if(!r.foreign){mix(r.len);mix(r.width);}
   for(const l of LOTS){mix(l.x);mix(l.y);mix(l.w);}
   for(const r of RAMPS){mix(r.x);mix(r.y);}
@@ -4573,9 +4611,9 @@ export function shopSides(b,pitched,d){
 // an odd number of them (the facade's bays are 4.3 m, BAY1).
 export const ENT_BAY1=43;
 export function entranceOf(b){
-  const si=b.front??0,[nx,ny]=SIDE_N[si],along=si<2?b.w:b.h,nb=Math.max(1,Math.round(along/ENT_BAY1));
-  const shift=b.mall||b.bank||nb%2===0?0:(along/nb)*.5*(hash3(b.id,9,71)<.5?-1:1),ux=si<2?1:0,uy=si<2?0:1;
-  return{x:(si<2?b.x+b.w/2:(si===2?b.x:b.x+b.w))+ux*shift,y:(si<2?(si===0?b.y:b.y+b.h):b.y+b.h/2)+uy*shift,nx,ny,si,shift,along};
+  const si=b.front??0,[nx,ny]=SIDE_N[si],along=si<2?b.w:b.h,D=b.door,wall=D?D.width:along,nb=Math.max(1,Math.round(wall/ENT_BAY1)),o=D?D.in:0;   // (v25.6: in a forecourt or a house's recess, `wall` is the piece the door is in)
+  const shift=(D?D.along:0)+(b.mall||b.bank||nb%2===0||D&&nb===1?0:(wall/nb)*.5*(hash3(b.id,9,71)<.5?-1:1)),ux=si<2?1:0,uy=si<2?0:1;
+  return{x:(si<2?b.x+b.w/2:(si===2?b.x:b.x+b.w))+ux*shift-nx*o,y:(si<2?(si===0?b.y:b.y+b.h):b.y+b.h/2)+uy*shift-ny*o,nx,ny,si,shift,along};
 }
 // (v21.25) A building's entrance as it is drawn (drawEntrance and towerEntrance in game.js take their
 // numbers from here): the steps up to its door, which you walk up, and what stands out from the wall
@@ -4644,8 +4682,10 @@ export function interiorKindOf(b){
 // A shopfront wall as the client draws it (shopfront in game.js, which takes its units from here):
 // corner to corner less the near chamfer, walked round the building, so "along" runs the same way
 // on every side; split into units of 6.4-8.4 m (a terrace's own count), each with a door near one end.
+// (v25.6) how much of the plot's corner q (0 to 3, round from its x and y) a wing has cut off
+export const cutOf=(b,q)=>{if(b.wings)for(const w of b.wings)if(w.cut&&w.cut[q]&&w.z0<=b.base&&Math.abs(w.x-b.x+(q===1||q===2?w.w-b.w:0))<.01&&Math.abs(w.y-b.y+(q>1?w.h-b.h:0))<.01)return w.cut[q];return 0;};
 export function shopWall(b,si){
-  const{x,y,w,h}=b,k=Math.max(2,Math.min(5.5,Math.min(w,h)*.03)),S=[[x+k,y,x+w-k,y],[x+w-k,y+h,x+k,y+h],[x,y+h-k,x,y+k],[x+w,y+k,x+w,y+h-k]][si];
+  const{x,y,w,h}=b,k=Math.max(2,Math.min(5.5,Math.min(w,h)*.03)),K=[0,1,2,3].map(q=>cutOf(b,q)||k),S=[[x+K[0],y,x+w-K[1],y],[x+w-K[2],y+h,x+K[3],y+h],[x,y+h-K[3],x,y+K[0]],[x+w,y+K[1],x+w,y+h-K[2]]][si];
   const wl=Math.hypot(S[2]-S[0],S[3]-S[1])||1;
   return{x0:S[0],y0:S[1],ux:(S[2]-S[0])/wl,uy:(S[3]-S[1])/wl,nx:SIDE_N[si][0],ny:SIDE_N[si][1],wl};
 }
@@ -4662,7 +4702,7 @@ export const splitsIntoUnits=b=>!oneBusiness(b)&&!!(b.shop&&shopSides(b));
 // entranceOf, and on each shopfront wall every unit's door. A door: (x,y) on the wall, (nx,ny) out
 // of it, si its wall, i its unit (-1: the main door), id (its name within the building).
 // (v22.17) how far out from the wall the main door is: a tower's are in the front of its glass porch
-function porchOut(b){const e=entranceParts(b);return e&&e.tower?TOWER_PORCH.po:0;}
+function porchOut(b){if(b.porch)return b.porch;const e=entranceParts(b);return e&&e.tower?TOWER_PORCH.po:0;}
 export function doorsOf(b){
   if(b._doors)return b._doors;
   const S=interiorKindOf(b)?shopSides(b):null,out=[];
@@ -4765,7 +4805,7 @@ export function layouts(){return LAYOUTS;}
 export {
   railPrefetch as __railPrefetch,rgbaColor,shade,buildings,trees,lamps,roadPaths,roadPieces,RUNWAYS,RACES,
   randomSeedName,terrainHeight,districtFor,sampleRoad,halfAt,rectClearOfRoads,onOtherRoad,nearestRoadSample,
-  AIR,WINGS,AIR_SPEC,ALT_MAX,highwaysNear,hitBuilding,surfaceOffset,surfZ,MECHANICS,RAMPS,rampHeight,rampAt,physGround,groundZ,raisedAt,raisedHits,raisedOver,tunnelAt,overAt,overBlocked,onRamp,BGRID,bgrid,roofAt,playerGround,
+  AIR,WINGS,AIR_SPEC,ALT_MAX,highwaysNear,hitBuilding,wallAt,roofTop,wingOver,wingDist,surfaceOffset,surfZ,MECHANICS,RAMPS,rampHeight,rampAt,physGround,groundZ,raisedAt,raisedHits,raisedOver,tunnelAt,overAt,overBlocked,onRamp,BGRID,bgrid,roofAt,playerGround,
   deckUV,deckXY,deckLevels,deckSurface,deckBlocked,solidAt,DECK_FH,DECK_T,DECK_WALL,DECK_CORE,DECK_SLAB,DECK_STEP,
   districtAt,townAt,regionName,TYPES,PAINT,addVehicle,bodyNumber,vehCircles,findRoute,PROPS,propsNear,areaKind,LOTS,
   SIGNALS,signalState,routePoints,settlement,highway,settlementsNear,moistureAt,roadSpotNear,layoutAt,areasAt,LANES,onLane

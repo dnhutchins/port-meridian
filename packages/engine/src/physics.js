@@ -3,8 +3,8 @@
 // same code authoritatively. Input commands carry their own dt so a client can
 // replay unacknowledged commands after a correction and land in the same place.
 import {
-  TYPES, WORLD_LIMIT, clamp, angleWrap, hitBuilding, overBlocked, playerGround, groundZ, physGround,
-  surfaceOffset, vehCircles, rampAt, roofAt, solidAt, AIR, WINGS, AIR_SPEC, specOf, ALT_MAX, waterAt
+  TYPES, WORLD_LIMIT, clamp, angleWrap, overBlocked, playerGround, groundZ, physGround,
+  surfaceOffset, vehCircles, rampAt, roofTop, wallAt, solidAt, AIR, WINGS, AIR_SPEC, specOf, ALT_MAX, waterAt
 } from './world.js';
 
 export const STUNT_G = 185;          // gravity in world units/s² (arcade-floaty, ~1.9 g)
@@ -24,7 +24,7 @@ export function edgeTurn(v, dt) {
   const c = Math.cos(st), sn = Math.sin(st), vx = v.vx; v.a += st; v.vx = vx * c - v.vy * sn; v.vy = vx * sn + v.vy * c;
   return true;
 }
-export function planeFloor(x, y) { const b = roofAt(x, y); return b ? Math.max(0, b.top + 1.3 - groundZ(x, y)) : 0; }
+export function planeFloor(x, y) { const t = roofTop(x, y); return t > -Infinity ? Math.max(0, t + 1.3 - groundZ(x, y)) : 0; }
 export function planeHeight(v) { return (v.alt || 0) - planeFloor(v.x, v.y); }
 // Where someone on foot is standing (absolute height of their feet), and where a vehicle's floor is.
 export function footZ(P) { return P.z ?? groundZ(P.x, P.y); }
@@ -271,7 +271,7 @@ export function stepVehicle(v, cmd, dt, hooks) {
   }
   if (air) edgeTurn(v, dt);   // (v22.4)
   if (air) {
-    const nx = v.x + v.vx * dt, ny = v.y + v.vy * dt, b = hitBuilding(nx, ny, A.r + 2, 25), blocked = !!b && groundZ(nx, ny) + v.alt < b.top - 2;   // a wall only below the roofline
+    const nx = v.x + v.vx * dt, ny = v.y + v.vy * dt, blocked = !!wallAt(nx, ny, Math.max(A.r + 2, 25) * .78, groundZ(nx, ny) + v.alt);   // a wall only below the roofline
     if (blocked) {
       const impact = Math.hypot(v.vx, v.vy);
       v.speed *= -.16; v.vx *= .08; v.vy *= .08;
