@@ -33,6 +33,11 @@ function renderMapTile(tx, ty) {
   const roads = roadPaths.filter(r => { if (!r) return false; if (!r.bb) { const xs = r.pts.map(p => p.x), ys = r.pts.map(p => p.y); r.bb = { x: Math.min(...xs) - 70, y: Math.min(...ys) - 70 }; r.bb.w = Math.max(...xs) + 70 - r.bb.x; r.bb.h = Math.max(...ys) + 70 - r.bb.y; } return hit(r.bb.x, r.bb.y, r.bb.w, r.bb.h); });
   for (const r of roads) { g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.strokeStyle = r.kind === 'highway' || r.ist ? '#4a4f52' : '#3f474a'; g.lineWidth = r.width; g.stroke(); }
   for (const r of roads) { g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.strokeStyle = r.ist || r.ramp ? 'rgba(90,150,230,.75)' : r.kind === 'highway' ? 'rgba(240,200,110,.55)' : 'rgba(225,221,196,.35)'; g.lineWidth = r.ist ? 16 : r.kind === 'highway' ? 9 : 5; g.stroke(); }
+  // (v25.1) a road over another: its deck drawn again over the street below, with its two parapets
+  for (const r of roads) for (const F of r.overs || []) {
+    const P = F.pts.filter((q, i) => Math.abs(i * F.step + F.s0 - F.sc) < F.flat + 60), line = (l, w, col) => { g.beginPath(); P.forEach((q, i) => { const x = q.x - q.ty * l, y = q.y + q.tx * l; i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.lineWidth = w; g.strokeStyle = col; g.stroke(); };
+    g.lineCap = 'butt'; line(0, 2 * F.hw, '#3f474a'); line(-F.hw, 12, '#c9cbbf'); line(F.hw, 12, '#c9cbbf'); g.lineCap = 'round';
+  }
   g.strokeStyle = 'rgba(176,148,100,.9)'; for (const L of W.LANES) { if (!L.pts.some(p => hit(p.x - 300, p.y - 300, 600, 600))) continue; g.beginPath(); L.pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.lineWidth = L.wid * 1.4; g.stroke(); }
   for (const L of W.LOTS) if (LOT_MAP[L.k] && hit(L.x, L.y, L.w, L.h)) {
     g.fillStyle = LOT_MAP[L.k]; g.fillRect(L.x, L.y, L.w, L.h);
@@ -253,7 +258,7 @@ function drawGpsRibbon(c) {
   for (let k = gps.k0 || 0; k < P.length - 1 && run < 15000; k++) {
     const a = P[k], b = P[k + 1], L = Math.hypot(b.x - a.x, b.y - a.y); if (L < 1) continue; run += L;
     if (Math.hypot(a.x - c.x, a.y - c.y) > 2600) continue;
-    const nx = -(b.y - a.y) / L * 4.5, ny = (b.x - a.x) / L * 4.5, R = roadPaths[a.ri], z = (x, y) => { const t = terrainHeight(x, y); if (R && R.ist) { const d = W.istDeckZ(x, y, R.dir); if (d !== null && d > t) return d + 3.8; } return t + 3.8; };
+    const nx = -(b.y - a.y) / L * 4.5, ny = (b.x - a.x) / L * 4.5, R = roadPaths[a.ri], z = (x, y) => { const t = terrainHeight(x, y); if (R && R.ist) { const d = W.istDeckZ(x, y, R.dir); if (d !== null && d > t) return d + 3.8; } if (R && R.overs) { const O = W.overAt(x, y); if (O && R.overs.includes(O.F)) return O.z + 3.8; } return t + 3.8; };
     for (let u = 0; u < L; u += 20) { if ((dash++ % 3) === 2) continue; const t0 = u / L, t1 = Math.min(1, (u + 20) / L), x0 = a.x + (b.x - a.x) * t0, y0 = a.y + (b.y - a.y) * t0, x1 = a.x + (b.x - a.x) * t1, y1 = a.y + (b.y - a.y) * t1;
       worldPolyT([{ x: x0 + nx, y: y0 + ny, z: z(x0, y0) }, { x: x1 + nx, y: y1 + ny, z: z(x1, y1) }, { x: x1 - nx, y: y1 - ny, z: z(x1, y1) }, { x: x0 - nx, y: y0 - ny, z: z(x0, y0) }], GPS_COL, mul, null, 6); }
   }

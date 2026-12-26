@@ -994,6 +994,37 @@ function drawIstBridges(c){
     }
   }
 }
+// ---- overpasses (v25.1): the ramps' retaining walls, the parapets, and over the street the deck's underside, its two
+// abutments and a row of columns either side of the carriageway below
+function drawOvers(c){
+  for(const r of roadPaths){if(!r||!r.overs)continue;for(const F of r.overs){
+    const d=Math.hypot(F.x-c.x,F.y-c.y);if(d>DRAW_FAR||!inFrustum(F.x,F.y,F.rad))continue;
+    const P=F.pts,n=P.length-1,st=d<2600?2:d<6000?4:8,conc=d<2600?gtex(T.concrete):null,D=64/60,hw=F.hw,kb=W.OVER.kerb,in0=hw-3.5;
+    const at=(p,l,z)=>({x:p.x-p.ty*l,y:p.y+p.tx*l,z}),gz=(p,l)=>terrainHeight(p.x-p.ty*l,p.y+p.tx*l);
+    const open=k=>Math.abs(F.s0+k*F.step-F.sc)<F.flat;
+    let k0=0;while(k0<n){
+      // the ends of the deck are a slice's edge, whatever the step
+      let k1=Math.min(n,k0+st);for(let k=k0+1;k<k1;k++)if(open(k)!==open(k0)){k1=k;break;}
+      const a=P[k0],b=P[k1],O=open(k0)&&open(k1),s0=k0*F.step,s1=k1*F.step,ka=Math.min(kb,Math.max(0,a.z-a.g)*1.5),kc=Math.min(kb,Math.max(0,b.z-b.g)*1.5);
+      for(const sd of[-1,1]){const o=sd*hw,i=sd*in0,nx=-a.ty*sd,ny=a.tx*sd,za=O?a.z-W.OVER.slab:gz(a,o)-3,zb=O?b.z-W.OVER.slab:gz(b,o)-3,ta=a.z+2.6+ka,tb=b.z+2.6+kc;
+        const q=(p,l,z,u,v)=>({...at(p,l,z),u,v});
+        worldPolyT([q(a,o,za,s0,za),q(b,o,zb,s1,zb),q(b,o,tb,s1,tb),q(a,o,ta,s0,ta)],BR_COL,shadeN(nx,ny,0),conc,2,D,D);
+        worldPolyT([q(a,o,ta,s0,0),q(b,o,tb,s1,0),q(b,i,tb,s1,3),q(a,i,ta,s0,3)],BR_TOP,shadeN(0,0,1),conc,2,D,D);
+        worldPolyT([q(a,i,ta,s0,ta),q(b,i,tb,s1,tb),q(b,i,b.z+2,s1,b.z),q(a,i,a.z+2,s0,a.z)],BR_COL,shadeN(-nx,-ny,0),conc,2,D,D);
+      }
+      if(O)worldPolyT([at(a,-hw,a.z-W.OVER.slab),at(b,-hw,b.z-W.OVER.slab),at(b,hw,b.z-W.OVER.slab),at(a,hw,a.z-W.OVER.slab)],BR_DARK,shadeN(0,0,-1),null,1);
+      if(open(k0)!==open(k1)||k1<n&&open(k1)!==open(k1+1)&&!O||k0&&open(k0)&&!open(k0-1)){   // an abutment: the wall across, under the deck's end
+        const p=open(k0)?a:b,sg=open(k0)?1:-1,Q=(l,z)=>({...at(p,l,z),u:l,v:z});
+        worldPolyT([Q(-hw,gz(p,-hw)-3),Q(hw,gz(p,hw)-3),Q(hw,p.z-1),Q(-hw,p.z-1)],BR_COL,shadeN(p.tx*sg,p.ty*sg,0),conc,1,D,D);
+      }
+      k0=k1;
+    }
+    if(d<5000)for(const sd of[-1,1]){   // columns at the back of the pavement below
+      const s=F.sc-F.s0+sd*(F.flat-13),p=P[Math.round(s/F.step)],m=Math.max(2,Math.round(hw/22));
+      for(let i=0;i<m;i++){const l=(i-(m-1)/2)*(2*hw-22)/(m-1),q=at(p,l,0);worldBox(q,Math.atan2(p.ty,p.tx),7,7,terrainHeight(q.x,q.y)-2,p.z-W.OVER.slab,BR_COL);}
+    }
+  }}
+}
 // ---- rail: viaducts, stations, trains ---------------------------------------------------
 // Everything here is drawn from the skeleton (W.railLinesNear, W.stationsNear) and the timetable
 // (W.railTrains at the shared clock): the deck with its two tracks and catenary near you, a plain
@@ -1869,7 +1900,10 @@ function drawJoint(pc,near,far){
 // pavements, kerbs, verges and markings come and go) and replayed after that.
 // (v21.4) That is now the stand-in, for chunks whose mesh isn't built yet: see GROUND.
 const ROAD_REC=new WeakMap();
-function recordPiece(pc,d){RH=pc.road.ist?deckH:terrainHeight;deckDir=pc.road.dir;try{drawRoadPiece(pc,d);}finally{RH=terrainHeight;}}
+// (v25.1) on an overpass the carriageway is laid at its own height; the pavements beside it stay in the street
+let overRoad=null;
+const overH=(x,y)=>{const O=W.overAt(x,y,2);return O&&O.rise>0&&overRoad.overs.includes(O.F)?O.z:terrainHeight(x,y);};
+function recordPiece(pc,d){overRoad=pc.road.overs?pc.road:null;RH=pc.road.ist?deckH:overRoad?overH:terrainHeight;deckDir=pc.road.dir;try{drawRoadPiece(pc,d);}finally{RH=terrainHeight;}}
 function drawRoads(c){
   if(groundMeshes&&GLR){for(const C of groundMissing.roads)drawRoadList(c,C.pieces);return;}
   drawRoadList(c,visible('pieces',roadPieces,DRAW_FAR,posPiece));
@@ -1927,6 +1961,7 @@ function drawRoadPiece(pc,d){
     if(near){const p0=h0-1,p1=h1-1;roadStrip(a,b,p0,2.6,ASPHALT,5,p0*.5,.34,asph,ASPH_D,U,U,p1,p1*.5,na,nb);roadStrip(a,b,p0,2.6,ASPHALT,5,-p0*.5,-.34,asph,ASPH_D,U,U,p1,-p1*.5,na,nb);}
     else roadStrip(a,b,2*h0-2,2.6,ASPHALT,5,0,0,asph,ASPH_D,U,U,2*h1-2,0,na,nb);
     const L=(t)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t}),S=t=>pc.s0+(pc.s1-pc.s0)*t;
+    if(overRoad)RH=terrainHeight;
     for(let si=0;si<2;si++){
       const side=si?1:-1;
       if(d>3800)break;   // too far to make out the pavements
@@ -1942,6 +1977,7 @@ function drawRoadPiece(pc,d){
         }
       }
     }
+    if(overRoad)RH=overH;
     const istR=r.ist||r.ramp,onDeck=r.ist&&W.istDeckZ(pc.mx,pc.my,r.dir)!==null;   // (on a bridge: no gravel verge, the parapet is the edge)
     if(pc.verge&&d<3000&&!onDeck){for(const sd of[-1,1]){roadStrip(a,b,9,1.7,'#8d8670',2.5,sd*(h0+3.6),0,gtex(T.gravel),64/40,U,U,9,sd*(h1+3.6),na,nb);if(near&&!istR){const e0=two?r.width*.32:h0-4.5,e1=two?r.width*.32:h1-4.5;roadStrip(a,b,1.3,2.9,'rgba(232,230,220,.85)',8.5,sd*e0,0,null,0,U,U,1.3,sd*e1,na,nb);}}}
     if(near&&pc.wear&&!tap)roadStrip(a,b,r.width*.2,2.95,'rgba(27,32,34,.20)',8,r.width*.18,0,null,0,U,U,r.width*.2,r.width*.18,na,nb);
@@ -5673,6 +5709,8 @@ function cameraTarget(){
   if(v)return seatPoint(v,riding);
   return{x:me.x,y:me.y,z:(me.z??groundZ(me.x,me.y))+16.5};
 }
+// the floor for a camera at that height (v25.1): an overpass's deck, or the street when it is under one
+function cameraFloor(x,y,z){const O=W.overAt(x,y,3);return O&&O.rise>0&&(!O.open||z>O.z-W.OVER.slab-4)?O.z+3:groundZ(x,y);}
 function cameraBuildingAt(x,y,z){
   const bucket=bgrid.get(hkey(Math.floor(x/BGRID),Math.floor(y/BGRID)));
   if(!bucket)return false;
@@ -5729,6 +5767,7 @@ function desiredCameraPose(){
   const db=W.roofAt(focus.x,focus.y);
   if(db&&db.deck){const S=W.deckSurface(db,focus.x,focus.y,focus.z-10);
     if(S.ceil<Infinity){height=clamp(S.ceil-focus.z-6,4,height);distance=Math.min(distance,v?100:80);shoulder*=.5;}}
+  else if(W.overAt(focus.x,focus.y)){const O=W.overAt(focus.x,focus.y);if(O.open&&focus.z<O.z-12)height=clamp(O.z-W.OVER.slab-focus.z-6,4,height);}   // (v25.1) under an overpass
   else{const S=W.stationSurface(focus.x,focus.y,focus.z-10);   // in a station hall or under a platform canopy: below the ceiling
     if(S&&S.ceil&&(S.level==='ground'?inRect(focus.x,focus.y,S.G.hall,40):true)){height=clamp(S.ceil-focus.z-6,4,height);distance=Math.min(distance,v?110:90);}}
 
@@ -5745,14 +5784,14 @@ function desiredCameraPose(){
   for(let i=1;i<=16;i++){
     const t=i/16,x=focus.x+(desiredX-focus.x)*t,y=focus.y+(desiredY-focus.y)*t;
     const rayZ=focus.z+(desiredZ-focus.z)*t;
-    if(rayZ<groundZ(x,y)+8||cameraBuildingAt(x,y,rayZ)){
+    if(rayZ<cameraFloor(x,y,rayZ)+8||cameraBuildingAt(x,y,rayZ)){
       safe=Math.max(.12,t-.055);
       break;
     }
   }
   const x=focus.x+(desiredX-focus.x)*safe;
   const y=focus.y+(desiredY-focus.y)*safe;
-  const z=Math.max(desiredZ,groundZ(x,y)+10);
+  const z=Math.max(desiredZ,cameraFloor(x,y,desiredZ)+10);
   const dx=focus.x-x,dy=focus.y-y,d=Math.max(1,Math.hypot(dx,dy));
   const yaw=Math.atan2(dy,dx);
   const focal=Math.min(cw,ch)*1.08*fovScale;
@@ -6085,7 +6124,7 @@ function render(dt) {
   GLR.setLayer(1);
   let rt1 = performance.now(); perfParts.ground = rt1 - rt; rt = rt1;
   STACKS_DRAWN.length = 0; FAR_STACKS.length = 0;
-  { const t0 = performance.now(); drawFarTowns(c); drawFarTurbines(c); drawRail(c); drawIstBridges(c); drawGpsRibbon(c); farMs += (performance.now() - t0 - farMs) * .1; } drawAirportLights(c);
+  { const t0 = performance.now(); drawFarTowns(c); drawFarTurbines(c); drawRail(c); drawIstBridges(c); drawOvers(c); drawGpsRibbon(c); farMs += (performance.now() - t0 - farMs) * .1; } drawAirportLights(c);
   rt1 = performance.now(); perfParts.far = rt1 - rt; rt = rt1;
   drawObjects(c);
   drawTranslucent(c);

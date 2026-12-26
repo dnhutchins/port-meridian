@@ -75,9 +75,12 @@ const spawnLots = () => W.LOTS.filter(L => L._u && L._u.spawn);
 const spawnBuildings = () => W.buildings.filter(b => b._u && b._u.spawn);
 const byPos = (p, q) => p.x - q.x || p.y - q.y;
 function relayDoor() { const b = Pl.relaySite(); return b ? W.doorPost(b) : { x: 0, y: 0 }; }
+// the nearest street of the town (x, y) is in. Not a highway's or the next town's road: those come and go with what is
+// loaded, and an address changed with them (v25.1). Out of town, whichever road there is.
+function streetNear(x, y, rad) { return W.nearestRoadSample(x, y, rad, -1, r => !!r.unit?.S && W.inRect(x, y, r.unit.box)) || W.nearestRoadSample(x, y, rad); }
 // a spot on the pavement beside the road nearest (x, y), on (x, y)'s side
 function pavementBy(x, y) {
-  const s = W.nearestRoadSample(x, y, 900); if (!s) return null;
+  const s = streetNear(x, y, 900); if (!s) return null;
   const r = W.roadPaths[s.ri], half = W.halfAt(r, s.s), side = Math.sign(-(x - s.x) * s.ty + (y - s.y) * s.tx) || 1;
   return { x: s.x - s.ty * side * (half + 16), y: s.y + s.tx * side * (half + 16), a: Math.atan2(-s.tx * side, s.ty * side), ri: s.ri, s: s.s, side };
 }
@@ -114,7 +117,7 @@ export function lessonSites() {
   }
   // the cable markers: on the verge to the right of the route, every 30 m (the last at the cabinet itself is left out)
   const markers = (route || []).slice(1, -1).map(q => {
-    const s = W.nearestRoadSample(q.x, q.y, 200), half = s ? W.halfAt(W.roadPaths[s.ri], s.s) : 40;
+    const s = streetNear(q.x, q.y, 200), half = s ? W.halfAt(W.roadPaths[s.ri], s.s) : 40;
     return { x: q.x + q.ty * (half + 12), y: q.y - q.tx * (half + 12), a: Math.atan2(q.ty, q.tx) };
   });
   // Ohm's shop, and the commercial cabinet on the pavement outside it
@@ -538,7 +541,7 @@ function streetSpot() {
 function closedStreet(b, from) {
   const d = W.doorPost(b), ux = Math.round(Math.cos(d.a)), uy = Math.round(Math.sin(d.a)), vx = -uy, vy = ux;
   const w = (u, v) => ({ x: Math.round(d.x + ux * u + vx * v), y: Math.round(d.y + uy * u + vy * v) });
-  const s = W.nearestRoadSample(d.x + ux * 40, d.y + uy * 40, 900), half = s ? W.halfAt(W.roadPaths[s.ri], s.s) : 40;
+  const s = streetNear(d.x + ux * 40, d.y + uy * 40, 900), half = s ? W.halfAt(W.roadPaths[s.ri], s.s) : 40;
   const D = s ? Math.max(20, (s.x - d.x) * ux + (s.y - d.y) * uy) : 60, far = Math.round(D + half + 14), L = 190;
   const end = from ? (Math.sign((from.x - d.x) * vx + (from.y - d.y) * vy) || 1) : 1;
   const A = w(-2, -L), B = w(far, L), x0 = Math.min(A.x, B.x), x1 = Math.max(A.x, B.x), y0 = Math.min(A.y, B.y), y1 = Math.max(A.y, B.y);
