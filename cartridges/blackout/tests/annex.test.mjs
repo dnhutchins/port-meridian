@@ -5,7 +5,7 @@ import { Pl } from './story.mjs';
 
 // v22.20, generator 40: ANNEX's place in the country (docs/DECK-DESIGN.md).
 const mine = () => W.buildings.filter(b => b.annex).map(b => [b.x, b.y, b.w, b.h, b.top.toFixed(3), b.id].join()).sort().join('|');
-test('ANNEX: one place in the country, clear of everything, the same whichever side you come from', () => {
+test('ANNEX: one place in the country, clear of everything, the same whichever side you come from', { skip: process.env.PM_QUICK && 'long' }, { skip: process.env.PM_QUICK && 'long' }, () => {
   for (const seed of ['harbor-falcon-42', 'annex-b', 'annex-c']) {
     W.buildWorld(seed, { render: false }); const A = Pl.annexSite(), d = Math.hypot(A.x, A.y); assert.ok(A, seed); assert.equal(Pl.annexSite(), A); assert.ok(d >= 35000 && d <= 75000);
     W.ensureAround([{ x: A.x - 4500, y: A.y }], 6000); const one = mine(), B = A.box, hall = W.buildings.find(b => b.annexHall); assert.equal(W.buildings.filter(b => b.annex).length, 27); assert.ok(hall);

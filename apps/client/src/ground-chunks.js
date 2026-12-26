@@ -33,8 +33,11 @@ export function createGroundChunks(io) {
   function dropMeshes(C) { if (C.terr) io.free(C.terr); if (C.road) io.free(C.road); C.terr = C.road = C.job = null; C.terrVer = C.roadVer = 0; C.band = -1; }
   const terrOk = C => C.terrVer === ver, roadOk = C => C.roadVer === ver && C.roadDirty === C.dirty && C.band === C.want;
 
-  function add(list) { for (const pc of list) { const C = at(pc); C.pieces.push(pc); C.dirty++; } pieces += list.length; }
+  // (v25.2) a road with a tunnel leaves holes in the ground: the ground round its pieces is recorded again
+  function holes(list) { for (const pc of list) if (pc.road?.tunnels) for (const i of [-90, 90]) for (const j of [-90, 90]) { const C = chunks.get(keyOf(Math.floor((pc.mx + i) / CHUNK), Math.floor((pc.my + j) / CHUNK))); if (C) C.terrVer = 0; } }
+  function add(list) { holes(list); for (const pc of list) { const C = at(pc); C.pieces.push(pc); C.dirty++; } pieces += list.length; }
   function remove(list) {
+    holes(list);
     const gone = new Set(list), touched = new Set(list.map(at));
     for (const C of touched) { const n = C.pieces.length; C.pieces = C.pieces.filter(p => !gone.has(p)); if (C.pieces.length !== n) { pieces -= n - C.pieces.length; C.dirty++; } }
   }

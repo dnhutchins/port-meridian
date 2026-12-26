@@ -33,7 +33,7 @@ test('the firewall carries on from lesson 3.2: its packet is one of the collecto
   assert.ok(edge > 0);
 });
 
-test('the forecourt and the server room: a way in on every seed, Shannon on open ground, the same however it was streamed', () => {
+test('the forecourt and the server room: a way in on every seed, Shannon on open ground, the same however it was streamed', { skip: process.env.PM_QUICK && 'long' }, { skip: process.env.PM_QUICK && 'long' }, () => {
   for (const seed of [SEED, 'sw-1', 'sw-8', 'sw-13']) {
     W.buildWorld(seed, { render: false }); resetLessonSites();
     const A = lessonSites(), S = A.switchyard, b = W.buildings.find(q => q.id === A.switch.buildingId), z = W.terrainHeight(S.cx, S.cy), ox = Math.round(S.cx - 240), oy = Math.round(S.cy - 240);

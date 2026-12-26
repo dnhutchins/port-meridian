@@ -14,7 +14,7 @@ const last = (out, t) => [...out].reverse().find(([, m]) => m.t === t)?.[1];
 const run = (sim, secs) => { for (let i = 0; i < secs * 30; i++) sim.tick(1 / 30); };
 const right = P => { const a = []; for (let i = 0; i < SPLICE_N; i++) a.push(P.far.indexOf(i), -P.off[i][0], -P.off[i][1]); return a; };
 
-test('the telephone exchange: an office of its own in every spawn town, with the carrier rack in its back room', () => {
+test('the telephone exchange: an office of its own in every spawn town, with the carrier rack in its back room', { skip: process.env.PM_QUICK && 'long' }, { skip: process.env.PM_QUICK && 'long' }, () => {
   for (const seed of ['amber-north-7', 'misty-comet-81', 'foggy-falcon-44', SEED]) {
     W.buildWorld(seed, { render: false }); resetLessonSites();
     const b = Pl.exchangeSite(), r = Pl.relaySite();

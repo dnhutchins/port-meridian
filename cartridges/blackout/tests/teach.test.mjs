@@ -27,7 +27,7 @@ test('teach: on 200 seeds some choice of nights is right, most are not, and none
   for (const a of [null, 'x', [], [0, 1, 2], [0, 1, 2, 3, 4], [0, 1, 1, 2], [3, 2, 1, 0], [0, 1, 2, 10], [-1, 0, 1, 2], [0, 1, 2, 2.5]]) assert.equal(teachCheck(P, a), null);
 });
 
-test('the cabin: by itself in the country, the same whichever side you come from, with a yard to fight in and a door to go in by', () => {
+test('the cabin: by itself in the country, the same whichever side you come from, with a yard to fight in and a door to go in by', { skip: process.env.PM_QUICK && 'long' }, { skip: process.env.PM_QUICK && 'long' }, () => {
   for (const seed of [SEED, 'foggy-falcon-44', 'misty-comet-81']) {
     W.buildWorld(seed, { render: false }); const C = Pl.cabinSite(), d = Math.hypot(C.x, C.y); assert.ok(C, seed); assert.equal(Pl.cabinSite(), C); assert.ok(d > 15000 && d < 33000);
     const sig = () => W.buildings.filter(b => W.inRect(b.x, b.y, C.box)).map(b => [b.x, b.y, b.w, b.h, b.id].join()).sort().join('|');

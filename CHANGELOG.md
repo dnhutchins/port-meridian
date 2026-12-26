@@ -1,5 +1,26 @@
 # Changelog
 
+## v25.2 — Tunnels
+
+- **Some main roads go under the streets they used to cross** (`docs/CITY-DESIGN.md`): down an open ramp between walls, through a portal, 70 to 300 m under a lid, and up again. A big city has one to three.
+  - Inside there are painted walls, two rows of lamps that burn by day too, and an echo on the engine and every other sound but the radio. With the city's power out only the emergency lamps are on.
+  - On top, the streets run straight across, and where the carriageway was there is a strip of green with trees. Every pavement and door stays.
+  - You can drive through, and walk through or over. Walls, parapets and portals are solid.
+  - It is dry inside when it rains.
+- **Traffic keeps to its own level,** and the police come down after you. An officer on the street above can't see you through the lid, and nor can the helicopter.
+- **Fixed: on an overpass, a car's shadow and the pool of its headlights fell on the street below.**
+- **The checks are quicker:** `npm run check:quick` leaves out the 17 tests that take 30 seconds or more. It runs before every push; GitHub still runs them all on every pull request.
+- **Generator 48:** the streets stay, and about 95% of the buildings.
+- **Checked:**
+  - On five cities: one to three tunnels each, no road joining on a ramp, and slopes under 12.5%. On four of them, nothing standing on a ramp and no building over one.
+  - In the sim: a car driven through two of them and up again, someone on foot against the parapet, over the portal and against the wall inside, and traffic through one for 50 seconds with none on the wrong level.
+  - A wanted car stopped inside a tunnel, on two cities: the police drive down and arrest you. They could see you through the lid at first; that is fixed and has a test.
+  - In the page, on one city: from the air, the ramps, inside, on top and the mouth, by day, by night and in a storm, in a car and on foot; a car on an overpass by day and night. The first pictures had rain falling inside; that is fixed.
+  - The whole story played through in the sim to its end, by the same steps as v25.1.
+  - The quick check (506 tests), lint, the build and the browser smoke test pass. After the last fixes to the police and the rain, the police, Cops & Robbers, tunnel and client tests, the build and the smoke test were run again.
+- **Not marked on the maps:** both draw the road straight on, as if at street level.
+- **Not checked:** driving them by hand, the echo by ear, all the camera shots against v25.1's, frame rate on a fast graphics card, a real phone or gamepad, and the Docker images. The 17 long tests were left to GitHub.
+
 ## v25.1 — Over
 
 - **Roads go over one another** (`docs/CITY-DESIGN.md`). A big city has six or seven overpasses, where one avenue or boulevard is carried over another: ramps between concrete walls, parapets, and a deck on columns with about 4.5 m clear beneath. A smaller city has up to five, a town one.

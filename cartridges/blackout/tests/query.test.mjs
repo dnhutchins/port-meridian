@@ -34,7 +34,7 @@ test('query: few questions are right, and no wrong one passes for the right pers
   assert.ok(ok / all < .002, `${ok} of ${all}`);
 });
 
-test('the records room: in City Hall on every seed, reached on foot from the door, and the rest of the inside as it was', () => {
+test('the records room: in City Hall on every seed, reached on foot from the door, and the rest of the inside as it was', { skip: process.env.PM_QUICK && 'long' }, { skip: process.env.PM_QUICK && 'long' }, () => {
   for (const seed of [SEED, 'foggy-falcon-44', 'misty-comet-81', 'copper-raven-7']) {
     W.buildWorld(seed, { render: false }); const b = Pl.cityHall(); assert.ok(b, seed); const I = W.interiorFor(b), C = I.utilityCloset; assert.ok(C?.records, seed); assert.equal(I.kind, 'civic');
     assert.equal(interiorBlocked(I, C.interaction.x, C.interaction.y), false, 'you can stand at it');

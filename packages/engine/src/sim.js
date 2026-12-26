@@ -508,7 +508,8 @@ export function createSim(opts = {}) {
       v.a = angleWrap(v.a + angleWrap(desired - v.a) * (1 - Math.exp(-dt * (mv > 4 ? 10 : 3))));
       v.speed = ai.speed;
       if (r.ist) { const dz = W.istDeckZ(v.x, v.y, r.dir); v.z = dz === null ? undefined : dz; } else if (r.ramp) v.z = undefined;   // up on a bridge
-      else if (r.overs) { const O = W.overAt(v.x, v.y); if (O && O.rise > 0 && r.overs.includes(O.F)) v.z = O.z; }   // (v25.1) up on an overpass
+      else if (r.overs) { const O = W.overAt(v.x, v.y); if (O && O.rise > 0 && r.overs.includes(O.F)) v.z = O.z; }
+      if (r.tunnels) { const T = W.tunnelAt(v.x, v.y); if (T && r.tunnels.includes(T.F)) v.z = T.z; }   // (v25.1, v25.2) up on an overpass, down in a tunnel
     }
   }
   function updatePeds(dt) {

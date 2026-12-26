@@ -314,7 +314,7 @@ function applyWeather(e) {
   e.starK *= 1 - cl;
   e.sunVis = 1 - clamp(cl * 1.05, 0, .97);
   e.shadowK = 1 - clamp((cl - .1) * 1.15, 0, .9);
-  e.wet = w.wet; e.rain = w.rain;
+  e.wet = w.wet * (1 - lidDry); e.rain = w.rain;
   if (wxFlash > 0) {
     const f = wxFlash;
     e.light = e.light.map(v => Math.min(1, v + f * .55));
@@ -326,8 +326,10 @@ function applyWeather(e) {
 // splashes where they land.
 const drops = [], splashes = []; let rainR = 1;
 const rr01 = () => (rainR = (Math.imul(rainR, 1664525) + 1013904223) >>> 0) / 4294967296;
+let lidDry = 0;   // (v25.2) 1 with the camera under a tunnel's lid: no rain, and the road dries as you come in
 function updateRain(dt) {
-  const c = camera, want = Math.round(wx.rain * (treeLod < .8 ? 450 : 900)), R = 230;
+  { const U = W.tunnelAt(camera.x, camera.y), t = U && U.lid && camera.z < U.g - 8 ? 1 : 0; lidDry += clamp(t - lidDry, -dt * 2.5, dt * 2.5); }
+  const c = camera, want = lidDry > .5 ? 0 : Math.round(wx.rain * (treeLod < .8 ? 450 : 900)), R = 230;
   while (drops.length > want) drops.pop();
   while (drops.length < want) drops.push({ x: c.x + (rr01() * 2 - 1) * R, y: c.y + (rr01() * 2 - 1) * R, z: c.z - 60 + rr01() * 260, v: 640 + rr01() * 180 });
   const wvx = (wind.vx || 0) * (1.2 + wx.wind * 2.5), wvy = (wind.vy || 0) * (1.2 + wx.wind * 2.5);
@@ -825,7 +827,30 @@ const terrainN=(x,y)=>pixelLight?unitN(terrainHeight(x-140,y)-terrainHeight(x+14
 function terrainCell(x,y,s){
   const a={x,y,z:terrainHeight(x,y),N:terrainN(x,y)},b={x:x+s,y,z:terrainHeight(x+s,y),N:terrainN(x+s,y)},d={x,y:y+s,z:terrainHeight(x,y+s),N:terrainN(x,y+s)},e={x:x+s,y:y+s,z:terrainHeight(x+s,y+s),N:terrainN(x+s,y+s)};
   const mx=x+s*.5,my=y+s*.5,h=(a.z+b.z+d.z+e.z)*.25;
-  terrainTri(a,b,e,terrainColor(h,mx,my));terrainTri(a,e,d,terrainColor(h+4,mx+50,my+30));
+  const c0=terrainColor(h,mx,my),c1=terrainColor(h+4,mx+50,my+30),H=rampHoles(x,y,s);
+  if(!H){terrainTri(a,b,e,c0);terrainTri(a,e,d,c1);return;}
+  for(const[t,col]of[[[a,b,e],c0],[[a,e,d],c1]]){let L=[t];for(const Q of H)L=L.flatMap(q=>cutOut(q,Q));for(const q of L)for(let i=1;i+1<q.length;i++)terrainTri(q[0],q[i],q[i+1],col);}
+}
+// (v25.2) where a tunnel's ramps are open the ground has a hole: four-cornered pieces along the ramp, or null
+function rampHoles(x,y,s){
+  let H=null;
+  for(const r of roadPaths)if(r&&r.tunnels)for(const F of r.tunnels){
+    if(Math.abs(F.x-x-s/2)>F.rad+s||Math.abs(F.y-y-s/2)>F.rad+s)continue;
+    const P=F.pts,n=P.length-1,w=F.hw-1,at=(p,l)=>({x:p.x-p.ty*l,y:p.y+p.tx*l});
+    for(const[k0,k1]of[[0,F.ka],[F.kb,n]])for(let k=k0;k<k1;k+=4){const p=P[k],q=P[Math.min(k1,k+4)];if(Math.abs((p.x+q.x)/2-x-s/2)>s/2+110||Math.abs((p.y+q.y)/2-y-s/2)>s/2+110)continue;(H||(H=[])).push([at(p,-w),at(q,-w),at(q,w),at(p,w)]);}
+  }
+  return H;
+}
+// what is left of a flat polygon outside a convex four-cornered hole
+function cutOut(poly,Q){
+  const out=[];let rest=poly;
+  for(let i=0;i<4&&rest.length>2;i++){
+    const a=Q[i],b=Q[(i+1)%4],side=p=>(b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x),inn=[],off=[];
+    for(let k=0;k<rest.length;k++){const p=rest[k],q=rest[(k+1)%rest.length],u=side(p),v=side(q);(u>=0?inn:off).push(p);
+      if((u>=0)!==(v>=0)){const t=u/(u-v),m={x:p.x+(q.x-p.x)*t,y:p.y+(q.y-p.y)*t,z:p.z+(q.z-p.z)*t,N:p.N};inn.push(m);off.push(m);}}
+    if(off.length>2)out.push(off);rest=inn;
+  }
+  return out;
 }
 // ===========================================================================
 // FAR LAYER. Past DRAW_FAR the detailed world stops; what's beyond is drawn cheaply, and only as
@@ -1022,6 +1047,40 @@ function drawOvers(c){
     if(d<5000)for(const sd of[-1,1]){   // columns at the back of the pavement below
       const s=F.sc-F.s0+sd*(F.flat-13),p=P[Math.round(s/F.step)],m=Math.max(2,Math.round(hw/22));
       for(let i=0;i<m;i++){const l=(i-(m-1)/2)*(2*hw-22)/(m-1),q=at(p,l,0);worldBox(q,Math.atan2(p.ty,p.tx),7,7,terrainHeight(q.x,q.y)-2,p.z-W.OVER.slab,BR_COL);}
+    }
+  }}
+}
+// ---- tunnels (v25.2): the ramps' walls and parapets, the portals, and inside a tiled lining, a roof and two rows of lamps
+const TUN_TILE=rgbaColor('#c9c6b6'),TUN_DADO=rgbaColor('#6d8a86'),TUN_ROOF=rgbaColor('#4a4b48');
+function drawTunnels(c){
+  for(const r of roadPaths){if(!r||!r.tunnels)continue;for(const F of r.tunnels){
+    const d=Math.hypot(F.x-c.x,F.y-c.y);if(d>DRAW_FAR+F.rad||!inFrustum(F.x,F.y,F.rad))continue;
+    const P=F.pts,n=P.length-1,near=d<F.rad+2600,st=near?2:4,conc=near?gtex(T.concrete):null,D=64/60,hw=F.hw,kb=W.TUN.kerb,H=W.TUN.clear,lit=Math.round(36*env.night*tunnelPower());
+    const q=(p,l,z,u,v)=>({x:p.x-p.ty*l,y:p.y+p.tx*l,z,u,v}),gz=(p,l)=>terrainHeight(p.x-p.ty*l,p.y+p.tx*l);
+    for(let k0=0;k0<n;){
+      let k1=Math.min(n,k0+st);if(k0<F.ka)k1=Math.min(k1,F.ka);else if(k0<F.kb)k1=Math.min(k1,F.kb);
+      const a=P[k0],b=P[k1],lid=k0>=F.ka&&k1<=F.kb,s0=k0*F.step,s1=k1*F.step,ma=Math.min(kb,Math.max(0,a.g-a.z)*1.5),mb=Math.min(kb,Math.max(0,b.g-b.z)*1.5);
+      for(const sd of[-1,1]){const i=sd*(hw-1),o=sd*(hw+2.5),nx=a.ty*sd,ny=-a.tx*sd,up=shadeN(0,0,1);
+        worldPolyT([q(a,sd*(F.half-2),a.z+2.7,s0,0),q(b,sd*(F.half-2),b.z+2.7,s1,0),q(b,i,b.z+2.7,s1,5),q(a,i,a.z+2.7,s0,5)],BR_DARK,up,conc,6,D,D);   // the ledge along the wall
+        if(lid){
+          const E=(l0,z0,l1,z1,col,e)=>{emitLevel=e+lit;worldPolyT([q(a,l0*sd,a.z+z0,s0,z0),q(b,l0*sd,b.z+z0,s1,z0),q(b,l1*sd,b.z+z1,s1,z1),q(a,l1*sd,a.z+z1,s0,z1)],col,shadeN(nx,ny,0),conc,2,D,D);emitLevel=0;};
+          E(hw-1,0,hw-1,14,TUN_DADO,26);E(hw-1,14,hw-1,H,TUN_TILE,34);
+          if(near&&(k0/st|0)%2===0){emitLevel=Math.round(235*(.45+.55*tunnelPower()));worldPolyT([q(a,(hw-3)*sd,a.z+H-5,0,0),q(b,(hw-3)*sd,b.z+H-5,0,0),q(b,(hw-9)*sd,b.z+H-3,0,0),q(a,(hw-9)*sd,a.z+H-3,0,0)],'#ffe9b8',1,null,8);emitLevel=0;}
+        }else{
+          const ga=gz(a,o)+ma+2,gb=gz(b,o)+mb+2;
+          worldPolyT([q(a,i,a.z,s0,a.z),q(b,i,b.z,s1,b.z),q(b,i,gb,s1,gb),q(a,i,ga,s0,ga)],BR_COL,shadeN(nx,ny,0),conc,2,D,D);
+          worldPolyT([q(a,i,ga,s0,0),q(b,i,gb,s1,0),q(b,o,gb,s1,3),q(a,o,ga,s0,3)],BR_TOP,up,conc,2,D,D);
+          worldPolyT([q(a,o,gz(a,o)-2,s0,0),q(b,o,gz(b,o)-2,s1,0),q(b,o,gb,s1,14),q(a,o,ga,s0,14)],BR_COL,shadeN(-nx,-ny,0),conc,2,D,D);
+        }
+      }
+      if(lid){emitLevel=16;worldPolyT([q(a,-hw,a.z+H,0,0),q(b,-hw,b.z+H,0,0),q(b,hw,b.z+H,0,0),q(a,hw,a.z+H,0,0)],TUN_ROOF,shadeN(0,0,-1),null,1);emitLevel=0;}
+      k0=k1;
+    }
+    for(const[k,sg]of[[F.ka,-1],[F.kb,1]]){   // a portal: the wall over the opening, its parapet, and that parapet's back
+      const p=P[k],t=p.g+kb+2,m=shadeN(p.tx*sg,p.ty*sg,0),off=(z,l,u)=>{const v=q(p,l,z,u,z);v.x-=p.tx*sg*3.5;v.y-=p.ty*sg*3.5;return v;};
+      worldPolyT([q(p,-hw,p.z+H,-hw,0),q(p,hw,p.z+H,hw,0),q(p,hw,t,hw,20),q(p,-hw,t,-hw,20)],BR_COL,m,conc,2,D,D);
+      worldPolyT([q(p,-hw,t,-hw,0),q(p,hw,t,hw,0),off(t,hw,hw),off(t,-hw,-hw)],BR_TOP,shadeN(0,0,1),conc,2,D,D);
+      worldPolyT([off(p.g-3,-hw,-hw),off(p.g-3,hw,hw),off(t,hw,hw),off(t,-hw,-hw)],BR_COL,shadeN(-p.tx*sg,-p.ty*sg,0),conc,2,D,D);
     }
   }}
 }
@@ -1902,8 +1961,8 @@ function drawJoint(pc,near,far){
 const ROAD_REC=new WeakMap();
 // (v25.1) on an overpass the carriageway is laid at its own height; the pavements beside it stay in the street
 let overRoad=null;
-const overH=(x,y)=>{const O=W.overAt(x,y,2);return O&&O.rise>0&&overRoad.overs.includes(O.F)?O.z:terrainHeight(x,y);};
-function recordPiece(pc,d){overRoad=pc.road.overs?pc.road:null;RH=pc.road.ist?deckH:overRoad?overH:terrainHeight;deckDir=pc.road.dir;try{drawRoadPiece(pc,d);}finally{RH=terrainHeight;}}
+const overH=(x,y)=>{const U=W.tunnelAt(x,y,2);if(U&&overRoad.tunnels&&overRoad.tunnels.includes(U.F))return U.z;const O=W.overAt(x,y,2);return O&&O.rise>0&&overRoad.overs&&overRoad.overs.includes(O.F)?O.z:terrainHeight(x,y);};
+function recordPiece(pc,d){overRoad=pc.road.overs||pc.road.tunnels?pc.road:null;RH=pc.road.ist?deckH:overRoad?overH:terrainHeight;deckDir=pc.road.dir;try{drawRoadPiece(pc,d);}finally{RH=terrainHeight;}}
 function drawRoads(c){
   if(groundMeshes&&GLR){for(const C of groundMissing.roads)drawRoadList(c,C.pieces);return;}
   drawRoadList(c,visible('pieces',roadPieces,DRAW_FAR,posPiece));
@@ -1962,6 +2021,7 @@ function drawRoadPiece(pc,d){
     else roadStrip(a,b,2*h0-2,2.6,ASPHALT,5,0,0,asph,ASPH_D,U,U,2*h1-2,0,na,nb);
     const L=(t)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t}),S=t=>pc.s0+(pc.s1-pc.s0)*t;
     if(overRoad)RH=terrainHeight;
+    const tun=overRoad&&overRoad.tunnels?W.tunnelAt((a.x+b.x)/2,(a.y+b.y)/2):null;   // (v25.2) no kerb by an open ramp, no gutter by the green over a tunnel
     for(let si=0;si<2;si++){
       const side=si?1:-1;
       if(d>3800)break;   // too far to make out the pavements
@@ -1970,10 +2030,10 @@ function drawRoadPiece(pc,d){
         const ra=L(run.t0),rb=L(run.t1),w=run.w,ha=H(run.t0),hb=H(run.t1),qa=N(run.t0),qb=N(run.t1);
         if(run.d0||run.d1){drawDropped(run,ra,rb,qa,qb,side,ha,hb,near);continue;}
         roadStrip(ra,rb,w,4.0,SIDEWALK,3,side*(ha+w/2),0,slab,SLAB_D,S(run.t0),S(run.t1),w,side*(hb+w/2),qa,qb,{side,ha,hb});
-        if(near){
+        if(near&&!(tun&&!tun.lid)){
           roadCurbFace(ra,rb,side*ha,side,S(run.t0),S(run.t1),side*hb,qa,qb);
           roadStrip(ra,rb,2.6,4.15,CURB_CAP,7,side*(ha+1),0,gtex(T.concrete),64/40,U,U,2.6,side*(hb+1),qa,qb);
-          roadStrip(ra,rb,4.5,2.7,GUTTER,6,side*(ha-3),0,asph,ASPH_D,U,U,4.5,side*(hb-3),qa,qb);
+          if(!tun)roadStrip(ra,rb,4.5,2.7,GUTTER,6,side*(ha-3),0,asph,ASPH_D,U,U,4.5,side*(hb-3),qa,qb);
         }
       }
     }
@@ -4200,7 +4260,10 @@ function drawHero(p){
     prismW(L(.25+1.25,0,18.2+hb),L(.25+1.75,0,17.85+hb),.26,.12,6,[0,0,1],shade(p.skin,.9));   // nose
   }
 }
-function groundPoly(pts2,offset,color,bias){worldPoly(pts2.map(p=>({x:p.x,y:p.y,z:groundZ(p.x,p.y)+offset})),color,null,1,bias);}
+// (v25.2) What lies on the ground lies on the level of what it belongs to: in a tunnel, or up on a deck. polyZ is that height, or undefined.
+let polyZ;
+const levelOf=(x,y,z)=>W.tunnelAt(x,y)||W.overAt(x,y)?z:undefined,underLid=(x,y,z)=>{const T=W.tunnelAt(x,y);return !!T&&T.lid&&z<T.g-18;};
+function groundPoly(pts2,offset,color,bias){worldPoly(pts2.map(p=>({x:p.x,y:p.y,z:(polyZ===undefined?groundZ(p.x,p.y):W.playerGround(p.x,p.y,polyZ).g)+offset})),color,null,1,bias);}
 function lightPool(x,y,r,level){
   const pts=[];for(let i=0;i<16;i++){const a=i/16*Math.PI*2;pts.push({x:x+Math.cos(a)*r,y:y+Math.sin(a)*r});}
   emitLevel=level;groundPoly(pts,.5,'rgba(255,220,160,.06)',1.5);emitLevel=0;
@@ -4219,11 +4282,17 @@ function headlightPool(v,night){
 let localLightsOn=true,lightGridDbg=0;   // lightGrid: 1 each cell's count of lights, 2 the light alone
 const PROP_R=1200,POOL_R=3000,LL_FADE=[1000,1200],LL_R=1250,LL_OUT={ll:new Float32Array(LL_MAX*12),grid:new Uint8Array(LG_N*LG_N*4)},LL_LIST=[];   // (v21.27: out to 120 m, from 80)
 const LAMP_LIGHT=LOOK.lamps.map(l=>l.light),HEAD_LIGHT=[1,.95,.84],BAR_LIGHT=[1,.62,.14],SIREN_LIGHT=[[.16,.34,1],[1,.13,.1]],ROOM_LIGHT=[1,.92,.8];
-const LL={spot:{k:5,reach:260,fall:90,back:130},lamp:{k:8,reach:200,fall:40,cos:Math.cos(1.15)},head:{k:11,reach:380,fall:120,cos:Math.cos(.44)},bar:{k:.9,reach:140,fall:40},siren:{k:1.6,reach:220,fall:60},room:{k:1.5,base:.62,cos:Math.cos(1.35)}};
+const TUN_LIGHT=[1,.86,.62],tunnelPower=()=>.3+.7*gridK;   // (with the grid down, the emergency lamps)
+const LL={tun:{k:2.6,reach:230,fall:80,cos:Math.cos(1.45)},spot:{k:5,reach:260,fall:90,back:130},lamp:{k:8,reach:200,fall:40,cos:Math.cos(1.15)},head:{k:11,reach:380,fall:120,cos:Math.cos(.44)},bar:{k:.9,reach:140,fall:40},siren:{k:1.6,reach:220,fall:60},room:{k:1.5,base:.62,cos:Math.cos(1.35)}};
 function gatherLights(c,night){
   const out=LL_LIST;out.length=0;const d2=(x,y)=>(x-c.x)**2+(y-c.y)**2,R2=(LL_R+LL.head.reach)**2;
+  // (v25.2) a lid between: from below no street lamp over it, from above none of the tunnel's own
+  const U=W.tunnelAt(c.x,c.y,60),over=!!U&&U.lid&&c.z>=U.g-9,below=!!U&&!over;
+  if(!over)for(const r of roadPaths)if(r&&r.tunnels)for(const F of r.tunnels){
+    if(d2(F.x,F.y)>(LL_R+F.rad)**2)continue;const S=LL.tun,k=S.k*night*tunnelPower();
+    for(let i=F.ka+3;i<F.kb;i+=7){const p=F.pts[i];if(d2(p.x,p.y)<(LL_R+S.reach)**2)out.push({x:p.x,y:p.y,z:p.z+W.TUN.clear-4,reach:S.reach,fall:S.fall,r:TUN_LIGHT[0]*k,g:TUN_LIGHT[1]*k,b:TUN_LIGHT[2]*k,cone:{dx:0,dy:0,dz:-1,cos:S.cos}});}}
   if(gridK>.05){const vl=visible('lamps',lamps,LL_R+LL.lamp.reach,posXY),S=LL.lamp,k=S.k*night*gridK;
-    for(const l of vl){if(l.pid!==undefined&&knockOf(l.pid))continue;const x=l.x+l.dx*12.75,y=l.y+l.dy*12.75;if(d2(x,y)>(LL_R+S.reach)**2)continue;
+    for(const l of vl){if(l.pid!==undefined&&knockOf(l.pid))continue;const x=l.x+l.dx*12.75,y=l.y+l.dy*12.75;if(d2(x,y)>(LL_R+S.reach)**2||(below&&W.tunnelAt(x,y,60)?.lid))continue;
       const C=LAMP_LIGHT[lampTypeOf(l)];out.push({x,y,z:terrainHeight(l.x,l.y)+4+57,reach:S.reach,fall:S.fall,r:C[0]*k,g:C[1]*k,b:C[2]*k,cone:{dx:l.dx*.26,dy:l.dy*.26,dz:-.966,cos:S.cos}});}}   // a lamp's head faces down, leaning out over the street
   const flash=Math.sin(elapsed*11)>0;
   for(const v of vehicles){
@@ -4322,9 +4391,9 @@ function drawSunShadows(c){
     const sp=TYPES[v.type],lift=isAir(v.type)?(v.alt||0):(v.air?Math.max(0,(v.z??0)-groundZ(v.x,v.y)):0);
     if(lift>400)continue;
     if(isAir(v.type))sunShadow(rectFoot(v.x,v.y,v.a,sp.length*.9,sp.width*.85),lift+6,lift+12);
-    else sunShadow(rectFoot(v.x,v.y,v.a,sp.length*.94,sp.width*.9),lift+2,lift+VEH_H[v.type]);
+    else if(!underLid(v.x,v.y,vehicleFloorZ(v))){polyZ=levelOf(v.x,v.y,vehicleFloorZ(v));sunShadow(rectFoot(v.x,v.y,v.a,sp.length*.94,sp.width*.9),lift+2,lift+VEH_H[v.type]);polyZ=undefined;}
   }
-  const ped=(p,h)=>{if(onHigh(p))return;if(d2(p.x,p.y)<700*700&&inFrustum(p.x,p.y,20+reach))sunShadow(discFoot(p.x,p.y,2.6),0,h);};
+  const ped=(p,h)=>{if(onHigh(p)||(p.z!==undefined&&underLid(p.x,p.y,p.z)))return;if(d2(p.x,p.y)<700*700&&inFrustum(p.x,p.y,20+reach))sunShadow(discFoot(p.x,p.y,2.6),0,h);};
   for(const p of peds)if(!p.hidden&&!(p.down>0))ped(p,18.5);
   if(cameraMode==='third'&&!currentVehicle&&!riding)ped(localAvatar,18.5);
   const vl=visible('lamps',lamps,900+reach,posXY);
@@ -5397,10 +5466,12 @@ function drawTranslucent(c) {
     if (v.hidden || dist2(v.x, v.y) > 1500 * 1500 || !inFrustum(v.x, v.y, 120)) continue;
     const sp = TYPES[v.type];
     if (isAir(v.type)) { if (v.alt < 120) blobShadow(v.x, v.y, v.a, 54, v.alt < 20 ? 80 : 50, v.alt < 20 ? 'rgba(8,12,14,.26)' : 'rgba(8,12,14,.14)'); }
-    else blobShadow(v.x, v.y, v.a, sp.length, sp.width, v.air ? 'rgba(8,12,14,.18)' : 'rgba(8,12,14,.34)');
+    else { polyZ = levelOf(v.x, v.y, vehicleFloorZ(v)); blobShadow(v.x, v.y, v.a, sp.length, sp.width, v.air ? 'rgba(8,12,14,.18)' : 'rgba(8,12,14,.34)'); polyZ = undefined; }
   }
   for (const p of peds) if (!p.hidden && dist2(p.x, p.y) < 800 * 800 && inFrustum(p.x, p.y, 20)) blobShadow(p.x, p.y, p.a, 4, 5, 'rgba(8,12,14,.26)');
+  polyZ = levelOf(localAvatar.x, localAvatar.y, localAvatar.z);
   if (cameraMode === 'third' && !currentVehicle && !riding && !onHigh(localAvatar) && dist2(localAvatar.x, localAvatar.y) < 800 * 800 && inFrustum(localAvatar.x, localAvatar.y, 22)) blobShadow(localAvatar.x, localAvatar.y, localAvatar.a, 4, 5, 'rgba(8,12,14,.30)');
+  polyZ = undefined;
   if (n > .2) {
     // (v21.26) the lamps' pools follow the grid as the lamps do, and within LL_NEAR the real light takes over from them
     const LG = localLightsOn ? gatherLights(c, n) : null, near = d2 => localLightsOn ? smooth01((Math.sqrt(d2) - LL_FADE[0]) / (LL_FADE[1] - LL_FADE[0])) : 1;
@@ -5415,7 +5486,7 @@ function drawTranslucent(c) {
     for (const v of vehicles) {
       if (v.hidden || isAir(v.type) || !lampsOn(v)) continue;
       if (dist2(v.x, v.y) > 1500 * 1500 || !inFrustum(v.x, v.y, 200)) continue;
-      const k = n * near(dist2(v.x, v.y)); if (k > .01) headlightPool(v, k);
+      const k = n * near(dist2(v.x, v.y)); if (k > .01) { polyZ = levelOf(v.x, v.y, vehicleFloorZ(v)); headlightPool(v, k); polyZ = undefined; }
     }
     if (LG) GLR.setLights(LG);
   }
@@ -5710,7 +5781,7 @@ function cameraTarget(){
   return{x:me.x,y:me.y,z:(me.z??groundZ(me.x,me.y))+16.5};
 }
 // the floor for a camera at that height (v25.1): an overpass's deck, or the street when it is under one
-function cameraFloor(x,y,z){const O=W.overAt(x,y,3);return O&&O.rise>0&&(!O.open||z>O.z-W.OVER.slab-4)?O.z+3:groundZ(x,y);}
+function cameraFloor(x,y,z){const U=W.tunnelAt(x,y,3);if(U&&(!U.lid||z<U.g-W.TUN.slab+4))return U.z+3;const O=W.overAt(x,y,3);return O&&O.rise>0&&(!O.open||z>O.z-W.OVER.slab-4)?O.z+3:groundZ(x,y);}
 function cameraBuildingAt(x,y,z){
   const bucket=bgrid.get(hkey(Math.floor(x/BGRID),Math.floor(y/BGRID)));
   if(!bucket)return false;
@@ -5767,6 +5838,7 @@ function desiredCameraPose(){
   const db=W.roofAt(focus.x,focus.y);
   if(db&&db.deck){const S=W.deckSurface(db,focus.x,focus.y,focus.z-10);
     if(S.ceil<Infinity){height=clamp(S.ceil-focus.z-6,4,height);distance=Math.min(distance,v?100:80);shoulder*=.5;}}
+  else if(W.tunnelAt(focus.x,focus.y)){const U=W.tunnelAt(focus.x,focus.y);if(U.lid&&focus.z<U.g-12)height=clamp(U.z+W.TUN.clear-focus.z-6,4,height);}   // (v25.2) in a tunnel
   else if(W.overAt(focus.x,focus.y)){const O=W.overAt(focus.x,focus.y);if(O.open&&focus.z<O.z-12)height=clamp(O.z-W.OVER.slab-focus.z-6,4,height);}   // (v25.1) under an overpass
   else{const S=W.stationSurface(focus.x,focus.y,focus.z-10);   // in a station hall or under a platform canopy: below the ceiling
     if(S&&S.ceil&&(S.level==='ground'?inRect(focus.x,focus.y,S.G.hall,40):true)){height=clamp(S.ceil-focus.z-6,4,height);distance=Math.min(distance,v?110:90);}}
@@ -6124,7 +6196,7 @@ function render(dt) {
   GLR.setLayer(1);
   let rt1 = performance.now(); perfParts.ground = rt1 - rt; rt = rt1;
   STACKS_DRAWN.length = 0; FAR_STACKS.length = 0;
-  { const t0 = performance.now(); drawFarTowns(c); drawFarTurbines(c); drawRail(c); drawIstBridges(c); drawOvers(c); drawGpsRibbon(c); farMs += (performance.now() - t0 - farMs) * .1; } drawAirportLights(c);
+  { const t0 = performance.now(); drawFarTowns(c); drawFarTurbines(c); drawRail(c); drawIstBridges(c); drawOvers(c); drawTunnels(c); drawGpsRibbon(c); farMs += (performance.now() - t0 - farMs) * .1; } drawAirportLights(c);
   rt1 = performance.now(); perfParts.far = rt1 - rt; rt = rt1;
   drawObjects(c);
   drawTranslucent(c);
@@ -6518,7 +6590,9 @@ function updateAudio(dt) {
     list.sort((a, b) => a.dist - b.dist);
   }
   sfx.traffic(list.slice(0, 4));
-  sfx.weather(live && !elsewhere() ? wx.rain : 0, live && !elsewhere() ? wx.wind * (1 - wx.fog * .5) : 0, !!(v && !riding));
+  const deep = live && !elsewhere() && !(v && isAir(v.type)) && underLid((v || me).x, (v || me).y, v ? vehicleFloorZ(v) : me.z), out = live && !elsewhere() ? deep ? .15 : 1 : 0;   // (v25.2) in a tunnel: hardly any weather, and an echo
+  sfx.weather(out * wx.rain, out * wx.wind * (1 - wx.fog * .5), !!(v && !riding));
+  sfx.echo(deep ? 1 : 0);
   radioPlayer.setMuffle(v && !riding ? 0 : 1);
 }
 function startRadio() {

@@ -13,7 +13,7 @@ const SEED = 'harbor-falcon-42';
 const last = (out, t) => [...out].reverse().find(([, m]) => m.t === t)?.[1];
 const run = (sim, secs) => { for (let i = 0; i < secs * 30; i++) sim.tick(1 / 30); };
 
-test('the next city: the nearest outside the spawn metro by road, the same each time', () => {
+test('the next city: the nearest outside the spawn metro by road, the same each time', { skip: process.env.PM_QUICK && 'long' }, { skip: process.env.PM_QUICK && 'long' }, () => {
   for (const seed of ['amber-north-7', 'misty-comet-81', 'foggy-falcon-44', 'quiet-river-7', 'seed-9', SEED]) {
     W.buildWorld(seed, { render: false }); resetLessonSites();
     const N = nextCity(), home = W.settlementsNear({ x: -1, y: -1, w: 2, h: 2 }).find(S => S.key === 'S:0:0');

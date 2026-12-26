@@ -95,3 +95,13 @@ test('a police car taken: its horn is the siren, the traffic makes way, and it s
   sim.horn(1); assert.equal(v.bar, 'on'); assert.ok(!out.some(m => m.k === 'horn' && !m.soft)); v.speed = 200; const near = { x: v.x + 100, y: v.y, speed: 0 }; assert.equal(force.yields(near), true); assert.equal(force.yields(v), false, 'not for itself'); v.speed = 0;
   sim.horn(1); assert.equal(v.bar, 'off'); assert.equal(force.yields(near), false); sim.horn(1); sim.interact(1); assert.equal(P.vehicle, null); g.run(.1); assert.equal(v.bar, 'off');
 });
+
+test('a tunnel hides you from the street above it, not from a car down there with you (v25.2)', () => {
+  const { P, force, run, sim } = game(), F = W.roadPaths.filter(r => r && r.tunnels).flatMap(r => r.tunnels)[0]; assert.ok(F, 'a tunnel in this city'); alone();
+  force.report(P, 62, 'x', { alarm: true }); assert.ok(run(20, () => force.units.length) !== null, 'a unit'); const u = force.units[0], m = F.pts[(F.ka + F.kb) >> 1], q = F.pts[((F.ka + F.kb) >> 1) + 5];
+  const look = z => {   // the unit stands there, on that level, and looks
+    if (P.vehicle) { P.vehicle.driver = null; P.vehicle = null; } P.inside = null; Object.assign(P, { x: m.x, y: m.y, z: m.z, vx: 0, vy: 0 });
+    for (const o of force.units) if (o !== u) { o.v.x += 3e5; o.sees = false; o.look = 9; } Object.assign(u.v, { x: q.x, y: q.y, z, vx: 0, vy: 0, speed: 0 }); u.look = 0; sim.tick(STEP); return u.sees;
+  };
+  assert.equal(look(q.g), false, 'not through the lid'); assert.equal(look(q.z), true, 'in the tunnel');
+});
