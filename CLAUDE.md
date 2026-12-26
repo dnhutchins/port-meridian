@@ -23,7 +23,7 @@ A browser game in plain JavaScript: a procedurally generated open world (WebGL2)
 | `apps/client/src/look.js` | The engine's own look (the city's colours, the page's title and styles) and how a cartridge's `look` changes it. |
 | `apps/client/src/gl-renderer.js` | The WebGL2 renderer: shaders, retained meshes, instances, the finishing pass. |
 | `apps/client/src/mesh.js`, `ground-chunks.js`, `far-instances.js`, `tree-instances.js`, `far-worker.js` | Packing recorded polygons into GPU meshes and instance tables. |
-| `apps/client/src/gltf.js`, `vehicle-shapes.js`, `public/models/` | The model reader, the vehicle body profiles, and the generated vehicle models (`dev-tools/make-models.mjs` writes them, the coupe with `coupe.mjs`, the compact, pickup and van with `everyday.mjs`, the bus and the trucks with `heavy.mjs`, the four aircraft with `aircraft.mjs` and `airframe.mjs`, all on `fittings.mjs` and `shell.mjs`, the insides of the road ones with `cabin.mjs`; never edit a `.glb` by hand without updating `CREDITS.md`). |
+| `apps/client/src/gltf.js`, `vehicle-shapes.js`, `aircraft-shapes.js`, `public/models/` | The model reader, the vehicle body profiles, where things are in the aircraft (seats, dials, doors), and the generated vehicle models (`dev-tools/make-models.mjs` writes them, the coupe with `coupe.mjs`, the compact, pickup and van with `everyday.mjs`, the bus and the trucks with `heavy.mjs`, the four aircraft with `aircraft.mjs` and `airframe.mjs`, their cockpits with `cockpit.mjs`, all on `fittings.mjs` and `shell.mjs`, the insides of the road ones with `cabin.mjs`; never edit a `.glb` by hand without updating `CREDITS.md`). |
 | `apps/client/src/people.js`, `dev-tools/make-people.mjs` | People's poses and skeleton, and the generator of the people's skinned models. |
 | `apps/client/src/textures.js` | The 35 procedural materials (256 by 256, with bump, gloss and crevice maps). Models use them by name. |
 | `apps/client/src/saves.js`, `gamepad.js`, `touch.js`; the kits' `terminal.js`, `scene-camera.js`, `combat-ui.js` | Client logic with no DOM, each driven by its own test. |
@@ -57,7 +57,7 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **Which, when** (owner, 2026-12-25): `check:quick` before a push. The full `check` is GitHub's on every pull request; here it runs for a major version (X.0), with the whole story recorded and all the camera shots. For a smaller release those two and the smoke test run here only when the change could affect them. A test that takes 30 s or more is marked `{ skip: process.env.PM_QUICK && 'long' }`.
 - Every pull request runs `npm run check` and, as a second job, the build and the smoke test (`.github/workflows/check.yml`). The client tests mostly read `game.js` as text; only the smoke test fails when the game doesn't start.
 - The smoke test uses Playwright's Chromium; `CHROME=/usr/bin/google-chrome` uses another. It runs without a GPU (SwiftShader, a 480 by 270 window at a tenth of its size).
-- Anything that changes the picture needs a before-and-after comparison: `dev-tools/camera-shots.mjs` with `shots-diff.py`, or the picture checks (`ground-check.mjs`, `far-check.mjs`). Vehicle models are judged from `dev-tools/model-shots.mjs`, aircraft from `dev-tools/aircraft-shots.mjs`. A change that should not alter the picture stays within 0.1% of pixels. `dev-tools/world-sig.mjs <absolute root>` must print the same lines when the world shouldn't change.
+- Anything that changes the picture needs a before-and-after comparison: `dev-tools/camera-shots.mjs` with `shots-diff.py`, or the picture checks (`ground-check.mjs`, `far-check.mjs`). Vehicle models are judged from `dev-tools/model-shots.mjs`, aircraft from `dev-tools/aircraft-shots.mjs`, their cockpits and doors from `dev-tools/cockpit-shots.mjs`. A change that should not alter the picture stays within 0.1% of pixels. `dev-tools/world-sig.mjs <absolute root>` must print the same lines when the world shouldn't change.
 - Headless Chrome without a GPU (SwiftShader) can only measure JavaScript time. Real frame times come from F3 on a machine with a GPU; `PM_GPU=1` makes the dev scripts use one.
 - In a headless page, `__pm.sim.tick(1/30)` advances the game without drawing and `__pm.step(1/30)` draws a frame. `__pm.status` only updates inside `step`. Press page buttons with `element.click()` inside the page, and leave the page (`about:blank`) before closing a browser context if `pagehide` must run.
 
@@ -74,7 +74,7 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **Who imports whom** (v23.3, lint and `cartridge.test.mjs`): the engine imports no kit and no cartridge; a kit no cartridge; a cartridge nothing of `apps/client`. A new thing the engine asks of a cartridge goes in `docs/MAKING-A-CARTRIDGE.md` (its test fails otherwise).
 - **Determinism:** nothing in `packages/engine`, or in the rules' half of a kit or cartridge, may depend on time, random numbers without the seed, or the order chunks are built in. The tests enforce this.
 
-## State at v25.2
+## State at v25.3
 
 - Generator 48. No protocol any more (v22.9).
 - The deployed site may run an older version than `main`; it only changes when its images are rebuilt.
@@ -85,6 +85,6 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **The look belongs to the cartridge** (v24.0, `docs/LOOKS-AND-ROBBERS-DESIGN.md`, agreed): the engine's own is the gritty city, the neon is `cartridges/blackout/look.js`.
 - **Cops & Robbers** (v24.1, v24.2, v24.6, the same document, done): the police are a kit, the crimes and the jobs the cartridge's. A change to the police is checked with `dev-tools/chase.mjs`, to the jobs with `dev-tools/jobs.mjs`.
 - **Vehicles** (`docs/VEHICLES-DESIGN.md`): all seven have new models: the coupe (v24.3), the everyday three (v24.4), the bus and the trucks (v24.5), real insides (v24.7), and two or three bodies a type (v24.8: `BODIES` in `vehicle-shapes.js`, chosen by the engine's `bodyNumber`). All five releases of the design are built. The coupe runs well on the owner's RTX 3080 Ti; the Intel HD 4600 hasn't been measured.
-- **Aircraft** (`docs/AIRCRAFT-DESIGN.md`, v24.9): all four have models too, drawn by `drawAircraft`.
+- **Aircraft** (`docs/AIRCRAFT-DESIGN.md`): all four have models too (v24.9), drawn by `drawAircraft`, and cockpits, moving control surfaces and doors (v25.3).
 - **The city's next level** (`docs/CITY-DESIGN.md`, agreed 2026-12-25): v25.0 Joins, v25.1 Over and v25.2 Tunnels are built.
-- **Next:** v25.3, the expressway; then building shapes, facades.
+- **Next:** v25.4, the expressway (v25.3 went to the cockpits, so releases are one number later than `docs/CITY-DESIGN.md` says); then building shapes, facades.

@@ -54,6 +54,9 @@ const MATERIALS = {
   // the lamps the game switches: navigation, strobe, beacon, landing, and the warp drive's glow
   accent: { c: [1, 1, 1], m: .35, r: .35 }, white: { c: hex('#e8ecef'), m: .2, r: .4 }, seat_grey: { c: hex('#5a5f66'), m: 0, r: .9 }, lining: { c: hex('#4b4f52'), m: 0, r: 1 }, dash_air: { c: hex('#33383c'), m: 0, r: .8 }, canopy: { c: hex('#8a6a34'), m: 1, r: .08 },
   lamp_red: { c: hex('#a84a3e'), m: 0, r: .2, e: hex('#ff4a3a') }, lamp_green: { c: hex('#4a8a5a'), m: 0, r: .2, e: hex('#4aff7a') }, lamp_strobe: { c: hex('#d8dde0'), m: 0, r: .2 }, lamp_beacon: { c: hex('#8a2a22'), m: 0, r: .2 }, lamp_landing: { c: hex('#dfe3e4'), m: 0, r: .1 },
+  // (v25.3) the cockpits': the horizon's ball, dark screens and what is written on them, the glass the Interceptor's figures stand on, the airstair's
+  // steps; 'none' is cut away
+  canopy_r: { c: hex('#8a6a34'), m: 1, r: .08 }, ball_sky: { c: hex('#4b8fd0'), m: 0, r: .5 }, ball_ground: { c: hex('#7d5230'), m: 0, r: .6 }, screen: { c: hex('#0a1013'), m: .1, r: .2 }, glow_green: { c: hex('#7dff9a'), m: 0, r: .5 }, glow_cyan: { c: hex('#6fe0f2'), m: 0, r: .5 }, glow_amber: { c: hex('#ffbe55'), m: 0, r: .5 }, hud_glass: { c: hex('#bfe8d8'), m: 0, r: .1, a: .12 }, deck_air: { c: hex('#565c60'), m: 0, r: .9 }, none: { c: [0, 0, 0], m: 0, r: 1 },
   lamp_glow: { c: hex('#38e8ff'), m: 0, r: .3 }, lamp_drive: { c: hex('#38e8ff'), m: 0, r: .3 },
   well: { c: hex('#101315'), m: 0, r: 1 },
   shade: { c: [1, 1, 1], m: .35, r: .5 }   // paint, darker: the arches and shut lines take the vehicle's colour times this part's own
@@ -94,7 +97,7 @@ class Part {
 // compact, the pickup, the van) and heavy.mjs (v24.5: the bus, the box truck, the tow truck).
 const BUILD = { sport: coupe, compact: everyday.compact, pickup: everyday.pickup, van: everyday.van, bus: heavy.bus, truck: heavy.truck, tow: heavy.tow };
 function vehicle(name, level = 'close') {
-  if (AIR[name]) return AIR[name]({ Part, norm, level });
+  if (AIR[name]) return AIR[name]({ Part, norm, ...(level === 'cockpit' ? { level: 'close', inside: true } : { level }) });
   const type = typeOf(name), body = name === type ? BODIES[type][0].id : name.slice(type.length + 1), sp = specOf({ type }), P = PROFILES[type], L = sp.length, cab0 = Math.min(...P.pts.filter((p, i) => i < P.pts.length - 1 && Math.max(p[1], P.pts[i + 1][1]) > P.belt + .01).map(p => p[0] * L));
   return BUILD[type]({ Part, norm, body, profile: P, L, W: sp.width, door: doorSpan(type, P, L, cab0), ...(level.startsWith('cabin') ? { level: 'mid', inside: { fine: level === 'cabin', spots: cabinSpots(type, P, L, sp.width) } } : { level }) });
 }
@@ -148,7 +151,7 @@ function glb(parts, name, level = 'close') {
       prims.push({ attributes: { POSITION: acc(pos, 'VEC3', { min: mn, max: mx, normalized: true }), NORMAL: acc(nrm, 'VEC3', { normalized: true }), COLOR_0: acc(col, 'VEC4', { normalized: true }), ...(tex ? { TEXCOORD_0: acc(new Float32Array(T2), 'VEC2') } : {}) }, indices: acc(idx, 'SCALAR'), material: matOf(m), mode: 4 });
     }
     meshes.push({ name: part.name, primitives: prims });
-    nodes.push({ name: part.name, mesh: meshes.length - 1, translation: [-o[1] * .1, o[2] * .1, o[0] * .1], scale: [reach, reach, reach] }); nodes[0].children.push(nodes.length - 1);
+    nodes.push({ name: part.name, mesh: meshes.length - 1, translation: [-o[1] * .1, o[2] * .1, o[0] * .1], scale: [reach, reach, reach], ...(part.axis ? { extras: { pmAxis: part.axis } } : {}) }); nodes[0].children.push(nodes.length - 1);
   }
   const bin = Buffer.concat(bufs);
   const json = { asset: { version: '2.0', generator: 'Port Meridian make-models.mjs' }, extensionsUsed: ['KHR_mesh_quantization'], extensionsRequired: ['KHR_mesh_quantization'], scene: 0, scenes: [{ nodes: [0] }], nodes, meshes, materials: mats, accessors, bufferViews: views, buffers: [{ byteLength: bin.length }] };
@@ -165,7 +168,7 @@ export const nameOf = (type, body) => body.id === BODIES[type][0].id ? type : `$
 export const MODEL_NAMES = MODEL_TYPES.flatMap(t => BODIES[t].map(b => nameOf(t, b)));
 export const insideOf = name => { const type = typeOf(name), b = BODIES[type].find(b => nameOf(type, b) === name); return b.inside ? nameOf(type, BODIES[type].find(o => o.id === b.inside)) : name; };
 export const AIR_TYPES = ['plane', 'jet', 'heli', 'interceptor'];   // (v24.9)
-export const AIR_FROM = { mid: 20, far: 70 };   // metres: an aircraft is two to four times a car's size, and there are few
+export const AIR_FROM = { mid: 20, far: 70, inside: 30 };   // metres: an aircraft is two to four times a car's size, and there are few
 export const FAR_FROM = 40;   // metres: where the far model takes over (a car is then about 150 px long at 1600×900)
 // (v24.3; v24.5: every type) where the middle model takes over: in reach of the camera a vehicle has up to 30,000
 // triangles, which a car park full of them can't all have. Beyond this a lamp's bowl is a few pixels.
@@ -189,9 +192,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     index.vehicles[type] = { file, length: specOf({ type }).length / 10, cabin: type === 'bus' ? { width: .93, inset: 1.5 } : { width: .84, inset: 2.5, rear: false }, ...rest,
       bodies: BODIES[type].slice(1).map(b => ({ body: b.id, ...(b.open ? { open: true } : {}), ...files(nameOf(type, b)) })) };
   }
-  for (const type of AIR_TYPES) {   // (v24.9) no cabin, no other bodies
+  for (const type of AIR_TYPES) {   // (v24.9) no other bodies; (v25.3) inside: the cockpit, drawn this close
     const write = writer(type);
-    index.vehicles[type] = { file: write('close'), length: specOf({ type }).length / 10, mid: { file: write('mid'), from: AIR_FROM.mid }, far: { file: write('far'), from: AIR_FROM.far } };
+    index.vehicles[type] = { file: write('close'), length: specOf({ type }).length / 10, mid: { file: write('mid'), from: AIR_FROM.mid }, far: { file: write('far'), from: AIR_FROM.far }, inside: { file: write('cockpit'), from: 0, reach: AIR_FROM.inside } };
   }
   if (!only) fs.writeFileSync(path.join(OUT, 'index.json'), JSON.stringify(index, null, 2) + '\n');
 }

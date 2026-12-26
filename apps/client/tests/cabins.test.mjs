@@ -8,7 +8,7 @@ import { specOf } from '../../../packages/engine/src/world.js';
 
 const dir = new URL('../public/models/', import.meta.url), index = JSON.parse(fs.readFileSync(new URL('index.json', dir), 'utf8')).vehicles;
 // (v24.8) every body, by its files' name: [name, type, its files, open: it has no roof] (the aircraft have no such files)
-const ALL = Object.entries(index).filter(([, e]) => e.inside).flatMap(([type, e]) => [[type, type, e, false], ...e.bodies.map(b => [`${type}-${b.body}`, type, b, !!b.open])]), OWN = ALL.filter(([name, , e]) => e.inside.file === name + '-cabin.glb');
+const ALL = Object.entries(index).filter(([, e]) => e.bodies).flatMap(([type, e]) => [[type, type, e, false], ...e.bodies.map(b => [`${type}-${b.body}`, type, b, !!b.open])]), OWN = ALL.filter(([name, , e]) => e.inside.file === name + '-cabin.glb');
 const load = f => { const b = fs.readFileSync(new URL(f, dir)); return readModel(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
 const triangles = m => { const v = new Float32Array(m.verts), S = MODEL_STRIDE / 4, T = []; for (const p of m.parts) for (const q of p.prims) for (let t = q.first; t < q.first + q.count; t += 3) T.push({ part: p.name, mat: q.material, v: [0, 1, 2].map(k => [0, 1, 2].map(j => v[m.idx[t + k] * S + j] + p.origin[j])) }); return T; };
 const spots = type => { const s = specOf({ type }); return cabinSpots(type, PROFILES[type], s.length, s.width); };
@@ -68,5 +68,5 @@ test('the game draws it: from the seat in first person, with the camera fixed, n
   assert.match(src, /const inCab=v=>cameraMode==='first'/);
   assert.match(src, /if\(inCab\(currentVehicle\)\)return;/); assert.match(src, /if\(pr\.kind==='glass'&&clear\)continue;/); assert.match(src, /if\(!sceneCam&&inCab\(viewVeh\(\)\)\)\{camera\.x=pose\.x/);
   assert.match(src, /else if\(close\)\{ {3}\/\/ \(before its file is in/);   // the built-in cabin stays as the fallback
-  assert.match(gl, /gl\.depthRange\(0, near \? \.001 : 1\)/); assert.match(gl, /if \(near\) \{ gl\.uniform1f\(P\.U\.uNear, 0\); gl\.depthRange\(0, 1\); \}/);   // and the range is put back
+  assert.match(gl, /gl\.depthRange\(0, near \? \.01 : 1\)/); assert.match(gl, /if \(near\) \{ gl\.uniform1f\(P\.U\.uNear, 0\); gl\.depthRange\(0, 1\); \}/);   // and the range is put back
 });

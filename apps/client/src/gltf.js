@@ -4,7 +4,8 @@
 //   { verts: ArrayBuffer (MODEL_STRIDE bytes a vertex: position 3f · normal 4i8 · colour 4u8 · texture coordinates 2 half floats),
 //     idx: Uint16Array | Uint32Array, parts: [{ name, origin: [x, y, z], prims: [{ material, kind, texture, first, count, alpha, emissive }] }],
 //     box: [x0, y0, z0, x1, y1, z1], triangles, notes: [...] }
-// A node whose name starts with "wheel", "door", "prop" or "rotor" keeps its own origin (the game turns it there); every other node
+// A node whose name starts with "wheel", "door", "prop", "rotor", "surf" or "ctl" keeps its own origin (the game turns it there; v25.3:
+// about the line in its extras, pmAxis, given in the game's frame, if it has one: part.axis); every other node
 // is baked into the model's frame. What a primitive is for comes from its material's name (KINDS), else from
 // its values: see-through is glass, fully metallic is metal.
 // Read (v24.3): positions and normals as whole numbers (KHR_mesh_quantization), sized by their node's scale.
@@ -16,7 +17,8 @@
 // morph targets, sparse accessors.
 export const MODEL_STRIDE = 24;
 export const KINDS = { paint: 'paint', shade: 'paint', hub: 'hub', glass: 'glass', lamp_head: 'lamp_head', lamp_tail: 'lamp_tail', sign: 'sign', chrome: 'metal', cloth: 'cloth', gauge: 'gauge', gauge_red: 'gauge', beacon_l: 'beacon', beacon_r: 'beacon',
-  accent: 'accent', lamp_red: 'nav', lamp_green: 'nav', lamp_strobe: 'strobe', lamp_beacon: 'flash', lamp_landing: 'landing', lamp_glow: 'glow', lamp_drive: 'drive' };   // (beacon: the tow truck's light bar, two halves; from accent on, v24.9: the aircraft's)
+  accent: 'accent', lamp_red: 'nav', lamp_green: 'nav', lamp_strobe: 'strobe', lamp_beacon: 'flash', lamp_landing: 'landing', lamp_glow: 'glow', lamp_drive: 'drive',
+  canopy: 'canopy', canopy_r: 'canopy_r', glow_green: 'screen', glow_cyan: 'screen', glow_amber: 'screen' };   // (beacon: the tow truck's light bar, two halves; from accent on, v24.9: the aircraft's)
 // a float as IEEE half (the texture coordinates: ±65504, 11 bits of precision)
 const f32b = new Float32Array(1), u32b = new Uint32Array(f32b.buffer);
 export function toHalf(v) {
@@ -100,8 +102,8 @@ export function readModel(buffer, { scale = 1 } = {}) {
     const node = json.nodes?.[ni]; if (!node) fail('node ' + ni + ' is missing');
     const M = mul(parent, local(node));
     if (node.mesh !== undefined) {
-      const mesh = json.meshes?.[node.mesh] || fail('mesh ' + node.mesh + ' is missing'), own = /^(wheel|door|prop|rotor)/i.test(node.name || '');
-      const o = own ? [M[12], M[13], M[14]] : [0, 0, 0], og = toGame(o[0], o[1], o[2]), part = { name: node.name || mesh.name || 'part' + parts.length, origin: own ? og : [0, 0, 0], prims: [] };
+      const mesh = json.meshes?.[node.mesh] || fail('mesh ' + node.mesh + ' is missing'), own = /^(wheel|door|prop|rotor|surf|ctl)/i.test(node.name || '');
+      const o = own ? [M[12], M[13], M[14]] : [0, 0, 0], og = toGame(o[0], o[1], o[2]), part = { name: node.name || mesh.name || 'part' + parts.length, origin: own ? og : [0, 0, 0], prims: [] }; if (own && Array.isArray(node.extras?.pmAxis)) part.axis = node.extras.pmAxis.slice(0, 3).map(Number);
       for (const pr of mesh.primitives || []) {
         if (pr.mode !== undefined && pr.mode !== 4) fail('only triangle lists are read');
         if (pr.targets?.length) fail('morph targets are not supported');

@@ -6,10 +6,8 @@ import { ss, occluder } from './shell.mjs';
 const PI = Math.PI, add3 = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k], sub3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
-// S: the vehicle's own: { hood (the dash's top, where it meets the screen), back (where the cabin ends), rearSeat, gear ('floor', 'column' or 'tall'),
-//   console: width of the tunnel, wells: how far in the wheel wells reach, extra(kit) }
-export function furnish({ Part, norm, tube, disc, fine, spots: c, lower, upper, C, DC, AX, R, AR, HW, S }) {
-  const W0 = fine ? new Part('wheel_steering', [c.wheelX, c.drvY, c.wheelZ]) : C, more = [], side = f => { for (const s of [-1, 1]) f(s); };
+// sheets, cushions and boxes (v25.3: the aircraft's cockpits have them too)
+export function soft(norm, fine) {
   // a sheet of points P[i][j], smooth; out: a direction its face looks (a vector, or one for each corner)
   const sheet = (part, mat, P, out, { k = 1, flat = false } = {}) => { const n = P.length, m = P[0].length, nn = (i, j) => { const a = P[Math.max(0, i - 1)][j], b = P[Math.min(n - 1, i + 1)][j], e = P[i][Math.max(0, j - 1)], f = P[i][Math.min(m - 1, j + 1)]; let v = cross(sub3(b, a), sub3(f, e)); if (Math.hypot(...v) < 1e-7) v = typeof out === 'function' ? out(i, j) : out; v = norm(v); const o = typeof out === 'function' ? out(i, j) : out; return dot(v, o) < 0 ? v.map(x => -x) : v; };
     for (let i = 0; i < n - 1; i++) for (let j = 0; j < m - 1; j++) { const q = [P[i][j], P[i + 1][j], P[i + 1][j + 1], P[i][j + 1]], M = typeof mat === 'function' ? mat(i, j) : mat; if (!M) continue; const kk = typeof k === 'function' ? k(i, j) : k;
@@ -24,6 +22,14 @@ export function furnish({ Part, norm, tube, disc, fine, spots: c, lower, upper, 
     const top = add3(o, n, t / 2 + puff); for (let j = 0; j < ring.length; j++) { const p = ring[j], s = ring[(j + 1) % ring.length]; part.poly(mat, [at(p, e, t / 2), at(s, e, t / 2), top], [dir(p, PI / 2 - (puff ? .35 : 0)), dir(s, PI / 2 - (puff ? .35 : 0)), n], k); }
     if (back) part.poly(mat, ring.map(p => at(p, 0, -t / 2)), n.map(v => -v), k); };
   const box = (part, mat, x0, x1, y0, y1, z0, z1, k = 1) => { for (const [n, q] of [[[1, 0, 0], [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]]], [[-1, 0, 0], [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]]], [[0, 1, 0], [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]]], [[0, -1, 0], [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]]], [[0, 0, 1], [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]]]]) part.poly(mat, q, n, k); };
+  return { sheet, pad, box };
+}
+
+// S: the vehicle's own: { hood (the dash's top, where it meets the screen), back (where the cabin ends), rearSeat, gear ('floor', 'column' or 'tall'),
+//   console: width of the tunnel, wells: how far in the wheel wells reach, extra(kit) }
+export function furnish({ Part, norm, tube, disc, fine, spots: c, lower, upper, C, DC, AX, R, AR, HW, S }) {
+  const W0 = fine ? new Part('wheel_steering', [c.wheelX, c.drvY, c.wheelZ]) : C, more = [], side = f => { for (const s of [-1, 1]) f(s); };
+  const { sheet, pad, box } = soft(norm, fine);
   const clampY = (y, m) => Math.max(-m, Math.min(m, y)), X = [1, 0, 0], Y = [0, 1, 0], Z = [0, 0, 1];
   // where the screen's (or a wall's) inside is, at a distance y from the middle and a height z
   const front = (y, z) => { let lo = 0, hi = .5; for (let i = 0; i < 22; i++) { const m = (lo + hi) / 2; if (upper.plan(m, z)[1] < y) lo = m; else hi = m; } return upper.plan(lo, z)[0]; };
@@ -113,6 +119,6 @@ export function furnish({ Part, norm, tube, disc, fine, spots: c, lower, upper, 
 export function shadeCabin(parts, k0 = .42) {
   const tris = []; for (const p of parts) if (!p.name.startsWith('wheel')) for (const q of p.prims.values()) for (let i = 0; i < q.pos.length; i++) tris.push(q.pos[i] + p.origin[i % 3]);
   const occ = occluder(Float32Array.from(tris), 7, 32, .09), memo = new Map();
-  for (const p of parts) for (const [m, q] of p.prims) { if (/^gauge|mirror/.test(m)) continue; for (let i = 0; i < q.pos.length; i += 3) { const pt = [0, 1, 2].map(c => q.pos[i + c] + p.origin[c]), n = [0, 1, 2].map(c => q.nrm[i + c]), key = pt.map(v => v.toFixed(2)).join() + n.map(v => v.toFixed(1)).join(); let o = p.name.startsWith('wheel') ? .85 : memo.get(key); if (o === undefined) memo.set(key, o = occ(pt, n)); const k = Math.min(1.08, k0 + .8 * o); for (let c = 0; c < 3; c++) q.col[i + c] = Math.min(1, q.col[i + c] * k); } }
+  for (const p of parts) for (const [m, q] of p.prims) { if (/^gauge|^glow|^hud|mirror/.test(m)) continue; for (let i = 0; i < q.pos.length; i += 3) { const pt = [0, 1, 2].map(c => q.pos[i + c] + p.origin[c]), n = [0, 1, 2].map(c => q.nrm[i + c]), key = pt.map(v => v.toFixed(2)).join() + n.map(v => v.toFixed(1)).join(); let o = p.name.startsWith('wheel') ? .85 : memo.get(key); if (o === undefined) memo.set(key, o = occ(pt, n)); const k = Math.min(1.08, k0 + .8 * o); for (let c = 0; c < 3; c++) q.col[i + c] = Math.min(1, q.col[i + c] * k); } }
   return parts;
 }

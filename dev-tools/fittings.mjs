@@ -66,9 +66,9 @@ export function fittings({ Part, norm, LV, level, B, D, body, AX, R, AR, HW, ins
   // feats, the first that applies: { d, mat, k, sink (in; negative: proud), rim: [width, mat, k] round it, wall: [mat, k] its edge,
   //   side: 'l' or 'r' for one side only, fine: 'close' or 'mid', the coarsest level that has it }
   // lines: [d, its levels, fine]: places that must have corners, for a crease, a step, or a strip narrower than the grid
-  //   (whose own distance, the same on both sides of it, can miss it) · seams: shut lines · door: what of the left side is the driver's door, span: its two edges along the length · omit: left open · base: what the rest is
+  //   (whose own distance, the same on both sides of it, can miss it) · seams: shut lines · door: what of the left side is the driver's door, span: its two edges along the length, high: how far up its inside goes, lined: what that is · omit: left open · base: what the rest is
   const RANK = { close: 0, mid: 1, far: 2 };
-  const skin = (shell, { feats = [], seams = [], door = null, omit = [], lines = [], base = 'paint', gap = .055, back = .75, span = [-1e9, 1e9], line = null }) => {
+  const skin = (shell, { feats = [], seams = [], door = null, omit = [], lines = [], base = 'paint', gap = .055, back = .75, high = 1.1, lined = 'trim', span = [-1e9, 1e9], line = null }) => {
     const F = feats.filter(f => RANK[f.fine || 'far'] >= RANK[level]), S = far ? [] : seams, cuts = [];
     for (const d of omit) cuts.push([d, 0]);
     if (LINE && line?.z) cuts.push([v => v.z, line.z], ...(line.x !== undefined ? [[v => v.x, line.x]] : []));
@@ -87,7 +87,7 @@ export function fittings({ Part, norm, LV, level, B, D, body, AX, R, AR, HW, ins
       return rim ? { mat: f.rim[1], k: f.rim[2] ?? 1, sink: 0, own } : { mat: f.mat, k: f.k ?? 1, sink: far ? 0 : f.sink || 0, f, own };
     };
     const kinds = new Map(), id = o => { const k = [o.mat, o.k, o.sink, o.own, o.f ? F.indexOf(o.f) : -1].join(); if (!kinds.has(k)) kinds.set(k, kinds.size); return kinds.get(k); };
-    let L = []; T = T.filter(t => { const c = mean(t); if (omit.some(d => d(c) < 0)) return false; const r = what(c, 'r'), l = what(c, 'l'); L.push({ r, l, key: id(r) + ':' + id(l) + (LINE && line && c.z < line.z ? 'v' : ''), inner: door && !far && back && door(c) < -gap && c.q < 1.1 && l.mat !== 'glass' }); return true; });
+    let L = []; T = T.filter(t => { const c = mean(t); if (omit.some(d => d(c) < 0)) return false; const r = what(c, 'r'), l = what(c, 'l'); L.push({ r, l, key: id(r) + ':' + id(l) + (LINE && line && c.z < line.z ? 'v' : ''), inner: door && !far && back && door(c) < -gap && c.q < high && l.mat !== 'glass' }); return true; });
     { const o = thin(T, i => L[i].key, LV.thin); T = o.T; L = o.at.map(i => L[i]); }
     // (a recess has its wall along its outline only: an edge with the same recess on both sides is inside it, though both its
     // ends may lie on the outline)
@@ -107,7 +107,7 @@ export function fittings({ Part, norm, LV, level, B, D, body, AX, R, AR, HW, ins
       add(P, 'headliner', S1(inset(t, dk)).map(v => ({ ...v, n: v.n.map(x => -x) })), line.k ?? 1);
       for (let e = 0; e < 3; e++) { const a = t[e], b = t[(e + 1) % 3], w = t[(e + 2) % 3]; const g = G.find(f => (!f.side || f.side === side) && Math.abs(f.d(a)) < .004 && Math.abs(f.d(b)) < .004); if (!g || g.sink >= dk) continue; const q0 = inset([a, b], Math.max(.05, g.sink || 0)), q1 = inset([a, b], dk), n = norm([(a.x + b.x) / 2 - w.x, (a.y + b.y) / 2 - w.y, (a.z + b.z) / 2 - w.z]); for (const h of [[q0[0], q0[1], q1[1]], [q0[0], q1[1], q1[0]]]) add(P, 'trim', S1(h.map(v => ({ ...v, n }))), 1); } } }); }
     // the door's own thickness, seen when it opens: an inner skin set in from the outer
-    T.forEach((t, i) => { if (L[i].inner && t.every(v => v.x > span[0] - .008 && v.x < span[1] + .008)) add(D, 'trim', flip(inset(t, back)).map(v => ({ ...v, n: v.n.map(c => -c) })), .8); });
+    T.forEach((t, i) => { if (L[i].inner && t.every(v => v.x > span[0] - .008 && v.x < span[1] + .008)) add(D, lined, flip(inset(t, back)).map(v => ({ ...v, n: v.n.map(c => -c) })), .8); });
   };
   const mir = (s, q) => [q[0], s * q[1], q[2]];
   // a bar along the skin from A = a0 to a1 at height z, d out from it (on both sides; rear: measured from the rear centre)
