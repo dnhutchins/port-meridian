@@ -6,14 +6,16 @@
 // nearest point and is rebuilt when that changes. Building is done in slices of a few ms a frame,
 // what's in view and nearest first. Until a chunk's mesh is ready the caller draws that chunk the old
 // way, so nothing is ever missing; a chunk that is only out of date keeps its old mesh until then.
+import { VIEW } from './reach.js';
 export const CHUNK = 1400;
-export const BAND_EDGES = [1600, 2400, 3000, 3600, 3800];   // the distances in drawRoadPiece
+export const BAND_EDGES = [1600, 2400, 3000, 3600, 3800];   // the distances in drawRoadPiece (v25.12: true ones divided by VIEW)
 export const BAND_DIST = [1000, 2000, 2700, 3300, 3700, 5000];   // a distance inside each band, to record it at
 const HOLD = 120;    // a chunk changes to a coarser band only this far past the edge (no flapping on the line)
 const KEEP = 2800;   // meshes are freed this far beyond the drawing distance
 const NEAR = 400;    // within this the depth bias must be worked out per pixel (gl-renderer MESH_NEAR)
 
 export function bandAt(dist, cur = -1) {
+  dist /= VIEW;
   let b = 0; while (b < BAND_EDGES.length && dist >= BAND_EDGES[b]) b++;
   return cur >= 0 && b === cur + 1 && dist < BAND_EDGES[cur] + HOLD ? cur : b;
 }

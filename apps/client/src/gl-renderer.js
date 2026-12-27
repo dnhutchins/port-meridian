@@ -10,7 +10,8 @@
 // procedurally (same bays, floors and lit windows), filtered for distance. aMat.zw is a
 // screen-door range: the polygon shows only where the 8×8 Bayer threshold falls in [z,w), so two
 // levels of detail can cross-fade with opaque geometry (no sorting, no double-blended seams).
-import { MESH_STRIDE, MESH_OBJ_STRIDE, DEEP_R, n8 } from './mesh.js';
+import { MESH_STRIDE, MESH_OBJ_STRIDE, DEEP_R, NEAR_R, n8 } from './mesh.js';
+import { VIEW } from './reach.js';
 import { WALL, ROWS, FLOOR, LINE_GAP } from './textures.js';
 import { WALLS, WALL_NAMES, STYLE_NO, NEW } from './facades.js';
 const glf = v => Number(v).toFixed(1);   // a number as a GLSL float
@@ -69,7 +70,7 @@ out vec4 vNs;   // (v21.31) as in VS: w 1 a smooth corner's direction (aNrm.w -1
 out vec2 vUV; out vec4 vCol; flat out vec4 vEx; flat out vec4 vMat; flat out float vB; out float vD; out vec3 vP;
 const float N=4.0, F=70000.0, ZA=(F+N)/(F-N), ZB=2.0*F*N/(F-N);
 #ifdef MESH_OBJ
-const float DEEP_R=${DEEP_R.toFixed(1)};
+const float DEEP_R=${DEEP_R.toFixed(1)}, VIEW=${VIEW.toFixed(1)};
 #endif
 #ifdef MESH_OBJ
 // (v21.6) A building mesh holds every version of its buildings; each vertex knows its building's centre (aObj)
@@ -113,7 +114,8 @@ void main(){
 #else
   { float dc=length(aObj+uOff.xy); int t=int(aTag.x+0.5), dbg=int(uDbg+0.5);
     // (v21.14) t&128: a window's depth (near) within DEEP_R, or the flat wall it replaces (far) from DEEP_R to 1500
-    bool hide=((t&128)!=0?((dbg&1)!=0?(t&1)==0:(t&1)!=0?dc>=DEEP_R:(dc<DEEP_R||dc>=1500.0)):((t&1)!=0&&dc>=1500.0)||((t&2)!=0&&dc<1500.0))||((t&4)!=0&&uObj.x>0.5)||((t&8)!=0&&uObj.x<0.5);
+    float nearR=uObj.w;   // where near detail gives way to far: NEAR_R, or 0 while the chunk's near mesh is still being made (v25.12)
+    bool hide=((t&128)!=0?((dbg&1)!=0?(t&1)==0:(t&1)!=0?dc>=DEEP_R:(dc<DEEP_R||dc>=nearR)):((t&1)!=0&&dc>=nearR)||((t&2)!=0&&dc<nearR))||((t&4)!=0&&uObj.x>0.5)||((t&8)!=0&&uObj.x<0.5);
     vec2 cc=aObj+uOff.xy; if((dbg&2)==0&&(length(cc-uHide.xy)<0.5||length(cc-uHide.zw)<0.5)) hide=true;   // drawn the old way (camera inside it)
     int fc=(dbg&4)!=0?0:int(aTag.y+0.5);   // seen from one side only: the rake boards of a gable end (1-4), an awning's top and underside (5, 6)
     if(fc>=5){ vec2 e=aTag.zw*(2.0/255.0)-1.0; vec3 fn=vec3(e,1.0-abs(e.x)-abs(e.y));
@@ -121,8 +123,8 @@ void main(){
       if(-dot(uOff,fn)-aSide<=0.0) hide=true; }   // the camera's side of the plane (v21.15: from the polygon's offset aSide, the same at every corner, so whole polygons go)
     else if(fc>0){ vec2 fn=fc==1?vec2(1.0,0.0):fc==2?vec2(-1.0,0.0):fc==3?vec2(0.0,1.0):vec2(0.0,-1.0); if(-dot(uOff.xy,fn)-aSide<=0.0) hide=true; }
     float k;
-    if((t&32)!=0){ float lim=(t&64)!=0?1500.0:2400.0; k=uObj.z*(1.0-smoothstep(lim-300.0,lim,dc)); }
-    else{ k=uObj.z*(1.0-smoothstep(uObj.y-900.0,uObj.y-100.0,dc)); if((t&16)!=0) k*=1.0-smoothstep(2688.0,3200.0,dc); }
+    if((t&32)!=0){ float lim=((t&64)!=0?1500.0:2400.0)*VIEW; k=uObj.z*(1.0-smoothstep(lim-300.0,lim,dc)); }
+    else{ k=uObj.z*(1.0-smoothstep(uObj.y-900.0,uObj.y-100.0,dc)); if((t&16)!=0) k*=1.0-smoothstep(2688.0*VIEW,3200.0*VIEW,dc); }
     ob=(dbg&8)!=0?255.0:floor(clamp(k,0.0,1.0)*255.0+0.5);
 #ifdef OBJ_CUT
     vHid=(hide||ob<=0.0)?1.0:0.0;
@@ -1194,7 +1196,7 @@ export function createGLBackend(textureList, look) {
       const M = oqueue[i], n = pass === 'trans' ? M.trans : M.opaque; if (!n) continue;
       const P = MP.obj[(objDbg & 64 ? 1 : objDbg & 128 ? 0 : oqueue[i + 1] ? 0 : 1) + (objDbg & 256 ? 2 : 0)];
       if (P !== cur) { gl.useProgram(P.p); cur = P; gl.uniform1f(P.U.uBiasOn, 1); gl.uniform2f(P.U.uDoor, 0, 0); gl.uniform4f(P.U.uHide, H[0], H[1], H[2], H[3]); gl.uniform1f(P.U.uDbg, objDbg); }
-      gl.uniform4f(P.U.uObj, oqueue[i + 2], oqueue[i + 3], oqueue[i + 4], 0);
+      gl.uniform4f(P.U.uObj, oqueue[i + 2], oqueue[i + 3], oqueue[i + 4], M.whole ? 0 : NEAR_R);
       gl.uniform3f(P.U.uOff, M.ox - f.x, M.oy - f.y, -f.z);
       gl.bindVertexArray(M.vao); gl.drawElements(gl.TRIANGLES, n, M.wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, pass === 'trans' ? M.opaque * (M.wide ? 4 : 2) : 0);
     }
@@ -1497,7 +1499,7 @@ export function createGLBackend(textureList, look) {
   // ---- (v21.27) the sun's shadow map. Two depth textures: the kept one holds what doesn't move (building meshes,
   // trees), drawn again only when the game says (S.redraw: the camera or the sun has moved enough, or the map's centre)
   // or the buildings drawn the old way change; each frame it is copied into the other and what moves is drawn on top.
-  const SHN = 2048, SH = { ok: false, valid: false, hide: '', tex: [], fb: [] };
+  const SHN = 2048 * VIEW, SH = { ok: false, valid: false, hide: '', tex: [], fb: [] };
   try {
     for (let i = 0; i < 2; i++) {
       const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, t);
@@ -1531,7 +1533,7 @@ export function createGLBackend(textureList, look) {
         // glass included: a building is hollow behind its windows, and without it the sun shone through one wall's
         // windows and out of the other's, in patches on the street
         const M = Q[i], n = M.opaque + M.trans; if (!n) continue;
-        gl.uniform4f(P.U.uObj, Q[i + 2], Q[i + 3], Q[i + 4], 0); gl.uniform3f(P.U.uOff, M.ox - f.x, M.oy - f.y, -f.z);
+        gl.uniform4f(P.U.uObj, Q[i + 2], Q[i + 3], Q[i + 4], M.whole ? 0 : NEAR_R); gl.uniform3f(P.U.uOff, M.ox - f.x, M.oy - f.y, -f.z);
         gl.bindVertexArray(M.vao); gl.drawElements(gl.TRIANGLES, n, M.wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, 0);
       }
       // (v21.29) the props meshes' solid parts, with the picture's hide list

@@ -80,8 +80,8 @@ test('props mesh: what a kept chunk holds is not drawn again the old way, and wh
   assert.match(game, /if\(far\)inner=Math\.max\(inner,PROP_SPLIT\);else reach=Math\.min\(reach,PROP_SPLIT\);/);
   assert.match(game, /steps=propSteps\(edges,cut\)\.filter\(\(\[lo,hi\]\)=>far\?hi>S:lo<S\)/);
   // the fades and steps match the drawers: lamps at 900 and 2400, fading out from 3600 to 4200
-  assert.match(game, /const LAMP_EDGES=\[900,2400\]/);
-  assert.match(game, /if\(d>900\)\{\n {4}if\(d<2400\)prismW/);
+  assert.match(game, /const LAMP_EDGES=\[900\*VIEW,Math\.min\(2400\*VIEW,4100\)\]/);
+  assert.match(game, /if\(d>LAMP_EDGES\[0\]\)\{\n {4}if\(d<LAMP_EDGES\[1\]\)prismW/);
   assert.match(game, /smooth01\(\(Math\.sqrt\(d2\) - 3600\) \/ 600\)/);
   assert.match(gl, /1\.0-smoothstep\(reach-600\.0,reach,dc\)/);
 });

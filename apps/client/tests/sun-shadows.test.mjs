@@ -57,7 +57,7 @@ test('sun shadows: only outdoors by day, the map placed ahead and kept until it 
   assert.ok(render.includes('setupFrameLighting(); shadowSetup(c);'));
   const inside = game.slice(game.indexOf('function renderInterior'), game.indexOf('function render(dt)'));
   assert.ok(!inside.includes('shadowSetup'), 'no shadow map inside');
-  assert.match(game, /const SH_HALF=750,SH_N=2048,/, '150 m, 2048 texels');
+  assert.match(game, /const SH_HALF=750\*VIEW,SH_N=2048\*VIEW,/, '150 m, 2048 texels (times VIEW: the same texels, a larger square)');
   // the map's centre is snapped to texels in the ground plane, so the shadows don't crawl as the camera moves
   assert.ok(setup.includes('gx:Math.round((ax+shadowDir.x*az)/SH_TX)*SH_TX'));
   assert.match(game, /if\(!C\.view\)\{\n {6}\/\/ out of view, but its shadow may fall in it\n {6}if\(shR\)/, 'buildings behind the camera still cast');

@@ -23,7 +23,8 @@ import { GAME_VERSION, dailySeed, normalizeCitySeed } from '#engine';
 import { createRadioController, RADIO_STATIONS } from './audio/radio.js';
 import { createSfx } from './audio/sfx.js';
 import { createGLBackend } from './gl-renderer.js';
-import { packMesh, uvShift, propSteps, stepRuns, MESH_OBJ_STRIDE, REC_SLOTS, OBJ_NEAR, OBJ_FAR, OBJ_DAY, OBJ_NIGHT, OBJ_HOUSE, OBJ_PART, OBJ_SMALL, OBJ_DEEP, DEEP_R } from './mesh.js';
+import { VIEW, VIEWS, VIEW_KEY, VIEW_NAME } from './reach.js';
+import { packMesh, uvShift, propSteps, stepRuns, MESH_OBJ_STRIDE, REC_SLOTS, OBJ_NEAR, OBJ_FAR, OBJ_DAY, OBJ_NIGHT, OBJ_HOUSE, OBJ_PART, OBJ_SMALL, OBJ_DEEP, DEEP_R, NEAR_R } from './mesh.js';
 import { createGroundChunks, CHUNK } from './ground-chunks.js';
 import { buildMaterials, windowLine } from './textures.js';
 import { BODIES, HEADLAMPS, PROFILES, bodyIndex, cabinSpots } from './vehicle-shapes.js';
@@ -998,7 +999,7 @@ function drawIstBridges(c){
   for(const H of W.interstatesNear({x:c.x-R,y:c.y-R,w:2*R,h:2*R},0))for(const sp of H.spans){
     const mid=W.istAt(H,(sp.s0+sp.s1)/2),d=Math.hypot(mid.x-c.x,mid.y-c.y);
     if(d>R||!inFrustum(mid.x,mid.y,(sp.s1-sp.s0)/2+hw))continue;
-    const n=Math.max(2,Math.ceil((sp.s1-sp.s0)/(d<2500?45:120))),P=[];
+    const n=Math.max(2,Math.ceil((sp.s1-sp.s0)/(d<2500*VIEW?45:120))),P=[];
     for(let k=0;k<=n;k++){const p=W.istAt(H,sp.s0+(sp.s1-sp.s0)*k/n);P.push({x:p.x,y:p.y,nx:-p.ty,ny:p.tx,z:p.z});}
     const at=(p,l,dz)=>({x:p.x+p.nx*l,y:p.y+p.ny*l,z:p.z+dz});
     for(let k=0;k<n;k++){
@@ -1010,16 +1011,16 @@ function drawIstBridges(c){
         worldPolyT([at(a,o,-16),at(b,o,-16),at(b,o,11),at(a,o,11)],BR_COL,shadeN(a.nx*sd,a.ny*sd,0),null,2);   // outer face and parapet
         worldPolyT([at(a,o,11),at(b,o,11),at(b,i,11),at(a,i,11)],BR_TOP,shadeN(0,0,1),null,2);
         worldPolyT([at(a,i,11),at(b,i,11),at(b,i,0),at(a,i,0)],BR_COL,shadeN(-a.nx*sd,-a.ny*sd,0),null,2);
-        if(d<3000)worldPolyT([at(a,sd*7,9),at(b,sd*7,9),at(b,sd*7,0),at(a,sd*7,0)],BR_COL,shadeN(a.nx*sd,a.ny*sd,0),null,3);   // median barrier
+        if(d<3000*VIEW)worldPolyT([at(a,sd*7,9),at(b,sd*7,9),at(b,sd*7,0),at(a,sd*7,0)],BR_COL,shadeN(a.nx*sd,a.ny*sd,0),null,3);   // median barrier
       }
-      if(d<3000)worldPolyT([at(a,-7,9),at(b,-7,9),at(b,7,9),at(a,7,9)],BR_TOP,shadeN(0,0,1),null,3);
+      if(d<3000*VIEW)worldPolyT([at(a,-7,9),at(b,-7,9),at(b,7,9),at(a,7,9)],BR_TOP,shadeN(0,0,1),null,3);
     }
     // pier bents, either side of what passes under
     const gap=sp.node?I.half+40:((sp.T?sp.T.width/2:62)+40)/Math.max(.5,Math.abs(sp.sin||1));
     for(const sd of[-1,1]){
       const p=W.istAt(H,sp.sc+sd*gap),nx=-p.ty,ny=p.tx,head=Math.atan2(ny,nx);
       worldBox({x:p.x,y:p.y},head,2*hw-10,16,p.z-30,p.z-16,BR_COL);
-      if(d<5000)for(const l of[-.68,0,.68]){const q={x:p.x+nx*hw*l,y:p.y+ny*hw*l};worldBox(q,head,15,15,terrainHeight(q.x,q.y)-4,p.z-30,BR_COL);}
+      if(d<5000*VIEW)for(const l of[-.68,0,.68]){const q={x:p.x+nx*hw*l,y:p.y+ny*hw*l};worldBox(q,head,15,15,terrainHeight(q.x,q.y)-4,p.z-30,BR_COL);}
     }
   }
 }
@@ -1028,7 +1029,7 @@ function drawIstBridges(c){
 function drawOvers(c){
   for(const r of roadPaths){if(!r||!r.overs)continue;for(const F of r.overs){
     const d=Math.hypot(F.x-c.x,F.y-c.y);if(d>DRAW_FAR||!inFrustum(F.x,F.y,F.rad))continue;
-    const P=F.pts,n=P.length-1,st=d<2600?2:d<6000?4:8,conc=d<2600?gtex(T.concrete):null,D=64/60,hw=F.hw,kb=W.OVER.kerb,in0=hw-3.5;
+    const P=F.pts,n=P.length-1,st=d<2600*VIEW?2:d<6000*VIEW?4:8,conc=d<2600*VIEW?gtex(T.concrete):null,D=64/60,hw=F.hw,kb=W.OVER.kerb,in0=hw-3.5;
     const at=(p,l,z)=>({x:p.x-p.ty*l,y:p.y+p.tx*l,z}),gz=(p,l)=>terrainHeight(p.x-p.ty*l,p.y+p.tx*l);
     const open=k=>Math.abs(F.s0+k*F.step-F.sc)<F.flat;
     let k0=0;while(k0<n){
@@ -1048,7 +1049,7 @@ function drawOvers(c){
       }
       k0=k1;
     }
-    if(d<5000)for(const sd of[-1,1]){   // columns at the back of the pavement below
+    if(d<5000*VIEW)for(const sd of[-1,1]){   // columns at the back of the pavement below
       const s=F.sc-F.s0+sd*(F.flat-13),p=P[Math.round(s/F.step)],m=Math.max(2,Math.round(hw/22));
       for(let i=0;i<m;i++){const l=(i-(m-1)/2)*(2*hw-22)/(m-1),q=at(p,l,0);worldBox(q,Math.atan2(p.ty,p.tx),7,7,terrainHeight(q.x,q.y)-2,p.z-W.OVER.slab,BR_COL);}
     }
@@ -1093,10 +1094,10 @@ const EXP_LAMP=rgbaColor('#ffdca0');
 function drawExpressLamps(c){
   const night=env.night>.3&&gridK>.4;
   for(const r of roadPaths)if(r&&r.masts)for(const M of r.masts){
-    const d=Math.hypot(M.x-c.x,M.y-c.y);if(d>7000||(d>2400&&!night)||!inFrustum(M.x,M.y,60))continue;
+    const d=Math.hypot(M.x-c.x,M.y-c.y);if(d>7000*VIEW||(d>2400*VIEW&&!night)||!inFrustum(M.x,M.y,60))continue;
     const nx=-Math.sin(M.a),ny=Math.cos(M.a),P=(l,z)=>({x:M.x+nx*l,y:M.y+ny*l,z:M.z+z}),ax=[Math.cos(M.a),Math.sin(M.a),0];
-    if(d<2400){prismW(P(0,8),P(0,76),1.5,.9,d<900?8:4,ax,'#4a5357');for(const sd of M.one?[1]:[-1,1])prismW(P(0,75),P(sd*24,79),.7,.55,d<900?7:4,ax,'#4a5357');}
-    for(const sd of M.one?[1]:[-1,1]){if(d<2400){emitLevel=night?255:0;worldBox(P(sd*28,0),M.a,6,11,M.z+77.6,M.z+80,night?EXP_LAMP:'#c9cfc9');emitLevel=0;}else farLight(P(sd*28,0).x,P(sd*28,0).y,M.z+78,8,EXP_LAMP,c,1.6,255);}
+    if(d<2400*VIEW){prismW(P(0,8),P(0,76),1.5,.9,d<900*VIEW?8:4,ax,'#4a5357');for(const sd of M.one?[1]:[-1,1])prismW(P(0,75),P(sd*24,79),.7,.55,d<900*VIEW?7:4,ax,'#4a5357');}
+    for(const sd of M.one?[1]:[-1,1]){if(d<2400*VIEW){emitLevel=night?255:0;worldBox(P(sd*28,0),M.a,6,11,M.z+77.6,M.z+80,night?EXP_LAMP:'#c9cfc9');emitLevel=0;}else farLight(P(sd*28,0).x,P(sd*28,0).y,M.z+78,8,EXP_LAMP,c,1.6,255);}
   }
 }
 // ---- rail: viaducts, stations, trains ---------------------------------------------------
@@ -1109,7 +1110,7 @@ const RAIL=W.RAIL,RAIL_DECK='#b8bab5',RAIL_SIDE='#a2a49f',RAIL_BALLAST='#8a8278'
 const flatRect=(x,y,w,h,z,col,bias=0)=>worldPolyT([{x,y,z},{x:x+w,y,z},{x:x+w,y:y+h,z},{x,y:y+h,z}],col,shadeN(0,0,1),null,bias);
 // Piers past RAIL_PIER_NEAR: one flat column facing you every span where the deck stands clear of
 // the ground (the near ones are buildings, drawModel 'pier').
-const RAIL_PIER_NEAR=1600;
+const RAIL_PIER_NEAR=1600*VIEW;
 function railFarPiers(L,s0,s1,c,step,minD=0){
   const g=L.g;if(!g)return;
   for(let s=Math.ceil(s0/step)*step;s<s1;s+=step){
@@ -1181,7 +1182,7 @@ function railPiece(L,s,s1,m,d){
   if(s1<=2*RAIL.plat-2)return;if(s>=L.len-2*RAIL.plat+2)return;   // (in a station: drawStation lays its tracks)
   s=Math.max(s,2*RAIL.plat);s1=Math.min(s1,L.len-2*RAIL.plat);
   if(m===2||s1-s<1)return;
-  const fine=d<450,st=fine?100:200;
+  const fine=d<450*VIEW,st=fine?100:200;
   if(m===1){
     railStrip(L,s,s1,0,RAIL.half,0,RAIL_DECK,shadeN(0,0,1),st,T.concrete);
     railWall(L,s,s1,RAIL.half,-24,6,RAIL_SIDE,st,1);railWall(L,s,s1,-RAIL.half,-24,6,RAIL_SIDE,st,-1);
@@ -1195,7 +1196,7 @@ function railPiece(L,s,s1,m,d){
     railStrip(L,s,s1,t,16,1.2,m===1?RAIL_BALLAST:shade(RAIL_BALLAST,.92),shadeN(0,0,1),st,T.gravel||null,3);
     if(fine)for(const r of[-7.2,7.2])railStrip(L,s,s1,t+r,.9,2.4,RAIL_STEEL,1.1,100,null,4);
   }
-  if(d<700){   // catenary: masts every 50 m on the outer edges, arms over the tracks, the contact wires
+  if(d<700*VIEW){   // catenary: masts every 50 m on the outer edges, arms over the tracks, the contact wires
     for(let mm=Math.ceil(s/500)*500;mm<s1;mm+=500){
       for(const side of[-1,1]){const q=W.railPoint(L,mm,side*(RAIL.half-6));worldBox(q,Math.atan2(q.ty,q.tx),2.4,2.4,q.z,q.z+72,'#8a9094');
         const e=W.railPoint(L,mm,side*(RAIL.track-12));fp([{x:q.x,y:q.y,z:q.z+66},{x:e.x,y:e.y,z:e.z+66},{x:e.x,y:e.y,z:e.z+68},{x:q.x,y:q.y,z:q.z+68}],'#8a9094',1);}
@@ -1232,11 +1233,11 @@ function drawStation(st,c,night){
     const q=G.wells[I.k],a=q.c-Wl.w/2,b=q.c+Wl.w/2;
     box(-P,I.lo,uA,I.hi,z,zp,'#bdb8ae',STN_FLOOR,T.concrete,64/30);box(uB,I.lo,P,I.hi,z,zp,'#bdb8ae',STN_FLOOR,T.concrete,64/30);
     box(uA,I.lo,uB,a,z,zp,'#bdb8ae',STN_FLOOR,T.concrete,64/30);box(uA,b,uB,I.hi,z,zp,'#bdb8ae',STN_FLOOR,T.concrete,64/30);
-    if(!far&&d<2500)for(const[e,sg]of[[I.lo,1],[I.hi,-1]]){if((sg>0&&I.k===0)||(sg<0&&I.k===G.n))continue;
+    if(!far&&d<2500*VIEW)for(const[e,sg]of[[I.lo,1],[I.hi,-1]]){if((sg>0&&I.k===0)||(sg<0&&I.k===G.n))continue;
       flatRect(st.x-P,Y(e+(sg>0?0:-8)),2*P,8,zp+.15,STN_EDGE,3);flatRect(st.x-P,Y(e+(sg>0?8:-14)),2*P,6,zp+.2,STN_YELLOW,4);}
   }
   // the tracks through the station: ballast and rails in every slot
-  if(!far)for(const l of G.lines)for(const tv of[l.c-RAIL.track,l.c+RAIL.track]){flatRect(st.x-P,Y(tv-15),2*P,30,z+1.2,RAIL_BALLAST,1);if(d<1500)for(const r of[-7.2,7.2])flatRect(st.x-P,Y(tv+r-.9),2*P,1.8,z+2.4,RAIL_STEEL,2);}
+  if(!far)for(const l of G.lines)for(const tv of[l.c-RAIL.track,l.c+RAIL.track]){flatRect(st.x-P,Y(tv-15),2*P,30,z+1.2,RAIL_BALLAST,1);if(d<1500*VIEW)for(const r of[-7.2,7.2])flatRect(st.x-P,Y(tv+r-.9),2*P,1.8,z+2.4,RAIL_STEEL,2);}
   // canopies: one over each island, on a row of columns down its middle (round the well, a pair)
   const cu0=-P*.82,cu1=P*.82,ch=zp+S.canopy;
   for(const I of G.islands){
@@ -1250,16 +1251,16 @@ function drawStation(st,c,night){
     emitLevel=night?200:60;box(cu0+20,cv-2,cu1-20,cv+2,ch-1.5,ch-.5,'#fff7e0');emitLevel=0;   // the strip lights
     for(let u=cu0+60;u<cu1;u+=130){
       const inWell=u>uA-16&&u<uB+16,vs=inWell?[q.c-Wl.w/2-9,q.c+Wl.w/2+9]:[cv];
-      for(const v of vs){box(u-3,v-3,u+3,v+3,zp,ch,STN_STEEL);if(d<900)box(u-2,v-24,u+2,v+24,ch-6,ch-1,STN_STEEL);}
+      for(const v of vs){box(u-3,v-3,u+3,v+3,zp,ch,STN_STEEL);if(d<900*VIEW)box(u-2,v-24,u+2,v+24,ch-6,ch-1,STN_STEEL);}
     }
   }
-  if(far||d>1400)return;
+  if(far||d>1400*VIEW)return;
   // the wells: escalators and stairs, glass balustrades round the opening up top
   for(const q of G.wells){
     const gb=q.gb,ramp=f=>gb+(zp-gb)*f,a=q.c-Wl.w/2,b=q.c+Wl.w/2,L0=Wl.lane;
     const lane=(v0,v1,col,steps)=>{
       worldPolyT([{x:X(uA),y:Y(v0),z:ramp(0)+.4},{x:X(uB),y:Y(v0),z:ramp(1)+.4},{x:X(uB),y:Y(v1),z:ramp(1)+.4},{x:X(uA),y:Y(v1),z:ramp(0)+.4}],col,shadeN(-.5,0,.87),null,2);
-      if(steps&&d<700)for(let i=1;i<steps;i++){const f=i/steps,u=uA+(uB-uA)*f;flatRect(X(u),Y(v0),1.2,v1-v0,ramp(f)+.6,shade(col,.7),3);}
+      if(steps&&d<700*VIEW)for(let i=1;i<steps;i++){const f=i/steps,u=uA+(uB-uA)*f;flatRect(X(u),Y(v0),1.2,v1-v0,ramp(f)+.6,shade(col,.7),3);}
     };
     lane(a,a+L0,'#4b4f53',24);lane(a+L0,b-L0,'#b8b4aa',40);lane(b-L0,b,'#4b4f53',24);
     for(const v of[a,a+L0,b-L0,b]){   // balustrades: glass with a black handrail along the top
@@ -1272,7 +1273,7 @@ function drawStation(st,c,night){
     for(const v of[a,b])worldPolyT([{x:X(uA),y:Y(v),z:zp},{x:X(uB),y:Y(v),z:zp},{x:X(uB),y:Y(v),z:zp+11},{x:X(uA),y:Y(v),z:zp+11}],[196,222,230,.35],1,null,1);
     worldPolyT([{x:X(uA),y:Y(a),z:zp},{x:X(uA),y:Y(b),z:zp},{x:X(uA),y:Y(b),z:zp+11},{x:X(uA),y:Y(a),z:zp+11}],[196,222,230,.35],1,null,1);
   }
-  if(d>1000)return;
+  if(d>1000*VIEW)return;
   // waiting areas: benches between the columns, glass windscreen shelters with a bench inside
   for(const I of G.islands){
     const cv=I.c;
@@ -1351,14 +1352,14 @@ function drawCar(f,b,L,head,tail,night,moving,d){
   for(const s of[1,-1]){
     const side=(z0,z1,col,lat=17.3)=>worldPolyT([P(t0,s*lat,z0),P(t1,s*lat,z0),P(t1,s*lat,z1),P(t0,s*lat,z1)],col,shadeN(nx*s,ny*s,0),null,0);
     side(14,18,L.col);
-    if(d<1200){if(night){emitLevel=220;side(21,31,'#ffe8b6');emitLevel=0;}else side(21,31,'#2b3a46');}
+    if(d<1200*VIEW){if(night){emitLevel=220;side(21,31,'#ffe8b6');emitLevel=0;}else side(21,31,'#2b3a46');}
   }
-  if(d<600){
+  if(d<600*VIEW){
     for(const t of[.12,.88])worldBox(P(t,0,0),Math.atan2(ay,ax),24,26,f.z+az*t-3,f.z+az*t+5,'#2f3335');   // bogies
     if(!head&&!tail)worldBox(P(.5,0,0),Math.atan2(ay,ax),30,10,f.z+az*.5+43,f.z+az*.5+46,'#7d8285');   // roof equipment
   }
   // lights at the ends: white ahead, red behind (on a moving train)
-  if(night||d<900){
+  if(night||d<900*VIEW){
     if(head)farLight(f.x+nx*9,f.y+ny*9,f.z+12,4,moving?'#ffffff':'#fff6dd',activeCamera,1.6,255),farLight(f.x-nx*9,f.y-ny*9,f.z+12,4,moving?'#ffffff':'#fff6dd',activeCamera,1.6,255);
     if(tail)farLight(b.x+nx*9,b.y+ny*9,b.z+12,3,'#ff2a20',activeCamera,1.4,255),farLight(b.x-nx*9,b.y-ny*9,b.z+12,3,'#ff2a20',activeCamera,1.4,255);
   }
@@ -1770,9 +1771,9 @@ function drawAirportLights(c){
   for(const[ap,k]of AP_VIS){
     const A=ap.A;
     // approach light posts and crossarms, floodlight masts (structures: seen by day too)
-    for(const P of ap.posts){const d=Math.hypot(P.x-c.x,P.y-c.y);if(d>2600||!inFrustum(P.x,P.y,P.w))continue;
+    for(const P of ap.posts){const d=Math.hypot(P.x-c.x,P.y-c.y);if(d>2600*VIEW||!inFrustum(P.x,P.y,P.w))continue;
       worldBox(P,0,2.4,2.4,P.g,P.z-1,AP_COL.post);worldBox(P,0,2.2,P.w,P.z-1.6,P.z-.6,AP_COL.post);}
-    for(const M of ap.masts){const d=Math.hypot(M.x-c.x,M.y-c.y);if(d>3200||!inFrustum(M.x,M.y,20))continue;
+    for(const M of ap.masts){const d=Math.hypot(M.x-c.x,M.y-c.y);if(d>3200*VIEW||!inFrustum(M.x,M.y,20))continue;
       prismW({x:M.x,y:M.y,z:M.g},{x:M.x,y:M.y,z:M.g+246},2.6,1.6,6,[1,0,0],'#6d7478');worldBox(M,0,14,6,M.g+246,M.g+254,'#3b4246');}
     emitLevel=255;matLevel=6;
     for(const l of ap.lights){
@@ -1859,7 +1860,7 @@ function drawTerrainArea(c,x0,y0,x1,y1){
   for(let x=x0;x<x1;x+=COARSE)for(let y=y0;y<y1;y+=COARSE){
     const mx=x+COARSE/2,my=y+COARSE/2;if(!inFrustum(mx,my,COARSE))continue;
     const dd=Math.hypot(mx-c.x,my-c.y);if(dd>DRAW_FAR+200)continue;
-    if(dd<1500){for(let i=0;i<2;i++)for(let j=0;j<2;j++)terrainCellRec(x+i*FINE,y+j*FINE,FINE);}
+    if(dd<1500*VIEW){for(let i=0;i<2;i++)for(let j=0;j<2;j++)terrainCellRec(x+i*FINE,y+j*FINE,FINE);}
     else terrainCellRec(x,y,COARSE);
   }
 }
@@ -1985,9 +1986,9 @@ function drawRoadList(c,list){
   for(const pc of list){
     if(!inFrustum(pc.mx,pc.my,80))continue;
     const d=Math.hypot(pc.mx-c.x,pc.my-c.y);if(d>DRAW_FAR)continue;
-    const band=d<1600?0:d<2400?1:d<3000?2:d<3600?3:d<3800?4:5;
+    const v=d/VIEW,band=v<1600?0:v<2400?1:v<3000?2:v<3600?3:v<3800?4:5;
     let rc=ROAD_REC.get(pc);
-    if(!rc||rc.band!==band||recStale(rc)){rc={band,lv:lightVer,L:recDraw(()=>recordPiece(pc,d))};ROAD_REC.set(pc,rc);}
+    if(!rc||rc.band!==band||recStale(rc)){rc={band,lv:lightVer,L:recDraw(()=>recordPiece(pc,v))};ROAD_REC.set(pc,rc);}
     recReplay(rc.L);
   }
 }
@@ -2501,7 +2502,7 @@ function drawIcon(kind,P,R,col,m){
   }
 }
 function shopExtras(b,c,night,P,a0,a1,uw,da,row,scol,ux,uy,nx,ny,mul,hu,open){
-  const base=b.base,near=(P(a0,0,0).x-c.x)**2+(P(a0,0,0).y-c.y)**2<400*400;if(!near)return;
+  const base=b.base,near=(P(a0,0,0).x-c.x)**2+(P(a0,0,0).y-c.y)**2<(400*VIEW)**2;if(!near)return;
   const along=Math.atan2(uy,ux);
   if(row===14){   // the barber's pole: a glass cylinder of red, white and blue stripes beside the door
     const a=da+(da-a0>uw/2?-9:9);worldBox(P(a,1.2,0),along,1.6,1.4,base+11.5,base+12.2,'#c9c9c4');worldBox(P(a,1.2,0),along,1.6,1.4,base+20.3,base+21,'#c9c9c4');
@@ -2706,9 +2707,9 @@ function towerBeacons(b,st,night){
 // seen only from the front) and what changes by itself (the beacons). The same choices drawBuilding makes.
 function drawBuildingExtras(b,c,night,near){
   const{x,y,w,h}=b,st=buildingStyle(b),dc=Math.hypot(x+w/2-c.x,y+h/2-c.y);
-  if(near&&b.kind!=='garage'&&dc<900)drawEntrance(b,c,night);
-  if(near&&dc<420)drawTags(b,c);
-  if(near&&st.shops&&dc<400+Math.hypot(w,h)/2)shopExtrasOf(b,c,night);
+  if(near&&b.kind!=='garage'&&dc<900*VIEW)drawEntrance(b,c,night);
+  if(near&&dc<420*VIEW)drawTags(b,c);
+  if(near&&st.shops&&dc<400*VIEW+Math.hypot(w,h)/2)shopExtrasOf(b,c,night);
   if(st.pitched)return;
   if(near&&(b.kind==='tower'||b.levels>=5&&!b.house)&&W.areaKind(x+w/2,y+h/2)==='downtown')drawRoofSign(b,c,night,topWing(b));
   if(b.kind==='tower')towerBeacons(b,st,night);
@@ -2790,20 +2791,20 @@ function drawLeafClump(l,c,cx,cy,baseZ,top,detail){
 }
 // inst: its cards are drawn as GPU instances (drawTrees), only the 3D model and its sun shadow are drawn here
 function drawTree(t,c,d2,inst=false){
-  const wild=t.wild||t.hedge,near=(wild?750:1100)*treeLod,mid=(wild?1700:2600)*treeLod;   // woods thin out to cards sooner
-  if(d2>mid*mid){if(!inst)drawTreeBillboard(t,c,false,d2>(wild?2400:3400)**2);return;}
+  const wild=t.wild||t.hedge,near=(wild?750*SMALL_VIEW:1100*TREE_VIEW)*treeLod,mid=(wild?1700*SMALL_VIEW:2600*TREE_VIEW)*treeLod;   // woods thin out to cards sooner
+  if(d2>mid*mid){if(!inst)drawTreeBillboard(t,c,false,d2>(wild?2400*SMALL_VIEW:3400*TREE_VIEW)**2);return;}
   const M=treeModel(t),r=(t.r||14)*TREE_GROW,cx=t.x,cy=t.y,b=M.base;
-  if(d2<(wild?1200:2000)**2){const n=d2<600*600?14:8,ox=shadowDir.x*M.top*.6,oy=shadowDir.y*M.top*.6,ol=Math.hypot(ox,oy),of=ol>r*4?r*4/ol:1,sx=cx+ox*of,sy=cy+oy*of,shadow=[];for(let i=0;i<n;i++){const a=i*Math.PI*2/n,px=sx+Math.cos(a)*r*1.6,py=sy+Math.sin(a)*r*1.25;shadow.push({x:px,y:py,z:groundZ(px,py)+.3});}worldPoly(shadow,`rgba(20,38,28,${(.12+.14*shadowDir.k).toFixed(3)})`);}
+  if(d2<(wild?1200*SMALL_VIEW:2000*TREE_VIEW)**2){const n=d2<(600*VIEW)**2?14:8,ox=shadowDir.x*M.top*.6,oy=shadowDir.y*M.top*.6,ol=Math.hypot(ox,oy),of=ol>r*4?r*4/ol:1,sx=cx+ox*of,sy=cy+oy*of,shadow=[];for(let i=0;i<n;i++){const a=i*Math.PI*2/n,px=sx+Math.cos(a)*r*1.6,py=sy+Math.sin(a)*r*1.25;shadow.push({x:px,y:py,z:groundZ(px,py)+.3});}worldPoly(shadow,`rgba(20,38,28,${(.12+.14*shadowDir.k).toFixed(3)})`);}
   if(d2>near*near){
     if(t.kind){if(!inst)drawTreeBillboard(t,c,false);return;}
     const s0=M.segs[0];prismW(s0.a,s0.b,s0.r0,s0.r1,6,[1,0,0],'#5f4a36');
     for(const m of M.mids)drawLeafClump(m,c,cx,cy,b.z,M.top,false);
     return;
   }
-  const vclose=d2<300*300;
+  const vclose=d2<(300*VIEW)**2;
   for(const sg of M.segs){
     if(sg.depth===3&&!vclose)continue;
-    if(t.kind&&sg.depth===2&&d2>420*420)continue;
+    if(t.kind&&sg.depth===2&&d2>(420*VIEW)**2)continue;
     const ax=sg.b.x-sg.a.x,ay=sg.b.y-sg.a.y,az=sg.b.z-sg.a.z,vertical=Math.abs(az)>.9*Math.hypot(ax,ay,az);
     prismW(sg.a,sg.b,sg.r0,sg.r1,sg.depth===0?8:sg.depth===1?6:4,vertical?[1,0,0]:[0,0,1],sg.depth<2?'#5f4a36':'#6a5440',sg.depth===0?T.bark:null,64/12);
   }
@@ -2815,7 +2816,8 @@ function drawTree(t,c,d2,inst=false){
 // makes per tree (which version at what distance, the fade at 6 km and the unit's fade-on) are made on the
 // GPU. Packing takes up to TREE_MS a frame, nearest first; until a tile is packed it is drawn the old way.
 // The 3D models (near trees) are still drawn here, tree by tree.
-const TREE_TILE=1600,TREE_MS=1.5,TREE_UNITS=new Map();   // unit → its tiles
+// (v25.12) what is small or in great numbers goes half of the way further: litter, weeds, the trees of a wood
+const TREE_VIEW=VIEW,SMALL_VIEW=(1+VIEW)/2,TREE_TILE=1600,TREE_MS=1.5,TREE_UNITS=new Map();   // unit → its tiles
 let treeInst=true,treeTodo=0;
 function treeUnit(kind,u){
   if(kind!=='load'){const L=TREE_UNITS.get(u);if(L)for(const T of L)if(T.gpu)GLR.treeFree(T.gpu);TREE_UNITS.delete(u);return;}
@@ -2841,7 +2843,7 @@ function treePack(T,until){
 function drawOneTree(t,c,tNow,inst){const d2=(t.x-c.x)**2+(t.y-c.y)**2;if(inFrustum(t.x,t.y,90)&&d2<6800*6800&&doorOpen(0,unitFade(t._u,tNow)*(1-smooth01((Math.sqrt(d2)-6000)/800))))drawTree(t,c,d2,inst);}
 function drawTrees(c,tNow){
   if(!(groundMeshes&&treeInst)){for(const t of visible('trees',trees,6800,posXY))drawOneTree(t,c,tNow,false);doorClose();return;}
-  const near=1100*treeLod,mid=2600*treeLod,nearW=750*treeLod,midW=1700*treeLod,cpu=Math.max(mid,midW),todo=[];
+  const tv=treeLod*TREE_VIEW,tw=treeLod*SMALL_VIEW,near=1100*tv,mid=2600*tv,nearW=750*tw,midW=1700*tw,cpu=Math.max(mid,midW),todo=[];
   GLR.treeReach(near,mid,nearW,midW);
   for(const L of TREE_UNITS.values())for(const T of L){
     const ex=Math.max(T.x-c.x,0,c.x-T.x-TREE_TILE),ey=Math.max(T.y-c.y,0,c.y-T.y-TREE_TILE),dmin=Math.hypot(ex,ey);
@@ -2866,8 +2868,8 @@ const lampTypeOf=l=>l._lt??(l._lt=lampType(l.x+l.dx*12.5,l.y+l.dy*12.5,l.lot));
 const lampHead=l=>LAMP_RGB[lampTypeOf(l)];
 function drawLamp(l,c,night){
   const base=terrainHeight(l.x,l.y)+4,side=[-l.dy,l.dx,0],P=(d,z)=>({x:l.x+l.dx*d,y:l.y+l.dy*d,z:base+z}),d=Math.hypot(l.x-c.x,l.y-c.y);
-  if(d>900){
-    if(d<2400)prismW(P(0,0),P(0,58),1.1,.75,4,side,'#3b4448');
+  if(d>LAMP_EDGES[0]){
+    if(d<LAMP_EDGES[1])prismW(P(0,0),P(0,58),1.1,.75,4,side,'#3b4448');
     else if(!night)return;
     emitLevel=night?255:0;worldBox(P(12.5,0),Math.atan2(l.dy,l.dx),7,4,base+58.6,base+60.6,night?lampHead(l):'#c9cfc9');emitLevel=0;return;
   }
@@ -3318,7 +3320,7 @@ function loadModels(){
       // (v21.9) the same body at lower detail for distant vehicles, and (v24.3) between the two where the index
       // names one; without them the full model is drawn at every distance
       // (v24.7) and what is inside it: the furnished cabin, and a plain one for those further off
-      const lesser=(level,from,file=e[level]&&e[level].file)=>!file?null:get(type,name,file,scale).then(m=>{M[level]={...m,from:(+e[level]?.from||from)*10,reach:(+e[level]?.reach||60)*10};
+      const lesser=(level,from,file=e[level]&&e[level].file)=>!file?null:get(type,name,file,scale).then(m=>{M[level]={...m,from:(+e[level]?.from||from)*10*VIEW,reach:(+e[level]?.reach||60)*10*VIEW};
       }).catch(err=>{MODEL_NOTES.push(name+' ('+level+'): '+err.message);console.warn('[models] '+name+' '+level+' model not loaded: '+err.message);});
       return Promise.all([lesser('far',40),lesser('mid',12),lesser('inside',0),lesser('insideFar',+e.inside?.farFrom||14,e.inside?.far)]).then(()=>{MODELS[name]=M;if(GLR&&!gfxLost&&modelResets!==was)modelsGPU();});   // (another body only whole: the first stands in until then)
     }).catch(err=>{MODEL_NOTES.push(name+': '+err.message);console.warn('[models] '+name+' not loaded: '+err.message);});
@@ -3353,7 +3355,7 @@ function loadPeople(){
       try{
         const less=['mid','far'].filter(k=>e[k]&&e[k].file),[d,...L]=await Promise.all([get(e.file),...less.map(k=>get(e[k].file).catch(err=>{PEOPLE_NOTES.push(name+' ('+k+'): '+err.message);return null;}))]);
         for(const n of d.notes)PEOPLE_NOTES.push(name+': '+n);
-        PEOPLE[name]={data:d,rig:REST[e.rig]?e.rig:'man',gpu:up(d),less:L.map((x,i)=>x&&{data:x,from:(+e[less[i]].from||36)*10,gpu:up(x)}).filter(Boolean)};   // (v25.9) nearest first
+        PEOPLE[name]={data:d,rig:REST[e.rig]?e.rig:'man',gpu:up(d),less:L.map((x,i)=>x&&{data:x,from:(+e[less[i]].from||36)*10*VIEW,gpu:up(x)}).filter(Boolean)};   // (v25.9) nearest first
       }catch(err){PEOPLE_NOTES.push(name+': '+err.message);console.warn('[people] '+name+' not loaded: '+err.message);}
     };
     for(const[name,e]of Object.entries(ix.cast||{}))CASTING[name]=()=>{delete CASTING[name];load([name,e]);};   // (v25.10) the cast: fetched when first drawn
@@ -3397,7 +3399,7 @@ function drawPersonModel(p,lod){
   const E=PEOPLE[F.body];if(!E||!E.gpu)return false;
   if(p.scale===undefined)pedInit(p);
   const hero=!!p.hero&&!(p.down>0),base=p.z!==undefined?p.z:groundZ(p.x,p.y),c=activeCamera,d2=(p.x-c.x)**2+(p.y-c.y)**2+(base+10-c.z)**2;
-  let M=E;for(const q of E.less)if(q.gpu&&d2>q.from**2&&(lod<2||q.from<360))M=q;
+  let M=E;for(const q of E.less)if(q.gpu&&d2>q.from**2&&(lod<2||q.from<360*VIEW))M=q;
   const D=M.data.parts,parts=[];
   const add=n=>{const q=D[n];if(q)parts.push(q.first,q.count);};
   add('base');
@@ -3607,7 +3609,7 @@ function drawVehicleBody(v,night,c,near){
   if(!near){drawVehicleSimple(v,F,L,W,night);return;}
   const MD=modelOf(v);
   if(MD&&MD.gpu){   // (v21.8) a loaded model; the built-in cabin and driver are still drawn inside it up close
-    const P=PROFILES[v.type],cab0=cabinOf(v.type),reach=v.dormant&&!v.occupied&&v!==currentVehicle&&!MD.open?320:600,close=!!cab0&&(v.x-c.x)**2+(v.y-c.y)**2<reach*reach;
+    const P=PROFILES[v.type],cab0=cabinOf(v.type),reach=v.dormant&&!v.occupied&&v!==currentVehicle&&!MD.open?320:600,close=!!cab0&&(v.x-c.x)**2+(v.y-c.y)**2<(reach*VIEW)**2;
     // beyond its file's distance, and never while the cabin is drawn inside it, the far model (index.json: far)
     const FM=MD.far,useFar=farModels&&!close&&FM&&FM.gpu&&(v.x-c.x)**2+(v.y-c.y)**2>FM.from*FM.from;
     // (v24.3) the middle model has the door and the see-through glass, so it may stand round the cabin; the vehicle
@@ -3762,10 +3764,10 @@ function drawLots(c){
   for(const L of visible('lots',W.LOTS,DRAW_FAR+1200,posBox)){
     if(L.k==='yard'||propKept(L))continue;   // (v21.29) a kept lot's ground is in its chunk's ground mesh
     const cx=L.x+L.w/2,cy=L.y+L.h/2,rad=Math.hypot(L.w,L.h)/2,d=Math.hypot(cx-c.x,cy-c.y)-rad;
-    if(d>(L.k==='field'?DRAW_FAR:2600)||!inFrustum(cx,cy,rad+40))continue;
-    drawLotGround(L,d,c,cx,cy);
+    if(d>(L.k==='field'?DRAW_FAR:2600*VIEW)||!inFrustum(cx,cy,rad+40))continue;
+    drawLotGround(L,d/VIEW,c,cx,cy);
   }
-  for(const L of W.LOTS)if(L.k==='yard'&&!propKept(L)){const cx=L.x+L.w/2,cy=L.y+L.h/2;if(Math.hypot(cx-c.x,cy-c.y)>1600||!inFrustum(cx,cy,L.w))continue;drawYard(L);}
+  for(const L of W.LOTS)if(L.k==='yard'&&!propKept(L)){const cx=L.x+L.w/2,cy=L.y+L.h/2;if(Math.hypot(cx-c.x,cy-c.y)>1600*VIEW||!inFrustum(cx,cy,L.w))continue;drawYard(L);}
 }
 // one lot's ground as drawLots draws it at d (from its edge); a yard's patch of earth
 function drawYard(L){const cx=L.x+L.w/2,cy=L.y+L.h/2;decal(blob(cx,cy,L.w*.36,L.h*.34,L.seed,12),.3,'#8a7b60',T.gravel,64/34,2.4);}
@@ -3824,10 +3826,10 @@ function fenceRuns(L,fn){
 }
 function drawFences(c){
   const tt=sigTime();
-  for(const L of visible('lots',W.LOTS,2800,posBox)){
+  for(const L of visible('lots',W.LOTS,2800*VIEW,posBox)){
     const f=L.fence;if(!f||f==='none')continue;
     if(propKept(L)&&!PROP_FB.has(L))continue;   // (v21.29) in its props mesh, unless a segment is down
-    const cx=L.x+L.w/2,cy=L.y+L.h/2,d=Math.hypot(cx-c.x,cy-c.y)-Math.max(L.w,L.h)/2;if(d>(f==='hoarding'||f==='hedge'?1600:1100)||!inFrustum(cx,cy,Math.max(L.w,L.h)))continue;
+    const cx=L.x+L.w/2,cy=L.y+L.h/2,d=(Math.hypot(cx-c.x,cy-c.y)-Math.max(L.w,L.h)/2)/VIEW;if(d>(f==='hoarding'||f==='hedge'?1600:1100)||!inFrustum(cx,cy,Math.max(L.w,L.h)))continue;
     const near=d<450;
     fenceRuns(L,(r,g,k)=>{if(r)drawFenceRun(L,f,r,near,d);else if(d<900)drawFallenFence(L,f,g,fenceFall(k,tt),k.fall);});
   }
@@ -3872,8 +3874,8 @@ function drawFallenFence(L,f,g,fl,side){
   fp(P,col,up,.6);
 }
 function drawFenceMesh(c){
-  for(const L of visible('lots',W.LOTS,2000,posBox)){
-    if(L.fence!=='chain')continue;const cx=L.x+L.w/2,cy=L.y+L.h/2;if(Math.hypot(cx-c.x,cy-c.y)>900||!inFrustum(cx,cy,Math.max(L.w,L.h)))continue;
+  for(const L of visible('lots',W.LOTS,2000*VIEW,posBox)){
+    if(L.fence!=='chain')continue;const cx=L.x+L.w/2,cy=L.y+L.h/2;if(Math.hypot(cx-c.x,cy-c.y)>900*VIEW||!inFrustum(cx,cy,Math.max(L.w,L.h)))continue;
     fenceRuns(L,r=>{if(!r)return;const{x0,y0,x1,y1}=r,g0=terrainHeight(x0,y0),g1=terrainHeight(x1,y1);
       worldPolyT([{x:x0,y:y0,z:g0+.5},{x:x1,y:y1,z:g1+.5},{x:x1,y:y1,z:g1+12.2},{x:x0,y:y0,z:g0+12.2}],[150,160,165,.28],1,null,0);});
   }
@@ -3931,7 +3933,7 @@ function drawIndustry(b,c,night,near,C){
       emitLevel=night?150:0;worldPolyT([P(0,vm,top+th),P(L,vm,top+th),P(L,v1,top),P(0,v1,top)],night?'#ffe3a8':'#3c4a52',ax?shadeN(0,1,.2):shadeN(1,0,.2),null,0);emitLevel=0;
       for(const u of[0,L])worldPolyT([P(u,v0,top),P(u,vm,top+th),P(u,v1,top)],shade(b.color,.95),ax?shadeN(u?1:-1,0,0):shadeN(0,u?1:-1,0),null,0);
     }
-    if(near&&d<600){const doors=Math.max(1,Math.floor(L/90));for(let i=0;i<doors;i++){const u=L*(i+.5)/doors,f=b.front,fz=base;
+    if(near&&d<600*VIEW){const doors=Math.max(1,Math.floor(L/90));for(let i=0;i<doors;i++){const u=L*(i+.5)/doors,f=b.front,fz=base;
       const o=f===0?{x:x+(ax?u:0),y:y-.6}:f===1?{x:x+(ax?u:0),y:y+h+.6}:f===2?{x:x-.6,y:y+(ax?0:u)}:{x:x+w+.6,y:y+(ax?0:u)};
       if(ax&&f<2)worldBox(o,0,36,1,fz,fz+42,'#5a5e60');else if(!ax&&f>=2)worldBox(o,Math.PI/2,36,1,fz,fz+42,'#5a5e60');}}
     return;
@@ -3949,7 +3951,7 @@ function drawIndustry(b,c,night,near,C){
     matLevel=4;prismW({x:C.x,y:C.y,z:base},{x:C.x,y:C.y,z:zt},r,r,sides,[1,0,0],b.color,T.metal,64/24);matLevel=0;
     ellipsoidW({x:C.x,y:C.y,z:zt},[1,0],[0,1],r,r,r*.5,sides,3,shade(b.color,.92),0,Math.PI/2);
     worldBox({x:C.x,y:C.y},0,w*1.15,h*1.15,base,base+8,'#8a8c88');
-    if(near&&d<900){for(let z=base+60;z<zt-20;z+=70)prismW({x:C.x,y:C.y,z},{x:C.x,y:C.y,z:z+1.6},r+6,r+6,sides,[1,0,0],'#c8a838');
+    if(near&&d<900*VIEW){for(let z=base+60;z<zt-20;z+=70)prismW({x:C.x,y:C.y,z},{x:C.x,y:C.y,z:z+1.6},r+6,r+6,sides,[1,0,0],'#c8a838');
       const a=Math.atan2(c.y-C.y,c.x-C.x)+.8;worldBox({x:C.x+Math.cos(a)*(r+3),y:C.y+Math.sin(a)*(r+3)},a+Math.PI/2,5,3,base,zt,'#c8a838');}
     if(night&&d<2500)farLight(C.x,C.y,top+2,3,'#ff2a1c',c,1.1,255);
     return;
@@ -3975,7 +3977,7 @@ function drawIndustry(b,c,night,near,C){
   }
   if(m==='headhouse'){   // the mill's elevator: a tall concrete tower, a cab on top, slit windows up its face
     const z1=top-46;worldBox(C,0,w,h,base,z1,b.color,null,T.concrete,64/30);worldBox(C,0,w*.7,h*.7,z1,top,shade(b.color,.94),'#8a8a84',T.concrete,64/30);
-    if(near&&d<1500){emitLevel=night?140:0;for(let z=base+40;z<z1-20;z+=60)worldBox(C,0,w+.8,h*.16,z,z+18,night?'#ffe6b0':'#3a4248');emitLevel=0;}
+    if(near&&d<1500*VIEW){emitLevel=night?140:0;for(let z=base+40;z<z1-20;z+=60)worldBox(C,0,w+.8,h*.16,z,z+18,night?'#ffe6b0':'#3a4248');emitLevel=0;}
     if(night)farLight(C.x,C.y,top+3,3,'#ff2a1c',c,1.2,255);
     return;
   }
@@ -4041,15 +4043,15 @@ function drawModel(b,c,night,near){
       for(const du of S.doors){for(const e of[-1,1])worldBox({x:X(du+e*S.doorHalf),y:Y(sv)},0,3,3,groundZ(X(du),Y(sv)),zt,'#3b3e40');worldBox({x:X(du),y:Y(sv)},0,2*S.doorHalf,3,zt-14,zt,'#3b3e40');
         emitLevel=night?210:0;worldBox({x:X(du),y:Y(sv+Math.sign(sv)*1.5)},0,2*S.doorHalf-10,1,zt-12,zt-3,'#c8102e');emitLevel=0;}}
     for(const su of[-hh,hh])glass(su,-w/2,su,w/2);
-    if(d<1400){   // mullions every 6 m, a transom
+    if(d<1400*VIEW){   // mullions every 6 m, a transom
       for(let u=-hh;u<=hh;u+=60)for(const sv of[-w/2,w/2])if(!S.doors.some(du=>Math.abs(u-du)<S.doorHalf+2))worldBox({x:X(u),y:Y(sv)},0,2,2,groundZ(X(u),Y(sv)),zt,'#c8ccce');
       for(const sv of[-w/2,w/2])worldBox({x:X(0),y:Y(sv)},0,2*hh,2,zt-16,zt-14,'#c8ccce');
     }
-    if(d<1400){   // the floor: pale terrazzo following the ground, a darker band round the walls
+    if(d<1400*VIEW){   // the floor: pale terrazzo following the ground, a darker band round the walls
       for(let u=-hh;u<hh;u+=60)for(let v=-w/2;v<w/2;v+=65){const u1=Math.min(hh,u+60),v1=Math.min(w/2,v+65),q=(a,bq)=>({x:X(a),y:Y(bq),z:groundZ(X(a),Y(bq))+.8});
         worldPolyT([q(u,v),q(u1,v),q(u1,v1),q(u,v1)],(Math.floor(u/60)+Math.floor(v/65))&1?'#d4cfc4':'#cbc5b9',shadeN(0,0,1),T.concrete,1,64/40,64/40);}
     }
-    if(d<900){
+    if(d<900*VIEW){
       emitLevel=night?230:110;for(let u=-hh+40;u<hh;u+=70)for(let v=-w/2+40;v<w/2-20;v+=80){if(G.wells.some(q=>u>S.well.u0-10&&u<S.well.u0+S.well.run+10&&Math.abs(v-q.c)<S.well.w/2+10))continue;worldPolyT([{x:X(u-12),y:Y(v-6),z:zt-.4},{x:X(u-12),y:Y(v+6),z:zt-.4},{x:X(u+12),y:Y(v+6),z:zt-.4},{x:X(u+12),y:Y(v-6),z:zt-.4}],'#fffaf0',1,null,3);}emitLevel=0;
       for(let v=-w/2+30;v<w/2-20;v+=24)worldBox({x:X(-88),y:Y(v)},0,14,3,groundZ(X(-88),Y(v)),groundZ(X(-88),Y(v))+10,'#9aa3a8','#5a6266');   // fare gates, between the machines and the escalators
     }
@@ -4236,13 +4238,13 @@ function drawItem(it,L,c,night,d){
     case'trough':worldBox(it,it.a,20,6,g,g+5,'#8a8e90','#5a7a8a');break;
     case'pole':{   // a wooden utility pole, its crossarm across the road and three wires sagging to the next pole
       const H=it.tall?118:96,pd=Math.hypot(it.x-c.x,it.y-c.y),px=pd*1.1/frameFocal;
-      if(pd>2400)break;
+      if(pd>2400*VIEW)break;
       worldBox(it,it.a,Math.max(2.6,px),Math.max(2.6,px),g-1,g+H,'#6b5a46');
-      if(pd<1600)worldBox(it,it.a+Math.PI/2,24,Math.max(1.6,px),g+H-8,g+H-5.6,'#5e4f3e');
-      if(it.x1===undefined||pd>1100)break;
+      if(pd<1600*VIEW)worldBox(it,it.a+Math.PI/2,24,Math.max(1.6,px),g+H-8,g+H-5.6,'#5e4f3e');
+      if(it.x1===undefined||pd>1100*VIEW)break;
       const g1=groundZ(it.x1,it.y1),ux=-Math.sin(it.a),uy=Math.cos(it.a),wl=Math.hypot(it.x1-it.x,it.y1-it.y),sag=wl*.018,th=Math.max(.35,px*.8);
       for(const o of[-10,0,10]){
-        const A={x:it.x+ux*o,y:it.y+uy*o,z:g+H-5},B={x:it.x1+ux*o,y:it.y1+uy*o,z:g1+H-5},n=pd<400?8:4;
+        const A={x:it.x+ux*o,y:it.y+uy*o,z:g+H-5},B={x:it.x1+ux*o,y:it.y1+uy*o,z:g1+H-5},n=pd<400*VIEW?8:4;
         // a ribbon turned to face the camera: across the wire and the line of sight
         const vx=(A.x+B.x)/2-c.x,vy=(A.y+B.y)/2-c.y,vz=(A.z+B.z)/2-c.z,wx=B.x-A.x,wy=B.y-A.y,wz=B.z-A.z;
         let nx=wy*vz-wz*vy,ny=wz*vx-wx*vz,nz=wx*vy-wy*vx;const nl=Math.hypot(nx,ny,nz)||1;nx*=th/nl;ny*=th/nl;nz*=th/nl;
@@ -4258,7 +4260,7 @@ const LIVE_ITEM=new Set(['pole','canopy']);   // (v21.29) lot items drawn each f
 function drawLotItems(c,night){
   for(const L of W.LOTS){
     if(!L.items||!L.items.length)continue;
-    const cx=L.x+L.w/2,cy=L.y+L.h/2,rad=Math.hypot(L.w,L.h)/2,d=Math.hypot(cx-c.x,cy-c.y)-rad,big=L.k==='site'||L.k==='forecourt'||L.k==='verge'||L.k==='plant'||L.k==='works'||L.k==='tankfarm';
+    const cx=L.x+L.w/2,cy=L.y+L.h/2,rad=Math.hypot(L.w,L.h)/2,d=(Math.hypot(cx-c.x,cy-c.y)-rad)/VIEW,big=L.k==='site'||L.k==='forecourt'||L.k==='verge'||L.k==='plant'||L.k==='works'||L.k==='tankfarm';
     if(d>(big?2400:L.k==='cemetery'?700:1100)||!inFrustum(cx,cy,rad+80))continue;
     const kept=propKept(L);   // (v21.29) in its props mesh but for what turns to the camera or lights the ground
     for(const it of L.items){if(kept&&!LIVE_ITEM.has(it.t))continue;if(d>500&&(it.t==='beds'||it.t==='plot'||it.t==='stone'||it.t==='bbq'||it.t==='kennel'||it.t==='springer'))continue;drawItem(it,L,c,night,d);}
@@ -4552,7 +4554,7 @@ function headlightPool(v,night){
 // (v21.26) Local lights: lit lamps, the headlights of driven vehicles and flashing light bars within
 // about 80 m light walls, cars and people (see local-lights.js and the shader). __pm.localLights false: off.
 let localLightsOn=true,lightGridDbg=0;   // lightGrid: 1 each cell's count of lights, 2 the light alone
-const PROP_R=1200,POOL_R=3000,LL_FADE=[1000,1200],LL_R=1250,LL_OUT={ll:new Float32Array(LL_MAX*12),grid:new Uint8Array(LG_N*LG_N*4)},LL_LIST=[];   // (v21.27: out to 120 m, from 80)
+const PROP_R=1200*VIEW,POOL_R=3000*VIEW,LL_FADE=[1000*VIEW,1200*VIEW],LL_R=1200*VIEW+50,LL_OUT={ll:new Float32Array(LL_MAX*12),grid:new Uint8Array(LG_N*LG_N*4)},LL_LIST=[];   // (v21.27: out to 120 m, from 80)
 const LAMP_LIGHT=LOOK.lamps.map(l=>l.light),HEAD_LIGHT=[1,.95,.84],BAR_LIGHT=[1,.62,.14],SIREN_LIGHT=[[.16,.34,1],[1,.13,.1]],ROOM_LIGHT=[1,.92,.8];
 const TUN_LIGHT=[1,.86,.62],tunnelPower=()=>.3+.7*gridK;   // (with the grid down, the emergency lamps)
 const LL={mast:{k:7,reach:230,fall:60,cos:Math.cos(1.2)},tun:{k:2.6,reach:230,fall:80,cos:Math.cos(1.45)},spot:{k:5,reach:260,fall:90,back:130},lamp:{k:8,reach:200,fall:40,cos:Math.cos(1.15)},head:{k:11,reach:380,fall:120,cos:Math.cos(.44)},bar:{k:.9,reach:140,fall:40},siren:{k:1.6,reach:220,fall:60},room:{k:1.5,base:.62,cos:Math.cos(1.35)}};
@@ -4582,6 +4584,8 @@ function gatherLights(c,night){
       out.push({x:v.x+ca*f,y:v.y+sa*f,z:z+30,reach:S.reach,fall:S.fall,r:BAR_LIGHT[0]*k,g:BAR_LIGHT[1]*k,b:BAR_LIGHT[2]*k});}
     if(v.bar==='on'){const S=LL.siren,k=S.k*night,C=SIREN_LIGHT[+barFlash(v)];out.push({x:v.x,y:v.y,z:z+24,reach:S.reach,fall:S.fall,r:C[0]*k,g:C[1]*k,b:C[2]*k});}
   }
+  // (v25.12) a light comes in over the last sixth of the way, as its painted pool goes, instead of all at once at the grid's edge
+  for(const q of out){const k=1-smooth01((Math.sqrt(d2(q.x,q.y))-LL_FADE[0])/(LL_FADE[1]-LL_FADE[0]));q.r*=k;q.g*=k;q.b*=k;}
   const L=buildLights(out,c,LL_OUT);if(L)L.dbg=lightGridDbg;return L;
 }
 // someone standing up on a roof: their ground shadows would land on the street below
@@ -4634,13 +4638,14 @@ function drawBuildingShadows(c){
   // (by 1/400 of the building's height); then re-laid, a few buildings a frame
   const kx=Math.round(shadowDir.x*400),ky=Math.round(shadowDir.y*400);let budget=40;
   matLevel=255;
-  for(const b of visible('buildings',buildings,3900,posBox)){
-    const cx=b.x+b.w/2,cy=b.y+b.h/2;if(Math.abs(cx-c.x)>2700||Math.abs(cy-c.y)>2700)continue;
+  for(const b of visible('buildings',buildings,2700*VIEW+1200,posBox)){
+    const cx=b.x+b.w/2,cy=b.y+b.h/2;if(Math.abs(cx-c.x)>2700*VIEW||Math.abs(cy-c.y)>2700*VIEW)continue;
     const st=buildingStyle(b),gmin=Math.min(b.g00,b.g10,b.g11,b.g01),Hh=b.top+(st.pitched?st.ridgeH*.55:0)-gmin;
     const ox=shadowDir.x*Hh,oy=shadowDir.y*Hh,len=Math.hypot(ox,oy);
     if(!inFrustum(cx+ox/2,cy+oy/2,Math.max(b.w,b.h)*.75+len/2))continue;
     let sh=SHADOW_REC.get(b);
-    if(!sh||((sh.kx!==kx||sh.ky!==ky)&&budget-->0)){
+    if(!sh&&budget<=0&&Math.hypot(cx-c.x,cy-c.y)>2700)continue;   // (v25.12) far ones a few a frame from the first
+    if(!sh||((sh.kx!==kx||sh.ky!==ky)&&budget>0)){budget--;
       sh={kx,ky,L:recDraw(()=>{for(const w of W.wingsOf(b)){   // (v25.6) each wing its own
         const q=wingPlan(w),k=(w.top-b.top+Hh)/Hh,z=w.z0>b.base+1?(w.z0-gmin)/Hh:0;
         groundFill(hull2(q.map(p=>({x:p.x+ox*z,y:p.y+oy*z})).concat(q.map(p=>({x:p.x+ox*k,y:p.y+oy*k})))),.35,color,9.6);}})};SHADOW_REC.set(b,sh);
@@ -4672,18 +4677,18 @@ function drawSunShadows(c){
   prepSunShadows(); if(!sunShadowCol)return;
   const d2=(x,y)=>(x-c.x)**2+(y-c.y)**2,reach=Math.hypot(shadowDir.x,shadowDir.y)*40+40;
   for(const v of vehicles){
-    if(v.hidden||d2(v.x,v.y)>1300*1300||!inFrustum(v.x,v.y,120+reach))continue;
+    if(v.hidden||d2(v.x,v.y)>(1300*VIEW)**2||!inFrustum(v.x,v.y,120+reach))continue;
     const sp=TYPES[v.type],lift=isAir(v.type)?(v.alt||0):(v.air?Math.max(0,(v.z??0)-groundZ(v.x,v.y)):0);
     if(lift>400)continue;
     if(isAir(v.type))for(const P of airPlan(v))sunShadow(P,lift+6,lift+12);
     else if(!underLid(v.x,v.y,vehicleFloorZ(v))){polyZ=levelOf(v.x,v.y,vehicleFloorZ(v));sunShadow(rectFoot(v.x,v.y,v.a,sp.length*.94,sp.width*.9),lift+2,lift+VEH_H[v.type]);polyZ=undefined;}
   }
-  const ped=(p,h)=>{if(onHigh(p)||(p.z!==undefined&&underLid(p.x,p.y,p.z)))return;if(d2(p.x,p.y)<700*700&&inFrustum(p.x,p.y,20+reach))sunShadow(discFoot(p.x,p.y,2.6),0,h);};
+  const ped=(p,h)=>{if(onHigh(p)||(p.z!==undefined&&underLid(p.x,p.y,p.z)))return;if(d2(p.x,p.y)<(700*VIEW)**2&&inFrustum(p.x,p.y,20+reach))sunShadow(discFoot(p.x,p.y,2.6),0,h);};
   for(const p of peds)if(!p.hidden&&!(p.down>0))ped(p,18.5);
   if(cameraMode==='third'&&!currentVehicle&&!riding)ped(localAvatar,18.5);
-  const vl=visible('lamps',lamps,900+reach,posXY);
+  const vl=visible('lamps',lamps,900*VIEW+reach,posXY);
   for(let i=0;i<vl.length;i++){
-    const l=vl[i];if(d2(l.x,l.y)>900*900||!inFrustum(l.x,l.y,60+reach)||(l.pid!==undefined&&knockOf(l.pid)))continue;
+    const l=vl[i];if(d2(l.x,l.y)>(900*VIEW)**2||!inFrustum(l.x,l.y,60+reach)||(l.pid!==undefined&&knockOf(l.pid)))continue;
     sunShadow(discFoot(l.x,l.y,.9,4),0,58);
   }
 }
@@ -4956,7 +4961,7 @@ function pedPicto(P,s,col,m){   // a walking figure, s high, centred
   fp([P(-s*.05,s*.22,.2),P(s*.02,s*.2,.2),P(s*.26,s*.02,.2),P(s*.2,-s*.02,.2)],col,m,2.4);
 }
 function drawSign(sg,c,night){
-  const g=groundZ(sg.x,sg.y),st=sg.st,d2=(sg.x-c.x)**2+(sg.y-c.y)**2,words=d2<270*270;
+  const g=groundZ(sg.x,sg.y),st=sg.st,d2=(sg.x-c.x)**2+(sg.y-c.y)**2,words=d2<(270*VIEW)**2;
   const front=a=>(c.x-sg.x)*Math.cos(a)+(c.y-sg.y)*Math.sin(a)>0;
   switch(sg.k){
     case'blade':{
@@ -4985,7 +4990,7 @@ function drawSign(sg,c,night){
       signPanel(tc.x,tc.y,sg.a,tw,z0+h,z0+h+5,'#1b6b3a');
       if(front(sg.a)){const Q=signFace(sg.x,sg.y,sg.a,z0);
         for(const[a,b]of[[[-w/2+1,1],[w/2-1,1.5]],[[-w/2+1,h-1.5],[w/2-1,h-1]],[[-w/2+1,1],[-w/2+1.5,h-1]],[[w/2-1.5,1],[w/2-1,h-1]]])fp([Q(a[0],a[1],.14),Q(b[0],a[1],.14),Q(b[0],b[1],.14),Q(a[0],b[1],.14)],'#f4f4ee',m,1.5);
-        if(d2<900*900){let T=Q(tx,h+2.5,.2);drawText('EXIT '+sg.no,T.x,T.y,T.z,R,U,2.6,'#f4f4ee');
+        if(d2<(900*VIEW)**2){let T=Q(tx,h+2.5,.2);drawText('EXIT '+sg.no,T.x,T.y,T.z,R,U,2.6,'#f4f4ee');
           T=Q(0,h*.74,.2);drawText(sg.l1,T.x,T.y,T.z,R,U,3.6,'#f4f4ee');T=Q(0,h*.46,.2);drawText(sg.l2,T.x,T.y,T.z,R,U,5.2,'#f4f4ee');T=Q(0,h*.17,.2);drawText(sg.l3,T.x,T.y,T.z,R,U,2.6,'#f4f4ee');}}
       break;}
     case'gore':{   // EXIT n in the gore, where the ramp leaves
@@ -5033,7 +5038,7 @@ function drawSign(sg,c,night){
       if(front(sg.a)){const Q=signFace(sg.x,sg.y,sg.a,z0),m=shadeN(ca,sa,0);
         if(st.eu){for(const[a,b]of[[[-w/2+.6,.6],[w/2-.6,1.1]],[[-w/2+.6,h-1.1],[w/2-.6,h-.6]]])fp([Q(a[0],a[1],.14),Q(b[0],a[1],.14),Q(b[0],b[1],.14),Q(a[0],b[1],.14)],'#c3241d',m,1.5);}
         else fp([Q(-w/2+.5,.5,.13),Q(w/2-.5,.5,.13),Q(w/2-.5,.9,.13),Q(-w/2+.5,.9,.13)],ink,m,1.5);
-        if(d2<600*600){const big=sg.big?3.2:2.1,T0=Q(0,h*.58,.2);drawText(sg.name,T0.x,T0.y,T0.z,R,U,big,ink);
+        if(d2<(600*VIEW)**2){const big=sg.big?3.2:2.1,T0=Q(0,h*.58,.2);drawText(sg.name,T0.x,T0.y,T0.z,R,U,big,ink);
           const T1=Q(0,h*.24,.2);drawText(st.eu?'EST. '+st.founded:'POP. '+st.pop.toLocaleString('en-US'),T1.x,T1.y,T1.z,R,U,big*.42,ink);}}
       break;}
     case'bill':{
@@ -5043,7 +5048,7 @@ function drawSign(sg,c,night){
       worldBox({x:sg.x-ca*3,y:sg.y-sa*3},Math.atan2(ry,rx),w,5,z0-1.2,z0,'#5d6468');   // the catwalk
       worldBox({x:sg.x-ca*1.4,y:sg.y-sa*1.4},Math.atan2(ry,rx),w+2,2.4,z0,z0+h+1,'#4d5458');matLevel=0;
       if(front(sg.a)){
-        const Q=signFace(sg.x,sg.y,sg.a,z0),m=shadeN(ca,sa,0),lit=night?120:0,far=d2>950*950;
+        const Q=signFace(sg.x,sg.y,sg.a,z0),m=shadeN(ca,sa,0),lit=night?120:0,far=d2>(950*VIEW)**2;
         emitLevel=lit;fp([Q(-w/2,.5,.15),Q(w/2,.5,.15),Q(w/2,h,.15),Q(-w/2,h,.15)],ad.bg,m,1.4);
         drawLogo(ad.logo,(u,v)=>Q(u,v,.3),-w/2+5,5,32,32,ad.acc,ad.bg,m);emitLevel=0;
         if(!far){const room=w-46,bh=Math.min(9,room/(ad.brand.length*SIGN_FONT_W)),T0=Q(18,h*.62,.35),T1=Q(18,h*.24,.35);
@@ -5079,13 +5084,13 @@ function clearStreetDetail(){LITTER_Q.length=0;for(const k in STREET)STREET[k].l
 function drawStreetGround(c){
   const d2=(x,y)=>(x-c.x)**2+(y-c.y)**2;
   for(const k of STREET.crossings){
-    if(d2(k.x,k.y)>1700*1700||!inFrustum(k.x,k.y,60))continue;
+    if(d2(k.x,k.y)>(1700*VIEW)**2||!inFrustum(k.x,k.y,60))continue;
     const a={x:k.x-k.tx*8,y:k.y-k.ty*8},b={x:k.x+k.tx*8,y:k.y+k.ty*8};
     for(let l=-k.half+6;l<=k.half-6;l+=7.5)roadStrip(a,b,4.2,3.08,'rgba(238,238,228,.86)',9,l);
     roadStrip({x:k.x-k.tx*11,y:k.y-k.ty*11},{x:k.x-k.tx*10,y:k.y-k.ty*10},k.half*2-6,3.08,'rgba(238,238,228,.6)',9,0);
   }
   for(const m of STREET.manholes){
-    if(d2(m.x,m.y)>650*650||!inFrustum(m.x,m.y,10))continue;
+    if(d2(m.x,m.y)>(650*VIEW)**2||!inFrustum(m.x,m.y,10))continue;
     const pts=[];for(let i=0;i<12;i++){const a=i/12*Math.PI*2;pts.push({x:m.x+Math.cos(a)*3.4,y:m.y+Math.sin(a)*3.4});}
     matLevel=4;groundPoly(pts,.25,'#3b4044',8.8);matLevel=0;
   }
@@ -5101,7 +5106,7 @@ function drawSignalHead(x,y,z,face,state,night){
 function drawStreetProps(c,night){
   const d2=(x,y)=>(x-c.x)**2+(y-c.y)**2,tt=sigTime();
   for(const p of signalProps){
-    if(d2(p.x,p.y)>1500*1500||!inFrustum(p.x,p.y,50))continue;
+    if(d2(p.x,p.y)>(1500*VIEW)**2||!inFrustum(p.x,p.y,50))continue;
     const k=knockOf(p.id);if(k){drawProp(p,propPose(p,k,tt),night);continue;}
     drawSignal(p,c,tt,night,propKept(p)?'live':'all',d2(p.x,p.y));   // (v21.29) a kept one: its pole and arms are in the props mesh
   }
@@ -5119,7 +5124,7 @@ function drawSignal(p,c,tt,night,part,dd2){
   const g=groundZ(p.x,p.y),S=W.signalOf(p.sig),st=p._st||cityStyle(null),pole=st.mount==='post'?'#2c3336':st.pole;
   if(part!=='live'){matLevel=4;prismW({x:p.x,y:p.y,z:g},{x:p.x,y:p.y,z:g+(st.mount==='post'?40:52)},st.mount==='post'?1:1.5,st.mount==='post'?.8:1.2,8,[1,0,0],pole);matLevel=0;}
   if(part!=='static'){drawSignalHead(p.x,p.y,g+29,p.f1,W.signalState(S,tt,0),night);drawSignalHead(p.x,p.y,g+17,p.f2,W.signalState(S,tt,1),night);}
-  if(S&&st.mount!=='post'&&dd2<900*900)signalOverhead(p,S,g,st,tt,night,c,part);
+  if(S&&st.mount!=='post'&&dd2<(900*VIEW)**2)signalOverhead(p,S,g,st,tt,night,c,part);
 }
 // Signals over the road (v18.1). Mast arms: each corner pole reaches out over one road (the poles
 // alternate, so every approach gets one) with two heads over the lanes and the cross street's
@@ -5136,7 +5141,7 @@ function signalMast(p,S){
 }
 function signalOverhead(p,S,g,st,tt,night,c,part='all'){
   const r=W.roadPaths[S.roads[0]],o=W.roadPaths[S.roads[1]];if(!r||!o)return;
-  const P=sampleRoad(r,S.s[0]),Q=sampleRoad(o,S.s[1]),words=part!=='static'&&(p.x-c.x)**2+(p.y-c.y)**2<300*300,fix=part!=='live',live=part!=='static';
+  const P=sampleRoad(r,S.s[0]),Q=sampleRoad(o,S.s[1]),words=part!=='static'&&(p.x-c.x)**2+(p.y-c.y)**2<(300*VIEW)**2,fix=part!=='live',live=part!=='static';
   if(st.mount==='mast'){
     const{overR,R,face,axis,dist,ux,uy,len}=signalMast(p,S),cross=streetName(overR?o:r),z=g+49;
     if(fix){matLevel=4;prismW({x:p.x,y:p.y,z},{x:p.x+ux*len,y:p.y+uy*len,z:z+1.5},.8,.55,6,[0,0,1],st.pole);
@@ -5305,7 +5310,7 @@ const HUBS = [[168, 176, 178, 1], [232, 238, 240, 1], [36, 40, 44, 1], [217, 178
 // freed some way beyond where they are needed.
 // Models, decks, turbines and piers are drawn as before, and so are, for meshed buildings, what depends on
 // where the camera is or changes by itself (drawBuildingExtras) and the far block they fade into.
-const BLD_MS=3,BLD_NEAR=1800,BLD_NEAR_KEEP=2600,BLD_KEEP=2800,BLD_UNITS=new Map(),CAMFREE={x:NaN,y:NaN,z:NaN,cos:1,sin:0};
+const BLD_MS=3,BLD_IN=1500*VIEW,BLD_NEAR=BLD_IN+300,BLD_NEAR_KEEP=BLD_IN+1100,BLD_KEEP=2800,BLD_UNITS=new Map(),CAMFREE={x:NaN,y:NaN,z:NaN,cos:1,sin:0};
 let bldMeshes=true,bldTodo=0,deepOn=true;   // deepOn: __pm.deep=false keeps the painted windows on near walls too (v21.14; the chunks record again)
 const meshable=b=>!b.turbine&&b.kind!=='pier'&&!b.model&&!b.deck;
 function bldUnit(kind,u){
@@ -5401,7 +5406,7 @@ function bldMeshAudit(){
   const [cx,cy,cz]=L.cam,H=L.H,S=MESH_OBJ_STRIDE,out={camera:{x:+cx.toFixed(2),y:+cy.toFixed(2),z:+cz.toFixed(2)},meshes:0,tris:0,mixed:0,joined:0,stray:0,list:[]};
   const ss=(a,b,x)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t);};
   for(let i=0;i<L.q.length;i+=5){
-    const M=L.q[i],lit=L.q[i+2],drawFar=L.q[i+3],uf=L.q[i+4];if(!M||!M.vao)continue;
+    const M=L.q[i],lit=L.q[i+2],drawFar=L.q[i+3],uf=L.q[i+4],nearR=M&&M.whole?0:NEAR_R;if(!M||!M.vao)continue;
     const G=GLR.meshRead(M),dv=new DataView(G.verts.buffer,G.verts.byteOffset,G.verts.byteLength),nv=G.verts.byteLength/S;
     const ix=M.wide?new Uint32Array(G.idx.buffer,G.idx.byteOffset,G.idx.byteLength>>2):new Uint16Array(G.idx.buffer,G.idx.byteOffset,G.idx.byteLength>>1);
     const ux=M.ox-cx,uy=M.oy-cy,uz=-cz;out.meshes++;
@@ -5409,7 +5414,7 @@ function bldMeshAudit(){
       const o=v*S,px=dv.getFloat32(o,true),py=dv.getFloat32(o+4,true),pz=dv.getFloat32(o+8,true),ax=dv.getFloat32(o+40,true),ay=dv.getFloat32(o+44,true);
       const t=dv.getUint8(o+48),fc=dv.getUint8(o+49),e0=dv.getUint8(o+50),e1=dv.getUint8(o+51),side=dv.getFloat32(o+52,true);
       const ccx=ax+ux,ccy=ay+uy,dc=Math.hypot(ccx,ccy),why=[];
-      if(t&128?(t&1?dc>=DEEP_R:(dc<DEEP_R||dc>=1500)):((t&1)&&dc>=1500)||((t&2)&&dc<1500))why.push('distance');
+      if(t&128?(t&1?dc>=DEEP_R:(dc<DEEP_R||dc>=nearR)):((t&1)&&dc>=nearR)||((t&2)&&dc<nearR))why.push('distance');
       if((t&4)&&lit||(t&8)&&!lit)why.push('lit');
       if(Math.hypot(ccx-H[0],ccy-H[1])<.5||Math.hypot(ccx-H[2],ccy-H[3])<.5)why.push('camera by');
       if(fc>=5){let fx=e0*(2/255)-1,fy=e1*(2/255)-1;const fz=1-Math.abs(fx)-Math.abs(fy);if(fz<0){const a=(1-Math.abs(fy))*(fx>=0?1:-1),b=(1-Math.abs(fx))*(fy>=0?1:-1);fx=a;fy=b;}if(-(ux*fx+uy*fy+uz*fz)-side<=0)why.push('one-sided');}
@@ -5475,24 +5480,27 @@ function drawBuildingChunks(c,lit,tNow){
     const wantFar=dmin<DRAW_FAR+C.rad,wantNear=dmin<BLD_NEAR;
     if(wantFar&&!ok(C.far))todo.push([C,'far']);
     if(wantNear&&!ok(C.near))todo.push([C,'near']);
+    // (v25.12) near detail not made yet: past the old 150 m the far detail stands in for it, from its mesh (M.whole), rather than
+    // the whole chunk being drawn the old way; its near detail then shows as soon as it is there
+    const inner=dmin<BLD_IN&&(ok(C.near)||dmin<1500),whole=dmin<BLD_IN&&!inner;if(ok(C.far)&&C.far.mesh)C.far.mesh.whole=whole;
     // (v21.27) the meshes that may shadow the sun's map, in view or not: a change in them redraws its kept part at once
-    const shR=SHW&&wantFar&&ok(C.far)&&(dmin>=1500||ok(C.near))&&shadowReaches(C);
-    if(shR){shH=shH*31+meshSerial(C.far.mesh)|0;if(dmin<1500)shH=shH*31+meshSerial(C.near.mesh)|0;}
+    const shR=SHW&&wantFar&&ok(C.far)&&(!inner||ok(C.near))&&shadowReaches(C);
+    if(shR){shH=shH*31+meshSerial(C.far.mesh)|0;if(inner)shH=shH*31+meshSerial(C.near.mesh)|0;}
     if(!C.view){
       // out of view, but its shadow may fall in it
-      if(shR){const uf=unitFade(C.u,tNow);if(C.far.mesh)GLR.objShadow(C.far.mesh,lit,DRAW_FAR,uf);if(dmin<1500&&C.near.mesh)GLR.objShadow(C.near.mesh,lit,DRAW_FAR,uf);}
+      if(shR){const uf=unitFade(C.u,tNow);if(C.far.mesh)GLR.objShadow(C.far.mesh,lit,DRAW_FAR,uf);if(inner&&C.near.mesh)GLR.objShadow(C.near.mesh,lit,DRAW_FAR,uf);}
       continue;
     }
     for(const b of C.cpu)drawBuildingAt(b,c,lit,tNow,false);
     // drawn from meshes only when it has all the detail it shows (near detail within 1500)
-    const ready=!wantFar||ok(C.far)&&(dmin>=1500||ok(C.near));
+    const ready=!wantFar||ok(C.far)&&(!inner||ok(C.near));
     if(!ready){for(const b of C.mb)drawBuildingAt(b,c,lit,tNow,false);continue;}
     if(wantFar){
       const near=Math.hypot(dmin,Math.max(0,c.z-C.top))<400,uf=unitFade(C.u,tNow);
       if(C.far.mesh)GLR.objMesh(C.far.mesh,near,lit,DRAW_FAR,uf);
-      if(dmin<1500&&C.near.mesh)GLR.objMesh(C.near.mesh,near,lit,DRAW_FAR,uf);
+      if(inner&&C.near.mesh)GLR.objMesh(C.near.mesh,near,lit,DRAW_FAR,uf);
     }
-    for(const b of dmin<1500?C.mb:C.fx){
+    for(const b of inner?C.mb:C.fx){
       // the camera over, in or by its footprint, under the awnings and cornices (its chunk is by centre, so it may be the next one): the mesh
       // would show its walls from inside, so the old way
       if(dmin<=C.rad&&hide.length<4&&c.x>b.x-24&&c.x<b.x+b.w+24&&c.y>b.y-24&&c.y<b.y+b.h+24){hide.push(b.x+b.w/2,b.y+b.h/2);drawBuildingAt(b,c,lit,tNow,false);}
@@ -5503,7 +5511,7 @@ function drawBuildingChunks(c,lit,tNow){
   if(SHW&&shH!==SHK.meshes){SHK.meshes=shH;SHW.redraw=true;}
   bldTodo=todo.length;
   if(todo.length){
-    const pri=([C,w])=>C.dmin+(C.view?0:20000)+(w==='near'?0:300);
+    const pri=([C,w])=>C.dmin+(C.view?0:20000)+(w!=='near'?300:C.dmin<1500?0:DRAW_FAR);   // (v25.12) near detail past the old 150 m after every far one: those can wait, a chunk with neither can't
     todo.sort((a,b)=>pri(a)-pri(b));
     const until=performance.now()+BLD_MS;
     for(const[C,w]of todo){const done=bldWork(C,w,until);if(done)bldTodo--;if(!done||performance.now()>=until)break;}
@@ -5522,10 +5530,12 @@ function drawBuildingChunks(c,lit,tNow){
 // little. Recording takes up to PROP_MS a frame (less while nothing near is waiting), nearest first.
 const PROP_MS=2,PROP_MS_FAR=.6,PROP_KEEP=2800,PROP_SPLIT=3000,PROP_UNITS=new Map();
 let propMeshes=true,propTodo=0;const PROP_FB=new Set(),PROP_UID=new Map(),SHP={h:0};
-const LAMP_EDGES=[900,2400],ITEM_EDGES=[500,700,900,1100],FENCE_EDGES=[260,300,450,700];
+const LAMP_EDGES=[900*VIEW,Math.min(2400*VIEW,4100)],ITEM_EDGES=[500,700,900,1100],FENCE_EDGES=[260,300,450,700];
 // the distances where drawLotGround changes a lot's ground, by kind (drawLots, drawParcelLot)
 const LOT_EDGES={field:[750,1500],garden:[1500],forecourt:[900],court:[900],depot:[900],site:[900],pen:[900],cemetery:[1000],pitch:[1200],parking:[1100],plaza:[1200],scrap:[1200]};
 const PF_FADE=1,PF_UNIT=2;   // MESH_PROP's tag bits: fade over the last 60 m of the reach; with the unit's fade-on
+// (v25.12) the edges above are in the drawers' own distance, which is the true one divided by VIEW
+const farEdges=E=>E.map(e=>e*VIEW);
 // is this thing's chunk drawn from its meshes this frame?
 const propKept=it=>!!it._pc&&it._pc.on===frameNo;
 function propUnit(kind,u){
@@ -5533,9 +5543,9 @@ function propUnit(kind,u){
   const m=new Map(),at=(x,y)=>{const ix=Math.floor(x/CHUNK),iy=Math.floor(y/CHUNK),k=W.hkey(ix,iy);let C=m.get(k);
     if(!C)m.set(k,C={u,x:ix*CHUNK,y:iy*CHUNK,props:[],signals:[],lamps:[],lots:[],reach:0,rad:200,top:400,near:null,far:null,on:-1,dmin:0,view:false});return C;};
   const add=(C,it,list,r)=>{C[list].push(it);it._pc=C;C.reach=Math.max(C.reach,r);};
-  for(const p of u.props||[]){if(p.k==='lamp')continue;add(at(p.x,p.y),p,p.k==='signal'?'signals':'props',p.k==='signal'?1500:PROP_R);}
+  for(const p of u.props||[]){if(p.k==='lamp')continue;add(at(p.x,p.y),p,p.k==='signal'?'signals':'props',p.k==='signal'?1500*VIEW:PROP_R);}
   for(const l of u.lamps||[]){add(at(l.x,l.y),l,'lamps',4200);if(l.pid!==undefined){const lp=W.propOf(l.pid);if(lp)lp._lamp=l;}}
-  for(const L of u.lots||[]){const cx=L.x+L.w/2,cy=L.y+L.h/2,rad=Math.hypot(L.w,L.h)/2;add(at(cx,cy),L,'lots',(L.k==='field'?DRAW_FAR:2600)+rad);if(L.uid)PROP_UID.set(L.uid,L);}
+  for(const L of u.lots||[]){const cx=L.x+L.w/2,cy=L.y+L.h/2,rad=Math.hypot(L.w,L.h)/2;add(at(cx,cy),L,'lots',(L.k==='field'?DRAW_FAR:2600*VIEW)+rad);if(L.uid)PROP_UID.set(L.uid,L);}
   PROP_UNITS.set(u,[...m.values()]);
 }
 // C.near, C.far: { ground, solid (meshes or null), done } or a job under way ({ job }), or null
@@ -5592,20 +5602,20 @@ function recProp(M,R,oi,edges,cut,off,night,flags,draw,far){
 function propWorks(C,far){
   const W2=[],add=(mesh,cx,cy,reach,fn)=>{if(!far||reach>PROP_SPLIT)W2.push([mesh,(M,R)=>fn(M,R,M.objs.push({cx,cy,flags:0})-1)]);};
   for(const p of C.props)add('solid',p.x,p.y,PROP_R,(M,R,oi)=>recProp(M,R,oi,[],PROP_R,0,true,0,(d,lt)=>drawProp(p,null,lt),far));
-  for(const p of C.signals)add('solid',p.x,p.y,1500,(M,R,oi)=>recProp(M,R,oi,[900],1500,0,false,0,d=>drawSignal(p,CAMFREE,0,false,'static',d*d),far));
+  for(const p of C.signals)add('solid',p.x,p.y,1500*VIEW,(M,R,oi)=>recProp(M,R,oi,[900*VIEW],1500*VIEW,0,false,0,d=>drawSignal(p,CAMFREE,0,false,'static',d*d),far));
   for(const l of C.lamps)add('solid',l.x,l.y,4200,(M,R,oi)=>recProp(M,R,oi,LAMP_EDGES,4200,0,true,PF_FADE|PF_UNIT,(d,lt)=>drawLamp(l,{x:l.x+d,y:l.y,z:NaN},lt),far));
   for(const L of C.lots){
-    const cx=L.x+L.w/2,cy=L.y+L.h/2,rad=Math.hypot(L.w,L.h)/2,cut=L.k==='field'?DRAW_FAR:2600;
-    if(L.k==='yard')add('ground',cx,cy,1600,(M,R,oi)=>recProp(M,R,oi,[],1600,0,false,0,()=>drawYard(L),far));
-    else add('ground',cx,cy,cut+rad,(M,R,oi)=>recProp(M,R,oi,LOT_EDGES[L.k]||[],cut,rad,false,0,d=>drawLotGround(L,d,CAMFREE,cx,cy),far));
+    const cx=L.x+L.w/2,cy=L.y+L.h/2,rad=Math.hypot(L.w,L.h)/2,cut=L.k==='field'?DRAW_FAR:2600*VIEW;
+    if(L.k==='yard')add('ground',cx,cy,1600*VIEW,(M,R,oi)=>recProp(M,R,oi,[],1600*VIEW,0,false,0,()=>drawYard(L),far));
+    else add('ground',cx,cy,cut+rad,(M,R,oi)=>recProp(M,R,oi,farEdges(LOT_EDGES[L.k]||[]),cut,rad,false,0,d=>drawLotGround(L,d/VIEW,CAMFREE,cx,cy),far));
     const f=L.fence;
-    if(f&&f!=='none'){const half=Math.max(L.w,L.h)/2,fc=f==='hoarding'||f==='hedge'?1600:1100;
-      add('solid',cx+.125,cy,fc+half,(M,R,oi)=>recProp(M,R,oi,FENCE_EDGES,fc,half,false,0,d=>fenceRunsWhole(L,r=>drawFenceRun(L,f,r,d<450,d)),far));}
+    if(f&&f!=='none'){const half=Math.max(L.w,L.h)/2,fc=(f==='hoarding'||f==='hedge'?1600:1100)*VIEW;
+      add('solid',cx+.125,cy,fc+half,(M,R,oi)=>recProp(M,R,oi,farEdges(FENCE_EDGES),fc,half,false,0,d=>fenceRunsWhole(L,r=>drawFenceRun(L,f,r,d<450*VIEW,d/VIEW)),far));}
     if(L.items&&L.items.length&&L.items.some(it=>!LIVE_ITEM.has(it.t))){
-      const big=L.k==='site'||L.k==='forecourt'||L.k==='verge'||L.k==='plant'||L.k==='works'||L.k==='tankfarm',ic=big?2400:L.k==='cemetery'?700:1100;
-      add('solid',cx,cy,ic+rad,(M,R,oi)=>recProp(M,R,oi,ITEM_EDGES,ic,rad,true,0,(d,lt)=>{
+      const big=L.k==='site'||L.k==='forecourt'||L.k==='verge'||L.k==='plant'||L.k==='works'||L.k==='tankfarm',ic=(big?2400:L.k==='cemetery'?700:1100)*VIEW;
+      add('solid',cx,cy,ic+rad,(M,R,oi)=>recProp(M,R,oi,farEdges(ITEM_EDGES),ic,rad,true,0,(dd,lt)=>{const d=dd/VIEW;
         for(const it of L.items){if(LIVE_ITEM.has(it.t))continue;if(d>500&&(it.t==='beds'||it.t==='plot'||it.t==='stone'||it.t==='bbq'||it.t==='kennel'||it.t==='springer'))continue;drawItem(it,L,CAMFREE,lt,d);}},far));}
-    if(L.wrecks&&L.wrecks.length)add('solid',cx+.0625,cy,1800,(M,R,oi)=>recProp(M,R,oi,[],1800,0,false,0,()=>{
+    if(L.wrecks&&L.wrecks.length)add('solid',cx+.0625,cy,1800*VIEW,(M,R,oi)=>recProp(M,R,oi,[],1800*VIEW,0,false,0,()=>{
       for(const w of L.wrecks){drawWreck(w);if(w.stack)drawWreck({...w,a:w.a+.25,flat:true,col:PAINT_ALT[(L.seed+Math.round(w.x))%PAINT_ALT.length]},w.flat?5.5:14);}},far));
   }
   return W2;
@@ -5689,15 +5699,15 @@ function drawBuildingAt(b, c, lit, tNow, meshed) {
   // block [kd,top) and the town's far record (drawFarTowns) the rest, so they never double up.
   const d = Math.sqrt(d2), near = uf * farBand(d);
   if (b.part) {   // small parcel buildings drop out
-    const lim = b.w * b.h < 1600 ? 1500 : 2400, k = uf * (1 - smooth01((d - lim + 300) / 300));
-    if (doorOpen(0, k)) { draw(b, c, lit, d2 < 1500 * 1500); doorClose(); }
+    const lim = (b.w * b.h < 1600 ? 1500 : 2400) * VIEW, k = uf * (1 - smooth01((d - lim + 300) / 300));
+    if (doorOpen(0, k)) { draw(b, c, lit, d2 < (1500*VIEW)**2); doorClose(); }
     return;
   }
   // models and then houses become blocks over the last sixth of their range
   if (b.model === 'stack' || b.model === 'flare') STACK_SRC(b, x, y);   // its smoke or flame, whichever way it's drawn
-  const swap = cart.models?.[b.model] ? cart.models[b.model].range : INDUSTRY_MODELS.has(b.model) ? 4000 : b.model && b.model !== 'church' && b.model !== 'steeple' ? 1000 : b.house ? 3200 : 0;
+  const swap = cart.models?.[b.model] ? cart.models[b.model].range : INDUSTRY_MODELS.has(b.model) ? 4000 * VIEW : b.model && b.model !== 'church' && b.model !== 'steeple' ? 1000 * VIEW : b.house ? 3200 * VIEW : 0;
   const kd = swap ? near * (1 - smooth01((d - swap * .84) / (swap * .16))) : near, top = town || !bigFar ? near : uf;
-  if (doorOpen(0, kd)) draw(b, c, lit, d2 < 1500 * 1500);
+  if (doorOpen(0, kd)) draw(b, c, lit, d2 < (1500*VIEW)**2);
   if ((swap || !town) && doorOpen(kd, top)) drawFarBlock(b);
   doorClose();
 }
@@ -5725,16 +5735,16 @@ function drawObjects(c) {
     const d2 = dist2(v.x, v.y); if (!inFrustum(v.x, v.y, 150) || d2 > 7000 * 7000) continue;
     // distance detail, faded: parked cars drop out first (parked aircraft stay, so an airfield shows
     // its planes from the air), everything else becomes a body-coloured block
-    const d = Math.sqrt(d2), out = (v.dormant && !isAir(v.type) ? 1 - smooth01((d - 2300) / 300) : 1) * (1 - smooth01((d - 6300) / 700)), kb = isAir(v.type) ? out : out * (1 - smooth01((d - 1750) / 150));
+    const d = Math.sqrt(d2), out = (v.dormant && !isAir(v.type) ? 1 - smooth01((d - 2300 * VIEW) / 300) : 1) * (1 - smooth01((d - 6300) / 700)), kb = isAir(v.type) ? out : out * (1 - smooth01((d - 1750 * VIEW) / 150));
     if (kb < out && doorOpen(kb, out)) { const s = TYPES[v.type], z = (v.z ?? groundZ(v.x, v.y)) + (v.alt || 0); const hh = v.type === 'bus' || v.type === 'truck' ? 30 : v.type === 'van' ? 20 : 13; worldBox(v, v.a, s.length, s.width, z + 2, z + hh, v.color || '#888', shade(v.color || '#888', .7)); }
-    if (doorOpen(0, kb)) drawVehicle(v, night, c, d2 < 1050 * 1050);
+    if (doorOpen(0, kb)) drawVehicle(v, night, c, d2 < (1050*VIEW)**2);
     doorClose();
   }
-  for (const p of peds) { if (p.hidden) continue; const d2 = dist2(p.x, p.y); if (inFrustum(p.x, p.y, 20) && d2 < 3000 * 3000) drawPerson(p, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
+  for (const p of peds) { if (p.hidden) continue; const d2 = dist2(p.x, p.y); if (inFrustum(p.x, p.y, 20) && d2 < (3000*VIEW)**2) drawPerson(p, d2 < (360*VIEW)**2 ? 2 : d2 < (850*VIEW)**2 ? 1 : 0); }
   cart.draw?.(c, night);
   drawWorldEdge(c, night);
-  for (const p of ambient) { if (p.hidden) continue; const d2 = dist2(p.x, p.y); if (d2 < 1200 * 1200 && inFrustum(p.x, p.y, 20)) drawPerson(p, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
-  for (const p of stagePeople) { const d2 = dist2(p.x, p.y); drawPerson(p, d2 < 360 * 360 ? 2 : d2 < 850 * 850 ? 1 : 0); }
+  for (const p of ambient) { if (p.hidden) continue; const d2 = dist2(p.x, p.y); if (d2 < (1200*VIEW)**2 && inFrustum(p.x, p.y, 20)) drawPerson(p, d2 < (360*VIEW)**2 ? 2 : d2 < (850*VIEW)**2 ? 1 : 0); }
+  for (const p of stagePeople) { const d2 = dist2(p.x, p.y); drawPerson(p, d2 < (360*VIEW)**2 ? 2 : d2 < (850*VIEW)**2 ? 1 : 0); }
   // (v18) you getting in or out: watch for the change, and draw that figure in place of the walking one
   if (currentVehicle !== boardPrev.v) { if (currentVehicle && !boardPrev.v) boardAnim(localAvatar, 'in', currentVehicle, boardPrev.foot); else if (!currentVehicle && boardPrev.v) boardAnim(localAvatar, 'out', boardPrev.v); boardPrev.v = currentVehicle; }
   if (!currentVehicle) boardPrev.foot = { x: localAvatar.x, y: localAvatar.y };
@@ -5748,14 +5758,14 @@ function drawTranslucent(c) {
   drawSunShadows(c);
   const n = env.night, dist2 = (x, y) => (x - c.x) ** 2 + (y - c.y) ** 2;
   for (const v of vehicles) {
-    if (v.hidden || dist2(v.x, v.y) > 1500 * 1500 || !inFrustum(v.x, v.y, 120)) continue;
+    if (v.hidden || dist2(v.x, v.y) > (1500 * VIEW) ** 2 || !inFrustum(v.x, v.y, 120)) continue;
     const sp = TYPES[v.type];
     if (isAir(v.type)) airBlob(v);
     else { polyZ = levelOf(v.x, v.y, vehicleFloorZ(v)); blobShadow(v.x, v.y, v.a, sp.length, sp.width, v.air ? 'rgba(8,12,14,.18)' : 'rgba(8,12,14,.34)'); polyZ = undefined; }
   }
-  for (const p of peds) if (!p.hidden && dist2(p.x, p.y) < 800 * 800 && inFrustum(p.x, p.y, 20)) blobShadow(p.x, p.y, p.a, 4, 5, 'rgba(8,12,14,.26)');
+  for (const p of peds) if (!p.hidden && dist2(p.x, p.y) < (800*VIEW)**2 && inFrustum(p.x, p.y, 20)) blobShadow(p.x, p.y, p.a, 4, 5, 'rgba(8,12,14,.26)');
   polyZ = levelOf(localAvatar.x, localAvatar.y, localAvatar.z);
-  if (cameraMode === 'third' && !currentVehicle && !riding && !onHigh(localAvatar) && dist2(localAvatar.x, localAvatar.y) < 800 * 800 && inFrustum(localAvatar.x, localAvatar.y, 22)) blobShadow(localAvatar.x, localAvatar.y, localAvatar.a, 4, 5, 'rgba(8,12,14,.30)');
+  if (cameraMode === 'third' && !currentVehicle && !riding && !onHigh(localAvatar) && dist2(localAvatar.x, localAvatar.y) < (800*VIEW)**2 && inFrustum(localAvatar.x, localAvatar.y, 22)) blobShadow(localAvatar.x, localAvatar.y, localAvatar.a, 4, 5, 'rgba(8,12,14,.30)');
   polyZ = undefined;
   if (n > .2) {
     // (v21.26) the lamps' pools follow the grid as the lamps do, and within LL_NEAR the real light takes over from them
@@ -5770,7 +5780,7 @@ function drawTranslucent(c) {
     }
     for (const v of vehicles) {
       if (v.hidden || isAir(v.type) || !lampsOn(v)) continue;
-      if (dist2(v.x, v.y) > 1500 * 1500 || !inFrustum(v.x, v.y, 200)) continue;
+      if (dist2(v.x, v.y) > (1500 * VIEW) ** 2 || !inFrustum(v.x, v.y, 200)) continue;
       const k = n * near(dist2(v.x, v.y)); if (k > .01) { polyZ = levelOf(v.x, v.y, vehicleFloorZ(v)); headlightPool(v, k); polyZ = undefined; }
     }
     if (LG) GLR.setLights(LG);
@@ -5808,7 +5818,7 @@ function setupFrameLighting(){
 // that square however low the sun; its centre is snapped to whole texels so edges don't crawl. The kept part (buildings
 // and trees) is drawn again when the camera has moved 5 m, the centre 10 m or the sun a texel at 50 m (at most four
 // times a second unless the centre is 30 m off). Off at night, inside and when cloud has taken the shadows.
-const SH_HALF=750,SH_N=2048,SH_TX=SH_HALF*2/SH_N,SH_AHEAD=450,SH_LO=800,SH_HI=3600;
+const SH_HALF=750*VIEW,SH_N=2048*VIEW,SH_TX=SH_HALF*2/SH_N,SH_AHEAD=450*VIEW,SH_LO=800,SH_HI=3600;
 let sunShadowsOn=true;
 const SHK={at:-1e9,x:1e12,y:1e12,ax:0,ay:0,az:0,gx:0,gy:0,dx:0,dy:0,dl:0,n:0,meshes:0};
 let meshSerialN=0;const meshSerial=M=>M?M._ser||(M._ser=++meshSerialN):0;
@@ -6542,7 +6552,7 @@ function clutterCell(gx,gy){
 }
 const TUFT_COLS=['#5f7f4a','#6d8a52','#557344','#7a8d55','#839458'],WEED_COLS=['#7f8a4c','#8c8f52','#6f7a44','#93915a'];
 function drawClutter(c){
-  const R=380,g0=Math.floor((c.x-R)/GCELL),g1=Math.floor((c.x+R)/GCELL),h0=Math.floor((c.y-R)/GCELL),h1=Math.floor((c.y+R)/GCELL);
+  const R=380*SMALL_VIEW,g0=Math.floor((c.x-R)/GCELL),g1=Math.floor((c.x+R)/GCELL),h0=Math.floor((c.y-R)/GCELL),h1=Math.floor((c.y+R)/GCELL);
   for(let gx=g0;gx<=g1;gx++)for(let gy=h0;gy<=h1;gy++){
     if(!inFrustum((gx+.5)*GCELL,(gy+.5)*GCELL,GCELL*.8))continue;
     for(const it of clutterCell(gx,gy)){
@@ -6646,11 +6656,11 @@ function litterQuad(it,x,y,z,a,tilt=0){
   return[{x:x+ca*w-sa*h,y:y+sa*w+ca*h,z:z+tz},{x:x-ca*w-sa*h,y:y-sa*w+ca*h,z:z+tz},{x:x-ca*w+sa*h,y:y-sa*w-ca*h,z:z-tz},{x:x+ca*w+sa*h,y:y+sa*w-ca*h,z:z-tz}];
 }
 function drawLitter(c){
-  const R=440,g0=Math.floor((c.x-R)/LCELL),g1=Math.floor((c.x+R)/LCELL),h0=Math.floor((c.y-R)/LCELL),h1=Math.floor((c.y+R)/LCELL);
+  const R=440*SMALL_VIEW,g0=Math.floor((c.x-R)/LCELL),g1=Math.floor((c.x+R)/LCELL),h0=Math.floor((c.y-R)/LCELL),h1=Math.floor((c.y+R)/LCELL);
   for(let gx=g0;gx<=g1;gx++)for(let gy=h0;gy<=h1;gy++){
     if(!inFrustum((gx+.5)*LCELL,(gy+.5)*LCELL,LCELL*.75))continue;
-    const gl=grimeGrid.get(W.hkey(gx,gy));if(gl)for(const g of gl){if((g.a.x-c.x)**2+(g.a.y-c.y)**2>620*620||atJunction(g,20))continue;roadStrip(g.a,g.b,g.w,4.06,g.col,8.6,g.lat);roadStrip(g.a,g.b,g.w*2.2,4.05,g.col2,8.5,g.lat+Math.sign(g.lat)*g.w*.9);}
-    for(const it of litterGrid.get(W.hkey(gx,gy))||[]){const d2=(it.x-c.x)**2+(it.y-c.y)**2;if(d2>R*R||(it.w<1.3&&d2>220*220)||(it.r&&atJunction(it,6)))continue;   // (v23.5: grime where there is no litter too)
+    const gl=grimeGrid.get(W.hkey(gx,gy));if(gl)for(const g of gl){if((g.a.x-c.x)**2+(g.a.y-c.y)**2>(620*SMALL_VIEW)**2||atJunction(g,20))continue;roadStrip(g.a,g.b,g.w,4.06,g.col,8.6,g.lat);roadStrip(g.a,g.b,g.w*2.2,4.05,g.col2,8.5,g.lat+Math.sign(g.lat)*g.w*.9);}
+    for(const it of litterGrid.get(W.hkey(gx,gy))||[]){const d2=(it.x-c.x)**2+(it.y-c.y)**2;if(d2>R*R||(it.w<1.3&&d2>(220*SMALL_VIEW)**2)||(it.r&&atJunction(it,6)))continue;   // (v23.5: grime where there is no litter too)
       if(it.z===undefined)it.z=groundZ(it.x,it.y)+.18;   // worked out on first sight, not when the unit loads
       if((it.kind==='can'||it.kind==='bottle')&&d2<140*140){const ca=Math.cos(it.a)*it.h*.5,sa=Math.sin(it.a)*it.h*.5,r=it.w*.5;prismW({x:it.x-ca,y:it.y-sa,z:it.z+r},{x:it.x+ca,y:it.y+sa,z:it.z+r},r,it.kind==='bottle'?r*.5:r,6,[0,0,1],it.c,null,0,true);continue;}
       const q=litterQuad(it,it.x,it.y,it.z,it.a);if(!it.leaf&&it.kind!=='card'&&d2<260*260){q[0].z+=it.w*.22;q[2].z+=it.w*.18;}   // crumpled
@@ -6972,7 +6982,13 @@ function refreshSettingsUI() {
   $('weatherName').textContent = wxPref.toUpperCase();
   $('postName').textContent = POST_NAME[postPref];
   $('densityName').textContent = densityPref.toUpperCase();
+  $('viewName').textContent = viewPref.toUpperCase() + (viewPref === VIEW_NAME ? '' : ' (AFTER A RELOAD)');
 }
+let viewPref = VIEW_NAME;   // (v25.12) how far detail reaches (reach.js): settled when the page opens, so a change waits for the next time
+$('viewToggle').addEventListener('click', () => {
+  const all = Object.keys(VIEWS); viewPref = all[(all.indexOf(viewPref) + 1) % all.length]; store.set(VIEW_KEY, viewPref); refreshSettingsUI();
+  toast(viewPref === VIEW_NAME ? `View distance: ${viewPref.toUpperCase()}.` : `View distance: ${viewPref.toUpperCase()} from the next time the page is opened.`);
+});
 $('weatherToggle').addEventListener('click', () => {
   wxPref = WX_ORDER[(WX_ORDER.indexOf(wxPref) + 1) % WX_ORDER.length]; store.set('pm.weather.v11', wxPref);
   if (sim) sim.setWeather(wxPref === 'live' ? null : wxPref);
@@ -7289,6 +7305,7 @@ window.__pm = { meshCheck: bldMeshCheck, meshAudit: bldMeshAudit, meshRewire: ()
   // between hidden and shown corners shows green), 64 the far program, 128 the near program; 256 the programs before
   // v21.22, which draw a triangle with hidden corners as a sheet (since v21.22 such a triangle is dropped)
   get sunShadows() { return sunShadowsOn; }, set sunShadows(v) { sunShadowsOn = !!v; }, get shadowMap() { return GLR ? GLR.shadowDebug : 0; }, set shadowMap(v) { if (GLR) GLR.shadowDebug = v; }, get shadowInfo() { return GLR ? { ...GLR.shadowInfo, centres: SHK.n } : null; },
+  viewReach: { name: VIEW_NAME, factor: VIEW },   // (v25.12) how far detail reaches
   get localLights() { return localLightsOn; }, set localLights(v) { localLightsOn = !!v; }, get lightGrid() { return lightGridDbg; }, set lightGrid(v) { lightGridDbg = +v || 0; }, get lights() { return LL_LIST.length; }, get glowColours() { return [...GLOW_COL]; }, get lightData() { return { list: LL_LIST.slice(), out: { n: LL_OUT.n, ox: LL_OUT.ox, oy: LL_OUT.oy, ll: Array.from(LL_OUT.ll), grid: Array.from(LL_OUT.grid) } }; },
   dress: b => dress(b, W),   // (v25.7) which facade a building wears
   get objDebug() { return GLR ? GLR.objDebug : 0; }, set objDebug(v) { if (GLR) GLR.objDebug = v; }, get paused() { return paused; }, get bldTodo() { return bldTodo; }, get litterTodo() { return LITTER_Q.length; }, get deep() { return deepOn; }, set deep(v) { deepOn = !!v; for (const L of BLD_UNITS.values()) for (const C of L) bldDrop(C); }, get groundDetail() { return GLR.groundDetail; }, set groundDetail(v) { GLR.groundDetail = v; }, get wallDetail() { return GLR.wallDetail; }, set wallDetail(v) { GLR.wallDetail = v; }, get wallJoints() { return GLR.wallJoints; }, set wallJoints(v) { GLR.wallJoints = v; }, get bm() { return { x: bm.x, y: bm.y, s: bm.s, sel: bm.sel && bm.sel.name }; }, get waveU() { return waveU; }, get gridK() { return gridK; }, set isoZoom(v) { ISO.zoom = v; }, set viewPitch(v) { viewPitch = v; }, get glowMs() { return +glowMs.toFixed(3); }, get signs() { return SIGNS; }, cityStyle, get signalProps() { return signalProps; }, tagsOf,  set skipPresent(v) { skipPresent = !!v; }, set simTime(v) { if (sim) sim.elapsed = v; }, get stacks() { return [STACKS_DRAWN.length, FAR_STACKS.length, STACKS_DRAWN.slice(0, 3)]; }, set lookYaw(v) { footLookYaw = v; }, set pose(v) { avatarPose = v; }, set post(v) { postPref = v; }, set postDebug(v) { postDebug = v | 0; }, set scaleLock(v) { scaleLock = !!v; }, get postInfo() { return GLR.postInfo; }, get perf() { const n = Math.min(perfI, PERF_N), o = []; for (let i = perfI - n; i < perfI; i++) o.push({ ...perfRing[i % PERF_N] }); return o; }, setScale(s) { glScale = s; }, get glScale() { return glScale; }, get camera() { return activeCamera; }, set meshes(v) { groundMeshes = !!v; }, set farInst(v) { farInst = !!v; }, set treeInst(v) { treeInst = !!v; }, set bldMeshes(v) { bldMeshes = !!v; }, get propMeshes() { return propMeshes; }, set propMeshes(v) { propMeshes = !!v; }, get pixelLight() { return pixelLight; }, set pixelLight(v) { pixelLight = !!v; lightKey = ''; }, get propGPU() { let chunks = 0, done = 0, bytes = 0, tris = 0; for (const L of PROP_UNITS.values()) for (const C of L) { chunks++; for (const B of [C.near, C.far]) if (B && B.done) { done++; for (const M of [B.ground, B.solid]) if (M) { bytes += M.bytes; tris += (M.opaque + M.trans) / 3; } } } return { chunks, done, pending: propTodo, mb: +(bytes / 1048576).toFixed(1), tris, drawn: GLR ? GLR.propInfo.drawn : 0, hidden: GLR ? GLR.propInfo.hidden : 0 }; }, get models() { return modelsOn; }, set models(v) { modelsOn = !!v; }, get bodies() { return bodiesOn; }, set bodies(v) { bodiesOn = !!v; }, get peopleModels() { return peopleOn; }, set peopleModels(v) { peopleOn = !!v; }, get stagePeople() { return stagePeople; }, set stagePeople(v) { stagePeople = Array.isArray(v) ? v : []; }, get people() { return { files: Object.keys(PEOPLE), notes: PEOPLE_NOTES.slice(), drawn: GLR ? GLR.personInfo.drawn : 0 }; }, set door(v) { doorHold = +v || 0; }, get farModels() { return farModels; }, set farModels(v) { farModels = !!v; }, get midModels() { return midModels; }, set midModels(v) { midModels = !!v; }, get modelShine() { return GLR ? GLR.modelShine : false; }, set modelShine(v) { if (GLR) GLR.modelShine = !!v; }, get cabinModels() { return cabinModels; }, set cabinModels(v) { cabinModels = !!v; }, get modelInfo() { return { inside: Object.keys(MODELS).filter(t => MODELS[t].inside?.gpu && MODELS[t].insideFar?.gpu), loaded: Object.keys(MODELS).filter(t => MODELS[t].gpu), mid: Object.keys(MODELS).filter(t => MODELS[t].mid && MODELS[t].mid.gpu), far: Object.keys(MODELS).filter(t => MODELS[t].far && MODELS[t].far.gpu), notes: MODEL_NOTES, ...GLR.modelInfo }; }, get bldGPU() { let chunks = 0, far = 0, near = 0, bytes = 0; for (const L of BLD_UNITS.values()) for (const C of L) { chunks++; for (const k of ['far', 'near']) { const B = C[k]; if (B && B.done) { if (k === 'far') far++; else near++; if (B.mesh) bytes += B.mesh.bytes; } } } return { chunks, far, near, pending: bldTodo, mb: +(bytes / 1048576).toFixed(1) }; }, get treeGPU() { const I = GLR.treeInfo; let tiles = 0, packed = 0; for (const L of TREE_UNITS.values()) for (const T of L) { tiles++; if (T.pk) packed++; } return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, trees: I.trees, tiles, packed, pending: treeTodo }; }, get ground() { return { ...GROUND.info, buffers: GLR.meshes.n, drawn: GLR.meshes.drawn, mb: +(GLR.meshes.bytes / 1048576).toFixed(1) }; }, clearGroundWorst() { GROUND.clearWorst(); }, get farGPU() { const I = GLR.instances; return { buffers: I.n, mb: +(I.bytes / 1048576).toFixed(2), calls: I.drawn, blocks: I.blocks, records: FAR_GPU.size }; }, loseContext() { GLR.loseContext(); }, get gfxLost() { return gfxLost; }, step(dt = 1 / 30) { stepMode = true; stepDt = dt; frame('step'); }, resume() { stepMode = false; requestAnimationFrame(frame); }, setLook(a) { footLookYaw = a; footLookTouched = true; lookIdle = 0; if (!currentVehicle) me.a = a; }, get debris() { return debris; }, get litterCount() { return litterCount; }, get wind() { return wind; }, get tris() { return GLR.triangles; }, set far(v) { farOff = !v; }, get farInfo() { return { records: FAR_REC.size, pending: farMissing, worker: farWorker === null ? 'idle' : farWorker ? 'on' : 'off', ms: +farMs.toFixed(2) }; }, farRec(k) { return FAR_REC.get(k); }, get apVis() { return AP_VIS.length; }, look(yaw, pitch) { lookYaw = yaw; viewPitch = pitch; lookIdle = 0; }, get view() { return cameraMode; },   // (v24.7) look: which way you face, from the seat or on foot

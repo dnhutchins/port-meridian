@@ -1,5 +1,27 @@
 # Changelog
 
+## v25.12 — Farther
+
+- **Lights and detail reach twice as far** on a computer with its own graphics card, so less appears and changes close ahead of you:
+  - **Light:** street lamps, headlights and light bars really light the street out to 240 m (from 120), up to 240 lights at once (from 64); painted pools of light carry on to 600 m.
+  - **Vehicles and people** keep each level of their models twice as far; cars become plain shapes at 350 m (from 175).
+  - **Buildings** show their near detail to 300 m (from 150), and windows with depth to 140 m (from 70).
+  - **Streets:** props, signals, signs, road markings, fences and lots; garden and street trees.
+  - **Sun shadows** cover a square of 300 m (from 150), as sharp as before.
+  - Litter, weeds and the trees of a wood go one and a half times as far.
+- **Lights fade in.** They used to come on in a hard line across the street at the edge of their reach. This is so at either setting.
+- **A setting:** VIEW DISTANCE on the pause screen, NORMAL or FAR, from the next time the page is opened. Until you choose, a separate graphics card (or an Apple chip) gets FAR, and phones, processor graphics and unknown cards NORMAL.
+- **Moving fast:** a block whose near detail isn't ready shows its distant version meanwhile, instead of being drawn the slow way.
+- **The world and the simulation are the same** (generator `51`). The detailed city still ends at 880 m, and the simple one beyond it is as it was.
+- **Checked:**
+  - NORMAL against v25.11, before the lights' fade: six street pictures by day and night, at most 0.02% of pixels differ.
+  - FAR against NORMAL: pictures of three streets, downtown and a rooftop view, by day and night.
+  - Driving and flying through the city for half a minute each at both settings. On this machine (an Intel HD 4600 and a processor from 2013) FAR adds about 11 ms of processor time a frame while driving (23.5 to 35 ms), and 45 MB of kept meshes.
+  - New tests for the choice of setting, the larger grid of lights against a plain calculation, and the distances.
+  - Lint, the build and the smoke test pass (at NORMAL). The quick check: 564 tests, 546 passed, 0 failed, 18 long ones skipped; the long comparison of the people's files was run too, and passes.
+- **Not checked:** a fast graphics card, so FAR's real frame rate; rain, dusk, tunnels, the expressway and the Underlay at FAR; Cops & Robbers and the story at FAR; a phone; the Docker images. The other 17 long tests were left to GitHub.
+- **Known:** a pause of about a third of a second for clearing memory comes now and then in long drives on this machine, at NORMAL as much as at FAR.
+
 ## v25.11 — The Walk
 
 - **People move like people** (`docs/PEOPLE-DESIGN.md`): the player, everybody on the street and the story's people.

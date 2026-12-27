@@ -10,6 +10,7 @@ const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bi
 const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
 p.on('pageerror', e => { process.exitCode = 1; console.log(port, 'PAGEERROR', e.message); });
 await p.addInitScript(() => { let s = 12345; Math.random = () => (s = (s * 16807) % 2147483647) / 2147483647; });
+if (process.env.PM_REACH) await p.addInitScript(v => localStorage.setItem('pm.view.v25', JSON.stringify(v)), process.env.PM_REACH);   // (v25.12) normal or far: the view distance
 await p.goto(`http://localhost:${port}/#seed=harbor-falcon-42${process.env.GAME ? '&game=' + process.env.GAME : ''}`);   // GAME=free-roam: another game, with its look
 await p.waitForFunction(() => window.__pm && document.getElementById('startButton'), null, { timeout: 120000 });
 await p.click('#startButton'); await p.waitForTimeout(1500);
