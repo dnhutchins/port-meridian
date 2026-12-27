@@ -1,5 +1,25 @@
 # Changelog
 
+## v25.11 — The Walk
+
+- **People move like people** (`docs/PEOPLE-DESIGN.md`): the player, everybody on the street and the story's people.
+  - **Feet stay where they land.** The heel strikes, the foot rolls and pushes off, and the body passes over it. The feet used to slide.
+  - **Running is its own movement:** short contact, both feet off the ground, the back leg folding, bent elbows, a lean that grows with speed.
+  - **Hips and shoulders turn against each other,** the hips dip and sway, and the head stays level.
+- **Standing is standing.** The weight rests on one leg and shifts now and then; people breathe and look about. Before, whoever stopped froze in the middle of a step.
+- **People waiting at a kerb or for a cab stand still** instead of holding a stride.
+- **Turning takes a moment,** with small steps on the spot, where people used to snap to a new heading.
+- **Falling and getting up** are movements too, and nobody lies as stiff as a board. A person with an umbrella holds its handle.
+- **Drivers and seated people** sit as before and look about a little.
+- **The world and the simulation are the same** (generator `51`), and so are the story and saves. Nobody walks faster, slower or elsewhere; only the drawing changed.
+- **Checked:**
+  - New tests, on all three skeletons: a planted foot stays put at six speeds and never sinks; no limb stretches or jumps through starting, stopping, turning, running and falling; arms go against legs; standing feet don't move while the hips do; a seated body is exactly where the vehicles expect it; a skirt or a dress covers the thighs in every stride.
+  - Pictures: each gait in eight steps from the side, standing and turning from the front; the player and a real pedestrian filmed in the running game.
+  - It costs 8 millionths of a second more per person per frame than before.
+  - Lint, the build and the smoke test pass. The quick check: 560 tests, 542 passed, 0 failed, 18 long ones skipped; the long comparison of the people's files was run too, and passes.
+- **Not checked:** playing it by hand, the story's scenes and the conversations in motion, getting in and out of cars and aircraft in motion, somebody waiting at a kerb in the running game (a test covers it), slopes and stairs, a fast graphics card, a phone or gamepad, and the Docker images. The other 17 long tests were left to GitHub.
+- **Known:** feet are set for level ground, so on a slope they can stand a little in or off it, as before. At a full run a raised knee can show up to 4 cm through a skirt's hem.
+
 ## v25.10 — The Cast
 
 - **The story's people have figures of their own** (`docs/PEOPLE-DESIGN.md`): each a face, a build, hair and the clothes of their work, in the colours they always had.

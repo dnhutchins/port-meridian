@@ -97,3 +97,11 @@ These are targets. How many people are usually near still has to be counted in a
 - **Thirteen files at three levels:** eleven people, `officer-a` and `officer-b`. A close file is up to about 14,000 triangles as worn. All of it is drawn, with one of its heads.
 - `people.json` lists them under `cast`, apart from `people`: the game fetches those at the start and these when first drawn (`CASTING` in `game.js`).
 - **Which body each has** is new: the story's words call only Harold, Ohm and Henry he and Farad she, and still do. Joule, Hartley, Candela and Shannon are on a woman's body; Baud, Pascal and Gilbert on a man's.
+
+## As built: v25.11, the walk
+
+- `apps/client/src/gait.js`. `gaitOf` remembers a little of each person between frames (how far into walking, the pace, the heading drawn, how far fallen); `movingJoints` gives the bones. The built-in figures, the seat and the lying pose keep `people.js`'s formulas, and the walk blends into the last two.
+- **The feet come first.** A stride's length is the simulation's own (`strideRate`), so the ankle's path backwards while a foot is down follows from it. The foot turns about the ball or the heel, the pelvis is set no higher than the legs on the ground reach, and each leg is solved from hip to ankle.
+- **A pace is a mix,** by speed: how long a foot is down (`DOWN`), and the amounts for a walk, a run and a sprint. There are no recorded animations.
+- **A person's own:** which foot stands ahead, how the arms hang, when they look about, all from their seed.
+- **Left as it was:** the simulation still turns people at once and keeps a walking speed for those who wait; the drawing works around both (`paceOf`).
