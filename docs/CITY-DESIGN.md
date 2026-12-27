@@ -128,7 +128,8 @@ Status: **agreed 2026-12-25. v25.0, v25.1, v25.2, v25.4, v25.5, v25.6 and v25.7 
 - **The lamps** burn by day too, and at 30% while the city's power is out.
 - **Police** come down the ramps after you, and one on the street above can't see you through the lid; nor can the helicopter.
 - **Shadows and headlight pools** are laid on the level the car is on. On overpass decks they used to fall on the street below.
-- **Not done:** marking them on the maps, real tiles on the walls (they are painted concrete), junctions or slip roads below ground, and tunnels through hills. Highways do cut through hills, but only for 5 to 80 m at a time.
+- **On the maps** since v25.17 (`drawTunnels` in `big-map.js`).
+- **Not done:** real tiles on the walls (they are painted concrete), junctions or slip roads below ground, and tunnels through hills. Highways do cut through hills, but only for 5 to 80 m at a time.
 
 ## v25.4, The expressway: how it is to be built
 

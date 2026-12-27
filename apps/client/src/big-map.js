@@ -14,6 +14,40 @@ let mapRedrawAt = 0;
 function mapTilesDirty(box) { for (const [, t] of mapTiles) if (t.x < box.x + box.w + 200 && t.x + MTILE > box.x - 200 && t.y < box.y + box.h + 200 && t.y + MTILE > box.y - 200) t.stale = true; }
 const LOT_MAP = { parking: '#4a5255', plaza: '#a3a99b', scrap: '#8c8670', vacant: '#94866a', yard: '#8f8e6c', garden: '#7a9a58', drive: '#9a9890', forecourt: '#3f4649', court: '#4a6a8a', playground: '#8a6a4a', allotment: '#6a7a48', pitch: '#6f9a4a', cemetery: '#6a8a5a', containers: '#8a8676', storage: '#4f5558', depot: '#8a8c86', site: '#8a7556', lumber: '#8f8a7c', tankfarm: '#8f8a7c', trailers: '#958c78', green: '#74a050', orchard: '#6f8f48', pen: '#6f5a40', farmyard: '#9a8f78' };
 const FIELD_MAP = { wheat: '#b9a865', corn: '#7f8f47', furrow: '#7b6650', hay: '#a8a466', green: '#6f9152' };
+// (v25.17) Tunnels, as maps show them: the open ramps between their walls, a bar at each mouth, and under the cover a pale road
+// with broken edges; the streets that pass over it are drawn again on top, whole. px: the world units in one pixel, for the
+// plan far out, where a road is thinner than a line can be drawn.
+const mainRoad = r => r && !r.raised && (r.kind === 'avenue' || r.kind === 'boulevard');
+function drawTunnels(g, roads, hit, px = 0) {
+  const wide = (w, m) => Math.max(w, m * px);
+  for (const r of roads) for (const F of (r && r.tunnels) || []) {
+    if (!hit(F.x - F.rad, F.y - F.rad, 2 * F.rad, 2 * F.rad)) continue;
+    const half = wide(F.half, 1.6), line = (a, b, l, w, col, dash = []) => { g.beginPath(); for (let k = a; k <= b; k++) { const q = F.pts[k], x = q.x - q.ty * l, y = q.y + q.tx * l; k > a ? g.lineTo(x, y) : g.moveTo(x, y); } g.setLineDash(dash); g.lineWidth = w; g.strokeStyle = col; g.stroke(); };
+    const n = F.pts.length - 1, d = wide(56, 5), e = wide(12, 1.3);
+    g.lineCap = 'butt';
+    line(F.ka, F.kb, 0, 2 * half + e, '#8fa586'); line(F.ka, F.kb, 0, 2 * half - e, '#7d8f80');
+    for (const side of [-1, 1]) { line(F.ka, F.kb, side * half, e, '#2b3436', [d, d * .7]); line(0, F.ka, side * half, e, '#c9cbbf'); line(F.kb, n, side * half, e, '#c9cbbf'); }
+    for (const k of [F.ka, F.kb]) { const q = F.pts[k], w = half + wide(24, 2.5); g.beginPath(); g.moveTo(q.x - q.ty * w, q.y + q.tx * w); g.lineTo(q.x + q.ty * w, q.y - q.tx * w); g.setLineDash([]); g.lineWidth = wide(22, 2); g.strokeStyle = '#f4f4ee'; g.stroke(); }
+    g.setLineDash([]); g.lineCap = 'round';
+    for (const o of roads) {
+      if (!o || !o.apart || (px && !mainRoad(o))) continue;   // (far out, only the streets the plan shows)
+      for (const A of o.apart) if (A.under && A.o === r && Math.hypot(A.x - F.x, A.y - F.y) < F.rad) {
+        g.save(); g.beginPath(); g.arc(A.x, A.y, A.R, 0, Math.PI * 2); g.clip(); g.lineWidth = wide(o.width, 1.4); g.strokeStyle = '#3f474a'; bmStroke(g, o.pts);
+        if (!px) { g.lineWidth = 5; g.strokeStyle = 'rgba(225,221,196,.35)'; bmStroke(g, o.pts); }
+        g.restore();
+      }
+    }
+  }
+}
+// an express line in its colour, broken where it runs in a tunnel
+const railRuns = new WeakMap();
+function strokeRail(g, L, w, dash) {
+  let R = railRuns.get(L);
+  if (!R) { R = []; for (let k = 0; k < L.pts.length - 1;) { let e = k + 1; const u = L.mode[k] === 2; while (e < L.pts.length - 1 && (L.mode[e] === 2) === u) e++; R.push([u, L.pts.slice(k, e + 1)]); k = e; } railRuns.set(L, R); }
+  g.strokeStyle = L.col; g.lineWidth = w;
+  for (const [under, pts] of R) { g.lineCap = under ? 'butt' : 'round'; g.setLineDash(under ? [dash, dash * .8] : []); bmStroke(g, pts, 5); }
+  g.setLineDash([]); g.lineCap = 'round';
+}
 function renderMapTile(tx, ty) {
   const x0 = tx * MTILE, y0 = ty * MTILE, cv = document.createElement('canvas'); cv.width = cv.height = MTILE * MAP_SCALE;
   const g = cv.getContext('2d'), hit = (x, y, w, h) => x < x0 + MTILE && x + w > x0 && y < y0 + MTILE && y + h > y0;
@@ -33,6 +67,7 @@ function renderMapTile(tx, ty) {
   const roads = roadPaths.filter(r => { if (!r) return false; if (!r.bb) { const xs = r.pts.map(p => p.x), ys = r.pts.map(p => p.y); r.bb = { x: Math.min(...xs) - 70, y: Math.min(...ys) - 70 }; r.bb.w = Math.max(...xs) + 70 - r.bb.x; r.bb.h = Math.max(...ys) + 70 - r.bb.y; } return hit(r.bb.x, r.bb.y, r.bb.w, r.bb.h); });
   for (const r of roads) if (!r.raised) { g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.strokeStyle = r.kind === 'highway' || r.ist ? '#4a4f52' : '#3f474a'; g.lineWidth = r.width; g.stroke(); }
   for (const r of roads) if (!r.raised) { g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.strokeStyle = r.ist || r.ramp ? 'rgba(90,150,230,.75)' : r.kind === 'highway' ? 'rgba(240,200,110,.55)' : 'rgba(225,221,196,.35)'; g.lineWidth = r.ist ? 16 : r.kind === 'highway' ? 9 : 5; g.stroke(); }
+  drawTunnels(g, roads, hit);
   // (v25.4) the expressway and its ramps, over everything
   const up = roads.filter(r => r.raised).sort((a, b) => (b.ramp && !b.link ? 1 : 0) - (a.ramp && !a.link ? 1 : 0)), path = r => { g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); };
   for (const [w, col] of [[12, '#c9cbbf'], [0, '#3f474a']]) for (const r of up) { path(r); g.lineWidth = r.width + w; g.strokeStyle = col; g.stroke(); }
@@ -69,10 +104,8 @@ function drawMapRail(t, R) {
   if (!lines.length) return;
   mctx.lineCap = 'round'; mctx.lineJoin = 'round';
   for (const pass of [0, 1]) for (const L of lines) {
-    mctx.strokeStyle = pass ? L.col : 'rgba(10,14,18,.85)'; mctx.lineWidth = pass ? 22 : 40;
-    mctx.beginPath(); const P = L.pts;
-    for (let k = 0; k < P.length; k += 5) k ? mctx.lineTo(P[k].x, P[k].y) : mctx.moveTo(P[k].x, P[k].y);
-    mctx.lineTo(P[P.length - 1].x, P[P.length - 1].y); mctx.stroke();
+    if (pass) { strokeRail(mctx, L, 22, 60); continue; }
+    mctx.strokeStyle = 'rgba(10,14,18,.85)'; mctx.lineWidth = 40; bmStroke(mctx, L.pts, 5);
   }
   const now = sigTime();
   mctx.fillStyle = '#ffffff';
@@ -104,6 +137,8 @@ const POI_KIND = {
 const BM_MIN = .009, BM_MAX = .55;   // (out: the city and its neighbours, ~15 km across; in: a block or two)
 let mapOpen = false, gps = null;
 const bm = { x: 0, y: 0, s: .03, drag: null, sel: null, pois: [], poiAt: -9, cats: { garage: 1, gas: 1, dealer: 1, diner: 1, station: 1, airport: 1, relay: 1, interceptor: 1, ...Object.fromEntries(Object.keys(game.cart.markKinds || {}).map(k => [k, 1])) }, listAt: -9, lakes: new Map() };
+// (v25.17) a town that is built has the airport it got, or none; of the others, every place one may come
+const airportsOf = S => { const A = W.layouts().get(S.key)?.airport; return A ? (A.w > 0 ? [A] : []) : S.pads || []; };
 const placeName = (x, y) => W.townAt(x, y) || W.regionName(x, y) || '';
 function gatherPois() {
   const o = viewVeh() || game.me, out = [], seen = new Set(), R = 60000, box = { x: o.x - R, y: o.y - R, w: 2 * R, h: 2 * R };
@@ -112,7 +147,7 @@ function gatherPois() {
   for (const b of buildings) { if (b.gasShop) add('gas', 'Gas · ' + placeName(b.x, b.y), b.x + b.w / 2, b.y + b.h / 2); else if (b.model === 'diner') add('diner', 'Diner · ' + placeName(b.x, b.y), b.x + b.w / 2, b.y + b.h / 2); }
   for (const L of W.LOTS) if (L.dealer) add('dealer', 'Car dealer · ' + placeName(L.x, L.y), L.x + L.w / 2, L.y + L.h / 2);
   for (const st of W.stationsNear(box, 0)) add('station', `${st.name} station`, st.x, st.y);
-  for (const S of W.settlementsNear(box, 0)) if (S.pads && S.pads.length) { const P = S.pads[0]; add('airport', `${S.name} airport`, P.x + P.w / 2, P.y + P.h / 2); }
+  for (const S of W.settlementsNear(box, 0)) { const P = airportsOf(S)[0]; if (P) add('airport', `${S.name} airport`, P.x + P.w / 2, P.y + P.h / 2); }
   for (const m of game.cart.marks?.() || []) add(m.kind, m.name, m.x, m.y);   // the cartridge's: `relay` is the current objective
   for (const v of vehicles) if (v.type === 'interceptor' && !v.hidden) add('interceptor', 'Meridian Interceptor', v.x, v.y);   // (v20.2) the warp-drive test aircraft
   out.sort((a, b) => a.d - b.d);
@@ -157,10 +192,12 @@ function drawBigMap() {
   for (const L of W.lakesNear(box, 0)) if (!L.dry) g.drawImage(lakeCanvas(L), L.x - L.R * 1.15, L.y - L.R * 1.15, L.R * 2.3, L.R * 2.3);
   g.strokeStyle = '#5d8ea3';
   for (const Rv of W.riversNear(box, 0)) for (let i = 0; i < Rv.pts.length - 1; i += 2) { g.lineWidth = wide(Rv.w[i] || 60, 1.5); g.beginPath(); g.moveTo(Rv.pts[i].x, Rv.pts[i].y); const q = Rv.pts[Math.min(Rv.pts.length - 1, i + 2)]; g.lineTo(q.x, q.y); g.stroke(); }
-  for (const S of sets) for (const P of S.pads || []) { g.fillStyle = '#8b9692'; g.fillRect(P.x, P.y, P.w, P.h); }
+  g.fillStyle = '#8b9692'; for (const S of sets) for (const P of airportsOf(S)) g.fillRect(P.x, P.y, P.w, P.h);
   // the plan: towns' streets, lanes, highways, interstates and their ramps
   g.strokeStyle = '#3f474a';
   for (const S of sets) for (const st of S.streets) { g.lineWidth = wide(st.width, st.kind === 'local' ? .8 : 1.4); bmStroke(g, st.pts); }
+  g.strokeStyle = '#3f474a'; for (const r of roadPaths) if (mainRoad(r)) { g.lineWidth = wide(r.width, 1.4); bmStroke(g, r.pts, 2); }   // (v25.17) a built town's main roads outside its centre, which the tunnels are on
+  drawTunnels(g, roadPaths, (x, y, w, h) => x < box.x + box.w && x + w > box.x && y < box.y + box.h && y + h > box.y, px);   // (v25.17) of the towns built so far
   const hws = W.highwaysNear(box, 0, true);
   for (const H of hws) if (H.lane) { g.strokeStyle = 'rgba(176,148,100,.95)'; g.lineWidth = wide(H.width, 1); bmStroke(g, H.pts, 3); }
   for (const H of hws) if (!H.lane && !H.ist && !H.ramp) { g.strokeStyle = '#1d2326'; g.lineWidth = wide(H.width + 30, 3.4); bmStroke(g, H.pts, 3); g.strokeStyle = H.kind === 'highway' ? '#e3b45c' : '#d8c79a'; g.lineWidth = wide(H.width, 2); bmStroke(g, H.pts, 3); }
@@ -182,7 +219,7 @@ function drawBigMap() {
       T0.used = game.frameNo; g.drawImage(T0.cv, T0.x, T0.y, MTILE, MTILE);
     }
   }
-  for (const L of W.railLinesNear(box, 0, true)) { g.strokeStyle = 'rgba(10,14,18,.85)'; g.lineWidth = wide(60, 3.5); bmStroke(g, L.pts, 5); g.strokeStyle = L.col; g.lineWidth = wide(30, 2); bmStroke(g, L.pts, 5); }
+  for (const L of W.railLinesNear(box, 0, true)) { g.strokeStyle = 'rgba(10,14,18,.85)'; g.lineWidth = wide(60, 3.5); bmStroke(g, L.pts, 5); strokeRail(g, L, wide(30, 2), wide(60, 5)); }
   // close in: every building, crisp
   if (s >= .3) for (const b of buildings) { if (b.x > box.x + box.w || b.x + b.w < box.x || b.y > box.y + box.h || b.y + b.h < box.y || b.turbine) continue; g.fillStyle = b.deck ? '#5b6266' : b.barn ? '#6e3428' : '#26353a'; for (const w of W.wingsOf(b)) g.fillRect(w.x, w.y, w.w, w.h); }
   // the route
