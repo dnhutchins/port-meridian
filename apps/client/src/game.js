@@ -23,7 +23,7 @@ import { GAME_VERSION, dailySeed, normalizeCitySeed } from '#engine';
 import { createRadioController, RADIO_STATIONS } from './audio/radio.js';
 import { createSfx } from './audio/sfx.js';
 import { createGLBackend } from './gl-renderer.js';
-import { VIEW, VIEWS, VIEW_KEY, VIEW_NAME } from './reach.js';
+import { VIEW, VIEWS, VIEW_KEY, VIEW_NAME, airReach } from './reach.js';
 import { packMesh, uvShift, propSteps, stepRuns, MESH_OBJ_STRIDE, REC_SLOTS, OBJ_NEAR, OBJ_FAR, OBJ_DAY, OBJ_NIGHT, OBJ_HOUSE, OBJ_PART, OBJ_SMALL, OBJ_DEEP, DEEP_R, NEAR_R } from './mesh.js';
 import { createGroundChunks, CHUNK } from './ground-chunks.js';
 import { buildMaterials, windowLine } from './textures.js';
@@ -311,7 +311,7 @@ function applyWeather(e) {
   const fogCol = mix3([28, 32, 38], [178, 184, 188], day);
   e.hor = mix3(e.hor, fogCol, w.fog * .75); e.top = mix3(e.top, fogCol, w.fog * .55);
   e.fog = e.hor;
-  e.fogStart *= 1 - .88 * w.fog; e.fogEnd *= (1 - .83 * w.fog) * (1 - .22 * w.rain);
+  e.fogStart *= 1 - .88 * w.fog; e.fogEnd *= (1 - .83 * w.fog) * (1 - .22 * w.rain) * airReach(w.fog);
   const gloom = (cl * .24 + w.storm * .14 + w.fog * .06) * day;
   e.light = e.light.map(v => v * (1 - gloom));
   e.ground = mix3(e.ground, g, cl * .4);
@@ -860,7 +860,8 @@ function cutOut(poly,Q){
 // ===========================================================================
 // FAR LAYER. Past DRAW_FAR the detailed world stops; what's beyond is drawn cheaply, and only as
 // far as the haze lets you see. The haze lifts as you climb: on the ground it ends about 1 km
-// out as before, from about 150 m up you see 4-5 km, enough for the next town on the horizon.
+// out (2 km at VIEW DISTANCE: FAR, v25.13, airReach), from about 150 m up you see 4-5 km, enough
+// for the next town on the horizon.
 // ===========================================================================
 const FAR_MAX=62000;let farReach=DRAW_FAR,farK=0,farOff=false;   // farOff: __pm.far=false, for comparing
 function setFarReach(c){
@@ -1584,7 +1585,7 @@ function farStreetMesh(L,T){
   return T.streets;
 }
 function drawFarRecord(L,c,R,lo,hi,ready,uf,lights){
-  const share=hi-lo;
+  const share=hi-lo,lit=VIEW>1?share*gridK:share;   // lit: the lamps' share. (v25.13) They follow the grid: the haze doesn't hide them from a dark street any more
   for(const T of L.tiles){   // 4 km tiles: whole tiles out of reach or view are skipped
     const dt=Math.hypot(T.cx-c.x,T.cy-c.y);
     if(dt-T.rad>R||!inFrustumFar(T.cx,T.cy,T.rad,R))continue;
@@ -1614,14 +1615,14 @@ function drawFarRecord(L,c,R,lo,hi,ready,uf,lights){
     // street lamps after dark (the real ones are drawn out to 4200, fading from 3600)
     const Lp=L.lamps,lampPx=Math.max(1.1,1.15/glScale);   // at least one rendered pixel, whatever the resolution scale
     if(groundMeshes&&farInst){   // (v21.5) as instances, the same tests per lamp on the GPU
-      if(T.lamps.length){if(!T.lampGPU)farLampGPU(L,T);GLR.lamps(T.lampGPU,Math.floor(T.x0),Math.floor(T.y0),share,ready,uf,R,lampPx);}
+      if(T.lamps.length){if(!T.lampGPU)farLampGPU(L,T);GLR.lamps(T.lampGPU,Math.floor(T.x0),Math.floor(T.y0),lit,ready,uf,R,lampPx);}
       continue;
     }
     emitLevel=255;
     for(const i of T.lamps){
       const x=Lp[i],y=Lp[i+1],d=Math.hypot(x-c.x,y-c.y);if(d>R||d<300)continue;
       const thin=d>6000?Math.pow(6000/d,.95):1;if(thin<1&&hash3(i,L.items.length,5)>thin)continue;   // far out, fewer
-      let k=share;if(ready)k*=uf*smooth01((d-3600)/600)+(1-uf);
+      let k=lit;if(ready)k*=uf*smooth01((d-3600)/600)+(1-uf);
       if(k<.05||!inFrustumFar(x,y,20,R))continue;
       // a lamp's own size, never less than about a pixel: a point of light far off that only grows as you come in
       farLight(x,y,Lp[i+2],8*Math.sqrt(k),LAMP_RGB[L.lampT[i>>2]],c,lampPx);
@@ -1649,17 +1650,20 @@ function drawFarRecord(L,c,R,lo,hi,ready,uf,lights){
 }
 function drawFarTowns(c){
   const high=farReach>=DRAW_FAR+300,t=performance.now(),R=high?farReach:DRAW_FAR+300,lights=env.night>.3,want=[];
+  // (v25.13) with the clearer air the far towns show from the street as well: only their real outlines there, since a stand-in
+  // up close looks like what it is; those come with the climb (at NORMAL as before, wherever the haze reaches)
+  const guess=VIEW>1?smooth01(farK/.05):1;
   for(const S of W.settlementsNear({x:c.x-R,y:c.y-R,w:2*R,h:2*R},0)){
     const u=W.unitOf(S.key),ready=!!u&&u.state==='ready';   // a pending unit has nothing to draw yet
     if(!high&&ready)continue;   // down low the loaded world is all there is
     const rec=FAR_REC.get(S.key);
     if(!rec&&high)want.push([Math.hypot(S.cx-c.x,S.cy-c.y),S.key]);
-    if(!rec&&!high)continue;    // down low, stand-ins would look like what they are
+    if(!rec&&(!high||guess<=0))continue;    // down low, stand-ins would look like what they are
     const L=rec||standinOf(S),d=Math.hypot(L.cx-c.x,L.cy-c.y);
     if(d-L.rad>R||!inFrustumFar(L.cx,L.cy,L.rad,R))continue;
     const uf=ready?unitFade(u,t):0,rf=rec?smooth01((t-rec.at)/FADE_MS):0;
     if(rec){rec.used=t;drawFarRecord(rec,c,R,0,rf,ready,uf,lights);if(rec.stacks)for(const q of rec.stacks){const dq=Math.hypot(q.x-c.x,q.y-c.y);if(dq>DRAW_FAR&&dq<R&&inFrustumFar(q.x,q.y,600,R))FAR_STACKS.push(q);}}
-    if(rf<1)drawFarRecord(standinOf(S),c,R,rf,1,ready,uf,lights);
+    if(rf<1&&guess>0)drawFarRecord(standinOf(S),c,R,rf,rf+(1-rf)*guess,ready,uf,lights);
   }
   if(high)farWant(want);else farMissing=0;
   if(++farSweep>120){farSweep=0;sweepFarGPU();}
@@ -4777,7 +4781,7 @@ function streamClient(budget){
   const q=viewVeh()||me,foci=[{x:q.x,y:q.y}];
   if(activeCamera&&Math.hypot(activeCamera.x-q.x,activeCamera.y-q.y)>2000)foci.push({x:activeCamera.x,y:activeCamera.y});
   // ahead: lakes and rivers worked out in spare time as far as the far terrain reaches (it samples the carved land)
-  Object.assign(streamInfo,W.streamWorld(foci,{load:10500,keep:13500,budget,ahead:farReach>20000?62000:20000}));
+  Object.assign(streamInfo,W.streamWorld(foci,{load:10500,keep:13500,budget,ahead:farReach>(VIEW>1?24000:20000)?62000:20000}));
 }
 // ---- signs (v18.1) -------------------------------------------------------------------------
 // Street names, traffic signs, city limits, billboards and graffiti, all placed in each tab from

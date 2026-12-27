@@ -1,5 +1,23 @@
 # Changelog
 
+## v25.13 — Clear Air
+
+The first of three releases that push the horizon out (`docs/HORIZON-DESIGN.md`). All of it is for VIEW DISTANCE: FAR; NORMAL is as it was.
+
+- **You see twice as far from the street.** The haze used to close at 820 m by night and 1,040 m by day; now it does at 1,640 m and 2,080 m. It still begins close by, so what is far still looks far.
+- **The far city shows from the ground.** Skylines, streets and lamps past the detailed city (880 m) used to be drawn only by day or from higher up. A town appears from the street once its real outline is ready; the made-up outlines that stand in for it meanwhile are for the air only.
+- **Weather keeps its weight.** Rain and storms open up less than clear air, and full fog is as thick as before.
+- **The blackout is dark to the horizon.** Far street lamps never followed the grid, which the haze hid at street level. They do now, from the street and from the air.
+- **The world and the simulation are the same** (generator `51`).
+- **Checked:**
+  - FAR against v25.12 in pictures: a long street by day, dusk and night, in rain and fog; a rooftop; open ground outside the city; the story's blackout from a street and a rooftop.
+  - NORMAL against v25.12: no pixel differs in the pictures compared, by day, at night and in fog.
+  - Driving into the city at night, two runs of each version in turn on an Intel HD 4600: 31 and 33 ms of processor time a frame before, 32 and 32 ms after. Memory is the same within 7 MB.
+  - New tests for the clearer air in every thickness of fog, and for the rules above.
+  - Lint, the build and the smoke test pass (the smoke test at NORMAL). The quick check: 565 tests, 547 passed, 0 failed, 18 long ones skipped.
+- **Not checked:** a fast graphics card; the story's power-on scene played through at FAR; flying; tunnels, the expressway and Cops & Robbers at FAR; a phone; the Docker images. The long tests were left to GitHub.
+- **Known:** the game's own cars still live within about 380 m of you and walkers within 260 m, so the streets beyond look empty. That is the next release.
+
 ## v25.12 — Farther
 
 - **Lights and detail reach twice as far** on a computer with its own graphics card, so less appears and changes close ahead of you:

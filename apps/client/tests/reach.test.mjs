@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import './resolve.mjs';
 globalThis.document = { createElement: () => { throw new Error('a saved choice needs no graphics context'); } };
 globalThis.localStorage = { getItem: k => k === 'pm.view.v25' ? '"far"' : null };
-const { viewChoice, VIEW, VIEW_NAME, VIEW_KEY } = await import('../src/reach.js');
+const { viewChoice, airReach, VIEW, VIEW_NAME, VIEW_KEY } = await import('../src/reach.js');
 const { buildLights, LL_MAX, LG_N, LG_CELL, LL_PER } = await import('../src/local-lights.js');
 const { bandAt, BAND_EDGES } = await import('../src/ground-chunks.js');
 const { DEEP_R, NEAR_R } = await import('../src/mesh.js');
@@ -47,4 +47,14 @@ test('reach: a light fades in where its painted pool fades out, and a chunk wait
   assert.match(game, /for\(const q of out\)\{const k=1-smooth01\(\(Math\.sqrt\(d2\(q\.x,q\.y\)\)-LL_FADE\[0\]\)\/\(LL_FADE\[1\]-LL_FADE\[0\]\)\);/);
   assert.match(game, /whole=dmin<BLD_IN&&!inner;if\(ok\(C\.far\)&&C\.far\.mesh\)C\.far\.mesh\.whole=whole;/);
   assert.equal(gl.match(/M\.whole \? 0 : NEAR_R\)/g).length, 2, 'in the picture and in the shadow map');
+});
+
+test('reach: the air is twice as clear at far, but fog is as thick as ever, and nothing changes at normal (v25.13)', () => {
+  assert.equal(airReach(0), 2); assert.equal(airReach(1), 1);
+  let last = 3; for (let f = 0; f <= 1; f += .05) { const k = airReach(f); assert.ok(k < last && k >= 1); last = k; assert.equal(airReach(f, 1), 1); }
+  assert.match(game, /\(1 - \.83 \* w\.fog\) \* \(1 - \.22 \* w\.rain\) \* airReach\(w\.fog\);/);
+  assert.match(game, /const guess=VIEW>1\?smooth01\(farK\/\.05\):1;/, 'no made-up towns from the street at far; as before at normal');
+  assert.match(game, /lit=VIEW>1\?share\*gridK:share;/); assert.match(game, /Math\.floor\(T\.y0\),lit,ready,uf,R,lampPx\)/, 'far lamps go out with the grid');
+  // by day the haze closes at 20,800 on the ground: that alone must not send the water look-ahead out to 62 km
+  assert.match(game, /ahead:farReach>\(VIEW>1\?24000:20000\)\?62000:20000/);
 });

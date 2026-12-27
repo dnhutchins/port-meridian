@@ -34,7 +34,7 @@ test('distant towns keep their stand-in until the town is actually ready, then h
   const f = fn('drawFarTowns');
   assert.match(f, /ready=!!u&&u\.state==='ready'/, 'a unit that is only pending must not hide the far town');
   assert.doesNotMatch(f, /if\(W\.unitOf\(S\.key\)\)continue/, 'the v15.6 test (any unit entry) is gone');
-  assert.match(f, /drawFarRecord\(standinOf\(S\),c,R,rf,1/, 'the stand-in fades out over the real record');
+  assert.match(f, /drawFarRecord\(standinOf\(S\),c,R,rf,rf\+\(1-rf\)\*guess/, 'the stand-in fades out over the real record');
   assert.match(fn('onClientUnit'), /keepFarRecord\(farRecord\(farTownData\(W,u,LOOK\)/, 'a loaded town keeps a far record');
   assert.match(fn('buildClientWorld'), /farReset\(density\);\s*\n\s*const fp = W\.buildWorld/, 'records are reset before the new world builds');
 });

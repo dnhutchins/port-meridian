@@ -23,3 +23,7 @@ function ask() {
   return viewChoice(saved, name, typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);
 }
 export const VIEW_NAME = ask(), VIEW = VIEWS[VIEW_NAME];
+
+// (v25.13) How much farther off the haze closes: as many times as VIEW in clear air, and less the thicker the weather's own fog
+// (0 to 1), so that fog is as thick at FAR as at NORMAL.
+export const airReach = (fog, view = VIEW) => 1 + (view - 1) * (1 - fog);
