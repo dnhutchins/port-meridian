@@ -1,7 +1,7 @@
 // Port Meridian — conversations (v21.2; split from game.js in v23.2). The sim owns the script; this draws whichever node it is
 // on (status.scene), types it out and sends back the choice. Also the people in the scene (status.actors), and the camera that
 // frames you and them and lifts over the city. It holds no words and no names: a cartridge gives it who may speak and how they look.
-//   speakers: { id: { name, tag, glyph }, sys }   looks: { id: { ri, shirt, … }, other }   (`ri` seeds the outfit)
+//   speakers: { id: { name, tag, glyph }, sys }   looks: { id: { ri, shirt, … }, other }   (`ri` seeds the outfit; `body` and `face`, if given, name the figure: people.json, 1 or 2)
 import * as W from '#engine/world';
 import { strideRate } from '#engine/physics';
 import { skyStep, skyPose, skyBlend } from './scene-camera.js';

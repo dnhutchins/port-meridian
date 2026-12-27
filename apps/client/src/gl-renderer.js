@@ -161,7 +161,7 @@ uniform float uNear;   // (v24.7) over 0: the vehicle you sit in, whose dash and
 // rest model to the world less uOff (people.js boneMatrices). aNrm.w names the colour slot: uPal[slot], or the
 // vertex colour alone (slot 9, 'own').
 layout(location=4) in vec4 aJ; layout(location=5) in vec4 aW;
-uniform vec4 uBones[48]; uniform vec3 uPal[9];
+uniform vec4 uBones[63]; uniform vec3 uPal[9];
 out vec3 vR;   // (v25.8) the place on the rest model, for the weave of a cloth or the run of hair
 #endif
 #ifdef SHADOW
@@ -627,7 +627,7 @@ void main(){
       if(fin==1||fin==8){ float w=vn(q*vec2(34.0,34.0))-0.5, b=vn(q*3.1)-0.5; c*=1.0+0.10*w*nr+0.07*b*md; gloss=0.10; c+=c*fz*0.25;   // cloth, and a rib
         if(fin==8){ float r=cos(abs(vR.y)<2.1?atan(vR.y,vR.x)*70.0:vR.x*46.0); c*=1.0-0.13*(0.5-0.5*r)*(1.0-smoothstep(30.0,90.0,vD)); } }
       else if(fin==2){ float t=clamp(dot(N,uSun)*0.5+0.5,0.0,1.0); c*=mix(vec3(1.07,0.93,0.88),vec3(1.0),smoothstep(0.35,0.8,t))*(1.0+0.05*(vn(q*24.0)-0.5)*nr); gloss=0.29; }   // skin: light bleeds red into its shadow
-      else if(fin==3){ float s=vn(vec2(atan(vR.y,vR.x)*22.0+vR.y*13.0,vR.z*2.2+vR.x*1.6))-0.5, f=vn(vec2(vR.y*46.0+vR.x*7.0,vR.z*5.0+vR.x*4.0))-0.5; c*=1.0+(0.5*s+0.45*f*nr)*md; N=normalize(N+vec3(s,f,s)*0.35*md); gloss=0.42; }
+      else if(fin==3){ float s=vn(vec2(atan(vR.y,vR.x)*22.0+vR.y*13.0,vR.z*2.2+vR.x*1.6))-0.5, f=vn(vec2(vR.y*46.0+vR.x*7.0,vR.z*5.0+vR.x*4.0))-0.5; c*=1.0+(0.5*s+0.45*f*nr)*md*mix(1.0,0.4,smoothstep(0.2,0.7,c.g)); N=normalize(N+vec3(s,f,s)*0.35*md); gloss=0.42; }
       else if(fin==4){ float w=vn(vec2(q.x*30.0,q.y*4.5))-0.5, tw=sin((q.x+q.y)*150.0); c*=1.0+(0.20*w+0.05*tw*nr)*md; gloss=0.07; }   // denim: long slubs, a slanting twill up close
       else if(fin==5){ c*=1.0+0.16*(vn(q*9.0)-0.5)*md; gloss=0.30; }
       else if(fin==6){ gloss=0.92; }
@@ -1261,11 +1261,12 @@ export function createGLBackend(textureList, look) {
   }
   // ---- people (v21.28): skinned files (gltf.js readPerson), uploaded once; each person is a few draws (one per
   // part: body, legs, garments, hair) sharing one set of bones and one palette.
-  // person(): M = personCreate's, parts = [first, count, ...], o = the person's origin in the world, bones = 48
+  // person(): M = personCreate's, parts = [first, count, ...], o = the person's origin in the world, bones = 63
   // vec4 (people.js boneMatrices, less o), pal = 9 colours (27 numbers, 0..1, multiplied by 2 in the shader as
   // the models' tints are).
   const pqueue = [], ppool = { n: 0, bytes: 0, drawn: 0 };
-  let pbuf = new Float32Array(64 * 75), pn = 0;
+  const PN = 279;   // numbers a person: 21 bones of three rows, 9 colours
+  let pbuf = new Float32Array(32 * PN), pn = 0;
   function personCreate(m) {
     const vao = gl.createVertexArray(), vbo = gl.createBuffer(), ibo = gl.createBuffer(), S = PERSON_STRIDE;
     gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferData(gl.ARRAY_BUFFER, m.verts, gl.STATIC_DRAW);
@@ -1281,8 +1282,8 @@ export function createGLBackend(textureList, look) {
   }
   function personFree(M) { gl.deleteVertexArray(M.vao); gl.deleteBuffer(M.vbo); gl.deleteBuffer(M.ibo); ppool.n--; ppool.bytes -= M.bytes; }
   function person(M, parts, o, bones, pal) {
-    if ((pn + 1) * 225 > pbuf.length) { const nb = new Float32Array(pbuf.length * 2); nb.set(pbuf); pbuf = nb; }
-    pbuf.set(bones.subarray(0, 192), pn * 225); pbuf.set(pal.subarray(0, 27), pn * 225 + 192); pbuf[pn * 225 + 219] = 0;
+    if ((pn + 1) * PN > pbuf.length) { const nb = new Float32Array(pbuf.length * 2); nb.set(pbuf); pbuf = nb; }
+    pbuf.set(bones.subarray(0, 252), pn * PN); pbuf.set(pal.subarray(0, 27), pn * PN + 252);
     pqueue.push(M, parts, o[0], o[1], o[2], pn++);
     for (let i = 1; i < parts.length; i += 2) tris += parts[i] / 3;
     ppool.drawn++;
@@ -1292,10 +1293,10 @@ export function createGLBackend(textureList, look) {
     gl.useProgram(P.p); let cur = null;
     if (P.U.uMP) gl.uniform4f(P.U.uMP, 0, 0, 0, 0);
     for (let i = 0; i < pqueue.length; i += 6) {
-      const M = pqueue[i], parts = pqueue[i + 1], k = pqueue[i + 5] * 225; if (M !== cur) { gl.bindVertexArray(M.vao); cur = M; }
+      const M = pqueue[i], parts = pqueue[i + 1], k = pqueue[i + 5] * PN; if (M !== cur) { gl.bindVertexArray(M.vao); cur = M; }
       gl.uniform3f(P.U.uOff, pqueue[i + 2] - f.x, pqueue[i + 3] - f.y, pqueue[i + 4] - f.z);
-      gl.uniform4fv(P.U.uBones, pbuf, k, 192);
-      if (P.U.uPal) gl.uniform3fv(P.U.uPal, pbuf, k + 192, 27);
+      gl.uniform4fv(P.U.uBones, pbuf, k, 252);
+      if (P.U.uPal) gl.uniform3fv(P.U.uPal, pbuf, k + 252, 27);
       for (let j = 0; j < parts.length; j += 2) gl.drawElements(gl.TRIANGLES, parts[j + 1], M.wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, parts[j] * (M.wide ? 4 : 2));
     }
     gl.bindVertexArray(null); gl.useProgram(prog);

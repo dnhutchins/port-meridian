@@ -4,7 +4,7 @@
 // camera near the start (__pm.stagePeople) at 1 pm in clear weather; each sheet is shot with the models and, as
 // "<sheet>-old", with the built-in drawing. Sheets: outfits (each upper and lower garment and hair), turn (both
 // bodies and the player from four sides), poses (walking, running, the player sprinting, seated, knocked down),
-// face (close up), night, rain (hoods and umbrellas), player (close, v25.8), far (36 m on: the far file, and the full one).
+// face (close up), night, rain (hoods and umbrellas), player (close, v25.8), crowd (close, v25.9), cast (the story's named people), far (36 m on: the far file, and the full one).
 const { chromium } = await import(process.env.PLAYWRIGHT || 'playwright').catch(() => import('/opt/npm-tools/node_modules/playwright/index.mjs'));
 import fs from 'node:fs';
 const [port, out, only] = process.argv.slice(2);
@@ -59,6 +59,18 @@ const sheets = {
     await stage([0, -.8, Math.PI / 2, Math.PI].map(a => me({ a })), { ahead: 3.4, gap: 1.05, h: 1.05, pitch: -.02 }); await shoot('player');
     await stage([{ a: -Math.PI / 2, speed: 26, phase: .9 }, { a: -.9, speed: 26, phase: 2.4 }, { a: -Math.PI / 2, speed: 110, phase: 1.1 }, { a: -1, sit: 1, shin: .25, reach: .8 }].map(me), { ahead: 4.2, gap: 1.3, h: 1.05, pitch: -.02 }); await shoot('player-moves');
     await stage([0, -.8, -Math.PI / 2].map(a => me({ a })), { ahead: 1.25, gap: .52, h: 1.6, pitch: -.02 }); await shoot('player-face');
+  },
+  // (v25.9) passers-by close to: twelve as the street has them (what each wears is its seed's), all eight faces, children
+  async crowd() {
+    const LOOK = [[0, 4], [40, 44], [80, 84]].flatMap(([a]) => [0, 1, 2, 3].map(i => a + i));
+    for (const [n, k] of [['crowd-1', 0], ['crowd-2', 6]]) { await stage(LOOK.slice(k, k + 6).map((i, j) => who(i, { longHair: undefined, sleeve: undefined, a: [-.5, .4, 0, -.9, .7, 2.6][j], speed: j % 2 ? 11 : 0, phase: 1.57 + j % 2 * .7 })), { ahead: 4.6, gap: .95, h: 1.15, pitch: -.03 }); await shoot(n); }
+    for (const [n, a] of [['faces-1', 0], ['faces-2', -.7]]) { await stage(['a', 'b', 'c', 'd'].flatMap((b, i) => [1, 2].map(f => who(i * 2 + f, { a, fit: { body: 'person-' + b, face: f, up: ['top', 'hoodie', 'coat', 'top'][(i + f) % 4], low: null, hair: b === 'a' || b === 'd' ? ['hair_long', 'hair_tied'][f - 1] : ['hair_short', 'hair_crop'][f - 1] } }))), { ahead: 2.6, gap: .6, h: 1.58, pitch: -.02 }); await shoot(n); }
+    await stage([0, 1, 2, 3].map(i => who(i, { scale: .6 + i * .03, a: i - 1.5, longHair: i % 2 === 0 })).concat(who(9)), { ahead: 3.6, gap: .8, h: 1.1, pitch: -.05 }); await shoot('children');
+  },
+  // (v25.9) the story's named people, as cartridges/blackout/client.js dresses them
+  async cast() {
+    const src = fs.readFileSync(new URL('../cartridges/blackout/client.js', import.meta.url), 'utf8'), L = [...src.matchAll(/^  (\w+): (\{ ri: [^}]*\})/gm)].map(m => new Function('return ' + m[2])());
+    for (const [n, k] of [['cast-1', 0], ['cast-2', 6]]) { await stage(L.slice(k, k + 6).map((l, i) => ({ phase: 1.57, speed: 0, panic: 0, down: 0, scale: 1, build: 1, shoe: '#24282b', a: (2.5 - i) * -.12, ...l })), { ahead: 4.2, gap: .9, h: 1.25, pitch: -.03 }); await shoot(n); }
   },
   async poses() {
     const L = [who(1, { speed: 11, phase: .9 }), who(2, { speed: 11, phase: 2.4, fit: { low: 'skirt' } }), who(3, { speed: 40, phase: 1.2 }), who(4, { panic: 2, phase: .5, fit: { up: 'coat' } }), who(5, { hero: true, player: true, speed: 110, phase: 1.1 }), who(6, { hero: true, sit: 1, shin: .25, reach: .8 }), who(7, { down: 1, dx: -6 })];

@@ -22,15 +22,15 @@ const { groundZ } = W;
 
 // (v21.33) how each scene's person looks (`ri` seeds the outfit)
 const LOOKS = {
-  harold: { ri: 9171, shirt: '#ff7a1a', pants: '#232a36', skin: '#c9946c', hair: '#b8bcc6' },
-  farad: { ri: 9244, shirt: '#3f9e5a', pants: '#2a2f38', skin: '#8d5a3b', hair: '#1c1612', longHair: true },
-  ohm: { ri: 9310, shirt: '#3d5fa8', pants: '#3a3226', skin: '#d6a47e', hair: '#5a4632', longHair: false },
-  henry: { ri: 9377, shirt: '#b5502e', pants: '#2b2b2b', skin: '#a8714f', hair: '#2a2018', longHair: false },   // (v22.3: Henry had Harold's look)
-  joule: { ri: 9452, shirt: '#d8a21c', pants: '#2e3340', skin: '#e0b48e', hair: '#7a2e1c', longHair: true },
+  harold: { ri: 9171, body: 'person-c', face: 1, shirt: '#ff7a1a', pants: '#232a36', skin: '#c9946c', hair: '#b8bcc6' },
+  farad: { ri: 9244, body: 'person-a', face: 2, shirt: '#3f9e5a', pants: '#2a2f38', skin: '#8d5a3b', hair: '#1c1612', longHair: true },
+  ohm: { ri: 9310, body: 'person-c', face: 2, shirt: '#3d5fa8', pants: '#3a3226', skin: '#d6a47e', hair: '#5a4632', longHair: false },
+  henry: { ri: 9377, body: 'person-b', face: 1, shirt: '#b5502e', pants: '#2b2b2b', skin: '#a8714f', hair: '#2a2018', longHair: false },   // (v22.3: Henry had Harold's look)
+  joule: { ri: 9452, face: 1, shirt: '#d8a21c', pants: '#2e3340', skin: '#e0b48e', hair: '#7a2e1c', longHair: true },
   baud: { ri: 9533, shirt: '#6b4a9e', pants: '#3b3630', skin: '#b7835e', hair: '#d9d6cf', longHair: false },   // (v22.5) the exchange's old hand
   hartley: { ri: 9702, shirt: '#8c2f48', pants: '#20242c', skin: '#c08a68', hair: '#c7c2ba', longHair: true },   // (v22.18) went under once
   pascal: { ri: 9788, shirt: '#6d7a3c', pants: '#34302a', skin: '#9c6b4a', hair: '#8a8580', longHair: false },   // (v23.7) thirty years on pumps and boilers
-  candela: { ri: 9863, shirt: '#c9b48a', pants: '#3a3430', skin: '#a87a58', hair: '#e2ddd2', longHair: true },   // (v24.10) the city's records
+  candela: { ri: 9863, face: 1, shirt: '#c9b48a', pants: '#3a3430', skin: '#a87a58', hair: '#e2ddd2', longHair: true },   // (v24.10) the city's records
   gilbert: { ri: 9907, shirt: '#8f7a52', pants: '#2f3136', skin: '#b98662', hair: '#f0ece4', longHair: false },   // (v24.12) the first Electron
   shannon: { ri: 9611, shirt: '#2f8f7e', pants: '#1f2430', skin: '#6e4a33', hair: '#141110', longHair: true }   // (v22.8) the city's laid-off network engineer
 };
