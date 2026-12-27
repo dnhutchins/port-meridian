@@ -77,7 +77,7 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **Who imports whom** (v23.3, lint and `cartridge.test.mjs`): the engine imports no kit and no cartridge; a kit no cartridge; a cartridge nothing of `apps/client`. A new thing the engine asks of a cartridge goes in `docs/MAKING-A-CARTRIDGE.md` (its test fails otherwise).
 - **Determinism:** nothing in `packages/engine`, or in the rules' half of a kit or cartridge, may depend on time, random numbers without the seed, or the order chunks are built in. The tests enforce this.
 
-## State at v25.15
+## State at v25.16
 
 - Generator 52. No protocol any more (v22.9).
 - The deployed site may run an older version than `main`; it only changes when its images are rebuilt.
@@ -92,6 +92,7 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **The city's next level** (`docs/CITY-DESIGN.md`, agreed 2026-12-25): v25.0 Joins, v25.1 Over, v25.2 Tunnels, v25.4 Expressway, v25.5 The Stack, v25.6 Shapes (`packages/engine/src/shapes.js`) and v25.7 Facades are built: **the design is finished.**
 - **People** (`docs/PEOPLE-DESIGN.md`, agreed 2026-12-26): v25.8 The Player (the owner likes the look), v25.9 Passers-by, v25.10 The Cast and v25.11 The Walk are built: **the design is finished** unless the owner wants the movement changed.
 - **View distance** (v25.12, `apps/client/src/reach.js`): every near distance is multiplied by `VIEW` (1 or 2). Write a new one as `N*VIEW`; check a drawing change at both (`PM_REACH=far` for `camera-shots.mjs` and `perf.mjs`).
-- **The horizon** (`docs/HORIZON-DESIGN.md`, agreed 2026-12-27, for FAR only): v25.13 Clear Air and v25.14 Full Streets (`wideStreets` in `sim.js`, `near-grid.js`) are built; then v25.15 Farther City (`DRAW_FAR` 1,320 m). The third may not be needed.
+- **The horizon** (`docs/HORIZON-DESIGN.md`, agreed 2026-12-27, for FAR only): v25.13 Clear Air and v25.14 Full Streets (`wideStreets` in `sim.js`, `near-grid.js`) are built: **the design is finished.** The third release (detailed city to 1,320 m) isn't wanted: the owner can't see the 880 m line (2026-12-27).
 - **Cars roll over, burn and explode** (v25.15, `docs/CAR-PHYSICS-DESIGN.md`, agreed 2026-12-27): the body is `packages/engine/src/car-body.js`, the fires `fire.js`, what they look and sound like `apps/client/src/blaze.js`. The owner hasn't judged the feel yet.
-- **Next:** the owner looks at v25.14 and says whether Farther City is wanted (it would be v25.16: v25.15 went to the cars).
+- **Pauses** (v25.16): what makes them and what not to bring back is in `docs/NOTES-WORLD.md`, "Pauses".
+- **Next:** nothing is agreed.

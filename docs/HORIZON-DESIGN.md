@@ -102,6 +102,10 @@ The haze shows the most for the least. It also shows the empty streets, so traff
 - The grid alone took a third off today's tick, with the same result to the last digit.
 - Outer cars run the full rules after all: it fitted the budget in the median (1.0 to 1.3 ms), and just about at the slowest one in twenty (2.1 to 2.2 ms).
 
+### Farther City: not built
+
+The owner looked at v25.14 on 2026-12-27 and cannot see the 880 m line, so the third release isn't wanted. (v25.15 and v25.16 became other things: cars that roll over, and shorter pauses.)
+
 ## Not known yet
 
 - Any frame time on a fast card.

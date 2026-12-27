@@ -208,12 +208,21 @@ function* waterPrefetch(B,wide=false){
   yield* railPrefetch(B);
   const e=wide?2:1;
   for(let i=Math.floor(B.x/SET_CELL)-e;i<=Math.floor((B.x+B.w)/SET_CELL)+e;i++)for(let j=Math.floor(B.y/SET_CELL)-e;j<=Math.floor((B.y+B.h)/SET_CELL)+e;j++){
-    for(const k of[0,1])if(!LANE_SK.has(hkey(i,j)*2+k)){lane(i,j,k);yield;}
-    if(!WINDS.has(hkey(i,j))){windFarm(i,j);yield;}
+    yield* laneAhead(i,j);
+    if(!WINDS.has(hkey(i,j))){const N=windNeeds(i,j);if(N){for(let a=Math.floor(N.x/SET_CELL)-1;a<=Math.floor((N.x+N.w)/SET_CELL)+1;a++)for(let b=Math.floor(N.y/SET_CELL)-1;b<=Math.floor((N.y+N.h)/SET_CELL)+1;b++)yield* laneAhead(a,b);yield* railPrefetch(N);}windFarm(i,j);yield;}
     if(!wide)continue;
     for(const k of[0,1]){const L=LANE_SK.get(hkey(i,j)*2+k);if(L&&!L.prof){roadGrade(L);yield;}}
     for(const d of[0,1]){const H=highway(i,j,d);if(!H.prof){roadGrade(H);yield;}}
   }
+}
+// (v25.16) the lanes of a square, with the lakes they look for first, one at a time. A lane asked for its lakes all at once, and a
+// wind farm for whole railway lines: up to two thirds of a second in one frame.
+function* laneAhead(i,j){
+  if(LANE_SK.has(hkey(i,j)*2)&&LANE_SK.has(hkey(i,j)*2+1))return;
+  const x=i*SET_CELL-6200,y=j*SET_CELL-6200,s=SET_CELL+12400;   // (the box lane() looks in, and its margin)
+  for(let ci=lakeCorner(x)-1;ci<=lakeCorner(x+s)+1;ci++)for(let cj=lakeCorner(y)-1;cj<=lakeCorner(y+s)+1;cj++)for(let k=0;k<5;k++)
+    if(!LAKES.has(ci+','+cj+','+k)){lakeAt(ci,cj,k);yield;}
+  for(const k of[0,1])if(!LANE_SK.has(hkey(i,j)*2+k)){lane(i,j,k);yield;}
 }
 export function lakesNear(box,pad=0){
   const out=[];
@@ -362,24 +371,30 @@ function outsideTownEdge(x,y,w,h){
 }
 const FLAT_FADE=2600,PAD_FADE=1400;
 // Land before the roads are graded in: raw terrain, eased toward each settlement's own level.
+// (v25.16) Asked thousands of times a frame, nearly always about the same lattice square: the nine towns round it are kept from
+// one question to the next, and a town or pad further off than its fade along one axis is passed over before any square root.
+// Each key and distance was a small object, and the browser's clean-ups of them were the pauses on long drives.
+let LH_I=NaN,LH_J=NaN,LH_S=[];
+const rectBeyond=(r,x,y,d)=>r.x-x>=d||x-(r.x+r.w)>=d||r.y-y>=d||y-(r.y+r.h)>=d;
 function landHeight(x,y){
   let z=rawTerrain(x,y);
   const i0=Math.round(x/SET_CELL),j0=Math.round(y/SET_CELL);
-  for(let i=i0-1;i<=i0+1;i++)for(let j=j0-1;j<=j0+1;j++){
+  if(i0!==LH_I||j0!==LH_J){const l=[];for(let i=i0-1;i<=i0+1;i++)for(let j=j0-1;j<=j0+1;j++)l.push(settlement(i,j));LH_I=i0;LH_J=j0;LH_S=l;}
+  for(const S of LH_S){   // (none for a place that is no number, as at start-up)
     // the centre keeps S.relief of the hills, the outskirts (suburbs, airport room) S.outer: most of
     // it on gentle land, about half in hill country so the ring roads stay drivable
-    const S=settlement(i,j),d=rectDist(S.core,x,y);let e=rectDist(S.box,x,y);
+    let e=rectBeyond(S.box,x,y,FLAT_FADE)?Infinity:rectDist(S.box,x,y);
     if(e<FLAT_FADE){
       // the plateau follows the town's footprint, and never reaches further than FLAT_FADE past its
       // box: a metro cell has no edge on its seams, so the footprint alone ran on into its
       // neighbour at full strength and stopped dead there, a 1-2 m step in the land (v17.7)
       e=Math.max(0,-townInset(S,x,y),e);
       if(e<FLAT_FADE){
-      const rel=d<=0?S.relief:S.relief+(S.outer-S.relief)*smooth01(d/FLAT_FADE),w=1-smooth01(e/FLAT_FADE);
+      const d=rectDist(S.core,x,y),rel=d<=0?S.relief:S.relief+(S.outer-S.relief)*smooth01(d/FLAT_FADE),w=1-smooth01(e/FLAT_FADE);
       z+=(S.base+(z-S.base)*rel-z)*w;
     }}
     // the airport (whichever of its candidate sites it takes) needs a level field
-    for(const P of S.pads){const e=rectDist(P,x,y);if(e<PAD_FADE){const w=1-smooth01(e/PAD_FADE);z+=(S.base+(z-S.base)*.04-z)*w;}}
+    for(const P of S.pads){if(rectBeyond(P,x,y,PAD_FADE))continue;const e=rectDist(P,x,y);if(e<PAD_FADE){const w=1-smooth01(e/PAD_FADE);z+=(S.base+(z-S.base)*.04-z)*w;}}
   }
   return z;
 }
@@ -615,8 +630,9 @@ function settlement(i,j){
   const outer=M?.34:clamp(.3+.45/hilliness(biomeAt(cx,cy)),relief,.75);
   S={i,j,num,key:'S:'+i+':'+j,kind,spawn,cx,cy,cols,rows,sx,sy,roadXs,roadYs,phX,phY,ext,box,core,name,base,relief,outer,pads:[],
     metro:M?{key:M.key,role:mcore?'core':'sat',name:mcore?name:coreName,cells:M.cells}:null};
-  S.streets=gridStreets(S);
-  const mid=Math.floor(roadYs.length/2),midC=Math.floor(roadXs.length/2),row=S.streets.find(g=>g.row===mid),col=S.streets.find(g=>g.col===midC);
+  // (v25.16) its streets are made when first asked for: far more towns are looked at (for a railway, a lake) than are ever built
+  let streets=null;const own=S;Object.defineProperty(S,'streets',{enumerable:true,get:()=>streets||(streets=gridStreets(own))});
+  const G=gridStreets(S),mid=Math.floor(roadYs.length/2),midC=Math.floor(roadXs.length/2),row=G.find(g=>g.row===mid),col=G.find(g=>g.col===midC);
   S.gates={W:row.pts[0],E:row.pts[row.pts.length-1],N:col.pts[0],S:col.pts[col.pts.length-1],row:mid,col:midC};
   S.air=airportPlan(S);
   if(S.air){   // every site settlementLayout may pick for the airport (a metro's is in its core)
@@ -653,18 +669,19 @@ function highway(i,j,dir){
   }
   raw.push(P3);
   // resample to ~45-unit steps along a Catmull-Rom spline through the control points
-  const pts=[];
+  const make=()=>{const pts=[];
   for(let k=0;k<raw.length-1;k++){
     const p0=raw[Math.max(0,k-1)],p1=raw[k],p2=raw[k+1],p3=raw[Math.min(raw.length-1,k+2)],seg=Math.hypot(p2.x-p1.x,p2.y-p1.y),n=Math.max(1,Math.round(seg/45));
     for(let m=0;m<n;m++){const t=m/n,t2=t*t,t3=t2*t;pts.push({
       x:.5*(2*p1.x+(-p0.x+p2.x)*t+(2*p0.x-5*p1.x+4*p2.x-p3.x)*t2+(-p0.x+3*p1.x-3*p2.x+p3.x)*t3),
       y:.5*(2*p1.y+(-p0.y+p2.y)*t+(2*p0.y-5*p1.y+4*p2.y-p3.y)*t2+(-p0.y+3*p1.y-3*p2.y+p3.y)*t3)});}
   }
-  pts.push({x:P3.x,y:P3.y});
+  pts.push({x:P3.x,y:P3.y});return pts;};
+  let kept=null;const pts=make();   // (v25.16) here for the box; kept only once somebody asks for the points: most highways looked at are far away
   const big=A.kind==='city'||B.kind==='city',small=A.kind==='village'||B.kind==='village';
   const xs=pts.map(p=>p.x),ys=pts.map(p=>p.y),bx=Math.min(...xs)-200,by=Math.min(...ys)-200;
   const route=1+Math.floor(hash3(i*2+dir,j,SEED_NUM%9973)*(big?99:899));
-  H={i,j,dir,num,key:'H:'+i+':'+j+':'+dir,A,B,pts,width:big?124:small?80:96,kind:big?'highway':'country',name:(big?'HWY ':'ROUTE ')+route,box:{x:bx,y:by,w:Math.max(...xs)+200-bx,h:Math.max(...ys)+200-by}};
+  H={i,j,dir,num,key:'H:'+i+':'+j+':'+dir,A,B,get pts(){return kept||(kept=make());},width:big?124:small?80:96,kind:big?'highway':'country',name:(big?'HWY ':'ROUTE ')+route,box:{x:bx,y:by,w:Math.max(...xs)+200-bx,h:Math.max(...ys)+200-by}};
   if(HWAYS.size>4000){HWAYS.clear();hwCells.clear();}   // the cell lists hold highways too
   HWAYS.set(key,H);return H;
 }
@@ -1004,6 +1021,13 @@ export function lanesNear(box,pad=0,known=false){
 // blades) across the wind, clear of towns, roads and water. A pure function of the lattice like the
 // roads, so the client draws distant ones from here; a chunk adds the towers as buildings.
 const WINDS=new Map(),TURBINE={hub:800,blade:450,base:42};   // (world units: 80 m to the hub, 45 m blades, a 4.2 m tower)
+// where a square's wind farm would look for railway lines, or null when it has none
+function windNeeds(i,j){
+  const r=rngFactory(seedOf(unitNum(8,i,j*2+1),0x3d1d));r();r();
+  const corners=[[i,j],[i+1,j],[i,j+1],[i+1,j+1]];if(r()>=.16||corners.some(([a,b])=>metroOf(a,b)))return null;
+  const sets=corners.map(([a,b])=>settlement(a,b)),cx=sets.reduce((t,S)=>t+S.cx,0)/4,cy=sets.reduce((t,S)=>t+S.cy,0)/4;
+  return{x:cx-9300,y:cy-9300,w:18600,h:18600};   // (its box and the 300 a line's own box has over its path's)
+}
 function windFarm(i,j){
   const key=hkey(i,j);if(WINDS.has(key))return WINDS.get(key);
   let F=null;
@@ -1236,7 +1260,7 @@ function* railLineGen(A,B){
   const roads=new Map();   // the highways and lanes along it (asked a stretch at a time: the line's whole box is far bigger)
   for(let k=0;k<n;k+=30){let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;for(let q=k;q<=Math.min(n-1,k+30);q++){const p=pts[q];x0=Math.min(x0,p.x);y0=Math.min(y0,p.y);x1=Math.max(x1,p.x);y1=Math.max(y1,p.y);}
     for(let i=Math.floor((x0-60)/SET_CELL)-1;i<=Math.floor((x1+60)/SET_CELL)+1;i++)for(let j=Math.floor((y0-60)/SET_CELL)-1;j<=Math.floor((y1+60)/SET_CELL)+1;j++)
-      for(const q of[0,1])if(!LANE_SK.has(hkey(i,j)*2+q)){lane(i,j,q);yield;}   // (a lane at a time: each is a few ms of work)
+      yield* laneAhead(i,j);   // (a lake, then a lane at a time: each is a few ms of work)
     for(const H of highwaysNear({x:x0,y:y0,w:x1-x0,h:y1-y0},60))roads.set(H.key||H,H);
     yield;}
   for(const H0 of roads.values()){   // over them on a bridge, the deck RAIL.clear (8 m) over the road (level crossings: later)
@@ -1307,6 +1331,7 @@ export function railLinesNear(box,pad=0,known=false){
       // a line's box can't reach further than its stations' box and a margin
       const sb={x:Math.min(st.x,o.x)-RAIL.max*.3,y:Math.min(st.y,o.y)-RAIL.max*.3,w:Math.abs(st.x-o.x)+RAIL.max*.6,h:Math.abs(st.y-o.y)+RAIL.max*.6};
       if(!rectsOverlap(sb,box,pad))continue;
+      const P=RAILPATHS.get(k);if(P&&!RAILLINES.has(k)&&!rectsOverlap(P.box,box,pad+400))continue;   // (v25.16) its path is known and passes elsewhere: no need of its levels
       const L=railLine(st,o);if(rectsOverlap(L.box,box,pad))out.set(k,L);
     }
   }
@@ -4559,6 +4584,7 @@ export function buildWorld(seed,options={}){
   // every cache of the skeleton is a function of the seed: a new city starts them all afresh (kept,
   // a city rebuilt in the same page stood on the last one's stations, lakes and lines)
   for(const m of[SETTLE,HWAYS,terrainHeightCache,hwCells,LAKES,RIVERS,RIVER_CELLS,TOWN_FP,METROS,REGION_HUB,LANE_SK,WINDS,STATIONS,RAILNB,RAILLINES,RAILPATHS,railCells,STNGEOM,STNCELLS,ISTN,ISTS,ISTD])m.clear();
+  LH_I=LH_J=NaN;LH_S=[];
   for(const a of[buildings,trees,lamps,roadPaths,roadPieces,MECHANICS,RAMPS,RACES,LOTS,PROPS,SIGNALS,parks,RUNWAYS,LANES,vehicles,peds])a.length=0;
   for(const m of[roadHash,bgrid,PGRID,AGRID,RGRID,LGRID,FGRID,fenceByKey,surfCache,vehicleById,propById,rampById,raceById,signalById])m.clear();
   roadGraph=null;nextVehicleId=1;Object.assign(SPAWN,{x:0,y:0,a:0,pk:-1});INTERIORS.clear();PLACES.reset?.();
@@ -4803,7 +4829,7 @@ export { INTERIOR_KINDS, atExit, atTill, exitAt, exitOut };
 export function layouts(){return LAYOUTS;}
 
 export {
-  railPrefetch as __railPrefetch,rgbaColor,shade,buildings,trees,lamps,roadPaths,roadPieces,RUNWAYS,RACES,
+  railPrefetch as __railPrefetch,waterPrefetch as __lookAhead,LAKES as __lakes,RAILLINES as __railLines,highway as __highway,rgbaColor,shade,buildings,trees,lamps,roadPaths,roadPieces,RUNWAYS,RACES,
   randomSeedName,terrainHeight,districtFor,sampleRoad,halfAt,rectClearOfRoads,onOtherRoad,nearestRoadSample,
   AIR,WINGS,AIR_SPEC,ALT_MAX,highwaysNear,hitBuilding,wallAt,roofTop,wingOver,wingDist,surfaceOffset,surfZ,MECHANICS,RAMPS,rampHeight,rampAt,physGround,groundZ,raisedAt,raisedHits,raisedOver,tunnelAt,overAt,overBlocked,onRamp,BGRID,bgrid,roofAt,playerGround,
   deckUV,deckXY,deckLevels,deckSurface,deckBlocked,solidAt,DECK_FH,DECK_T,DECK_WALL,DECK_CORE,DECK_SLAB,DECK_STEP,

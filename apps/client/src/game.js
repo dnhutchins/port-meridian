@@ -6651,12 +6651,23 @@ const LCELL=256,litterGrid=new Map(),grimeGrid=new Map();let litterCount=0;
 const GRIME={downtown:.3,industrial:.34,uptown:.14,residential:.12,suburb:.07,park:.05,airport:.04,country:0};
 const pickMix=(mix,r)=>{for(const k in mix){if(r<mix[k])return k;r-=mix[k];}return 'paper';};
 let LIT_U=null;
-function addLitter(x,y,kind,a,rr){
+// (v25.16) Litter and grime are kept as rows of numbers, not an object each: there are hundreds of thousands of pieces, and the
+// browser's clean-ups walk every object there is. A cell has n rows: d their numbers (LIT_N or GRM_N a row), and beside them
+// each row's road r, unit u, and kind k and colour c. litterRow and grimeRow give one back as an object (the same one each time).
+const LIT_N=7,GRM_N=7;   // x, y, a, w, h, z (NaN until first seen), s · a.x, a.y, b.x, b.y, lat, w, s
+const litterCell=(G,k)=>{let l=G.get(k);if(!l)G.set(k,l={n:0,d:[],r:[],u:[],k:[],c:[]});return l;};
+function litterRow(l,i,o={}){const d=l.d,q=i*LIT_N;o.x=d[q];o.y=d[q+1];o.a=d[q+2];o.w=d[q+3];o.h=d[q+4];o.z=d[q+5];o.s=d[q+6];o.r=l.r[i];o.kind=l.k[i];o.c=l.c[i];o.leaf=o.kind==='leaf';return o;}
+function grimeRow(l,i,o={a:{x:0,y:0},b:{x:0,y:0}}){const d=l.d,q=i*GRM_N;o.a.x=d[q];o.a.y=d[q+1];o.b.x=d[q+2];o.b.y=d[q+3];o.lat=d[q+4];o.w=d[q+5];o.s=d[q+6];o.r=l.r[i];const c=l.c[i];o.col=c[0];o.col2=c[1];return o;}
+function dropLitterRows(l,u,N){let j=0;for(let i=0;i<l.n;i++){if(l.u[i]===u)continue;if(j!==i){for(let q=0;q<N;q++)l.d[j*N+q]=l.d[i*N+q];l.r[j]=l.r[i];l.u[j]=l.u[i];if(l.k.length)l.k[j]=l.k[i];l.c[j]=l.c[i];}j++;}
+  l.n=j;l.d.length=j*N;l.r.length=l.u.length=l.c.length=j;if(l.k.length)l.k.length=j;}
+const GRIME_COL=new Map();   // darkness in thousandths → its two colours
+function grimeCol(al){const k=al.toFixed(3);let c=GRIME_COL.get(k);if(!c)GRIME_COL.set(k,c=[`rgba(34,30,24,${k})`,`rgba(30,27,22,${(al*.45).toFixed(3)})`]);return c;}
+function addLitter(x,y,kind,a,rr,r=null,s=0){
   const sz=LITTER_SIZE[kind],cs=LITTER_COL[kind],k=W.hkey(Math.floor(x/LCELL),Math.floor(y/LCELL));
-  let l=litterGrid.get(k);if(!l)litterGrid.set(k,l=[]);if(LIT_U)LIT_U.litterKeys.add(k);
-  const sc=.7+rr()*.5,it={x,y,z:undefined,a,w:sz[0]*sc,h:sz[1]*sc,c:rgbaColor(cs[Math.floor(rr()*cs.length)]),kind,leaf:kind==='leaf',_u:LIT_U};l.push(it);litterCount++;return it;
+  const l=litterCell(litterGrid,k);if(LIT_U)LIT_U.litterKeys.add(k);
+  const sc=.7+rr()*.5;l.d.push(x,y,a,sz[0]*sc,sz[1]*sc,NaN,s);l.c.push(rgbaColor(cs[Math.floor(rr()*cs.length)]));l.k.push(kind);l.r.push(r);l.u.push(LIT_U);l.n++;litterCount++;
 }
-function removeLitterFor(u){{const i=LITTER_Q.findIndex(J=>J.u===u);if(i>=0)LITTER_Q.splice(i,1);}for(const k of u.litterKeys||[])for(const G of[litterGrid,grimeGrid]){const l=G.get(k);if(!l)continue;const n=l.length;dropUnitItems(l,u);if(G===litterGrid)litterCount-=n-l.length;if(!l.length)G.delete(k);}}
+function removeLitterFor(u){{const i=LITTER_Q.findIndex(J=>J.u===u);if(i>=0)LITTER_Q.splice(i,1);}for(const k of u.litterKeys||[])for(const G of[litterGrid,grimeGrid]){const l=G.get(k);if(!l)continue;const n=l.n;dropLitterRows(l,u,G===litterGrid?LIT_N:GRM_N);if(G===litterGrid)litterCount-=n-l.n;if(!l.n)G.delete(k);}}
 // Litter for one unit: the kerbs of its roads, its parks, leaves under its (town) trees.
 // Litter is laid out in the background, a road at a time, a couple of milliseconds a frame (a metro
 // cell's kerbs took a fifth of a second in one go as it loaded), the nearest unit first.
@@ -6665,7 +6676,7 @@ function removeLitterFor(u){{const i=LITTER_Q.findIndex(J=>J.u===u);if(i>=0)LITT
 // kerb was lighter or darker from one page load to the next. Junctions are looked at when drawing, for one that comes later.
 const LITTER_Q=[];
 const placeRng=(u,x,y,k)=>rngFactory(Math.floor(hash3(Math.round(x),Math.round(y),(u.num%4294967296)^k)*4294967296)>>>0);
-const atJunction=(it,pad)=>{const r=it.r,J=r.junctions;if(it.J!==J||it.Jn!==J.length){it.J=J;it.Jn=J.length;it.off=J.some(j=>Math.abs(j.s-it.s)<(roadPaths[j.to]?.half||30)+pad);}return it.off;};
+const atJunction=(it,pad)=>{for(const j of it.r.junctions)if(Math.abs(j.s-it.s)<(roadPaths[j.to]?.half||30)+pad)return true;return false;};
 function addLitterFor(u){u.litterKeys=new Set();LITTER_Q.push({u,g:litterGen(u)});}
 function pumpLitter(ms){
   if(!LITTER_Q.length)return;
@@ -6679,8 +6690,8 @@ function* litterGen(u){
   for(const r of roads){yield;if(r.kind==='highway'||r.kind==='country')continue;for(const side of[-1,1])for(let s0=0;s0<r.len-20;s0+=36){
     let rr;const a=sampleRoad(r,s0),b=sampleRoad(r,Math.min(r.len,s0+37)),gh=W.halfAt(r,s0+18),al=(GRIME[W.areaKind(a.x-a.ty*side*gh,a.y+a.tx*side*gh)]??.1)*(.75+(rr=RR(a.x,a.y,side))()*.5);
     if(al<.01)continue;
-    const k=W.hkey(Math.floor(a.x/LCELL),Math.floor(a.y/LCELL));let l=grimeGrid.get(k);if(!l)grimeGrid.set(k,l=[]);u.litterKeys.add(k);
-    l.push({a:{x:a.x,y:a.y},b:{x:b.x,y:b.y},lat:side*(gh+4.6),w:3.4+rr()*1.8,col:`rgba(34,30,24,${al.toFixed(3)})`,col2:`rgba(30,27,22,${(al*.45).toFixed(3)})`,r,s:s0+18,_u:u});
+    const k=W.hkey(Math.floor(a.x/LCELL),Math.floor(a.y/LCELL));const l=litterCell(grimeGrid,k);u.litterKeys.add(k);
+    l.d.push(a.x,a.y,b.x,b.y,side*(gh+4.6),3.4+rr()*1.8,s0+18);l.c.push(grimeCol(al));l.r.push(r);l.u.push(u);l.n++;
   }}
   for(const r of roads){
     yield;
@@ -6693,8 +6704,8 @@ function* litterGen(u){
         const gutter=!rural&&rr()<.62,lat=gutter?qh-2.5+rr()*3.5:qh+5+rr()*20,x=q.x-q.ty*side*lat,y=q.y+q.tx*side*lat;
         if(!gutter&&W.hitBuilding(x,y,1.5,1.5))continue;
         if(W.onOtherRoad(x,y,r.index,-4))continue;
-        const kind=pickMix(A[1],rr()),put=(...a)=>{const it=addLitter(...a);it.r=r;it.s=s;};put(x,y,kind,rr()*6.28,rr);
-        if(gutter&&rr()<.3)put(x+(rr()-.5)*5,y+(rr()-.5)*5,pickMix(A[1],rr()),rr()*6.28,rr);   // gutters collect clumps
+        const kind=pickMix(A[1],rr());addLitter(x,y,kind,rr()*6.28,rr,r,s);
+        if(gutter&&rr()<.3)addLitter(x+(rr()-.5)*5,y+(rr()-.5)*5,pickMix(A[1],rr()),rr()*6.28,rr,r,s);   // gutters collect clumps
       }
     }
   }
@@ -6706,13 +6717,14 @@ function litterQuad(it,x,y,z,a,tilt=0){
   if(it.leaf)return[{x:x+ca*w,y:y+sa*w,z:z},{x:x-sa*h,y:y+ca*h,z:z+tz},{x:x-ca*w,y:y-sa*w,z:z},{x:x+sa*h,y:y-ca*h,z:z-tz}];
   return[{x:x+ca*w-sa*h,y:y+sa*w+ca*h,z:z+tz},{x:x-ca*w-sa*h,y:y-sa*w+ca*h,z:z+tz},{x:x-ca*w+sa*h,y:y-sa*w-ca*h,z:z-tz},{x:x+ca*w+sa*h,y:y+sa*w-ca*h,z:z-tz}];
 }
+const LIT_IT={},GRM_IT={a:{x:0,y:0},b:{x:0,y:0}};
 function drawLitter(c){
   const R=440*SMALL_VIEW,g0=Math.floor((c.x-R)/LCELL),g1=Math.floor((c.x+R)/LCELL),h0=Math.floor((c.y-R)/LCELL),h1=Math.floor((c.y+R)/LCELL);
   for(let gx=g0;gx<=g1;gx++)for(let gy=h0;gy<=h1;gy++){
     if(!inFrustum((gx+.5)*LCELL,(gy+.5)*LCELL,LCELL*.75))continue;
-    const gl=grimeGrid.get(W.hkey(gx,gy));if(gl)for(const g of gl){if((g.a.x-c.x)**2+(g.a.y-c.y)**2>(620*SMALL_VIEW)**2||atJunction(g,20))continue;roadStrip(g.a,g.b,g.w,4.06,g.col,8.6,g.lat);roadStrip(g.a,g.b,g.w*2.2,4.05,g.col2,8.5,g.lat+Math.sign(g.lat)*g.w*.9);}
-    for(const it of litterGrid.get(W.hkey(gx,gy))||[]){const d2=(it.x-c.x)**2+(it.y-c.y)**2;if(d2>R*R||(it.w<1.3&&d2>(220*SMALL_VIEW)**2)||(it.r&&atJunction(it,6)))continue;   // (v23.5: grime where there is no litter too)
-      if(it.z===undefined)it.z=groundZ(it.x,it.y)+.18;   // worked out on first sight, not when the unit loads
+    const gl=grimeGrid.get(W.hkey(gx,gy));if(gl)for(let i=0;i<gl.n;i++){const g=grimeRow(gl,i,GRM_IT);if((g.a.x-c.x)**2+(g.a.y-c.y)**2>(620*SMALL_VIEW)**2||atJunction(g,20))continue;roadStrip(g.a,g.b,g.w,4.06,g.col,8.6,g.lat);roadStrip(g.a,g.b,g.w*2.2,4.05,g.col2,8.5,g.lat+Math.sign(g.lat)*g.w*.9);}
+    const ll=litterGrid.get(W.hkey(gx,gy));if(ll)for(let i=0;i<ll.n;i++){const it=litterRow(ll,i,LIT_IT),d2=(it.x-c.x)**2+(it.y-c.y)**2;if(d2>R*R||(it.w<1.3&&d2>(220*SMALL_VIEW)**2)||(it.r&&atJunction(it,6)))continue;   // (v23.5: grime where there is no litter too)
+      if(it.z!==it.z)it.z=ll.d[i*LIT_N+5]=groundZ(it.x,it.y)+.18;   // worked out on first sight, not when the unit loads
       if((it.kind==='can'||it.kind==='bottle')&&d2<140*140){const ca=Math.cos(it.a)*it.h*.5,sa=Math.sin(it.a)*it.h*.5,r=it.w*.5;prismW({x:it.x-ca,y:it.y-sa,z:it.z+r},{x:it.x+ca,y:it.y+sa,z:it.z+r},r,it.kind==='bottle'?r*.5:r,6,[0,0,1],it.c,null,0,true);continue;}
       const q=litterQuad(it,it.x,it.y,it.z,it.a);if(!it.leaf&&it.kind!=='card'&&d2<260*260){q[0].z+=it.w*.22;q[2].z+=it.w*.18;}   // crumpled
       fp(q,it.c,1,9.2);}
@@ -6745,7 +6757,7 @@ function updateDebris(dt){
     const A=AREA_LITTER[W.areaKind(cx,cy)]||AREA_LITTER.residential,want=10+A[0]*9;
     for(let n=0;n<(debris.length<want*.5?4:1)&&debris.length<want;n++){
       const a=rnd()*6.28,d=90+rnd()*360,x=cx+Math.cos(a)*d,y=cy+Math.sin(a)*d,l=litterGrid.get(W.hkey(Math.floor(x/LCELL),Math.floor(y/LCELL)));
-      if(l&&l.length){const it=l[Math.floor(rnd()*l.length)];const kind=it.kind==='can'||it.kind==='bottle'||it.kind==='card'?(rnd()<.5?'paper':'wrapper'):it.kind==='news'?'news':it.kind==='leaf'?'leaf':rnd()<.12?'bag':'paper';addDebris(it.x+(rnd()-.5)*4,it.y+(rnd()-.5)*4,0,kind,0,0,0);}
+      if(l&&l.n){const it=litterRow(l,Math.floor(rnd()*l.n));const kind=it.kind==='can'||it.kind==='bottle'||it.kind==='card'?(rnd()<.5?'paper':'wrapper'):it.kind==='news'?'news':it.kind==='leaf'?'leaf':rnd()<.12?'bag':'paper';addDebris(it.x+(rnd()-.5)*4,it.y+(rnd()-.5)*4,0,kind,0,0,0);}
     }
   }
   const movers=[];for(const v of vehicles){if(v.hidden||isAir(v.type)&&v.alt>10)continue;const sp=Math.hypot(v.vx||0,v.vy||0);if(sp>35&&Math.abs(v.x-cx)<650&&Math.abs(v.y-cy)<650)movers.push([v,sp]);}

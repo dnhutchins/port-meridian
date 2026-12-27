@@ -1164,13 +1164,13 @@ export function createGLBackend(textureList, look) {
   function objHide(list) { ohide = list; }
   // (v21.29) props meshes: the lots' ground with the ground (layer 0, its passes and the true-depth pass), the rest with the
   // objects; both hide what propHide lists (drawn the old way this frame). propShadow: one out of view that may cast.
-  const pgq = [], psq = [], pshq = [], phide = new Float32Array(64), pinfo = { drawn: 0, hidden: 0 };
+  const pgq = [], psq = [], pshq = [], phide = new Float32Array(64), pshift = new Float32Array(64), pinfo = { drawn: 0, hidden: 0 };
   let phn = 0, phKey = '';
   function propMesh(M, ground, near, lit, uf) { (ground ? pgq : psq).push(M, near ? 1 : 0, lit ? 1 : 0, uf); tris += (M.opaque + M.trans) / 3; pool.drawn++; pinfo.drawn++; }
   function propShadow(M, lit, uf) { pshq.push(M, 0, lit ? 1 : 0, uf); }
   function propHide(list) { phn = pinfo.hidden = Math.min(32, list.length >> 1); for (let i = 0; i < phn * 2; i++) phide[i] = list[i]; phKey = list.slice(0, phn * 2).join(','); }
   function propUniforms(P, f) {
-    const H = new Float32Array(64);
+    const H = pshift;   // (v25.16: one table, not a new one for every draw)
     for (let i = 0; i < phn; i++) { H[i * 2] = phide[i * 2] - f.x; H[i * 2 + 1] = phide[i * 2 + 1] - f.y; }
     gl.uniform4fv(P.U.uHideP, H); gl.uniform1f(P.U.uHideN, phn);
   }

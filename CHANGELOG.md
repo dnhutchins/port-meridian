@@ -1,5 +1,22 @@
 # Changelog
 
+## v25.16 — Smooth Drive
+
+The game stopped for a third of a second now and then on a long drive, and once for two thirds. There were two causes, and nothing looks or plays differently for removing them.
+
+- **The longest stop was a railway.** Working out what lies ahead is done a small piece each frame. But a wind farm asked for the railway lines near it, all at once, with every lane and lake along them. Those now come a piece at a time too, and a line whose path is known to pass elsewhere isn't worked out at all.
+- **The others were the browser clearing away memory.** It has to look at every object the game keeps, and it hurries when the game makes many new ones.
+  - Fewer kept: litter and grime are rows of numbers instead of an object for each piece; a distant highway's points and a distant town's streets are made only when somebody asks. The page keeps 340 MB instead of 455 after the same drive.
+  - Fewer made: 13 MB a frame on a fast drive instead of 17. The height of the land remembers the nine towns round you, a person's skeleton is worked out without throwaway lists, and the renderer uses one table where it made a new one for each draw.
+- **The world is the same** (generator `52`), and so are saves.
+- **Checked:**
+  - A long fast drive at VIEW DISTANCE: FAR on an Intel HD 4600, 600 frames with idle time between them, as on a faster computer, one run of each: the four longest frames were 625, 385, 351 and 298 ms in v25.15; 149, 116, 99 and 95 now. Frames over 60 ms: 18 before, 9 now. A typical frame is about 1.5 ms quicker.
+  - The same world: 40,000 heights of land, the lakes, wind farms and railways over a wide area, and the roads and buildings along a drive are the same to the last digit; so is the traffic, in two runs of a minute (compared with v25.15).
+  - The same picture (also before Rollover): of three views at NORMAL and FAR, two are within 0.1%. The third, a road by day, differs by 0.11% and 0.23%: loose paper blowing about, clouds and the like; two pictures of the old version differ by 0.07% there.
+  - New tests: no step of the look-ahead works out more than one corner's lakes (it fails on the old way); a highway's points; the land's height; taking litter away with its town.
+  - Lint, the build and the smoke test (at NORMAL and at FAR) pass on top of Rollover. The quick check: 590 tests, 572 passed, 0 failed, 18 long ones skipped.
+- **Not checked:** a fast graphics card, so how it feels there; a drive of many minutes; the Docker images. Some short pauses are left: a clean-up still costs 100 to 250 ms on this machine, and one lake can take some 90. The long tests were left to GitHub.
+
 ## v25.15 — Rollover
 
 - **Cars are real bodies now** (`docs/CAR-PHYSICS-DESIGN.md`): weight, four sprung wheels and a shell, moved by ordinary physics. They tip, tumble, slide on their roofs with sparks flying, and lie where they stop.
