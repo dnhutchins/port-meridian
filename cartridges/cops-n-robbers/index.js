@@ -18,7 +18,7 @@ const LOT = 700;                                            // how far a test dr
 function createRules(engine, saved, onSave) {
   const { players, emit, toast, chime, hop, random, scarePeds, cancelTow } = engine;
   const robbed = new Map();   // building → when
-  const force = createPolice(engine, { car: { color: '#1d2a44', mark: 'POLICE', crew: { shirt: '#1f2b44', cap: '#1f2b44' } }, caught: arrest });
+  const force = createPolice(engine, { car: { color: '#1d2a44', mark: 'POLICE', crew: { figure: 'officer', shirt: '#1f2b44', pants: '#1a2233', cap: '#1f2b44' } }, caught: arrest });
   const crime = (P, id, how) => force.report(P, CRIMES[id][0], CRIMES[id][1], how);
   const sinceRobbed = b => engine.elapsed - (robbed.get(b.id) ?? -Infinity);
 

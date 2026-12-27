@@ -1,5 +1,25 @@
 # Changelog
 
+## v25.10 — The Cast
+
+- **The story's people have figures of their own** (`docs/PEOPLE-DESIGN.md`): each a face, a build, hair and the clothes of their work, in the colours they always had.
+  - Harold has a grey moustache and an orange work jacket with reflective bands. Farad has a plait and a tool belt. Ohm has a beard and a shop apron. Henry has a short beard and a bomber jacket.
+  - Joule has goggles and a work vest over a dark shirt. Baud has glasses, a tie and a cardigan. Hartley has a long high-collared coat. Pascal has a flat cap and a bib.
+  - Candela has a bun, glasses, a cardigan and a skirt. Gilbert has a white beard and a waistcoat. Shannon has locs and a headset.
+- **Police wear a uniform:** a peaked cap, a tie, a plain round badge and a belt with pouches, on two bodies with two faces each. No real force's badge, and no guns. The story's guards wear the same in their own dark colours.
+- **Fetched only when needed.** Each of these figures is loaded when that person is first drawn. Until then they are drawn as before, in a plain top and trousers.
+- **Cleaner collars** on every passer-by's top, hoodie and dress, and a whole collar at the back of coats.
+- **A look may name a `figure`** (for cartridges): one of `people.json`'s cast, or `officer`.
+- **The world is the same** (generator `51`), and so are the story and saves.
+- **Checked:**
+  - A new test: every cast file whole, within its triangles, its weights adding up, and each one named by a cartridge. The rule that nothing below the crotch hangs on the pelvis alone covers the cast too.
+  - Pictures in the game: all eleven and the officers from the front, six of them from the side in mid-stride, and all eleven at the middle and far levels.
+  - An officer at the wheel of an open car.
+  - Lint, the build and the smoke test pass. The quick check: 555 tests, 537 passed, 0 failed, 18 long ones skipped; the long comparison of the people's files was run too, and passes.
+  - The new files are 6.9 MB in all before compression, about 0.5 MB for each person met.
+- **Not checked:** playing it by hand, the story replayed with the new figures, a police chase in the browser, frame time with several of the cast close by, a fast graphics card, night, a phone or gamepad, and the Docker images. The other 17 long tests were left to GitHub.
+- **Known:** the movement is as stiff as before. That is next.
+
 ## v25.9 — Passers-by
 
 - **Everybody on the street has a new body** (`docs/PEOPLE-DESIGN.md`), made the way the player's was in v25.8:

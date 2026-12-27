@@ -90,3 +90,10 @@ These are targets. How many people are usually near still has to be counted in a
 - **Shoulders are the model's own** (`FIGS` in `people.js`, passed to the poses as `fig`). The built-in figures keep theirs.
 - **21 bones** instead of 16: `waist`, `clavicle_l/r`, `toe_l/r` are placed from their neighbours until the walk is made.
 - **A look may name its `body` and `face`** (the story does for the four people its text calls he or she).
+
+## As built: v25.10, the cast
+
+- `dev-tools/cast.mjs` is a table: a body between the lighter and the heavier one (`stout`), a face, and what they `wear`. The forms are in `passersby.mjs` (`upper`, one shirt, jacket, vest and cardigan with options, and `wardrobe`).
+- **Thirteen files at three levels:** eleven people, `officer-a` and `officer-b`. A close file is up to about 14,000 triangles as worn. All of it is drawn, with one of its heads.
+- `people.json` lists them under `cast`, apart from `people`: the game fetches those at the start and these when first drawn (`CASTING` in `game.js`).
+- **Which body each has** is new: the story's words call only Harold, Ohm and Henry he and Farad she, and still do. Joule, Hartley, Candela and Shannon are on a woman's body; Baud, Pascal and Gilbert on a man's.
