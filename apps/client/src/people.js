@@ -62,7 +62,7 @@ export function heroPose(p, base, fig = null) {
 // 21 bones. A model file names its joints with these names (make-people.mjs writes them); the game maps
 // the file's joint numbers to these by name.
 export const BONES = ['pelvis', 'chest', 'neck', 'head', 'upperarm_l', 'upperarm_r', 'forearm_l', 'forearm_r', 'hand_l', 'hand_r', 'thigh_l', 'thigh_r', 'shin_l', 'shin_r', 'foot_l', 'foot_r',
-  'waist', 'clavicle_l', 'clavicle_r', 'toe_l', 'toe_r'];   // (v25.9) the last five move with their neighbours until the walk is made
+  'waist', 'clavicle_l', 'clavicle_r', 'toe_l', 'toe_r'];   // (v25.9; moved by gait.js, v25.11)
 export const BONE = Object.fromEntries(BONES.map((n, i) => [n, i]));
 const sub = (a, b) => [a.x - b.x, a.y - b.y, a.z - b.z];
 const P3 = (L, q) => L(q[0], q[1], q[2]);

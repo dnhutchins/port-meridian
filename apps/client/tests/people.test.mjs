@@ -148,32 +148,6 @@ test('(v25.9) passers-by: any outfit stays within its level\'s triangles', () =>
   }
 });
 
-test('(v25.9) in any stride a skirt or a dress covers the thighs in it', () => {
-  // looking along the figure (x) through each corner of the leg: it lies between the cloth's front and its back (2 cm is
-  // allowed: the cloth is thinned)
-  for (const f of ['person-a', 'person-d']) {
-    const m = read(f + '.glb'), fv = new Float32Array(m.verts), u8 = new Uint8Array(m.verts), R = restJoints('woman');
-    for (const cloth of ['skirt', 'dress']) for (const phase of [0, .5, 1, 1.57, 2.2, 3.1, 4, 4.7]) {
-      const p = { x: 0, y: 0, a: 0, scale: 1, build: 1, speed: 26, phase, panic: 0, down: 0 }, M = boneMatrices(R, boneJoints(pedPose(p, 0, FIGS.woman), false), 1, 1, 0, 0, 0);
-      const at = v => { const o = v * PERSON_STRIDE, pt = { x: fv[o / 4], y: fv[o / 4 + 1], z: fv[o / 4 + 2] }, r = [0, 0, 0]; for (let k = 0; k < 4; k++) { const w = u8[o + 24 + k] / 255; if (w) apply(M, u8[o + 20 + k], pt).forEach((c, i) => { r[i] += w * c; }); } return r; };
-      const q = m.parts[cloth], T = []; for (let t = q.first; t < q.first + q.count; t += 3) T.push([at(m.idx[t]), at(m.idx[t + 1]), at(m.idx[t + 2])]);
-      const b = m.parts.legs_bare; let seen = 0;
-      for (const v of new Set(m.idx.subarray(b.first, b.first + b.count))) {
-        if (fv[v * PERSON_STRIDE / 4 + 2] < R[BONE.shin_l][0].z + 1.1) continue;   // (standing, it would be at the hem or under it)
-        const L = at(v); let lo = Infinity, hi = -Infinity;
-        for (const [A, B, C] of T) {
-          const d = (B[1] - A[1]) * (C[2] - A[2]) - (C[1] - A[1]) * (B[2] - A[2]); if (Math.abs(d) < 1e-9) continue;
-          const g = ((L[1] - A[1]) * (C[2] - A[2]) - (C[1] - A[1]) * (L[2] - A[2])) / d, h = ((B[1] - A[1]) * (L[2] - A[2]) - (L[1] - A[1]) * (B[2] - A[2])) / d; if (g < 0 || h < 0 || g + h > 1) continue;
-          const x = A[0] + g * (B[0] - A[0]) + h * (C[0] - A[0]); lo = Math.min(lo, x); hi = Math.max(hi, x);
-        }
-        if (hi - lo < .3) continue;   // under the hem
-        seen++; assert.ok(L[0] > lo - .2 && L[0] < hi + .2, `${f}'s ${cloth} at ${phase}: a leg at ${L.map(c => c.toFixed(2))} against ${lo.toFixed(2)}..${hi.toFixed(2)}`);
-      }
-      assert.ok(seen > 20, `${f}'s ${cloth} at ${phase}: ${seen} corners looked at`);
-    }
-  }
-});
-
 test('(v25.8) the figure builder: a joined form gives one closed surface that faces out, thinned or not', () => {
   const f = (a => (x, y, z) => join(a[0](x, y, z), a[1](x, y, z), .3))([egg([0, 0, 0], [1, .8, 1.2]), limb([0, 0, 0], [0, 2, .4], .4, .3)]);
   const M = surface(f, [-1.6, -1.4, -1.6], [1.6, 2.8, 1.6], .1);

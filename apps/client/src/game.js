@@ -30,7 +30,8 @@ import { BODIES, HEADLAMPS, PROFILES, bodyIndex, cabinSpots } from './vehicle-sh
 import { AIR, controlPose, flightState, needle, readout, surfaceAngle } from './aircraft-shapes.js';
 import { BTN, PLAY, deadZone, padDrive, padEdges, padNav, padText } from './gamepad.js';
 import { readModel, readPerson } from './gltf.js';
-import { pedPose, heroPose, VS, WS, BONES, SLOTS, FIGS, restJoints, boneJoints, boneMatrices } from './people.js';
+import { pedPose, heroPose, VS, WS, BONES, SLOTS, restJoints, boneMatrices } from './people.js';
+import { gaitOf, movingJoints } from './gait.js';
 import { buildLights, LL_MAX, LG_N } from './local-lights.js';
 import { lightToneOf } from './far-data.js';
 import { farTownData } from './far-data.js';
@@ -98,6 +99,7 @@ function updateLocalAvatar(dt) {
   localAvatar.x = me.x; localAvatar.y = me.y; localAvatar.a = me.a; localAvatar.z = me.z;
   const sp = Math.hypot(me.vx, me.vy), afoot = !currentVehicle && !riding && !me.inside;
   if (afoot) localAvatar.speed = turnPose(turning, me.a, sp, dt); else { localAvatar.speed = sp; turning.was = undefined; turning.bank = 0; }
+  localAvatar.onSpot=afoot&&sp<2&&localAvatar.speed>2;   // (v25.11) stepping round where they stand
   localAvatar.bank = turning.bank || 0; localAvatar.phase += dt * strideRate(localAvatar.speed); localAvatar.panic = 0;
   if (avatarPose) { localAvatar.speed = avatarPose.speed; localAvatar.phase = avatarPose.phase; }   // (the screenshot harness)
 }
@@ -3401,6 +3403,7 @@ function drawPersonModel(p,lod){
   add('base');
   const sk=p.skin||'#c99a76';
   palSet(0,sk);palSet(1,p.hair||'#29231f');palSet(2,p.shirt||'#3a3d42');palSet(6,p.shoe||'#24282b');
+  let brolly=false;
   if(F.own){for(const n in D)if(n!=='base'&&(!n.startsWith('head_')||n==='head_'+(D.head_2?F.face:1)))add(n);palSet(4,p.pants);palSet(5,p.pants);palSet(7,p.shirt);}
   else if(F.body==='player'){add('legs');add('top');add('hair_crop');}
   else{
@@ -3408,13 +3411,13 @@ function drawPersonModel(p,lod){
     add('head_'+F.face);add('shoes');add(F.low?'legs_bare':'legs');
     if(F.up==='top'){add(F.low==='dress'?'dress':'top');if(F.low==='skirt')add('skirt');add((p.sleeve??F.sleeve)?'sleeve_long':'sleeve_short');}else add(F.up);   // (a coat covers a skirt)
     if(hood){add('hood_up');add('hair_crop');}else add(F.hair);
-    if(rain&&!hood&&!hero&&typeof p.ri==='number'&&hash3(p.ri,7,3)<.42){add('umbrella');palSet(8,UMBRELLAS[Math.floor(hash3(p.ri,8,3)*UMBRELLAS.length)]);}
+    if(rain&&!hood&&!hero&&typeof p.ri==='number'&&hash3(p.ri,7,3)<.42){add('umbrella');brolly=true;palSet(8,UMBRELLAS[Math.floor(hash3(p.ri,8,3)*UMBRELLAS.length)]);}
     palSet(4,F.low==='dress'?p.shirt:pants);
     palSet(5,F.low?(F.tights||sk):pants);
     palSet(7,F.coat);
   }
-  const fig=FIGS[E.rig],P=hero?heroPose(p,base,fig):pedPose(p,base,fig);
-  boneMatrices(REST[E.rig],boneJoints(P,hero),hero?P.sc:p.scale,hero?P.bw:p.build,p.x,p.y,base,BONEBUF,F.kid?1.2:1);
+  const now=nowS(),J=movingJoints(p,base,E.rig,hero,gaitOf(p,now,!hero),now,{umbrella:brolly});   // (v25.11, gait.js)
+  boneMatrices(REST[E.rig],J,p.scale||1.02,p.build||1.02,p.x,p.y,base,BONEBUF,F.kid?1.2:1);
   GLR.person(M.gpu,parts,[p.x,p.y,base],BONEBUF,PAL);
   return true;
 }
@@ -4736,7 +4739,7 @@ function updateAmbient(dt){
     if(p.panic>0)p.panic-=dt;
     if(p.bounce&&knockOf(p.bounce.id))p.bounce=null;
     const dx=p.tx-p.x,dy=p.ty-p.y,d=Math.hypot(dx,dy),sp=p.panic>0?(p.kid?48:58):p.run?(p.kid?26:20):11;
-    if(d>2){p.a=Math.atan2(dy,dx);const st=Math.min(d,sp*dt);p.x+=dx/d*st;p.y+=dy/d*st;p.speed=sp;p.phase+=dt*(4+sp*.18);}
+    if(d>2){p.a=Math.atan2(dy,dx);const st=Math.min(d,sp*dt);p.x+=dx/d*st;p.y+=dy/d*st;p.speed=sp;p.stride=p.scale||1;p.phase+=dt*strideRate(sp)/p.stride;}
     else{p.speed=0;p.wait-=dt;
       if(p.wait<=0&&p.panic<=0){p.wait=2+Math.random()*5;const L=p.lot;
         if(L&&!p.idle){p.tx=clamp(p.hx+(Math.random()-.5)*Math.min(L.w,140),L.x+6,L.x+L.w-6);p.ty=clamp(p.hy+(Math.random()-.5)*Math.min(L.h,140),L.y+6,L.y+L.h-6);}
