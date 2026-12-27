@@ -1,5 +1,20 @@
 # Changelog
 
+## v25.18 — Over the Kerb
+
+- **A kerb no longer tips a car so easily.** Each wheel that slid into a kerb took a third of the car's sideways speed, low down, from 38 km/h on, and that was enough to roll most cars at 70 km/h.
+  - Now a wheel takes a tenth: the car bumps up and slows a little.
+  - Only from about 80 km/h sideways does the kerb begin to hold it, and wholly at 130. A compact, coupe, pickup or van sliding into a kerb then goes over from somewhere between 110 and 125.
+- **The rest of Rollover is as it was:** hits, ramps, crooked landings, and a lorry, bus or tow truck leaning over in a slide.
+- **Towns and roads are the same.** The generator is `53` because cars move differently. Saves load as before.
+- **Checked:**
+  - Cars driven at random at full speed for 25 seconds each, two sets of 240: 108 and 95 went over before, 38 and 26 now.
+  - Cars slid into kerbs at 14 places, both ways: at 72 km/h, 95 to 100% of compacts, pickups and vans went over before, none now; at 126 km/h about two in three, before and now.
+  - New test: under 5% go over at 72 km/h sideways, at least 40% at 130. The other ten tests of the car's body pass unchanged.
+  - The traffic drives as before: the same to the last digit in two runs of a minute.
+  - Lint, the build and the smoke test (at NORMAL and at FAR) pass. The quick check: 594 tests, 576 passed, 0 failed, 18 long ones skipped.
+- **Not checked:** how it feels at the wheel; the Docker images. The long tests were left to GitHub.
+
 ## v25.17 — Tunnel Maps
 
 - **Tunnels are marked on the radar and on the big map,** as on a paper map: the open ramps between two pale walls, a white bar at each mouth, and between the mouths a pale road with broken edges. The streets that pass over are drawn whole.

@@ -21,6 +21,7 @@ export const SHAPE = {
 };
 const K = 190, C = 11, TRAVEL = 2.6, DROOP = G / K;   // the springs, over the mass: a car sits DROOP into them
 const RUB = .5, STEP = 1 / 120;
+export const KERB = { scrub: .1, trip: .32, from: 220, full: 360 };   // the share of its sideways speed a wheel loses at a kerb, bumping over and tripped; from what speed it trips, and wholly
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
 export function axesOf(a, p, ro) {
@@ -77,7 +78,7 @@ export function strike(v, dx, dy, at, z, lift = 0) {
 // Does a car on its wheels need a body now? g: the ground at its nose, tail, right, left and middle.
 export function unsettled(v, side, push, g) {
   const H = SHAPE[v.type]; if (!H) return false;
-  if (Math.abs(side) > 95) return true;                                                          // sliding sideways: a kerb may trip it
+  if (Math.abs(side) > 95) return true;                                                          // sliding sideways: a kerb may slow or trip it
   if (Math.abs(push) * H.arm > .8 * G * TYPES[v.type].width * .43) return true;                    // leaning on its outer wheels
   return Math.abs(v.speed) > 45 && (Math.abs(g[0] + g[1] - 2 * g[4]) > 2.2 || Math.abs(g[2] + g[3] - 2 * g[4]) > 2.2);   // the wheels aren't on one plane
 }
@@ -106,18 +107,21 @@ export function stepBody(v, dt, { drive, tyre, turn, most = Infinity, air = null
   const up = B.u[2] > .5, gf = up ? clamp((wheels[0].z + wheels[1].z - wheels[2].z - wheels[3].z) / (4 * H.wheels[0][0] * lf), -.7, .7) : 0;
   const gr = up ? clamp((wheels[0].z - wheels[1].z + wheels[2].z - wheels[3].z) / (4 * H.wheels[0][1]), -.7, .7) : 0, gx = sf[0] * gf - sf[1] * gr, gy = sf[1] * gf + sf[0] * gr;
   const nl = Math.hypot(gx, gy, 1), N = [-gx / nl, -gy / nl, 1 / nl];
-  // a kerb struck by wheels that are sliding sideways: they stop, the car goes on
-  const slide = V[0] * B.r[0] + V[1] * B.r[1];
-  if (up && B.was && Math.abs(slide) > 105) for (const i of slide > 0 ? [0, 2] : [1, 3]) {
+  // a kerb struck by wheels that are sliding sideways: each takes some of that speed off the car, and in a hard, fast slide it
+  // is held low down while the car goes on, which is what tips it (v25.18: below KERB.from it only bumps over)
+  const slide = V[0] * B.r[0] + V[1] * B.r[1], fast = Math.abs(slide);
+  if (up && B.was && fast > 105) for (const i of slide > 0 ? [0, 2] : [1, 3]) {
     const w = wheels[i], o = B.was[i], rise = w.z - o.z - gx * (w.x - o.x) - gy * (w.y - o.y);
-    if (rise > 1 && rise < 9 && !B.tripped) { const k = -slide * .32, d = [B.r[0] * k, B.r[1] * k, 0]; V[0] += d[0]; V[1] += d[1]; twist(B, I, [w.x - cx, w.y - cy, w.z - cz], d); }
+    if (rise > 1 && rise < 9) {
+      const hard = clamp((fast - KERB.from) / (KERB.full - KERB.from), 0, 1), k = -slide * (KERB.scrub + (KERB.trip - KERB.scrub) * hard), t = -slide * KERB.trip * hard;
+      V[0] += B.r[0] * k; V[1] += B.r[1] * k; if (t) twist(B, I, [w.x - cx, w.y - cy, w.z - cz], [B.r[0] * t, B.r[1] * t, 0]);
+    }
   }
   B.was = up ? wheels : null;
   let knock = 0, held = 0, touching = false, on = 0;
   if (drive) drive();
   const low = B.u[2] < .93 || cz - base < H.cg * .7 || Math.abs(B.f[2] - gf) > .14;
   const shell = low || B.up > 0 ? H.shell.map(p => { const x = cx + B.f[0] * p[0] + B.r[0] * p[1] + B.u[0] * p[2], y = cy + B.f[1] * p[0] + B.r[1] * p[1] + B.u[1] * p[2], z = cz + B.f[2] * p[0] + B.r[2] * p[1] + B.u[2] * p[2]; if (z > base + 22) return null; const q = look(x, y, Math.max(z - 3, floor) - 3); if (q.z - base > 16) q.z = base; return q; }) : null;
-  B.tripped = false;
   let dx = 0, dy = 0;
   for (let step = 0; step < n; step++) {
     V[2] -= G * h;
