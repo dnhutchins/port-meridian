@@ -3226,8 +3226,8 @@ function bodyNumber(v){if(v.shape!==undefined)return v.shape&255;let h=Math.imul
 function parkCar(type,x,y,a,color,extra){const c={pk:idBase(UNIT.num)*ID_SPAN+PARKED.length,type,x,y,a,color:color||TYPES[type].color,...extra};PARKED.push(c);return c;}
 function vehCircles(v){
   const s=TYPES[v.type];if(AIR.has(v.type))return[{x:v.x,y:v.y,r:AIR_SPEC[v.type].r}];
-  const r=s.width*.55,n=Math.max(1,Math.round(s.length/(s.width*1.1))),span=s.length/2-r,out=[];
-  for(let i=0;i<n;i++){const t=n===1?0:-span+2*span*i/(n-1);out.push({x:v.x+Math.cos(v.a)*t,y:v.y+Math.sin(v.a)*t,r});}
+  const r=s.width*.55,n=Math.max(1,Math.round(s.length/(s.width*1.1))),span=s.length/2-r,out=[],B=v.rb,ox=B?B.u[0]*s.width*.35:0,oy=B?B.u[1]*s.width*.35:0;   // (v25.15: lying on its side, it lies beside its floor)
+  for(let i=0;i<n;i++){const t=n===1?0:-span+2*span*i/(n-1);out.push({x:v.x+ox+Math.cos(v.a)*t,y:v.y+oy+Math.sin(v.a)*t,r});}
   return out;
 }
 function seedParked(S){

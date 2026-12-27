@@ -105,3 +105,6 @@ Read before changing `apps/client/src/game.js`'s drawing, `gl-renderer.js`, `mes
 - **The expressway** (v25.4): its pieces are road pieces with `pc.raised`, drawn by `drawRaisedPiece` into the retained ground meshes (asphalt, lines, parapets, underside, ramp walls, columns, and a shade on the ground). Only the lamps are drawn each frame (`drawExpressLamps`; a mast with `one` has a single arm, for a flyover's parapet).
   - Their light (`LL.mast`) is left out when the camera is below the deck: local lights have no walls, so it would shine through.
   - `levelOf` and `cameraFloor` know the deck; under it the camera is kept below the slab.
+- **Burning cars** (v25.15): `blaze.js` keeps its own particles, at most 900, sorted from far to near because they are see-through. A soft edge is three or five rings on one another (`blaze-shapes.js`), as the translucent pass has no textures. Flames use `matLevel` 254, which shines by itself by day too; smoke doesn't. The bang waits for the distance (`SOUND`).
+- **The underside** of a car (`drawUnderside`) is drawn only for one with a body and only seen from below. A model's own floor is one black sheet; the parts lie just under it, so a new body shape needs its height checked there.
+- **The view's roll** is eased up to about half a radian and true beyond it (`render`), or a car on its roof looks merely tilted.

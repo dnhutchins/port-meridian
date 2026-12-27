@@ -54,7 +54,7 @@ export function createPolice(engine, { car = {}, caught }) {
   // on different levels: one up, the other not (a ramp's low part joins the two)
   const apart = (v, q) => Math.abs(floorOf(v) - floorOf(q)) > 24 && !!upOn(v) !== !!upOn(q);
   function sees(v, P, range) {
-    if (P.inside || v.towed || v.damage >= 1) return false;
+    if (P.inside || v.towed || v.damage >= 1 || v.over) return false;
     const q = posOf(P); if ((q.alt || 0) > 200) return false;   // up and away in an aircraft
     return Math.abs(q.x - v.x) < range && Math.abs(q.y - v.y) < range && Math.hypot(q.x - v.x, q.y - v.y) < range && !lidBetween(v, P, q) && !deckBetween(v, q) && clear(v.x, v.y, q.x, q.y);
   }
@@ -186,7 +186,7 @@ export function createPolice(engine, { car = {}, caught }) {
     }
     let held = false;
     for (const { v } of mine) {
-      const d = Math.hypot(v.x - q.x, v.y - q.y); if (v.damage >= 1) continue;
+      const d = Math.hypot(v.x - q.x, v.y - q.y); if (v.damage >= 1 || v.over) continue;
       if (P.inside) { if (d < 130 && Math.abs(v.speed) < 30 && Math.hypot(q.x - w.last.x, q.y - w.last.y) < 200) { held = true; break; } continue; }
       if (Math.abs(vehicleFloorZ(v) - (P.vehicle ? vehicleFloorZ(P.vehicle) : footZ(P))) > 40) continue;   // on a roof above them
       const c = P.vehicle;
@@ -210,7 +210,7 @@ export function createPolice(engine, { car = {}, caught }) {
     chasing().forEach((u, k) => {
       const v = u.v;
       if (!hunted) { standDown(u); return; }
-      if (v.damage >= 1) { abandon(u); return; }
+      if (v.damage >= 1 || v.over) { abandon(u); return; }
       const far = Math.hypot(v.x - q.x, v.y - q.y);
       if (far > GONE || (u.tries > 3 && far > 450 && !u.sees)) { remove(u); return; }   // left behind, or stuck where nobody sees it: another one comes
       drive(v, chase(u, k, hunted, of(hunted), dt), dt);

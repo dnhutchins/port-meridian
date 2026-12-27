@@ -135,8 +135,8 @@ export function createJobs(engine, { force, robbed, saved, onSave }) {
         Object.assign(J, { phase: 'ready', t: 3, rivals: RIVALS.map(([type, color]) => rival(Y, v, type, color)).filter(Boolean) }); v.damage = Math.min(v.damage, .2); emit(P.id, { t: 'fx', k: 'countdown' }); return;
       }
       if (J.phase === 'ready') { if (J.t <= 0) { J.phase = 'run'; J.t = 120; emit(P.id, { t: 'fx', k: 'go' }); toast(P, 'DERBY · Last car running wins. Stay in the yard.'); } return; }
-      const up = J.rivals.filter(u => u.v.damage < 1 && W.vehicleById.get(u.v.id) === u.v); J.up = up.length;
-      if (v.damage >= 1) return stop(P, 'DERBY · Wrecked. You’re out.');
+      const up = J.rivals.filter(u => u.v.damage < 1 && !u.v.over && W.vehicleById.get(u.v.id) === u.v); J.up = up.length;
+      if (v.damage >= 1 || v.over) return stop(P, 'DERBY · Wrecked. You’re out.');
       J.out = inRect(v.x, v.y, Y, 30) ? 0 : J.out + dt; if (J.out > 5) return stop(P, 'DERBY · You left the yard. You’re out.');
       if (up.length && J.t > 0) { for (const u of up) engine.drive(u.v, ram(u, v, up, Y, dt), dt); return; }
       if (up.some(u => u.v.damage < v.damage)) return stop(P, 'DERBY · Time. Somebody’s car is in better shape than yours.');

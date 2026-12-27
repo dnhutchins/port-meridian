@@ -10,7 +10,7 @@ const { TYPES, SIGNALS, roadPaths, sampleRoad, nearestRoadSample, signalState } 
 // what each act weighs. 20 is one star, 60 two, 120 three, 200 four, 300 five (police.js)
 export const CRIMES = {
   jack: [22, 'Carjacking'], hit: [35, 'Hit and run'], till: [62, 'Hold-up'], dealer: [40, 'Drove off without paying'],
-  ram: [40, 'Rammed a police car'], police: [90, 'Stole a police car'], reckless: [8, 'Reckless driving'], red: [10, 'Ran a red light']
+  blast: [70, 'Blew up a car'], ram: [40, 'Rammed a police car'], police: [90, 'Stole a police car'], reckless: [8, 'Reckless driving'], red: [10, 'Ran a red light']
 };
 export const TILL_REST = 300, FINE = .1, FINE_MIN = 100;   // seconds before a shop opens again; the fine: a tenth, and at least this (or all you have)
 const LOT = 700;                                            // how far a test drive may go
@@ -70,6 +70,8 @@ function createRules(engine, saved, onSave) {
       if (jacked) crime(P, 'jack');
     },
     hitPed: P => { crime(P, 'hit'); },
+    exploded(v, P) { if (P && !P.dead) crime(P, 'blast', { alarm: true }); },   // (v25.15)
+    wasted(P) { jobs.stop(P); force.forget(P); },
     crashed(a, b, speed, by) {
       const law = force.isUnit(a) || force.isUnit(b), P = players.get(by.driver);
       if (P && engine.elapsed > (P.crashT || 0)) {   // one crash, not every tick of it

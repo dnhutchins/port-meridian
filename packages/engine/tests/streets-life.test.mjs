@@ -10,7 +10,7 @@ test('tow to the nearest mechanic, garage purchase and respray', () => {
   const { sim, P, run } = offlineSim(), home = { x: P.vehicle.x, y: P.vehicle.y };
   put(P, home.x, home.y);   // break down back in town, so the tow stays near (the drop-off can be kilometres out)
   // follow the car (as riding along would): left behind more than 560 m off, a repaired car is tidied away
-  const towed = P.vehicle; towed.damage = 1.2; sim.callTow('local');
+  const towed = P.vehicle; towed.damage = .9; sim.callTow('local');
   for (let k = 0; k < 18 && !sim.statusFor('local').stats.tows; k++) { run({}, 30 * 10); if (!P.vehicle) { P.x = towed.x + 40; P.y = towed.y; } }
   assert.equal(sim.statusFor('local').stats.tows, 1, 'tow delivered the car'); assert.ok(towed.damage < .01 && sim.pkMap.get(W.SPAWN.pk) === towed, 'and it was repaired');
   const m = W.MECHANICS[0]; P.x = m.cx; P.y = m.cy; P.vehicle = null; const car = sim.pkMap.get(W.SPAWN.pk);

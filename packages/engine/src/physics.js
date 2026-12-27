@@ -8,6 +8,7 @@ import {
 } from './world.js';
 
 export const STUNT_G = 185;          // gravity in world units/s² (arcade-floaty, ~1.9 g)
+import { startBody, endBody, stepBody, settled, unsettled, strike, SHAPE } from './car-body.js';
 import { WORLD_TO_METERS } from './index.js';
 import { interiorBlocked } from './interiors.js';
 export { WORLD_TO_METERS };
@@ -28,7 +29,7 @@ export function planeFloor(x, y) { const t = roofTop(x, y); return t > -Infinity
 export function planeHeight(v) { return (v.alt || 0) - planeFloor(v.x, v.y); }
 // Where someone on foot is standing (absolute height of their feet), and where a vehicle's floor is.
 export function footZ(P) { return P.z ?? groundZ(P.x, P.y); }
-export function vehicleFloorZ(v) { return AIR.has(v.type) ? groundZ(v.x, v.y) + (v.alt || 0) : (v.z ?? groundZ(v.x, v.y)); }
+export function vehicleFloorZ(v) { return AIR.has(v.type) ? groundZ(v.x, v.y) + (v.alt || 0) : (v.z ?? groundZ(v.x, v.y)) - (v.rb ? (1 - v.rb.u[2]) * SHAPE[v.type].cg : 0); }   // (upside down, its floor is on top)
 export const KMH_PER_WORLD_SPEED = WORLD_TO_METERS * 3.6;
 export const CMD_MAX_DT = 1 / 20;    // longer frames are split into several commands
 
@@ -59,54 +60,55 @@ const SETTLED = new WeakMap(), SETTLE_TICKS = 75;
 // tiltDt: the step for pitch and roll (0: leave them this tick; the sim tilts far-off traffic every
 // fourth tick, with four ticks' worth of smoothing). Height always follows the ground.
 export function updateAttitude(v, dt, driven, tiltDt = dt) {
-  if (AIR.has(v.type) || v.towed) return;
+  if (AIR.has(v.type) || v.towed || v.rb) return null;
   if (v.z === undefined) initVehicleZ(v);
   if (!driven) {
     let st = SETTLED.get(v);
     if (!st) SETTLED.set(v, st = { x: NaN, y: NaN, a: NaN, z: NaN, n: 0 });
-    if (st.x === v.x && st.y === v.y && st.a === v.a && st.z === v.z && !v.air && !v.speed) { if (++st.n > SETTLE_TICKS) return; }
+    if (st.x === v.x && st.y === v.y && st.a === v.a && st.z === v.z && !v.air && !v.speed) { if (++st.n > SETTLE_TICKS) return null; }
     else { st.x = v.x; st.y = v.y; st.a = v.a; st.n = 0; }   // parked: rest on whatever is under it (a roof it was left on, or the ground)
     const G = v.z === undefined ? { g: physGround(v.x, v.y), surf: surfaceOffset(v.x, v.y) } : playerGround(v.x, v.y, v.z);
     v.z = G.g; v.surf += (G.surf - v.surf) * (1 - Math.exp(-dt * 14));
     st.z = v.z;
   }
-  if (v.air || !tiltDt) return;
+  if (v.air || !tiltDt) return null;
   const k = 1 - Math.exp(-tiltDt * 9);
   const s = TYPES[v.type], lf = s.length * .36, lw = s.width * .45, ca = Math.cos(v.a), sa = Math.sin(v.a);
   const gs = driven ? (x, y) => { const G = playerGround(x, y, v.z); return G.g + G.surf; } : groundZ;
   const zF = gs(v.x + ca * lf, v.y + sa * lf), zB = gs(v.x - ca * lf, v.y - sa * lf), zR = gs(v.x - sa * lw, v.y + ca * lw), zL = gs(v.x + sa * lw, v.y - ca * lw);
   v.pitch += (clamp(Math.atan2(zF - zB, 2 * lf), -.6, .6) - v.pitch) * k;
   v.roll += (clamp(Math.atan2(zR - zL, 2 * lw), -.5, .5) - v.roll) * k;
+  return [zF, zB, zR, zL, v.z + v.surf];
 }
 
-// Ballistic integration: grounded cars ride the surface and take off when the
-// ground falls away faster than gravity can follow (ramp lips, crests, roof edges).
-function verticalPhysics(v, cmd, dt, hooks) {
+// A car on its wheels rides the surface. Where the ground falls away faster than gravity can follow (ramp lips, crests,
+// roof edges) it leaves it, and from there on it is a body (car-body.js).
+function verticalPhysics(v, dt) {
   const G = playerGround(v.x, v.y, v.z);
   v.onRoof = !!G.roof; v.surf += (G.surf - v.surf) * (1 - Math.exp(-dt * 14));
-  if (!v.air) {
-    const zb = v.z + v.vz * dt - .5 * STUNT_G * dt * dt;
-    if (zb > G.g + .6 && Math.abs(v.speed) > 60) {
-      v.air = true; v.z = zb; v.vz -= STUNT_G * dt; v.airT = 0; v.airX = v.x; v.airY = v.y; v.airMax = 0;
-      v.airRamp = rampIndexAt(v.x - v.vx * dt * 2, v.y - v.vy * dt * 2);
-    } else { v.vz = clamp((G.g - v.z) / dt, -400, 400); v.z = G.g; }
-    return;
-  }
-  v.vz -= STUNT_G * dt; v.z += v.vz * dt; v.airT += dt; v.airMax = Math.max(v.airMax, v.z - G.g);
-  if (G.ceil !== undefined && v.z + 15 > G.ceil) { v.z = G.ceil - 15; if (v.vz > 0) v.vz = 0; }   // inside a parking deck: the floor above
-  const hs = Math.hypot(v.vx, v.vy) || 1, air = clamp(cmd.f, -1, 1) * .2;
-  v.pitch += (clamp(Math.atan2(v.vz, hs) * .85 + air, -.75, .75) - v.pitch) * (1 - Math.exp(-dt * 2.2));
-  v.roll *= Math.exp(-dt * 1.5);
-  if (v.z <= G.g) {
-    const impact = -v.vz;
-    v.air = false; v.z = G.g; v.vz = 0;
+  const zb = v.z + v.vz * dt - .5 * STUNT_G * dt * dt;
+  if (zb > G.g + .6 && Math.abs(v.speed) > 60 && startBody(v)) return;
+  v.vz = clamp((G.g - v.z) / dt, -400, 400); v.z = G.g;
+}
+// A tick of a car that is a body: the driver's half (cmd) is what the engine, the brakes and the wheel ask of it
+const COASTING = {  tyre: 6, turn: 0, most: 700, walls: (v, dt) => moveAgainstWalls(v, dt) };
+function bodyTick(v, dt, how, hooks) {
+  const was = v.air, vz = v.vz || 0, knock = stepBody(v, dt, how), G = playerGround(v.x, v.y, v.z);
+  if (v.air) {
+    if (!was) { v.airT = 0; v.airX = v.x; v.airY = v.y; v.airMax = 0; v.airRamp = rampIndexAt(v.x - v.vx * dt * 2, v.y - v.vy * dt * 2); }
+    v.airT += dt; v.airMax = Math.max(v.airMax, v.z - G.g);
+  } else if (was && v.airT > .12) {
+    const impact = Math.max(0, -vz);
     if (impact > 175) applyCrash(v, impact * .45, hooks);
-    const info = {
-      airT: v.airT, impact, ramp: v.airRamp ?? -1,
-      dist: Math.hypot(v.x - v.airX, v.y - v.airY), height: v.airMax, x: v.x, y: v.y, z: G.g + G.surf
-    };
-    hooks?.land?.(v, info);
+    hooks?.land?.(v, { airT: v.airT, impact, ramp: v.airRamp ?? -1, dist: Math.hypot(v.x - v.airX, v.y - v.airY), height: v.airMax, x: v.x, y: v.y, z: G.g + G.surf, over: v.rb.u[2] < .5 });
   }
+  if (knock > 60 && !(v.bumpCooldown > 0)) { if (knock > 130) applyCrash(v, knock * .8, hooks); else { crashDamage(v, knock * .6); hooks?.scrape?.(v, knock * .6); } v.bumpCooldown = .25; }
+  if (settled(v)) { endBody(v); v.air = false; const Q = playerGround(v.x, v.y, v.z); v.z = Q.g; }
+}
+// A car nobody drives (parked, abandoned, knocked out of the traffic)
+export function stepLoose(v, dt) {
+  if (v.rb) { v.bumpCooldown = (v.bumpCooldown || 0) - dt; v.speed *= Math.exp(-dt * 2.6); bodyTick(v, dt, COASTING, null); return; }
+  moveAgainstWalls(v, dt);
 }
 // Two kinds of damage. Every knock dents the body (v.body, 0..1: paint, panels; looks only). Only a
 // hard hit reaches the engine (v.damage, which slows the car and at 1 wrecks it): a sideswipe or a
@@ -200,15 +202,38 @@ export function moveAgainstWalls(v, dt, a0 = v.a) {
 let WET = 0;
 export function setWetness(w) { WET = clamp(+w || 0, 0, 1); }
 export function getWetness() { return WET; }
+const traction = (v, cmd) => (v.type === 'bus' || v.type === 'truck' ? 4.1 : cmd.hb ? 2.2 : 6.2) * (1 - .32 * WET);   // how fast the tyres stop it going sideways
+// What the pedals make of a car's speed on the ground
+function pedals(v, s, forward, cond, maxSp, cmd, dt, hooks) {
+  if (v.damage >= 1) { v.throttle = 0; if (forward !== 0) hooks?.dead?.(v); }
+  if (v.throttle > .015) v.speed = clamp(v.speed + s.acc * v.throttle * dt * (.6 + .4 * cond), -70, maxSp);
+  else if (v.throttle < -.015) v.speed = clamp(v.speed + s.acc * 1.22 * (1 - .2 * WET) * v.throttle * dt, -95, maxSp);
+  else v.speed *= Math.exp(-dt * .42);
+  if (v.speed > maxSp) v.speed += (maxSp - v.speed) * (1 - Math.exp(-dt * 2));
+  if (cmd.run) v.speed *= Math.exp(-dt * 2.8 * (1 - .2 * WET));
+  if (cmd.hb) v.speed *= Math.exp(-dt * 7 * (1 - .25 * WET));
+  // fording: anything deeper than the wheels drags a driven car down to a crawl (no swimming)
+  if (!v.ai) { const w = waterAt(v.x, v.y); if (w && w.kind !== 'playa') { const depth = w.z - (v.z ?? groundZ(v.x, v.y)); if (depth > 4) { v.speed *= Math.exp(-dt * Math.min(2.6, depth * .11)); v.wading = depth; } else v.wading = 0; } else v.wading = 0; }
+}
 export function stepVehicle(v, cmd, dt, hooks) {
   const s = specOf(v);
   const ease = (value, target, response) => value + (target - value) * (1 - Math.exp(-dt * response));
   if (v.z === undefined) initVehicleZ(v);
+  let side = 0, push = 0;
   const a0 = v.a, forward = clamp(+cmd.f || 0, -1, 1), steerInput = clamp(+cmd.s || 0, -1, 1);
   const cond = clamp(1 - v.damage, 0, 1), maxSp = s.max * (.45 + .55 * cond);
   v.throttle = ease(v.throttle, forward, forward === 0 ? 14 : 5.5);
   v.steer = ease(v.steer, steerInput, 8.5);
   v.handbrake = !!cmd.hb;
+  if (v.rb) {   // (v25.15)
+    const on = clamp(1 - Math.abs(v.rb.w[2]) / 6, 0, 1), sf = .16 + Math.min(1, Math.abs(v.speed) / 220) * .78, turn = v.steer * s.turn * sf * (v.speed < 0 ? -1 : 1), loose = clamp(Math.abs(v.rb.w[2] - turn) - .4, 0, 1);
+    bodyTick(v, dt, {
+      drive: v.air || v.over ? null : () => { pedals(v, s, forward, cond, maxSp, cmd, dt, hooks); v.speed -= STUNT_G * Math.sin(v.pitch) * dt * .6; },
+      tyre: traction(v, cmd) * (1 - .75 * loose), turn, air: [forward, steerInput * on], awake: forward !== 0, walls: moveAgainstWalls
+    }, hooks);
+    if (!v.air && !v.over) { hooks?.props?.(v); hooks?.fences?.(v); }
+    v.bumpCooldown -= dt; return;
+  }
   const air = AIR.has(v.type), A = air ? AIR_SPEC[v.type] : null, g0 = air ? groundZ(v.x, v.y) : 0;
   const flying = air && (v.alt || 0) - planeFloor(v.x, v.y) > 2;
   if (air && WINGS.has(v.type)) {
@@ -251,23 +276,16 @@ export function stepVehicle(v, cmd, dt, hooks) {
     v.a = angleWrap(v.a + v.steer * s.turn * (up ? 1 : 0) * dt);
     v.pitch = ease(v.pitch || 0, h > 2 ? -.2 * v.speed / s.max : 0, 2.5);
     v.roll = ease(v.roll || 0, h > 2 ? -v.steer * .22 * (.3 + .7 * Math.min(1, Math.abs(v.speed) / 200)) : 0, 3);
-  } else if (!v.air) {
-    if (v.damage >= 1) { v.throttle = 0; if (forward !== 0) hooks?.dead?.(v); }
-    if (v.throttle > .015) v.speed = clamp(v.speed + s.acc * v.throttle * dt * (.6 + .4 * cond), -70, maxSp);
-    else if (v.throttle < -.015) v.speed = clamp(v.speed + s.acc * 1.22 * (1 - .2 * WET) * v.throttle * dt, -95, maxSp);
-    else v.speed *= Math.exp(-dt * .42);
-    if (v.speed > maxSp) v.speed = ease(v.speed, maxSp, 2);
-    if (cmd.run) v.speed *= Math.exp(-dt * 2.8 * (1 - .2 * WET));
-    if (cmd.hb) v.speed *= Math.exp(-dt * 7 * (1 - .25 * WET));
-    // fording: anything deeper than the wheels drags a driven car down to a crawl (no swimming)
-    if (!v.ai) { const w = waterAt(v.x, v.y); if (w && w.kind !== 'playa') { const depth = w.z - (v.z ?? groundZ(v.x, v.y)); if (depth > 4) { v.speed *= Math.exp(-dt * Math.min(2.6, depth * .11)); v.wading = depth; } else v.wading = 0; } else v.wading = 0; }
+  } else {
+    pedals(v, s, forward, cond, maxSp, cmd, dt, hooks);
     v.speed -= STUNT_G * Math.sin(v.pitch || 0) * dt * .6;           // hills slow you down / speed you up
     const steerFactor = .16 + Math.min(1, Math.abs(v.speed) / 220) * .78;
     v.a = angleWrap(v.a + v.steer * s.turn * steerFactor * dt * (v.speed < 0 ? -1 : 1));
-  } else v.speed *= Math.exp(-dt * .05);                             // airborne: momentum only
+  }
   if (!v.air) {
-    const traction = (air ? (v.type === 'heli' ? 3 : 7.5) : (v.type === 'bus' || v.type === 'truck' ? 4.1 : (cmd.hb ? 2.2 : 6.2))) * (air ? 1 : 1 - .32 * WET), blend = 1 - Math.exp(-dt * traction * (1 - .75 * clamp(Math.abs(v.spin || 0), 0, 1)));   // (v23.6: knocked round, the tyres slide)
+    const grip = air ? (v.type === 'heli' ? 3 : 7.5) : traction(v, cmd), blend = 1 - Math.exp(-dt * grip * (1 - .75 * clamp(Math.abs(v.spin || 0), 0, 1)));   // (v23.6: knocked round, the tyres slide)
     v.vx += (Math.cos(v.a) * v.speed - v.vx) * blend; v.vy += (Math.sin(v.a) * v.speed - v.vy) * blend;
+    if (!air) { side = v.vy * Math.cos(v.a) - v.vx * Math.sin(v.a); push = side * grip; }
   }
   if (air) edgeTurn(v, dt);   // (v22.4)
   if (air) {
@@ -280,8 +298,11 @@ export function stepVehicle(v, cmd, dt, hooks) {
     } else { v.y = clamp(ny, -LIM, LIM); v.x = clamp(nx, -LIM, LIM); }
   } else {
     // (v23.6) what counts is the speed into the wall, not along it: a crash, a scrape, or just in the way
-    const into = moveAgainstWalls(v, dt, a0);
-    if (into > 90) { applyCrash(v, into * .75, hooks); v.bumpCooldown = .3; }
+    const n0 = { x: v.vx, y: v.vy }, into = moveAgainstWalls(v, dt, a0);
+    if (into > 90) {
+      applyCrash(v, into * .75, hooks); v.bumpCooldown = .3;
+      if (into > 130) { const dx = v.vx - n0.x, dy = v.vy - n0.y, d = Math.hypot(dx, dy) || 1, w = s.width / 2; strike(v, dx, dy, { x: v.x - dx / d * w, y: v.y - dy / d * w }, 4.6, 0); }   // (v25.15)
+    }
     else if (into > 0 && v.bumpCooldown <= 0) {
       if (into > 20) { crashDamage(v, into * .75); hooks?.scrape?.(v, into * .75); v.bumpCooldown = .3; }
       else if (Math.hypot(v.vx, v.vy) < 20 && forward !== 0) { hooks?.blocked?.(v); v.bumpCooldown = .8; }
@@ -297,7 +318,7 @@ export function stepVehicle(v, cmd, dt, hooks) {
   }
   if (!v.air && hooks?.props) hooks.props(v);                      // street furniture
   if (!v.air && hooks?.fences) hooks.fences(v);                    // garden fences, hedges, walls
-  if (!air) { verticalPhysics(v, cmd, dt, hooks); updateAttitude(v, dt, true); }
+  if (!air && !v.rb) { verticalPhysics(v, dt); const g = updateAttitude(v, dt, true); if (g && unsettled(v, side, push, g)) startBody(v); }
   v.bumpCooldown -= dt;
 }
 
@@ -384,6 +405,7 @@ export function stepPlayer(P, cmd, dt, hooks) {
 }
 
 // Separate two vehicles (circle sets). oneSided=true moves only `a` (client prediction).
+const LIFT = .23;   // how much of a blow in the side goes upwards
 export function collidePair(a, o, oneSided = false) {
   let best = null;
   for (const ca of vehCircles(a)) for (const cb of vehCircles(o)) {
@@ -396,13 +418,18 @@ export function collidePair(a, o, oneSided = false) {
   else { a.x -= nx * ov * mB / (mA + mB); a.y -= ny * ov * mB / (mA + mB); o.x += nx * ov * mA / (mA + mB); o.y += ny * ov * mA / (mA + mB); }
   const rel = (a.vx - o.vx) * nx + (a.vy - o.vy) * ny;
   if (rel <= 0) return 0;
-  const j = rel * 1.35 / (1 / mA + 1 / mB);
+  const j = rel * 1.35 / (1 / mA + 1 / mB), ux = a.vx - o.vx, uy = a.vy - o.vy, ul = Math.hypot(ux, uy) || 1, rx = ux / ul, ry = uy / ul;
   a.vx -= j / mA * nx; a.vy -= j / mA * ny;
   if (!oneSided) { o.vx += j / mB * nx; o.vy += j / mB * ny; o.speed = o.vx * Math.cos(o.a) + o.vy * Math.sin(o.a); }
   a.speed = a.vx * Math.cos(a.a) + a.vy * Math.sin(a.a);
   // (v23.6) a push off the middle turns them
   const turn = (v, c, sgn) => { const s = TYPES[v.type]; if (!AIR.has(v.type)) addSpin(v, sgn * .6 * ((c.x - v.x) * ny - (c.y - v.y) * nx) * j / s.mass / spinInertia(s)); };
   turn(a, best.ca, -1); if (!oneSided) turn(o, best.cb, 1);
+  // (v25.15) hard enough, it does more than push and turn them. One struck in the side is lifted on that side, as a bonnet or a bumper does it
+  // (by the way they were going, not the way their circles touched)
+  const beside = v => Math.abs(-Math.sin(v.a) * rx + Math.cos(v.a) * ry), lift = (v, by) => LIFT * beside(v) * (1 - beside(by));
+  const roll = (v, m, sgn, by) => { const dv = j / m; if (SHAPE[v.type] && (v.rb || dv > 160 || (dv > 55 && beside(v) > .4))) { const w = TYPES[v.type].width / 2; strike(v, sgn * dv * nx, sgn * dv * ny, { x: v.x - sgn * rx * w, y: v.y - sgn * ry * w }, 4.2, lift(v, by)); } };
+  if (!oneSided) { roll(a, mA, -1, o); roll(o, mB, 1, a); }
   return rel;
 }
 // Keep a walker out of vehicle bodies.

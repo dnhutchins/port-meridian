@@ -70,6 +70,9 @@ Every one is optional. `P` is the player: `x`, `y`, `a`, `cash`, `vehicle`, `ins
 | `took(P, v, jacked)` | the player got into vehicle `v`; `jacked`: somebody was driving it |
 | `horn(P, v)` | the player pressed the horn of `v`. true: it was something else (a siren) |
 | `hitPed(P, p)` | the player ran into a pedestrian |
+| `exploded(v, P)` | (v25.15) a car has blown up; `P` is the player whose doing it was, or null |
+| `wasted(P)` | a blast caught them: they are out for a few seconds and wake up a few streets away |
+| `spares(P)` | true: no blast may hurt them just now (a scene, a fight) |
 | `crashed(a, b, speed, by)` | two vehicles met hard; `by` is the one that was driving into the other. May return how much of the blow counts: 1 as it is, less for a softer one, more for a harder |
 | `doorText(P, b, I)` | what is said on going into a building, or null |
 | `service(id)` | `{ state: 'online' or 'offline', why }` for `transit`, `workshop` and `fuel` |

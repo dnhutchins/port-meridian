@@ -1,10 +1,10 @@
-# Port Meridian v25.14
+# Port Meridian v25.15
 
 A procedurally generated open world in the browser with a cyberpunk blackout story: the grid is down, and you bring the power back plant by plant. A seed is an endless land of cities, towns, villages and airfields joined by highways and country roads; the same seed always builds the same world. It is a solo game: your browser tab runs the whole world, and there is no game server.
 
-**v25.14 — Full Streets.** At VIEW DISTANCE: FAR there is traffic to about 760 m and people walking to about 520 m, twice as far as before, with head and tail lamps in the distance after dark. The streets near you are as busy as ever.
+**v25.15 — Rollover.** Cars roll over and tumble by ordinary physics. One that ends on its roof or side, or is smashed up completely, catches fire and explodes 4 to 5 seconds later: get out and away.
 
-Earlier releases, from v25.13 back, are in [`CHANGELOG.md`](CHANGELOG.md).
+Earlier releases, from v25.14 back, are in [`CHANGELOG.md`](CHANGELOG.md).
 
 ```bash
 # in a fresh folder with this package extracted
@@ -157,7 +157,7 @@ The scripts: `build-docker.sh`, `run-docker.sh`, `status-docker.sh`, `logs-docke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PM_CLIENT_IMAGE` | `port-meridian-client:v25.14` | Local image tag |
+| `PM_CLIENT_IMAGE` | `port-meridian-client:v25.15` | Local image tag |
 | `PM_CONTAINER_PREFIX` | `port-meridian` | The container is `<prefix>-client` |
 | `PM_DOCKER_NETWORK_MODE` | `host` | `host` or `bridge` |
 | `PM_CLIENT_PORT` | `8080` | The client's port (host mode listens on it directly) |
@@ -188,6 +188,7 @@ An `.env.docker` from an older release still works: the old server's settings (`
 - **From 20.1 to 20.2:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Protocol `42` (a new aircraft, and vehicle speeds in snapshots are now whole units/s): client and server must both be 20.2. Nothing to clear.
 - **From 20.2 to 20.3:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client only (smooth camera in flight); protocol still `42`. Nothing to clear.
 - **From 21.34 to 21.35:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Client-side only: protocol `46` and generator `35` are unchanged.
+- **From 25.14 to 25.15:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before. The world is the same; the generator is `52` because cars move by new physics.
 - **From 25.13 to 25.14:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before. The world is the same (generator `51`). Only VIEW DISTANCE: FAR has the fuller streets.
 - **From 25.12 to 25.13:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before. The world is the same (generator `51`). Only VIEW DISTANCE: FAR looks different.
 - **From 25.11 to 25.12:** extract into a fresh folder, copy `.env.docker` (and music), build, run. Nothing to clear: saves load as before. The world is the same (generator `51`). If the game runs slower than you like, set VIEW DISTANCE to NORMAL on the pause screen and reload the page.
