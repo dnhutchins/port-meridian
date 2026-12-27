@@ -152,17 +152,19 @@ const frameOf = (A, B, S) => {
 const WIDE = new Set([BONE.pelvis, BONE.waist, BONE.chest, BONE.thigh_l, BONE.thigh_r]);
 // The bone matrices for one person: for each bone, three rows (x, y, z) of [m0, m1, m2, t], taking a point of
 // the rest model to the world, less (ox, oy, oz). headK: a child's larger head. rest: restJoints(rig); joints: boneJoints of the pose.
+const REST_FRAMES = new WeakMap();   // rest → its bones' frames (v25.16: worked out once, not for each person each frame)
 export function boneMatrices(rest, joints, sc, bw, ox, oy, oz, out = new Float32Array(BONES.length * 12), headK = 1) {
+  let F0 = REST_FRAMES.get(rest); if (!F0) REST_FRAMES.set(rest, F0 = rest.map(r => frameOf(r[0], r[1], r[2])));
   for (let i = 0; i < BONES.length; i++) {
-    const r = rest[i], j = joints[i], E0 = frameOf(r[0], r[1], r[2]), E = frameOf(j[0], j[1], j[2]);
+    const r = rest[i], j = joints[i], E0 = F0[i], E = frameOf(j[0], j[1], j[2]);
     const kd = E.l / E0.l, hk = i === BONE.head ? headK : 1, ks = (WIDE.has(i) ? sc * bw : sc) * hk, ku = sc * hk;
     // M = E · diag(kd, ks, ku) · E0ᵀ
-    const a = [E.d.map(v => v * kd * hk), E.s.map(v => v * ks), E.u.map(v => v * ku)];
     const o = i * 12, A0 = r[0], A = j[0];
     for (let row = 0; row < 3; row++) {
-      const m0 = a[0][row] * E0.d[0] + a[1][row] * E0.s[0] + a[2][row] * E0.u[0];
-      const m1 = a[0][row] * E0.d[1] + a[1][row] * E0.s[1] + a[2][row] * E0.u[1];
-      const m2 = a[0][row] * E0.d[2] + a[1][row] * E0.s[2] + a[2][row] * E0.u[2];
+      const a0 = E.d[row] * kd * hk, a1 = E.s[row] * ks, a2 = E.u[row] * ku;
+      const m0 = a0 * E0.d[0] + a1 * E0.s[0] + a2 * E0.u[0];
+      const m1 = a0 * E0.d[1] + a1 * E0.s[1] + a2 * E0.u[1];
+      const m2 = a0 * E0.d[2] + a1 * E0.s[2] + a2 * E0.u[2];
       const At = row === 0 ? A.x - ox : row === 1 ? A.y - oy : A.z - oz;
       out[o + row * 4] = m0; out[o + row * 4 + 1] = m1; out[o + row * 4 + 2] = m2;
       out[o + row * 4 + 3] = At - (m0 * A0.x + m1 * A0.y + m2 * A0.z);
