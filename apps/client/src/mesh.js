@@ -2,6 +2,7 @@
 // parts of the world that don't change are built once and drawn many times.
 // Positions are relative to the mesh's own corner (ox, oy), so float32 stays exact however far out it
 // lies. Sun shading isn't baked in: a vertex carries its normal and the shader applies shadeN's formula.
+import { VIEW } from './reach.js';
 export const MESH_STRIDE = 40;   // pos 3f · uv 2f · colour 4u8 · layer/mode/emit/night 4u8 · material/style·tone/door 4u8 · normal 4i8 (x, y, z, w = 127 for not shaded) · bias f
 // (v21.6) a building mesh's vertices add the building's centre (2f, from the mesh's corner) and its tag (4u8, see OBJ_*);
 // (v21.15) and, for a polygon seen from one side only, where its plane lies (1f: the plane's offset along the normal the
@@ -14,7 +15,7 @@ export const OBJ_NEAR = 1, OBJ_FAR = 2, OBJ_DAY = 4, OBJ_NIGHT = 8;   // near on
 export const OBJ_HOUSE = 16, OBJ_PART = 32, OBJ_SMALL = 64;           // how the building fades: a house gives way to its block; a parcel building drops out (a small one sooner)
 // (v21.14) OBJ_DEEP with OBJ_NEAR: a window's depth, shown only within DEEP_R of the building's centre; with OBJ_FAR:
 // the flat painted wall it replaces, shown from DEEP_R out to 1500 (in the tag it sits above the facing bits)
-export const OBJ_DEEP = 128, DEEP_R = 700;
+export const OBJ_DEEP = 128, DEEP_R = 700 * VIEW, NEAR_R = 1500 * VIEW;   // NEAR_R: where a building's near detail gives way to its far (v25.12: 1500 times VIEW)
 // a polygon's plane normal (Newell), turned to the side it is seen from (up: z >= 0), octahedral in two bytes
 function planeOct(pts, up) {
   let x = 0, y = 0, z = 0;

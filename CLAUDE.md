@@ -21,6 +21,7 @@ A browser game in plain JavaScript: a procedurally generated open world (WebGL2)
 | `apps/client/src/game.js` | The engine's client: input, the world's drawing code, and the wiring of the modules below. Still one very large file. It asks its `cart` at each joint and names no story. |
 | `apps/client/src/big-map.js`, `hud.js`, `journal.js`, `touch-hud.js` | Split from `game.js` (v22.12): each is made by a function given the shared object `game`. None imports `game.js`. |
 | `apps/client/src/look.js` | The engine's own look (the city's colours, the page's title and styles) and how a cartridge's `look` changes it. |
+| `apps/client/src/reach.js` | How far detail reaches: `VIEW`, and which machines get twice the distance (v25.12). |
 | `apps/client/src/gl-renderer.js` | The WebGL2 renderer: shaders, retained meshes, instances, the finishing pass. |
 | `apps/client/src/mesh.js`, `ground-chunks.js`, `far-instances.js`, `tree-instances.js`, `far-worker.js` | Packing recorded polygons into GPU meshes and instance tables. |
 | `apps/client/src/gltf.js`, `vehicle-shapes.js`, `aircraft-shapes.js`, `public/models/` | The model reader, the vehicle body profiles, where things are in the aircraft (seats, dials, doors), and the generated vehicle models (`dev-tools/make-models.mjs` writes them, the coupe with `coupe.mjs`, the compact, pickup and van with `everyday.mjs`, the bus and the trucks with `heavy.mjs`, the four aircraft with `aircraft.mjs` and `airframe.mjs`, their cockpits with `cockpit.mjs`, all on `fittings.mjs` and `shell.mjs`, the insides of the road ones with `cabin.mjs`; never edit a `.glb` by hand without updating `CREDITS.md`). |
@@ -75,7 +76,7 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **Who imports whom** (v23.3, lint and `cartridge.test.mjs`): the engine imports no kit and no cartridge; a kit no cartridge; a cartridge nothing of `apps/client`. A new thing the engine asks of a cartridge goes in `docs/MAKING-A-CARTRIDGE.md` (its test fails otherwise).
 - **Determinism:** nothing in `packages/engine`, or in the rules' half of a kit or cartridge, may depend on time, random numbers without the seed, or the order chunks are built in. The tests enforce this.
 
-## State at v25.11
+## State at v25.12
 
 - Generator 51. No protocol any more (v22.9).
 - The deployed site may run an older version than `main`; it only changes when its images are rebuilt.
@@ -89,4 +90,5 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **Aircraft** (`docs/AIRCRAFT-DESIGN.md`): all four have models too (v24.9), drawn by `drawAircraft`, and cockpits, moving control surfaces and doors (v25.3).
 - **The city's next level** (`docs/CITY-DESIGN.md`, agreed 2026-12-25): v25.0 Joins, v25.1 Over, v25.2 Tunnels, v25.4 Expressway, v25.5 The Stack, v25.6 Shapes (`packages/engine/src/shapes.js`) and v25.7 Facades are built: **the design is finished.**
 - **People** (`docs/PEOPLE-DESIGN.md`, agreed 2026-12-26): v25.8 The Player (the owner likes the look), v25.9 Passers-by, v25.10 The Cast and v25.11 The Walk are built: **the design is finished** unless the owner wants the movement changed.
+- **View distance** (v25.12, `apps/client/src/reach.js`): every near distance is multiplied by `VIEW` (1 or 2). Write a new one as `N*VIEW`; check a drawing change at both (`PM_REACH=far` for `camera-shots.mjs` and `perf.mjs`).
 - **Next:** nothing is agreed.

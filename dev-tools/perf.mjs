@@ -28,6 +28,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME || '/
 const [VW, VH] = (process.env.PM_VIEW || (process.env.PM_GPU ? '1600x900' : '480x270')).split('x').map(Number);
 const page = await browser.newPage({ viewport: { width: VW, height: VH } });
 page.on('pageerror', e => console.log('PAGEERROR', e.message));
+if (process.env.PM_REACH) await page.addInitScript(v => localStorage.setItem('pm.view.v25', JSON.stringify(v)), process.env.PM_REACH);   // (v25.12) normal or far: the view distance
 await page.goto(`http://localhost:${port}/#seed=harbor-falcon-42`);
 await page.waitForFunction(() => window.__pm && document.getElementById('startButton'), null, { timeout: 120000 });
 await page.evaluate(() => document.getElementById('startButton').click());   // (v22.11) inside the page: Playwright's click timed out on two cores

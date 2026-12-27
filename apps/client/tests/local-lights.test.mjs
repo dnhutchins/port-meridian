@@ -96,7 +96,7 @@ test('town glow: the average light of a town\'s large buildings, lifted and scal
 test('local lights (v21.27): out to 120 m, and the far ground pools carry on past them', () => {
   assert.ok(LG_N * LG_CELL / 2 >= 1200, 'the grid reaches 120 m round the camera');
   assert.ok(LL_MAX >= 64);
-  const num = n => +game.match(new RegExp(`\\b${n}=(\\d+)`))[1], fade = game.match(/LL_FADE=\[(\d+),(\d+)\]/).slice(1).map(Number);
+  const num = n => +game.match(new RegExp(`\\b${n}=(\\d+)`))[1], fade = game.match(/LL_FADE=\[(\d+)\*VIEW,(\d+)\*VIEW\]/).slice(1).map(Number);
   assert.ok(fade[1] <= LG_N * LG_CELL / 2, 'pools hand over inside the grid');
   assert.ok(num('POOL_R') >= fade[1] * 2, 'pools beyond the light, well past it');
   assert.ok(num('PROP_R') >= 1200, 'street props drawn out to 120 m');
