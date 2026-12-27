@@ -20,6 +20,7 @@ A browser game in plain JavaScript: a procedurally generated open world (WebGL2)
 | `apps/client/src/main.js`, `choose-game.js` | The start: which cartridge, then the engine with it. Only `main.js` and `far-worker.js` may name the cartridges. |
 | `apps/client/src/game.js` | The engine's client: input, the world's drawing code, and the wiring of the modules below. Still one very large file. It asks its `cart` at each joint and names no story. |
 | `apps/client/src/big-map.js`, `hud.js`, `journal.js`, `touch-hud.js` | Split from `game.js` (v22.12): each is made by a function given the shared object `game`. None imports `game.js`. |
+| `apps/client/src/blaze.js`, `blaze-shapes.js` | Burning cars and explosions: flames, smoke, sparks, flying parts, scorch marks, their light and sound. |
 | `apps/client/src/look.js` | The engine's own look (the city's colours, the page's title and styles) and how a cartridge's `look` changes it. |
 | `apps/client/src/reach.js` | How far detail reaches: `VIEW`, and which machines get twice the distance (v25.12). |
 | `apps/client/src/gl-renderer.js` | The WebGL2 renderer: shaders, retained meshes, instances, the finishing pass. |
@@ -59,7 +60,7 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **Which, when** (owner, 2026-12-25): `check:quick` before a push. The full `check` is GitHub's on every pull request; here it runs for a major version (X.0), with the whole story recorded and all the camera shots. For a smaller release those two and the smoke test run here only when the change could affect them. A test that takes 30 s or more is marked `{ skip: process.env.PM_QUICK && 'long' }`.
 - Every pull request runs `npm run check` and, as a second job, the build and the smoke test (`.github/workflows/check.yml`). The client tests mostly read `game.js` as text; only the smoke test fails when the game doesn't start.
 - The smoke test uses Playwright's Chromium; `CHROME=/usr/bin/google-chrome` uses another. It runs without a GPU (SwiftShader, a 480 by 270 window at a tenth of its size).
-- Anything that changes the picture needs a before-and-after comparison: `dev-tools/camera-shots.mjs` with `shots-diff.py`, or the picture checks (`ground-check.mjs`, `far-check.mjs`). Vehicle models are judged from `dev-tools/model-shots.mjs`, aircraft from `dev-tools/aircraft-shots.mjs`, their cockpits and doors from `dev-tools/cockpit-shots.mjs`. A change that should not alter the picture stays within 0.1% of pixels. `dev-tools/world-sig.mjs <absolute root>` must print the same lines when the world shouldn't change.
+- Anything that changes the picture needs a before-and-after comparison: `dev-tools/camera-shots.mjs` with `shots-diff.py`, or the picture checks (`ground-check.mjs`, `far-check.mjs`). Vehicle models are judged from `dev-tools/model-shots.mjs`, cars rolling and burning from `dev-tools/roll-shots.mjs`, aircraft from `dev-tools/aircraft-shots.mjs`, their cockpits and doors from `dev-tools/cockpit-shots.mjs`. A change that should not alter the picture stays within 0.1% of pixels. `dev-tools/world-sig.mjs <absolute root>` must print the same lines when the world shouldn't change.
 - Headless Chrome without a GPU (SwiftShader) can only measure JavaScript time. Real frame times come from F3 on a machine with a GPU; `PM_GPU=1` makes the dev scripts use one.
 - In a headless page, `__pm.sim.tick(1/30)` advances the game without drawing and `__pm.step(1/30)` draws a frame. `__pm.status` only updates inside `step`. Press page buttons with `element.click()` inside the page, and leave the page (`about:blank`) before closing a browser context if `pagehide` must run.
 
@@ -76,9 +77,9 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **Who imports whom** (v23.3, lint and `cartridge.test.mjs`): the engine imports no kit and no cartridge; a kit no cartridge; a cartridge nothing of `apps/client`. A new thing the engine asks of a cartridge goes in `docs/MAKING-A-CARTRIDGE.md` (its test fails otherwise).
 - **Determinism:** nothing in `packages/engine`, or in the rules' half of a kit or cartridge, may depend on time, random numbers without the seed, or the order chunks are built in. The tests enforce this.
 
-## State at v25.14
+## State at v25.15
 
-- Generator 51. No protocol any more (v22.9).
+- Generator 52. No protocol any more (v22.9).
 - The deployed site may run an older version than `main`; it only changes when its images are rebuilt.
 - The story: chapter 1 (*Electricity*) and chapter 2 (*Data & Communications*) are done; chapter 3 (*Systems & Software*, lessons 3.1 v22.8, 3.2 v22.13, 3.3 v22.16) is done. Chapter 4 (*Hacking & Decking*, lessons 4.1 v22.18, 4.2 v22.19, 4.3 v22.20) is done. Chapter 5 (*Machines & Control*, `docs/CONTROL-DESIGN.md`, agreed) is done (lessons 5.1 v23.7, 5.2 v23.8, 5.3 v23.9); Chapter 6 (*Records & Proof*, `docs/RECORDS-DESIGN.md`, agreed), the last one, is done too (lessons 6.1 v24.10, 6.2 v24.11, 6.3 v24.12): **the story is finished**, and `kept-lit` is its open end. See `docs/NOTES-STORY.md`.
 - The build is repeatable: `node:22-slim` and `npm ci` from the committed client lockfile; nginx `1.30-alpine` (v22.11).
@@ -92,4 +93,5 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **People** (`docs/PEOPLE-DESIGN.md`, agreed 2026-12-26): v25.8 The Player (the owner likes the look), v25.9 Passers-by, v25.10 The Cast and v25.11 The Walk are built: **the design is finished** unless the owner wants the movement changed.
 - **View distance** (v25.12, `apps/client/src/reach.js`): every near distance is multiplied by `VIEW` (1 or 2). Write a new one as `N*VIEW`; check a drawing change at both (`PM_REACH=far` for `camera-shots.mjs` and `perf.mjs`).
 - **The horizon** (`docs/HORIZON-DESIGN.md`, agreed 2026-12-27, for FAR only): v25.13 Clear Air and v25.14 Full Streets (`wideStreets` in `sim.js`, `near-grid.js`) are built; then v25.15 Farther City (`DRAW_FAR` 1,320 m). The third may not be needed.
-- **Next:** the owner looks at v25.14 and says whether v25.15 is wanted.
+- **Cars roll over, burn and explode** (v25.15, `docs/CAR-PHYSICS-DESIGN.md`, agreed 2026-12-27): the body is `packages/engine/src/car-body.js`, the fires `fire.js`, what they look and sound like `apps/client/src/blaze.js`. The owner hasn't judged the feel yet.
+- **Next:** the owner looks at v25.14 and says whether Farther City is wanted (it would be v25.16: v25.15 went to the cars).

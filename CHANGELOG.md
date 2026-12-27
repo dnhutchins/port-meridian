@@ -1,5 +1,32 @@
 # Changelog
 
+## v25.15 — Rollover
+
+- **Cars are real bodies now** (`docs/CAR-PHYSICS-DESIGN.md`): weight, four sprung wheels and a shell, moved by ordinary physics. They tip, tumble, slide on their roofs with sparks flying, and lie where they stop.
+  - What rolls a car: a hard hit in the side (from about 70 km/h, car to car), one wheel on a ramp, a kerb struck while sliding sideways, a crooked landing, a wall. Vans and trucks also when you swerve flat out.
+  - What doesn't: ordinary driving. Speed, braking and turning on the road are as they were, and hard corners don't tip a car, a coupe or a pickup.
+  - In the air S lifts the nose, and A and D lean the car.
+  - It goes for everybody: traffic you hit, parked cars, police, the derby.
+  - Every vehicle has an underside, and from the driver's seat the world really is upside down.
+- **A car that has rolled over catches fire, and explodes 4 to 5 seconds later.** So does one that is smashed up completely, which used to be a dead car waiting for a tow.
+  - Press E and get away from it. Caught in the blast, you wake up a few streets away, $150 poorer. A little farther off you are only thrown.
+  - The blast throws cars, people and street furniture, and sets the nearest cars alight, so one can follow another.
+  - People from the traffic get out and run. Nobody is killed.
+  - A burnt shell is left. It goes once nobody is near.
+  - A car of your own is rebuilt by the garage, for 22% of its price.
+  - In Cops & Robbers, blowing up a car is a crime, and being knocked out ends the chase and the job.
+  - No blast hurts you during one of the story's scenes or fights.
+- A towed car is set back on its wheels.
+- The world is the same; the generator is `52` because the simulation changed.
+- **Checked:**
+  - Driving with the new body against driving without it: speed, braking and turning match within 5% for every type. With its wheels flat on the road a car is still moved by the old code.
+  - Dropped, thrown, struck and driven off ramps, every type comes to rest, on the ground and the right way in its numbers. About 70 cars driven wildly through the city: none sank, jumped or got stuck. 464 cars left leaning on ramps could all be driven off.
+  - An hour of hard driving by the police's driver: no car rolled over by itself.
+  - A car park of 50 with one set alight: 5 went up before it died out, and a tick took no longer than on a quiet street.
+  - By eye, from pictures: rolling, lying on the roof (four types, outside and from the seat), fire and explosion by day and night, waking up.
+  - The quick check passes on top of v25.14 (586 tests: 568 passed, 0 failed, 18 long ones skipped), and so do lint and the build. So does the browser smoke test.
+- **Not checked:** how it feels to drive, which only the owner can judge; how it sounds; the frame rate with explosions on a real graphics card; a phone or gamepad; the story played through with it; the camera-shot comparison; the Docker images. The 17 longest tests are left to GitHub.
+
 ## v25.14 — Full Streets
 
 The second of three releases that push the horizon out (`docs/HORIZON-DESIGN.md`). The fuller streets are for VIEW DISTANCE: FAR; at NORMAL every car and walker moves as before.

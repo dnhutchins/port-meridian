@@ -27,7 +27,7 @@ export function engineFrequency(type, speedRatio, throttle) {
 
 export function createSfx() {
   let ctx = null, master = null, bus = null, echo = null, noiseBuf = null;
-  let own = null, squeal = null, rain = null, wind = null, rotor = null, warp = null;
+  let own = null, squeal = null, rain = null, wind = null, rotor = null, blaze = null, warp = null;
   const voices = [];
 
   function voice(dest) {
@@ -71,6 +71,7 @@ export function createSfx() {
     const loop = (type, freq, q) => { const s2 = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g2 = ctx.createGain(); s2.buffer = noiseBuf; s2.loop = true; f.type = type; f.frequency.value = freq; f.Q.value = q; g2.gain.value = 0; s2.connect(f); f.connect(g2); s2.start(0, Math.random() * 1.5); return { f, g: g2 }; };
     rain = loop('highpass', 1600, .5); rain.lp = ctx.createBiquadFilter(); rain.lp.type = 'lowpass'; rain.lp.frequency.value = 7000; rain.g.connect(rain.lp); rain.lp.connect(bus);
     wind = loop('bandpass', 420, .8); wind.g.connect(bus);
+    blaze = loop('bandpass', 700, .6); blaze.pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null; if (blaze.pan) { blaze.g.connect(blaze.pan); blaze.pan.connect(bus); } else blaze.g.connect(bus);
     rotor = loop('lowpass', 520, .7); rotor.am = ctx.createGain(); rotor.am.gain.value = .55; rotor.g.connect(rotor.am);
     rotor.pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null; if (rotor.pan) { rotor.am.connect(rotor.pan); rotor.pan.connect(bus); } else rotor.am.connect(bus);
     rotor.lfo = ctx.createOscillator(); rotor.lfo.type = 'square'; rotor.lfo.frequency.value = 17; rotor.depth = ctx.createGain(); rotor.depth.gain.value = .45; rotor.lfo.connect(rotor.depth); rotor.depth.connect(rotor.am.gain); rotor.lfo.start();
@@ -182,6 +183,22 @@ export function createSfx() {
       g2.gain.setValueAtTime(pk * .6, t + .6 + d * .4); g2.gain.exponentialRampToValueAtTime(pk * .8, t + 1.1 + d * .3); g2.gain.exponentialRampToValueAtTime(.0001, t + 4.5);
       s2.buffer = noiseBuf; s2.loop = true; s2.connect(f); f.connect(g2); g2.connect(bus); s2.start(t, Math.random()); s2.stop(t + 4.8);
       tone(38, 2.2, 'sine', .18 * (1 - d * .7), .02);
+    },
+    // (v25.15) a car going up: a crack, a deep thump and a long rumble. vol by distance; far 0..1 takes the top off it
+    explosion(vol = 1, far = 0, panV = 0) {
+      if (!ctx || vol < .01) return; const t = ctx.currentTime, s2 = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g2 = ctx.createGain(), k = Math.min(1, vol);
+      f.type = 'lowpass'; f.frequency.setValueAtTime(5200 * (1 - far * .9), t); f.frequency.exponentialRampToValueAtTime(420 - far * 250, t + .35); f.frequency.exponentialRampToValueAtTime(70, t + 2.6);
+      g2.gain.setValueAtTime(.0001, t); g2.gain.exponentialRampToValueAtTime(.95 * k, t + .012 + far * .08); g2.gain.exponentialRampToValueAtTime(.3 * k, t + .4); g2.gain.exponentialRampToValueAtTime(.0001, t + 3.1);
+      s2.buffer = noiseBuf; s2.loop = true; s2.connect(f); f.connect(g2);
+      if (panV && ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = panV * .6; g2.connect(p); p.connect(bus); } else g2.connect(bus);
+      s2.start(t, Math.random()); s2.stop(t + 3.3); tone(62, .55, 'sine', .6 * k); tone(34, 1.5, 'sine', .42 * k, .03);
+      if (far < .3) for (let i = 0; i < 6; i++) tone(500 + Math.random() * 1500, .12 + Math.random() * .25, 'triangle', .02 * k, .5 + Math.random() * 1.6);   // bits coming down
+    },
+    // the nearest fire: level 0..1
+    fire(level, panV = 0) {
+      if (!ctx) return; const t = ctx.currentTime;
+      blaze.g.gain.setTargetAtTime(Math.min(.3, level * .3) * (.75 + .5 * Math.random()), t, .06); blaze.f.frequency.setTargetAtTime(520 + Math.random() * 500, t, .08);
+      if (blaze.pan) blaze.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, panV)), t, .15);
     },
     // police helicopter: level 0..1 by distance, pan -1..1
     rotor(level, panV = 0) {

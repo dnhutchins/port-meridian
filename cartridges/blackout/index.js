@@ -617,6 +617,7 @@ function createStory(engine, saved, onSave) {
     service: id => ({ state: serviceState(grid, id), why: NO_POWER[id] || '' }),
     commands, interact, use, doorText, noSkip, clockHeld, holdsWorld, tick, status,
     trafficStops: v => sceneHalts(v) || streetClosed(v), away: P => !!P.under,
+    spares: P => !!(P.under || talk.scene || fights.on),   // (v25.15) no blast in the middle of a scene or a fight
     // (v23.2) what the client's half sends
     action(P, m) {
       if (m.t === 'console') panels.answer(P.id, m.id, m.rot); else if (m.t === 'scene') talk.choose(P.id, m.i | 0); else if (m.t === 'combat') fights.act(P.id, m.a); else if (m.t === 'lift') lift(P); else return false;
