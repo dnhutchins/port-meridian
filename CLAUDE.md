@@ -77,9 +77,9 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **Who imports whom** (v23.3, lint and `cartridge.test.mjs`): the engine imports no kit and no cartridge; a kit no cartridge; a cartridge nothing of `apps/client`. A new thing the engine asks of a cartridge goes in `docs/MAKING-A-CARTRIDGE.md` (its test fails otherwise).
 - **Determinism:** nothing in `packages/engine`, or in the rules' half of a kit or cartridge, may depend on time, random numbers without the seed, or the order chunks are built in. The tests enforce this.
 
-## State at v25.17
+## State at v25.18
 
-- Generator 52. No protocol any more (v22.9).
+- Generator 53. No protocol any more (v22.9).
 - The deployed site may run an older version than `main`; it only changes when its images are rebuilt.
 - The story: chapter 1 (*Electricity*) and chapter 2 (*Data & Communications*) are done; chapter 3 (*Systems & Software*, lessons 3.1 v22.8, 3.2 v22.13, 3.3 v22.16) is done. Chapter 4 (*Hacking & Decking*, lessons 4.1 v22.18, 4.2 v22.19, 4.3 v22.20) is done. Chapter 5 (*Machines & Control*, `docs/CONTROL-DESIGN.md`, agreed) is done (lessons 5.1 v23.7, 5.2 v23.8, 5.3 v23.9); Chapter 6 (*Records & Proof*, `docs/RECORDS-DESIGN.md`, agreed), the last one, is done too (lessons 6.1 v24.10, 6.2 v24.11, 6.3 v24.12): **the story is finished**, and `kept-lit` is its open end. See `docs/NOTES-STORY.md`.
 - The build is repeatable: `node:22-slim` and `npm ci` from the committed client lockfile; nginx `1.30-alpine` (v22.11).
@@ -93,6 +93,6 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **People** (`docs/PEOPLE-DESIGN.md`, agreed 2026-12-26): v25.8 The Player (the owner likes the look), v25.9 Passers-by, v25.10 The Cast and v25.11 The Walk are built: **the design is finished** unless the owner wants the movement changed.
 - **View distance** (v25.12, `apps/client/src/reach.js`): every near distance is multiplied by `VIEW` (1 or 2). Write a new one as `N*VIEW`; check a drawing change at both (`PM_REACH=far` for `camera-shots.mjs` and `perf.mjs`).
 - **The horizon** (`docs/HORIZON-DESIGN.md`, agreed 2026-12-27, for FAR only): v25.13 Clear Air and v25.14 Full Streets (`wideStreets` in `sim.js`, `near-grid.js`) are built: **the design is finished.** The third release (detailed city to 1,320 m) isn't wanted: the owner can't see the 880 m line (2026-12-27).
-- **Cars roll over, burn and explode** (v25.15, `docs/CAR-PHYSICS-DESIGN.md`, agreed 2026-12-27): the body is `packages/engine/src/car-body.js`, the fires `fire.js`, what they look and sound like `apps/client/src/blaze.js`. The owner hasn't judged the feel yet.
+- **Cars roll over, burn and explode** (v25.15, `docs/CAR-PHYSICS-DESIGN.md`, agreed 2026-12-27): the body is `packages/engine/src/car-body.js`, the fires `fire.js`, what they look and sound like `apps/client/src/blaze.js`. The owner likes it (2026-12-27) but found kerbs too touchy: eased in v25.18 (`KERB` in `car-body.js`).
 - **Pauses** (v25.16): what makes them and what not to bring back is in `docs/NOTES-WORLD.md`, "Pauses".
-- **Next:** the owner (2026-12-27) likes long drives, the walk and Rollover, but finds cars a bit too ready to tip when sliding or turning over kerbs: ease that (the kerb rule in `stepBody`, `car-body.js`) in a release of its own.
+- **Next:** nothing is agreed after v25.18. The owner judges how cars feel at kerbs now.

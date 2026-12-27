@@ -88,8 +88,8 @@ A car you own isn't lost: it is back at the garage, at the price of a full repai
 
 - **A car has a body only while it needs one.** The design said the same model for yours at all times. With all four wheels flat, the old code moves it still: its handling is then not within 5% of what it was but exactly it, and a tick costs what it did. The body's tyres follow the same rule, so nothing is felt as one takes over from the other.
 - **Rolling, measured** (car to car, broadside): a compact struck by a compact goes over from about 70 km/h, by a truck from about 60; a van hardly ever by a car.
-- **On its own:** 14 cars driven hard along the roads by the police's driver, 63 minutes in all, rolled over 0 times. Driven at random at full speed, about one car in six within 25 seconds.
+- **On its own:** 14 cars driven hard along the roads by the police's driver, 63 minutes in all, rolled over 0 times. Driven at random at full speed, about one car in six within 25 seconds. (Measured again for v25.18, starting on streets with kerbs: 203 of 480 with the old kerbs, 64 with the new.)
 - **Straight off a stunt ramp** a car lands on its wheels; the air steadies it a little, as it does in life. With one side on the ramp about half go over.
 - **People aren't drawn in a tipped car:** the figures only stand and sit upright. They are there again once out of it.
-- **Kerbs** trip a car only from about 38 km/h sideways.
+- **Kerbs** tripped a car from about 38 km/h sideways, and rolled most at 70. **Since v25.18** (`KERB`) a wheel sliding into one loses a tenth of its sideways speed, with nothing to tip the car; tripping begins at 80 km/h and is whole at 130. Slowing and tipping are separate on purpose: as one push, even a mild kerb started a roll.
 - **Not done:** wheels that come off, bodywork that bends, aircraft that burn, fire engines, putting a fire out, damage to buildings and fences by the blast.

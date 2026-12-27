@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '#engine/world';
 import { stepVehicle, stepLoose, initVehicleZ, collidePair, vehicleFloorZ } from '#engine/physics';
-import { startBody, strike, SHAPE, G } from '#engine/car-body';
+import { startBody, strike, SHAPE, G, KERB } from '#engine/car-body';
 
 // v25.15: a car is a rigid body whenever its wheels aren't flat on the ground. The place: the first runway, level and wide.
 W.buildWorld('harbor-falcon-42', { render: false });
@@ -72,4 +72,22 @@ test('body: left leaning on the side of a ramp, a car can be driven off it', () 
 test('body: the same drive twice ends in the same place', () => {
   const run = () => { const v = car('sport', { vy: 260 }); strike(v, 0, 200, { x: v.x + 6, y: v.y - 9 }, 4.2, .24); drive(v, { f: 1, s: .7 }, 120); return [v.x, v.y, v.z, v.a, v.roll]; };
   assert.deepEqual(run(), run());
+});
+test('body: a kerb slows a sliding car, and tips it only in a hard, fast slide', () => {
+  W.ensureAround([{ x: 0, y: 0 }], 4000);
+  const spots = [];   // plain stretches of street, kerb and pavement on both sides and no wall behind
+  for (const q of W.roadPaths) if (q && ['local', 'avenue', 'boulevard'].includes(q.kind) && !q.raised) for (let i = 2; i < q.pts.length - 3; i += 3) {
+    const a = q.pts[i], b = q.pts[i + 1], L = Math.hypot(b.x - a.x, b.y - a.y), x = (a.x + b.x) / 2, y = (a.y + b.y) / 2, nx = -(b.y - a.y) / L, ny = (b.x - a.x) / L; if (L < 20 || Math.hypot(x, y) > 3000) continue;
+    let plain = true; for (const s of [1, -1]) for (const t of [-120, -60, 0, 60, 120]) { const at = d => W.surfaceOffset(x + ny * t + nx * s * d, y - nx * t + ny * s * d); if (at(q.half + 8) !== 4 || at(q.half - 8) > 2.95 || at(q.half - 8) < 2.2) plain = false; }
+    if (plain) spots.push({ x, y, a: Math.atan2(b.y - a.y, b.x - a.x), nx, ny, half: q.half });
+  }
+  assert.ok(spots.length >= 12, `${spots.length} places`); const some = spots.filter((_, i) => i % Math.floor(spots.length / 12) === 0).slice(0, 12);
+  const slide = (type, side) => { let over = 0, n = 0; for (const p of some) for (const s of [1, -1]) {
+    const st = p.half - W.TYPES[type].width / 2 - 14, v = car(type, { x: p.x + p.nx * s * st, y: p.y + p.ny * s * st, a: p.a, speed: 120, vx: Math.cos(p.a) * 120 + p.nx * s * side, vy: Math.sin(p.a) * 120 + p.ny * s * side });
+    let least = 1; drive(v, { f: 0, s: 0, hb: true }, 60, q => { if (q.rb) least = Math.min(least, q.rb.u[2]); }); n++; if (least < .3) over++;
+  } return over / n; };
+  for (const type of ['compact', 'sport', 'pickup', 'van']) {
+    const slow = slide(type, KERB.from - 20), hard = slide(type, KERB.full);
+    assert.ok(slow <= .05, `${type}: ${(slow * 100).toFixed(0)}% over at ${KERB.from - 20}`); assert.ok(hard >= .4, `${type}: ${(hard * 100).toFixed(0)}% over at ${KERB.full}`);
+  }
 });
