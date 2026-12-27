@@ -1,7 +1,7 @@
 // Writes the people's model files (binary glTF 2.0 with a skin) (v21.28; new figures v25.8, v25.9):
-//   node dev-tools/make-people.mjs            all of public/models/person-*.glb, player*.glb and people.json (a process a body)
+//   node dev-tools/make-people.mjs            all of public/models/person-*, player*, cast-* and officer-*.glb, and people.json (four at a time)
 //   node dev-tools/make-people.mjs person-a   that body's files alone
-// The figures are player.mjs (the player) and passersby.mjs (everyone else), on figure.mjs. docs/PEOPLE-DESIGN.md.
+// The figures are player.mjs (the player), passersby.mjs (the street) and cast.mjs (people with a figure of their own), on figure.mjs. docs/PEOPLE-DESIGN.md.
 //
 // Conventions the game reads (apps/client/src/gltf.js readPerson, game.js drawPersonModel):
 //   skin       one skin; its joints are named as people.js BONES. Vertices are in the rig's rest pose (people.js
@@ -9,7 +9,7 @@
 //   nodes      a person is drawn from several: "base" (hands), "head_1" or "head_2", a hair or "hood_up", "shoes", "legs"
 //              (trousers) or "legs_bare", and "top" with "sleeve_short" or "sleeve_long" · "dress" with one of those sleeves ·
 //              "hoodie" · "coat"; "skirt" under a top; "umbrella" in the rain. The player's file has "base", "legs", "top" and
-//              "hair_crop".
+//              "hair_crop". One of the cast's (cast.mjs) has only what they wear: all of it is drawn, with one of its heads.
 //   materials  "slot_<name>" (people.js SLOTS): the vertex colour is multiplied by the person's colour for that slot (skin,
 //              hair, top, bottom, legs, shoe, coat, accent); "slot_own" keeps the vertex colour (eyes, buttons, soles).
 //              A colour's alpha is 255 less the finish (player.mjs FINISH).
@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { BONES, BONE, SLOTS, FIGS, restJoints } from '../apps/client/src/people.js';
 import { playerParts } from './player.mjs';
 import { passerParts, PASSERS } from './passersby.mjs';
+import { CAST, FIGURES } from './cast.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), OUT = path.resolve(HERE, '../apps/client/public/models');
 export const MID_FROM = 8, FAR_FROM = 36;   // metres: where the middle and the far file take over
@@ -59,7 +60,7 @@ function umbrella(level) {
 }
 
 // ---- a file ---------------------------------------------------------------------------------------
-export const PERSON_FILES = [...PASSERS, 'player'], RIG = { 'person-a': 'woman', 'person-b': 'man', 'person-c': 'man', 'person-d': 'woman', player: 'hero' };
+export const PERSON_FILES = [...PASSERS, 'player'], CAST_FILES = FIGURES, ALL_FILES = [...PERSON_FILES, ...CAST_FILES], RIG = { ...Object.fromEntries(FIGURES.map(f => [f, CAST[f].base])), 'person-a': 'woman', 'person-b': 'man', 'person-c': 'man', 'person-d': 'woman', player: 'hero' };
 export const levelsOf = file => file === 'player' ? ['', '-far'] : ['', '-mid', '-far'];
 // level: '' close, '-mid', '-far'
 export function personParts(file, level = '') {
@@ -68,12 +69,12 @@ export function personParts(file, level = '') {
     if (!by.has(part)) by.set(part, new Part(part)); const P = by.get(part), p = P.prim(slot);
     for (let t = 0; t < T.length; t += 3) { P.tri(slot, ...['p', 'n', 'c', 'w'].map(k => [0, 1, 2].map(q => V[T[t + q]][k]))); for (let q = 0; q < 3; q++) p.fin.push(V[T[t + q]].f); }
   }
-  if (file !== 'player') by.set('umbrella', umbrella(level === '-far' ? 1 : 0));
+  if (PASSERS.includes(file)) by.set('umbrella', umbrella(level === '-far' ? 1 : 0));
   return [...by.values()];
 }
 // what the files were made from: the generator's sources and the rest skeletons. people.json keeps it, so that a test can tell
 // in a moment that they are out of date.
-export const madeFrom = () => { const h = createHash('sha256'); for (const f of ['figure.mjs', 'player.mjs', 'passersby.mjs', 'make-people.mjs', 'shell.mjs']) h.update(fs.readFileSync(path.join(HERE, f), 'utf8').replace(/\r/g, '')); h.update(JSON.stringify(Object.keys(FIGS).map(r => restJoints(r)))); return h.digest('hex').slice(0, 16); };
+export const madeFrom = () => { const h = createHash('sha256'); for (const f of ['figure.mjs', 'player.mjs', 'passersby.mjs', 'cast.mjs', 'make-people.mjs', 'shell.mjs']) h.update(fs.readFileSync(path.join(HERE, f), 'utf8').replace(/\r/g, '')); h.update(JSON.stringify(Object.keys(FIGS).map(r => restJoints(r)))); return h.digest('hex').slice(0, 16); };
 
 // ---- binary glTF with a skin ----
 const lin = c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
@@ -125,19 +126,23 @@ function glb(parts, name, rig) {
   const h1 = Buffer.alloc(8); h1.writeUInt32LE(js.length, 0); h1.writeUInt32LE(0x4e4f534a, 4); const h2 = Buffer.alloc(8); h2.writeUInt32LE(bin.length, 0); h2.writeUInt32LE(0x004e4942, 4);
   return Buffer.concat([head, h1, js, h2, bin]);
 }
+// every body into a folder, a process each, four at a time
+export async function makeAll(dir) {
+  const left = [...ALL_FILES], run = f => new Promise((done, bad) => spawn(process.execPath, [fileURLToPath(import.meta.url), f, dir], { stdio: 'inherit' }).on('exit', c => c ? bad(new Error(f + ' was not made')) : done()));
+  await Promise.all([0, 1, 2, 3].map(async () => { while (left.length) await run(left.shift()); }));
+}
 export function buildPerson(file, level = '') { return glb(personParts(file, level), file, RIG[file]); }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const one = process.argv[2];
   if (one) {
-    if (!PERSON_FILES.includes(one)) { console.error('no body ' + one); process.exit(2); }
+    if (!ALL_FILES.includes(one)) { console.error('no body ' + one); process.exit(2); }
     const dir = process.argv[3] || OUT; fs.mkdirSync(dir, { recursive: true });
     for (const level of levelsOf(one)) { const parts = personParts(one, level), data = glb(parts, one, RIG[one]); fs.writeFileSync(path.join(dir, one + level + '.glb'), data); console.log(`${(one + level + '.glb').padEnd(18)} ${(data.length / 1024).toFixed(0).padStart(4)} KB  ` + parts.map(p => `${p.name} ${p.triangles}`).join(', ')); }
   } else {
-    const codes = await Promise.all(PERSON_FILES.map(f => new Promise(done => spawn(process.execPath, [fileURLToPath(import.meta.url), f], { stdio: 'inherit' }).on('exit', done))));
-    if (codes.some(c => c)) process.exit(1);
-    const index = { version: 2, about: 'People\'s models. Generated by dev-tools/make-people.mjs; see CREDITS.md and docs/PEOPLE-DESIGN.md.', made: madeFrom(), people: {} };
-    for (const f of PERSON_FILES) index.people[f] = { file: f + '.glb', rig: RIG[f], ...(f === 'player' ? {} : { mid: { file: f + '-mid.glb', from: MID_FROM } }), far: { file: f + '-far.glb', from: FAR_FROM } };
+    await makeAll(OUT);
+    const index = { version: 3, about: 'People\'s models. Generated by dev-tools/make-people.mjs; see CREDITS.md and docs/PEOPLE-DESIGN.md.', made: madeFrom(), people: {}, cast: {} };
+    for (const f of ALL_FILES) index[CAST[f] ? 'cast' : 'people'][f] = { file: f + '.glb', rig: RIG[f], ...(f === 'player' ? {} : { mid: { file: f + '-mid.glb', from: MID_FROM } }), far: { file: f + '-far.glb', from: FAR_FROM } };
     fs.writeFileSync(path.join(OUT, 'people.json'), JSON.stringify(index, null, 2) + '\n');
   }
 }

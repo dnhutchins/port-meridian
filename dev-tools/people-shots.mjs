@@ -69,8 +69,12 @@ const sheets = {
   },
   // (v25.9) the story's named people, as cartridges/blackout/client.js dresses them
   async cast() {
-    const src = fs.readFileSync(new URL('../cartridges/blackout/client.js', import.meta.url), 'utf8'), L = [...src.matchAll(/^  (\w+): (\{ ri: [^}]*\})/gm)].map(m => new Function('return ' + m[2])());
-    for (const [n, k] of [['cast-1', 0], ['cast-2', 6]]) { await stage(L.slice(k, k + 6).map((l, i) => ({ phase: 1.57, speed: 0, panic: 0, down: 0, scale: 1, build: 1, shoe: '#24282b', a: (2.5 - i) * -.12, ...l })), { ahead: 4.2, gap: .9, h: 1.25, pitch: -.03 }); await shoot(n); }
+    const src = fs.readFileSync(new URL('../cartridges/blackout/client.js', import.meta.url), 'utf8'), L = [...src.matchAll(/^ {2}(\w+): (\{ ri: [^}]*\})/gm)].map(m => new Function('return ' + m[2])());
+    const O = [1, 2, 3, 4, 5].map(i => ({ ri: 40 + i, figure: i % 2 ? 'officer-a' : 'officer-b', face: 1 + (i >> 1) % 2, shirt: i > 3 ? '#1e2a3a' : '#1f2b44', pants: i > 3 ? '#171c24' : '#1a2233', skin: ['#c9946c', '#6b4430', '#e0b48e'][i % 3], hair: '#2a2018' }));
+    const go = async (n, l, o, a = -.12) => { await stage(l.map((q, i) => ({ phase: 1.57, speed: 0, panic: 0, down: 0, scale: 1, build: 1, shoe: '#24282b', a: (l.length / 2 - .5 - i) * a, ...q })), o); await shoot(n); await new Promise(r => setTimeout(r, 900)); await shoot(n); };   // (their files are fetched when first drawn)
+    const near = { ahead: 4.2, gap: .9, h: 1.25, pitch: -.03 };
+    await go('cast-1', L.slice(0, 6), near); await go('cast-2', L.slice(6), near); await go('cast-police', O, near);
+    await go('cast-back', L.slice(0, 6), near, 3.14); await go('cast-mid', L, { ahead: 12, gap: .95, h: 1.4, pitch: -.03 }); await go('cast-far', L, { ahead: 40, gap: 1.3, h: 1.6, pitch: -.02 });
   },
   async poses() {
     const L = [who(1, { speed: 11, phase: .9 }), who(2, { speed: 11, phase: 2.4, fit: { low: 'skirt' } }), who(3, { speed: 40, phase: 1.2 }), who(4, { panic: 2, phase: .5, fit: { up: 'coat' } }), who(5, { hero: true, player: true, speed: 110, phase: 1.1 }), who(6, { hero: true, sit: 1, shin: .25, reach: .8 }), who(7, { down: 1, dx: -6 })];

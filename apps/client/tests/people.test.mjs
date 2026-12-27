@@ -8,10 +8,7 @@ import { readPerson, PERSON_STRIDE } from '../src/gltf.js';
 import { BONES, BONE, SLOTS, FIGS, pedPose, heroPose, boneJoints, boneMatrices, restJoints, VS } from '../src/people.js';
 import os from 'node:os';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-import { fileURLToPath } from 'node:url';
-import { PERSON_FILES, RIG, MID_FROM, FAR_FROM, levelsOf, madeFrom } from '../../../dev-tools/make-people.mjs';
+import { PERSON_FILES, CAST_FILES, ALL_FILES, makeAll, RIG, MID_FROM, FAR_FROM, levelsOf, madeFrom } from '../../../dev-tools/make-people.mjs';
 import { surface, simplify, egg, limb, join } from '../../../dev-tools/figure.mjs';
 
 const dir = new URL('../public/models/', import.meta.url);
@@ -22,16 +19,16 @@ const NPC_PARTS = ['base', ...HEADS, ...HAIR, 'hood_up', 'top', 'sleeve_short', 
 const index = JSON.parse(fs.readFileSync(new URL('people.json', dir), 'utf8'));
 
 test('people.json lists every body with its levels, made from the generator as it is now', () => {
-  assert.deepEqual(Object.keys(index.people).sort(), [...PERSON_FILES].sort());
-  for (const f of PERSON_FILES) assert.deepEqual(index.people[f], { file: f + '.glb', rig: RIG[f], ...(f === 'player' ? {} : { mid: { file: f + '-mid.glb', from: MID_FROM } }), far: { file: f + '-far.glb', from: FAR_FROM } });
+  assert.deepEqual(Object.keys(index.people).sort(), [...PERSON_FILES].sort()); assert.deepEqual(Object.keys(index.cast).sort(), [...CAST_FILES].sort());
+  for (const f of ALL_FILES) assert.deepEqual((index.people[f] || index.cast[f]), { file: f + '.glb', rig: RIG[f], ...(f === 'player' ? {} : { mid: { file: f + '-mid.glb', from: MID_FROM } }), far: { file: f + '-far.glb', from: FAR_FROM } });
   assert.equal(index.made, madeFrom(), 'the files are out of date: run node dev-tools/make-people.mjs');
 });
 
 test('the people files are what the generator writes', { skip: process.env.PM_QUICK && 'long' }, async () => {
-  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'people-')), tool = fileURLToPath(new URL('../../../dev-tools/make-people.mjs', import.meta.url));
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'people-'));
   try {
-    await Promise.all(PERSON_FILES.map(f => promisify(execFile)(process.execPath, [tool, f, out])));   // (a process a body)
-    for (const f of PERSON_FILES) for (const l of levelsOf(f)) assert.ok(fs.readFileSync(new URL(f + l + '.glb', dir)).equals(fs.readFileSync(path.join(out, f + l + '.glb'))), `${f}${l}.glb is out of date: run node dev-tools/make-people.mjs`);
+    await makeAll(out);
+    for (const f of ALL_FILES) for (const l of levelsOf(f)) assert.ok(fs.readFileSync(new URL(f + l + '.glb', dir)).equals(fs.readFileSync(path.join(out, f + l + '.glb'))), `${f}${l}.glb is out of date: run node dev-tools/make-people.mjs`);
   } finally { fs.rmSync(out, { recursive: true, force: true }); }
 });
 
@@ -112,8 +109,8 @@ test('the skinned program: the bones are placed before the projection, and the s
 });
 
 test('(v25.8) the hips go with the legs: nothing under the hip joints hangs on the pelvis alone', () => {
-  for (const f of PERSON_FILES) for (const far of levelsOf(f)) for (const part of f === 'player' ? ['legs'] : ['legs', 'legs_bare']) {
-    const m = read(f + far + '.glb'), fv = new Float32Array(m.verts), u8 = new Uint8Array(m.verts), hip = restJoints(RIG[f])[BONE.thigh_l][0].z, q = m.parts[part];
+  for (const f of ALL_FILES) for (const far of levelsOf(f)) for (const part of ['legs', 'legs_bare']) {
+    const m = read(f + far + '.glb'); if (!m.parts[part]) continue; const fv = new Float32Array(m.verts), u8 = new Uint8Array(m.verts), hip = restJoints(RIG[f])[BONE.thigh_l][0].z, q = m.parts[part];
     let low = 0;
     for (let t = q.first; t < q.first + q.count; t++) {
       const v = m.idx[t], o = v * PERSON_STRIDE, z = fv[o / 4 + 2]; if (z > hip - 1) continue;
@@ -129,6 +126,18 @@ test('(v25.8) the player: within the triangle limits, every surface has a finish
   assert.ok(n > 10000 && n <= 15500, 'close: ' + n); assert.ok(far <= 950, 'far: ' + far);
   const u8 = new Uint8Array(read('player.glb').verts), seen = new Set(); for (let o = 19; o < u8.length; o += PERSON_STRIDE) seen.add(255 - u8[o]);
   assert.deepEqual([...seen].sort(), [1, 2, 3, 4, 5, 6, 7, 8]);
+});
+
+test('(v25.10) the cast: whole, within its triangles, nothing hanging on the pelvis alone, and named by the cartridges', () => {
+  for (const f of CAST_FILES) for (const [l, most] of [['', 14500], ['-mid', 4700], ['-far', 1100]]) {
+    const m = read(f + l + '.glb'), t = n => m.parts[n].count / 3, names = Object.keys(m.parts), heads = names.filter(n => HEADS.includes(n));
+    assert.equal(m.notes.length, 0, m.notes.join('; '));
+    assert.equal(heads.length, f.startsWith('officer') ? 2 : 1, f); for (const n of ['base', 'hair', 'shoes']) assert.ok(names.includes(n), `${f}${l}: ${n}`); assert.ok(names.includes('legs') || names.includes('legs_bare'));
+    const worn = names.filter(n => !heads.includes(n)).reduce((s, n) => s + t(n), 0) + Math.max(...heads.map(t)); assert.ok(worn <= most, `${f}${l}: ${worn}`);
+    const u8 = new Uint8Array(m.verts), n = m.verts.byteLength / PERSON_STRIDE; for (let k = 0; k < n; k++) { const o = k * PERSON_STRIDE; assert.equal(u8[o + 24] + u8[o + 25] + u8[o + 26] + u8[o + 27], 255, `${f}${l}: vertex ${k}'s weights`); }
+  }
+  const src = ['blackout/client.js', 'blackout/fight-sites.js', 'cops-n-robbers/index.js'].map(q => fs.readFileSync(new URL('../../../cartridges/' + q, import.meta.url), 'utf8')).join('\n'), named = new Set([...src.matchAll(/figure: '([\w-]+)'/g)].map(q => q[1]));
+  assert.ok(named.delete('officer')); assert.deepEqual([...named].sort(), CAST_FILES.filter(f => f.startsWith('cast-')).sort());
 });
 
 test('(v25.9) passers-by: any outfit stays within its level\'s triangles', () => {

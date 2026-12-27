@@ -103,8 +103,8 @@ function drawChair(q, g) {
   worldBox(q, q.a, 5, 5, g + 5, g + 5.8, '#7a5636'); worldBox(at(q, q.a, -2.3), q.a, .7, 5, g + 5.8, g + 12, '#7a5636');
   for (const u of [-2, 2]) for (const v of [-2, 2]) worldBox(at(q, q.a, u, v), q.a, .8, .8, g, g + 5, '#5b3f28');
 }
-const HAROLD = { who: 'harold-porch', ri: 9171, body: 'person-c', face: 1, shirt: '#ff7a1a', pants: '#232a36', skin: '#c9946c', hair: '#b8bcc6', phase: 0, speed: 0, panic: 0, down: 0 };
-const OHM = { who: 'ohm-chair', ri: 9310, body: 'person-c', face: 2, shirt: '#3d5fa8', pants: '#3a3226', skin: '#d6a47e', hair: '#5a4632', phase: 0, speed: 0, panic: 0, down: 0 }, GILBERT = { who: 'gilbert-yard', ri: 9907, shirt: '#8f7a52', pants: '#2f3136', skin: '#b98662', hair: '#f0ece4', phase: 0, speed: 0, panic: 0, down: 0 };
+const HAROLD = { who: 'harold-porch', ri: 9171, figure: 'cast-harold', body: 'person-c', face: 1, shirt: '#ff7a1a', pants: '#232a36', skin: '#c9946c', hair: '#b8bcc6', phase: 0, speed: 0, panic: 0, down: 0 };
+const OHM = { who: 'ohm-chair', ri: 9310, figure: 'cast-ohm', body: 'person-c', face: 1, shirt: '#3d5fa8', pants: '#3a3226', skin: '#d6a47e', hair: '#5a4632', phase: 0, speed: 0, panic: 0, down: 0 }, GILBERT = { who: 'gilbert-yard', ri: 9907, figure: 'cast-gilbert', body: 'person-b', face: 1, shirt: '#8f7a52', pants: '#2f3136', skin: '#b98662', hair: '#f0ece4', phase: 0, speed: 0, panic: 0, down: 0 };
 function drawCabinYard(c, night) {
   const C = game.status.campaign; if (!C || C.chapter !== 6) return;
   const A = Pl.cabinSite(), near = q => Math.abs(q.x - c.x) < 2200 && Math.abs(q.y - c.y) < 2200 && inFrustum(q.x, q.y, 300);
@@ -146,8 +146,8 @@ function drawLessonSites(c, night) {
 // (status.combat) and this draws it: the raised camera, the grid, the fighters, the bolts, the HUD and the controls.
 // ===========================================================================
 const GUARD_LOOK = [
-  { ri: 9411, shirt: '#1e2a3a', pants: '#171c24', skin: '#c9946c', hair: '#1c1612' },
-  { ri: 9433, shirt: '#1e2a3a', pants: '#171c24', skin: '#6b4430', hair: '#2a2018' }
+  { ri: 9411, figure: 'officer', shirt: '#1e2a3a', pants: '#171c24', skin: '#c9946c', hair: '#1c1612' },
+  { ri: 9433, figure: 'officer', shirt: '#1e2a3a', pants: '#171c24', skin: '#6b4430', hair: '#2a2018' }
 ];
 function drawDrone(x, y, z, a, down, own) {
   const t = nowS(), q = { x, y }, tilt = down ? .5 : 0;

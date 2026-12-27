@@ -3,11 +3,13 @@
 //   person-a a younger woman · person-b a younger man · person-c an older, heavier man · person-d an older, heavier woman
 // A garment is the body moved out, cut and folded. A shirt is one form taken in two pieces, the trunk ('top') and its
 // sleeves ('sleeve_long', or 'sleeve_short' with the bare arm), because a person's sleeves may be skin or cloth.
+// The cast's own figures (cast.mjs) are made here too, from the same forms and `wardrobe`.
 // passerParts(file, level): level 0 close, 1 middle, 2 far; the lesser levels are the close one thinned further.
 import { BONE, restJoints } from '../apps/client/src/people.js';
 import { clamp, ss, mix, join, cut, both, limb, egg, oval, noise, surface, trim, simplify, gradient, open } from './figure.mjs';
 import { curve } from './shell.mjs';
 import { FINISH } from './player.mjs';
+import { CAST } from './cast.mjs';
 
 const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k], sub = (a, b) => add(a, b, -1);
 const len = v => Math.hypot(...v), norm = v => { const l = len(v) || 1; return v.map(q => q / l); }, cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -37,10 +39,13 @@ const FACES = {
   'person-d': [{ jw: .46, ch: .17, cz: -.93, nw: 1.05, nl: 1, lp: .95, ey: 1, br: .6, ck: 1, old: .8 }, { jw: .48, ch: .16, cz: -.91, nw: 1.2, nl: .92, lp: 1.15, ey: .98, br: .6, ck: 1.1, old: .6, specs: true }],
 };
 export const PASSERS = Object.keys(BODIES);
+// a cast figure's body: between the lighter and the heavier one
+const between = (A, C, t) => { const o = { ...A }; for (const k of ['w', 'f', 'b', 'arm', 'leg', 'seat']) o[k] = A[k].map((v, i) => mix(v, C[k][i], t)); o.neck = mix(A.neck, C.neck, t); o.bust = mix(A.bust, C.bust, t); return o; };
 const COL = { white: hex('#e9e5df'), iris: hex('#54402e'), pupil: hex('#0c0a09'), lace: hex('#e8e4da'), sole: hex('#3a3531'), rubber: hex('#a9a398'), button: hex('#2a2a2c'), frame: hex('#1d1b1c') };
 
 function make(file) {
-  const B = BODIES[file], fem = B.rig === 'woman', sd0 = { 'person-a': 200, 'person-b': 300, 'person-c': 400, 'person-d': 500 }[file];
+  const who = CAST[file], pair = who && (who.base === 'woman' ? ['person-a', 'person-d'] : ['person-b', 'person-c']);
+  const B = who ? between(BODIES[pair[0]], BODIES[pair[1]], who.stout) : BODIES[file], fem = B.rig === 'woman', sd0 = who ? who.seed : { 'person-a': 200, 'person-b': 300, 'person-c': 400, 'person-d': 500 }[file], back = who ? who.line || 0 : file === 'person-c' ? 1 : 0;
   const J = restJoints(B.rig), at = (n, e = 0) => { const q = J[BONE[n]][e]; return [q.x, q.y, q.z]; };
   const SH = at('upperarm_r'), EL = at('forearm_r'), WR = at('hand_r'), HIP = at('thigh_r'), KN = at('shin_r'), AN = at('foot_r'), HD = at('head');
   const UA = norm(sub(EL, SH)), FA = norm(sub(WR, EL)), LU = len(sub(EL, SH)), LF = len(sub(WR, EL)), HD0 = norm(sub(at('hand_r', 1), WR));
@@ -69,7 +74,7 @@ function make(file) {
     let s = arm(x, Y, z, short ? .12 + .05 * ss(.3, 1.2, uaOf(x, y, z)) : .09) - (short ? 0 : sleeveFold(x, y, z, .8, sd));
     s = both(s, short ? uaOf(x, y, z) - LU * .56 : faOf(x, y, z) - (LF - .06), .05);
     let d = join(t, s, .62); if (Y < 2.2) d = both(d, 8.78 + .1 * ss(1.0, 1.7, Y) - z, .06);
-    d = neckCut(d, x, y, z, .09); return z > 12.7 ? join(d, collarRing(x, y, z, B.neck + .15, NK - .02, .42, .06), .04) : d;
+    return z > 12.6 ? neckCut(join(d, collarRing(x, y, z, B.neck + .16, NK - .02, .42, .065), .04), x, y, z, .13) : d;
   }
   const bareArm = (x, y, z) => arm(x, Math.abs(y), z, 0);
   function hoodie(x, y, z) {
@@ -77,9 +82,8 @@ function make(file) {
     let t = torso(x, y, z, mix(.24, .15, bell(z, 8.85, .35))) - drape(x, y, z, .06, sd) - .06 * bell(z, 9.5, .4) * ridge(Math.atan2(y, x) * 3.4, z * .5, 1.1, sd0 + 5);
     let s = arm(x, Y, z, .19 - .08 * ss(LF - .5, LF - .3, faOf(x, y, z))) - sleeveFold(x, y, z, 1, sd); s = both(s, faOf(x, y, z) - (LF - .02), .05);
     let d = join(t, s, .7); if (Y < 2.3) d = both(d, 8.62 - z, .06);
-    d = neckCut(d, x, y, z, .16);
     if (x > .5 && z < 11) d -= .045 * ss(.03, -.03, Math.max(Y - .95 + .35 * ss(9.9, 10.7, z), Math.abs(z - 10.05) - .68));   // the pocket
-    return z > 12.6 ? join(d, hoodDown(x, y, z), .12) : d;
+    return z > 12.6 ? neckCut(join(d, hoodDown(x, y, z), .12), x, y, z, .18) : d;
   }
   const hoodDown = (x, y, z) => { const a = Math.atan2(y, x + .1), bk = ss(.5, 2.6, Math.abs(a)), r = Math.hypot(x + .1, y) - (B.neck + .3 + .12 * bk), h = z - (NK - .3 + .28 * bk); return (Math.hypot(r / (.16 + .16 * bk), h / (.2 + .16 * bk)) - 1) * (.16 + .16 * bk) - .03 * ridge(a * 2.4, h, 1.4, sd0 + 7); };
   const strings = (() => { const f = limb([1.0, .26, NK - .55], [Math.max(1.32, Tf(12.1) + .3 + B.bust * .45), .3, 12.0], .032, .03); return (x, y, z) => f(x, Math.abs(y), z); })();
@@ -96,14 +100,14 @@ function make(file) {
   }
   function lapels(x, y, z) {   // lying on the coat
     const Y = Math.abs(y), c = coat(x, y, z); if (z < 11 || c > .4) return Math.max(c, .1);
-    const v = x > 0 ? both(Math.abs(Y - .12 - (z - 12.0) * .42) - (.12 + .16 * ss(12.0, 13.2, z)), 12.02 - z, .04) : 9, r = Math.hypot(x + .02, y), n = both(Math.abs(r - (B.neck + .36)) - .22, Math.abs(z - NK - .06 + .4 * ss(-.3, .9, x)) - .25, .08);
+    const v = x > 0 ? both(Math.abs(Y - .12 - (z - 12.0) * .42) - (.12 + .16 * ss(12.0, 13.2, z)), 12.02 - z, .04) : 9, r = Math.hypot(x + .02, y), n = both(Math.abs(r - (B.neck + .42)) - .36, Math.abs(z - NK + .04 + .3 * ss(-.3, .9, x)) - .28, .08);
     return Math.min(both(c - .075, v, .04), cut(both(c - .16, n, .05), x > .3 ? Y - .16 : 9, .04));
   }
   const buttons = (() => { const L = [0, 1, 2, 3].map(i => 11.7 - i * .95); return (x, y, z) => { let d = 9; for (const h of L) d = Math.min(d, Math.max(Math.hypot(y + .06, z - h) - .085, Math.abs(coat(x, y, z)) - .04)); return x > 0 ? d : 9; }; })();
   // skirts: from the waist, over the hips, hanging in soft folds
   const SKH = KN[2] + .62, DRH = KN[2] - .9, skirtAt = (x, y, z, hem, fl) => { const q = clamp(z, hem, 9.9), k = ss(8.4, hem, q), g = q > 8.4 ? .14 : .16; const d = oval(x - .02, y, mix(Math.max(Tw(Math.max(q, 8.4)), .3) + g, Tw(8.4) + fl, k), mix(Tf(Math.max(q, 8.4)) + g, Tf(8.4) + fl * .8, k), mix(Tb(Math.max(q, 8.4)) + g + .1 * bell(q, 8.4, .5), Tb(8.4) + fl * .7, k)) * .95; return d - fl * .075 * k * Math.sin(Math.atan2(y, x) * 9 + sd0); };
   const skirt = (x, y, z) => both(both(skirtAt(x, y, z, SKH, .34), SKH - z, .05), z - 9.7, .05);
-  function dress(x, y, z) { let d = torso(x, y, Math.max(z, 8.9), .13) - drape(x, y, z, .03, side(y)); if (z < 11) d = join(d + Math.max(0, 8.9 - z), skirtAt(x, y, Math.min(z, 8.9), DRH, .72) + Math.max(0, z - 8.9) * .7, .4); const s = both(arm(x, Math.abs(y), z, .12 + .05 * ss(.3, 1.2, uaOf(x, y, z))), uaOf(x, y, z) - seam - .2, .04); d = join(d, s, .62); d = both(d, DRH - z, .05); d = neckCut(d, x, y, z, .12); return z > 12.7 ? join(d, collarRing(x, y, z, B.neck + .18, NK - .02, .44, .045), .04) : d; }
+  function dress(x, y, z) { let d = torso(x, y, Math.max(z, 8.9), .13) - drape(x, y, z, .03, side(y)); if (z < 11) d = join(d + Math.max(0, 8.9 - z), skirtAt(x, y, Math.min(z, 8.9), DRH, .72) + Math.max(0, z - 8.9) * .7, .4); const s = both(arm(x, Math.abs(y), z, .12 + .05 * ss(.3, 1.2, uaOf(x, y, z))), uaOf(x, y, z) - seam - .2, .04); d = join(d, s, .62); d = both(d, DRH - z, .05); return z > 12.6 ? neckCut(join(d, collarRing(x, y, z, B.neck + .18, NK - .02, .44, .055), .04), x, y, z, .15) : d; }
   // trousers
   const cuffL = limb(add(KN, [.04, 0, 0]), add(AN, [-.03, 0, .1]), l1 + .05, l3 + (fem ? .1 : .15)), calfT = egg(add(KN, [-.13, .02, -1.0]), [l2 * .98, l2 + .04, 1.1]);
   function trousers(x, y, z) {
@@ -159,10 +163,11 @@ function make(file) {
     const browH = (x, y, z) => { const Y = Math.abs(y), t = (Y - .12) / .36, zc = (fem ? .225 : .2) + .07 * Math.sin(clamp(t, 0, 1) * 2.4), w = (.018 + .02 * F.br) * ss(-.1, .15, t) * (1 - .65 * ss(.4, 1.05, t)) + .001; return both(f(x, y, z) - .012, Math.max(Math.abs(z - zc) - w, Y - .49, .1 - Y, .3 - x), .01); };
     const beard = F.beard ? (x, y, z) => { const Y = Math.abs(y), full = F.beard > 1, side0 = z + (full ? .1 : .42) + .5 * ss(.35, .75, x) - .12 * ss(.2, .5, x), m = Math.hypot(Y * .62, z + .65) - .15 - .01 * noise(Y * 20, z * 20, 1), low1 = (full ? -1.3 : -1.16) - .25 * ss(.5, .0, x) * -1 - z, tash = z + .475 + Y * .1; const in0 = Math.max(Math.min(side0, 9), low1, -m, x > .6 ? tash : -9, -.02 - x + (full ? 0 : .3)); return f(x, y, z) - (full ? .06 : .03) * ss(.0, -.16, in0) + ss(-.05, .08, in0) * .06 - .02 * ridge(Y * 3 + x, z * .7, 5, 9) * ss(0, -.1, in0); } : null;
     const specs = F.specs ? (x, y, z) => { const Y = Math.abs(y), q = Math.hypot(Y - .31, (z - .01) * 1.15) - .2, rim = Math.hypot(q, x - spX + Y * Y * .12) - .016, br = limb([spX, 0, .06], [spX, .12, .05], .015, .015)(x, Y, z), tm = limb([spX - .03, .5, .06], [-.02, .8, .08], .016, .016)(x, Y, z); return Math.min(rim, br, tm); } : null;
-    return { f, col, browH, beard, specs };
+    const tash = F.tash ? (() => { const l = limb([.95, .02, -.53], [.8, .3, -.63], .085, .04); return (x, y, z) => l(x, Math.abs(y), z) - .015 * ridge(Math.abs(y) * 4 + z, x, 4, 9); })() : null;
+    return { f, col, browH, beard, specs, tash };
   }
   // hair: how thick it stands over the skull; under 0 outside the hairline
-  const mLine = curve([[0, file === 'person-c' ? .86 : .7], [.35, file === 'person-c' ? .84 : .68], [.6, file === 'person-c' ? .7 : .6], [.85, .55], [1.02, .3], [1.12, .02], [1.28, -.16], [1.42, -.1], [1.5, .12], [1.75, .2], [1.98, .06], [2.15, -.3], [2.5, -.62], [3.2, -.7]]), fLine = curve([[0, .72], [.35, .7], [.6, .6], [.85, .5], [1.02, .28], [1.2, .08], [1.45, .1], [1.6, .18], [1.85, .12], [2.1, -.3], [2.5, -.6], [3.2, -.66]]);
+  const mLine = curve([[0, mix(.7, .86, back)], [.35, mix(.68, .84, back)], [.6, mix(.6, .7, back)], [.85, .55], [1.02, .3], [1.12, .02], [1.28, -.16], [1.42, -.1], [1.5, .12], [1.75, .2], [1.98, .06], [2.15, -.3], [2.5, -.62], [3.2, -.7]]), fLine = curve([[0, .72], [.35, .7], [.6, .6], [.85, .5], [1.02, .28], [1.2, .08], [1.45, .1], [1.6, .18], [1.85, .12], [2.1, -.3], [2.5, -.6], [3.2, -.66]]);
   const lineAt = (x, y, z) => { const a = Math.atan2(Math.abs(y), x + .1), l = (fem ? fLine : mLine)(a); return z - l - .04 * noise(a * 9 + 3 + (y < 0 ? 7 : 0), z * 3, sd0) - .02 * noise(a * 24, z * 7, sd0 + 5); };
   const capOf = (l0, l1, wav, st) => (x, y, z) => { if (z < -1.1) return .5; const h = lineAt(x, y, z), top = ss(.3, .85, z), t = h < 0 ? Math.max(h * .6, -.05) : mix(l0, l1, top) * ss(0, .2, h) + .004, s = y + .2, lk = ridge(s * 1.6 + x * .1, x * .8, 2.6, sd0 + st) * .6 + ridge(s * 1.4 + 4, x * .7 + z * .6, 5.2, sd0 + st + 9) * .4; return plain(x, y, z) - t - (t > .01 ? wav * lk * ss(.01, .06, t) : 0); };
   const hCrop = capOf(.028, .05, .012, 1), hShort = capOf(.09, .19, .06, 2), hBase = capOf(.09, .13, .035, 3);
@@ -171,6 +176,38 @@ function make(file) {
   const inLine = (x, y, z) => lineAt(HX(x), y / HS, HZ(z)) > -.03;
   // the hood up: round the head and down to the shoulders, open at the face
   const hoodUp = (x, y, z) => { const e = egg([-.12, 0, .22], [1.2, .99, 1.12])(x, y, z), n = limb([-.2, 0, -.6], [-.1, 0, -2.0], .86, 1.22)(x, y, z), o = join(e, n, .4) - .03 * ridge(z * 1.2 + x, y, 1.3, sd0 + 19); let d = Math.max(o, -(o + .1)); d = cut(d, Math.max(egg([1.0, 0, -.12], [.95, .69, .98])(x, y, z), -x + .2), .06); return both(d, -2.2 - z, .06); };
+
+  // ---- the cast's hair and headgear ----
+  const ringLine = (x, y, z) => Math.min(lineAt(x, y, z), .5 - .3 * ss(.1, .8, x) + .1 * Math.abs(y) - z);   // round the back and sides, the top bare
+  const hRing = (x, y, z) => { if (z < -1.1) return .5; const h = ringLine(x, y, z), t = h < 0 ? Math.max(h * .6, -.05) : .085 * ss(0, .42, h) + .004; return plain(x, y, z) - t - (t > .01 ? .03 * ridge(y * 1.6 + x * .1, x * .8, 2.6, sd0 + 3) * ss(.01, .06, t) : 0); };
+  const bunE = egg([-1.13, 0, .52], [.36, .38, .34]), hBun = (x, y, z) => join(hBase(x, y, z), bunE(x, y, z) - .04 * ridge(Math.atan2(y, z - .52) * 2 + x * 3, x, 2, sd0 + 4), .07);
+  const plait = Array.from({ length: 8 }, (_, i) => egg([-1.12 - .1 * Math.sin(i * .45) - (i ? .06 : 0), (i % 2 ? .05 : -.05), -.02 - i * .24], [.19 - i * .012, .21 - i * .013, .19])), hBraid = (x, y, z) => { let d = 9; for (const e of plait) d = join(d, e(x, y, z), .03); return join(hBase(x, y, z), d - .015 * ridge(y * 4, z * 2, 3, sd0), .06); };
+  const cords = Array.from({ length: 11 }, (_, i) => { const u = i / 10 * 2 - 1, j = i % 2; return limb([-.72 - .22 * (1 - u * u), u * .62, .35 - .3 * Math.abs(u)], [-.72 - .42 * (1 - u * u) - .06 * j, u * .8, -1.55 - .2 * j], .12, .085); }), hLocs = (x, y, z) => { let d = 9; for (const c of cords) d = Math.min(d, c(x, y, z)); return join(hBase(x, y, z), d - .015 * Math.sin(z * 14), .05); };
+  const roundHead = (x, y, rx, ry) => (Math.hypot((x + .1) / rx, y / ry) - 1) * Math.min(rx, ry);
+  const visor = (x, y, z, w, l, zc) => both(both((Math.hypot((x - .5) / l, y / w) - 1) * w, Math.abs(z - zc + .32 * (x - .9) + .16 * y * y) - .028, .02), .72 - x, .02);
+  const peaked = (x, y, z) => { const c = z + .07 * x; return join(both(roundHead(x, y, 1.15, .95), Math.abs(c - .66) - .2, .03), both(egg([-.02, 0, .93], [1.36, 1.17, .3])(x, y, c), .82 - c, .05), .05); };
+  const flatCap = (x, y, z) => both(join(egg([-.02, 0, .62], [1.24, 1.02, .6])(x, y, z + .12 * x), egg([.45, 0, .62], [.8, .78, .34])(x, y, z + .12 * x), .15), .44 - z - .06 * x, .04);
+  const goggle = (x, y, z) => { const Y = Math.abs(y), h = Math.hypot(Y - .29, z - .64), l = cut(both(h - .235, Math.abs(x - .86) - .16, .04), Math.max(h - .17, .95 - x), .015); return join(Math.min(l, both(both(plain(x, y, z) - .21, Math.abs(z - .62) - .075, .02), x - .75, .02)), limb([.95, 0, .64], [.95, .12, .64], .05, .05)(x, Y, z), .03); };
+  const cans = (x, y, z) => { const Y = Math.abs(y), c = egg([-.04, .87, -.08], [.23, .13, .27])(x, Y, z), b = both(plain(x, y, z) - .23, Math.max(Math.abs(x + .04) - .075, .05 - z), .02); return Math.min(join(c, b, .05), y > 0 ? limb([.05, .92, -.2], [.86, .52, -.66], .022, .022)(x, y, z) : 9, egg([.88, .5, -.67], [.07, .06, .055])(x, y, z)); };
+
+  // ---- the cast's clothes: one form with options ----
+  // g how far off the body, short sleeves, sleeves false for none, open the foot of a V at the neck (or `front`: open to the hem),
+  // stand a collar's height, and pockets, zip, rib
+  const upper = o => (x, y, z) => {
+    const Y = Math.abs(y), sd = side(y) + 3, g = o.g; let d = torso(x, y, z, g - (o.rib ? .07 * bell(z, 8.8, .25) : 0)) - drape(x, y, z, .055, sd) - (o.rib ? .06 * bell(z, 9.4, .4) * ridge(Math.atan2(y, x) * 3.4, z * .5, 1.1, sd0 + 5) : 0);
+    if (o.sleeves === false) d = both(d, Y - mix(9, SH[1] - .22, ss(11.0, 11.6, z)), .06);
+    else { let s = arm(x, Y, z, (o.short ? g + .05 * ss(.3, 1.2, uaOf(x, y, z)) : g - .04) - (o.rib ? .06 * ss(LF - .5, LF - .3, faOf(x, y, z)) : 0)) - (o.short ? 0 : sleeveFold(x, y, z, .9, sd)); s = both(s, o.short ? uaOf(x, y, z) - LU * .62 : faOf(x, y, z) - (LF - .02), .05); d = join(d, s, .66); }
+    if (Y < 2.3) d = both(d, o.hem - z, .06);
+    if (z > 12.5) { const r = B.neck + g + .06, top = collarRing(x, y, z, r + .03, NK + .04, .34, .1), fold = both(Math.abs(Math.hypot((x - .03) / 1.02, y) - r - .1) - .07, Math.abs(z - NK + .1 + .42 * ss(-.2, .8, x)) - .16, .05); d = o.collar === false ? d : join(d, cut(Math.min(top, fold), x > .2 ? Y - .1 : 9, .04), .04); d = neckCut(d, x, y, z, g + .02); }
+    if (x > 0) {
+      if (o.front) d = cut(d, Y - .16 - .34 * ss(9.6, 13, z) - .1 * ss(9.4, 8.6, z), .05); else if (o.open) d = cut(d, Y - (z - o.open) * .36, .05);
+      if (o.zip || o.buttons) d += .035 * bell(y, .1, .03);
+      if (o.pockets) { const q = Math.max(Math.abs(Y - .8) - .36, Math.abs(z - 11.75) - .36); d -= .05 * ss(.03, -.03, q); d += .035 * bell(z, 11.93, .03) * ss(.02, -.02, q); }
+    }
+    return d;
+  };
+  const outside = f => (x, y, z) => f(x, y, z) > -.05, offBody = (x, y, z) => torso(x, y, z, .06) > 0 || Math.abs(y) > SH[1] - .3 || z > 12.9;
+  const strip = (f, by, mask) => (x, y, z) => both(f(x, y, z) - by, mask(x, y, z), .02);
 
   // ---- which bones move a place ----
   const wLeg = p => { const k = K(p[1]); return blend(blend(W1('foot_' + k), W1('shin_' + k), ss(.72, 1.15, p[2])), W1('thigh_' + k), ss(KN[2] - .62, KN[2] + .62, p[2] + .25 * (p[0] < 0 ? -p[0] : 0))); };
@@ -189,11 +226,12 @@ function make(file) {
   const capped = (lo, k = .3) => (p, n) => n[2] < -.6 && p[2] < lo ? k : 1, isCuff = p => faOf(...p) > LF - .42 && Math.abs(p[1]) > 2.4, X = fem ? 1.9 : 2, wide = Math.max(X, Tw(9.3) + .5);
   const P = [], put = (part, slot, fin, f, box, h, col, wt, want, o = {}) => P.push({ part, slot, fin, f, box, h, col, wt, want, ...o });
   const c0 = hp(.6, 0, 0); put('base', 'skin', 'skin', hand, [[c0[0] - 1, -(c0[1] + 1.1), c0[2] - 1.3], [c0[0] + 1, c0[1] + 1.1, c0[2] + 1.3]], .036, p => tint(ONE, [.98, .8, .75], .4 * ss(1.0 * hs, 1.45 * hs, along([p[0], Math.abs(p[1]), p[2]], WR, HD0))), wHand, [900, 260, 40], { keep: (x, y, z) => along([x, Math.abs(y), z], WR, HD0) > -.42 });
-  FACES[file].forEach((F, i) => {
+  (who ? who.faces : FACES[file]).forEach((F, i) => {
     const q = face(F), n = 'head_' + (i + 1); put(n, 'own', 'eye', null, null, 0, null, null, null, { eyes: true });
     put(n, 'skin', 'skin', inHead(q.f), bx(-1.15, 1.0, 12.5, 1.5, 16.9), .029, q.col, wHead, [2500, 760, 130], { care: (x, y, z) => { const a = HX(x), c = HZ(z), Y = Math.abs(y); return a > .4 && c > -.9 && c < .35 && Y < .55 ? 9 : c > -1.2 && a > 0 ? 3 : 1; }, keep: (x, y, z) => HZ(z) > -2.1 });
     put(n, 'hair', 'hair', inHead(q.browH), bx(.4, .6, 15.2, 1.3, 16.2), .018, () => mul(ONE, .85), wHead, [130, 40, 0], { keep: (x, y, z) => q.f(HX(x), y / HS, HZ(z)) > .004 });
     if (q.beard) put(n, 'hair', 'hair', inHead(q.beard), bx(-.3, .95, 13.7, 1.5, 15.8), .034, () => mul(ONE, .9), wHead, [700, 200, 40], { keep: (x, y, z) => inHead(q.beard)(x, y, z) < 9 && q.f(HX(x), y / HS, HZ(z)) > -.006 && HZ(z) < .1 && HZ(z) > -1.45 });
+    if (q.tash) put(n, 'hair', 'hair', inHead(q.tash), bx(.4, .5, 14.6, 1.4, 15.6), .024, () => mul(ONE, .92), wHead, [300, 90, 0], { keep: (x, y, z) => q.f(HX(x), y / HS, HZ(z)) > -.004 });
     if (q.specs) put(n, 'own', 'metal', inHead(q.specs), bx(-.2, .95, 15.0, 1.4, 16.0), .02, () => COL.frame, wHead, [420, 120, 0]);
   });
   const hairBox = bx(-1.6, 1.2, 13.3, 1.3, 17.1), hk = { keep: inLine };
@@ -218,7 +256,63 @@ function make(file) {
   put('legs_bare', 'legs', 'skin', legsBare, bx(-1.6, 2.2, .4, 1.4, 6.7), .066, () => ONE, wHips, [900, 300, 80], { keep: (x, y, z) => z < 6.4 && z > .5 });
   put('shoes', 'shoe', 'leather', shoe, bx(-.9, 1.7, 0, 2, 1.1), .046, p => mul(ONE, mix(.75, 1, ss(.2, .6, p[2]))), wShoe, [640, 200, 40], { keep: (x, y, z) => z > .16 });
   put('shoes', 'own', 'leather', sole, bx(-.9, 1.7, -.1, 2, .4), .05, p => mul(file === 'person-a' || file === 'person-b' ? COL.rubber : COL.sole, p[2] < .03 ? .5 : 1), wShoe, [260, 80, 24]);
-  return { P, shade, eyes: { H0, HS, EYE, ER } };
+  // what one of the cast wears (cast.mjs `wear`): pieces above by name, and theirs
+  function wardrobe() {
+    const w = who.wear, take = (part, as = part) => { for (const q of P) if (q.part === part && !q.mine) { q.mine = true; q.part = as; } };
+    const mine = (part, slot, fin, f, box, h, col, wt, want, o = {}) => put(part, slot, fin, f, box, h, col, wt, want, { ...o, mine: true });
+    const flat = c => () => hex(c), trunkBox = (z0, z1 = 14.9) => bx(-2.1, 5.1, z0, 2.1, z1), H = () => W1('head'), torsoBox = (z0, z1) => bx(-2.1, wide + .7, z0, 2.1, z1);
+    take('base'); take('head_1'); take('head_2'); if (w.legs) take('legs'); if (w.shoes) take('shoes'); if (w.skirt) { take('skirt'); take('legs_bare'); } if (w.hoodie) take('hoodie'); if (w.coat) take('coat');
+    // hair, cut off under a cap
+    const hats = w.cap ? (x, y, z) => HZ(z) < .6 : () => true, hairs = { short: hShort, crop: hCrop, long: hLong, ring: hRing, bun: hBun, braid: hBraid, locs: hLocs, tail: hTied }, hf = hairs[w.hair], low = { long: 1, braid: 1, locs: 1 }[w.hair];
+    const keepHair = w.hair === 'ring' ? (x, y, z) => ringLine(HX(x), y / HS, HZ(z)) > -.03 : low ? (x, y, z) => HX(x) < (w.hair === 'long' ? .3 : -.45) && HZ(z) < .55 || inLine(x, y, z) : (x, y, z) => HX(x) < -.9 || inLine(x, y, z);
+    mine('hair', 'hair', 'hair', inHead(hf), bx(-1.75, 1.3, 12.6, 1.3, 17.1), low ? .044 : .039, low ? p => mul(ONE, mix(.75, 1.02, ss(-1.7, .4, HZ(p[2])))) : () => ONE, low ? wHair : wHead, low ? [2000, 600, 110] : [1300, 420, 70], { keep: (x, y, z) => hats(x, y, z) && keepHair(x, y, z) });
+    // the shirt, and what goes over it
+    const over = [], O = (f) => { over.push(f); return f; }, clear = (x, y, z) => over.every(f => f(x, y, z) > -.05);
+    const jk = w.jacket && O(upper({ g: .24, hem: 8.55, ...w.jacket })), vs = w.vest && O(upper({ g: .23, hem: 8.75, sleeves: false, collar: !!w.vest.zip, ...w.vest })), cg = w.cardigan && O(upper({ g: .23, hem: 8.3, front: true, collar: false }));
+    const tuck = w.skirt ? { g: .1, hem: 9.35 } : w.bib || w.uniform || w.belt ? { hem: 9.12 } : {}, s = (w.uniform || w.shirt) && { g: .13, hem: 8.8, ...tuck, ...(w.uniform ? { open: 13.3, pockets: true } : w.shirt) };
+    if (s) {
+      const f = upper(s);
+      mine('shirt', s.color ? 'own' : 'top', 'cloth', f, trunkBox(8.5), .062, s.color ? flat(s.color) : () => ONE, wUpper, over.length ? [1900, 620, 110] : [2500, 800, 150], { dark: capped(8.95), keep: (x, y, z) => clear(x, y, z) && offBody(x, y, z) });
+      if (s.short) mine('shirt', 'skin', 'skin', bareArm, trunkBox(7.7), .06, () => ONE, wUpper, [420, 150, 30], { keep: (x, y, z) => uaOf(x, y, z) > LU * .56 && faOf(x, y, z) < LF });
+      if (w.uniform) {
+        const plate = (x, y, z) => both(both(f(x, y, z) - .05, Math.hypot(y - .8, z - 12.42) - .15, .02), -x, .02);
+        mine('trim', 'own', 'metal', plate, bx(.4, 1.1, 12.1, 2, 12.7), .028, flat('#c9b26a'), wUpper, [90, 30, 0], { keep: (x, y, z) => f(x, y, z) > .004 });
+        mine('trim', 'own', 'cloth', strip(f, .035, (x, y, z) => Math.max(Math.abs(x + .02) - .17, SH[1] - .72 - Math.abs(y), Math.abs(y) - SH[1] - .08, 12.9 - z)), bx(-.4, 2.6, 12.6, .4, 14.2), .03, flat('#14171d'), wUpper, [160, 50, 0], { keep: (x, y, z) => f(x, y, z) > .004 });
+      }
+    }
+    if (w.tee || s) {   // what an open neck shows: a tee, or the chest
+      const o = jk || upper(s), f = w.tee ? (x, y, z) => shirt(x, y, z, true) + (jk ? 0 : .07) : (x, y, z) => torso(x, y, z, .02), see = s && s.open || w.jacket && w.jacket.open || 13;
+      mine('tee', w.tee ? 'own' : 'skin', w.tee ? 'cloth' : 'skin', f, bx(-.3, 1.4, see - .5, 1.9, 14.6), .056, w.tee ? flat(w.tee) : () => ONE, wUpper, [320, 110, 24], { keep: (x, y, z) => x > -.2 && Math.abs(y) < 1.1 && o(x, y, z) > -.06 });
+    }
+    if (w.tie || w.uniform) { const f = (x, y, z) => both(both(torso(x, y, z, .21) - .02 * bell(y, 0, .1), Math.abs(y) - (z > 13.05 ? .1 : .075 + .1 * ss(13.05, 10.7, z)), .03), Math.max(z - NK + .28, 10.2 + Math.abs(y) - z, -x), .03); mine('trim', 'own', 'cloth', f, bx(.3, .4, 9.9, 2.1, 14), .034, flat(w.tie || '#15181e'), wTrunk, [220, 70, 20], { keep: (x, y, z) => torso(x, y, z, .15) > 0 }); }
+    if (jk) {
+      const cuff = p => w.jacket.rib && (isCuff(p) || (Math.abs(p[1]) < 2.2 && p[2] < 8.98)); mine('jacket', 'top', p => cuff(p) ? 'rib' : 'cloth', jk, trunkBox(7.2), .064, p => mul(ONE, cuff(p) ? .7 : 1), wUpper, [3000, 900, 170], { dark: capped(8.75), keep: offBody });
+      if (w.bands) mine('jacket', 'own', 'cloth', strip(jk, .03, (x, y, z) => Math.max(Math.abs(y) < 2.2 ? Math.abs(z - 10.35) - .11 : Math.abs(uaOf(x, y, z) - LU * .72) - .11)), trunkBox(9), .052, flat(w.bands), wUpper, [700, 220, 40], { keep: (x, y, z) => jk(x, y, z) > .006 });
+    }
+    if (vs) { mine('vest', 'top', 'cloth', vs, torsoBox(8.4, 14.9), .06, () => ONE, wUpper, [1900, 600, 110], { dark: capped(8.95), keep: offBody }); if (w.vest.buttons) mine('vest', 'own', 'metal', (x, y, z) => { let d = 9; for (let i = 0; i < 4; i++) d = Math.min(d, Math.max(Math.hypot(y + .06, z - 11.7 + i * .75) - .07, Math.abs(vs(x, y, z)) - .035)); return x > 0 ? d : 9; }, bx(.5, .25, 9, 2.1, 12), .028, () => COL.button, wTrunk, [130, 0, 0]); }
+    if (cg) mine('cardigan', 'top', 'rib', cg, trunkBox(7.4), .064, () => ONE, p => p[2] < 8.9 && Math.abs(p[1]) < 2.3 ? wHang(8.3, .7)(p) : wUpper(p), [2700, 820, 150], { dark: capped(8.6), keep: offBody });
+    if (w.bib) { const f = (x, y, z) => { const Y = Math.abs(y); return both(both(torso(x, y, z, .21), Math.min(Math.max(Y - .95, z - 12.1, -x), Math.max(Math.abs(Y - .74) - .13, 9.5 - z), z - 9.95), .03), 8.9 - z, .03) - .035 * ss(.03, -.03, Math.max(Y - .42, Math.abs(z - 11.35) - .4, -x)); }; mine('bib', 'legs', 'denim', f, torsoBox(8.7, 14.5), .056, () => ONE, wUpper, [1500, 480, 90], { keep: (x, y, z) => torso(x, y, z, .12) > 0 }); mine('bib', 'own', 'metal', (x, y, z) => x > 0 ? both(torso(x, y, z, .27), Math.max(Math.abs(Math.abs(y) - .74) - .12, Math.abs(z - 11.9) - .1), .02) : 9, bx(.4, 1, 11.6, 2, 12.2), .03, flat('#b9a25c'), wTrunk, [90, 0, 0], { keep: (x, y, z) => torso(x, y, z, .23) > 0 }); }
+    if (w.apron) {
+      const HM = KN[2] + .5, hull = (x, y, z) => { const u = torso(x, y, Math.max(z, 8.9), .25) + Math.max(0, 8.9 - z); return z < 11 ? join(u, skirtAt(x, y, Math.min(z, 8.9), HM, .3) - .05 + Math.max(0, z - 8.9) * .7, .35) : u; }, f = (x, y, z) => { const Y = Math.abs(y), d = hull(x, y, z), m = Math.min(Math.max(Y - mix(1.9, .82, ss(9.7, 11.3, z)), z - 12.35, .1 - x), Math.max(Math.abs(Y - .62) - .08, 12.2 - z), Math.max(Math.abs(z - 9.75) - .09, x - .3)); return both(both(Math.max(d, -(d + .09)), m, .03), HM - z, .03); };
+      mine('apron', 'own', 'leather', f, torsoBox(HM - .2, 14.5), .056, flat(w.apron), p => p[2] < 8.9 ? wHang(HM, .92)(p) : wUpper(p), [1700, 520, 90], { keep: (x, y, z) => torso(x, y, z, .15) > 0 });
+    }
+    // a belt; pouches at an angle from the front, to the right
+    const bc = w.belt || (w.uniform && '#17181b'), pc = w.pouches || (w.uniform && [[.75, '#1b1c20'], [-.75, '#1b1c20'], [1.55, '#22242a'], [-1.6, '#101114'], [2.4, '#1b1c20'], [-2.4, '#1b1c20']]);
+    if (bc) {
+      const gz = jk ? 8.72 : 9.2, g = jk ? .3 : .21, f = (x, y, z) => { let d = both(torso(x, y, z, g), Math.abs(z - gz) - .13, .03); return Math.min(d, both(torso(x, y, z, g + .05), Math.max(Math.abs(y) - .19, Math.abs(z - gz) - .16, -x), .02)); };
+      mine('belt', 'own', 'leather', f, torsoBox(8.3, 9.6), .05, p => p[0] > 0 && Math.abs(p[1]) < .19 && torso(...p, g) > .02 ? hex('#a59a80') : hex(bc), wUpper, [620, 200, 40], { keep: (x, y, z) => torso(x, y, z, .1) > 0 });
+      for (const [a, c] of pc || []) { const X0 = Math.cos(a) * (Math.cos(a) > 0 ? Tf(gz) : Tb(gz)), Y0 = Math.sin(a) * Tw(gz), n = norm([Math.cos(a) / 1, Math.sin(a), 0]), ce = [X0 + n[0] * (g + .1), Y0 + n[1] * (g + .1), gz - .2], q = (x, y, z) => { const e = [x - ce[0], y - ce[1], z - ce[2]], u = Math.abs(e[0] * n[0] + e[1] * n[1]) - .1, v = Math.abs(-e[0] * n[1] + e[1] * n[0]) - .17, t = Math.abs(e[2]) - .27; return Math.hypot(Math.max(u, 0), Math.max(v, 0), Math.max(t, 0)) + Math.min(Math.max(u, v, t), 0) - .05 + .02 * bell(e[2], .08, .03); }; mine('belt', 'own', 'leather', q, [[ce[0] - .5, ce[1] - .5, ce[2] - .5], [ce[0] + .5, ce[1] + .5, ce[2] + .5]], .045, flat(c), wUpper, [120, 40, 0]); }
+    }
+    if (w.cap === 'peaked') {
+      mine('cap', 'top', 'cloth', inHead(peaked), bx(-1.5, 1.3, 15, 1.5, 17.3), .046, p => mul(ONE, HZ(p[2]) + .07 * HX(p[0]) < .84 ? .55 : 1), H, [900, 300, 70], { keep: (x, y, z) => plain(HX(x), y / HS, HZ(z)) > .02 });
+      mine('cap', 'own', 'leather', inHead((x, y, z) => Math.min(visor(x, y, z, .84, .86, .5), both(both(roundHead(x, y, 1.2, 1.0), Math.hypot(y, z - .7) - .13, .02), -x, .02))), bx(.3, 1.1, 14.9, 1.7, 16.6), .034, p => HZ(p[2]) > .55 && Math.abs(p[1]) < .16 ? hex('#c9b26a') : hex('#0e0f12'), H, [320, 110, 24], { keep: (x, y, z) => plain(HX(x), y / HS, HZ(z)) > .01 });
+    }
+    if (w.cap === 'flat') mine('cap', 'own', 'cloth', inHead((x, y, z) => Math.min(flatCap(x, y, z), visor(x, y, z, .74, .84, .52))), bx(-1.5, 1.3, 15, 1.6, 17.3), .046, flat(w.capColor), H, [900, 300, 70], { keep: (x, y, z) => plain(HX(x), y / HS, HZ(z)) > .02 });
+    if (w.goggles) mine('goggles', 'own', 'metal', inHead(goggle), bx(-1.5, 1.1, 15.4, 1.3, 16.5), .034, p => HX(p[0]) > .9 && Math.hypot(Math.abs(p[1] / HS) - .29, HZ(p[2]) - .64) < .165 ? hex('#5d8b94') : hex(w.goggles), H, [650, 200, 40], { keep: (x, y, z) => plain(HX(x), y / HS, HZ(z)) > .05 });
+    if (w.headset) mine('headset', 'own', 'metal', inHead(cans), bx(-.6, 1.2, 14.3, 1.2, 17.3), .032, flat(w.headset), H, [900, 280, 60], { keep: (x, y, z) => plain(HX(x), y / HS, HZ(z)) > .03 });
+  }
+  if (who) wardrobe();
+  return { P: P.filter(q => !who || q.mine), shade, eyes: { H0, HS, EYE, ER } };
 }
 // an eyeball, as the player's, with fewer sides
 function eyes({ H0, HS, EYE, ER }, level) {
