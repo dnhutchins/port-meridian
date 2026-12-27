@@ -143,6 +143,7 @@ function startOfflineSim() {
   saveGuard = SAVES.guardSave(store, seed);
   sim = createSim({
     emit: offlineEmit,
+    wideStreets: VIEW > 1,   // (v25.14) traffic and walkers farther off too, where the clearer air shows the streets
     cartridge: CARTRIDGE.sim?.createSim ? CARTRIDGE.sim : undefined,
     saved: store.get(key, null),   // (a solo game is kept in this browser, per world seed)
     onSave: state => { if (!saveGuard.blocked) store.set(key, state); }
@@ -5743,6 +5744,7 @@ function drawObjects(c) {
     if (kb < out && doorOpen(kb, out)) { const s = TYPES[v.type], z = (v.z ?? groundZ(v.x, v.y)) + (v.alt || 0); const hh = v.type === 'bus' || v.type === 'truck' ? 30 : v.type === 'van' ? 20 : 13; worldBox(v, v.a, s.length, s.width, z + 2, z + hh, v.color || '#888', shade(v.color || '#888', .7)); }
     if (doorOpen(0, kb)) drawVehicle(v, night, c, d2 < (1050*VIEW)**2);
     doorClose();
+    if (VIEW > 1 && night && kb < out && !isAir(v.type) && lampsOn(v)) farCarLamps(v, c, out - kb);
   }
   for (const p of peds) { if (p.hidden) continue; const d2 = dist2(p.x, p.y); if (inFrustum(p.x, p.y, 20) && d2 < (3000*VIEW)**2) drawPerson(p, d2 < (360*VIEW)**2 ? 2 : d2 < (850*VIEW)**2 ? 1 : 0); }
   cart.draw?.(c, night);
@@ -5756,6 +5758,13 @@ function drawObjects(c) {
   for (const [who, B] of BOARD) { if (who === localAvatar && cameraMode !== 'third') { BOARD.delete(who); continue; } if (inFrustum(B.v.x, B.v.y, 60) && dist2(B.v.x, B.v.y) < 900 * 900) drawBoarding(who, B); else if (nowS() - B.t0 > 2) BOARD.delete(who); }
   if (cameraMode === 'third' && !currentVehicle && !riding && !boardingOf(localAvatar, 'out') && inFrustum(localAvatar.x, localAvatar.y, 28)) drawPerson(localAvatar, 2);
   if (!currentVehicle && me.chute) drawChute(localAvatar.x, localAvatar.y, localAvatar.z ?? me.z ?? groundZ(me.x, me.y), me.a);
+}
+// (v25.14) A plain far car after dark: the two lamps on the side you see, white coming, red going, as points of light.
+const FAR_HEAD = rgbaColor('#fff4dc'), FAR_TAIL = rgbaColor('#ff2e20');
+function farCarLamps(v, c, k) {
+  const ca = Math.cos(v.a), sa = Math.sin(v.a), coming = (c.x - v.x) * ca + (c.y - v.y) * sa > 0, s = TYPES[v.type], [pair, up] = HEADLAMPS[v.type] || [s.width * .3, 7];
+  const f = (s.length / 2 + 1) * (coming ? 1 : -1), z = vehicleFloorZ(v) + up, size = (coming ? 3.4 : 2.4) * Math.sqrt(k);
+  for (const e of [-pair, pair]) farLight(v.x + ca * f - sa * e, v.y + sa * f + ca * e, z, size, coming ? FAR_HEAD : FAR_TAIL, c, coming ? 1.3 : 1, 255);
 }
 function drawTranslucent(c) {
   drawFenceMesh(c);

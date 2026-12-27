@@ -1,5 +1,24 @@
 # Changelog
 
+## v25.14 — Full Streets
+
+The second of three releases that push the horizon out (`docs/HORIZON-DESIGN.md`). The fuller streets are for VIEW DISTANCE: FAR; at NORMAL every car and walker moves as before.
+
+- **Traffic and walkers twice as far.** Cars are kept to about 760 m (from 380) and people walking to about 520 m (from 260): in a city some 45 more cars and 60 more people. They are thinner than near you, and real: the car you see far off is the one that reaches you.
+- **The street round you is as busy as before.** The new ones are a second ring, with numbers of its own. A share of it goes on the road you are on, since that is what you see from a street.
+- **Nobody appears in plain view ahead of you.** Whoever is added comes in behind you, past the distance at which cars fade out, or behind a building.
+- **Distant cars have lamps after dark:** white coming, red going.
+- **Traffic costs less at either setting.** A car used to look at every other vehicle and walker in the town to see who was in its way; now it asks only the squares around it.
+- **The world is the same** (generator `51`), and so are saves.
+- **Checked:**
+  - The quicker way gives the same traffic: every car, walker and message over a minute, walking and driving, in two runs, is the same to the last digit as in v25.13. A tick takes 2.2 ms instead of 3.4.
+  - The wide streets, a tick (median): 3.1 ms standing downtown (1.8 without), 4.0 driving into town (3.0 without). The slowest one in twenty takes about 2 ms more. Drawing them: 0 to 6 ms more a frame on an Intel HD 4600.
+  - How full: 27 cars near you (26 before) and 44 beyond; 41 walkers (40) and 62 beyond. From six streets, some three cars and nine walkers in sight past 380 m, where there was mostly nothing.
+  - No car was added in plain view in 100 seconds of standing and driving. A new test holds that, the numbers, and the search by squares against a plain one.
+  - Pictures by day and night: two streets, a rooftop, and a road with cars set along it.
+  - Lint, the build and the smoke test pass; the smoke test was run at NORMAL and at FAR (`PM_REACH=far`). The quick check: 568 tests, 550 passed, 0 failed, 18 long ones skipped.
+- **Not checked:** a fast graphics card; chases, jobs and the story played through at FAR beyond what the smoke test does; a closed street with a longer queue; tunnels and the expressway with more traffic; a phone; the Docker images. The long tests were left to GitHub.
+
 ## v25.13 — Clear Air
 
 The first of three releases that push the horizon out (`docs/HORIZON-DESIGN.md`). All of it is for VIEW DISTANCE: FAR; NORMAL is as it was.

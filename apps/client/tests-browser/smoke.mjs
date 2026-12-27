@@ -42,6 +42,7 @@ let fails = 0, pageErrors = 0;
 const ok = (name, cond, extra = '') => { if (!cond) fails++; console.log((cond ? 'PASS ' : 'FAIL ') + name + (extra ? ' · ' + extra : '')); };
 async function open(ctx, hash = '') {
   const page = ctx.pages()[0] || await ctx.newPage();
+  if (process.env.PM_REACH) await page.addInitScript(v => { try { localStorage.setItem('pm.view.v25', JSON.stringify(v)); } catch { /* about:blank */ } }, process.env.PM_REACH);   // (v25.14) normal or far: the view distance
   page.on('pageerror', e => { pageErrors++; console.log('PAGEERROR ' + e.message); });
   await page.goto(URL0 + hash);
   await page.waitForFunction(() => window.__pm && window.__pm.sim && document.getElementById('startButton'), null, { timeout: 180000 });

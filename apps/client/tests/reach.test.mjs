@@ -58,3 +58,10 @@ test('reach: the air is twice as clear at far, but fog is as thick as ever, and 
   // by day the haze closes at 20,800 on the ground: that alone must not send the water look-ahead out to 62 km
   assert.match(game, /ahead:farReach>\(VIEW>1\?24000:20000\)\?62000:20000/);
 });
+
+test('reach: at far the streets are asked for wide, and far cars have lamps after dark (v25.14)', () => {
+  assert.match(game, /wideStreets: VIEW > 1,/);
+  assert.match(game, /if \(VIEW > 1 && night && kb < out && !isAir\(v\.type\) && lampsOn\(v\)\) farCarLamps\(v, c, out - kb\);/);
+  const sim = readFileSync(new URL('../../../packages/engine/src/sim.js', import.meta.url), 'utf8');
+  assert.match(sim, /unseen: 7000/); assert.match(game, /smooth01\(\(d - 6300\) \/ 700\)/, 'a car is added only where none is drawn any more');
+});
