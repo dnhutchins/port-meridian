@@ -77,7 +77,7 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **Who imports whom** (v23.3, lint and `cartridge.test.mjs`): the engine imports no kit and no cartridge; a kit no cartridge; a cartridge nothing of `apps/client`. A new thing the engine asks of a cartridge goes in `docs/MAKING-A-CARTRIDGE.md` (its test fails otherwise).
 - **Determinism:** nothing in `packages/engine`, or in the rules' half of a kit or cartridge, may depend on time, random numbers without the seed, or the order chunks are built in. The tests enforce this.
 
-## State at v25.16
+## State at v25.17
 
 - Generator 52. No protocol any more (v22.9).
 - The deployed site may run an older version than `main`; it only changes when its images are rebuilt.
@@ -95,4 +95,4 @@ npm ci --prefix apps/client && npm run build && npm run smoke   # the built clie
 - **The horizon** (`docs/HORIZON-DESIGN.md`, agreed 2026-12-27, for FAR only): v25.13 Clear Air and v25.14 Full Streets (`wideStreets` in `sim.js`, `near-grid.js`) are built: **the design is finished.** The third release (detailed city to 1,320 m) isn't wanted: the owner can't see the 880 m line (2026-12-27).
 - **Cars roll over, burn and explode** (v25.15, `docs/CAR-PHYSICS-DESIGN.md`, agreed 2026-12-27): the body is `packages/engine/src/car-body.js`, the fires `fire.js`, what they look and sound like `apps/client/src/blaze.js`. The owner hasn't judged the feel yet.
 - **Pauses** (v25.16): what makes them and what not to bring back is in `docs/NOTES-WORLD.md`, "Pauses".
-- **Next:** nothing is agreed.
+- **Next:** the owner (2026-12-27) likes long drives, the walk and Rollover, but finds cars a bit too ready to tip when sliding or turning over kerbs: ease that (the kerb rule in `stepBody`, `car-body.js`) in a release of its own.

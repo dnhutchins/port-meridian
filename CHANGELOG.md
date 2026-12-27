@@ -1,5 +1,18 @@
 # Changelog
 
+## v25.17 — Tunnel Maps
+
+- **Tunnels are marked on the radar and on the big map,** as on a paper map: the open ramps between two pale walls, a white bar at each mouth, and between the mouths a pale road with broken edges. The streets that pass over are drawn whole.
+- **Express lines** are broken where they run in a tunnel.
+- **Zoomed out, the big map shows a built town's main roads** outside its centre too. Only the centre's streets were there, so a tunnel lay in an empty field.
+- **Airports are where they really are.** A town has several places where its airport may come. The big map drew them all as grey blocks, streets or no streets, and the airport's marker, with the GPS route to it, went to the first of them. Of a built town it now shows the one airport, and leads there. A town that isn't built yet still shows every place.
+- **The world is the same** (generator `52`), and so are saves.
+- **Checked:**
+  - By eye: the radar over a tunnel and on the ramp at its mouth; the big map at three zooms.
+  - New tests: a tunnel's broken edges run from mouth to mouth with a bar at each, on the plan and on the tiles; an express line is broken exactly where it is underground; the airport's marker is in the middle of the real airport.
+  - Lint, the build and the smoke test (at NORMAL and at FAR) pass. The quick check: 593 tests, 575 passed, 0 failed, 18 long ones skipped.
+- **Not checked:** an express line's tunnel by eye (the nearest is 11 km out); a phone's radar; the Docker images. The long tests were left to GitHub.
+
 ## v25.16 — Smooth Drive
 
 The game stopped for a third of a second now and then on a long drive, and once for two thirds. There were two causes, and nothing looks or plays differently for removing them.
