@@ -95,6 +95,13 @@ The haze shows the most for the least. It also shows the empty streets, so traff
 - Found on the way: far lamps didn't follow the grid, so a lit cluster shone at the end of a blacked-out street. They follow it now, at FAR.
 - Cost: none that could be measured on the HD 4600 machine.
 
+### v25.14 Full Streets
+
+- The outer ring is half as dense as the near one (1.5 times its number on three times the ground). Spread evenly, only one car and two walkers were in sight past 380 m from a street; so two in five go on the player's own road (`along`), and fewer at the first fill, or it starts full and thins out.
+- "Out of sight" is a real test now: a building on the straight line. The near ring uses it too at FAR, because topping it up 330 m ahead could be seen.
+- The grid alone took a third off today's tick, with the same result to the last digit.
+- Outer cars run the full rules after all: it fitted the budget in the median (1.0 to 1.3 ms), and just about at the slowest one in twenty (2.1 to 2.2 ms).
+
 ## Not known yet
 
 - Any frame time on a fast card.

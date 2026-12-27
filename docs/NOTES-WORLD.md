@@ -47,3 +47,7 @@ Read before changing `packages/engine/src/world.js`, `interiors.js`, `physics.js
   - `b.door` is set when the front door stands back from the plot's edge. Always take a door's place from `entranceOf` or `doorsOf`.
   - While a town is being built nothing has wings yet, so placing goes by whole plots; a courtyard stays empty.
   - `PM_SEED=g7 node --test packages/engine/tests/shapes.test.mjs` runs its tests in another city.
+- **Traffic and walkers** (v25.14, `sim.js`): `populate` keeps one ring round the player full (cars within 380 m, walkers 260 m); with `createSim({ wideStreets: true })`, which the client asks for at VIEW DISTANCE: FAR, `outerRing` keeps a second, thinner one (`WIDE`).
+  - Without the option nothing may change, not even the order in which random numbers are drawn: tests and the story's record run without it. Draw a new number only when `WIDE` is set.
+  - Whoever is added must be out of sight (`hiddenFar`): behind the player, past `WIDE.unseen`, or with a building between (`inSight`). `WIDE.unseen` is where the client stops drawing cars (700 m in `drawWorldObjects`): change both together.
+  - `carsBy` and `pedsBy` (`near-grid.js`) are filled at the start of `updateTraffic` and hold until loose vehicles move. Something that moves a vehicle in between must call `carsBy.move`.

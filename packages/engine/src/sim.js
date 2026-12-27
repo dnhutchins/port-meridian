@@ -9,6 +9,7 @@ import {
   stepPlayer, stepVehicle, collidePair, moveAgainstWalls, pushFootOutOfVehicles, applyCrash, crashDamage, initVehicleZ, updateAttitude,
   WORLD_TO_METERS, CMD_MAX_DT, NEUTRAL_CMD, KMH_PER_WORLD_SPEED, FOOT_RUN
 , strideRate, setWetness, planeHeight, planeFloor, footZ, vehicleFloorZ } from './physics.js';
+import { nearGrid } from './near-grid.js';
 import { weatherAt, fixedWeather, WEATHER_KINDS } from './weather.js';
 import { PROP_SPEC, PROP_RESPAWN, vehiclePropContacts, vehicleHitProp, footPropContacts, makeKnock, FENCE_SPEC, FENCE_RESPAWN, vehicleFenceContacts, vehicleHitFence, makeFenceBreak } from './props.js';
 
@@ -102,15 +103,36 @@ export function createSim(opts = {}) {
   // Keep the streets around every player busy; quietly drop what nobody can see any more.
   function settlementNear(q) { for (const S of W.settlementsNear({ x: q.x - 800, y: q.y - 800, w: 1600, h: 1600 })) return S; return null; }
   const TRAFFIC_MIX = { city: ['compact', 'compact', 'compact', 'sport', 'pickup', 'van', 'truck', 'bus'], town: ['compact', 'compact', 'pickup', 'van', 'sport', 'truck'], country: ['compact', 'pickup', 'pickup', 'van', 'truck', 'truck', 'sport'] };
+  // (v25.14) With opts.wideStreets there is a second ring of traffic and walkers past the first: real ones, by the same rules, at half
+  // the first ring's density (it has three times the ground, and half as many again). Whoever is added then is added out of sight: past
+  // WIDE.unseen, where the client no longer draws a car, behind the player, or with a building in between.
+  const WIDE = opts.wideStreets ? { cars: 7800, carsGo: 9400, peds: 5200, pedsGo: 6400, share: 1.5, along: .4, along0: .15, unseen: 7000 } : null;
+  function inSight(q, x, y) {   // roughly: is there no building on the straight line from the player?
+    if ((q.alt || 0) > 40 || (q.z !== undefined && q.z - W.terrainHeight(q.x, q.y) > 60)) return true;   // from up there one sees over them
+    const d = Math.hypot(x - q.x, y - q.y), ux = (x - q.x) / d, uy = (y - q.y) / d;
+    for (let s = 60; s < d - 60; s += 40) if (hitBuilding(q.x + ux * s, q.y + uy * s, 4, 4)) return false;
+    return true;
+  }
+  function addCar({ r, s, p }, kind) {
+    const rk = r.kind === 'highway' || r.kind === 'country' || r.ist || r.ramp ? 'country' : (kind === 'city' ? 'city' : 'town');
+    const type = TRAFFIC_MIX[rk][Math.floor(rnd() * TRAFFIC_MIX[rk].length)], dir = r.oneway ? 1 : rnd() < .5 ? 1 : -1, lat = r.width * .2 * dir, spec = TYPES[type];
+    spawnVehicle(type, p.x - p.ty * lat, p.y + p.tx * lat, Math.atan2(p.ty * dir, p.tx * dir), type === 'bus' || type === 'truck' ? null : W.PAINT[Math.floor(rnd() * W.PAINT.length)],
+      { ai: { ri: r.index, s, dir, lat, speed: spec.cruise * .6, cruise: spec.cruise * (.85 + rnd() * .3), wait: 0, stun: 0, cool: 0, honk: 0 }, ...(r.raised ? { z: W.raisedZ(r, s) } : {}) });
+  }
+  function addWalker(spot) {
+    const side = rnd() < .5 ? 1 : -1, sh = W.halfAt(spot.r, spot.s) + 14, x = spot.p.x - spot.p.ty * side * sh, y = spot.p.y + spot.p.tx * side * sh;
+    if (W.onOtherRoad(x, y, spot.r.index, 4) || hitBuilding(x, y, 4, 4)) return false;
+    addPed(spot.r, spot.s, side); return true;
+  }
   function populate() {
     const foci = [...players.values()].map(posOf);
     const near = (x, y, d) => foci.some(q => Math.abs(q.x - x) < d && Math.abs(q.y - y) < d);
     for (let i = vehicles.length - 1; i >= 0; i--) {
       const v = vehicles[i];
       if (v.driver || v.dormant || v.towed || v.service || v.owner) continue;
-      if (!near(v.x, v.y, 5600)) dropVehicle(v);
+      if (!near(v.x, v.y, WIDE ? WIDE.carsGo : 5600)) dropVehicle(v);
     }
-    for (let i = peds.length - 1; i >= 0; i--) if (!peds[i].fare && !near(peds[i].x, peds[i].y, 3600)) dropPed(i);
+    for (let i = peds.length - 1; i >= 0; i--) if (!peds[i].fare && !near(peds[i].x, peds[i].y, WIDE ? WIDE.pedsGo : 3600)) dropPed(i);
     for (const P of players.values()) {
       // a player who just arrived (joined, respawned far away) gets a full street at once
       const q = posOf(P), warm = !P.popAt || Math.hypot(P.popAt.x - q.x, P.popAt.y - q.y) > 6000; P.popAt = { x: q.x, y: q.y };
@@ -122,21 +144,41 @@ export function createSim(opts = {}) {
       const head = q.vx !== undefined && Math.hypot(q.vx, q.vy) > 30 ? Math.atan2(q.vy, q.vx) : (q.a || 0), hx = Math.cos(head), hy = Math.sin(head);
       // out of sight: well away, and behind the player unless it's far off
       const hidden = (r, p) => warm ? !vehicles.some(o => Math.abs(o.x - p.x) < 90 && Math.abs(o.y - p.y) < 90) : hiddenFar(r, p);
-      const hiddenFar = (r, p) => { const dx = p.x - q.x, dy = p.y - q.y, d = Math.hypot(dx, dy); return (d > 3300 || dx * hx + dy * hy < 0) && !vehicles.some(o => Math.abs(o.x - p.x) < 90 && Math.abs(o.y - p.y) < 90); };
+      const hiddenFar = (r, p) => { const dx = p.x - q.x, dy = p.y - q.y, d = Math.hypot(dx, dy); return (dx * hx + dy * hy < 0 || (WIDE ? d > WIDE.unseen || !inSight(q, p.x, p.y) : d > 3300)) && !vehicles.some(o => Math.abs(o.x - p.x) < 90 && Math.abs(o.y - p.y) < 90); };
       for (let k = 0; k < (warm ? want : 3) && cars < want; k++) {
         const spot = (kind === 'city' && rnd() < .3 && W.raisedSpotNear(q.x, q.y, warm ? 250 : 2300, 3800, rnd, 12, hidden)) || W.roadSpotNear(q.x, q.y, warm ? 250 : 2300, 3800, rnd, 30, (r, p) => hidden(r, p) && !(r.lane && rnd() < .7)); if (!spot) break;   // country lanes stay quiet
-        const { r, s, p } = spot, rk = r.kind === 'highway' || r.kind === 'country' || r.ist || r.ramp ? 'country' : (kind === 'city' ? 'city' : 'town');
-        const type = TRAFFIC_MIX[rk][Math.floor(rnd() * TRAFFIC_MIX[rk].length)], dir = r.oneway ? 1 : rnd() < .5 ? 1 : -1, lat = r.width * .2 * dir, spec = TYPES[type];
-        spawnVehicle(type, p.x - p.ty * lat, p.y + p.tx * lat, Math.atan2(p.ty * dir, p.tx * dir), type === 'bus' || type === 'truck' ? null : W.PAINT[Math.floor(rnd() * W.PAINT.length)],
-          { ai: { ri: r.index, s, dir, lat, speed: spec.cruise * .6, cruise: spec.cruise * (.85 + rnd() * .3), wait: 0, stun: 0, cool: 0, honk: 0 }, ...(r.raised ? { z: W.raisedZ(r, s) } : {}) });
-        cars++;
+        addCar(spot, kind); cars++;
       }
       for (let k = 0; k < (warm ? wantPeds * 2 : 4) && people < wantPeds; k++) {
         const spot = W.roadSpotNear(q.x, q.y, warm ? 150 : 1300, 2600, rnd, 20, (r, p) => r.kind !== 'highway' && r.kind !== 'country' && !r.ist && !r.ramp && hidden(r, p)); if (!spot) break;
-        const side = rnd() < .5 ? 1 : -1, sh = W.halfAt(spot.r, spot.s) + 14, x = spot.p.x - spot.p.ty * side * sh, y = spot.p.y + spot.p.tx * side * sh;
-        if (W.onOtherRoad(x, y, spot.r.index, 4) || hitBuilding(x, y, 4, 4)) continue;
-        addPed(spot.r, spot.s, side); people++;
+        if (addWalker(spot)) people++;
       }
+      if (WIDE) outerRing(q, kind, warm, want, wantPeds, hidden);
+    }
+  }
+  // From a street one sees along that street and little else: a share of the outer ring goes on the road the player is on.
+  function alongRoad(q, r0, r1, tries, filter) {
+    const at = W.roadHere(q.x, q.y, q.z), r = at && roadPaths[at.ri]; if (!r) return null;
+    for (let i = 0; i < tries; i++) {
+      const s = at.s + (rnd() < .5 ? -1 : 1) * (r0 + rnd() * (r1 - r0)); if (s < 40 || s > r.len - 40) continue;
+      const p = sampleRoad(r, s), d = Math.hypot(p.x - q.x, p.y - q.y); if (d > r0 && d < r1 && filter(r, p, s)) return { r, s, p };
+    }
+    return null;
+  }
+  function outerRing(q, kind, warm, want, wantPeds, hidden) {
+    const out = (o, r0, r1) => { const d = Math.max(Math.abs(o.x - q.x), Math.abs(o.y - q.y)); return d >= r0 && d < r1; };
+    let cars = 0, people = 0; const along = warm ? WIDE.along0 : WIDE.along;   // (they turn off as they go: filled at .4 the road would start full and thin out)
+    for (const v of vehicles) if (v.ai && out(v, 3800, WIDE.cars)) cars++;
+    for (const p of peds) if (out(p, 2600, WIDE.peds)) people++;
+    const wantCars = Math.round(want * WIDE.share), wantOut = Math.round(wantPeds * WIDE.share);
+    for (let k = 0; k < (warm ? wantCars : 4) && cars < wantCars; k++) {
+      const spot = (rnd() < along && alongRoad(q, 3800, WIDE.cars, 12, hidden)) || (kind === 'city' && rnd() < .3 && W.raisedSpotNear(q.x, q.y, 3800, WIDE.cars, rnd, 12, hidden)) || W.roadSpotNear(q.x, q.y, 3800, WIDE.cars, rnd, 30, (r, p) => !(r.lane && rnd() < .7) && hidden(r, p)); if (!spot) break;
+      addCar(spot, kind); cars++;
+    }
+    for (let k = 0; k < (warm ? wantOut * 2 : 4) && people < wantOut; k++) {
+      const ok = (r, p) => r.kind !== 'highway' && r.kind !== 'country' && !r.ist && !r.ramp && !r.raised && hidden(r, p);
+      const spot = (rnd() < along && alongRoad(q, 2600, WIDE.peds, 12, ok)) || W.roadSpotNear(q.x, q.y, 2600, WIDE.peds, rnd, 20, ok); if (!spot) break;
+      if (addWalker(spot)) people++;
     }
   }
   let streamStats = { pending: 0 }, popT = 0;
@@ -446,10 +488,16 @@ export function createSim(opts = {}) {
       v.a = Math.atan2(p.ty * ai.dir, p.tx * ai.dir);
     }
   }
+  // (v25.14) every car asks only the squares round it who is there. The answers are the same as asking everybody.
+  const carsBy = nearGrid(), pedsBy = nearGrid();
   function updateTraffic(dt) {
     pullOuts(dt);
+    carsBy.fill(vehicles); pedsBy.fill(peds);
+    let last = null;
     for (const v of vehicles) {
+      if (last) carsBy.move(last); last = null;
       const ai = v.ai; if (!ai) continue;
+      last = v;
       if (ai.exit) { driveOut(v, ai, dt); continue; }
       if (ai.stun > 0) {
         ai.stun -= dt; moveAgainstWalls(v, dt); const f = Math.exp(-dt * 3); v.vx *= f; v.vy *= f;
@@ -471,12 +519,12 @@ export function createSim(opts = {}) {
         const dx = ox - v.x, dy = oy - v.y, f = dx * hx + dy * hy; if (f <= 0 || f > look + len) return;
         if (Math.abs(-dx * hy + dy * hx) > lat) return; const g = f - len; if (g < gap) { gap = g; byPlayer = isPlayer; }
       };
-      for (const o of vehicles) {
-        if (o === v || o.alt > 20 || Math.abs((o.z ?? v.z ?? 0) - (v.z ?? o.z ?? 0)) > 30) continue; const dx = o.x - v.x, dy = o.y - v.y; if (dx * dx + dy * dy > (look + 90) ** 2) continue;
+      carsBy.around(v.x, v.y, look + 90, o => {
+        if (o === v || o.alt > 20 || Math.abs((o.z ?? v.z ?? 0) - (v.z ?? o.z ?? 0)) > 30) return; const dx = o.x - v.x, dy = o.y - v.y; if (dx * dx + dy * dy > (look + 90) ** 2) return;
         const os = TYPES[o.type]; probe(o.x, o.y, (sp.width + os.width) * .45, (sp.length + os.length) * .5, !!o.driver);
-      }
+      });
       for (const P of players.values()) if (!P.vehicle && !P.riding && !P.inside && Math.abs(P.x - v.x) < look + 40 && Math.abs(P.y - v.y) < look + 40) probe(P.x, P.y, 15, sp.length * .5 + 6, true);
-      for (const p of peds) { if (p.hidden) continue; const dx = p.x - v.x, dy = p.y - v.y; if (dx * dx + dy * dy > (look + 40) ** 2) continue; probe(p.x, p.y, sp.width * .5 + 5, sp.length * .5 + 5, false); }
+      pedsBy.around(v.x, v.y, look + 40, p => { if (p.hidden) return; const dx = p.x - v.x, dy = p.y - v.y; if (dx * dx + dy * dy > (look + 40) ** 2) return; probe(p.x, p.y, sp.width * .5 + 5, sp.length * .5 + 5, false); });
       const cruise = ai.cruise * (road.ist || road.loop ? 2.1 : road.link ? 1.7 : road.ramp ? 1.25 : road.kind === 'highway' ? 1.6 : road.kind === 'country' ? 1.3 : 1);
       let target = cruise; if (gap < look) target = cruise * clamp((gap - 10) / look, 0, 1);
       const halted = !!cart.trafficStops?.(v); if (halted) target = 0;
@@ -512,6 +560,7 @@ export function createSim(opts = {}) {
       if (r.overs) { const O = W.overAt(v.x, v.y); if (O && O.rise > 0 && r.overs.includes(O.F)) v.z = O.z; }
       if (r.tunnels) { const T = W.tunnelAt(v.x, v.y); if (T && r.tunnels.includes(T.F)) v.z = T.z; }   // (v25.1, v25.2) up on an overpass, down in a tunnel
     }
+    if (last) carsBy.move(last);
   }
   function updatePeds(dt) {
     const fast = [];
@@ -561,10 +610,10 @@ export function createSim(opts = {}) {
       if (c.sig >= 0) { const S = W.signalOf(c.sig); safe = signalState(S, elapsed, c.axis) === 0 && signalState(S, elapsed + 4.5, c.axis) === 0; }
       else {
         safe = true;
-        for (const v of vehicles) {
-          if (!(v.ai || v.driver) || Math.abs(v.x - q.x) > 200 || Math.abs(v.y - q.y) > 200 || Math.abs(v.speed) < 8) continue;
-          if ((q.x - v.x) * Math.cos(v.a) + (q.y - v.y) * Math.sin(v.a) > -20 * Math.sign(v.speed)) { safe = false; break; }
-        }
+        carsBy.around(q.x, q.y, 200, v => {   // (nothing on wheels has moved since updateTraffic)
+          if (!safe || !(v.ai || v.driver) || Math.abs(v.x - q.x) > 200 || Math.abs(v.y - q.y) > 200 || Math.abs(v.speed) < 8) return;
+          if ((q.x - v.x) * Math.cos(v.a) + (q.y - v.y) * Math.sin(v.a) > -20 * Math.sign(v.speed)) safe = false;
+        });
       }
       if (safe && C.wait > .4 + (p.ri % 3) * .3) C.go = true;
       else if (C.wait > 32) { p.cross = null; p.crossCool = 8; return; }
